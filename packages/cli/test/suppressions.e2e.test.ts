@@ -455,6 +455,16 @@ describe('ruleId "*" (every rule)', () => {
     expect(run(scoped, ['prod/r1.cfg', '-q']).code).toBe(1);
   });
 
+  test('an expired * entry is ignored with a warning', () => {
+    const dir = makeProject('star-expired', {
+      '.sentriflow-suppressions.json': suppressionFile([{ ruleId: '*', file: '**', reason: 'lab', expires: '2020-01-01' }]),
+      'lab/r1.cfg': MANY,
+    });
+    const r = run(dir, ['lab/r1.cfg', '-q']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('expired');
+  });
+
   test('a * entry without a reason exits 2', () => {
     const bad = makeProject('star-no-reason', {
       '.sentriflow-suppressions.json': suppressionFile([{ ruleId: '*', file: '**' }]),
@@ -463,5 +473,67 @@ describe('ruleId "*" (every rule)', () => {
     const r = run(bad, ['lab/r1.cfg', '-q']);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('reason');
+  });
+});
+
+describe('names with glob characters (escaped entries)', () => {
+  const MANY = 'hostname r1\nenable password cisco\nsnmp-server community public RO\nip http server\nline vty 0 4\n transport input telnet\n';
+  /** Failed results per scanned file, from a -D . -R scan. */
+  function failedByFile(dir: string): Record<string, number> {
+    const r = run(dir, ['-D', '.', '-R', '-f', 'json']);
+    const out = JSON.parse(r.stdout) as { files: { file: string; results: { passed: boolean }[] }[] };
+    const counts: Record<string, number> = {};
+    for (const f of out.files) {
+      counts[f.file.slice(dir.length + 1).split('\\').join('/')] = f.results.filter((x) => !x.passed).length;
+    }
+    return counts;
+  }
+
+  test('escaped folder and file names hide findings at that path only', () => {
+    const dir = makeProject('globnames', {
+      '.sentriflow-suppressions.json': suppressionFile([
+        { ruleId: '*', file: 'a\\?/**', reason: 'lab' },
+        { ruleId: '*', file: '\\*/**', reason: 'lab' },
+        { ruleId: '*', file: '\\[x\\]/**', reason: 'lab' },
+        { ruleId: '*', file: 'r\\*.cfg', reason: 'lab' },
+      ]),
+      'a?/y.cfg': MANY,
+      'ab/y.cfg': MANY,
+      '*/y.cfg': MANY,
+      'prod/y.cfg': MANY,
+      '[x]/y.cfg': MANY,
+      'x/y.cfg': MANY,
+      'r*.cfg': MANY,
+      'r1.cfg': MANY,
+    });
+    const counts = failedByFile(dir);
+    for (const hidden of ['a?/y.cfg', '*/y.cfg', '[x]/y.cfg', 'r*.cfg']) expect({ hidden, failed: counts[hidden] }).toEqual({ hidden, failed: 0 });
+    for (const kept of ['ab/y.cfg', 'prod/y.cfg', 'x/y.cfg', 'r1.cfg']) {
+      expect({ kept, failed: (counts[kept] ?? 0) > 1 }).toEqual({ kept, failed: true });
+    }
+  });
+
+  test('an unescaped hand-written entry behaves as before (? and * are wildcards)', () => {
+    const dir = makeProject('globnames-raw', {
+      '.sentriflow-suppressions.json': suppressionFile([{ ruleId: '*', file: 'a?/**', reason: 'lab' }]),
+      'a?/y.cfg': MANY,
+      'ab/y.cfg': MANY,
+      'abc/y.cfg': MANY,
+    });
+    const counts = failedByFile(dir);
+    expect(counts['a?/y.cfg']).toBe(0);
+    expect(counts['ab/y.cfg']).toBe(0);
+    expect((counts['abc/y.cfg'] ?? 0) > 1).toBe(true);
+  });
+
+  test('a folder whose name starts with two dots is inside the suppression file directory', () => {
+    const dir = makeProject('dotdot', {
+      '.sentriflow-suppressions.json': suppressionFile([{ ruleId: '*', file: '..lab/**', reason: 'lab' }]),
+      '..lab/x.cfg': MANY,
+      'lab/x.cfg': MANY,
+    });
+    const counts = failedByFile(dir);
+    expect(counts['..lab/x.cfg']).toBe(0);
+    expect((counts['lab/x.cfg'] ?? 0) > 1).toBe(true);
   });
 });

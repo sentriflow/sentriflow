@@ -850,7 +850,7 @@
           {
             "id": "suppressPaths",
             "title": "Suppress findings for a file or folder",
-            "description": "Right-click a configuration file, a folder or the workspace root in the Explorer and choose \"SentriFlow: Suppress...\". Pick the rules, or All rules, and give a reason. The entries go to `.sentriflow-suppressions.json`, which the CLI reads too.\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
+            "description": "Right-click a configuration file, a folder or the workspace root in the Explorer and choose \"SentriFlow: Suppress...\". Pick the rules, or All rules, and give a reason. The entries go to `.sentriflow-suppressions.json`, which the CLI reads too (All rules from CLI 0.15.0).\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
             "media": {
               "markdown": "walkthrough/suppress-paths.md"
             },

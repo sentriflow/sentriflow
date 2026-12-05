@@ -54,7 +54,12 @@ export interface SuppressionFileEntry {
    * added later, so use it sparingly).
    */
   ruleId: string;
-  /** Path or glob relative to the suppression file's directory (`/` separators). */
+  /**
+   * Path or glob relative to the suppression file's directory (`/` separators).
+   * A backslash before `*`, `?`, `[`, `]`, `{`, `}` or another backslash makes
+   * that character literal (see `escapeSuppressionPath`); any other backslash
+   * is a separator.
+   */
   file: string;
   /**
    * 1-based line number. With `match`, the entry applies to the one matching

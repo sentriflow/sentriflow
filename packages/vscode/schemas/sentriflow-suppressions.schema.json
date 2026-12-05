@@ -37,7 +37,7 @@
           "type": "string",
           "minLength": 1,
           "pattern": "\\S",
-          "description": "Path or glob relative to the directory containing this file, using '/' separators. Supports **, * and ?."
+          "description": "Path or glob relative to the directory containing this file, using '/' separators. Supports **, * and ?. A backslash makes the next *, ?, [, ], {, } or \\ literal, for names that contain them (CLI 0.15.0 and later)."
         },
         "line": {
           "type": "integer",

@@ -114,8 +114,8 @@ banners and other free-text blocks are ignored with a warning too.
 
 | Field | Required | Description |
 |---|---|---|
-| `ruleId` | Yes | Rule to suppress (case-insensitive), or `*` for every rule; use it sparingly: it hides findings from rules added later |
-| `file` | Yes | Path or glob relative to the directory containing the suppression file, with `/` separators. Supports `**`, `*` and `?` |
+| `ruleId` | Yes | Rule to suppress (case-insensitive), or `*` for every rule (CLI 0.15.0 and later; earlier versions ignore such an entry); use it sparingly: it hides findings from rules added later |
+| `file` | Yes | Path or glob relative to the directory containing the suppression file, with `/` separators. Supports `**`, `*` and `?`. A backslash makes the next `*`, `?`, `[`, `]`, `{`, `}` or `\` literal (CLI 0.15.0 and later) |
 | `reason` | Yes | Why the finding is accepted. An entry without a non-empty reason makes the whole file invalid |
 | `match` | No | Text of the reported line. Matched as a substring that does not split words (`Gi0/1` does not match `Gi0/10`). On its own it applies to every matching line, wherever it moves |
 | `message` | No | A word or phrase of the finding's message (case-insensitive, whole words; `-` joins words). Narrows the entry to one of several findings the rule reports on the same line, such as one service of `set telnet,api ...` |
@@ -130,7 +130,8 @@ Omit both `match` and `line` to suppress the rule for the whole file.
 
 A `file` glob can name a folder or everything: `lab/**` matches every file
 under `lab`, and `**` every file under the suppression file's directory. With
-`"ruleId": "*"` an entry suppresses every rule for its files:
+`"ruleId": "*"` an entry suppresses every rule for its files (CLI 0.15.0 and
+later; earlier versions ignore such an entry and still report the findings):
 
 ```json
 {
@@ -153,6 +154,17 @@ by the first one that applies, whether it names the rule or `*`.
 should not be checked at all, leave them out of the scan instead (`--exclude`,
 or a narrower `--directory`).
 </Callout>
+
+### Names With `*`, `?` or Brackets
+
+In `file`, `*` and `?` are wildcards. To name a file or folder that contains
+one of `*`, `?`, `[`, `]`, `{`, `}` or `\`, put a backslash before that
+character: `"file": "lab\\?/**"` in the JSON is the pattern `lab\?/**`, which
+matches every file under the folder `lab?` and nothing under `lab1`. Any
+other backslash is a path separator, as in a hand-written Windows path
+(`configs\\r1.cfg`), so entries written before keep their meaning. Use `/`
+between folders. The VS Code extension writes these escapes for you. The
+CLI reads them from 0.15.0; earlier versions read `lab\?` as `lab/?`.
 
 The JSON schema ships with `@sentriflow/core` (`@sentriflow/core/suppressions/schema.json`)
 and the VS Code extension, which validates the file as you edit it.
@@ -204,7 +216,8 @@ CLI, so the Problems panel matches what CI reports.
   then a reason, and writes one whole-file entry per rule and path: the
   file's relative path, `<folder>/**` for a folder, `**` for a workspace
   folder itself. The rules with findings there come first, then **All rules**
-  (`"ruleId": "*"`, written alone), then the other built-in rules. In a
+  (`"ruleId": "*"`, written alone; the CLI honours it from 0.15.0), then the
+  other built-in rules. Names with glob characters are written escaped. In a
   workspace with several folders each path goes to its own folder's file;
   paths outside every workspace folder are refused.
 - The **Suppressions** view lists the entries (including expired ones) and can

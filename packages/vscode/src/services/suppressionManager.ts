@@ -22,7 +22,7 @@ import {
   ALL_RULES,
   fileSuppressionEntry,
   lineSuppressionEntry,
-  relativeToSuppressionFile,
+  suppressionFileValue,
   sameSuppressionEntry,
 } from './suppressionHelpers';
 import type { SuppressWrite } from './suppressionHelpers';
@@ -214,7 +214,7 @@ export class SuppressionManager implements vscode.Disposable {
     }
     const suppressionFile = this.getSuppressionFileFor(uri);
     const file = suppressionFile
-      ? relativeToSuppressionFile(suppressionFile, uri.fsPath)
+      ? suppressionFileValue(suppressionFile, uri.fsPath)
       : undefined;
     if (!suppressionFile || file === undefined) {
       return {

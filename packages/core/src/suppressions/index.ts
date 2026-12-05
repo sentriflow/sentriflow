@@ -18,4 +18,4 @@ export {
   SUPPRESSION_FILE_VERSION,
 } from './file';
 export { applySuppressions } from './apply';
-export { matchSuppressionGlob, normalizeSuppressionPath } from './glob';
+export { escapeSuppressionPath, matchSuppressionGlob, normalizeSuppressionPath } from './glob';

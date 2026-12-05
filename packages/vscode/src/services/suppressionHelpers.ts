@@ -5,8 +5,8 @@
  * Extracted to allow unit testing without vscode dependency.
  */
 
-import { dirname, isAbsolute, relative, resolve } from 'path';
-import { matchSuppressionGlob } from '@sentriflow/core';
+import * as nodePath from 'path';
+import { escapeSuppressionPath, matchSuppressionGlob } from '@sentriflow/core';
 import type { SuppressionFileEntry } from '@sentriflow/core';
 import { ruleIdOf } from './diagnosticCode';
 
@@ -14,17 +14,48 @@ import { ruleIdOf } from './diagnosticCode';
 // Shared suppression file helpers
 // ============================================================================
 
+/** The `path` functions the helpers use: Node's for this platform, or `path.win32`/`path.posix` in tests. */
+export type PathApi = Pick<typeof nodePath, 'dirname' | 'isAbsolute' | 'relative' | 'resolve' | 'sep'>;
+
+/** A relative path from `relative()` that leaves its base (`..`, `../x`), not a name such as `..lab`. */
+const LEAVES_BASE = /^\.\.(?:[\\/]|$)/;
+
+/**
+ * A relative path with the platform separator turned into `/`. A backslash on
+ * POSIX is part of a name and stays.
+ */
+function slashed(rel: string, p: PathApi): string {
+  return rel.split(p.sep).join('/');
+}
+
 /**
  * Path of `absFile` relative to the directory holding `suppressionFile`, with
  * `/` separators, or undefined when the file lies outside that directory.
+ * This is the path a scan matches entries against; an entry's `file` value is
+ * `suppressionFileValue`.
  */
 export function relativeToSuppressionFile(
   suppressionFile: string,
-  absFile: string
+  absFile: string,
+  p: PathApi = nodePath
 ): string | undefined {
-  const rel = relative(dirname(suppressionFile), absFile);
-  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return undefined;
-  return rel.replace(/\\/g, '/');
+  const rel = p.relative(p.dirname(suppressionFile), absFile);
+  if (rel === '' || LEAVES_BASE.test(rel) || p.isAbsolute(rel)) return undefined;
+  return slashed(rel, p);
+}
+
+/**
+ * The `file` value of an entry for one file: its path relative to the
+ * suppression file's directory, separators turned into `/` first, then glob
+ * characters in the names escaped, so the entry matches that file only.
+ */
+export function suppressionFileValue(
+  suppressionFile: string,
+  absFile: string,
+  p: PathApi = nodePath
+): string | undefined {
+  const rel = relativeToSuppressionFile(suppressionFile, absFile, p);
+  return rel === undefined ? undefined : escapeSuppressionPath(rel);
 }
 
 /** Two entries target the same finding(s). */
@@ -36,7 +67,8 @@ export function sameSuppressionEntry(
     a.ruleId.toUpperCase() === b.ruleId.toUpperCase() &&
     a.file === b.file &&
     a.match === b.match &&
-    a.line === b.line
+    a.line === b.line &&
+    a.message === b.message
   );
 }
 
@@ -112,23 +144,30 @@ export interface SuppressWrite {
  * Path of `absPath` relative to `root` with `/` separators: '' for the root
  * itself, undefined outside it. `/w2` is not inside `/w`.
  */
-function relativeInside(root: string, absPath: string): string | undefined {
-  const rel = relative(resolve(root), resolve(absPath));
+function relativeInside(root: string, absPath: string, p: PathApi = nodePath): string | undefined {
+  const rel = p.relative(p.resolve(root), p.resolve(absPath));
   if (rel === '') return '';
-  if (isAbsolute(rel) || /^\.\.(?:[\\/]|$)/.test(rel)) return undefined;
-  return rel.replace(/\\/g, '/');
+  if (p.isAbsolute(rel) || LEAVES_BASE.test(rel)) return undefined;
+  return slashed(rel, p);
 }
 
 /**
  * The `file` value of an entry for a target under `root`: the relative path
  * of a file, `<folder>/**` for a folder, `**` for the root folder itself;
- * undefined outside the root.
+ * undefined outside the root. Separators become `/` first; then `*`, `?`,
+ * `[`, `]`, `{`, `}` and `\` in the names are escaped, so the entry covers
+ * exactly that path. The `/**` suffix stays a glob.
  */
-export function suppressionPattern(root: string, target: SuppressTarget): string | undefined {
-  const rel = relativeInside(root, target.absPath);
+export function suppressionPattern(
+  root: string,
+  target: SuppressTarget,
+  p: PathApi = nodePath
+): string | undefined {
+  const rel = relativeInside(root, target.absPath, p);
   if (rel === undefined) return undefined;
   if (rel === '') return target.isDirectory ? '**' : undefined;
-  return target.isDirectory ? `${rel}/**` : rel;
+  const literal = escapeSuppressionPath(rel);
+  return target.isDirectory ? `${literal}/**` : literal;
 }
 
 /** The workspace folder that owns a path: the innermost one that contains it. */
@@ -136,7 +175,7 @@ function owningRoot(absPath: string, roots: readonly string[]): string | undefin
   let owner: string | undefined;
   for (const root of roots) {
     if (relativeInside(root, absPath) === undefined) continue;
-    if (owner === undefined || resolve(root).length > resolve(owner).length) owner = root;
+    if (owner === undefined || nodePath.resolve(root).length > nodePath.resolve(owner).length) owner = root;
   }
   return owner;
 }

@@ -5,7 +5,7 @@
 // this module only finds/reads the suppression file and maps paths.
 
 import { existsSync, readFileSync, realpathSync, statSync } from 'fs';
-import { dirname, isAbsolute, relative, resolve } from 'path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'path';
 import {
   applySuppressions,
   loadSuppressionFile,
@@ -88,11 +88,16 @@ function canonical(p: string): string {
   }
 }
 
-/** Path of `filePath` relative to `baseDir` with `/` separators, or undefined if outside. */
+/**
+ * Path of `filePath` relative to `baseDir` with `/` separators, or undefined if
+ * outside. Only the platform separator becomes `/`: on POSIX a backslash is
+ * part of a name, which an escaped entry (`a\\b.cfg`) matches. A name that
+ * starts with two dots (`..lab`) is inside.
+ */
 function relativeTo(baseDir: string, filePath: string): string | undefined {
   const rel = relative(baseDir, canonical(filePath));
-  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return undefined;
-  return rel.replace(/\\/g, '/');
+  if (rel === '' || /^\.\.(?:[\\/]|$)/.test(rel) || isAbsolute(rel)) return undefined;
+  return rel.split(sep).join('/');
 }
 
 const DISABLED: CliSuppressor = {

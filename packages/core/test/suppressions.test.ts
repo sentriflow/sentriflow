@@ -16,6 +16,7 @@ import {
   loadSuppressionFile,
   applySuppressions,
   matchSuppressionGlob,
+  escapeSuppressionPath,
   SuppressionFileError,
   RuleEngine,
   locOf,
@@ -994,5 +995,96 @@ describe('ruleId "*" in the suppression file', () => {
     const validate = new Ajv({ allErrors: true }).compile(schema);
     expect(validate({ version: 1, suppressions: [{ ruleId: '*', file: '**', reason: 'lab' }] })).toBe(true);
     expect(validate({ version: 1, suppressions: [{ ruleId: '*', file: '**' }] })).toBe(false);
+  });
+});
+
+describe('ruleId "*": expiry and message narrowing', () => {
+  const text = ['hostname r1', 'snmp-server community public RO'].join('\n');
+  test('an expired * entry is ignored', () => {
+    const loaded = loadSuppressionFile(
+      JSON.stringify({ version: 1, suppressions: [{ ruleId: '*', file: '**', reason: 'x', expires: '2020-01-01' }] }),
+      { now: new Date('2026-12-05T00:00:00Z') }
+    );
+    expect(loaded.entries).toEqual([]);
+    expect(loaded.expired.map((e) => e.ruleId)).toEqual(['*']);
+    expect(loaded.warnings[0]).toContain('expired');
+    const out = applySuppressions([fail('NET-1', 0), fail('NET-2', 1)], {
+      file: loaded.entries,
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(out.kept.map((r) => r.ruleId)).toEqual(['NET-1', 'NET-2']);
+  });
+
+  test('* with message narrows', () => {
+    const results: RuleResult[] = [
+      { ...fail('NET-1', 1), message: 'SNMP community is a default' },
+      { ...fail('NET-2', 1), message: 'Telnet is enabled' },
+    ];
+    const out = applySuppressions(results, {
+      file: [{ ruleId: '*', file: 'a.cfg', message: 'snmp', reason: 'x' }],
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(out.suppressed.map((s) => s.result.ruleId)).toEqual(['NET-1']);
+    expect(out.kept.map((r) => r.ruleId)).toEqual(['NET-2']);
+  });
+});
+
+describe('escaped glob characters in file names', () => {
+  test.each([
+    // [pattern, path, matches]
+    ['a\\?/**', 'a?/x.cfg', true],
+    ['a\\?/**', 'ab/x.cfg', false],
+    ['\\*/**', '*/x.cfg', true],
+    ['\\*/**', 'prod/x.cfg', false],
+    ['\\[x\\]/**', '[x]/y.cfg', true],
+    ['\\[x\\]/**', 'x/y.cfg', false],
+    ['\\{a,b\\}/**', '{a,b}/y.cfg', true],
+    ['r\\*.cfg', 'r*.cfg', true],
+    ['r\\*.cfg', 'r1.cfg', false],
+    ['a\\\\b.cfg', 'a\\b.cfg', true],
+    ['a\\\\b.cfg', 'a/b.cfg', false],
+    ['lab\\*/*.cfg', 'lab*/r1.cfg', true],
+    ['lab\\*/*.cfg', 'labx/r1.cfg', false],
+  ])('%s vs %s -> %p', (pattern, path, expected) => {
+    expect(matchSuppressionGlob(pattern, path)).toBe(expected);
+  });
+
+  test('hand-written entries without escapes behave as before', () => {
+    // a backslash before any other character is a separator (Windows-style paths)
+    expect(matchSuppressionGlob('configs\\r1.cfg', 'configs/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('configs\\lab\\r1.cfg', 'configs/lab/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('configs/*.cfg', 'configs/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('configs/**/*.cfg', 'configs/a/b/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('**/r?.cfg', 'x/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('lab/**', 'lab/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('[lab]/**', '[lab]/r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('./r1.cfg', 'r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('r1.cfg', 'r1.cfg')).toBe(true);
+    expect(matchSuppressionGlob('r1.cfg', 'r2.cfg')).toBe(false);
+  });
+
+  test('escapeSuppressionPath gives a pattern that matches the path and nothing beside it', () => {
+    const siblings = ['ab/x.cfg', 'prod/x.cfg', 'r1.cfg', 'x/y.cfg', 'a/b.cfg', 'lab/r1.cfg'];
+    for (const path of ['a?/x.cfg', '*/x.cfg', '[x]/y.cfg', 'r*.cfg', 'a\\b.cfg', '{a,b}/c.cfg', 'plain/r1.cfg']) {
+      const pattern = escapeSuppressionPath(path);
+      expect({ path, pattern, matches: matchSuppressionGlob(pattern, path) }).toEqual({ path, pattern, matches: true });
+      for (const other of siblings) {
+        if (other === path) continue;
+        expect({ pattern, other, matches: matchSuppressionGlob(pattern, other) }).toEqual({ pattern, other, matches: false });
+      }
+    }
+    expect(escapeSuppressionPath('a?/*/[x]{y}\\z')).toBe('a\\?/\\*/\\[x\\]\\{y\\}\\\\z');
+    // a folder pattern keeps its /** unescaped
+    expect(matchSuppressionGlob(`${escapeSuppressionPath('a?')}/**`, 'a?/deep/x.cfg')).toBe(true);
+    expect(matchSuppressionGlob(`${escapeSuppressionPath('a?')}/**`, 'ab/deep/x.cfg')).toBe(false);
+  });
+
+  test('a * entry for an escaped folder hides findings there only', () => {
+    const results = [fail('NET-1', 0), fail('NET-2', 0)];
+    const file = [{ ruleId: '*', file: 'a\\?/**', reason: 'x' }];
+    expect(applySuppressions(results, { file, filePath: 'a?/y.cfg', sourceText: 'hostname r1' }).kept).toEqual([]);
+    expect(applySuppressions(results, { file, filePath: 'ab/y.cfg', sourceText: 'hostname r1' }).kept).toHaveLength(2);
   });
 });

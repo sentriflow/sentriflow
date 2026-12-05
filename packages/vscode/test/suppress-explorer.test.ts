@@ -8,7 +8,7 @@
  * the findings the command hides at once are the ones the next scan hides.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fake, messages, quickPick, resetFake } from './fake-vscode';
@@ -90,9 +90,11 @@ patch(ws, 'getWorkspaceFolder', {
 });
 patch(ws, 'fs', {
   value: {
+    // as VS Code reports it: a link to a folder is Directory | SymbolicLink
     stat: async (uri: FakeUri) => {
       const s = statSync(uri.fsPath);
-      return { type: s.isDirectory() ? fake.FileType.Directory : fake.FileType.File };
+      const link = lstatSync(uri.fsPath).isSymbolicLink() ? fake.FileType.SymbolicLink : 0;
+      return { type: (s.isDirectory() ? fake.FileType.Directory : fake.FileType.File) | link };
     },
   },
 });
@@ -493,5 +495,113 @@ describe('the Suppressions view, remove and clear', () => {
     await scan(join(w, 'lab', 'a.cfg'), join(w, 'b.cfg'));
     expect(findings(join(w, 'lab', 'a.cfg'))).toEqual(labBefore);
     expect(findings(join(w, 'b.cfg'))).not.toContain('NET-AAA-003');
+  });
+});
+
+describe('names with glob characters, two-dot names and links', () => {
+  test('All rules on folders a?, * and [x] and the file r*.cfg hides exactly those paths', async () => {
+    const w = project({
+      'a?/y.cfg': undefined,
+      'ab/y.cfg': undefined,
+      '*/y.cfg': undefined,
+      'prod/y.cfg': undefined,
+      '[x]/y.cfg': undefined,
+      'x/y.cfg': undefined,
+      'r*.cfg': undefined,
+      'r1.cfg': undefined,
+    });
+    folders = [w];
+    const all = ['a?/y.cfg', 'ab/y.cfg', '*/y.cfg', 'prod/y.cfg', '[x]/y.cfg', 'x/y.cfg', 'r*.cfg', 'r1.cfg'].map((r) => join(w, r));
+    await scan(...all);
+    const before = all.map(findings);
+    for (const list of before) expect(list.length).toBeGreaterThanOrEqual(3);
+    for (const [target, isFolder] of [['a?', true], ['*', true], ['[x]', true], ['r*.cfg', false]] as const) {
+      pick('*');
+      reasons = ['odd names'];
+      await cmdSuppressInExplorer(uriOf(join(w, target)));
+      expect(isFolder).toBe(statSync(join(w, target)).isDirectory());
+    }
+    expect(entries(w).map((e) => e['file'])).toEqual(['a\\?/**', '\\*/**', '\\[x\\]/**', 'r\\*.cfg']);
+    const hidden = ['a?/y.cfg', '*/y.cfg', '[x]/y.cfg', 'r*.cfg'].map((r) => join(w, r));
+    const kept = ['ab/y.cfg', 'prod/y.cfg', 'x/y.cfg', 'r1.cfg'].map((r) => join(w, r));
+    const check = (): void => {
+      for (const f of hidden) expect({ f, n: findings(f).length }).toEqual({ f, n: 0 });
+      for (const f of kept) expect({ f, list: findings(f) }).toEqual({ f, list: before[all.indexOf(f)] ?? [] });
+    };
+    check();
+    await scan(...all);
+    check();
+  });
+
+  test('a folder whose name starts with two dots stays suppressed after a rescan', async () => {
+    const w = project({ '..lab/x.cfg': undefined, 'lab/x.cfg': undefined });
+    folders = [w];
+    await scan(join(w, '..lab', 'x.cfg'), join(w, 'lab', 'x.cfg'));
+    const lab = findings(join(w, 'lab', 'x.cfg'));
+    pick('*');
+    reasons = ['dots'];
+    await cmdSuppressInExplorer(uriOf(join(w, '..lab')));
+    expect(entries(w).map((e) => e['file'])).toEqual(['..lab/**']);
+    expect(findings(join(w, '..lab', 'x.cfg'))).toEqual([]);
+    await scan(join(w, '..lab', 'x.cfg'), join(w, 'lab', 'x.cfg'));
+    expect(findings(join(w, '..lab', 'x.cfg'))).toEqual([]);
+    expect(findings(join(w, 'lab', 'x.cfg'))).toEqual(lab);
+  });
+
+  test('the editor action escapes the file name too', async () => {
+    const w = project({ 'r*.cfg': undefined, 'r1.cfg': undefined });
+    folders = [w];
+    const result = await getState().suppressionManager.suppressFile(
+      { uri: uriOf(join(w, 'r*.cfg')) } as never,
+      'NET-AAA-003',
+      'lab'
+    );
+    expect(result.success).toBe(true);
+    expect(entries(w)).toEqual([{ ruleId: 'NET-AAA-003', file: 'r\\*.cfg', reason: 'lab' }]);
+    await scan(join(w, 'r*.cfg'), join(w, 'r1.cfg'));
+    expect(findings(join(w, 'r*.cfg'))).not.toContain('NET-AAA-003');
+    expect(findings(join(w, 'r1.cfg'))).toContain('NET-AAA-003');
+  });
+
+  test('a folder reached through a link is suppressed as a folder', async () => {
+    const w = project({ 'real/x.cfg': undefined });
+    symlinkSync(join(w, 'real'), join(w, 'lnk'));
+    folders = [w];
+    pick('*');
+    reasons = ['link'];
+    await cmdSuppressInExplorer(uriOf(join(w, 'lnk')));
+    expect(entries(w).map((e) => e['file'])).toEqual(['lnk/**']);
+  });
+
+  test('a suppression file that is a link is not written, and nothing is created through it', async () => {
+    const w = project({ 'a.cfg': undefined });
+    const target = join(w, '..', `outside-${caseNo}.json`);
+    symlinkSync(target, join(w, SFILE));
+    folders = [w];
+    pick('*');
+    reasons = ['lab'];
+    await cmdSuppressInExplorer(uriOf(join(w, 'a.cfg')));
+    expect(existsSync(target)).toBe(false);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.kind).toBe('error');
+    expect(messages[0]?.text).toContain('is a symbolic link and is not written');
+  });
+
+  test('when nothing is added, findings shown stay as they are', async () => {
+    const w = project({ 'a.cfg': undefined });
+    folders = [w];
+    await scan(join(w, 'a.cfg'));
+    // an entry already in the file, the diagnostics not rescanned since
+    writeFileSync(
+      join(w, SFILE),
+      JSON.stringify({ version: 1, suppressions: [{ ruleId: 'NET-AAA-003', file: 'a.cfg', reason: 'by hand' }] })
+    );
+    const before = findings(join(w, 'a.cfg'));
+    expect(before).toContain('NET-AAA-003');
+    pick('NET-AAA-003');
+    reasons = ['again'];
+    await cmdSuppressInExplorer(uriOf(join(w, 'a.cfg')));
+    expect(messages.map((m) => m.text)).toEqual(['SentriFlow: Already suppressed: 1 rule for a.cfg']);
+    expect(findings(join(w, 'a.cfg'))).toEqual(before);
   });
 });

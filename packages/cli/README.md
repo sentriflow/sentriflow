@@ -203,7 +203,7 @@ snmp-server community public RO
 
 Directives: `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable` / `sentriflow-enable` ranges and `sentriflow-disable-file`. When a rule reports several findings on one line, `RULE:word` (inline) or the `message` field (suppression file) targets the finding whose message contains that word; a bare rule ID suppresses all of them. `sentriflow-enable RULE` also ends `RULE:word` ranges.
 
-In the suppression file, `"file": "lab/**"` applies to every file under `lab`, `"file": "**"` to every file under the file's directory, and `"ruleId": "*"` to every rule (also rules added later, so use it sparingly). The suppression file is read from the current working directory only (`--suppressions <path>` picks another; `--no-suppressions` ignores all suppressions). Suppressed findings do not affect the exit code and are counted on stderr. See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
+In the suppression file, `"file": "lab/**"` applies to every file under `lab`, `"file": "**"` to every file under the file's directory, and `"ruleId": "*"` to every rule (also rules added later, so use it sparingly). A backslash before `*`, `?`, `[`, `]`, `{`, `}` or `\` makes it literal, for names that contain them (`"lab\\?/**"` covers the folder `lab?` only). The suppression file is read from the current working directory only (`--suppressions <path>` picks another; `--no-suppressions` ignores all suppressions). Suppressed findings do not affect the exit code and are counted on stderr. See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
 
 ## Output Formats
 
