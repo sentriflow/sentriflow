@@ -6526,6 +6526,28 @@ nv set interface swp1-2 storm-control broadcast 400
     spanning-tree port-type admin-edge
 `,
     },
+    'AOSCX-ROUTE-001': {
+        vendor: 'aoscx',
+        fail: `router ospf 1
+    area 0.0.0.0
+`,
+        pass: `router ospf 1
+    router-id 192.0.2.1
+    area 0.0.0.0
+`,
+    },
+    'AOSCX-ROUTE-002': {
+        vendor: 'aoscx',
+        fail: `router bgp 64512
+    neighbor 198.51.100.2 remote-as 64513
+    neighbor 198.51.100.2 password ciphertext AQBapQ==
+`,
+        pass: `router bgp 64512
+    bgp router-id 192.0.2.1
+    neighbor 198.51.100.2 remote-as 64513
+    neighbor 198.51.100.2 password ciphertext AQBapQ==
+`,
+    },
     // ---- Aruba AOS-CX: ported rules
     'ARU-HARD-001': {
         vendor: 'aoscx',
@@ -6571,8 +6593,8 @@ interface 1/1/1
     },
     'ARU-HARD-004': {
         vendor: 'aoscx',
-        fail: `ntp server 10.0.0.1 iburst
-ntp server 10.0.0.2
+        fail: `ntp server 192.0.2.1 iburst
+ntp server 192.0.2.2
 ntp enable
 interface 1/1/1
     no shutdown
@@ -6581,7 +6603,7 @@ interface 1/1/1
         pass: `ntp authentication
 ntp authentication-key 1 sha1 ciphertext AQBapQ==
 ntp trusted-key 1
-ntp server 10.0.0.1 key 1 iburst
+ntp server 192.0.2.1 key 1 iburst
 ntp enable
 interface 1/1/1
     no shutdown
@@ -6778,11 +6800,11 @@ interface 1/1/1
     'ARU-RTG-001': {
         vendor: 'aoscx',
         fail: `interface vlan 20
-    ip address 10.2.0.1/24
+    ip address 192.0.2.1/24
     ip ospf 1 area 0.0.0.0
 interface 1/1/49
     no shutdown
-    ip address 10.9.0.1/31
+    ip address 198.51.100.1/31
     ip ospf 1 area 0
     ip ospf authentication simple-text
 `,
@@ -6790,38 +6812,38 @@ interface 1/1/49
         pass: `router ospf 1
     area 0.0.0.0 authentication message-digest
 interface vlan 20
-    ip address 10.2.0.1/24
+    ip address 192.0.2.1/24
     ip ospf 1 area 0
 interface 1/1/49
     no shutdown
-    ip address 10.9.0.1/31
+    ip address 198.51.100.1/31
     ip ospf 1 area 0.0.0.1
     ip ospf authentication message-digest
     ip ospf message-digest-key 1 md5 ciphertext AQBapQ==
 interface loopback 0
-    ip address 10.255.0.1/32
+    ip address 198.51.100.254/32
     ip ospf 1 area 0.0.0.0
 `,
     },
     'ARU-RTG-002': {
         vendor: 'aoscx',
         fail: `router bgp 65000
-    bgp router-id 10.255.0.1
+    bgp router-id 192.0.2.1
     neighbor PG peer-group
     neighbor PG password ciphertext AQBapQ==
-    neighbor 10.0.0.1 remote-as 65001
-    neighbor 10.0.0.1 peer-group PG
-    neighbor 10.0.0.2 remote-as 65002
+    neighbor 198.51.100.1 remote-as 65001
+    neighbor 198.51.100.1 peer-group PG
+    neighbor 198.51.100.2 remote-as 65002
     vrf RED
-        neighbor 10.1.0.1 remote-as 65003
+        neighbor 198.51.100.3 remote-as 65003
 `,
         failCount: 2,
         pass: `router bgp 65000
-    bgp router-id 10.255.0.1
-    neighbor 10.0.0.2 remote-as 65002
-    neighbor 10.0.0.2 password ciphertext AQBapQ==
+    bgp router-id 192.0.2.1
+    neighbor 198.51.100.2 remote-as 65002
+    neighbor 198.51.100.2 password ciphertext AQBapQ==
     address-family ipv4 unicast
-        neighbor 10.0.0.2 activate
+        neighbor 198.51.100.2 activate
     exit-address-family
 `,
     },
@@ -6830,12 +6852,12 @@ interface loopback 0
         fail: `vsx
     inter-switch-link lag 256
     role primary
-    keepalive peer 10.0.0.2 source 10.0.0.1
+    keepalive peer 192.0.2.2 source 192.0.2.1
 `,
         pass: `vsx
     inter-switch-link lag 256
     role primary
-    keepalive peer 10.0.0.2 source 10.0.0.1 vrf KA
+    keepalive peer 192.0.2.2 source 192.0.2.1 vrf KA
 `,
     },
     'ARU-MACSEC-001': {
