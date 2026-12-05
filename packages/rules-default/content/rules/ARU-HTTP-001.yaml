@@ -1,2 +1,19 @@
-title: "HTTP server should be disabled in favor of HTTPS"
+title: "Plain-text web management (HTTP) should be turned off"
+checks: |
+  Reads a recognised AOS-Switch configuration (one with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists). It passes when any top-level line reads exactly `no web-management` or `no web-management plaintext`, wherever that line is. Otherwise a `web-management` or `web-management plaintext` line is a `warning` at that line, and with neither, the rule reports one `warning`, marked absent, at the first line. `web-management ssl` is not read: the rule does not check that encrypted web management is on. A fragment without AOS-Switch statements gets no result.
+
+  HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists web browser access as on by default and documents `no web-management` as the command that stops web access over the Hypertext Transfer Protocol (HTTP) on port 80 (p. 665). It documents `web-management ssl` as the command that turns on web management over Secure Sockets Layer (SSL) or Transport Layer Security (TLS) (p. 552). `web-management plaintext` and `no web-management plaintext` appear neither in that guide nor in the AOS-S 16.11 Management and Configuration Guide for the 2930M/F, which shows `web-management` with a `listen` option (pp. 731-732). Any other line that starts with `no web-management`, such as one with a `listen` option, is not read.
+why: |
+  HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists Telnet and web browser access (the WebAgent) as on by default, and warns that these default ways of managing the switch remotely are plain-text protocols that send passwords in a form that is easy to capture. The same table lists Secure Sockets Layer (SSL) web access as off by default. It advises remote access over encrypted protocols such as Secure Shell (SSH) and SSL instead. Until Telnet and plain web access are turned off, the guide treats the switch's access protection as unfinished. With `web-management ssl`, the switch serves its web interface over SSL or Transport Layer Security (TLS): it proves its identity to the browser with a server certificate and encrypts the session, and users then log in with their passwords.
+sources:
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): access security defaults, Telnet and web browser access, p. 665"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): access security defaults, SSL, p. 666"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): Configuring Secure Sockets Layer, p. 550"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): web-management ssl, p. 552"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): application server commands, pp. 731-732"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
 topic: http-management

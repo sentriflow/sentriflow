@@ -1,13 +1,15 @@
-title: "SSH should be enabled"
+title: "SSH should not be turned off by a no ip ssh line"
 checks: |
-  Reads a recognised AOS-Switch configuration (one with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists) for `no ip ssh`, which turns the SSH server off. That line is one `error`. Without it, the rule passes at the first line: the SSH server is on by default and only `no ip ssh` is written to the configuration (community evidence, not confirmed by a primary source). A fragment without AOS-Switch statements gets no result.
+  Reads a recognised AOS-Switch configuration (one with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists) for a top-level line that reads exactly `no ip ssh`, which turns the Secure Shell (SSH) server off. That line is one `error`, and a later `ip ssh` line does not clear it. Without it, the rule passes at the first line: HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R says SSH is on by default for both IPv4 and IPv6 (p. 513) and lists it as enabled in its table of defaults (p. 666). `no ip ssh` followed by more words, such as a `listen` option, is not read. A fragment without AOS-Switch statements gets no result.
 
   Telnet is reported by ARU-SEC-003. On AOS-CX, the SSH server is judged by ARU-SEC-001.
 why: |
-  SSH gives remote management of a switch an encrypted channel. RFC 4251, which sets out the architecture of the SSH protocol, says its transport layer authenticates the server and protects the session with encryption and integrity checks, and that it keeps passwords and other secret login data confidential. The RFC adds that even when the server's host key is not checked on first contact, SSH is far more secure than older remote login protocols such as Telnet.
+  SSH gives remote management of a switch an encrypted channel. HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R describes SSH on these switches as doing the job of Telnet, but with sessions that are encrypted and authenticated. RFC 4251, which sets out the architecture of the SSH protocol, says its transport layer authenticates the server and protects the session with encryption and integrity checks, and that it keeps passwords and other secret login data confidential. The RFC adds that even when the server's host key is not checked on first contact, SSH is far more secure than older remote login protocols such as Telnet.
 sources:
   - title: "RFC 4251: The Secure Shell (SSH) Protocol Architecture"
     url: https://www.rfc-editor.org/rfc/rfc4251
-checked:
-  against: https://www.rfc-editor.org/rfc/rfc4251
-  date: 2026-12-04
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): Configuring Secure Shell (SSH) and ip ssh, pp. 513-514"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): access security defaults, SSH, p. 666"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+topic: ssh-service
