@@ -184,8 +184,8 @@ const say = (text: string): void => {
 };
 const rowOf = (b: HTMLButtonElement): Element => b.parentElement ?? b;
 
-/** The first `k` findings, worst first, then how many more there are and how to see them all, in the words of the input used. */
-function tipHtml(all: readonly UiFinding[], k: number): string {
+/** The first `k` findings, worst first, then (with `note`) how many more there are and how to see them all, in the words of the input used. */
+function tipHtml(all: readonly UiFinding[], k: number, note = true): string {
   const on = shownLevels();
   const more = all.length - k;
   const items = all
@@ -196,8 +196,8 @@ function tipHtml(all: readonly UiFinding[], k: number): string {
     )
     .join('');
   const act = how === 'touch' ? 'tap again' : how === 'mouse' ? 'click the icon' : 'press Enter';
-  const note = more ? `and ${more} more on this line — ${act} to see all in the list` : how === 'touch' ? 'Tap again to show in the list.' : '';
-  return `<ul>${items}</ul>${note ? `<p class="gtip-note">${note}</p>` : ''}`;
+  const says = !note ? '' : more ? `and ${more} more on this line — ${act} to see all in the list` : how === 'touch' ? 'Tap again to show in the list.' : '';
+  return `<ul>${items}</ul>${says ? `<p class="gtip-note">${says}</p>` : ''}`;
 }
 
 /**
@@ -213,7 +213,7 @@ function place(pick: boolean): boolean {
   const vh = document.documentElement.clientHeight;
   const below = row.bottom + 4 + h <= vh - 8;
   const above = row.top - 4 - h >= 8;
-  if (pick) under = below || (!above && vh - row.bottom >= row.top);
+  if (pick) under = below || !above;
   const box = play.getBoundingClientRect();
   tip.style.left = `${gutter.getBoundingClientRect().right + 4 - box.left}px`;
   tip.style.top = `${(under ? row.bottom + 4 : row.top - 4 - h) - box.top}px`;
@@ -221,56 +221,73 @@ function place(pick: boolean): boolean {
 }
 
 /**
- * Opens the popup: up to 3 findings, as many as fit, and always the first one's message (clamped
- * to two lines when nothing more fits; the list has it in full). When the popup is kept up while
- * the page scrolls (`still`) and no longer fits, it closes. True when shown.
+ * Opens the popup, fully on screen or not at all. It tries, until one fits beside the line: up to
+ * 3 findings with the note, fewer, then the first one without the note, its message clamped from
+ * 5 lines down to 1 (the list has it in full). When none fits, no popup opens, but the mark's
+ * description (#gtip, hidden) still holds the findings. A line not wholly in view is first
+ * scrolled in, so the browser's own focus scroll does not move it afterwards; not while the page
+ * scrolls (`still`). True when shown.
  */
 function showTip(b: HTMLButtonElement, still = false): boolean {
-  clearTimeout(tipTimer);
+  stay();
   tipFor = b;
   const line = rowOf(b);
-  if (!still && !inView(line)) line.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  if (!still && !inView(line, true)) line.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   const all = marked.get(Number(b.dataset['mark'])) ?? [];
   tip.style.maxWidth = `${Math.min(448, document.documentElement.clientWidth - gutter.getBoundingClientRect().right - 12)}px`;
+  // Opened by the pointer alone, it lets clicks through to what is under it (it stays while the pointer is over it).
+  tip.classList.toggle('hover', how === 'mouse' && document.activeElement !== b);
   tip.hidden = false;
-  for (let pass = 0; pass < 2; pass++) {
-    tip.classList.toggle('tight', pass > 0);
-    for (let k = pass ? 1 : Math.min(3, all.length); k > 0; k--) {
-      tip.innerHTML = tipHtml(all, k);
-      if (place(true)) return true;
-    }
+  const tries: [number, boolean, number][] = [];
+  for (let k = Math.min(3, all.length); k > 0; k--) tries.push([k, true, 5]);
+  for (let lines = 5; lines > 0; lines--) tries.push([1, false, lines]);
+  for (const [k, note, lines] of tries) {
+    tip.style.setProperty('--clamp', String(lines));
+    tip.innerHTML = tipHtml(all, k, note);
+    if (place(true)) return true;
   }
-  if (still) hideTip();
-  return !still;
+  tip.innerHTML = tipHtml(all, Math.min(3, all.length));
+  hideTip();
+  return false;
 }
 
-/** Whether a gutter line is in the visible part of the editor. */
-function inView(line: Element): boolean {
+/** Whether a gutter line is in the visible part of the editor (`whole`: all of it). */
+function inView(line: Element, whole = false): boolean {
   const row = line.getBoundingClientRect();
   const ed = editor.getBoundingClientRect();
-  return row.bottom > Math.max(ed.top, 0) && row.top < Math.min(ed.bottom, document.documentElement.clientHeight);
+  const top = Math.max(ed.top, 0);
+  const bottom = Math.min(ed.bottom, document.documentElement.clientHeight);
+  return whole ? row.top >= top && row.bottom <= bottom : row.bottom > top && row.top < bottom;
 }
 
-/** After a scroll (the page, the editor or the textarea) or a resize: the popup follows its line, fits again when it no longer fits, or closes when the line leaves the view. */
+/** After a scroll (the page, the editor or the gutter following the textarea): the popup follows its line, fits again or closes when it no longer fits, and closes when the line leaves the view. */
 function track(): void {
   if (!tipFor) return;
   if (!inView(rowOf(tipFor))) return hideTip();
   if (!place(false)) showTip(tipFor, true);
 }
 
+/** Closes the popup; its content stays, as the description of the mark that had it. */
 function hideTip(): void {
-  clearTimeout(tipTimer);
+  stay();
   tipFor = undefined;
+  pressing = false;
   tip.hidden = true;
-  tip.innerHTML = '';
 }
 
 /** The pointer left the mark or the popup: close unless it moved onto the other, or the mark has focus. */
 function leave(): void {
-  clearTimeout(tipTimer);
+  if (tipTimer) return;
   tipTimer = setTimeout(() => {
+    tipTimer = undefined;
     if (tipFor && document.activeElement !== tipFor) hideTip();
   }, 150);
+}
+
+/** The pointer is on the mark or the popup again: it stays. */
+function stay(): void {
+  clearTimeout(tipTimer);
+  tipTimer = undefined;
 }
 
 /** Makes `b` the gutter's tab stop. */
@@ -542,21 +559,37 @@ gutter.addEventListener('pointerover', (e) => {
   const b = markOf(e.target);
   if (!b || e.pointerType === 'touch') return;
   how = 'mouse';
-  if (b === tipFor) clearTimeout(tipTimer);
+  if (b === tipFor) stay();
   else showTip(b);
 });
 gutter.addEventListener('pointerout', (e) => {
   if (markOf(e.target) && !tip.contains(e.relatedTarget as Node | null)) leave();
 });
-tip.addEventListener('pointerover', () => clearTimeout(tipTimer));
+tip.addEventListener('pointerover', stay);
 tip.addEventListener('pointerleave', leave);
-// A press inside the popup (to select its text) keeps it open, and gives the focus back to its mark on release.
+// A popup that lets the pointer through gets no pointer events: whether the pointer is over it comes from its box.
+addEventListener('pointermove', (e) => {
+  if (!tipFor || !tip.classList.contains('hover')) return;
+  const r = tip.getBoundingClientRect();
+  const over = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  if (over || markOf(e.target) === tipFor) stay();
+  else leave();
+});
+// A press inside the popup (to select its text) keeps it open, and gives the focus back to its mark when it
+// ends: on release for a mouse, on the click for a touch (whose mouse events come after the release).
 tip.addEventListener('pointerdown', () => {
   pressing = true;
   held = document.activeElement === tipFor ? tipFor : undefined;
 });
-addEventListener('pointerup', () => {
+const release = (): void => {
   if (pressing) held?.focus({ preventScroll: true });
+  pressing = false;
+};
+addEventListener('pointerup', (e) => {
+  if (e.pointerType !== 'touch') release();
+});
+tip.addEventListener('click', release);
+addEventListener('pointercancel', () => {
   pressing = false;
 });
 gutter.addEventListener('focusin', (e) => {
@@ -564,6 +597,7 @@ gutter.addEventListener('focusin', (e) => {
   if (!b) return;
   setRove(b);
   if (b !== tipFor) showTip(b);
+  else tip.classList.remove('hover');
 });
 gutter.addEventListener('focusout', (e) => {
   if (markOf(e.target) === tipFor && !pressing) hideTip();
@@ -571,8 +605,8 @@ gutter.addEventListener('focusout', (e) => {
 gutter.addEventListener('click', (e) => {
   const b = markOf(e.target);
   if (!b) return;
-  if (e.detail && how === 'touch' && !wasOpen) showTip(b);
-  else showLine(b);
+  // A tap opens the popup; when none fits beside the line, it filters the list at once.
+  if (!(e.detail && how === 'touch' && !wasOpen && showTip(b))) showLine(b);
 });
 gutter.addEventListener('keydown', (e) => {
   const b = markOf(e.target);
@@ -609,7 +643,8 @@ showAll.addEventListener('click', () => {
   onlyLine = 0;
   say(`Showing ${applyFilters()} of ${list.children.length} findings`);
   const first = list.querySelector<HTMLElement>(`.f[data-line="${line}"]:not([hidden])`);
-  if (!first) return;
+  // The severity filters hide all of the line's findings: the focus goes to the findings heading.
+  if (!first) return heading.focus();
   first.scrollIntoView({ block: 'nearest' });
   focusItem(first);
 });

@@ -509,8 +509,9 @@ button.f-line:hover { color: var(--text); text-decoration-thickness: 2px; }
 .gtip-id { font: 600 0.8125rem var(--font-mono); margin-left: var(--s1); }
 .gtip em, .gtip-note { color: var(--muted); font-size: 0.8125rem; }
 .gtip p { margin-top: 0.15rem; overflow-wrap: anywhere; }
-.gtip li p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-clamp: 5; overflow: hidden; }
-.gtip.tight li p { -webkit-line-clamp: 2; line-clamp: 2; }
+.gtip li p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--clamp, 5); line-clamp: var(--clamp, 5); overflow: hidden; }
+/* Opened by hovering only: clicks go through to what is under it. */
+.gtip.hover { pointer-events: none; }
 .gtip ul + .gtip-note { margin-top: var(--s2); }
 /* The line filter a gutter mark sets: "Line 8 · 6 findings · Show all". */
 .linef { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); align-items: center; font-size: 0.9375rem; }
