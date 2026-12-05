@@ -318,7 +318,7 @@ export const AdminTimeoutRequired: IRule = {
 };
 
 /**
- * FGT-SYS-005: Admin lockout threshold and strong crypto should be set
+ * FGT-SYS-005: Admin lockout threshold should be 5 or less and strong crypto enabled
  *
  * Judges only these two `config system global` settings; the password policy
  * itself (`config system password-policy`) is FGT-MGMT-004. admin-lockout-threshold defaults to 3 and strong-crypto to enable (FortiOS

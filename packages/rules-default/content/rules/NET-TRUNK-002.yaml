@@ -18,5 +18,5 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
-  date: 2026-12-04
+  date: 2026-12-05
 topic: native-vlan

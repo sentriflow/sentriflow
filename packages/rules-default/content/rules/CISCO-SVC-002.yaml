@@ -2,7 +2,7 @@ title: "No line may turn on small servers, finger, BOOTP, PAD or the other liste
 checks: |
   Reads every line on Cisco IOS that starts with `service`, `ip finger` or `ip bootp server`. These are each an `error`, one finding per line, with or without arguments: `service tcp-small-servers`, `service udp-small-servers`, `ip finger`, `service finger`, `ip bootp server`, `service config` and `service pad`. Other `service` lines, such as `service timestamps`, `service password-encryption` or `service call-home`, pass, and `boot network` lines are not read.
 
-  Only lines that turn a service on are judged. The `no` forms, such as `no service pad`, are not read, and a service that is on because of the release's default, with no line in the configuration, is not found: the Cisco pages read give the commands that turn these services off, not their defaults. The HTTP server is checked by NET-MGMT-005.
+  Only lines that turn a service on are judged. The `no` forms, such as `no service pad`, are not read, and a service that is on because of the release's default, with no line in the configuration, is not found: the defaults differ by release (the guide says the small servers are off from IOS 12.0 and finger in releases later than 12.1(5)), and for the other services it gives only the command that turns them off. The HTTP server is checked by NET-MGMT-005.
 why: |
   Cisco's IOS hardening guide says to disable any unnecessary service, as a security best practice. Unneeded services, particularly those that run over the User Datagram Protocol (UDP), seldom serve a legitimate need, yet an attacker can use them for denial-of-service (DoS) and other attacks that packet filtering would otherwise stop.
 
@@ -12,5 +12,5 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
 checked:
   against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: unused-services

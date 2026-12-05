@@ -14,7 +14,9 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
   - title: "Cisco: Campus Network for High Availability Design Guide"
     url: https://www.cisco.com/c/en/us/td/docs/solutions/Enterprise/Campus/HA_campus_DG/hacampusdg.html
+  - title: "Cisco: Configuring IEEE 802.1Q Tunneling, Layer 2 Configuration Guide, IOS XE 17.12 (Catalyst 9300)"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_ieee_802_1q_tunneling.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
-  date: 2026-12-04
+  date: 2026-12-05
 topic: access-port-mode

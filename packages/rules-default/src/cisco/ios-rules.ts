@@ -2594,8 +2594,8 @@ export const CiscoSnmpv3AuthPriv: IRule = {
  * CISCO-SVC-002: Listed services must not be turned on by a configuration line
  *
  * Judges the lines that turn a listed service on. A service that is on by the
- * release's default, with no line, is not judged: no Cisco page read gives
- * those defaults.
+ * release's default, with no line, is not judged: the defaults differ by
+ * release, so a configuration line is the only evidence.
  */
 export const CiscoNoDangerousServices: IRule = {
   id: 'CISCO-SVC-002',

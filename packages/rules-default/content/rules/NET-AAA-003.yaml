@@ -1,6 +1,6 @@
 title: "Privileged access must use enable secret, not enable password"
 checks: |
-  Reads every line that starts with `enable` on Cisco IOS. Each `enable password` line is an `error`, whether the password is in cleartext or type 7; the message says when it is type 7.
+  Reads every line that starts with `enable` on Cisco IOS. Each `enable password` line is an `error`, whether the password is in cleartext or type 7; for `enable password 7 <hash>` the message says it is type 7 (the `level <n>` form gets the general message).
 
   On an `enable secret` line the hash type is the digit after `secret` (after `level <n>` when there is one), or the algorithm named by `algorithm-type`. Type 4 is an `error`. Type 5, which is MD5 and also what `algorithm-type md5` gives, is a `warning` whose message names types 8 and 9. Types 8 and 9, also given by `algorithm-type sha256` and `algorithm-type scrypt`, pass. A value with no type, or type 0, is cleartext that the device stores as a hash when it reads the line; it passes, and the message says that the stored hash type depends on the release. A configuration with no `enable` line gets no result.
 
@@ -18,5 +18,5 @@ sources:
     url: https://sec.cloudapps.cisco.com/security/center/content/CiscoSecurityAdvisory/cisco-sa-20130318-type4
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/security/d1/sec-d1-cr-book/sec-cr-e1.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: plaintext-passwords

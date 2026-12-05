@@ -1,6 +1,6 @@
 title: "OSPF processes should have an explicit router-id"
 checks: |
-  Reads each `router ospf` and `ipv6 router ospf` section on Cisco IOS and NX-OS; `router ospfv3` sections are read too, because their first line starts the same way. A process with no line starting `router-id` directly under it is a `warning`, at its first line; the message names the process, such as `1` or `1 vrf EXAMPLE`, and says IPv6 for an `ipv6 router ospf` process. On NX-OS, a `vrf <name>` section inside a process sets its routing parameters apart from the process, so a `vrf` section with no `router-id` line of its own is a `warning` too, at the `vrf` line, and the message names the VRF. Each process and VRF is judged on its own, so a configuration with two processes and one `router-id` gets one finding. The `address-family` sections of a `router ospfv3` process are not judged on their own.
+  Reads each `router ospf` and `ipv6 router ospf` section on Cisco IOS and NX-OS; `router ospfv3` sections are read too, because their first line starts the same way. A process with no line starting `router-id` directly under it is a `warning`, at its first line; the message names the process, such as `1` or `1 vrf EXAMPLE`, and says IPv6 for an `ipv6 router ospf` process. On NX-OS, a `vrf <name>` section inside a process can carry its own `router-id` line, as Cisco's Layer 3 virtualization example shows, so a `vrf` section with no `router-id` line of its own is a `warning` too, at the `vrf` line, and the message names the VRF. Each process and VRF is judged on its own, so a configuration with two processes and one `router-id` gets one finding. The `address-family` sections of a `router ospfv3` process are not judged on their own.
 
   The value of the router ID is not checked, and neither is whether two routers use the same one.
 why: |
@@ -12,7 +12,11 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/23862-duplicate-router-id-ospf.html
   - title: "Cisco IOS IP Routing: OSPF Command Reference, OSPF Commands: ip ospf fast-reroute per-prefix through R"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_ospf/command/iro-cr-book/ospf-i1.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Guide: OSPFv2 (10.6)"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Guide, Release 6.x: Configuring Layer 3 Virtualization"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/6-x/unicast/configuration/guide/l3_cli_nxos/l3_virtual.html
 checked:
   against: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/23862-duplicate-router-id-ospf.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: ospf-router-id

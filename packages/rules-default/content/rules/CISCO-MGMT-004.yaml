@@ -1,6 +1,6 @@
 title: "SSH must be set to version 2"
 checks: |
-  Judges the whole configuration once on Cisco IOS. SSH counts as in use when there is an `ip ssh` line, a `crypto key generate` line, or a `line vty` whose `transport input` names `ssh` or `all` (which selects every protocol, SSH included), in any order. With SSH in use and no `ip ssh version 2` line, the rule reports an `error` at the first line of the configuration, marked as a missing setting. `ip ssh version 1` is an `error` at that line, and `ip ssh version 2` passes.
+  Judges the whole configuration once on Cisco IOS. SSH counts as in use when there is an `ip ssh` line, a `crypto key generate` line, or a `line vty` whose `transport input` names `ssh` or `all` (the rule counts `all` as including SSH), in any order. With SSH in use and no `ip ssh version 2` line, the rule reports an `error` at the first line of the configuration, marked as a missing setting. `ip ssh version 1` is an `error` at that line, and `ip ssh version 2` passes.
 
   A configuration whose `version` line is 17.10 or later passes without the line, because those IOS XE releases do not support SSH 1.99. A configuration with no sign of SSH gets no result. A fragment with no `hostname` or `version` line is not reported for the missing line. Which transports the VTY lines accept is checked by NET-MGMT-001.
 why: |
@@ -14,5 +14,5 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/sec-vpn/b-security-vpn/m_sec-secure-shell-v2-0.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/sec-vpn/b-security-vpn/m_sec-secure-shell-v2-0.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: ssh-version

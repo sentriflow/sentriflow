@@ -16,5 +16,5 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/validation-edit-routing-options.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/bgp_origin_validation.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: rpki-origin-validation

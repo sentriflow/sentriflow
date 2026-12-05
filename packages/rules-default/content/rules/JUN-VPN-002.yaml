@@ -22,5 +22,5 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/en_US/junos12.1x47/topics/reference/configuration-statement/security-edit-proposal-set-ipsec.html
 checked:
   against: https://www.rfc-editor.org/rfc/rfc8221
-  date: 2026-12-04
+  date: 2026-12-05
 topic: ipsec-encryption

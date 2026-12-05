@@ -1,6 +1,6 @@
 title: "Interfaces described as WAN or external should enable Unicast Reverse Path Forwarding"
 checks: |
-  Reads each `interface` on Cisco IOS and Cisco NX-OS that is not shut down, a Loopback or a Tunnel. On NX-OS an Ethernet or Vlan interface is in service only with `no shutdown`, because those ports are down by default on Nexus 9000 switches; other interfaces are in service unless they are `shutdown`. On platforms whose Ethernet ports are enabled by default, such as the Nexus 5000 family, a port in service without `no shutdown` is therefore not judged. Only an interface described as WAN or external is judged: a whole word of its `description` is `wan`, `internet`, `isp`, `external`, `outside`, `border` or `edge`. Such an interface without `ip verify unicast source reachable-via` (strict `rx` or loose `any`) is a `warning`. Either mode passes.
+  Reads each `interface` on Cisco IOS and Cisco NX-OS that is not shut down, a Loopback or a Tunnel. On NX-OS an Ethernet or Vlan interface is in service only with `no shutdown`: Cisco's Nexus 9000 guides list Ethernet and Layer 3 interfaces as shut down by default, and the rule treats Vlan interfaces the same way, which no page read states. Other interfaces are in service unless they are `shutdown`. On platforms whose Ethernet ports are enabled by default, such as the Nexus 5000 family, a port in service without `no shutdown` is therefore not judged. Only an interface described as WAN or external is judged: a whole word of its `description` is `wan`, `internet`, `isp`, `external`, `outside`, `border` or `edge`. Such an interface without `ip verify unicast source reachable-via` (strict `rx` or loose `any`) is a `warning`. Either mode passes.
 
   Interfaces without such a description are not judged, whatever their address; the result is a pass whose message says "Not judged" and lists these words. Neither is an NX-OS Layer 2 interface: one with a `switchport` line, or any interface without `no switchport` when the last top-level `system default switchport` or `no system default switchport` line is `system default switchport`. The rule reads only the IPv4 command, not `ipv6 verify unicast`.
 why: |
@@ -12,7 +12,13 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc3704
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  - title: "Cisco Nexus 9000 NX-OS Interfaces Guide: Basic Interface Parameters"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-105x/m_configuring_basic_interface_parameters_93x.html
+  - title: "Cisco Nexus 9000 NX-OS Interfaces Guide: Layer 3 Interfaces"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-105x/m_configuring_layer_3_interfaces_9x.html
+  - title: "Cisco Nexus 5000 NX-OS Layer 2 Switching Guide, 5.1(3)N1(1): Ethernet Interfaces"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus5000/sw/layer2/513_n1_1/b_Cisco_n5k_layer2_config_gd_rel_513_N1_1/b_Cisco_n5k_layer2_config_gd_rel_513_N1_1_chapter_011.html
 checked:
   against: https://www.rfc-editor.org/rfc/rfc3704
-  date: 2026-12-03
+  date: 2026-12-05
 topic: urpf
