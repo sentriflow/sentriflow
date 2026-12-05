@@ -107,8 +107,11 @@ describe('content files in the repository', () => {
         expect(content.rules.get('JUN-MGMT-008')?.knownIssue).toContain('ports { console log-out-on-disconnect; }');
         // HUAWEI-VTY-002 reports a VTY block without `protocol inbound`, though SSH is the default.
         expect(content.rules.get('HUAWEI-VTY-002')?.knownIssue).toContain('support SSH by default');
+        // HUAWEI-SYS-001 reports only an empty `sysname` line; HUAWEI-CTRL-001 reports a default that is on.
+        expect(content.rules.get('HUAWEI-SYS-001')?.knownIssue).toContain('which VRP does not write');
+        expect(content.rules.get('HUAWEI-CTRL-001')?.knownIssue).toContain('enabled by default in V200R009 and later');
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
-        expect(marked.sort()).toEqual([...ids, 'HUAWEI-VTY-002', 'JUN-MGMT-008'].sort());
+        expect(marked.sort()).toEqual([...ids, 'HUAWEI-CTRL-001', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008'].sort());
     });
 
     it('lists every vendor, Tier 1 first', () => {

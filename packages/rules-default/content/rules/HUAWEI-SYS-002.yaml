@@ -1,1 +1,19 @@
-title: "NTP must be configured"
+title: "A configuration should name an NTP server and not run `ntp-service disable`"
+checks: |
+  Judges a Huawei VRP (Versatile Routing Platform) configuration once, at its first line, and reads the lines outside interface blocks. It looks for an NTP (Network Time Protocol) server: an `ntp-service unicast-server <address>` line, also in the forms `ntp-service ipv6 unicast-server <address>` and `ntp-service unicast-server ipv6 <address>`, and with or without `vpn-instance <name>`. A `unicast-server` line under a bare `ntp-service` line counts too. A later `undo ntp-service unicast-server <address>` line takes that server away; a server with `vpn-instance` is taken away only by an `undo` line that names the same instance. Without a server, the rule reports one `warning` at the first line, marked absent. When only `ntp-service unicast-peer` lines are present, the message says that a peer is not a server. In a text without a `sysname` line, this finding is dropped and the rule passes the text as not a whole configuration.
+
+  Of the `ntp-service disable` and `undo ntp-service disable` lines, the last one decides. When it is `ntp-service disable`, that line gets a `warning` in place of the server check, also in a text without a `sysname` line. A server line or an `ntp-service disable` line inside an interface block is not read.
+
+  None of the Huawei guides read for these pages documents the NTP client commands, `ntp-service disable` or whether NTP runs by default. That includes the command in the rule's fix text. The web-based guide's system time page only has you add the address of a remote NTP server (Web-based Configuration Guide, p. 526).
+why: |
+  RFC 5905 specifies version 4 of the Network Time Protocol (NTP), which carries time from primary servers to other servers and their clients, across private networks and the Internet, and keeps their system clocks in step (Section 1).
+
+  The syslog standard, RFC 5424, lets a device add a mark to its messages saying whether its clock follows a reliable time source outside the device, such as NTP. The mark tells a reader how far the message's timestamp can be trusted (Section 7.1).
+sources:
+  - title: "Huawei S5700 and S6700 Web-based Configuration Guide (V200R024C10): system time settings, p. 526"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100457606
+  - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
+    url: https://www.rfc-editor.org/rfc/rfc5905
+  - title: "RFC 5424: The Syslog Protocol"
+    url: https://www.rfc-editor.org/rfc/rfc5424
+topic: ntp-server

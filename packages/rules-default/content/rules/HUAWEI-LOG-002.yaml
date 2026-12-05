@@ -1,1 +1,11 @@
-title: "Remote syslog server should be configured"
+title: "A configuration should send its logs to a log host with `info-center loghost`"
+checks: |
+  Judges a Huawei VRP (Versatile Routing Platform) configuration once, at its first line, and reads the lines outside interface blocks. It looks for an `info-center loghost <host>` line, the host given as an IPv4 address, as `ipv6 <address>` or as `domain <name>`, with or without `vpn-instance <name>`. `info-center loghost source <interface>`, and a line whose next word is `transport` or `ssl-policy`, do not name a host. A later `undo info-center loghost <host>` line takes that host away; a host with `vpn-instance` is taken away only by an `undo` line that names the same instance. Without a host, the rule reports one `warning` at the first line, marked absent. In a text without a `sysname` line, this finding is dropped and the rule passes the text as not a whole configuration.
+
+  The rule does not read the options after the host. The Security Hardening Guide's `transport tcp ssl-policy <name>`, which sends the logs over TCP (Transmission Control Protocol) protected by an SSL (Secure Sockets Layer) policy (p. 41), is neither required nor judged. The rule also passes a log host alongside an `undo info-center enable` line, which HUAWEI-LOG-001 judges.
+why: |
+  So that you can read what a switch at a remote site records, the Security Hardening Guide has it send its information to a log host, where you view it, and configures this with `info-center loghost`. For more secure transfer of the logs, it adds an SSL policy over TCP, a parameter that V200R005 and later versions offer. The guide lists this among its level-2 hardening policies, which it marks optional (p. 41).
+sources:
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): information center security, pp. 41-42"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+topic: remote-syslog
