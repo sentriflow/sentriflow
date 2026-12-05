@@ -1,1 +1,9 @@
-title: "Limit number of SSIDs per radio"
+title: "AP groups with more than four virtual APs get a warning"
+checks: |
+  Reads each AOS 8 access point (AP) group (`ap-group`) and counts the different names on its lines that contain `virtual-ap`, ignoring case, so a name listed twice counts once. It reports a `warning` on the group when there are more than four; four or fewer pass. The count is per AP group: the rule does not read which radio or band each virtual AP uses, although its remediation speaks of service set identifiers (SSIDs) per radio.
+
+  The limit of four is the rule's own. In HPE's AOS 8 CLI reference, an AP group takes one or more `virtual-ap` lines, one for each wireless LAN (WLAN), and the entry gives no upper number (p. 258).
+sources:
+  - title: "AOS-8 CLI Reference Guide: ap-group virtual-ap, pp. 255, 258"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+topic: ap-group-virtual-ap-count

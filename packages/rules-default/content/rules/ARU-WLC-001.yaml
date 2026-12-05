@@ -1,1 +1,11 @@
-title: "Control Plane Security (CPsec) should be enabled"
+title: "Control plane security should not be turned off with no cpsec-enable"
+checks: |
+  Reads the AOS 8 control plane security (CPsec) block (`control-plane-security`) and reports a `warning` on a `no cpsec-enable` line in it. Any other content passes, and a configuration without the block gets no result. HPE's AOS 8 CLI reference lists CPsec as enabled by default and gives `no cpsec-enable` as the way to turn it off (p. 491), so the rule judges only that explicit line. It does not read the lines that decide which access points (APs) receive certificates (`auto-cert-prov`, `auto-cert-allow-all`, `auto-cert-allowed-addrs`, p. 490).
+why: |
+  HPE's AOS 8 user guide describes control plane security (CPsec) as IPsec between an AOS 8 managed device and its campus and remote access points (APs), with certificates that the managed device issues to its APs (p. 62). Campus APs and remote APs each have their own allowlist on the managed device, which you use to admit new APs or to cut off ones you suspect are rogue (p. 62). The CLI reference adds that, with CPsec on, only APs you have marked as valid get a certificate from the managed device (p. 490).
+sources:
+  - title: "AOS-8 CLI Reference Guide: control-plane-security, pp. 490-491"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "AOS-8 User Guide: Control Plane Security, p. 62"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
+topic: control-plane-security

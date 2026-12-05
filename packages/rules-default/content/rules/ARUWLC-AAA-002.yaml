@@ -1,1 +1,13 @@
-title: "AAA RADIUS server must have key configured"
+title: "RADIUS server profiles should have a line starting with key"
+checks: |
+  Reads each AOS 8 Remote Authentication Dial-In User Service (RADIUS) server profile (`aaa authentication-server radius`) and reports an `error` on the profile when no line in it starts with `key`. Any such line passes, including a bare `key` with no value. The secret itself is not read, so its length is not judged and no finding shows it. The finding's message shows `undefined` where the profile name belongs.
+
+  In HPE's AOS 8 CLI reference, `key` holds the secret that the Mobility Conductor and the server share, up to 128 characters (p. 39). The rule does not consider RadSec, which carries RADIUS over TCP and TLS: a profile turns it on with `enable-radsec` (p. 39) and sets it up with the `radsec-` lines (p. 40), and the rule judges such a profile on its `key` line like any other.
+why: |
+  RFC 2865, which defines RADIUS, has the client (here the Mobility Conductor) and the server prove their messages to each other with a secret that both hold and that never travels on the network (section 1). The server's replies carry a hash computed over the secret, and a user's password in a request is hidden by combining it with a hash of the secret (sections 3 and 5.2). A server drops, without answering, any request from a client it holds no secret for (section 2). The RFC forbids an empty secret, since anyone could then forge packets, and prefers one of 16 octets or more (section 3).
+sources:
+  - title: "AOS-8 CLI Reference Guide: aaa authentication-server radius key, enable-radsec and RadSec lines, pp. 38-40"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "RFC 2865: Remote Authentication Dial In User Service (RADIUS)"
+    url: https://www.rfc-editor.org/rfc/rfc2865
+topic: radius-shared-secret
