@@ -4,11 +4,11 @@ checks: |
 
   An object counts as used when a command the rule knows refers to it, and also when its name appears as a word on any other configuration line, apart from its own definitions, the entries under them, comments, and `description` and `remark` lines. So an object named by a command the rule does not know is not reported, and a prefix-list matched by a route-map counts as used even when that route-map is unused. Names are compared exactly. The rule judges the whole configuration once, so it does not run on a snippet such as an editor selection.
 why: |
-  Cisco's ACL guide says an access list may be configured, but it does not take effect until it is applied to an interface or a line, or referenced by another command that accepts an access list.
+  Cisco's ACL guide says that configuring an access list is not enough on its own: the list has no effect until it is applied to an interface or a line, or another command that accepts an access list refers to it.
 sources:
   - title: "Cisco IOS Security Configuration Guide: Access Control Lists, Release 15S. IP Access List Overview"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_data_acl/configuration/15-s/sec-data-acl-15-s-book/sec-access-list-ov.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_data_acl/configuration/15-s/sec-data-acl-15-s-book/sec-access-list-ov.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: unused-objects

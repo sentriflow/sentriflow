@@ -8,11 +8,11 @@ checks: |
 
   When CDP is disabled for the whole device, every interface passes: `no cdp run` on IOS, or `no cdp enable` at the top level on NX-OS. The rule reads a configuration as NX-OS when it has a top-level `feature`, `vrf context` or `vdc` line, a `version n.n(n)` line, or a `switchname`, `copp profile`, `nxapi http|https|ssl`, `userpassphrase` or `[no] password strength-check` line, and none of `cdp run`, `no cdp run`, `lldp run` or `no lldp run` at the top level. LLDP is checked by NET-SVC-006.
 why: |
-  CDP lets a device discover its CDP-enabled neighbours and the network topology. Cisco's IOS hardening guide says CDP "can be used by a malicious user for reconnaissance and to map a network", and that it must be disabled on all interfaces connected to untrusted networks with `no cdp enable`, or globally with `no cdp run`.
+  CDP lets a device discover its CDP-enabled neighbours and the network topology. Cisco's IOS hardening guide says CDP "can be used by a malicious user for reconnaissance and to map a network", and that it must be turned off, with `no cdp enable`, on every interface that faces an untrusted network, or for the whole device with `no cdp run`.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
 checked:
   against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
-  date: 2026-12-03
+  date: 2026-12-05
 topic: neighbor-discovery

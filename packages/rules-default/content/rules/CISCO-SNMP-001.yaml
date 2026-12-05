@@ -4,9 +4,9 @@ checks: |
 
   `public` and `private` pass here because NET-SNMP-002 reports them on the same line. Read-write access is NET-SNMP-004's finding, and SNMPv3 users without authentication and privacy are CISCO-SNMP-003's on IOS and NXOS-SNMP-001's on NX-OS. The engine masks the name in the finding.
 why: |
-  SNMPv1 and SNMPv2c communities work like shared passwords, and are sent in clear text. Cisco's SNMP guide says that if a community string is reused, exposed in configuration files or captured from the network, an unauthorised user can poll device information, or with a read-write community, change the device settings.
+  SNMPv1 and SNMPv2c communities work like shared passwords, and are sent in clear text. Cisco's SNMP guide warns that once a community string has been reused, left visible in configuration files or captured on the network, someone without authorisation can use it to poll the device for information or, with a read-write community, to change the device's settings.
 
-  The guide says not to use well-known community strings such as public or private. Where SNMPv1 or SNMPv2c is still needed, use unique, non-obvious community strings and restrict them with ACLs. Cisco recommends SNMPv3 with authentication and privacy for secure deployments.
+  The guide warns against well-known community strings, public and private among them. Where SNMPv1 or SNMPv2c is still needed, pick unique community strings that are hard to guess, and limit who can use them with ACLs. Cisco recommends SNMPv3, with both authentication and privacy, wherever a deployment has to be secure.
 sources:
   - title: "Cisco: Secure Simple Network Management Protocol"
     url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
@@ -14,5 +14,5 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: snmp-community

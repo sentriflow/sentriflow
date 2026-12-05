@@ -4,9 +4,9 @@ checks: |
 
   The match is on whole words. The access keyword is the first `ro` or `rw` word after the name; the values of `view`, `group`, `ipv6` and the NX-OS `use-acl`, `use-ipv4acl` and `use-ipv6acl` keywords are names, so a community, view or ACL named `rwexample` or `rw` is not read as the access. NX-OS `group network-admin` is not judged: the pages checked do not say it is read-write. Well-known community names are checked by NET-SNMP-002 and CISCO-SNMP-001, and SNMPv3 users by CISCO-SNMP-003 on IOS and NXOS-SNMP-001 on NX-OS.
 why: |
-  SNMPv1 and SNMPv2c communities are sent in clear text. Cisco's SNMP guide says that if a community string is reused, exposed in configuration files or captured from the network, an unauthorised user can poll device information, or with a read-write community, change the device settings.
+  SNMPv1 and SNMPv2c communities are sent in clear text. Cisco's SNMP guide warns that once a community string has been reused, left visible in configuration files or captured on the network, someone without authorisation can use it to poll the device for information or, with a read-write community, to change the device's settings.
 
-  The guide says to avoid read-write communities unless there is a specific operational requirement. If you need read-write access, restrict it to a dedicated management station, use a separate community string and apply a restrictive ACL. For secure deployments, Cisco prefers SNMPv3 with authentication and privacy.
+  The guide advises against read-write communities unless a particular operational need calls for one. Where read-write access is needed, give it its own community string, allow it only from a dedicated management station, and filter it with a restrictive ACL. Cisco's preferred choice for a secure deployment is SNMPv3 using both authentication and privacy.
 sources:
   - title: "Cisco: Secure Simple Network Management Protocol"
     url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
@@ -14,5 +14,5 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: snmp-write-access
