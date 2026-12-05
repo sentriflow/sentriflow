@@ -1,2 +1,31 @@
-title: "Access ports should have STP edge-port enabled"
+title: "Access ports should have `stp edged-port enable`"
+checks: |
+  Reads each `interface` on Huawei VRP (Versatile Routing Platform) whose name does not contain Vlanif, LoopBack, NULL, Tunnel, Eth-Trunk, NVE or VBDIF, and judges it only when it has a line that contains `port link-type access` and a line that reads exactly `undo shutdown`. Such a port without a line that contains `stp edged-port enable` gets a `warning` at its first line, which asks for that line "for faster convergence". The text is matched anywhere in the line, so `undo stp edged-port enable` passes as well; `stp edged-port disable` does not count.
+
+  Only an explicit `port link-type access` line makes a port an access port to the rule. By default an Ethernet interface's link type is `negotiation-desirable`, or `negotiation-auto` on the S5736-S (Ethernet Switching, pp. 195-196), so a port left at that default is not judged, nor is a trunk or hybrid port. A port without `undo shutdown` passes as "Not an active access port." The Huawei guides read for these pages do not say whether a port starts out shut down, and Huawei's own configuration files show access ports in use without that line (Ethernet Switching, p. 234; Basic Configuration, p. 185).
+
+  The rule reads only the port's own lines. A port still gets the warning when the system view has `stp edged-port default`, which makes every port an edge port (Ethernet Switching, p. 648). The rule also leaves out automatic edge port detection: the guide's STP (Spanning Tree Protocol) questions and answers say that a port with STP enabled becomes an edge port when no BPDU (bridge protocol data unit) reaches it within twice the Hello timer plus one second, and becomes a non-edge port when one does; configuring `stp edged-port enable`, `stp edged-port disable` or `stp edged-port default` turns that detection off (p. 663). The configuration steps, by contrast, say that no port is an edge port by default (p. 648). The rule does not read the spanning tree mode, whether STP is enabled, or `stp bpdu-filter enable`.
+why: |
+  In Huawei's description of RSTP (Rapid Spanning Tree Protocol), an edge port sits at the edge of the network with a terminal attached, takes no part in the spanning tree calculation, and can go from the Disabled state straight to Forwarding (Ethernet Switching, p. 631). RSTP takes a non-edge port that moves to Forwarding as a change of topology: the switches then delete learned MAC (media access control) address entries and pass the change on in BPDUs (bridge protocol data units) until it has spread across the network (p. 628).
+
+  Huawei's STP and RSTP examples make the ports that connect to PCs edge ports with `stp edged-port enable` (pp. 655 and 659), and the guide's questions and answers recommend making a port that faces users an edge port that also filters BPDUs, because terminals take no part in STP (p. 662). Huawei switches run MSTP (Multiple Spanning Tree Protocol) by default (p. 628), and the MSTP chapter sets edge ports with the same command (p. 714).
+sources:
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): default VLAN settings and interface-based VLAN assignment, pp. 195-196"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): how RSTP achieves rapid convergence, p. 628"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): RSTP edge ports, p. 631"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): configuring edge ports and BPDU filter ports for RSTP, pp. 647-648"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): examples for configuring STP and RSTP, pp. 655 and 659"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): FAQ about STP/RSTP, pp. 662-663"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): configuring an MSTP edge port and BPDU filter port, p. 714"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of VLANIF interfaces for intra-VLAN communication, p. 234"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): example of basic switch configuration, p. 185"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
 topic: stp-edge-port

@@ -1,2 +1,15 @@
 title: "Layer 3 physical interfaces should have uRPF enabled"
+checks: |
+  Reads each `interface` on Huawei VRP (Versatile Routing Platform) whose name does not contain Vlanif, LoopBack, NULL, Tunnel, Eth-Trunk, NVE or VBDIF, and that has an `ip address` line and no line that reads exactly `shutdown`; `undo shutdown` is not needed. Such an interface without a line that starts with `urpf strict`, `urpf loose`, `ip urpf strict` or `ip urpf loose` gets an `info` finding at its first line, asking for uRPF (Unicast Reverse Path Forwarding). Words after the mode, such as `allow-default-route`, are not read.
+
+  A VLANIF (VLAN interface) is never judged, and nor is a Layer 2 port, which has no `ip address` line. On the S5700 and S6700, an Ethernet interface works at Layer 2 by default, and only the models the IP Service guide lists can move it to Layer 3 with `undo portswitch` (IP Service, p. 59); the rule does not read `undo portswitch`, only the address line. The Security Hardening Guide's own example turns uRPF on with `urpf strict allow-default-route` on a Layer 2 interface (p. 40), which this rule never judges. The guides read for these pages document no `ip urpf` form.
+why: |
+  Unicast Reverse Path Forwarding (uRPF) looks up the route back to a packet's source address and compares the interface that route leaves by with the interface the packet arrived on. When there is no such route, or the two interfaces differ, the packet is dropped. Huawei's Security Hardening Guide lists uRPF among its mandatory level-1 policies, as a defence against IP address spoofing and against denial-of-service attacks that forge their source addresses (Security Hardening Guide, p. 40).
+
+  Where routes are not symmetric, uRPF can drop packets that came over a valid path. The guide therefore recommends strict mode where routes are symmetric, and loose mode, which needs only a route to the source, where they are not (p. 40).
+sources:
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): trusted path-based forwarding, p. 40"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): configuring routed proxy ARP, p. 59"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
 topic: urpf

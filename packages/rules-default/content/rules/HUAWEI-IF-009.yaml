@@ -1,6 +1,11 @@
 title: "Interfaces described as WAN or external should have LLDP disabled"
 checks: |
-  Reads each `interface` on Huawei VRP that is not `shutdown`, except Vlanif, LoopBack, NULL, Tunnel, Eth-Trunk, NVE and VBDIF interfaces. Only an interface described as WAN or external is judged: its `description` contains the word `wan`, `isp`, `external`, `uplink` or `internet` (`-` and `_` count as spaces, so `To-ISP-A` matches and `SWAN-LAKE-OFFICE` does not). Such an interface without `undo lldp enable` (or `lldp disable`, or `lldp admin-status disable`) is an `info` finding, unless a global `undo lldp enable` line is present.
+  Reads each `interface` on Huawei VRP (Versatile Routing Platform) that is not `shutdown`, except Vlanif, LoopBack, NULL, Tunnel, Eth-Trunk, NVE and VBDIF interfaces. Only an interface described as WAN (wide area network) or external is judged: its `description` contains the word `wan`, `isp`, `external`, `uplink` or `internet` (`-` and `_` count as spaces, so `To-ISP-A` matches and `SWAN-LAKE-OFFICE` does not). Such an interface without `undo lldp enable` (or `lldp disable`, or `lldp admin-status disable`) is an `info` finding, unless a global `undo lldp enable` line is present.
 
   Interfaces without such a description are not judged, whatever their address; the result is a pass whose message says "Not judged" and lists these words.
+
+  LLDP (Link Layer Discovery Protocol) is on globally by default, and turning it on in the system view turns it on for every interface (Ethernet Switching, pp. 406-407). The guides read for these pages document `lldp enable` in the system view and in the interface view, but not `undo lldp enable`, `lldp disable` or `lldp admin-status disable`, and they give no reason to turn LLDP off on an external interface.
+sources:
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): advertising voice VLAN information to an IP phone, pp. 406-407"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
 topic: neighbor-discovery

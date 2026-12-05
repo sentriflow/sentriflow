@@ -1,2 +1,13 @@
 title: "Trunk ports should not allow all VLANs"
+checks: |
+  Reads each `interface` on Huawei VRP (Versatile Routing Platform) that has a line containing `port link-type trunk` and a line that reads exactly `undo shutdown`, whatever its name, so an Eth-Trunk is judged as well as a physical port. The rule reads the first line that starts with `port trunk allow-pass vlan`, and reports a `warning` at the interface's first line when the VLAN (virtual LAN) list on it is `all`, in any letter case, or contains the text `1 to 4094`. That text is matched anywhere in the list, so `11 to 4094` is reported too. Any other list passes however many VLANs it names: `2 to 4094` passes. A second `port trunk allow-pass vlan` line is not read.
+
+  A trunk port without a `port trunk allow-pass vlan` line passes with the message "Trunk port has VLAN restrictions." The Ethernet Switching guide's table of VLAN defaults, however, has a trunk interface join VLANs 1 to 4094 tagged by default (`port trunk allow-pass vlan 1 to 4094`, p. 195). The command takes up to ten VLAN IDs or ranges, or `all` (p. 197).
+
+  Only an explicit `port link-type trunk` line makes a port a trunk port to the rule. By default an Ethernet interface's link type is `negotiation-desirable`, or `negotiation-auto` on the S5736-S (pp. 195-196). A trunk port without `undo shutdown` passes as "Not an active trunk port." The Huawei guides read for these pages do not say whether a port starts out shut down, and Huawei's own configuration files show trunk ports in use without that line, such as both ports of Switch_1 in an example of intra-VLAN communication (Ethernet Switching, pp. 233-234).
+sources:
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): default VLAN settings and interface-based VLAN assignment, pp. 195-197"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of VLANIF interfaces for intra-VLAN communication, pp. 232-234"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
 topic: trunk-allowed-vlans
