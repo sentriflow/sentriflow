@@ -4,5 +4,5 @@ checks: |
 
   A server written as a host name without a dot is not recognised.
 sources:
-  - title: "AOS-CX CLI Bank (9300): logging"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/AOSCX-CLI-Bank/cli_9300/Content/Chp_RSyslog/RSyslog_cmds/log-10.htm
+  - title: "AOS-CX 10.13 Command-Line Interface Guide (9300): logging, pages 1799-1801"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
