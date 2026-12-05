@@ -12,4 +12,7 @@ why: |
 sources:
   - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): password complexity, pp. 31-34"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  date: 2026-12-05
 topic: password-complexity

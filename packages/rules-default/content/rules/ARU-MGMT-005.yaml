@@ -4,10 +4,13 @@ checks: |
 
   When both lines are present, only the `cli-session` one is read. The message suggests 10 to 15 minutes, but only values above 30 are reported.
 why: |
-  An idle timeout ends a CLI session that nobody is using and logs its user out. HPE's AOS-CX 10.13 CLI guide for the 9300 sets it in the `cli-session` context with `timeout <minutes>`, which the guide prefers to the `session-timeout` command it replaces. The value can be 0 to 4320 minutes and is 30 unless you change it; 0 turns the timeout off. The `cli-session` settings cover SSH and console logins only, not REST or any other connection type.
+  An idle timeout ends a CLI session that nobody is using and logs its user out. In HPE's AOS-CX 10.13 CLI guide for the 9300, you set it with `timeout <minutes>` in the `cli-session` context, which the guide prefers to the `session-timeout` command it replaces. The value can be 0 to 4320 minutes and is 30 unless you change it; 0 turns the timeout off. The `cli-session` settings apply to SSH and console logins only, not to REST or any other connection type.
 sources:
   - title: "AOS-CX 10.13 CLI Guide (9300): cli-session, pp. 433-434"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
   - title: "AOS-CX 10.13 CLI Guide (9300): session-timeout, p. 429"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05
 topic: session-timeout

@@ -6,7 +6,7 @@ checks: |
 
   A port with no `no shutdown` line is judged, although HPE's AOS-CX 10.13 CLI guide for the 9300 says interfaces are disabled when created (p. 763).
 why: |
-  802.1X and MAC authentication make a device prove who it is before an access port forwards its traffic. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 describes 802.1X as an IEEE standard for authenticating devices port by port. Until the client device, the supplicant, has authenticated, the switch lets only Extensible Authentication Protocol over LAN (EAPOL) frames through its port; other traffic passes once a Remote Authentication Dial-In User Service (RADIUS) server has accepted the credentials.
+  802.1X and MAC authentication hold back a device's traffic on an access port until the device has been authenticated. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 describes 802.1X as an IEEE standard for authenticating devices port by port. Until the client device, the supplicant, has authenticated, the switch lets only Extensible Authentication Protocol over LAN (EAPOL) frames through its port; other traffic passes once a Remote Authentication Dial-In User Service (RADIUS) server has accepted the credentials.
 
   MAC authentication needs no supplicant software on the device, and the guide suggests it for clients that cannot log in interactively, such as phones, printers and wireless access points. The switch passes the device's MAC address on for checking, and the RADIUS server uses that address in place of both a user name and a password, then allows or refuses the device as it would any other login.
 sources:
@@ -18,4 +18,7 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
   - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  date: 2026-12-05
 topic: port-authentication

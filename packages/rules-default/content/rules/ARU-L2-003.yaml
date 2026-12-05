@@ -6,7 +6,7 @@ checks: |
 
   A port with no `no shutdown` line is judged, although HPE's AOS-CX 10.13 CLI guide for the 9300 says interfaces are disabled when created (p. 763). MAC authentication is accepted in place of port security, as the Security Guide says the two cannot both be used on one port (p. 513), and 802.1X is accepted as well. ARU-DOT1X-001 asks for 802.1X or MAC authentication alone, as an `info` finding.
 why: |
-  Port security controls which devices may send traffic into a switch port. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says you can give each port its own list of authorised MAC addresses, and the port then notices traffic from devices not on that list, stops it and records the attempt. Unless you tell the switch to shut the port when this happens, it blocks only the unauthorised traffic and the port stays up, so a hub or another switch behind the port keeps serving the devices that are allowed.
+  Port security controls which devices may send traffic into a switch port. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says you can give each port its own list of authorised MAC addresses, and the port then notices traffic from devices not on that list, stops it and records the attempt. Unless you tell the switch to shut the port when this happens, it blocks only the unauthorised traffic and the port stays up, so authorised users behind a hub or another switch on that port keep their network access.
 
   By default, port security on a port runs in dynamic mode, learning addresses from the traffic that arrives on it. The number of clients a port allows is 1 unless you change it with `client-limit`. Broadcast and multicast frames still reach an intruder on a secured port.
 sources:
@@ -22,4 +22,7 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
   - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  date: 2026-12-05
 topic: port-security
