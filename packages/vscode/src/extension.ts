@@ -42,6 +42,7 @@ import {
 } from './providers/IPAddressesTreeProvider';
 import { SuppressionsTreeProvider } from './providers/SuppressionsTreeProvider';
 import { frameworkIndex } from './frameworks/bundled';
+import { unknownFilterWarning } from './frameworks/frameworkText';
 import { SentriFlowCodeActionProvider } from './providers/CodeActionProvider';
 import { CustomRulesLoader } from './providers/CustomRulesLoader';
 import { CustomRulesCompletionProvider } from './providers/CustomRulesCompletionProvider';
@@ -94,6 +95,7 @@ import {
   cmdEnableRuleById,
   cmdShowDisabled,
   cmdFilterTagType,
+  cmdFilterByFramework,
   cmdFilterByCategory,
   cmdSelectVendor,
   // Custom rules commands
@@ -419,6 +421,12 @@ export function activate(context: vscode.ExtensionContext) {
       showCollapseAll: true,
     });
     context.subscriptions.push(rulesTreeView);
+    // The view's description shows the framework filter
+    rulesTreeProvider.attachView(rulesTreeView);
+    const startFilter = rulesTreeProvider.currentFilter();
+    if (startFilter.kind === 'unknown') {
+      vscode.window.showWarningMessage(unknownFilterWarning(startFilter.value));
+    }
 
     // Create and register Settings Webview
     settingsWebviewProvider = new SettingsWebviewProvider(context.extensionUri);
@@ -652,6 +660,9 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.commands.registerCommand(
         'sentriflow.filterTagType',
         cmdFilterTagType
+      ),
+      vscode.commands.registerCommand('sentriflow.filterByFramework', () =>
+        cmdFilterByFramework()
       ),
       vscode.commands.registerCommand(
         'sentriflow.filterByCategory',

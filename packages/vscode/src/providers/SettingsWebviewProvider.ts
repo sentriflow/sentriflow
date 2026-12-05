@@ -3,6 +3,19 @@ import * as crypto from 'crypto';
 import type { IRule, RulePack, RuleVendor } from '@sentriflow/core';
 import { readDisableSources, updatePackOverride, updateRuleIds } from '../services/ruleManager';
 import { packNodeState, setBlockedPacks, togglePack } from '../commands/ruleToggles';
+import { frameworkIndex } from '../frameworks/bundled';
+import type { FrameworkIndex } from '../frameworks/frameworkIndex';
+import { FILTER_SETTING_HINT, frameworkFilterOptions } from '../frameworks/frameworkText';
+
+/** Text for HTML: `&`, `<`, `>`, `"` and `'` escaped. */
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
 
 /**
  * Settings the form never writes directly: pack and rule switches go through
@@ -28,6 +41,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   private _getRegisteredPacks: () => Map<string, RulePack> = () => new Map();
   private _getAllRules: () => IRule[] = () => [];
   private _getDisabledRulesSet: () => Set<string> = () => new Set();
+  private _frameworks: FrameworkIndex = frameworkIndex;
 
   constructor(private readonly _extensionUri: vscode.Uri) {}
 
@@ -39,11 +53,13 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     getRegisteredPacks: () => Map<string, RulePack>,
     getAllRules: () => IRule[],
     getDisabledRulesSet: () => Set<string>,
+    frameworks: FrameworkIndex = frameworkIndex,
   ): void {
     this._getDefaultPack = getDefaultPack;
     this._getRegisteredPacks = getRegisteredPacks;
     this._getAllRules = getAllRules;
     this._getDisabledRulesSet = getDisabledRulesSet;
+    this._frameworks = frameworks;
   }
 
   resolveWebviewView(
@@ -110,6 +126,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       treeGrouping: config.get<string>('treeGrouping', 'vendor'),
       showTagsSection: config.get<boolean>('showTagsSection', true),
       tagTypeFilter: config.get<string>('tagTypeFilter', 'all'),
+      frameworkFilter: config.get<string>('frameworkFilter', 'all'),
       ipFilterSpecialRanges: config.get<boolean>('ipAddresses.filterSpecialRanges', false),
       enableDefaultRules: config.get<boolean>('enableDefaultRules', true),
       blockedPacks: config.get<string[]>('blockedPacks', []),
@@ -253,6 +270,10 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
 
   private _getHtmlContent(webview: vscode.Webview): string {
     const nonce = this._getNonce();
+    // The framework filter's choices: All rules, then each bundled framework
+    const frameworkOptions = frameworkFilterOptions(this._frameworks)
+      .map((option) => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`)
+      .join('\n      ');
 
     // Note: This HTML is static and safe. Dynamic content is handled via
     // postMessage and DOM APIs in the script, using textContent for text
@@ -472,6 +493,15 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   </div>
   <div class="setting-row">
     <div class="setting-label">
+      Framework Filter
+      <div class="setting-description">${escapeHtml(FILTER_SETTING_HINT)}</div>
+    </div>
+    <select id="frameworkFilter">
+      ${frameworkOptions}
+    </select>
+  </div>
+  <div class="setting-row">
+    <div class="setting-label">
       Filter Special IP Ranges
       <div class="setting-description">Hide 0.0.0.0, loopback, multicast, reserved IPs</div>
     </div>
@@ -504,6 +534,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     const treeGroupingSelect = document.getElementById('treeGrouping');
     const showTagsSectionToggle = document.getElementById('showTagsSection');
     const tagTypeFilterSelect = document.getElementById('tagTypeFilter');
+    const frameworkFilterSelect = document.getElementById('frameworkFilter');
     const ipFilterSpecialRangesToggle = document.getElementById('ipFilterSpecialRanges');
     const blockedPacksInput = document.getElementById('blockedPacksInput');
     const packsContainer = document.getElementById('packsContainer');
@@ -562,6 +593,14 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       });
     });
 
+    frameworkFilterSelect.addEventListener('change', () => {
+      vscode.postMessage({
+        command: 'updateSetting',
+        key: 'frameworkFilter',
+        value: frameworkFilterSelect.value,
+      });
+    });
+
     ipFilterSpecialRangesToggle.addEventListener('click', () => {
       const newValue = !ipFilterSpecialRangesToggle.classList.contains('active');
       vscode.postMessage({
@@ -603,6 +642,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       treeGroupingSelect.value = data.settings.treeGrouping || 'vendor';
       showTagsSectionToggle.classList.toggle('active', data.settings.showTagsSection !== false);
       tagTypeFilterSelect.value = data.settings.tagTypeFilter || 'all';
+      frameworkFilterSelect.value = data.settings.frameworkFilter || 'all';
       ipFilterSpecialRangesToggle.classList.toggle('active', data.settings.ipFilterSpecialRanges === true);
 
       // Update external packs settings

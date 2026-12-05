@@ -197,6 +197,12 @@
         "icon": "$(filter)"
       },
       {
+        "command": "sentriflow.filterByFramework",
+        "title": "Filter by Framework...",
+        "category": "SentriFlow",
+        "icon": "$(filter)"
+      },
+      {
         "command": "sentriflow.focusRulesView",
         "title": "Show Rules Panel",
         "category": "SentriFlow",
@@ -448,6 +454,11 @@
           "command": "sentriflow.refreshRulesTree",
           "when": "view == sentriflowRules",
           "group": "navigation@2"
+        },
+        {
+          "command": "sentriflow.filterByFramework",
+          "when": "view == sentriflowRules",
+          "group": "navigation@3"
         },
         {
           "command": "sentriflow.refreshIPTree",
@@ -702,6 +713,21 @@
           ],
           "default": "all",
           "description": "Filter tags by type in the 'By Tag' section. Choose 'all' to show all tags, or select a specific type."
+        },
+        "sentriflow.frameworkFilter": {
+          "type": "string",
+          "enum": [
+            "all",
+            "nist-csf",
+            "pci-dss"
+          ],
+          "enumDescriptions": [
+            "Show every rule",
+            "Show only the rules related to NIST Cybersecurity Framework 2.0 controls",
+            "Show only the rules related to PCI DSS v4.0.1 controls"
+          ],
+          "default": "all",
+          "description": "Rules view: show only the rules related to one framework's controls. Scanning is not affected; it runs every enabled rule. These are related controls, not an assessment."
         },
         "sentriflow.ipAddresses.filterSpecialRanges": {
           "type": "boolean",

@@ -29,12 +29,14 @@ export interface PickItem {
 
 /**
  * Scripted quick picks: `answer` chooses from the items shown (undefined
- * cancels), and `shown` records the items of the last quick pick.
+ * cancels), and `shown` and `options` record the items and options of the
+ * last quick pick.
  */
 export const quickPick: {
   answer: (items: readonly PickItem[]) => PickItem | undefined;
   shown: readonly PickItem[];
-} = { answer: () => undefined, shown: [] };
+  options: Readonly<Record<string, unknown>> | undefined;
+} = { answer: () => undefined, shown: [], options: undefined };
 
 const DEFAULTS: Record<string, unknown> = {
   disabledRules: [],
@@ -46,6 +48,7 @@ const DEFAULTS: Record<string, unknown> = {
   treeGrouping: 'vendor',
   showTagsSection: true,
   tagTypeFilter: 'all',
+  frameworkFilter: 'all',
   debug: false,
 };
 
@@ -57,6 +60,7 @@ export function resetFake(): void {
   env.folderOpen = true;
   quickPick.answer = () => undefined;
   quickPick.shown = [];
+  quickPick.options = undefined;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -227,8 +231,12 @@ export const fake = {
     showInformationMessage: say('info'),
     showWarningMessage: say('warning'),
     showErrorMessage: say('error'),
-    showQuickPick: async (items: readonly PickItem[]): Promise<PickItem | undefined> => {
+    showQuickPick: async (
+      items: readonly PickItem[],
+      options?: Readonly<Record<string, unknown>>,
+    ): Promise<PickItem | undefined> => {
       quickPick.shown = items;
+      quickPick.options = options;
       return quickPick.answer(items);
     },
     createOutputChannel: () => ({ appendLine() {}, show() {}, clear() {}, dispose() {} }),

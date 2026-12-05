@@ -7,9 +7,14 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { getAvailableVendors } from '@sentriflow/core';
+import { bundledFrameworks } from '../scripts/framework-data';
+import { buildFrameworkIndex } from '../src/frameworks/frameworkIndex';
+import { frameworkFilterOptions } from '../src/frameworks/frameworkText';
 
 interface SettingSchema {
   type?: string;
+  default?: unknown;
+  description?: string;
   enum?: unknown[];
   enumDescriptions?: unknown[];
   items?: SettingSchema;
@@ -27,6 +32,7 @@ const PKG_DIR = join(import.meta.dir, '..');
 const pkgText = readFileSync(join(PKG_DIR, 'package.json'), 'utf8');
 const pkg = JSON.parse(pkgText) as {
   contributes: {
+    commands: { command: string; title: string; category?: string; icon?: string }[];
     configuration: { properties: Record<string, SettingSchema | undefined> };
     menus: Record<string, MenuEntry[] | undefined>;
   };
@@ -151,5 +157,47 @@ describe('Rules view menus for framework and control nodes', () => {
       check(enable, value, true);
     }
     for (const value of ['framework-enabled', 'unrelated']) check(enable, value, false);
+  });
+});
+
+describe('sentriflow.frameworkFilter', () => {
+  const setting = pkg.contributes.configuration.properties['sentriflow.frameworkFilter'];
+  const options = frameworkFilterOptions(buildFrameworkIndex(bundledFrameworks({ published: true })));
+
+  test('frameworkFilter lists all and the bundled frameworks', () => {
+    expect(setting?.type).toBe('string');
+    expect(setting?.enum).toEqual(options.map((o) => o.value));
+    expect(setting?.enumDescriptions).toEqual(options.map((o) => o.detail));
+    expect(setting?.default).toBe('all');
+    expect(setting?.enum).not.toContain('cis');
+    expect(JSON.stringify(setting)).not.toMatch(/\bCIS\b|cis-/);
+    expect(setting?.description).toBe(
+      "Rules view: show only the rules related to one framework's controls. Scanning is not affected; it runs every enabled rule. These are related controls, not an assessment.",
+    );
+  });
+
+  test('Filter by Framework is a command and a Rules view title action', () => {
+    const command = pkg.contributes.commands.find((c) => c.command === 'sentriflow.filterByFramework');
+    expect(command).toEqual({
+      command: 'sentriflow.filterByFramework',
+      title: 'Filter by Framework...',
+      category: 'SentriFlow',
+      icon: '$(filter)',
+    });
+    const title = (pkg.contributes.menus['view/title'] ?? []).filter((m) => m.command === 'sentriflow.filterByFramework');
+    expect(title).toEqual([{ command: 'sentriflow.filterByFramework', when: 'view == sentriflowRules', group: 'navigation@3' }]);
+    const hidden = (pkg.contributes.menus['commandPalette'] ?? []).filter((m) => m.command === 'sentriflow.filterByFramework');
+    expect(hidden).toEqual([]);
+  });
+
+  test('activation registers the command, attaches the Rules view and warns once about an unknown value', () => {
+    const source = readFileSync(join(PKG_DIR, 'src', 'extension.ts'), 'utf8');
+    expect(source).toContain("registerCommand('sentriflow.filterByFramework'");
+    const created = source.indexOf("createTreeView('sentriflowRules'");
+    const attached = source.indexOf('rulesTreeProvider.attachView(rulesTreeView)');
+    expect(created).toBeGreaterThan(0);
+    expect(attached).toBeGreaterThan(created);
+    const after = source.slice(attached, attached + 400);
+    expect(after).toMatch(/rulesTreeProvider\.currentFilter\(\)[\s\S]*kind === 'unknown'[\s\S]*showWarningMessage\(unknownFilterWarning\(/);
   });
 });

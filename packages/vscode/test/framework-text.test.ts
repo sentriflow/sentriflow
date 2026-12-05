@@ -9,14 +9,22 @@ import { describe, it, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bundledFrameworks } from '../scripts/framework-data';
-import { buildFrameworkIndex, type BundledFramework } from '../src/frameworks/frameworkIndex';
+import { buildFrameworkIndex, type BundledFramework, type FrameworkFilter } from '../src/frameworks/frameworkIndex';
 import {
+  FILTERED_SCOPE_NOTE,
+  FILTER_ALL_LABEL,
+  FILTER_SETTING_HINT,
+  NO_FRAMEWORK_MAPPINGS_MESSAGE,
   NO_RELATED_CONTROLS_LABEL,
   RELATED_CONTROLS_INTRO,
   controlNodeTooltip,
+  filterAppliedMessage,
+  filterViewDescription,
+  frameworkFilterOptions,
   frameworkNodeTooltip,
   groupDescription,
   relatedControlsMarkdown,
+  unknownFilterWarning,
 } from '../src/frameworks/frameworkText';
 import type { RuleState } from '../src/services/ruleState';
 import { FRAMEWORK_BANNED, RELATED_CONTROLS_INTRO as SITE_INTRO, frameworkTitleNote } from '../../site/src/lib/text';
@@ -99,13 +107,70 @@ describe('framework text', () => {
     }
   });
 
+  it('filter options are All rules then each bundled framework', () => {
+    const options = frameworkFilterOptions(index);
+    expect(options.map((o) => o.value)).toEqual(['all', 'nist-csf', 'pci-dss']);
+    expect(options.map((o) => o.label)).toEqual(['All rules', 'NIST Cybersecurity Framework 2.0', 'PCI DSS v4.0.1']);
+    expect(options[0]).toEqual({ value: 'all', label: FILTER_ALL_LABEL, detail: 'Show every rule' });
+    expect(options.slice(1).map((o) => o.detail)).toEqual([
+      'Show only the rules related to NIST Cybersecurity Framework 2.0 controls',
+      'Show only the rules related to PCI DSS v4.0.1 controls',
+    ]);
+    // no counts anywhere in the quick pick
+    for (const option of options) expect(`${option.label} ${option.detail}`).not.toMatch(/\d+ rules?\b/);
+    expect(frameworkFilterOptions(buildFrameworkIndex([]))).toEqual([{ value: 'all', label: 'All rules', detail: 'Show every rule' }]);
+  });
+
+  it('view description names the active filter', () => {
+    expect(filterViewDescription({ kind: 'all' })).toBeUndefined();
+    expect(filterViewDescription({ kind: 'framework', framework: PCI })).toBe('Filter: PCI DSS v4.0.1');
+    expect(filterViewDescription({ kind: 'framework', framework: NIST })).toBe('Filter: NIST Cybersecurity Framework 2.0');
+    expect(filterViewDescription({ kind: 'unknown', value: 'cis' })).toBe('Unknown framework filter "cis", showing all rules');
+  });
+
+  it('messages say scanning is unchanged', () => {
+    const pci: FrameworkFilter = { kind: 'framework', framework: PCI };
+    expect(filterAppliedMessage(pci)).toBe(
+      'SENTRIFLOW: Rules view shows the rules related to PCI DSS v4.0.1 controls. Scanning still runs every enabled rule.',
+    );
+    expect(filterAppliedMessage(pci)).toContain('Scanning still runs every enabled rule.');
+    expect(filterAppliedMessage({ kind: 'all' })).toBe('SENTRIFLOW: Rules view shows all rules');
+    expect(unknownFilterWarning('cis')).toBe('SENTRIFLOW: The framework filter "cis" is not available, so the Rules view shows all rules.');
+    expect(FILTERED_SCOPE_NOTE).toBe('Disabling this applies to all its rules, including rules the framework filter hides.');
+    expect(NO_FRAMEWORK_MAPPINGS_MESSAGE).toBe('SENTRIFLOW: No framework mappings are available in this build.');
+  });
+
   it('no banned wording in any framework string', () => {
     const pkg = JSON.parse(readFileSync(join(import.meta.dir, '..', 'package.json'), 'utf8')) as {
-      contributes: { configuration: { properties: Record<string, { description?: string; enumDescriptions?: string[] } | undefined> } };
+      contributes: {
+        configuration: { properties: Record<string, { description?: string; enumDescriptions?: string[] } | undefined> };
+        commands: { command: string; title: string }[];
+      };
     };
     const grouping = pkg.contributes.configuration.properties['sentriflow.treeGrouping'];
-    const strings: string[] = [NO_RELATED_CONTROLS_LABEL, RELATED_CONTROLS_INTRO, grouping?.description ?? '', ...(grouping?.enumDescriptions ?? [])];
+    const filterSetting = pkg.contributes.configuration.properties['sentriflow.frameworkFilter'];
+    const filterCommand = pkg.contributes.commands.find((c) => c.command === 'sentriflow.filterByFramework');
+    expect(filterSetting?.enumDescriptions?.length).toBe(3);
+    expect(filterCommand).toBeDefined();
+    const strings: string[] = [
+      NO_RELATED_CONTROLS_LABEL,
+      RELATED_CONTROLS_INTRO,
+      grouping?.description ?? '',
+      ...(grouping?.enumDescriptions ?? []),
+      filterSetting?.description ?? '',
+      ...(filterSetting?.enumDescriptions ?? []),
+      filterCommand?.title ?? '',
+      FILTERED_SCOPE_NOTE,
+      FILTER_SETTING_HINT,
+      NO_FRAMEWORK_MAPPINGS_MESSAGE,
+      filterViewDescription({ kind: 'unknown', value: 'x' }) ?? '',
+      filterAppliedMessage({ kind: 'all' }),
+      unknownFilterWarning('x'),
+    ];
+    for (const option of frameworkFilterOptions(index)) strings.push(option.label, option.detail);
     for (const fw of frameworks) {
+      const filter: FrameworkFilter = { kind: 'framework', framework: fw };
+      strings.push(filterViewDescription(filter) ?? '', filterAppliedMessage(filter));
       strings.push(frameworkNodeTooltip(fw));
       for (const state of STATES) {
         strings.push(groupDescription(state, fw.titleNote) ?? '', frameworkNodeTooltip(fw, state));

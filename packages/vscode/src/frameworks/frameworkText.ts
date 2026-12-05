@@ -3,16 +3,18 @@
  *
  * Every string the extension shows about framework mappings: the related
  * controls in a rule's tooltip and hover, the framework and control nodes'
- * tooltips, and the description of a group node. The wording follows the
- * website (decision 0022): "related controls", never an assessment. Labels,
- * disclaimers and the PCI DSS title note come from the bundled data, which
- * takes them from the site's own text functions.
+ * tooltips, the description of a group node, and the Rules view's framework
+ * filter (its choices, the view description and its messages). The wording
+ * follows the website (decision 0022): "related controls", never an
+ * assessment. Labels, disclaimers and the PCI DSS title note come from the
+ * bundled data, which takes them from the site's own text functions.
  *
  * Pure module: no `vscode` import, so it is tested with `bun test`.
  */
 
 import type { RuleState } from '../services/ruleState';
-import type { BundledControl, BundledFramework, RelatedControl } from './frameworkIndex';
+import { FRAMEWORK_FILTER_ALL } from './frameworkIndex';
+import type { BundledControl, BundledFramework, FrameworkFilter, FrameworkIndex, RelatedControl } from './frameworkIndex';
 
 /** The first line of a rule page's "Related controls" section on the website, verbatim. */
 export const RELATED_CONTROLS_INTRO = 'This rule checks a setting related to these controls. Passing it is not evidence of compliance.';
@@ -92,3 +94,68 @@ export function groupDescription(state: RuleState, title?: string): string | und
   const words = STATE_WORDS[state];
   return title !== undefined ? `${words} · ${title}` : words;
 }
+
+// ============================================================================
+// The Rules view's framework filter (sentriflow.frameworkFilter)
+// ============================================================================
+
+/** The filter choice that shows every rule. */
+export const FILTER_ALL_LABEL = 'All rules';
+
+/** One choice of the framework filter: the setting value, its label and what it does. */
+export interface FilterOption {
+  readonly value: string;
+  readonly label: string;
+  readonly detail: string;
+}
+
+/**
+ * The framework filter's choices, for the quick pick, the Settings view and
+ * the setting's enum: All rules, then each bundled framework. No counts.
+ */
+export function frameworkFilterOptions(index: FrameworkIndex): FilterOption[] {
+  return [
+    { value: FRAMEWORK_FILTER_ALL, label: FILTER_ALL_LABEL, detail: 'Show every rule' },
+    ...index.frameworks.map((framework) => ({
+      value: framework.slug,
+      label: framework.label,
+      detail: `Show only the rules related to ${framework.label} controls`,
+    })),
+  ];
+}
+
+/** The Rules view's description: the active filter, or why a value is ignored; none without a filter. */
+export function filterViewDescription(filter: FrameworkFilter): string | undefined {
+  switch (filter.kind) {
+    case 'all':
+      return undefined;
+    case 'framework':
+      return `Filter: ${filter.framework.label}`;
+    case 'unknown':
+      return `Unknown framework filter "${filter.value}", showing all rules`;
+  }
+}
+
+/** The confirmation after a filter is picked. The filter never changes what a scan runs. */
+export function filterAppliedMessage(filter: FrameworkFilter): string {
+  return filter.kind === 'framework'
+    ? `SENTRIFLOW: Rules view shows the rules related to ${filter.framework.label} controls. Scanning still runs every enabled rule.`
+    : 'SENTRIFLOW: Rules view shows all rules';
+}
+
+/** The warning for a `sentriflow.frameworkFilter` value that names no bundled framework. */
+export function unknownFilterWarning(value: string): string {
+  return `SENTRIFLOW: The framework filter "${value}" is not available, so the Rules view shows all rules.`;
+}
+
+/**
+ * The end of a pack, vendor or category node's tooltip while a framework
+ * filter is on: its switch still acts on every rule it holds.
+ */
+export const FILTERED_SCOPE_NOTE = 'Disabling this applies to all its rules, including rules the framework filter hides.';
+
+/** Filter by Framework in a build with no framework mappings. */
+export const NO_FRAMEWORK_MAPPINGS_MESSAGE = 'SENTRIFLOW: No framework mappings are available in this build.';
+
+/** The Settings view's line under "Framework Filter". */
+export const FILTER_SETTING_HINT = 'Rules view only; scanning is unchanged';

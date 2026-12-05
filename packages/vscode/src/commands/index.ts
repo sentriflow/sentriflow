@@ -37,6 +37,7 @@ export {
   cmdEnableRuleById,
   cmdShowDisabled,
   cmdFilterTagType,
+  cmdFilterByFramework,
   cmdFilterByCategory,
   cmdSelectVendor,
 } from './rules';

@@ -14,11 +14,19 @@ import {
 } from '../services/ruleState';
 import type { DisableSources, PackedRule, RuleState } from '../services/ruleState';
 import { NO_FRAMEWORKS, frameworkIndex } from '../frameworks/bundled';
-import { FRAMEWORK_FILTER_ALL, groupByFramework } from '../frameworks/frameworkIndex';
-import type { BundledControl, BundledFramework, FrameworkIndex, RelatedControl } from '../frameworks/frameworkIndex';
+import { FRAMEWORK_FILTER_ALL, groupByFramework, narrowToFramework, resolveFrameworkFilter } from '../frameworks/frameworkIndex';
+import type {
+  BundledControl,
+  BundledFramework,
+  FrameworkFilter,
+  FrameworkIndex,
+  RelatedControl,
+} from '../frameworks/frameworkIndex';
 import {
+  FILTERED_SCOPE_NOTE,
   NO_RELATED_CONTROLS_LABEL,
   controlNodeTooltip,
+  filterViewDescription,
   frameworkNodeTooltip,
   groupDescription,
   relatedControlsMarkdown,
@@ -71,6 +79,13 @@ export interface TagMeta {
   score?: number;
 }
 
+/** A tag's rules: all of them (its state), and those the framework filter shows. */
+interface TagGroup {
+  entries: PackedRule[];
+  shown: PackedRule[];
+  tagMeta: TagMeta;
+}
+
 /** Words for a node's state in tooltips and descriptions. */
 const STATE_WORDS: Record<RuleState, string> = {
   enabled: 'enabled',
@@ -84,6 +99,19 @@ const STATE_COLORS: Record<RuleState, string> = {
   disabled: 'testing.iconSkipped',
   partial: 'testing.iconQueued',
 };
+
+/**
+ * `note` at the end of a tooltip: after a space in plain text, as a new
+ * paragraph in Markdown.
+ */
+function withNote(
+  tooltip: string | vscode.MarkdownString | undefined,
+  note: string,
+): string | vscode.MarkdownString {
+  if (tooltip === undefined) return note;
+  if (typeof tooltip === 'string') return `${tooltip} ${note}`;
+  return tooltip.appendMarkdown(`\n\n${note}`);
+}
 
 /**
  * Extended tree item with metadata for the rules tree
@@ -107,6 +135,12 @@ export class RuleTreeItem extends vscode.TreeItem {
   public control?: BundledControl;
   /** Rule items: the rule's related controls, listed in its tooltip. */
   public relatedControls?: readonly RelatedControl[];
+  /**
+   * Pack, vendor and category nodes while a framework filter is on: the
+   * sentence that ends their tooltip, because their switch still acts on the
+   * rules the filter hides.
+   */
+  public scopeNote?: string;
 
   constructor(
     public override readonly label: string,
@@ -248,6 +282,10 @@ export class RuleTreeItem extends vscode.TreeItem {
         }
         break;
     }
+
+    if (this.scopeNote !== undefined && ['pack', 'vendor', 'category'].includes(this.itemType)) {
+      this.tooltip = withNote(this.tooltip, this.scopeNote);
+    }
   }
 
   private getLevelIcon(level: string): string {
@@ -290,12 +328,16 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   });
   private _getCustomRules: () => JsonRule[] = () => [];
   private _frameworks: FrameworkIndex = frameworkIndex;
+  /** The Rules view, whose description shows the framework filter. */
+  private _view?: vscode.TreeView<RuleTreeItem>;
 
   /** Pack name used for custom rules */
   private static readonly CUSTOM_RULES_PACK = CUSTOM_RULES_PACK;
 
   /** PERF-001: Cache for getAllTags() results to avoid recalculation */
-  private _tagsCache: Map<string, { entries: PackedRule[]; tagMeta: TagMeta }> | null = null;
+  private _tagsCache: Map<string, TagGroup> | null = null;
+  /** The framework filter the tags cache was built for ('' for every rule). */
+  private _tagsCacheFilter = '';
 
   constructor() {}
 
@@ -319,11 +361,35 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   }
 
   /**
+   * The frameworks the Rules view groups and filters by: the bundled ones in
+   * the extension, the published data in tests.
+   */
+  get frameworks(): FrameworkIndex {
+    return this._frameworks;
+  }
+
+  /**
+   * The framework filter in `sentriflow.frameworkFilter`. It narrows what the
+   * Rules view shows and never what a scan runs.
+   */
+  currentFilter(): FrameworkFilter {
+    const config = vscode.workspace.getConfiguration('sentriflow');
+    return resolveFrameworkFilter(config.get<unknown>('frameworkFilter', FRAMEWORK_FILTER_ALL), this._frameworks);
+  }
+
+  /** Keep the Rules view's description on the active framework filter. */
+  attachView(view: vscode.TreeView<RuleTreeItem>): void {
+    this._view = view;
+    view.description = filterViewDescription(this.currentFilter());
+  }
+
+  /**
    * Refresh the entire tree
    */
   refresh(): void {
     // PERF-001: Invalidate tags cache on refresh
     this._tagsCache = null;
+    if (this._view !== undefined) this._view.description = filterViewDescription(this.currentFilter());
     this._onDidChangeTreeData.fire(undefined);
   }
 
@@ -371,13 +437,16 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   }
 
   getChildren(element?: RuleTreeItem): RuleTreeItem[] {
+    // The framework filter narrows the rules every node lists, never a node's state
+    const filter = this.currentFilter();
+
     if (!element) {
       // Root level: show packs + optional tags section
-      const items = this.getPackNodes();
+      const items = this.getPackNodes(filter);
 
       // Only show tags section if enabled AND has tagged rules
-      if (this.getTagsSectionEnabled() && this.getAllTags().size > 0) {
-        items.push(this.getTagsSectionItem());
+      if (this.getTagsSectionEnabled() && this.getAllTags(filter).size > 0) {
+        items.push(this.getTagsSectionItem(filter));
       }
 
       return items;
@@ -387,26 +456,28 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
 
     switch (element.itemType) {
       case 'pack':
-        return this.getFirstLevelNodes(element.packName!, grouping);
+        return this.getFirstLevelNodes(element.packName!, grouping, filter);
       case 'vendor':
         // Pass both vendorId and categoryId (categoryId may be set in three-level mode)
-        return this.getNodesUnderVendor(element.packName!, element.vendorId!, element.categoryId, grouping);
+        return this.getNodesUnderVendor(element.packName!, element.vendorId!, element.categoryId, grouping, filter);
       case 'category':
         // Pass both categoryId and vendorId (vendorId may be set in three-level mode)
-        return this.getNodesUnderCategory(element.packName!, element.categoryId!, element.vendorId, grouping);
+        return this.getNodesUnderCategory(element.packName!, element.categoryId!, element.vendorId, grouping, filter);
       case 'tags-section':
         // Return individual tag items
-        return this.getTagItems();
+        return this.getTagItems(filter);
       case 'tag':
         // Return rules for this specific tag
-        return this.getRulesForTag(element.tagId!);
+        return this.getRulesForTag(element.tagId!, filter);
       case 'framework':
         return element.packName !== undefined && element.frameworkSlug !== undefined
           ? [...this.titleNoteNodes(element), ...this.controlNodes(element.packName, element.frameworkSlug)]
           : [];
       case 'control':
       case 'unrelated':
-        return element.packName !== undefined ? this.ruleItemsById(element.packName, element.groupRuleIds ?? []) : [];
+        return element.packName !== undefined
+          ? this.ruleItemsById(element.packName, element.groupRuleIds ?? [], filter)
+          : [];
       default:
         return [];
     }
@@ -415,19 +486,47 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   /**
    * Get first level nodes under a pack (vendor or category based on grouping)
    */
-  private getFirstLevelNodes(packName: string, grouping: TreeGrouping): RuleTreeItem[] {
+  private getFirstLevelNodes(packName: string, grouping: TreeGrouping, filter: FrameworkFilter): RuleTreeItem[] {
     switch (grouping) {
       case 'vendor':
       case 'vendor-category':
-        return this.getVendorNodes(packName);
+        return this.getVendorNodes(packName, filter);
       case 'category':
       case 'category-vendor':
-        return this.getCategoryNodes(packName);
+        return this.getCategoryNodes(packName, filter);
       case 'framework':
-        return this.frameworkNodes(packName);
+        return this.frameworkNodes(packName, filter);
       default:
-        return this.getVendorNodes(packName);
+        return this.getVendorNodes(packName, filter);
     }
+  }
+
+  // ============================================================================
+  // The framework filter
+  // ============================================================================
+
+  /**
+   * The rules of `packName` among `rules` that the Rules view lists: all of
+   * them, or under a framework filter those related to its controls. Only
+   * built-in rules have related controls, so the filter hides every rule of
+   * another pack.
+   */
+  private shown<T extends { readonly id: string }>(rules: readonly T[], packName: string, filter: FrameworkFilter): T[] {
+    return narrowToFramework(rules, filter, this.frameworksFor(packName));
+  }
+
+  /**
+   * Under a framework filter: pack, vendor and category labels carry no rule
+   * count (it would count rules related to a framework), and their tooltips
+   * end with FILTERED_SCOPE_NOTE.
+   */
+  private static filtering(filter: FrameworkFilter): boolean {
+    return filter.kind === 'framework';
+  }
+
+  /** `name (N rules)`, or `name` alone under a framework filter. */
+  private static counted(name: string, count: number, filter: FrameworkFilter): string {
+    return RulesTreeProvider.filtering(filter) ? name : `${name} (${count} rules)`;
   }
 
   // ============================================================================
@@ -472,10 +571,11 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
    * pack's other rules. A node's state is `groupStateOf` over its rules, the
    * call vendor and category nodes use, so every grouping agrees.
    */
-  private frameworkNodes(packName: string): RuleTreeItem[] {
+  private frameworkNodes(packName: string, filter: FrameworkFilter): RuleTreeItem[] {
     const sources = this.currentSources();
-    const rules = this.getPackRules(packName);
-    const { groups, unrelated } = groupByFramework(rules, { kind: FRAMEWORK_FILTER_ALL }, this.frameworksFor(packName));
+    // Under a framework filter: only that framework, and no "No related controls"
+    const rules = this.shown(this.getPackRules(packName), packName, filter);
+    const { groups, unrelated } = groupByFramework(rules, filter, this.frameworksFor(packName));
     const items = groups.map(({ framework, controls }) => {
       const item = new RuleTreeItem(framework.label, vscode.TreeItemCollapsibleState.Collapsed, 'framework', packName);
       const groupRules = controls.flatMap((c) => c.rules);
@@ -513,10 +613,10 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
     });
   }
 
-  /** Rule items for the rules of `packName` with these ids, errors first. */
-  private ruleItemsById(packName: string, ids: readonly string[]): RuleTreeItem[] {
+  /** Rule items for the rules of `packName` with these ids that the filter shows, errors first. */
+  private ruleItemsById(packName: string, ids: readonly string[], filter: FrameworkFilter): RuleTreeItem[] {
     const sources = this.currentSources();
-    return this.packRulesById(packName, ids)
+    return this.shown(this.packRulesById(packName, ids), packName, filter)
       .sort(compareRulesByLevel)
       .map((rule) => this.ruleItem(rule, packName, undefined, undefined, sources));
   }
@@ -550,22 +650,23 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
     packName: string,
     vendorId: string,
     categoryId: string | undefined,
-    grouping: TreeGrouping
+    grouping: TreeGrouping,
+    filter: FrameworkFilter
   ): RuleTreeItem[] {
     switch (grouping) {
       case 'vendor':
         // Two-level: Pack -> Vendor -> Rules
-        return this.getRuleNodesFiltered(packName, vendorId, undefined);
+        return this.getRuleNodesFiltered(packName, vendorId, undefined, filter);
       case 'vendor-category':
         // Three-level: Pack -> Vendor -> Category -> Rules
         // At vendor level, show categories
-        return this.getCategoryNodesForVendor(packName, vendorId);
+        return this.getCategoryNodesForVendor(packName, vendorId, filter);
       case 'category-vendor':
         // Three-level: Pack -> Category -> Vendor -> Rules
         // At vendor level (under category), show rules filtered by BOTH
-        return this.getRuleNodesFiltered(packName, vendorId, categoryId);
+        return this.getRuleNodesFiltered(packName, vendorId, categoryId, filter);
       default:
-        return this.getRuleNodesFiltered(packName, vendorId, undefined);
+        return this.getRuleNodesFiltered(packName, vendorId, undefined, filter);
     }
   }
 
@@ -576,27 +677,29 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
     packName: string,
     categoryId: string,
     vendorId: string | undefined,
-    grouping: TreeGrouping
+    grouping: TreeGrouping,
+    filter: FrameworkFilter
   ): RuleTreeItem[] {
     switch (grouping) {
       case 'category':
         // Two-level: Pack -> Category -> Rules
-        return this.getRuleNodesFiltered(packName, undefined, categoryId);
+        return this.getRuleNodesFiltered(packName, undefined, categoryId, filter);
       case 'category-vendor':
         // Three-level: Pack -> Category -> Vendor -> Rules
         // At category level, show vendors
-        return this.getVendorNodesForCategory(packName, categoryId);
+        return this.getVendorNodesForCategory(packName, categoryId, filter);
       case 'vendor-category':
         // Three-level: Pack -> Vendor -> Category -> Rules
         // At category level (under vendor), show rules filtered by BOTH
-        return this.getRuleNodesFiltered(packName, vendorId, categoryId);
+        return this.getRuleNodesFiltered(packName, vendorId, categoryId, filter);
       default:
-        return this.getRuleNodesFiltered(packName, undefined, categoryId);
+        return this.getRuleNodesFiltered(packName, undefined, categoryId, filter);
     }
   }
 
   /**
-   * Get rules for this pack
+   * Every rule of this pack, whatever the framework filter shows: what Enable,
+   * Disable and the pack's state act on.
    */
   getPackRules(packName: string): IRule[] {
     // Handle custom rules pack
@@ -615,24 +718,29 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   /**
    * Get the root pack nodes
    */
-  private getPackNodes(): RuleTreeItem[] {
+  private getPackNodes(filter: FrameworkFilter): RuleTreeItem[] {
     const sources = this.currentSources();
     const packNames = [this._getDefaultPack().name, ...this._getRegisteredPacks().keys()];
     // Custom rules pack (show if custom rules exist, even if disabled)
     if (this._getCustomRules().length > 0) packNames.push(RulesTreeProvider.CUSTOM_RULES_PACK);
 
-    return packNames.map((name) => {
+    const items: RuleTreeItem[] = [];
+    for (const name of packNames) {
       const rules = this.getPackRules(name);
+      // Under a framework filter, a pack with no related rule is not listed
+      if (RulesTreeProvider.filtering(filter) && this.shown(rules, name, filter).length === 0) continue;
       const item = new RuleTreeItem(
-        `${name} (${rules.length} rules)`,
+        RulesTreeProvider.counted(name, rules.length, filter),
         vscode.TreeItemCollapsibleState.Collapsed,
         'pack',
         name,
       );
-      // The pack switch, then the effective state of the pack's rules
+      if (RulesTreeProvider.filtering(filter)) item.scopeNote = FILTERED_SCOPE_NOTE;
+      // The pack switch, then the effective state of all the pack's rules
       item.applyGroupState(packStateOf(rules, name, this.defaultPackName(), sources));
-      return item;
-    });
+      items.push(item);
+    }
+    return items;
   }
 
   /**
@@ -666,20 +774,31 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
     return categoryRules;
   }
 
-  /** Vendor nodes for `rules` of a pack; `categoryId` is the parent category in `category-vendor`. */
-  private vendorNodes(packName: string, rules: readonly IRule[], categoryId: string | undefined): RuleTreeItem[] {
+  /**
+   * Vendor nodes for `rules` of a pack; `categoryId` is the parent category in
+   * `category-vendor`. A vendor is listed when the filter shows one of its
+   * rules; its state is that of all its rules, which its switch acts on.
+   */
+  private vendorNodes(
+    packName: string,
+    rules: readonly IRule[],
+    categoryId: string | undefined,
+    filter: FrameworkFilter,
+  ): RuleTreeItem[] {
     const sources = this.currentSources();
     const vendorRules = this.groupByVendor(packName, rules);
-    return Array.from(vendorRules.keys()).sort().map((vendor) => {
+    const shownVendors = this.groupByVendor(packName, this.shown(rules, packName, filter));
+    return Array.from(shownVendors.keys()).sort().map((vendor) => {
       const vendorRuleList = vendorRules.get(vendor) ?? [];
       const item = new RuleTreeItem(
-        `${vendor} (${vendorRuleList.length} rules)`,
+        RulesTreeProvider.counted(vendor, vendorRuleList.length, filter),
         vscode.TreeItemCollapsibleState.Collapsed,
         'vendor',
         packName,
         vendor,
         categoryId, // Store parent category (category-vendor mode)
       );
+      if (RulesTreeProvider.filtering(filter)) item.scopeNote = FILTERED_SCOPE_NOTE;
       // The state for this vendor's files: off when its switch is off, even
       // while rules shared with other vendors still run for those vendors
       item.applyGroupState(vendorGroupStateOf(vendorRuleList, packName, this.defaultPackName(), sources, vendor));
@@ -687,20 +806,31 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
     });
   }
 
-  /** Category nodes for `rules` of a pack; `vendorId` is the parent vendor in `vendor-category`. */
-  private categoryNodes(packName: string, rules: readonly IRule[], vendorId: string | undefined): RuleTreeItem[] {
+  /**
+   * Category nodes for `rules` of a pack; `vendorId` is the parent vendor in
+   * `vendor-category`. A category is listed when the filter shows one of its
+   * rules; its state is that of all its rules, which its switch acts on.
+   */
+  private categoryNodes(
+    packName: string,
+    rules: readonly IRule[],
+    vendorId: string | undefined,
+    filter: FrameworkFilter,
+  ): RuleTreeItem[] {
     const sources = this.currentSources();
     const categoryRules = this.groupByCategory(rules);
-    return Array.from(categoryRules.keys()).sort().map((category) => {
+    const shownCategories = this.groupByCategory(this.shown(rules, packName, filter));
+    return Array.from(shownCategories.keys()).sort().map((category) => {
       const categoryRuleList = categoryRules.get(category) ?? [];
       const item = new RuleTreeItem(
-        `${category} (${categoryRuleList.length} rules)`,
+        RulesTreeProvider.counted(category, categoryRuleList.length, filter),
         vscode.TreeItemCollapsibleState.Collapsed,
         'category',
         packName,
         vendorId, // Store parent vendor (vendor-category mode)
         category,
       );
+      if (RulesTreeProvider.filtering(filter)) item.scopeNote = FILTERED_SCOPE_NOTE;
       // Under a vendor node, the state for that vendor's files, like the vendor node
       item.applyGroupState(
         vendorId !== undefined
@@ -714,29 +844,29 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   /**
    * Get vendor nodes for a pack
    */
-  private getVendorNodes(packName: string): RuleTreeItem[] {
-    return this.vendorNodes(packName, this.getPackRules(packName), undefined);
+  private getVendorNodes(packName: string, filter: FrameworkFilter): RuleTreeItem[] {
+    return this.vendorNodes(packName, this.getPackRules(packName), undefined, filter);
   }
 
   /**
    * Get category nodes for a pack
    */
-  private getCategoryNodes(packName: string): RuleTreeItem[] {
-    return this.categoryNodes(packName, this.getPackRules(packName), undefined);
+  private getCategoryNodes(packName: string, filter: FrameworkFilter): RuleTreeItem[] {
+    return this.categoryNodes(packName, this.getPackRules(packName), undefined, filter);
   }
 
   /**
    * Get category nodes for a specific vendor within a pack (for vendor-category mode)
    */
-  private getCategoryNodesForVendor(packName: string, vendorId: string): RuleTreeItem[] {
-    return this.categoryNodes(packName, this.getNodeRules(packName, vendorId), vendorId);
+  private getCategoryNodesForVendor(packName: string, vendorId: string, filter: FrameworkFilter): RuleTreeItem[] {
+    return this.categoryNodes(packName, this.getNodeRules(packName, vendorId), vendorId, filter);
   }
 
   /**
    * Get vendor nodes for a specific category within a pack (for category-vendor mode)
    */
-  private getVendorNodesForCategory(packName: string, categoryId: string): RuleTreeItem[] {
-    return this.vendorNodes(packName, this.getNodeRules(packName, undefined, categoryId), categoryId);
+  private getVendorNodesForCategory(packName: string, categoryId: string, filter: FrameworkFilter): RuleTreeItem[] {
+    return this.vendorNodes(packName, this.getNodeRules(packName, undefined, categoryId), categoryId, filter);
   }
 
   /**
@@ -745,12 +875,15 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   private getRuleNodesFiltered(
     packName: string,
     vendorId: string | undefined,
-    categoryId: string | undefined
+    categoryId: string | undefined,
+    filter: FrameworkFilter
   ): RuleTreeItem[] {
     const sources = this.currentSources();
 
     // Sort by level (errors first), then by ID
-    const filteredRules = this.getNodeRules(packName, vendorId, categoryId).sort(compareRulesByLevel);
+    const filteredRules = this.shown(this.getNodeRules(packName, vendorId, categoryId), packName, filter).sort(
+      compareRulesByLevel
+    );
 
     return filteredRules.map((rule) => this.ruleItem(rule, packName, vendorId, categoryId, sources));
   }
@@ -779,53 +912,62 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
    * Get all tags across all rules, mapped to the rules that have them, each
    * with the pack it comes from (a rule that a registered pack overrides
    * appears once per pack). Takes the built-in pack and registered packs;
-   * rules of a pack that is turned off show as disabled.
+   * rules of a pack that is turned off show as disabled. Under a framework
+   * filter, `shown` holds the related rules only and a tag without one is
+   * left out; `entries` always holds every rule with the tag.
    * Returns both the rules and the first Tag object found for metadata display
-   * PERF-001: Results are cached and invalidated on refresh()
+   * PERF-001: Results are cached and invalidated on refresh(), which every
+   * change to the framework filter calls
    */
-  private getAllTags(): Map<string, { entries: PackedRule[]; tagMeta: TagMeta }> {
+  private getAllTags(filter: FrameworkFilter): Map<string, TagGroup> {
+    // A cache built for another framework filter does not apply
+    const filterKey = filter.kind === 'framework' ? filter.framework.slug : '';
+    if (this._tagsCacheFilter !== filterKey) this._tagsCache = null;
     // Return cached result if available
     if (this._tagsCache) {
       return this._tagsCache;
     }
 
-    const tagMap = new Map<string, { entries: PackedRule[]; tagMeta: TagMeta }>();
+    const tagMap = new Map<string, TagGroup>();
 
-    const packedRules: PackedRule[] = this._getAllRules().map((rule) => ({
-      rule,
-      pack: this.defaultPackName(),
-    }));
-    for (const [packName, pack] of this._getRegisteredPacks()) {
-      for (const rule of pack.rules) packedRules.push({ rule, pack: packName });
-    }
+    const packs: [string, readonly IRule[]][] = [
+      [this.defaultPackName(), this._getAllRules()],
+      ...Array.from(this._getRegisteredPacks(), ([packName, pack]): [string, readonly IRule[]] => [packName, pack.rules]),
+    ];
 
     // Build tag map
-    for (const entry of packedRules) {
-      for (const tag of entry.rule.metadata.tags ?? []) {
-        const existing = tagMap.get(tag.label);
-        if (existing) {
-          existing.entries.push(entry);
-        } else {
-          tagMap.set(tag.label, {
-            entries: [entry],
-            tagMeta: { type: tag.type, label: tag.label, score: tag.score },
-          });
+    for (const [packName, rules] of packs) {
+      const shown = new Set(this.shown(rules, packName, filter));
+      for (const rule of rules) {
+        const entry: PackedRule = { rule, pack: packName };
+        for (const tag of rule.metadata.tags ?? []) {
+          let group = tagMap.get(tag.label);
+          if (!group) {
+            group = { entries: [], shown: [], tagMeta: { type: tag.type, label: tag.label, score: tag.score } };
+            tagMap.set(tag.label, group);
+          }
+          group.entries.push(entry);
+          if (shown.has(rule)) group.shown.push(entry);
         }
       }
+    }
+    for (const [label, group] of tagMap) {
+      if (group.shown.length === 0) tagMap.delete(label);
     }
 
     // Cache the result
     this._tagsCache = tagMap;
+    this._tagsCacheFilter = filterKey;
     return tagMap;
   }
 
   /**
    * Create the "By Tag" section header item
    */
-  private getTagsSectionItem(): RuleTreeItem {
-    const tagCount = this.getAllTags().size;
+  private getTagsSectionItem(filter: FrameworkFilter): RuleTreeItem {
+    const tagCount = this.getAllTags(filter).size;
     const item = new RuleTreeItem(
-      `By Tag (${tagCount} tags)`,
+      RulesTreeProvider.filtering(filter) ? 'By Tag' : `By Tag (${tagCount} tags)`,
       vscode.TreeItemCollapsibleState.Collapsed,
       'tags-section'
     );
@@ -833,10 +975,12 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   }
 
   /**
-   * Get individual tag items (children of tags-section)
+   * Get individual tag items (children of tags-section): the tag-type filter
+   * picks the tags, the framework filter the rules under them (a tag with no
+   * related rule is left out). A tag's state is that of every rule with it.
    */
-  private getTagItems(): RuleTreeItem[] {
-    const tagMap = this.getAllTags();
+  private getTagItems(filter: FrameworkFilter): RuleTreeItem[] {
+    const tagMap = this.getAllTags(filter);
     const sources = this.currentSources();
     const defaultPackName = this.defaultPackName();
     const typeFilter = this.getTagTypeFilter();
@@ -846,7 +990,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
       .sort((a, b) => a[0].localeCompare(b[0]))  // Sort alphabetically
       .map(([tagLabel, { entries, tagMeta }]) => {
         const item = new RuleTreeItem(
-          `${tagLabel} (${entries.length} rules)`,
+          RulesTreeProvider.filtering(filter) ? tagLabel : `${tagLabel} (${entries.length} rules)`,
           vscode.TreeItemCollapsibleState.Collapsed,
           'tag',
         );
@@ -861,8 +1005,8 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
    * Get rule items for a specific tag; each carries its pack, so its state
    * and its enable and disable actions are the pack's.
    */
-  private getRulesForTag(tagId: string): RuleTreeItem[] {
-    const entries = this.getAllTags().get(tagId)?.entries ?? [];
+  private getRulesForTag(tagId: string, filter: FrameworkFilter): RuleTreeItem[] {
+    const entries = this.getAllTags(filter).get(tagId)?.shown ?? [];
     const sources = this.currentSources();
 
     // Sort by level (errors first), then by ID, then by pack

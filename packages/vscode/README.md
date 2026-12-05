@@ -96,10 +96,11 @@ Rules are listed by pack, then by vendor, by category or by framework (see `sent
 - A rule related to several controls is one rule: disabling it under one control disables it everywhere, and its other controls show *partly disabled*, or *disabled* when it was their only enabled rule. Enabling it under any of them turns it back on.
 - Right-click a rule to copy its id, copy it to your custom rules or view its details.
 - The **By Tag** section groups rules by tag; a rule with several tags appears under each. Hide it with `sentriflow.showTagsSection` or narrow it with **SentriFlow: Filter Tags by Type...**.
+- **Filter by Framework...** in the Rules view title bar (the filter icon) shows only the rules related to one framework's controls, under every grouping and in the By Tag section; pick **All rules** to show every rule again. The choice is stored in `sentriflow.frameworkFilter`, and the view's description names the active filter (`Filter: PCI DSS v4.0.1`). The filter changes what the Rules view shows, never what is scanned: every enabled rule still runs. Only built-in rules have related controls, so other packs and custom rules are hidden while a framework is picked. Labels show no rule counts while the filter is on. Nodes keep the state of all their rules, and pack, vendor and category toggles still act on every rule they hold, including rules the filter hides; their tooltips say so. It works with the tag-type filter: By Tag lists the tags of the chosen type that have a related rule, and neither filter resets the other.
 
 ### Related controls
 
-A built-in rule's tooltip in the Rules view, and the hover on its finding, list the controls related to the rule in each framework, with a link to the framework's page. The PCI DSS node in the Rules view shows the title note as its first line. SentriFlow does not assess or certify compliance with a framework; these are controls related to the settings a rule checks. The requirement titles are SentriFlow's own short labels, not quotes from PCI DSS. See [frameworks on the SentriFlow website](https://www.sentriflow.com.au/frameworks/).
+A built-in rule's tooltip in the Rules view, and the hover on its finding, list the controls related to the rule in each framework, with a link to the framework's page. The PCI DSS node in the Rules view shows the title note as its first line. To see only the rules related to one framework, use **Filter by Framework...** in the Rules view title bar; scanning still runs every enabled rule. SentriFlow does not assess or certify compliance with a framework; these are controls related to the settings a rule checks. The requirement titles are SentriFlow's own short labels, not quotes from PCI DSS. See [frameworks on the SentriFlow website](https://www.sentriflow.com.au/frameworks/).
 
 ### IP Addresses
 
@@ -186,6 +187,7 @@ All commands are in the Command Palette under the **SentriFlow** category.
 | SentriFlow: Show All Disabled Items | List disabled packs, vendors and rules |
 | SentriFlow: Show Rule Packs | List rule packs with their rule counts and manage one |
 | SentriFlow: Filter Tags by Type... | Show one tag type in the By Tag section |
+| SentriFlow: Filter by Framework... | Show only the rules related to one framework's controls in the Rules view; scanning is unchanged |
 | SentriFlow: Create Custom Rules File | Create a custom rules file with an example rule |
 
 ### Suppressions
@@ -207,7 +209,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 | Enable, Disable | Inline toggle and context menu in the Rules view |
 | View Details, Copy Rule ID, Copy Rule to Custom Rules | Rules view context menu |
 | Edit Custom Rule, Delete Custom Rule | Rules view context menu, on custom rules |
-| Refresh Rules, Create Custom Rules File | Rules view title bar |
+| Refresh Rules, Create Custom Rules File, Filter by Framework... | Rules view title bar |
 | Copy, Copy All in Category | IP Addresses view entries and groups |
 | Refresh IP Addresses, Copy All IP Addresses | IP Addresses view title bar |
 | Remove Suppression, Clear All Suppressions in This File | Suppressions view entries |
@@ -225,12 +227,13 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 | `sentriflow.treeGrouping` | Rules view grouping under each pack: `vendor`, `category`, `category-vendor`, `vendor-category` or `framework` (framework, control, then the related rules) | `vendor` |
 | `sentriflow.showTagsSection` | Show the By Tag section in the Rules view | `true` |
 | `sentriflow.tagTypeFilter` | Tag type shown in the By Tag section: `all`, `security`, `operational`, `compliance` or `general` | `all` |
+| `sentriflow.frameworkFilter` | Rules view only: `all`, or a framework (`nist-csf`, `pci-dss`) to show only the rules related to its controls. Scanning is not affected. A value that names no framework shows all rules, with a warning | `all` |
 | `sentriflow.ipAddresses.filterSpecialRanges` | Hide 0.0.0.0, loopback, multicast, reserved and broadcast addresses in the IP Addresses view | `false` |
 | `sentriflow.customRules.enabled` | Load custom rules from `~/.sentriflow/rules/*.json` | `true` |
 | `sentriflow.customRules.disabledRules` | Custom rule ids to disable | `[]` |
 | `sentriflow.debug` | Write debug output to the SentriFlow output channel | `false` |
 
-When a folder is open, enabling or disabling from the Rules view, the Settings view (pack switches, vendor chips, Blocked packs) or **SentriFlow: Show Rule Packs** writes to the workspace settings. VS Code replaces list settings across user and workspace settings, and the lists inside `sentriflow.packOverrides`, while it merges objects key by key. So a toggle writes the whole list (`disabledRules`, `customRules.disabledRules`, `blockedPacks`) to the workspace settings, including entries from your user settings, or `[]` when it empties a list your user settings still fill. For `packOverrides` it writes every pack's `disabledVendors` and `disabledCategories` in full, with an empty list where it turns on a vendor or category that your user settings still turn off.
+When a folder is open, enabling or disabling from the Rules view, the Settings view (pack switches, vendor chips, Blocked packs) or **SentriFlow: Show Rule Packs** writes to the workspace settings. VS Code replaces list settings across user and workspace settings, and the lists inside `sentriflow.packOverrides`, while it merges objects key by key. So a toggle writes the whole list (`disabledRules`, `customRules.disabledRules`, `blockedPacks`) to the workspace settings, including entries from your user settings, or `[]` when it empties a list your user settings still fill. For `packOverrides` it writes every pack's `disabledVendors` and `disabledCategories` in full, with an empty list where it turns on a vendor or category that your user settings still turn off. **Filter by Framework...** and **Filter Tags by Type...** write to the workspace settings when a folder is open, and to your user settings otherwise.
 
 `sentriflow.disabledRules` also accepts comma-separated ids in one entry:
 

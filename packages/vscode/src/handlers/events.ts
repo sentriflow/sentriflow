@@ -11,6 +11,7 @@ import { getState } from '../state/context';
 import { scheduleScan, rescanActiveEditor } from '../services/scanner';
 import { DEBOUNCE_MS } from '../utils/helpers';
 import { updateStatusBar, updateVendorStatusBar } from '../ui/statusBar';
+import { unknownFilterWarning } from '../frameworks/frameworkText';
 
 // ============================================================================
 // Logging Helpers
@@ -223,6 +224,17 @@ export function onConfigurationChange(
     // What the Rules view shows, not what is scanned: redraw it only
     state.rulesTreeProvider.refresh();
     state.settingsWebviewProvider.refresh();
+  }
+
+  if (event.affectsConfiguration('sentriflow.frameworkFilter')) {
+    log('Framework filter changed');
+    // The filter narrows what the Rules view shows; the scan is unchanged, so no rescan
+    state.rulesTreeProvider.refresh();
+    state.settingsWebviewProvider.refresh();
+    const filter = state.rulesTreeProvider.currentFilter();
+    if (filter.kind === 'unknown') {
+      vscode.window.showWarningMessage(unknownFilterWarning(filter.value));
+    }
   }
 
   if (event.affectsConfiguration('sentriflow.ipAddresses.filterSpecialRanges')) {

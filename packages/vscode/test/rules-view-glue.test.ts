@@ -26,6 +26,7 @@ const { buildFrameworkIndex } = await import('../src/frameworks/frameworkIndex')
 const { SentriFlowHoverProvider } = await import('../src/providers/HoverProvider');
 const { RuleEngine, SchemaAwareParser, getVendor, compileJsonRule } = await import('@sentriflow/core');
 const { onConfigurationChange } = await import('../src/handlers/events');
+const { FILTERED_SCOPE_NOTE } = await import('../src/frameworks/frameworkText');
 
 const DEFAULT = 'sf-default';
 const defaultPack: RulePack = { name: DEFAULT, version: '0', publisher: '', priority: 0, rules: [] };
@@ -1196,6 +1197,407 @@ describe('built-in rules sit under the vendors whose scans run them', () => {
         expect({ id: r.id, vendor, scanned: getRulesByVendor(vendor).includes(r) }).toEqual({ id: r.id, vendor, scanned: true });
       }
       if (named.length > 0 && !named.includes('common')) expect({ id: r.id, listed: where.length > 0 }).toEqual({ id: r.id, listed: true });
+    }
+  });
+});
+
+describe('the framework filter', () => {
+  const PCI = 'pci-dss';
+  const NIST = 'nist-csf';
+  const pciFramework = FRAMEWORKS.get(PCI);
+  if (pciFramework === undefined) throw new Error('PCI DSS is bundled');
+  const pciIds = FRAMEWORKS.relatedRuleIds(PCI);
+  /** The built-in rules the PCI DSS filter shows. */
+  const pciRules = allRules.filter((r) => pciIds.has(r.id));
+  /** A Cisco IOS rule with no PCI DSS related control: hidden by the filter. */
+  const HIDDEN = find(iosOnly, (r) => !pciIds.has(r.id), 'an IOS rule unrelated to PCI DSS');
+  const VISIBLE = find(getRulesByVendor('cisco-ios'), (r) => pciIds.has(r.id), 'a Cisco IOS rule related to PCI DSS');
+  const GROUPINGS = ['vendor', 'category', 'vendor-category', 'category-vendor', 'framework'];
+
+  function filter(value: string | undefined): void {
+    if (value === undefined) delete scopes.workspace['frameworkFilter'];
+    else scopes.workspace['frameworkFilter'] = value;
+    tree.refresh();
+  }
+
+  /** Every node of the tree, depth first, with a key built from ids (not labels) along its path. */
+  function walkTree(): { key: string; item: Item }[] {
+    const out: { key: string; item: Item }[] = [];
+    const visit = (items: readonly Item[], parent: string): void => {
+      for (const item of items) {
+        const own = [item.itemType, item.packName, item.vendorId, item.categoryId, item.tagId, item.frameworkSlug, item.controlId, item.rule?.id]
+          .map((v) => v ?? '')
+          .join(':');
+        const key = `${parent}/${own}`;
+        out.push({ key, item });
+        visit(tree.getChildren(item), key);
+      }
+    };
+    tree.refresh();
+    visit(tree.getChildren(undefined), '');
+    return out;
+  }
+
+  const ruleIdsOf = (nodes: readonly { item: Item }[], pack = DEFAULT): Set<string> =>
+    new Set(nodes.filter(({ item }) => item.itemType === 'rule' && item.packName === pack && !item.tagId).map(({ item }) => item.rule?.id ?? ''));
+
+  it('narrows every grouping and By Tag to the built-in rules related to the framework', async () => {
+    // a disabled related rule stays listed, as disabled
+    await commands.cmdDisableTreeItem(ruleNode(VISIBLE.id, 'cisco-ios'));
+    filter(PCI);
+    for (const mode of GROUPINGS) {
+      grouping(mode);
+      const nodes = walkTree();
+      const rules = nodes.filter(({ item }) => item.itemType === 'rule');
+      const underPacks = rules.filter(({ key }) => !key.startsWith('/tags-section'));
+      expect({ mode, ids: [...new Set(underPacks.map(({ item }) => item.rule?.id ?? ''))].sort() }).toEqual({
+        mode,
+        ids: pciRules.map((r) => r.id).sort(),
+      });
+      const tagged = rules.filter(({ key }) => key.startsWith('/tags-section'));
+      expect(tagged.length).toBeGreaterThan(0);
+      for (const { item } of tagged) expect({ mode, id: item.rule?.id, related: pciIds.has(item.rule?.id ?? '') }).toMatchObject({ related: true });
+      const visible = find(underPacks, ({ item }) => item.rule?.id === VISIBLE.id, 'the disabled rule');
+      expect(visible.item.state).toBe('disabled');
+      // no node is listed without a related rule under it
+      for (const { key, item } of nodes) {
+        if (item.itemType === 'rule' || item.itemType === 'note') continue;
+        expect({ mode, key, holdsRule: rules.some((r) => r.key.startsWith(`${key}/`)) }).toEqual({ mode, key, holdsRule: true });
+      }
+    }
+    // grouping framework: only that framework, no "No related controls"
+    grouping('framework');
+    const first = tree.getChildren(packNode());
+    expect(first.map((n) => n.itemType)).toEqual(['framework']);
+    expect(first[0]?.frameworkSlug).toBe(PCI);
+    expect(tree.getChildren(first[0] as Item).slice(1).map((n) => n.controlId)).toEqual(pciFramework.controls.map((c) => c.id));
+    // the tags listed are exactly the tags of related rules
+    const section = find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag');
+    const tags = tree.getChildren(section).map((n) => n.tagId);
+    const relatedTags = new Set(pciRules.flatMap((r) => (r.metadata.tags ?? []).map((t) => t.label)));
+    expect(new Set(tags)).toEqual(relatedTags);
+  });
+
+  it('hides packs with no related rule: custom rules and other extensions, also when they reuse a mapped id', () => {
+    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule(VISIBLE.id, 'cisco-ios', 'X-Cat', 'x-tag'), rule('X-OTHER', 'cisco-ios', 'X-Cat')] });
+    customRules = [
+      { id: VISIBLE.id, vendor: 'cisco-ios', category: 'Mine', metadata: { level: 'warning', obu: 't', owner: 't' }, check: { type: 'match', pattern: 'banner' } },
+    ] as JsonRule[];
+    expect(tree.getChildren(undefined).filter((n) => n.itemType === 'pack').map((n) => n.packName)).toEqual([DEFAULT, 'X', 'Custom Rules']);
+    filter(PCI);
+    for (const mode of GROUPINGS) {
+      grouping(mode);
+      expect(tree.getChildren(undefined).filter((n) => n.itemType === 'pack').map((n) => n.packName)).toEqual([DEFAULT]);
+      const nodes = walkTree();
+      expect(nodes.filter(({ item }) => item.packName === 'X' || item.packName === 'Custom Rules')).toEqual([]);
+    }
+    filter(NIST);
+    expect(tree.getChildren(undefined).filter((n) => n.itemType === 'pack').map((n) => n.packName)).toEqual([DEFAULT]);
+    filter('all');
+    expect(tree.getChildren(undefined).filter((n) => n.itemType === 'pack').map((n) => n.packName)).toEqual([DEFAULT, 'X', 'Custom Rules']);
+  });
+
+  it('pack, vendor, category and tag labels carry no counts under a filter, and get them back with All rules', () => {
+    filter(PCI);
+    for (const mode of GROUPINGS) {
+      grouping(mode);
+      for (const { item } of walkTree()) {
+        expect({ mode, label: item.label, count: /\(\d+ (rules|tags)\)/.test(item.label) }).toMatchObject({ count: false });
+      }
+    }
+    grouping('vendor');
+    expect(packNode().label).toBe(DEFAULT);
+    expect(vendorNode('cisco-ios').label).toBe('cisco-ios');
+    expect(find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag').label).toBe('By Tag');
+    filter('all');
+    expect(packNode().label).toBe(`${DEFAULT} (${allRules.length} rules)`);
+    expect(vendorNode('cisco-ios').label).toMatch(/^cisco-ios \(\d+ rules\)$/);
+    expect(find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag').label).toMatch(/^By Tag \(\d+ tags\)$/);
+  });
+
+  it('the filter changes no node’s state or menus, and never what a scan runs', async () => {
+    // switches that touch hidden and listed rules alike
+    scopes.workspace['disabledRules'] = [HIDDEN.id];
+    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-nxos'], disabledCategories: [String(pciRules[0]?.category)] } };
+    const vendors = (await import('@sentriflow/core')).getAvailableVendors();
+    const scans = (): string[][] => vendors.map((v) => scanIds(v));
+    for (const mode of GROUPINGS) {
+      grouping(mode);
+      filter('all');
+      const before = new Map(walkTree().map(({ key, item }) => [key, `${item.state} ${item.contextValue ?? ''}`]));
+      const scanBefore = scans();
+      for (const value of [PCI, NIST, 'cis']) {
+        filter(value);
+        const after = walkTree();
+        expect(after.length).toBeGreaterThan(0);
+        for (const { key, item } of after) {
+          expect({ mode, value, key, shown: `${item.state} ${item.contextValue ?? ''}` }).toEqual({ mode, value, key, shown: before.get(key) ?? 'missing' });
+        }
+        expect(scans()).toEqual(scanBefore);
+      }
+    }
+    // the pack and vendor nodes list only related rules, all enabled, yet show the hidden one's state
+    delete scopes.workspace['packOverrides'];
+    filter(PCI);
+    grouping('vendor');
+    expect(tree.getChildren(vendorNode('cisco-ios')).some((n) => n.rule?.id === HIDDEN.id)).toBe(false);
+    expect(tree.getChildren(vendorNode('cisco-ios')).every((n) => n.state === 'enabled')).toBe(true);
+    expect(vendorNode('cisco-ios').state).toBe('partial');
+    expect(packNode().state).toBe('partial');
+  });
+
+  it('pack, vendor and category tooltips say their switch acts on hidden rules too', () => {
+    const tip = (item: Item): string => (typeof item.tooltip === 'string' ? item.tooltip : ((item.tooltip as { value?: string } | undefined)?.value ?? ''));
+    filter(PCI);
+    grouping('vendor-category');
+    expect(tip(packNode())).toBe(`Pack: ${DEFAULT} (enabled) ${FILTERED_SCOPE_NOTE}`);
+    expect(tip(vendorNode('cisco-ios')).endsWith(`for those vendors. ${FILTERED_SCOPE_NOTE}`)).toBe(true);
+    const category = find(tree.getChildren(vendorNode('cisco-ios')), (n) => n.itemType === 'category', 'a category');
+    expect(tip(category).endsWith(` ${FILTERED_SCOPE_NOTE}`)).toBe(true);
+    const ruleItem = find(tree.getChildren(category), (n) => n.itemType === 'rule', 'a rule');
+    expect(tip(ruleItem)).not.toContain(FILTERED_SCOPE_NOTE);
+    grouping('framework');
+    for (const { item } of walkTree()) {
+      if (['framework', 'control', 'note', 'tag', 'tags-section', 'rule'].includes(item.itemType)) {
+        expect({ type: item.itemType, note: tip(item).includes(FILTERED_SCOPE_NOTE) }).toEqual({ type: item.itemType, note: false });
+      }
+    }
+    filter('all');
+    grouping('vendor-category');
+    expect(tip(packNode())).toBe(`Pack: ${DEFAULT} (enabled)`);
+    expect(tip(vendorNode('cisco-ios'))).not.toContain(FILTERED_SCOPE_NOTE);
+  });
+
+  /** Runs `steps` once without and once with the PCI DSS filter; both must write and say the same. */
+  async function sameWithFilter(steps: () => Promise<void>): Promise<void> {
+    const runs: string[] = [];
+    for (const value of ['all', PCI]) {
+      resetFake();
+      filter(value);
+      grouping('vendor');
+      await steps();
+      const { frameworkFilter: _ignored, ...written } = scopes.workspace;
+      runs.push(JSON.stringify({ written, user: scopes.user, messages }));
+    }
+    expect(runs[1]).toBe(runs[0] ?? '');
+  }
+
+  it('Enable and Disable under the filter write exactly what they write without it', async () => {
+    // a vendor: its switch covers the hidden rules
+    await sameWithFilter(async () => {
+      await commands.cmdDisableTreeItem(vendorNode('cisco-ios'));
+      expect(scanIds('cisco-ios')).not.toContain(HIDDEN.id);
+    });
+    // a listed rule under a disabled vendor: the vendor comes back, the hidden rules stay off
+    await sameWithFilter(async () => {
+      scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-ios'] } };
+      await commands.cmdEnableTreeItem(ruleNode(VISIBLE.id, 'cisco-ios'));
+      expect(scanIds('cisco-ios')).toContain(VISIBLE.id);
+      expect(scanIds('cisco-ios')).not.toContain(HIDDEN.id);
+    });
+    // a vendor partly disabled by a hidden rule: Enable turns the hidden rule on, as the node's state promised
+    await sameWithFilter(async () => {
+      scopes.workspace['disabledRules'] = [HIDDEN.id];
+      expect(vendorNode('cisco-ios').state).toBe('partial');
+      await commands.cmdEnableTreeItem(vendorNode('cisco-ios'));
+      expect(scanIds('cisco-ios')).toContain(HIDDEN.id);
+    });
+    // the pack and a category
+    await sameWithFilter(async () => {
+      await commands.cmdDisableTreeItem(packNode());
+      await commands.cmdEnableTreeItem(packNode());
+    });
+  });
+
+  it('the view description names the filter, or the ignored value', () => {
+    const view: { description?: string } = {};
+    tree.attachView(view as never);
+    expect(view.description).toBeUndefined();
+    filter(PCI);
+    expect(view.description).toBe('Filter: PCI DSS v4.0.1');
+    filter('cis');
+    expect(view.description).toBe('Unknown framework filter "cis", showing all rules');
+    filter('all');
+    expect(view.description).toBeUndefined();
+    // a view attached later shows the filter at once
+    filter(NIST);
+    const later: { description?: string } = {};
+    tree.attachView(later as never);
+    expect(later.description).toBe('Filter: NIST Cybersecurity Framework 2.0');
+  });
+
+  it('By Tag follows a filter change even before the view is refreshed', () => {
+    const section = (): Item => find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag');
+    filter('all');
+    const all = tree.getChildren(section()).length;
+    scopes.workspace['frameworkFilter'] = PCI; // no refresh
+    const tags = tree.getChildren(section());
+    expect(tags.length).toBeLessThan(all);
+    for (const tagItem of tags) for (const r of tree.getChildren(tagItem)) expect(pciIds.has(r.rule?.id ?? '')).toBe(true);
+    delete scopes.workspace['frameworkFilter'];
+    expect(tree.getChildren(section()).length).toBe(all);
+  });
+
+  it('an unknown value shows every rule, with counts', () => {
+    filter('cis');
+    grouping('vendor');
+    expect(packNode().label).toBe(`${DEFAULT} (${allRules.length} rules)`);
+    expect(ruleIdsOf(walkTree()).size).toBe(new Set(allRules.map((r) => r.id)).size);
+    grouping('framework');
+    expect(tree.getChildren(packNode()).map((n) => n.itemType)).toEqual(['framework', 'framework', 'unrelated']);
+  });
+
+  it('Filter by Framework: the choices, the current one marked, the setting and the message', async () => {
+    quickPick.answer = (items) => items.find((i) => i['value'] === PCI);
+    await commands.cmdFilterByFramework();
+    expect(quickPick.shown.map((i) => i.label)).toEqual(['$(check) All rules', 'NIST Cybersecurity Framework 2.0', 'PCI DSS v4.0.1']);
+    expect(quickPick.shown.map((i) => i['detail'])).toEqual([
+      'Show every rule',
+      'Show only the rules related to NIST Cybersecurity Framework 2.0 controls',
+      'Show only the rules related to PCI DSS v4.0.1 controls',
+    ]);
+    expect(quickPick.options).toEqual({ title: 'Filter Rules by Framework', placeHolder: 'Show the rules related to one framework' });
+    expect(scopes.workspace['frameworkFilter']).toBe(PCI);
+    expect(infos()).toEqual(['SENTRIFLOW: Rules view shows the rules related to PCI DSS v4.0.1 controls. Scanning still runs every enabled rule.']);
+
+    // the current one is marked; All rules turns the filter off
+    messages.length = 0;
+    quickPick.answer = (items) => items.find((i) => i['value'] === 'all');
+    await commands.cmdFilterByFramework();
+    expect(quickPick.shown.map((i) => i.label)).toEqual(['All rules', 'NIST Cybersecurity Framework 2.0', '$(check) PCI DSS v4.0.1']);
+    expect(scopes.workspace['frameworkFilter']).toBe('all');
+    expect(infos()).toEqual(['SENTRIFLOW: Rules view shows all rules']);
+
+    // cancelling writes nothing; an unknown value marks no choice
+    messages.length = 0;
+    scopes.workspace['frameworkFilter'] = 'cis';
+    quickPick.answer = () => undefined;
+    await commands.cmdFilterByFramework();
+    expect(quickPick.shown.map((i) => i.label)).toEqual(['All rules', 'NIST Cybersecurity Framework 2.0', 'PCI DSS v4.0.1']);
+    expect(scopes.workspace['frameworkFilter']).toBe('cis');
+    expect(messages).toEqual([]);
+  });
+
+  it('Filter by Framework with no folder open writes user settings', async () => {
+    env.folderOpen = false;
+    quickPick.answer = (items) => items.find((i) => i['value'] === NIST);
+    await commands.cmdFilterByFramework();
+    expect(scopes.user['frameworkFilter']).toBe(NIST);
+    expect(scopes.workspace).toEqual({});
+    // the tag-type filter too
+    quickPick.answer = (items) => items.find((i) => i['value'] === 'security');
+    await commands.cmdFilterTagType();
+    expect(scopes.user['tagTypeFilter']).toBe('security');
+    expect(scopes.workspace).toEqual({});
+  });
+
+  it('Filter by Framework in a build without framework mappings says so and writes nothing', async () => {
+    const empty = buildFrameworkIndex([]);
+    tree.initialize(() => defaultPack, () => registeredPacks, () => allRules, ruleManager.readDisableSources, () => customRules, empty);
+    try {
+      quickPick.answer = (items) => items[0];
+      await commands.cmdFilterByFramework();
+      expect(infos()).toEqual(['SENTRIFLOW: No framework mappings are available in this build.']);
+      expect(quickPick.shown).toEqual([]);
+      expect(scopes.workspace).toEqual({});
+    } finally {
+      tree.initialize(() => defaultPack, () => registeredPacks, () => allRules, ruleManager.readDisableSources, () => customRules, FRAMEWORKS);
+    }
+  });
+
+  it('a filter change redraws the Rules and Settings views, warns about an unknown value and never rescans', () => {
+    const counts = { tree: 0, view: 0 };
+    const refresh = tree.refresh.bind(tree);
+    tree.refresh = () => {
+      counts.tree++;
+      refresh();
+    };
+    state.settingsWebviewProvider = { refresh: () => void counts.view++ };
+    try {
+      const version = state.rulesVersion;
+      const change = { affectsConfiguration: (section: string) => section === 'sentriflow.frameworkFilter' };
+      scopes.workspace['frameworkFilter'] = PCI;
+      onConfigurationChange(change);
+      expect(counts).toEqual({ tree: 1, view: 1 });
+      expect(messages).toEqual([]);
+      scopes.workspace['frameworkFilter'] = 'cis';
+      onConfigurationChange(change);
+      expect(counts).toEqual({ tree: 2, view: 2 });
+      expect(warnings()).toEqual(['SENTRIFLOW: The framework filter "cis" is not available, so the Rules view shows all rules.']);
+      expect(state.rulesVersion).toBe(version);
+    } finally {
+      tree.refresh = refresh;
+      state.settingsWebviewProvider = { refresh() {} };
+    }
+  });
+
+  it('the tag-type filter applies on top: tags of that type with a related rule', () => {
+    const section = (): Item => find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag');
+    // a tag's type is that of its first occurrence among all built-in rules, with or without the filter
+    const typeOf = new Map<string, string>();
+    for (const r of allRules) for (const t of r.metadata.tags ?? []) if (!typeOf.has(t.label)) typeOf.set(t.label, t.type);
+    const tagsOfType = (rules: readonly IRule[], type: string): Set<string> =>
+      new Set(rules.flatMap((r) => (r.metadata.tags ?? []).map((t) => t.label)).filter((label) => type === 'all' || typeOf.get(label) === type));
+    for (const type of ['all', 'general', 'security', 'operational']) {
+      scopes.workspace['tagTypeFilter'] = type;
+      filter(PCI);
+      const listed = tree.getChildren(section()).map((n) => n.tagId);
+      expect({ type, tags: new Set(listed) }).toEqual({ type, tags: tagsOfType(pciRules, type) });
+      for (const tagItem of tree.getChildren(section())) {
+        for (const r of tree.getChildren(tagItem)) expect(pciIds.has(r.rule?.id ?? '')).toBe(true);
+      }
+      // neither filter resets the other
+      expect(scopes.workspace['tagTypeFilter']).toBe(type);
+      expect(scopes.workspace['frameworkFilter']).toBe(PCI);
+      // without the framework filter, the tag-type filter alone lists the tags of every rule
+      filter('all');
+      expect({ type, tags: new Set(tree.getChildren(section()).map((n) => n.tagId)) }).toEqual({ type, tags: tagsOfType(allRules, type) });
+    }
+    // each filter alone lists tags; together, the built-in data leaves no security tag with a PCI DSS related rule
+    expect(tagsOfType(allRules, 'security').size).toBeGreaterThan(0);
+    expect(tagsOfType(pciRules, 'all').size).toBeGreaterThan(0);
+    expect(tagsOfType(pciRules, 'security').size).toBe(0);
+    expect(tagsOfType(allRules, 'general').size).toBeGreaterThan(tagsOfType(pciRules, 'general').size);
+  });
+
+  it('the Settings view offers the framework filter and writes it like the tag-type filter', async () => {
+    const view = new SettingsWebviewProvider(undefined as never);
+    const odd = buildFrameworkIndex([{ slug: 'a"b', label: 'A <b> & \'c\'', disclaimer: '', pageUrl: '', controls: [] }]);
+    for (const [index, expected] of [
+      [FRAMEWORKS, ['<option value="all">All rules</option>', '<option value="nist-csf">NIST Cybersecurity Framework 2.0</option>', '<option value="pci-dss">PCI DSS v4.0.1</option>']],
+      [odd, ['<option value="all">All rules</option>', '<option value="a&quot;b">A &lt;b&gt; &amp; &#39;c&#39;</option>']],
+    ] as const) {
+      view.initialize(() => defaultPack, () => registeredPacks, () => allRules, ruleManager.getDisabledRulesSet, index);
+      let handler: (message: unknown) => Promise<void> = async () => undefined;
+      const posted: unknown[] = [];
+      const webviewView = {
+        webview: {
+          options: {},
+          html: '',
+          onDidReceiveMessage: (h: (message: unknown) => Promise<void>) => {
+            handler = h;
+            return { dispose() {} };
+          },
+          postMessage: async (message: unknown) => {
+            posted.push(message);
+            return true;
+          },
+        },
+      };
+      view.resolveWebviewView(webviewView as never, {} as never, {} as never);
+      const select = webviewView.webview.html.match(/<select id="frameworkFilter">([\s\S]*?)<\/select>/)?.[1] ?? '';
+      expect(select.split('\n').map((l) => l.trim()).filter(Boolean)).toEqual([...expected]);
+      expect(webviewView.webview.html).toContain('Rules view only; scanning is unchanged');
+      // after Tag Type Filter
+      expect(webviewView.webview.html.indexOf('id="frameworkFilter"')).toBeGreaterThan(webviewView.webview.html.indexOf('id="tagTypeFilter"'));
+
+      scopes.workspace['frameworkFilter'] = PCI;
+      posted.length = 0;
+      await handler({ command: 'getSettings' });
+      const last = posted[posted.length - 1] as { settings: { frameworkFilter?: string } };
+      expect(last.settings.frameworkFilter).toBe(PCI);
+      await handler({ command: 'updateSetting', key: 'frameworkFilter', value: NIST });
+      expect(scopes.workspace['frameworkFilter']).toBe(NIST);
     }
   });
 });

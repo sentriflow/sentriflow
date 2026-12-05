@@ -184,6 +184,23 @@ Which tag types the "By Tag" section shows: `all`, `security`, `operational`, `c
 | Type | `string` |
 | Default | `"all"` |
 
+### sentriflow.frameworkFilter
+
+Show only the rules related to one framework's controls in the Rules tree, under every grouping and in the "By Tag" section. **Filter by Framework...** in the Rules view title bar sets it. It changes what the Rules tree shows, not what is scanned: every enabled rule still runs. These are related controls, not an assessment.
+
+| Property | Value |
+|----------|-------|
+| Type | `string` |
+| Default | `"all"` |
+
+| Value | Rules tree shows |
+|-------|------------------|
+| `all` | Every rule |
+| `nist-csf` | The rules related to NIST Cybersecurity Framework 2.0 controls |
+| `pci-dss` | The rules related to PCI DSS v4.0.1 controls |
+
+Only built-in rules have related controls, so other packs and custom rules are hidden while a framework is chosen. A value that names no framework shows every rule, and the extension warns about it. With `tagTypeFilter`, the "By Tag" section lists the tags of that type that have a related rule.
+
 ## IP Addresses View
 
 ### sentriflow.ipAddresses.filterSpecialRanges
@@ -223,7 +240,8 @@ Write debug logging to the SentriFlow output channel (**View > Output**). **Sent
 {
   "sentriflow.treeGrouping": "category-vendor",
   "sentriflow.showTagsSection": true,
-  "sentriflow.tagTypeFilter": "security"
+  "sentriflow.tagTypeFilter": "security",
+  "sentriflow.frameworkFilter": "pci-dss"
 }
 ```
 

@@ -14,8 +14,15 @@ import { getState } from '../state/context';
 import {
   getDisabledRulesSet,
   readDisableSources,
+  settingsTarget,
   toggleRule as toggleRuleService,
 } from '../services/ruleManager';
+import { FRAMEWORK_FILTER_ALL, resolveFrameworkFilter } from '../frameworks/frameworkIndex';
+import {
+  NO_FRAMEWORK_MAPPINGS_MESSAGE,
+  filterAppliedMessage,
+  frameworkFilterOptions,
+} from '../frameworks/frameworkText';
 import { CUSTOM_RULES_PACK, packRuleVendors, ruleVendors } from '../services/ruleState';
 import type { RuleState } from '../services/ruleState';
 import { disableNode, enableNode, packNodeState } from './ruleToggles';
@@ -544,15 +551,51 @@ export async function cmdFilterTagType(): Promise<void> {
   });
 
   if (selected) {
-    await config.update(
-      'tagTypeFilter',
-      selected.value,
-      vscode.ConfigurationTarget.Workspace
-    );
+    // Workspace settings when a folder is open, user settings otherwise
+    await config.update('tagTypeFilter', selected.value, settingsTarget());
     vscode.window.showInformationMessage(
       `SENTRIFLOW: Tag filter set to "${selected.value}"`
     );
   }
+}
+
+/**
+ * Filter the Rules view by framework via quick pick: All rules, or one
+ * bundled framework. Stored in `sentriflow.frameworkFilter`; it changes what
+ * the Rules view shows, never what a scan runs.
+ */
+export async function cmdFilterByFramework(): Promise<void> {
+  const provider = getState().rulesTreeProvider;
+  const index = provider.frameworks;
+  if (index.frameworks.length === 0) {
+    vscode.window.showInformationMessage(NO_FRAMEWORK_MAPPINGS_MESSAGE);
+    return;
+  }
+
+  const current = provider.currentFilter();
+  // A value naming no bundled framework marks no choice
+  const currentValue =
+    current.kind === 'framework' ? current.framework.slug : current.kind === 'all' ? FRAMEWORK_FILTER_ALL : undefined;
+
+  interface FilterPickItem extends vscode.QuickPickItem {
+    value: string;
+  }
+  const items: FilterPickItem[] = frameworkFilterOptions(index).map((option) => ({
+    label: option.value === currentValue ? `$(check) ${option.label}` : option.label,
+    detail: option.detail,
+    value: option.value,
+  }));
+
+  const selected = await vscode.window.showQuickPick(items, {
+    title: 'Filter Rules by Framework',
+    placeHolder: 'Show the rules related to one framework',
+  });
+  if (!selected) return;
+
+  const config = vscode.workspace.getConfiguration('sentriflow');
+  // Workspace settings when a folder is open, user settings otherwise
+  await config.update('frameworkFilter', selected.value, settingsTarget());
+  vscode.window.showInformationMessage(filterAppliedMessage(resolveFrameworkFilter(selected.value, index)));
 }
 
 /**

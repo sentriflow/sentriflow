@@ -164,11 +164,10 @@ describe('PERF-001: Tags Caching', () => {
   test('refresh method invalidates cache', () => {
     const source = readFileSync(treeProviderPath, 'utf-8');
 
-    // Find refresh method and verify it sets cache to null
+    // Find the refresh method (its first occurrence) and verify it sets cache to null
     const refreshMatch = source.match(/refresh\(\)[^}]+}/s);
-    if (refreshMatch) {
-      expect(refreshMatch[0]).toContain('_tagsCache = null');
-    }
+    expect(refreshMatch?.[0]).toStartWith('refresh(): void {');
+    expect(refreshMatch?.[0]).toContain('_tagsCache = null');
   });
 
   test('getAllTags uses cached result when available', () => {

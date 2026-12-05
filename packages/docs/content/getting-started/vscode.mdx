@@ -133,6 +133,7 @@ SENTRIFLOW RULES
 **Key actions:**
 - **Toggle rules**: Click the toggle icon to enable/disable any rule, category, vendor, framework, control or pack. A node whose rules are only partly disabled offers both actions
 - **Group by framework**: Set `sentriflow.treeGrouping` to `framework` (or pick it in the Settings panel) to list each pack's rules by framework and control. A rule related to several controls is one rule: disabling it under one control disables it everywhere, and its other controls show *partly disabled*, or *disabled* when it was their only enabled rule
+- **Filter by framework**: Click the filter icon in the Rules panel title bar (**Filter by Framework...**) and pick a framework to see only the rules related to its controls; pick **All rules** to see every rule. The panel's description names the active filter. Scanning is unchanged: every enabled rule still runs
 - **View details**: Right-click and select "View Details" for full rule information
 - **Copy Rule ID**: Right-click to copy the rule ID for documentation or settings
 
@@ -184,6 +185,7 @@ Open the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`) and type "SentriFlow"
 | **Disable Rule...** | Fuzzy search to disable any rule |
 | **Enable Disabled Rule...** | Re-enable a previously disabled rule |
 | **Show All Disabled Items** | View summary of disabled rules |
+| **Filter by Framework...** | Show only the rules related to one framework's controls in the Rules panel; scanning is unchanged |
 | **Toggle Debug Logging** | Enable verbose output for troubleshooting |
 
 ## Disabling Rules
