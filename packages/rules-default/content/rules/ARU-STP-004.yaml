@@ -1,1 +1,21 @@
 title: "Loop protection should be enabled on access ports"
+checks: |
+  Reads each AOS-CX physical port (`interface 1/1/1`) that has a line starting with `vlan access`, no line starting with `vlan trunk` and no `shutdown` (or `disable`) line, and reports a `warning` on the `interface` line when no line starts with `loop-protect`. Trunks and link aggregation group (LAG) interfaces are not judged, although HPE's AOS-CX 10.13 CLI guide for the 9300 says loop protection works on a LAG, where it runs on the LAG and not on its member ports (p. 980).
+
+  Because only the start of the line is compared, `loop-protect action ...` or `loop-protect vlan ...` counts even without a `loop-protect` line. A port with no `no shutdown` line is judged, although the guide says interfaces are disabled when created (p. 763).
+why: |
+  Loop protection looks for loops by sending its own packets out of a port, at an interval of 5 seconds unless you change it. HPE's AOS-CX 10.13 CLI guide for the 9300 says that, by default, when a loop is detected the switch disables the port that sent the packet (`tx-disable`); the other actions disable both ports, or only report the loop with a Simple Network Management Protocol (SNMP) trap and a log message. A port disabled this way comes back by itself only if you set `loop-protect re-enable-timer`, which is off by default.
+
+  The packets go out on a port's access and native VLANs; VLANs a trunk carries must be added with `loop-protect vlan`. Loop protection works only on layer 2 interfaces, and a port changed to layer 3 loses its loop protection settings.
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): loop-protect, p. 980"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): loop-protect action, pp. 981-982"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): loop-protect re-enable-timer and transmit-interval, pp. 982-983"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): loop-protect vlan, p. 984"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+topic: loop-protection

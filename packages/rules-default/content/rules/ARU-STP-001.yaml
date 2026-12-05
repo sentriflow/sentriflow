@@ -1,1 +1,17 @@
-title: "MSTP region should be configured"
+title: "Spanning tree in MSTP mode should set a region name"
+checks: |
+  Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line). When spanning tree is enabled by a top-level `spanning-tree` line and there is no `spanning-tree config-name` line, it reports on the `spanning-tree` line: a `warning` with `spanning-tree mode mstp`, and an `info` finding when there is no `spanning-tree mode` line. Any other mode, such as `rpvst`, passes. Without a `spanning-tree` line the rule passes, and a fragment without AOS-CX statements gets no result.
+
+  The `info` level for a missing mode line is lower than it needs to be: HPE's AOS-CX 10.13 CLI guide for the 9300 gives `mstp` as the default mode (p. 1141), so a switch with `spanning-tree` and no mode line runs the Multiple Spanning Tree Protocol (MSTP). `spanning-tree config-revision` is not read, although the fix text asks for it and the guide says it must match across a region too (p. 1130).
+why: |
+  Under the Multiple Spanning Tree Protocol (MSTP), switches form one region only when their region settings agree. HPE's AOS-CX 10.13 CLI guide for the 9300 says every switch in a Multiple Spanning Tree (MST) region needs the same configuration name and the same revision number, which is 0 unless you set it. The default name is the switch's MAC address written in hexadecimal, so a switch that keeps the default name cannot share a region with any other switch.
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): spanning-tree, p. 1125"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): spanning-tree config-name, p. 1129"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): spanning-tree config-revision, p. 1130"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): spanning-tree mode, pp. 1141-1142"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+topic: mstp-region

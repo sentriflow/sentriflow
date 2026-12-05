@@ -1,2 +1,13 @@
-title: "Access ports should be edge ports"
+title: "Access ports should have the admin-edge spanning tree port type"
+checks: |
+  Reads each AOS-CX physical port (`interface 1/1/1`) that has a line starting with `vlan access` and no `shutdown` (or `disable`) line, and reports an `info` finding on the `interface` line when no line starts with `spanning-tree port-type admin-edge`. `spanning-tree port-type admin-network`, the default, does not count. Link aggregation group (LAG) interfaces are not judged, and a port that also has a `vlan trunk` line is still judged as an access port.
+
+  A port with no `no shutdown` line is judged, although HPE's AOS-CX 10.13 CLI guide for the 9300 says interfaces are disabled when created (p. 763). Once a port has `admin-edge`, AOSCX-STP-001 asks for `spanning-tree bpdu-guard` on it.
+why: |
+  The spanning tree port type decides how soon a port starts to forward traffic. HPE's AOS-CX 10.13 CLI guide for the 9300 says an `admin-edge` port moves to the forwarding state at once while spanning tree is being set up. The default type, `admin-network`, first spends 3 seconds watching for bridge protocol data units (BPDUs): if none arrive, the port is treated as an edge port and forwards; if some do, it takes part in spanning tree as usual.
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): spanning-tree port-type, p. 1144"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
 topic: stp-edge-port

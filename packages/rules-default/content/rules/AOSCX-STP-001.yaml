@@ -1,2 +1,17 @@
-title: "Edge ports should have BPDU guard enabled"
+title: "Admin-edge ports should have BPDU guard enabled"
+checks: |
+  Reads each AOS-CX physical port (`interface 1/1/1`) that has a line starting with `spanning-tree port-type admin-edge`, and reports a `warning` on the `interface` line when no line starts with `spanning-tree bpdu-guard`. Ports with the default port type, `admin-network`, are not judged, and neither are link aggregation group (LAG) interfaces. A port with a `shutdown` line is judged as well.
+
+  Because only the start of the line is compared, `spanning-tree bpdu-guard timeout <seconds>` also counts as bridge protocol data unit (BPDU) guard, although HPE's AOS-CX 10.13 CLI guide for the 9300 lists it as a separate command that sets a re-enable timer (pp. 1128-1129). AOSCX-STP-002 asks for `admin-edge` on access ports; once a port has it, this rule asks for BPDU guard on the same port.
+why: |
+  BPDU guard disables a port that receives spanning tree bridge protocol data units (BPDUs). HPE's AOS-CX 10.13 CLI guide for the 9300 presents it as a way to keep spoofed BPDUs out of the active Multiple Spanning Tree Protocol (MSTP) topology, applied to edge ports that lead to end-user devices which do not run MSTP. If such a port receives an MSTP BPDU, the switch disables the port and alerts the network manager with a Simple Network Management Protocol (SNMP) trap.
+
+  An `admin-edge` port goes straight to the forwarding state when spanning tree is being set up, without first watching for BPDUs as an `admin-network` port does (p. 1144). A port that BPDU guard disables stays down until someone enables it again, unless you set `spanning-tree bpdu-guard timeout` (p. 1128).
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): spanning-tree bpdu-guard, pp. 1127-1128"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): spanning-tree bpdu-guard timeout, pp. 1128-1129"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): spanning-tree port-type, p. 1144"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
 topic: bpdu-guard
