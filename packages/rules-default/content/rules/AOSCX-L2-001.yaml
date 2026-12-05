@@ -1,13 +1,16 @@
 title: "Trunk ports should have a vlan trunk allowed line"
 checks: |
-  Reads each AOS-CX physical port (`interface 1/1/1`) and link aggregation group (LAG) interface (`interface lag 1`) that is a trunk, meaning it has a line starting with `vlan trunk`, such as `vlan trunk native 99`. It reports a `warning` on the `interface` line when the trunk has no `vlan trunk allowed` line with a list of VLAN IDs. The message says the trunk "has no allowed VLANs configured": that means no list is set, not that no VLAN crosses it. HPE's AOS-CX 10.13 CLI guide for the 9300 says a trunk without a list carries every VLAN defined on the switch, and every VLAN defined later (p. 2185).
+  Reads each AOS-CX physical port (`interface 1/1/1`) and link aggregation group (LAG) interface (`interface lag 1`) that is a trunk, meaning it has a line starting with `vlan trunk`, such as `vlan trunk native 99`. It reports a `warning` on the `interface` line when the trunk has no `vlan trunk allowed` line with a list of VLAN IDs. The message says the trunk "has no allowed VLANs configured": that means no list is set, not that no VLAN crosses it. HPE's AOS-CX 10.13 CLI guide for the 9300 says that a trunk whose last listed VLAN is removed carries every VLAN defined on the switch, and every VLAN defined later (p. 2185).
 
-  `vlan trunk allowed all` passes, although the guide gives it the same effect as having no list (p. 2185). Only the first `vlan trunk allowed` line is read, and only the digits and commas at its start, so `vlan trunk allowed 10-20` is read as VLAN 10 and passes. The guide says the switch runs `vlan trunk allowed all` by itself when you set a native VLAN (p. 2186); a trunk written with only `vlan trunk native`, as in the failing example, is reported. Ports with a `shutdown` line are judged as well, and `interface lag <N> multi-chassis` is not judged.
+  `vlan trunk allowed all` passes, although the guide gives it that same effect (p. 2185). Only the first `vlan trunk allowed` line is read, and only the digits and commas at its start, so `vlan trunk allowed 10-20` is read as VLAN 10 and passes. The guide says the switch runs `vlan trunk allowed all` by itself when you set a native VLAN (p. 2186); a trunk written with only `vlan trunk native`, as in the failing example, is reported. Ports with a `shutdown` line are judged as well, and `interface lag <N> multi-chassis` is not judged.
 why: |
-  On AOS-CX, `vlan trunk allowed` sets which VLANs a trunk carries. HPE's AOS-CX 10.13 CLI guide for the 9300 says that a trunk with no list, or with `all`, carries every VLAN configured on the switch and every VLAN created after it. Removing the last VLAN from the list puts the trunk back in that state rather than stopping it; to stop the trunk, you shut the port down. Setting a native VLAN also adds `vlan trunk allowed all`, so the guide tells you to give `vlan trunk allowed` your own list when only some VLANs should cross the trunk.
+  On AOS-CX, `vlan trunk allowed` sets which VLANs a trunk carries. HPE's AOS-CX 10.13 CLI guide for the 9300 says that `vlan trunk allowed all` lets a trunk carry every VLAN configured on the switch and every VLAN created after it. Removing the last VLAN from a list has the same effect: the port stays a trunk and carries all those VLANs, and to stop it you shut the port down. Setting a native VLAN also adds `vlan trunk allowed all`, so the guide tells you to give `vlan trunk allowed` your own list when only some VLANs should cross the trunk.
 sources:
   - title: "AOS-CX 10.13 CLI Guide (9300): vlan trunk allowed, pp. 2184-2185"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
   - title: "AOS-CX 10.13 CLI Guide (9300): vlan trunk native, p. 2186"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05
 topic: trunk-allowed-vlans

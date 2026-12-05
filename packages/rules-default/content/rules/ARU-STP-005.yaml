@@ -4,10 +4,17 @@ checks: |
 
   The 9300 guide gives the rate in `percent` or `pps` only (p. 1707). The fix text and the passing example on this page use `kbps`, a unit that guide does not list; the rule accepts any unit, or none. The 9300 guide has no `storm-control` command. A port with no `no shutdown` line is judged, although the guide says interfaces are disabled when created (p. 763).
 why: |
-  A rate limit caps how much broadcast, multicast or unknown-unicast traffic may enter an Ethernet port. In HPE's AOS-CX 10.13 CLI guide for the 9300, the multicast limit also applies to broadcast traffic and to layer 2 bridge protocol data units (BPDUs) such as spanning tree's, and when both limits are set, broadcast packets are held to the lower of the two. If a later change makes a port's rate limits invalid, the switch keeps the earlier limits in hardware until you remove them, which the guide explains as a guard against unexpected excess traffic.
+  A rate limit caps how much broadcast, multicast or unknown-unicast traffic may enter an Ethernet port. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 describes a broadcast or multicast storm as ingress traffic of that type above a configured threshold, and says that packets above a port's rate limit are dropped (pp. 727, 740). In HPE's AOS-CX 10.13 CLI guide for the 9300, the multicast limit also applies to broadcast traffic and to layer 2 bridge protocol data units (BPDUs) such as spanning tree's, and when both limits are set, broadcast packets are held to the lower of the two. If a later change makes a port's rate limits invalid, the switch keeps the earlier limits in hardware until you remove them, which the 9300 guide explains as a guard against unexpected excess traffic.
 sources:
   - title: "AOS-CX 10.13 CLI Guide (9300): rate-limit, pp. 1707-1709"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
   - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): Fault Monitor, p. 727"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): fault monitor threshold, pp. 739-740"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05
 topic: storm-control

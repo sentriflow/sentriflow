@@ -4,7 +4,7 @@ checks: |
 
   Every such trunk is judged, not only the ports facing downstream switches that the message and fix text mention. An uplink towards the root bridge is reported as well, although HPE's AOS-CX 10.13 CLI guide for the 9300 says a root-guard port can never be selected as the root port (p. 1146). The fix text writes `spanning-tree root-guard enable`; the guide's syntax has no `enable` keyword, and both forms count. A trunk with no `no shutdown` line is judged, although the guide says interfaces are disabled when created (p. 763).
 why: |
-  Spanning tree elects as its root the switch with the lowest bridge identifier, which is made of a priority you can set and the switch's MAC address. Root guard stops a port from becoming the switch's root port. HPE's AOS-CX 10.13 CLI guide for the 9300 says that when a root-guard port receives superior bridge protocol data units (BPDUs), carrying better information about the root bridge and the path cost to it, the port takes the alternate role and blocks instead. Root guard is off on every port by default.
+  Spanning tree elects as its root the switch with the lowest bridge identifier, which is made of a priority you can set and the switch's MAC address. Root guard stops a port from becoming the switch's root port. HPE's AOS-CX 10.13 CLI guide for the 9300 says that when a root-guard port receives superior bridge protocol data units (BPDUs), carrying better information about the root bridge and the path cost to it, the port takes the alternate role and blocks instead. By default, root guard is off on an interface.
 sources:
   - title: "AOS-CX 10.13 CLI Guide (9300): spanning-tree root-guard, pp. 1146-1147"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
@@ -12,4 +12,7 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
   - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05
 topic: root-guard
