@@ -1,7 +1,7 @@
 // packages/rules-default/src/aruba/aosswitch-rules.ts
 // Aruba AOS-Switch (ProVision) specific rules for ProCurve/Aruba legacy switches
 
-import type { IRule, ConfigNode, RuleResult, Context } from '@sentriflow/core';
+import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import {
   parseInteger,
   isDefaultVlan,
@@ -15,11 +15,21 @@ import {
   getVlanTaggedPorts,
   getVlanUntaggedPorts,
 } from '@sentriflow/core/helpers/aruba';
-import { configWide, failAbsent, failAt, generalTags, NTP_SERVER, passAt, SNTP_SERVER, textOf } from './ported-shared';
+import {
+  configWide,
+  descendantsOf,
+  failAbsent,
+  failAt,
+  generalTags,
+  indexOf,
+  NTP_SERVER,
+  passAt,
+  SNTP_SERVER,
+  textOf,
+} from './ported-shared';
 import {
   isPlaceholderSecret,
   judgeWholeConfig,
-  maskSecretLine,
   maskSecretParams,
   walkStatements,
   type SecretFinding,
@@ -138,11 +148,63 @@ export const AosSwitchVlanHasPorts: IRule = {
 // =============================================================================
 
 /**
- * AOSSW-SEC-001: Manager password must be configured.
+ * The statements the device wrote at the start of a line, in order. The parser
+ * nests the lines after a block starter under it and keeps some indented lines
+ * at the top level, so the tree does not say what is top-level; the indentation
+ * of the raw line does (a block body is indented in every export).
+ */
+const unindentedLines = (statements: ConfigNode[]): ConfigNode[] =>
+  statements
+    .flatMap((statement) => [statement, ...descendantsOf(statement)])
+    .filter((node) => node.type !== 'virtual_root' && !/^\s/.test(node.rawText));
+
+/**
+ * Whether the configuration shows credentials. By default the switch keeps
+ * usernames and passwords apart from the configuration file; the top-level
+ * `include-credentials` shows them, and `no include-credentials` hides them
+ * again, so the last of the two decides. Only the bare command is read.
+ */
+const credentialsShown = (statements: ConfigNode[]): boolean => {
+  let shown = false;
+  for (const statement of statements) {
+    const text = textOf(statement);
+    if (text === 'include-credentials') shown = true;
+    else if (text === 'no include-credentials') shown = false;
+  }
+  return shown;
+};
+
+/**
+ * Check of AOSSW-SEC-001 and AOSSW-SEC-002. It judges only a configuration that
+ * has `include-credentials`: without it the password lines are not written, so
+ * their absence says nothing. With it, a top-level `password <kind> ...` line
+ * (`encrypted-password <kind> ...` after `encrypt-credentials`, as real
+ * exports write it) shows the password is set; none means it is not.
+ */
+const passwordCheck = (id: string, kind: 'manager' | 'operator', level: RuleResult['level']) => {
+  const shown = new RegExp(`^(?:encrypted-)?password ${kind}(?: |$)`);
+  return configWide('aosswitch', (all, anchor) => {
+    const statements = unindentedLines(all);
+    if (!credentialsShown(statements)) return [];
+    const found = statements.find((s) => shown.test(textOf(s)));
+    // Anchored at the first statement: the core masks the word after `encrypted-password` in a message.
+    if (found) return passAt(id, anchor, `${kind === 'manager' ? 'Manager' : 'Operator'} password is configured.`);
+    return failAbsent(
+      id,
+      anchor,
+      `No ${kind} password is configured, although "include-credentials" makes the configuration show the passwords that are set. Set one with "password ${kind}".`,
+      level
+    );
+  });
+};
+
+/**
+ * AOSSW-SEC-001: A manager password should be configured.
+ * Applies to: AOS-Switch. Judged only when the configuration has
+ * `include-credentials` (see `passwordCheck`).
  */
 export const AosSwitchManagerPassword: IRule = {
   id: 'AOSSW-SEC-001',
-  selector: 'password',
   vendor: 'aruba-aosswitch',
   category: 'Authentication',
   metadata: {
@@ -154,37 +216,16 @@ export const AosSwitchManagerPassword: IRule = {
       cwe: ['CWE-306'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id;
-
-    if (startsWithIgnoreCase(nodeId, 'password manager')) {
-      return {
-        passed: true,
-        message: 'Manager password is configured.',
-        ruleId: 'AOSSW-SEC-001',
-        nodeId: maskSecretLine(node),
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Password configuration found.',
-      ruleId: 'AOSSW-SEC-001',
-      nodeId: maskSecretLine(node),
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: passwordCheck('AOSSW-SEC-001', 'manager', 'error'),
 };
 
 /**
- * AOSSW-SEC-002: Operator password should be configured.
+ * AOSSW-SEC-002: An operator password should be configured.
+ * Applies to: AOS-Switch. Judged only when the configuration has
+ * `include-credentials` (see `passwordCheck`).
  */
 export const AosSwitchOperatorPassword: IRule = {
   id: 'AOSSW-SEC-002',
-  selector: 'password',
   vendor: 'aruba-aosswitch',
   category: 'Authentication',
   metadata: {
@@ -196,29 +237,7 @@ export const AosSwitchOperatorPassword: IRule = {
       cwe: ['CWE-306'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id;
-
-    if (startsWithIgnoreCase(nodeId, 'password operator')) {
-      return {
-        passed: true,
-        message: 'Operator password is configured.',
-        ruleId: 'AOSSW-SEC-002',
-        nodeId: maskSecretLine(node),
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Password configuration found.',
-      ruleId: 'AOSSW-SEC-002',
-      nodeId: maskSecretLine(node),
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: passwordCheck('AOSSW-SEC-002', 'operator', 'warning'),
 };
 
 /**
@@ -390,60 +409,71 @@ export const AosSwitchMgmtVlanIp: IRule = {
   },
 };
 
+/** A top-level console timer line: `[no] console inactivity-timer <minutes>` or `[no] console idle-timeout <seconds>`. */
+const CONSOLE_TIMER = /^(no )?console (inactivity-timer|idle-timeout)(?: (\d+))?$/;
+
 /**
  * AOSSW-MGMT-002: Console idle timeout should be configured.
+ * Applies to: AOS-Switch.
+ *
+ * Reads the top-level `console inactivity-timer <minutes>` (the command the
+ * hardening guide names) and `console idle-timeout <seconds>` (the form in
+ * exports). The last line of each command counts; the `no` form and 0 turn it
+ * off. A timeout in force on either command passes. A timer line that is off
+ * fails at that line; a recognised AOS-Switch configuration with no timer line
+ * fails once, marked absent. `console idle-timeout serial-usb <seconds>` is the
+ * timer of the serial and USB console only and is not read. A fragment with no
+ * AOS-Switch marker and no timer line gets no result.
  */
 export const AosSwitchConsoleTimeout: IRule = {
   id: 'AOSSW-MGMT-002',
-  selector: 'console',
   vendor: 'aruba-aosswitch',
   category: 'Session-Management',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure console idle-timeout for security.',
+    remediation: 'Configure a console inactivity timer, for example "console inactivity-timer 5".',
     security: {
       cwe: ['CWE-613'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id;
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const index = indexOf(context);
+    const anchor = index?.statements[0];
+    if (!index || anchor !== node) return [];
 
-    if (includesIgnoreCase(nodeId, 'idle-timeout')) {
-      // Check if timeout is 0 (disabled)
-      const match = node.id.match(/idle-timeout\s+(\d+)/i);
-      const timeoutValue = match?.[1];
-      const timeout = timeoutValue ? parseInteger(timeoutValue) : null;
-      if (timeout === 0) {
-        return {
-          passed: false,
-          message: 'Console idle-timeout is disabled. Enable for security.',
-          ruleId: 'AOSSW-MGMT-002',
-          nodeId: node.id,
-          level: 'warning',
-          loc: node.loc,
-        };
-      }
-
-      return {
-        passed: true,
-        message: 'Console idle-timeout is configured.',
-        ruleId: 'AOSSW-MGMT-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+    // Last line of each command; `inForce` is its value in minutes or seconds.
+    const last = new Map<string, { statement: ConfigNode; inForce: boolean }>();
+    let lastLine: ConfigNode | undefined;
+    for (const statement of unindentedLines(index.statements)) {
+      const match = textOf(statement).match(CONSOLE_TIMER);
+      const command = match?.[2];
+      if (!match || !command) continue;
+      last.set(command, { statement, inForce: !match[1] && Number(match[3] ?? '0') > 0 });
+      lastLine = statement;
     }
+    if (index.platform !== 'aosswitch' && !(index.platform === undefined && lastLine)) return [];
 
-    return {
-      passed: true,
-      message: 'Console configuration found.',
-      ruleId: 'AOSSW-MGMT-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    const inForce = [...last.values()].filter((t) => t.inForce);
+    const chosen = inForce[inForce.length - 1] ?? undefined;
+    if (chosen) {
+      return passAt('AOSSW-MGMT-002', chosen.statement, `A console timeout is configured ("${textOf(chosen.statement)}").`);
+    }
+    if (lastLine) {
+      return failAt(
+        'AOSSW-MGMT-002',
+        lastLine,
+        `The console timeout is turned off ("${textOf(lastLine)}"). Set "console inactivity-timer 5" so an idle console session closes.`,
+        'warning'
+      );
+    }
+    return failAbsent(
+      'AOSSW-MGMT-002',
+      anchor,
+      'No console timeout is configured ("console inactivity-timer" or "console idle-timeout"), so an idle console session may stay open. Set "console inactivity-timer 5".',
+      'warning'
+    );
   },
 };
 

@@ -5,6 +5,7 @@ import * as core from '../src/index';
 import { MAX_LINE_COUNT, SANITIZE_CATEGORIES, SanitizeError, detectVendorWithConfidence, isValidVendor, sanitizeConfig } from '../src/index';
 import type { SanitizeResult } from '../src/index';
 import * as sanitizeIndex from '../src/sanitize';
+import { scalingRatio } from './helpers/timing';
 
 const IOS = [
   'hostname edge-syd-01',
@@ -687,6 +688,12 @@ describe('sanitizeConfig: review round 1', () => {
     expect(j.text).toContain('authentication-key 1 ');
     expect(j.text).toContain('trusted-key 1\n');
     expectInvariants(jn, j, { vendorId: 'juniper-junos' });
+    // an NTP key number of any length names a key (NX-OS up to 65535, IOS up to 4294967295); `key=` and words stay secrets
+    const nx = 'ntp authentication-key 12345 md5 NtpKey99x\nntp trusted-key 12345\nntp server 192.0.2.2 key 12345\nntp server 192.0.2.3 use-vrf management key 4294967295 minpoll 10\nntp server 192.0.2.4 key NtpWord99\n';
+    const n = sanitizeConfig(nx, { vendorId: 'cisco-nxos' });
+    expect(n.text).toBe('ntp authentication-key 12345 md5 sfsecret-1\nntp trusted-key 12345\nntp server 192.0.2.2 key 12345\nntp server 192.0.2.3 use-vrf management key 4294967295 minpoll 10\nntp server 192.0.2.4 key sfsecret-2\n');
+    expectInvariants(nx, n, { vendorId: 'cisco-nxos' });
+    expect(sanitizeConfig(n.text, { vendorId: 'cisco-nxos' }).text).toBe(n.text);
   });
 
   test('4: an unbalanced quote does not hide the statements after it', () => {
@@ -1189,18 +1196,14 @@ describe('sanitizeConfig: Task 5 review round 1', () => {
   });
 
   test('a deep one-line brace document is read in time linear in its depth', () => {
-    const time = (depth: number): number => {
+    const run = (depth: number): (() => unknown) => {
       const text = `system { host-name r1; }\n${`${'a { '.repeat(depth)}${'}'.repeat(10)}\n`.repeat(40)}`;
-      let best = Infinity;
-      for (let k = 0; k < 3; k++) {
-        const start = performance.now();
-        sanitizeConfig(text, { vendorId: 'juniper-junos' });
-        best = Math.min(best, performance.now() - start);
-      }
-      return best;
+      return () => sanitizeConfig(text, { vendorId: 'juniper-junos' });
     };
-    // twice the depth in twice the time, not four times (a copy of the block stack per statement)
-    expect(time(3600)).toBeLessThan(Math.max(time(1800) * 3, 300));
+    // twice the depth in twice the time, not four times (a copy of the block stack per statement);
+    // the median of 5 runs per size keeps one descheduled run from moving the ratio
+    const { ratio } = scalingRatio(run(1800), run(3600), 5);
+    expect(ratio).toBeLessThan(3);
   }, 60_000);
 });
 

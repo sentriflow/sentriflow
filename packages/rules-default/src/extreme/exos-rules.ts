@@ -885,8 +885,13 @@ export const ExosSnmpv3UserSecurity: IRule = {
 /**
  * EXOS-MGMT-008: SNMPv1/v2c access should be disabled
  *
- * SNMP access is disabled by default; `enable snmp access` (all versions) or
- * `enable snmp access snmp-v1v2c` turns v1/v2c on. The last statement wins.
+ * `enable snmp access` (all versions) or `enable snmp access snmp-v1v2c` turns
+ * v1/v2c on; the last statement wins. The default depends on the release:
+ * ExtremeXOS 16.1 enables both SNMP versions and 22.1 disables both
+ * (ExtremeXOS 16.1 and 22.1 User Guides, "Enabling and Disabling SNMPv1/v2c and
+ * SNMPv3"), and the release cannot be read from the configuration, so a
+ * configuration with neither line gets an info hint, marked absent, that names
+ * both defaults.
  */
 export const ExosSnmpV1V2cDisabled: IRule = {
   id: 'EXOS-MGMT-008',
@@ -910,7 +915,18 @@ export const ExosSnmpV1V2cDisabled: IRule = {
     if (last && /^enable/i.test(last.text)) {
       return [failAt(id, last.node, 'error', 'SNMPv1/v2c access is enabled; community strings travel in cleartext. Disable it and use SNMPv3.')];
     }
-    return [passAt(id, last?.node ?? anchor, last ? 'SNMPv1/v2c access is disabled.' : 'SNMP access is not enabled (disabled by default).')];
+    if (!last) {
+      return [
+        failAt(
+          id,
+          anchor,
+          'info',
+          'No line enables or disables SNMPv1/v2c access ("enable snmp access" or "disable snmp access", with or without "snmp-v1v2c"). ExtremeXOS 16.1 enables both SNMP versions by default and 22.1 disables both, so whether SNMPv1/v2c is on depends on the release. Run "disable snmp access snmp-v1v2c" to be sure.',
+          true
+        ),
+      ];
+    }
+    return [passAt(id, last.node, 'SNMPv1/v2c access is disabled.')];
   }),
 };
 

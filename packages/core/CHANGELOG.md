@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-05
+
+### Added
+
+- `getIdleTimeoutParts(node)` (Huawei VRP helpers): the idle timeout of a `user-interface` as `{ minutes, seconds }` (`idle-timeout 0 30` is 0 minutes 30 seconds; the last `idle-timeout` line counts), or `undefined`. `getIdleTimeout` is unchanged: it still returns the minutes of the first `idle-timeout` line.
+- `getTelnetAccessSettings(interface)` (FortiGate helpers): the names of the settings that allow Telnet on an interface (`allowaccess`, `ip6-allowaccess`, `secondaryip allowaccess`), empty when none does.
+- `junosStatements(nodes)` (Juniper helpers): every leaf statement under the nodes as its full path (`stream SIEM host 192.0.2.50`), with the nodes along it, so a block, a one-line statement and `set` lines read the same; a `protect:` prefix is left out.
+- `getSecurityLog(security)` (Juniper helpers): the `log` settings of a `security` stanza: whether a `log` statement exists, the `disable` statement, the last `mode` (undefined when none is set, so the model's default applies), and the streams with a host address (a quoted stream name is kept as written).
+- `getRpkiValidation(routingOptions)` (Juniper helpers): whether a `validation` statement exists, its first RPKI cache session (`group <g> session <address>`, a group name may be quoted) and whether it has static records in the default database.
+
+### Changed
+
+- `isDangerousService(node)` (Cisco helpers) no longer lists `service call-home` and `boot network`: no source names them unsafe. The other services are unchanged.
+- `hasSecurityLogging(security)` (Juniper helpers) is true only when a security log stream has a host address, logging is not disabled and the mode is not `event`. It was true for any `log` statement.
+- `hasRpkiValidation(routingOptions)` (Juniper helpers) is true only with an RPKI cache session or static records (see `getRpkiValidation`). It was true for any `validation` statement, one with only `traceoptions` included.
+- `isBgpGroupExternal(group)` (Juniper helpers) reads only the group's own `type` statement (the last one wins). It was true when any statement of the group contained "type external", a description included.
+- `hasTelnetAccess(interface)` (FortiGate helpers) also reads `config ipv6` (`set ip6-allowaccess`) and the `allowaccess` of each `config secondaryip` entry, and reads each list in order (`set`, `select`, `append`, `unselect`, `unset`; a later `set` replaces the list). It used to read only the interface's own `set allowaccess` lines. Its only caller in this repository is `FGT-IF-001`.
+
+### Fixed
+
+- FortiOS parser: a `config` table inside an `edit` entry that sits in another table (`config ipv6` > `config ip6-extra-addr`, `config ip6-prefix-list`; BGP `config neighbor` > `edit` > `config conditional-advertise`) stays in its block. It used to become a top-level section, which pulled the interfaces and entries that follow out of their `config system interface` (or `config router bgp`) section, so rules did not see them. Six corpus FortiOS files change; no other vendor does.
+- `sanitizeConfig`: the key number after `key` on an NTP line (`ntp server 192.0.2.1 key 12345`) is kept at any length up to ten digits. Only one to three digits were kept, so the NX-OS key 12345 became a secret placeholder and `NXOS-NTP-003` reported the sanitised file differently from the original.
+
+### Removed
+
+- `hasOspfAuthentication(node)` (Cisco helpers), and with it the JSON rule helper `cisco.hasOspfAuthentication`: no built-in rule uses it since `CISCO-CTRL-002` reads the OSPF authentication type itself. The Nokia helper of the same name is unchanged.
+
 ## [0.13.0] - 2026-12-04
 
 The root CHANGELOG.md also lists the NX-OS rule changes.

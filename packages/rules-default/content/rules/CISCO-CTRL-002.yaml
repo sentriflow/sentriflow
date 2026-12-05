@@ -1,20 +1,32 @@
-title: "Interfaces with ip ospf settings should have OSPF authentication"
+title: "Interfaces that run OSPF should use message-digest or key-chain authentication"
 checks: |
-  Reads each `interface` on Cisco IOS. An interface with at least one line starting `ip ospf`, such as `ip ospf network point-to-point`, `ip ospf cost 10` or `ip ospf 1 area 0`, and no OSPF authentication line is a `warning`, at the interface line. A line starting `ip ospf authentication` or `ip ospf message-digest-key` counts as authentication. An interface whose name contains `Loopback` passes, because a loopback forms no OSPF adjacency. Shut-down interfaces are read too.
+  Reads each `interface` on Cisco IOS and judges the interfaces that run OSPF version 2. An interface runs it when it has an `ip ospf <process> area <area>` line, or when a `network` statement of a `router ospf` process in the interface's routing table covers its primary address; for an `ip unnumbered <interface>` line, that is the primary address of the named interface, which the unnumbered interface borrows. A statement that covers only a secondary address does not count. A process without a `vrf` keyword reaches only interfaces in the global table, and `router ospf <process> vrf <name>` reaches only interfaces with `vrf forwarding <name>` or `ip vrf forwarding <name>`, so two VRFs can reuse the same addresses. An unnumbered interface is matched in its own VRF. An `ip ospf <process> area <area>` line puts the interface in that process whatever its VRF. When the configuration has no OSPF section at all (no `router ospf`, `router ospfv3` or `ipv6 router ospf`), as with one interface linted in the editor, an interface with its own `ip ospf authentication`, `ip ospf authentication-key` or `ip ospf message-digest-key` line is judged on those lines. A configuration that runs only OSPFv3 is not such a fragment, so there only an `ip ospf <process> area <area>` line makes an interface judged. Other `ip ospf` lines, such as `ip ospf cost 10`, do not make an interface an OSPF interface.
 
-  Lines are matched by how they start, so `ip ospf authentication null` (no authentication) passes, plain-text `ip ospf authentication` with `ip ospf authentication-key` passes, and an `ip ospf message-digest-key` line passes without a line that turns MD5 authentication on. Authentication set for a whole area under `router ospf`, such as `area 0 authentication message-digest`, is not read. An interface that runs OSPF only because a `network` statement matches its address, with no `ip ospf` line, is not judged.
+  The interface's own `ip ospf authentication` line sets its type; without one, the `area <area> authentication` line of its process and area applies. It passes with message-digest authentication and an `ip ospf message-digest-key` line, or with `ip ospf authentication key-chain <name>`. Every other OSPF interface is a `warning`, at the interface line, and the message names the cause: `ip ospf authentication null`, plain-text authentication, message-digest without a key, a key without message-digest authentication, a `key-chain` keyword with no name, or no authentication at all. An interface whose name contains `Loopback` passes, and so does an interface with a `shutdown` line, which forms no adjacency while it is down. So does an interface with `ip ospf shutdown`, which puts OSPF in shutdown mode on that interface, and a passive interface of its process (`passive-interface <name>`, or `passive-interface default` without `no passive-interface <name>`), because OSPF sends no hello packets on a passive interface.
+
+  A key chain is not looked up, so its keys and algorithm are not read. When several `network` statements cover an interface, the one with the narrowest wildcard sets its area. Cisco's `network area` reference says that when the address ranges of different areas overlap, the software goes with the earliest statement in the `network` list; that the earliest is the narrowest one rests on reports that IOS sorts the list from the most specific statement down, which no Cisco page states. OSPFv3 authentication (`ospfv3 authentication`, `ipv6 ospf authentication`) is not read; an interface that runs only OSPFv3 passes with a message saying so.
 why: |
-  Open Shortest Path First (OSPF) routers exchange routing information with their neighbours. Cisco's IOS hardening guide says that failure to secure this exchange allows an attacker to introduce false routing information into the network.
+  Open Shortest Path First (OSPF) routers exchange routing information with their neighbours. Cisco's IOS hardening guide warns that when this exchange is left unprotected, an attacker can feed false routes into the network.
 
-  OSPF authentication is none (null) by default. With plain-text authentication, the password goes over the network in clear text, where a sniffer can capture the packets and read it. With Message Digest 5 (MD5) authentication, the password does not pass over the network: each packet carries a hash computed from its contents and the key, with a sequence number that prevents replay attacks. Cisco's OSPF authentication guide calls MD5 the most secure OSPF authentication mode.
+  OSPF authentication is none (null) by default. With plain-text authentication, the password goes over the network in clear text, where a sniffer can capture the packets and read it. Message Digest 5 (MD5) authentication never sends the password itself: each packet carries a hash computed from its contents and the key, with a sequence number that prevents replay attacks. Cisco's OSPF authentication guide calls MD5 the most secure OSPF authentication mode.
 
-  The hardening guide adds that MD5 authentication is still open to brute-force and dictionary attacks if you use weak passwords.
+  The hardening guide adds that a weak key still leaves MD5 authentication open to brute-force and dictionary attacks.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
   - title: "Cisco: Configure Authentication in Open Shortest Path First"
     url: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/13697-25.html
+  - title: "Cisco IOS IP Routing: OSPF Command Reference (network area, ip ospf shutdown)"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_ospf/command/iro-cr-book/ospf-i1.html
+  - title: "Cisco IOS XE 17.x IP Routing Guide: Default Passive Interfaces"
+    url: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_iri-default-passive-interface.html
+  - title: "Cisco IOS XE 17.x IP Routing Guide: OSPFv2 Cryptographic Authentication"
+    url: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_iro-ospfv2-crypto-authen.html
+  - title: "Cisco: OSPF Routers Connected by an Unnumbered Serial Link"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/47860-ospfdb1.html
+  - title: "Cisco IOS MPLS Layer 3 VPNs Guide: MPLS Multi-VRF (VRF-Lite)"
+    url: https://www.cisco.com/en/US/docs/ios-xml/ios/mp_l3_vpns/configuration/15-2mt/mp-multi-vrf-vrf-lite.html
 checked:
   against: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/13697-25.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: ospf-authentication

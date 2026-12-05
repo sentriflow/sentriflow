@@ -27,7 +27,6 @@ import {
   SyslogRequired,
   AntivirusProfileRequired,
   IpsSensorRequired,
-  WebFilterProfileRequired,
   ApplicationListRequired,
   UsbAutoInstallDisabled,
   AdminMaintainerDisabled,
@@ -808,19 +807,6 @@ end`;
     });
   });
 
-  describe('FGT-PROF-003: Web Filter Profile Required', () => {
-    test('should pass when web filter profile is configured', () => {
-      const config = `config webfilter profile
-    edit "default"
-        set options block-invalid-url
-    next
-end`;
-      const results = runRule(WebFilterProfileRequired, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
-  });
-
   describe('FGT-PROF-004: Application List Required', () => {
     test('should pass when application list is configured', () => {
       const config = `config application list
@@ -1169,7 +1155,6 @@ describe('FortiGate rules: an absent block keeps its FortiOS defaults', () => {
   const profiles: Array<[typeof HostnameRequired, string]> = [
     [AntivirusProfileRequired, 'config antivirus profile'],
     [IpsSensorRequired, 'config ips sensor'],
-    [WebFilterProfileRequired, 'config webfilter profile'],
     [ApplicationListRequired, 'config application list'],
   ];
 

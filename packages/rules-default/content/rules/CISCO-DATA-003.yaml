@@ -1,8 +1,8 @@
-title: "External interfaces should not send ICMP unreachables"
+title: "Interfaces described as WAN or external should not send ICMP unreachables"
 checks: |
-  Reads each `interface` on Cisco IOS that is not `shutdown` or a Loopback. Only external interfaces are judged, recognised by a whole word of their `description`: `wan`, `internet`, `isp`, `external`, `outside`, `border`, `edge`, `dmz` or `perimeter`. An external interface without `no ip unreachables` is a `warning`.
+  Reads each `interface` on Cisco IOS that is not `shutdown` or a Loopback. Only an interface described as WAN or external is judged: a whole word of its `description` is `wan`, `internet`, `isp`, `external`, `outside`, `border`, `edge`, `dmz` or `perimeter`. Such an interface without `no ip unreachables` is a `warning`.
 
-  Interfaces without such a description are not judged. ICMP redirects are checked by CISCO-DATA-002 and proxy ARP by CISCO-DATA-004.
+  Interfaces without such a description are not judged, whatever their address; the result is a pass whose message says "Not judged" and lists these words. ICMP redirects are checked by CISCO-DATA-002 and proxy ARP by CISCO-DATA-004.
 why: |
   When an interface access list drops a packet, IOS sends an ICMP unreachable message back to the packet's source. Cisco's IOS hardening guide says generating these messages can increase CPU use. IOS limits them to one every 500 milliseconds by default, and `no ip unreachables` turns them off on the interface.
 sources:
@@ -10,5 +10,5 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
 checked:
   against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
-  date: 2026-12-03
+  date: 2026-12-05
 topic: icmp-unreachables

@@ -46,73 +46,73 @@
       "source": "batfish",
       "path": "networks/example/live/configs/as1border1.cfg",
       "mode": "keep-text",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "batfish",
       "path": "networks/example/live/configs/as1border1.cfg",
       "mode": "default",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "pybatfish",
       "path": "docs/networks/failure-analysis/configs/london.cfg",
       "mode": "keep-text",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "pybatfish",
       "path": "docs/networks/failure-analysis/configs/london.cfg",
       "mode": "default",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "lab-validation",
       "path": "snapshots/ios_example_network/configs/as1border1/show_running-config.txt",
       "mode": "keep-text",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "lab-validation",
       "path": "snapshots/ios_example_network/configs/as1border1/show_running-config.txt",
       "mode": "default",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "lab-validation",
       "path": "snapshots/ios_example_network/configs/as1border2/show_running-config.txt",
       "mode": "keep-text",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "lab-validation",
       "path": "snapshots/ios_example_network/configs/as1border2/show_running-config.txt",
       "mode": "default",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "lab-validation",
       "path": "snapshots/ios_example_network/configs/as3border1/show_running-config.txt",
       "mode": "keep-text",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "lab-validation",
       "path": "snapshots/ios_example_network/configs/as3border1/show_running-config.txt",
       "mode": "default",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "lab-validation",
       "path": "snapshots/ios_example_network/configs/as3border2/show_running-config.txt",
       "mode": "keep-text",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "lab-validation",
       "path": "snapshots/ios_example_network/configs/as3border2/show_running-config.txt",
       "mode": "default",
-      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and this file's statement is a public /8, whose /24s map to separate documentation ranges."
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. NET-OSPF-001 tests whether an OSPF network statement covers an interface address, and CISCO-CTRL-002 judges the interfaces such a statement covers; this file's statement is a public /8, whose /24s map to separate documentation ranges."
     },
     {
       "source": "batfish",
@@ -137,6 +137,294 @@
       "path": "projects/batfish/src/test/resources/org/batfish/vendor/cisco_nxos/grammar/testconfigs/nxos_vrf",
       "mode": "default",
       "reason": "The detection sample is the first 2000 characters. Before sanitising it ends ahead of any NX-OS statement and the file is a low-confidence IOS guess; replacing the comments shortens the text, an NX-OS statement enters the sample, and the answer becomes the platform the corpus expects (cisco-nxos, high)."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as1core1.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as1core1.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as2border2.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as2border2.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as2core1.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as2core1.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as2core2.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as2core2.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as2dist1.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as2dist1.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as2dist2.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as2dist2.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as3core1.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "batfish",
+      "path": "networks/example/live/configs/as3core1.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/hongkong.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/hongkong.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/losangeles.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/losangeles.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/paris.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/paris.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/philadelphia.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/philadelphia.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/sanfrancisco.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/sanfrancisco.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/seattle.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/seattle.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/singapore.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/singapore.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/tokyo.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/tokyo.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/washingtondc.cfg",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "pybatfish",
+      "path": "docs/networks/failure-analysis/configs/washingtondc.cfg",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as1core1/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as1core1/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2border1/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2border1/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2border2/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2border2/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2core1/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2core1/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2core2/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2core2/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2dist1/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2dist1/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2dist2/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as2dist2/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/16), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as3core1/show_running-config.txt",
+      "mode": "keep-text",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
+    },
+    {
+      "source": "lab-validation",
+      "path": "snapshots/ios_example_network/configs/as3core1/show_running-config.txt",
+      "mode": "default",
+      "reason": "Sanitiser design D5: containment between a prefix shorter than /24 and the /24s inside it is not preserved. CISCO-CTRL-002 judges the interfaces an OSPF network statement covers, and this file's statements include a public prefix shorter than /24 (/8), whose /24s map to separate documentation ranges, so the covered interfaces change."
     }
   ]
 }

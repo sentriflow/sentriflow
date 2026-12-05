@@ -146,6 +146,41 @@ Functions for traversing JunOS hierarchical configuration.
 
 ---
 
+#### junosStatements
+
+Write out every leaf statement under the given nodes with the statements that enclose it, so a block, a one-line statement and `set` lines read the same.
+
+**Signature:**
+```typescript
+function junosStatements(roots: readonly ConfigNode[]): JunosStatement[]
+
+interface JunosStatement {
+  path: string;        // e.g. "stream SIEM host 192.0.2.50"
+  nodes: ConfigNode[]; // root to leaf
+  prefixes: string[];  // the path up to each node in `nodes`
+}
+```
+
+**Parameters:**
+| Name | Type | Description |
+|------|------|-------------|
+| roots | `readonly ConfigNode[]` | The nodes to write out (included in each path) |
+
+**Returns:** `JunosStatement[]` - One entry per leaf, in document order. The words are joined by single spaces; a `protect:` prefix and a trailing `;` are left out. Repeated `set` lines of a one-value statement stay in file order, so a caller that wants the last one takes the last path. `inactive:` and `deactivate`d statements are not in the tree; comments are skipped.
+
+**Example:**
+```typescript
+import { junosStatements } from '@sentriflow/core/helpers/juniper';
+
+// brace:  log { stream SIEM { host { 192.0.2.50; } } }
+// one-line: log { stream SIEM host 192.0.2.50; }
+// set:    set security log stream SIEM host 192.0.2.50
+// all give the path "log stream SIEM host 192.0.2.50"
+const paths = junosStatements(securityNode.children).map((s) => s.path);
+```
+
+---
+
 #### findStanza
 
 Find a stanza by name within a node's children.
@@ -408,7 +443,9 @@ function getSshRootLogin(servicesNode: ConfigNode): string | undefined
 
 **Returns:** `string | undefined` - `allow`, `deny` or `deny-password` (lower-cased), or `undefined` when not set.
 
-**Default:** when unset, JunOS uses `deny-password` on most systems, `deny` on MX Series from 17.4R1, and `allow` on MX240/MX480/MX960/MX2010/MX2020 before 17.4R1 (see [vendor-defaults.md](../vendor-defaults.md)). JUN-MGMT-003 reports an unset value at `info` level and an explicit `allow` as an error.
+**Default:** when unset, JunOS uses `deny-password` on most systems, `deny` on MX Series from 17.4R1, and `allow` on MX240/MX480/MX960/MX2010/MX2020 before 17.4R1 (see [vendor-defaults.md](../vendor-defaults.md)).
+
+This helper returns the first `root-login` statement of the `ssh` block. JUN-MGMT-003 no longer calls it: the rule reads `root-login` through `junosStatements`, so one-line statements are read and the last of repeated `set` lines wins.
 
 ---
 
@@ -955,6 +992,8 @@ Check if BGP group type is external (eBGP).
 function isBgpGroupExternal(groupNode: ConfigNode): boolean
 ```
 
+**Returns:** `boolean` - `true` when the group's own `type` statement says `external`; when `set` lines repeat it, the last one wins. The words "type external" elsewhere, such as in a description, do not count. A `protect:` prefix is read.
+
 ---
 
 #### hasGracefulRestart
@@ -970,12 +1009,33 @@ function hasGracefulRestart(routingOptionsNode: ConfigNode): boolean
 
 #### hasRpkiValidation
 
-Check if RPKI validation is configured.
+Check if RPKI origin validation has data to check routes against.
 
 **Signature:**
 ```typescript
 function hasRpkiValidation(routingOptionsNode: ConfigNode): boolean
 ```
+
+**Returns:** `boolean` - `true` when `validation` has a session to an RPKI cache server or static records in the default database (see `getRpkiValidation`). A `validation` statement with only `traceoptions` gives `false`.
+
+---
+
+#### getRpkiValidation
+
+Read the `validation` statements of a `routing-options` stanza.
+
+**Signature:**
+```typescript
+function getRpkiValidation(routingOptionsNode: ConfigNode): JunosOriginValidation
+
+interface JunosOriginValidation {
+  configured: boolean;                          // a validation statement exists
+  session?: { group: string; address: string }; // the first group <g> session <address>
+  staticRecords: boolean;                       // static record <p> maximum-length <n> origin-autonomous-system <as>
+}
+```
+
+**Returns:** the settings above. A session needs an IPv4 or IPv6 address; a group name may be quoted (`group "rpki servers"`). Static records in a named `database` are not counted. Blocks, one-line statements and `set` lines are read alike.
 
 ---
 
@@ -1319,12 +1379,36 @@ function hasSyslogArchive(syslogNode: ConfigNode): boolean
 
 #### hasSecurityLogging
 
-Check if security logging is configured (SRX).
+Check if a security log stream sends to a log host (SRX).
 
 **Signature:**
 ```typescript
 function hasSecurityLogging(securityNode: ConfigNode): boolean
 ```
+
+**Returns:** `boolean` - `true` when a `log` stream has a host address, `log disable` is not set and the mode is not `event`. Without a `mode` statement the platform's default applies, which depends on the model (the `mode` reference gives event mode on some SRX models and vSRX); this helper does not tell the two apart. It does not read `system syslog`.
+
+---
+
+#### getSecurityLog
+
+Read the `log` statements of a `security` stanza (SRX).
+
+**Signature:**
+```typescript
+function getSecurityLog(securityNode: ConfigNode): JunosSecurityLog
+
+interface JunosSecurityLog {
+  configured: boolean;                            // a log statement exists
+  disable?: ConfigNode;                           // the disable statement
+  mode?: string;                                  // the last mode, lower-cased; undefined when none is set
+  modeNode?: ConfigNode;                          // the node of that mode statement
+  streamHosts: { stream: string; host: string }[]; // streams with a host address, in order
+  logNode?: ConfigNode;                           // the first log statement
+}
+```
+
+**Returns:** the settings above. A stream name may be quoted (`stream "my siem"`) and is returned as written. A `host` with only `port` or `routing-instance` is not a host address. Blocks, one-line statements and `set` lines are read alike.
 
 ---
 

@@ -198,9 +198,9 @@ The suppression file is read from the current working directory only (`--suppres
   "results": [
     {
       "passed": false,
-      "message": "Default SNMP community string \"public\" detected. Use a complex string.",
+      "message": "Default SNMP community string \"****\" detected. Use a complex string.",
       "ruleId": "NET-SNMP-002",
-      "nodeId": "snmp-server community public RO",
+      "nodeId": "snmp-server community ****",
       "level": "error",
       "loc": { "startLine": 25, "endLine": 25 },
       "category": "Protocol-Security",

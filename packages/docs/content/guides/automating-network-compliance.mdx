@@ -81,13 +81,15 @@ SentriFlow auto-detects the vendor and applies the appropriate rule set. You'll 
 ```text
 /path/to/router.conf
   8:1       error    SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".  CISCO-MGMT-004
+  6:1       warning  Enable secret uses type 5 (MD5). Use type 9 ("enable algorithm-type scrypt secret") or type 8 ("enable algorithm-type sha256 secret").  NET-AAA-003
   11:1      warning  VTY lines have no transport input; the default allows Telnet on many IOS/IOS XE releases. Configure "transport input ssh".  NET-MGMT-001
   11:1      error    "line vty 0 4" is missing access-class for SSH access control  JSON-CISCO-005
   12:1      error    Plaintext password detected in line password. Line passwords cannot use strong storage: use "login local" with "username <name> secret" (type 8/9) or AAA instead.  NET-SEC-001
-  20:1      info     Access port interface GigabitEthernet0/1 should have spanning-tree portfast enabled  JSON-CISCO-002
-  26:1      error    Default SNMP community string "public" detected. Use a complex string.  NET-SNMP-002
+  20:1      info     Access port interface GigabitEthernet0/1 should have spanning-tree portfast enabled  NET-ACCESS-005
+  26:1      error    Default SNMP community string "****" detected. Use a complex string.  NET-SNMP-002
 
-✖ 6 problems (4 errors, 1 warning, 1 info)
+✖ 7 problems (4 errors, 2 warnings, 1 info)
+
 ```
 
 Without `-f human` the output is JSON. The exit code is 1 when a finding reaches the `--fail-on` severity (default `error`) and 2 when the run fails, for example when a file's vendor cannot be detected.
@@ -245,13 +247,13 @@ SentriFlow parses each file, detects the vendor, and applies the correct rule se
 
 | Vendor | Platforms | Rules |
 |--------|-----------|-------|
-| Cisco | IOS, IOS-XE | {/* rule-count:vendor:cisco-ios */}52{/* /rule-count */} rules |
-| Cisco | NX-OS | {/* rule-count:vendor:cisco-nxos */}64{/* /rule-count */} rules |
-| Juniper | Junos | {/* rule-count:vendor:juniper-junos */}51{/* /rule-count */} rules |
-| Palo Alto | PAN-OS | {/* rule-count:vendor:paloalto-panos */}37{/* /rule-count */} rules |
-| Fortinet | FortiGate | {/* rule-count:vendor:fortinet-fortigate */}44{/* /rule-count */} rules |
-| Arista | EOS | {/* rule-count:vendor:arista-eos */}54{/* /rule-count */} rules |
-| Aruba | AOS-CX, AOS-Switch, WLC | {/* rule-count:vendor:aruba-aoscx+aruba-aosswitch+aruba-wlc */}73{/* /rule-count */} rules |
+| Cisco | IOS, IOS-XE | {/* rule-count:vendor:cisco-ios */}51{/* /rule-count */} rules |
+| Cisco | NX-OS | {/* rule-count:vendor:cisco-nxos */}63{/* /rule-count */} rules |
+| Juniper | Junos | {/* rule-count:vendor:juniper-junos */}50{/* /rule-count */} rules |
+| Palo Alto | PAN-OS | {/* rule-count:vendor:paloalto-panos */}36{/* /rule-count */} rules |
+| Fortinet | FortiGate | {/* rule-count:vendor:fortinet-fortigate */}42{/* /rule-count */} rules |
+| Arista | EOS | {/* rule-count:vendor:arista-eos */}52{/* /rule-count */} rules |
+| Aruba | AOS-CX, AOS-Switch, WLC | {/* rule-count:vendor:aruba-aoscx+aruba-aosswitch+aruba-wlc */}72{/* /rule-count */} rules |
 | + 6 more vendors | | |
 
 If auto-detection fails for a specific file, override it:
@@ -486,6 +488,6 @@ Wire SentriFlow into your change approval workflow. No configuration PR gets mer
 
 - [Getting Started](/getting-started/quick-start) — Install and run your first scan
 - [Cisco IOS Hardening Checklist](/guides/cisco-ios-hardening-checklist) — Detailed vendor-specific checklist
-- [Rule Catalog](https://www.sentriflow.com.au/rules/) — Browse all {/* rule-count:total */}608{/* /rule-count */} built-in rules
+- [Rule Catalog](https://www.sentriflow.com.au/rules/) — Browse all {/* rule-count:total */}598{/* /rule-count */} built-in rules
 - [Custom JSON Rules](/authoring/json-rules) — Write rules without code
 - [GitHub Actions Integration](/integrations/github-actions) — Full CI/CD setup guide

@@ -86,7 +86,9 @@ describe('parityOf', () => {
     const text = ios(['interface GigabitEthernet0/1', ' ip address 44.0.1.1 255.255.255.0', 'router ospf 1', ' network 44.0.0.0 0.255.255.255 area 0']);
     for (const mode of ['keep-text', 'default'] as const) {
       const diff = parityOf(text, 'cisco-ios', rulesFor('cisco-ios'), mode, exceptions);
-      expect(diff?.onlyBefore).toEqual([]);
+      // Before: the statement puts the interface in OSPF, so CISCO-CTRL-002
+      // judges its authentication. After: the statement covers no interface.
+      expect(diff?.onlyBefore.map((pair) => pair.slice(0, pair.lastIndexOf('|')))).toEqual(['CISCO-CTRL-002']);
       expect(diff?.onlyAfter.map((pair) => pair.slice(0, pair.lastIndexOf('|')))).toEqual(['NET-OSPF-001']);
     }
   });

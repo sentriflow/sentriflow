@@ -14,6 +14,7 @@ import type {
 } from '@sentriflow/core';
 import {
   parseIp,
+  numToIp,
   parseInteger,
   isDefaultVlan,
   includesIgnoreCase,
@@ -28,14 +29,12 @@ import {
   isNxosInterfaceEnabled,
   isPhysicalPort,
   isTrunkPort,
-  isAccessPort,
   isExternalFacing,
   isEndpointPort,
   isPhoneOrAP,
   isTrunkToNonCisco,
   isLineConfigPassword,
   isDangerousService,
-  hasOspfAuthentication,
   hasBgpLogNeighborChanges,
   isLoopbackInterface,
   isTunnelInterface,
@@ -61,6 +60,7 @@ import {
   type SecretFinding,
   type Trailer,
 } from '../common/secret-storage';
+import { absentFinding, judgeOnce, statementsMatching } from '../common/whole-config';
 
 /**
  * A failed result for one offending entry, anchored on its header line.
@@ -127,8 +127,59 @@ export const TrunkNoDTP: IRule = {
   },
 };
 
+// ============================================================================
+// Layer 2 statement readers
+// ============================================================================
+//
+// The Layer 2 rules below read a statement by its words: split on any run of
+// spaces or tabs and compared without regard to case, so
+// `Spanning-Tree  PortFast` reads as `spanning-tree portfast`. A prefix match
+// would also take `spanning-tree portfast disable` for PortFast.
+
+/** The lower-case words of a statement. */
+const wordsOf = (node: ConfigNode): string[] => node.params.map((p) => p.toLowerCase());
+
+/** Whether `words` begins with the words of `lead`. */
+const startsWithWords = (words: readonly string[], lead: readonly string[]): boolean =>
+  lead.every((word, i) => words[i] === word);
+
+/**
+ * The words after `lead` in the last child of `node` that begins with `lead`,
+ * or undefined when no child does. IOS keeps one line for each of these
+ * settings; in a hand-edited file the last line wins.
+ */
+const lastChildArgs = (node: ConfigNode, lead: readonly string[]): string[] | undefined => {
+  let found: string[] | undefined;
+  for (const child of node.children) {
+    const words = wordsOf(child);
+    if (startsWithWords(words, lead)) found = words.slice(lead.length);
+  }
+  return found;
+};
+
+/** The words after `switchport mode` (for example `['dynamic', 'auto']`), or undefined without a mode line. */
+const switchportModeOf = (node: ConfigNode): string[] | undefined => lastChildArgs(node, ['switchport', 'mode']);
+
+/**
+ * The top-level statements of the configuration as lower-case words, in order
+ * (read with the CDP and LLDP state by globalStatementsOf); empty without a syntax tree.
+ */
+const globalWordsOf = (context: Context | undefined): readonly (readonly string[])[] => {
+  const ast = context?.getAst?.();
+  return ast ? globalStatementsOf(ast).words : [];
+};
+
+/** Whether a top-level statement is exactly one of `forms`. */
+const hasGlobalStatement = (context: Context | undefined, forms: readonly (readonly string[])[]): boolean =>
+  globalWordsOf(context).some((words) => forms.some((form) => words.length === form.length && startsWithWords(words, form)));
+
 /**
  * NET-TRUNK-002: Native VLAN must not be VLAN 1
+ *
+ * The last `switchport trunk native vlan <number>` line gives the native
+ * VLAN. `switchport trunk native vlan tag` only tags native VLAN traffic; it
+ * does not change the VLAN ID, so it is not read.
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
  */
 export const TrunkNativeVlanNotOne: IRule = {
   id: 'NET-TRUNK-002',
@@ -146,12 +197,20 @@ export const TrunkNativeVlanNotOne: IRule = {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-TRUNK-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    if (!isTrunkPort(node)) {
+    if (switchportModeOf(node)?.[0] !== 'trunk') {
       return { passed: true, message: 'Not a trunk port.', ruleId: 'NET-TRUNK-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const nativeVlanCmd = getChildCommand(node, 'switchport trunk native vlan');
-    if (!nativeVlanCmd) {
+    let nativeVlan: string | undefined;
+    for (const child of node.children) {
+      const words = wordsOf(child);
+      const vlan = words[4];
+      if (words.length === 5 && startsWithWords(words, ['switchport', 'trunk', 'native', 'vlan']) && vlan !== undefined && /^\d+$/.test(vlan)) {
+        nativeVlan = vlan;
+      }
+    }
+
+    if (nativeVlan === undefined) {
       return {
         passed: false,
         message: `Trunk port "${node.params.slice(1).join(' ')}" uses default native VLAN 1. Configure explicit native VLAN.`,
@@ -162,8 +221,7 @@ export const TrunkNativeVlanNotOne: IRule = {
       };
     }
 
-    const vlanNum = nativeVlanCmd.params[4];
-    if (vlanNum && isDefaultVlan(vlanNum)) {
+    if (isDefaultVlan(nativeVlan)) {
       return {
         passed: false,
         message: `Trunk port "${node.params.slice(1).join(' ')}" explicitly uses native VLAN 1. Use a different VLAN.`,
@@ -233,7 +291,15 @@ export const TrunkAllowedVlans: IRule = {
 // ============================================================================
 
 /**
- * NET-ACCESS-001: Access ports must be explicitly configured as mode access
+ * NET-ACCESS-001: A port with an access VLAN must set a fixed switchport mode
+ *
+ * The default mode of a Catalyst Ethernet port is dynamic auto, which becomes
+ * a trunk when the other end asks for one; dynamic desirable asks for one
+ * itself. So a port with an access VLAN passes only with a mode that does not
+ * negotiate: access, trunk, or another fixed mode such as dot1q-tunnel, whose
+ * ports also carry a `switchport access vlan` line.
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_ieee_802_1q_tunneling.html
  */
 export const AccessExplicitMode: IRule = {
   id: 'NET-ACCESS-001',
@@ -251,13 +317,16 @@ export const AccessExplicitMode: IRule = {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-ACCESS-001', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const hasAccessVlan = hasChildCommand(node, 'switchport access vlan');
-    const hasExplicitMode = hasChildCommand(node, 'switchport mode');
+    if (lastChildArgs(node, ['switchport', 'access', 'vlan']) === undefined) {
+      return { passed: true, message: 'No access VLAN is configured.', ruleId: 'NET-ACCESS-001', nodeId: node.id, level: 'info', loc: node.loc };
+    }
 
-    if (hasAccessVlan && !hasExplicitMode) {
+    const name = node.params.slice(1).join(' ');
+    const mode = switchportModeOf(node);
+    if (mode === undefined || mode.length === 0) {
       return {
         passed: false,
-        message: `Interface "${node.params.slice(1).join(' ')}" has access VLAN but no explicit mode. Add "switchport mode access".`,
+        message: `Interface "${name}" has access VLAN but no explicit mode. Add "switchport mode access".`,
         ruleId: 'NET-ACCESS-001',
         nodeId: node.id,
         level: 'warning',
@@ -265,12 +334,26 @@ export const AccessExplicitMode: IRule = {
       };
     }
 
-    return { passed: true, message: 'Access mode is explicit or not applicable.', ruleId: 'NET-ACCESS-001', nodeId: node.id, level: 'info', loc: node.loc };
+    if (mode[0] === 'dynamic') {
+      return {
+        passed: false,
+        message: `Interface "${name}" has an access VLAN but "switchport mode ${mode.join(' ')}", which can become a trunk. Use "switchport mode access".`,
+        ruleId: 'NET-ACCESS-001',
+        nodeId: node.id,
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+
+    return { passed: true, message: `Switchport mode is fixed (${mode.join(' ')}).`, ruleId: 'NET-ACCESS-001', nodeId: node.id, level: 'info', loc: node.loc };
   },
 };
 
 /**
- * NET-ACCESS-002: Access ports must have VLAN assignment, not VLAN 1
+ * NET-ACCESS-002: Ports set to access mode must use a VLAN other than VLAN 1
+ *
+ * Judges only ports with `switchport mode access`. A port in the default
+ * dynamic mode is NET-ACCESS-001's finding.
  */
 export const AccessVlanNotOne: IRule = {
   id: 'NET-ACCESS-002',
@@ -288,12 +371,13 @@ export const AccessVlanNotOne: IRule = {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-ACCESS-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    if (!isAccessPort(node)) {
-      return { passed: true, message: 'Not an access port.', ruleId: 'NET-ACCESS-002', nodeId: node.id, level: 'info', loc: node.loc };
+    if (switchportModeOf(node)?.[0] !== 'access') {
+      return { passed: true, message: 'Not set to access mode.', ruleId: 'NET-ACCESS-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const accessVlanCmd = getChildCommand(node, 'switchport access vlan');
-    if (!accessVlanCmd) {
+    const accessVlan = lastChildArgs(node, ['switchport', 'access', 'vlan']);
+    const vlanNum = accessVlan?.[0];
+    if (vlanNum === undefined) {
       return {
         passed: false,
         message: `Access port "${node.params.slice(1).join(' ')}" uses default VLAN 1. Configure explicit VLAN assignment.`,
@@ -304,8 +388,7 @@ export const AccessVlanNotOne: IRule = {
       };
     }
 
-    const vlanNum = accessVlanCmd.params[3];
-    if (vlanNum && isDefaultVlan(vlanNum)) {
+    if (isDefaultVlan(vlanNum)) {
       return {
         passed: false,
         message: `Access port "${node.params.slice(1).join(' ')}" explicitly uses VLAN 1. Use a different VLAN.`,
@@ -320,8 +403,61 @@ export const AccessVlanNotOne: IRule = {
   },
 };
 
+/** Global lines that turn PortFast on for every nontrunking port. */
+const PORTFAST_DEFAULT_FORMS = [
+  ['spanning-tree', 'portfast', 'default'],
+  ['spanning-tree', 'portfast', 'edge', 'default'],
+] as const;
+
+/** Global lines that turn BPDU guard on for every port in the PortFast state. */
+const BPDUGUARD_DEFAULT_FORMS = [
+  ['spanning-tree', 'portfast', 'bpduguard', 'default'],
+  ['spanning-tree', 'portfast', 'edge', 'bpduguard', 'default'],
+] as const;
+
+/** Whether a `switchport mode` (the words after it) makes a trunk: `trunk` or `private-vlan trunk ...`. */
+const isTrunkMode = (mode: readonly string[] | undefined): boolean =>
+  mode?.[0] === 'trunk' || (mode?.[0] === 'private-vlan' && mode[1] === 'trunk');
+
+/**
+ * Whether a `switchport mode` is fixed and nontrunking: `access`,
+ * `dot1q-tunnel`, `private-vlan host` or `promiscuous`. A port with no mode
+ * line or a dynamic mode may or may not be trunking, so it is not.
+ */
+const isFixedNontrunkingMode = (mode: readonly string[] | undefined): boolean =>
+  mode !== undefined && mode.length > 0 && mode[0] !== 'dynamic' && !isTrunkMode(mode);
+
+/**
+ * Where a port gets PortFast from, or undefined when it does not have it.
+ *
+ * Interface forms that turn it on: `spanning-tree portfast`, `... edge` and,
+ * on any port, `... trunk` or `... edge trunk`; on a trunk port only the
+ * `trunk` forms work. Any other `spanning-tree portfast` interface line
+ * (`disable`, `network`) leaves it off. Without an interface line, a port in
+ * a fixed nontrunking mode (see isFixedNontrunkingMode) gets PortFast from a
+ * global `spanning-tree portfast [edge] default`, which covers nontrunking
+ * ports.
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_optional_spanning_tree_features.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960x/software/15-2_4_e/command_reference/b_1524e_consolidated_2960x_cr/b_1524e_consolidated_2960x_cr_chapter_0101.html
+ */
+const portfastSourceOf = (node: ConfigNode, context: Context | undefined): 'interface' | 'global' | undefined => {
+  const mode = switchportModeOf(node);
+  const args = lastChildArgs(node, ['spanning-tree', 'portfast']);
+  if (args !== undefined) {
+    const rest = args[0] === 'edge' ? args.slice(1) : args;
+    const on = rest.length === 0 ? !isTrunkMode(mode) : rest.length === 1 && rest[0] === 'trunk';
+    return on ? 'interface' : undefined;
+  }
+  return isFixedNontrunkingMode(mode) && hasGlobalStatement(context, PORTFAST_DEFAULT_FORMS) ? 'global' : undefined;
+};
+
 /**
  * NET-ACCESS-004: PortFast ports must have BPDU Guard
+ *
+ * BPDU guard is on with `spanning-tree bpduguard enable`, or, without an
+ * interface line, from a global `spanning-tree portfast [edge] bpduguard
+ * default`. `spanning-tree bpduguard disable` turns it off whatever the
+ * global line says.
  */
 export const AccessBpduGuard: IRule = {
   id: 'NET-ACCESS-004',
@@ -334,29 +470,86 @@ export const AccessBpduGuard: IRule = {
     owner: 'NetOps',
     remediation: 'Add "spanning-tree bpduguard enable" on PortFast-enabled ports.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (!isPhysicalPort(node.id) || isShutdown(node)) {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const hasPortfast = hasChildCommand(node, 'spanning-tree portfast');
-    if (!hasPortfast) {
+    const portfast = portfastSourceOf(node, context);
+    if (portfast === undefined) {
       return { passed: true, message: 'PortFast not enabled.', ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const hasBpduGuard = hasChildCommand(node, 'spanning-tree bpduguard');
-    if (!hasBpduGuard) {
-      return {
-        passed: false,
-        message: `Interface "${node.params.slice(1).join(' ')}" has PortFast but no BPDU Guard. Add "spanning-tree bpduguard enable".`,
-        ruleId: 'NET-ACCESS-004',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+    const guard = lastChildArgs(node, ['spanning-tree', 'bpduguard'])?.[0];
+    if (guard === 'enable') {
+      return { passed: true, message: 'BPDU Guard enabled on PortFast port.', ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+    if (guard !== 'disable' && hasGlobalStatement(context, BPDUGUARD_DEFAULT_FORMS)) {
+      return { passed: true, message: 'BPDU Guard applies from the global "spanning-tree portfast bpduguard default".', ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    return { passed: true, message: 'BPDU Guard enabled on PortFast port.', ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'info', loc: node.loc };
+    const name = node.params.slice(1).join(' ');
+    const from = portfast === 'global' ? ' (from the global "spanning-tree portfast default")' : '';
+    const message =
+      guard === 'disable'
+        ? `Interface "${name}" has PortFast${from} but "spanning-tree bpduguard disable" turns BPDU Guard off. Use "spanning-tree bpduguard enable".`
+        : `Interface "${name}" has PortFast${from} but no BPDU Guard. Add "spanning-tree bpduguard enable".`;
+    return { passed: false, message, ruleId: 'NET-ACCESS-004', nodeId: node.id, level: 'warning', loc: node.loc };
+  },
+};
+
+/**
+ * NET-ACCESS-005: Access ports should have spanning-tree portfast enabled
+ *
+ * Judges ports whose last `switchport mode` line is `access`. PortFast is read
+ * as NET-ACCESS-004 reads it (portfastSourceOf): an interface line that turns
+ * it on, or the global `spanning-tree portfast [edge] default`.
+ * `spanning-tree portfast disable` and `network` leave it off.
+ *
+ * Until 0.14.0 this was the JSON rule JSON-CISCO-002. A JSON rule's check
+ * reads only the interface, so it could not see the global default; as a
+ * TypeScript rule it was renamed (content/removed-rules.yaml records the old
+ * id with this one as its replacement).
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_optional_spanning_tree_features.html
+ */
+export const AccessPortfast: IRule = {
+  id: 'NET-ACCESS-005',
+  selector: 'interface',
+  vendor: 'cisco-ios',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'Access ports should have spanning-tree portfast enabled',
+    remediation: "Add 'spanning-tree portfast' to access ports connected to end devices",
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isPhysicalPort(node.id) || isShutdown(node)) {
+      return { passed: true, message: 'Not applicable.', ruleId: 'NET-ACCESS-005', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    if (switchportModeOf(node)?.[0] !== 'access') {
+      return { passed: true, message: 'Not set to access mode.', ruleId: 'NET-ACCESS-005', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    const portfast = portfastSourceOf(node, context);
+    if (portfast === 'interface') {
+      return { passed: true, message: 'PortFast is enabled on the interface.', ruleId: 'NET-ACCESS-005', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+    if (portfast === 'global') {
+      return { passed: true, message: 'PortFast applies from the global "spanning-tree portfast default".', ruleId: 'NET-ACCESS-005', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    return {
+      passed: false,
+      message: `Access port ${node.id} should have spanning-tree portfast enabled`,
+      ruleId: 'NET-ACCESS-005',
+      nodeId: node.id,
+      level: 'info',
+      loc: node.loc,
+      remediation: "Add 'spanning-tree portfast' to access ports connected to end devices",
+    };
   },
 };
 
@@ -365,7 +558,22 @@ export const AccessBpduGuard: IRule = {
 // ============================================================================
 
 /**
- * NET-VLAN-004: VTP must have domain set and version 2 or 3
+ * NET-VLAN-004: VTP versions 1 and 2 only in transparent or off mode
+ *
+ * With VTP versions 1 and 2, a device that joins the domain with a higher
+ * configuration revision number can erase the domain's VLANs; version 3 does
+ * not erase them. Transparent and off modes disable VTP on the device, so a
+ * `vtp version 1` or `2` line fails unless the last `vtp mode` line is
+ * `transparent` or `off` (for VLANs). Without a `vtp version` line the rule
+ * gives no finding. On NX-OS the default mode is not settled by Cisco's
+ * guides: the Nexus 9000 10.5(x) default table gives transparent, and the
+ * Nexus 7000 8.x page gives transparent in its table but server (for the VLAN
+ * instance) in its text. So on NX-OS a missing `vtp mode` line is an `info`
+ * finding that asks for an explicit mode; an explicit `server` or `client`
+ * line is judged as on IOS.
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/layer-2-switching/cisco-nexus-9000-series-nx-os-layer-2-switching-configuration-guide-105x/m-configuring-vtp.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus7000/sw/layer2/config/cisco_nexus7000_layer2switching_config_guide_8x/config_vtp.html
  */
 export const VtpConfiguration: IRule = {
   id: 'NET-VLAN-004',
@@ -376,26 +584,46 @@ export const VtpConfiguration: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure VTP with domain name and version 2 or 3.',
+    remediation: 'Use VTP version 3 or transparent mode.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const cmd = node.id;
-
-    if (startsWithIgnoreCase(cmd, 'vtp version')) {
-      const version = node.params[2];
-      if (version === '1') {
-        return {
-          passed: false,
-          message: 'VTP version 1 is not allowed. Use version 2 or 3.',
-          ruleId: 'NET-VLAN-004',
-          nodeId: node.id,
-          level: 'warning',
-          loc: node.loc,
-        };
-      }
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const words = wordsOf(node);
+    if (words.length !== 3 || !startsWithWords(words, ['vtp', 'version'])) {
+      return { passed: true, message: 'Not a VTP version line.', ruleId: 'NET-VLAN-004', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    return { passed: true, message: 'VTP configuration check passed.', ruleId: 'NET-VLAN-004', nodeId: node.id, level: 'info', loc: node.loc };
+    const version = words[2];
+    if (version !== '1' && version !== '2') {
+      return { passed: true, message: `VTP version ${version ?? ''} does not erase VLANs on a revision mismatch.`, ruleId: 'NET-VLAN-004', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    let mode: string[] | undefined;
+    for (const statement of globalWordsOf(context)) {
+      if (startsWithWords(statement, ['vtp', 'mode'])) mode = statement.slice(2);
+    }
+    if (mode === undefined && isNxosConfiguration(context)) {
+      return {
+        passed: false,
+        message: `VTP version ${version} with no vtp mode line on NX-OS: Cisco's Nexus guides disagree on the default VTP mode (transparent on some platforms and releases, server on others), so whether the device takes VLAN updates is not known. Set "vtp mode transparent" (or "vtp mode off") explicitly.`,
+        ruleId: 'NET-VLAN-004',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
+    }
+    const vtpOff = (mode?.[0] === 'transparent' || mode?.[0] === 'off') && (mode.length === 1 || (mode.length === 2 && mode[1] === 'vlan'));
+    if (vtpOff) {
+      return { passed: true, message: `VTP version ${version} with VTP mode ${mode?.[0] ?? ''}: the device does not take VLAN updates.`, ruleId: 'NET-VLAN-004', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    return {
+      passed: false,
+      message: `VTP version ${version} outside transparent or off mode: a device that joins with a higher revision number can erase the domain's VLANs. Use VTP version 3 or transparent mode.`,
+      ruleId: 'NET-VLAN-004',
+      nodeId: node.id,
+      level: 'warning',
+      loc: node.loc,
+    };
   },
 };
 
@@ -602,31 +830,250 @@ export const NoHttpServer: IRule = {
 // Routing Protocol Rules
 // ============================================================================
 
+// ---- OSPF readers -----------------------------------------------------------
+//
+// Cisco's OSPF command reference: a `network <address> <wildcard> area <id>`
+// statement enables OSPF on an interface whose primary address it covers (the
+// wildcard bits are ignored); a statement that covers only a secondary address
+// does not. An interface type set with `ip ospf authentication ...` overrides
+// the area's `area <id> authentication [message-digest]`; without one, the
+// area's type applies, and the area default is no authentication.
+
+/** An interface's IPv4 addresses: the primary (the last `ip address` line without `secondary`) and the secondaries. */
+interface InterfaceAddresses {
+  primary: number | null;
+  secondaries: number[];
+}
+
+const interfaceAddresses = (iface: ConfigNode): InterfaceAddresses => {
+  let primary: number | null = null;
+  const secondaries: number[] = [];
+  for (const child of iface.children) {
+    const words = wordsOf(child);
+    if (words[0] !== 'ip' || words[1] !== 'address') continue;
+    const text = child.params[2];
+    const ip = text ? parseIp(text) : null;
+    if (ip === null) continue;
+    if (words.includes('secondary')) secondaries.push(ip);
+    else primary = ip;
+  }
+  return { primary, secondaries };
+};
+
+/** Whether `network <address> <wildcard>` covers `ip`: equal in every bit the wildcard does not set. */
+const networkCovers = (address: number, wildcard: number, ip: number): boolean =>
+  ((ip | wildcard) >>> 0) === ((address | wildcard) >>> 0);
+
+/** An OSPF area id in dotted form: `0` and `0.0.0.0` are the same area. */
+const ospfAreaId = (text: string): string => {
+  if (!/^\d+$/.test(text)) return text.toLowerCase();
+  return numToIp(Number(text) >>> 0);
+};
+
+/** How an area authenticates (`area <id> authentication [message-digest]`). */
+type OspfAreaAuth = 'plain' | 'message-digest';
+
+/**
+ * One `router ospf <process>` section: its `network` statements, area
+ * authentication and passive interfaces (`passive-interface <name>`, or
+ * `passive-interface default` with `no passive-interface <name>` for the
+ * interfaces that form adjacencies). Interface names are lower case.
+ */
+interface OspfProcess {
+  process: string;
+  /** The VRF of `router ospf <process> vrf <name>`, or '' for the global routing table. */
+  vrf: string;
+  networks: { address: number; wildcard: number; area: string }[];
+  areaAuth: Map<string, OspfAreaAuth>;
+  passiveDefault: boolean;
+  passive: Set<string>;
+  notPassive: Set<string>;
+}
+
+/** Whether `iface` is passive in `process`: OSPF sends no hellos on it, so it forms no adjacency. */
+const isOspfPassive = (process: OspfProcess, iface: ConfigNode): boolean => {
+  const name = interfaceLabel(iface).toLowerCase();
+  return process.passiveDefault ? !process.notPassive.has(name) : process.passive.has(name);
+};
+
+/** What the OSPF readers need from a whole configuration. */
+interface OspfIndex {
+  /** The top-level `router ospf` (OSPFv2) sections, in order. */
+  processes: OspfProcess[];
+  /** Whether any top-level OSPF section exists: `router ospf`, `router ospfv3` or `ipv6 router ospf`. */
+  anyOspfSection: boolean;
+  /** Top-level interfaces by lower-case name, for `ip unnumbered <name>`. */
+  interfaces: Map<string, ConfigNode>;
+}
+
+const ospfIndexCache = new WeakMap<ConfigNode[], OspfIndex>();
+
+const ospfIndexOf = (ast: ConfigNode[]): OspfIndex => {
+  const cached = ospfIndexCache.get(ast);
+  if (cached) return cached;
+  const top: ConfigNode[] = [];
+  for (const node of ast) {
+    if (node.type === 'virtual_root') top.push(...node.children);
+    else top.push(node);
+  }
+  const index: OspfIndex = { processes: [], anyOspfSection: false, interfaces: new Map() };
+  for (const section of top) {
+    const header = wordsOf(section);
+    if (header[0] === 'interface' && header[1]) {
+      index.interfaces.set(interfaceLabel(section).toLowerCase(), section);
+      continue;
+    }
+    if (
+      (header[0] === 'router' && (header[1] === 'ospf' || header[1] === 'ospfv3')) ||
+      (header[0] === 'ipv6' && header[1] === 'router' && header[2] === 'ospf')
+    ) {
+      index.anyOspfSection = true;
+    }
+    const process = header[2];
+    if (header[0] !== 'router' || header[1] !== 'ospf' || !process) continue;
+    const vrf = header[3] === 'vrf' ? (section.params[4] ?? '') : '';
+    const entry: OspfProcess = { process, vrf, networks: [], areaAuth: new Map(), passiveDefault: false, passive: new Set(), notPassive: new Set() };
+    for (const child of section.children) {
+      const words = wordsOf(child);
+      if (words[0] === 'network' && words[3] === 'area' && words[4]) {
+        const address = parseIp(child.params[1] ?? '');
+        const wildcard = parseIp(child.params[2] ?? '');
+        if (address !== null && wildcard !== null) {
+          entry.networks.push({ address, wildcard, area: ospfAreaId(words[4]) });
+        }
+      } else if (words[0] === 'area' && words[1] && words[2] === 'authentication') {
+        entry.areaAuth.set(ospfAreaId(words[1]), words[3] === 'message-digest' ? 'message-digest' : 'plain');
+      } else if (words[0] === 'passive-interface' && words[1]) {
+        if (words[1] === 'default') entry.passiveDefault = true;
+        else entry.passive.add(words.slice(1).join(' '));
+      } else if (words[0] === 'no' && words[1] === 'passive-interface' && words[2]) {
+        entry.notPassive.add(words.slice(2).join(' '));
+      }
+    }
+    index.processes.push(entry);
+  }
+  ospfIndexCache.set(ast, index);
+  return index;
+};
+
+/**
+ * The address a `network` statement is matched against: the interface's
+ * primary address, or for `ip unnumbered <name>` the primary address of the
+ * named interface, which the unnumbered interface borrows (Cisco's OSPF
+ * database example 47860 runs OSPF over such a serial link).
+ */
+const ospfMatchAddress = (iface: ConfigNode, index: OspfIndex): number | null => {
+  const { primary } = interfaceAddresses(iface);
+  if (primary !== null) return primary;
+  for (const child of iface.children) {
+    const words = wordsOf(child);
+    if (words[0] !== 'ip' || words[1] !== 'unnumbered' || !words[2]) continue;
+    const lender = index.interfaces.get(child.params.slice(2).join(' ').toLowerCase());
+    return lender ? interfaceAddresses(lender).primary : null;
+  }
+  return null;
+};
+
+/**
+ * The VRF an interface forwards in: the name of its `vrf forwarding <name>`
+ * or `ip vrf forwarding <name>` line (VRF names are case-sensitive), or ''
+ * for the global routing table. An `ip unnumbered` interface is in the VRF of
+ * its own line, whatever the VRF of the interface it borrows the address from.
+ */
+const interfaceVrf = (iface: ConfigNode): string => {
+  let vrf = '';
+  for (const child of iface.children) {
+    const words = wordsOf(child);
+    if (words[0] === 'vrf' && words[1] === 'forwarding' && child.params[2]) vrf = child.params[2];
+    else if (words[0] === 'ip' && words[1] === 'vrf' && words[2] === 'forwarding' && child.params[3]) vrf = child.params[3];
+  }
+  return vrf;
+};
+
+/**
+ * The OSPF process and area an interface is in: `ip ospf <process> area <id>`
+ * on the interface (which supersedes `network` statements), else the
+ * `network` statement that covers its address (see ospfMatchAddress).
+ * Undefined when it is in neither.
+ *
+ * A `network` statement only reaches interfaces of its process's routing
+ * table. Cisco's OSPF command reference gives `router ospf <id> vrf <name>`
+ * to tie a process to one VRF, and the MPLS Multi-VRF (VRF-Lite) guide gives
+ * each VRF its own interfaces and its own routing tables, with the interface
+ * put in a VRF by `ip vrf forwarding`. So a process without `vrf` matches
+ * only interfaces in the global table, and a process with `vrf <name>` only
+ * interfaces with that VRF's forwarding line.
+ *
+ * Where statements overlap, the OSPF command reference says the earliest
+ * statement in the list decides the area. IOS is reported to sort that list
+ * from the most specific statement down (ipspace.net; no Cisco page says so),
+ * which makes the earliest match the narrowest wildcard. Taking the narrowest
+ * (the first one on a tie) gives that answer for text in any order.
+ */
+const ospfMembership = (
+  iface: ConfigNode,
+  index: OspfIndex
+): { process: string; area: string } | undefined => {
+  for (const child of iface.children) {
+    const words = wordsOf(child);
+    if (words[0] === 'ip' && words[1] === 'ospf' && words[2] && /^\d+$/.test(words[2]) && words[3] === 'area' && words[4]) {
+      return { process: words[2], area: ospfAreaId(words[4]) };
+    }
+  }
+  const primary = ospfMatchAddress(iface, index);
+  if (primary === null) return undefined;
+  const vrf = interfaceVrf(iface);
+  let best: { process: string; area: string; hostBits: number } | undefined;
+  for (const p of index.processes) {
+    if (p.vrf !== vrf) continue;
+    for (const n of p.networks) {
+      if (!networkCovers(n.address, n.wildcard, primary)) continue;
+      const hostBits = n.wildcard.toString(2).replace(/0/g, '').length;
+      if (!best || hostBits < best.hostBits) best = { process: p.process, area: n.area, hostBits };
+    }
+  }
+  return best && { process: best.process, area: best.area };
+};
+
 /**
  * NET-ROUTE-001: OSPF must have router-id configured
+ *
+ * Judges `router ospf`, `router ospfv3` and `ipv6 router ospf` sections. On
+ * NX-OS, each `vrf <name>` section inside a process sets its routing
+ * parameters on its own, so it is judged for its own `router-id`.
  */
 export const OspfRouterId: IRule = {
   id: 'NET-ROUTE-001',
   selector: 'router ospf',
+  selectors: ['ipv6 router ospf'],
   vendor: ['cisco-ios', 'cisco-nxos'],
   category: 'Routing',
   metadata: {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure "router-id <ip-address>" under OSPF process.',
+    remediation: 'Configure "router-id <ip-address>" under the OSPF process, and under each of its NX-OS "vrf" sections.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
+    const header = wordsOf(node);
+    const ipv6 = header[0] === 'ipv6';
+    // The `ipv6 router ospf` selector also meets the NX-OS interface command
+    // `ipv6 router ospfv3 <tag> area <id>`, which is not a process.
+    if (ipv6 && (header[1] !== 'router' || header[2] !== 'ospf')) return [];
+    const process = `${ipv6 ? 'IPv6 ' : ''}OSPF process "${node.params.slice(ipv6 ? 3 : 2).join(' ')}"`;
+    const findings: RuleResult[] = [];
     if (!hasChildCommand(node, 'router-id')) {
-      return {
-        passed: false,
-        message: `OSPF process "${node.params.slice(2).join(' ')}" missing explicit router-id.`,
-        ruleId: 'NET-ROUTE-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+      findings.push(offenderResult('NET-ROUTE-001', node, `${process} missing explicit router-id.`, 'warning'));
     }
+    for (const child of node.children) {
+      const words = wordsOf(child);
+      const vrf = child.params[1];
+      if (words[0] !== 'vrf' || !vrf) continue;
+      if (!hasChildCommand(child, 'router-id')) {
+        findings.push(offenderResult('NET-ROUTE-001', child, `${process} VRF "${vrf}" missing explicit router-id.`, 'warning'));
+      }
+    }
+    if (findings.length > 0) return findings;
 
     return { passed: true, message: 'OSPF router-id is configured.', ruleId: 'NET-ROUTE-001', nodeId: node.id, level: 'info', loc: node.loc };
   },
@@ -678,36 +1125,23 @@ export const BgpAllNeighborsShutdown: IRule = {
     remediation: 'Enable at least one BGP neighbor or remove unused BGP configuration.',
   },
   check: (node: ConfigNode): RuleResult => {
-    const neighborCmds = node.children.filter(
-      (child) =>
-        startsWithIgnoreCase(child.id, 'neighbor') &&
-        includesIgnoreCase(child.id, 'remote-as')
-    );
-
-    if (neighborCmds.length === 0) {
-      return { passed: true, message: 'No BGP neighbors configured.', ruleId: 'NET-ROUTE-005', nodeId: node.id, level: 'info', loc: node.loc };
-    }
-
+    // Statements by their words: `neighbor <x> remote-as <as>` and
+    // `neighbor <x> shutdown`. `neighbor <x> shutdown graceful <seconds> ...`
+    // keeps the session up while it drains; IOS XE writes the plain
+    // `neighbor <x> shutdown` when the timer expires, so only that counts.
     const neighborIps = new Set<string>();
     const shutdownNeighbors = new Set<string>();
 
     for (const child of node.children) {
-      const cmd = child.id;
-      if (startsWithIgnoreCase(cmd, 'neighbor')) {
-        const parts = child.params;
-        if (parts.length >= 2) {
-          const neighborIp = parts[1];
-          if (!neighborIp) {
-            continue;
-          }
-          if (includesIgnoreCase(cmd, 'remote-as')) {
-            neighborIps.add(neighborIp);
-          }
-          if (includesIgnoreCase(cmd, 'shutdown')) {
-            shutdownNeighbors.add(neighborIp);
-          }
-        }
-      }
+      const words = wordsOf(child);
+      const neighborIp = child.params[1];
+      if (words[0] !== 'neighbor' || !neighborIp) continue;
+      if (words[2] === 'remote-as') neighborIps.add(neighborIp);
+      if (words[2] === 'shutdown' && words[3] !== 'graceful') shutdownNeighbors.add(neighborIp);
+    }
+
+    if (neighborIps.size === 0) {
+      return { passed: true, message: 'No BGP neighbors configured.', ruleId: 'NET-ROUTE-005', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
     let allShutdown = true;
@@ -749,22 +1183,16 @@ export const OspfNetworkBestPractice: IRule = {
       'Remove or correct network statements that match no interface address. A 0.0.0.0 wildcard on the interface IP (e.g., "network 10.0.0.1 0.0.0.0 area 0") makes the intent explicit.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    // Only a primary address enables OSPF on an interface; secondaries are
+    // kept to name them in the message.
     const interfaceIps = new Set<number>();
+    const secondaryIps = new Set<number>();
     const collectInterfaceIps = (nodes: ConfigNode[]) => {
       for (const n of nodes) {
         if (startsWithIgnoreCase(n.id, 'interface')) {
-          for (const child of n.children) {
-            const childId = child.id.trim();
-            if (startsWithIgnoreCase(childId, 'ip address')) {
-              const ipStr = child.params[2];
-              if (ipStr) {
-                const ip = parseIp(ipStr);
-                if (ip !== null) {
-                  interfaceIps.add(ip);
-                }
-              }
-            }
-          }
+          const { primary, secondaries } = interfaceAddresses(n);
+          if (primary !== null) interfaceIps.add(primary);
+          for (const ip of secondaries) secondaryIps.add(ip);
         }
         if (n.children.length > 0) {
           collectInterfaceIps(n.children);
@@ -818,28 +1246,17 @@ export const OspfNetworkBestPractice: IRule = {
       }
 
       // A wildcard wider than 0.0.0.0 is a normal design choice and is not
-      // reported; only statements that match no interface are.
-      if (wildcard === 0 && interfaceIps.size > 0) {
-        if (!interfaceIps.has(networkIp)) {
-          findings.push(offenderResult('NET-OSPF-001', netStmt, `Network IP "${networkIpStr}" does not match any configured interface IP address.`, 'warning'));
-        }
-      }
-
-      if (wildcard !== 0 && interfaceIps.size > 0) {
-        const invertedWildcard = ~wildcard >>> 0;
-        const networkBase = (networkIp & invertedWildcard) >>> 0;
-
-        let matchesAnyInterface = false;
-        for (const ifaceIp of interfaceIps) {
-          if (((ifaceIp & invertedWildcard) >>> 0) === networkBase) {
-            matchesAnyInterface = true;
-            break;
-          }
-        }
-
-        if (!matchesAnyInterface) {
-          findings.push(offenderResult('NET-OSPF-001', netStmt, `Network "${networkIpStr} ${wildcardStr}" does not match any configured interface subnet.`, 'warning'));
-        }
+      // reported; only statements that match no primary address are.
+      if (interfaceIps.size + secondaryIps.size === 0) continue;
+      const matchesPrimary = [...interfaceIps].some((ip) => networkCovers(networkIp, wildcard, ip));
+      if (matchesPrimary) continue;
+      const secondary = [...secondaryIps].find((ip) => networkCovers(networkIp, wildcard, ip));
+      if (secondary !== undefined) {
+        findings.push(offenderResult('NET-OSPF-001', netStmt, `Network "${networkIpStr} ${wildcardStr}" covers only the secondary address ${numToIp(secondary)}, which does not enable OSPF on its interface.`, 'warning'));
+      } else if (wildcard === 0) {
+        findings.push(offenderResult('NET-OSPF-001', netStmt, `Network IP "${networkIpStr}" does not match any configured interface IP address.`, 'warning'));
+      } else {
+        findings.push(offenderResult('NET-OSPF-001', netStmt, `Network "${networkIpStr} ${wildcardStr}" does not match any configured interface subnet.`, 'warning'));
       }
     }
 
@@ -974,7 +1391,10 @@ export const SnmpNoRwAccess: IRule = {
  * docs/vendor-defaults.md.
  */
 interface GlobalStatements {
+  /** Trimmed, lower-case statement text, as the CDP, LLDP and NX-OS readers compare it. */
   statements: Set<string>;
+  /** The same statements as lower-case words, in order (spaces and tabs collapsed; see globalWordsOf). */
+  words: string[][];
   nxos: boolean;
 }
 const globalStatementsCache = new WeakMap<ConfigNode[], GlobalStatements>();
@@ -982,6 +1402,7 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
   const cached = globalStatementsCache.get(ast);
   if (cached) return cached;
   const statements = new Set<string>();
+  const words: string[][] = [];
   let nxos = false;
   const walk = (nodes: ConfigNode[]) => {
     for (const n of nodes) {
@@ -990,6 +1411,7 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
         continue;
       }
       if (n.type === 'comment') continue;
+      words.push(wordsOf(n));
       const id = n.id.trim().toLowerCase();
       statements.add(id);
       if (/^(feature\s|vrf context\s|vdc\s)/.test(id) || NXOS_STATEMENT_MARKERS.some((m) => m.test(id))) nxos = true;
@@ -1007,7 +1429,7 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
   ) {
     nxos = false;
   }
-  const result = { statements, nxos };
+  const result = { statements, words, nxos };
   globalStatementsCache.set(ast, result);
   return result;
 };
@@ -1130,8 +1552,15 @@ export const CdpDisabledOnExternal: IRule = {
   },
 };
 
+/** The message of an interface the description-based rules do not judge, with the words they read. */
+const notJudgedMessage = (words: readonly string[]): string =>
+  `Not judged: the description does not mark this interface as WAN or external (words: ${words.join(', ')})`;
+
+/** Description words that mark an external-facing port for NET-SVC-006 (see isExternalFacing in the core helpers). */
+const LLDP_EXTERNAL_WORDS = ['wan', 'external', 'internet', 'isp', 'dmz', 'perimeter'] as const;
+
 /**
- * NET-SVC-006: LLDP should be disabled on external-facing and endpoint ports
+ * NET-SVC-006: LLDP should be disabled on interfaces described as external-facing and on endpoint ports
  */
 export const LldpDisabledOnExternal: IRule = {
   id: 'NET-SVC-006',
@@ -1214,6 +1643,17 @@ export const LldpDisabledOnExternal: IRule = {
       }
     }
 
+    if (!isExternalFacing(node) && !isEndpointPort(node)) {
+      return {
+        passed: true,
+        message: `${notJudgedMessage(LLDP_EXTERNAL_WORDS)} and it is not an endpoint port.`,
+        ruleId: 'NET-SVC-006',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
+    }
+
     return { passed: true, message: 'LLDP configuration is appropriate.', ruleId: 'NET-SVC-006', nodeId: node.id, level: 'info', loc: node.loc };
   },
 };
@@ -1222,8 +1662,18 @@ export const LldpDisabledOnExternal: IRule = {
 // FHRP Rules
 // ============================================================================
 
+/** `standby` keywords that set the interface, not a group (`standby version 2`, `standby use-bia`, ...). */
+const HSRP_INTERFACE_WORDS = new Set(['version', 'use-bia', 'delay', 'redirect', 'redirects', 'bfd', 'mac-refresh']);
+
 /**
  * NET-FHRP-002: HSRP/VRRP must have authentication configured
+ *
+ * Judges each HSRP group on an interface for its own authentication line.
+ * A group is `standby [<n>] <keyword> ...` (no number is group 0); it is
+ * active once it has a `standby [<n>] ip [<address>]` or `standby [<n>] ipv6`
+ * line. Each active group without a `standby [<n>] authentication` line is a
+ * finding at the group's first line. Whether the authentication is MD5 is
+ * CISCO-CTRL-003's finding.
  */
 export const FhrpAuthentication: IRule = {
   id: 'NET-FHRP-002',
@@ -1243,85 +1693,39 @@ export const FhrpAuthentication: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    const hasHsrp = node.children.some(
-      (child) =>
-        child.id.toLowerCase().startsWith('standby') &&
-        child.id.toLowerCase().includes(' ip ')
-    );
+  check: (node: ConfigNode): RuleCheckResult => {
+    const groups = new Map<number, { first: ConfigNode; active: boolean; authenticated: boolean }>();
+    for (const child of node.children) {
+      const words = wordsOf(child);
+      if (words[0] !== 'standby' || !words[1]) continue;
+      const numbered = /^\d+$/.test(words[1]);
+      const keyword = numbered ? words[2] : words[1];
+      if (!keyword || HSRP_INTERFACE_WORDS.has(keyword)) continue;
+      const number = numbered ? Number(words[1]) : 0;
+      const group = groups.get(number) ?? { first: child, active: false, authenticated: false };
+      if (keyword === 'ip' || keyword === 'ipv6') group.active = true;
+      if (keyword === 'authentication') group.authenticated = true;
+      groups.set(number, group);
+    }
 
-    if (!hasHsrp) {
+    const active = [...groups].filter(([, g]) => g.active);
+    if (active.length === 0) {
       return { passed: true, message: 'No HSRP configured.', ruleId: 'NET-FHRP-002', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const hasAuth = node.children.some(
-      (child) =>
-        child.id.toLowerCase().startsWith('standby') &&
-        child.id.toLowerCase().includes('authentication')
-    );
-
-    if (!hasAuth) {
-      return {
-        passed: false,
-        message: `Interface "${node.params.slice(1).join(' ')}" has HSRP without authentication.`,
-        ruleId: 'NET-FHRP-002',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
+    const findings = active
+      .filter(([, g]) => !g.authenticated)
+      .map(([number, g]) =>
+        offenderResult(
+          'NET-FHRP-002',
+          g.first,
+          `HSRP group ${number} on interface "${interfaceLabel(node)}" has no authentication line, so it uses the default text string. Configure "standby ${number} authentication md5 key-string <key>".`,
+          'warning'
+        )
+      );
+    if (findings.length > 0) return findings;
 
     return { passed: true, message: 'HSRP has authentication configured.', ruleId: 'NET-FHRP-002', nodeId: node.id, level: 'info', loc: node.loc };
-  },
-};
-
-// ============================================================================
-// VLAN Rules
-// ============================================================================
-
-/**
- * NET-VLAN-001: VLAN must have a valid name
- * Detects VLAN definitions with empty or missing name values
- */
-export const VlanNameRequired: IRule = {
-  id: 'NET-VLAN-001',
-  selector: 'vlan',
-  vendor: ['cisco-ios', 'cisco-nxos'],
-  category: 'Documentation',
-  metadata: {
-    level: 'error',
-    obu: 'Network Engineering',
-    owner: 'NetOps',
-    remediation: 'Configure a descriptive name for the VLAN: "name <description>".',
-  },
-  check: (node: ConfigNode): RuleResult => {
-    // Only check VLAN definition sections (vlan <id>), not vlan commands inside interfaces
-    if (node.type !== 'section') {
-      return { passed: true, message: 'Not a VLAN section.', ruleId: 'NET-VLAN-001', nodeId: node.id, level: 'info', loc: node.loc };
-    }
-
-    // Find the name command in VLAN children
-    const nameCmd = node.children.find((child) => child.id.toLowerCase().startsWith('name'));
-
-    if (!nameCmd) {
-      // No name configured - this could be a warning, but some configs don't require it
-      return { passed: true, message: 'VLAN has no name configured.', ruleId: 'NET-VLAN-001', nodeId: node.id, level: 'info', loc: node.loc };
-    }
-
-    // Check if name is empty (only "name" keyword with no value)
-    if (nameCmd.params.length < 2 || nameCmd.params[1]?.trim() === '') {
-      const vlanId = node.params[1] || 'unknown';
-      return {
-        passed: false,
-        message: `VLAN ${vlanId} has empty name. The "name" keyword requires a value.`,
-        ruleId: 'NET-VLAN-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: nameCmd.loc,
-      };
-    }
-
-    return { passed: true, message: 'VLAN has a valid name.', ruleId: 'NET-VLAN-001', nodeId: node.id, level: 'info', loc: node.loc };
   },
 };
 
@@ -1330,11 +1734,31 @@ export const VlanNameRequired: IRule = {
 // ============================================================================
 
 /**
- * NET-SVC-002: IP source-route must be disabled
+ * A top-level line that Cisco IOS and IOS XE print in a running
+ * configuration and the IOS-like dialects do not: `version <major>.<minor>`
+ * (NX-OS adds a release in parentheses, ASA writes `ASA Version`),
+ * `boot-start-marker`, or `service timestamps`. Rules that report an IOS
+ * default the configuration does not print need one, so that a file only
+ * guessed to be IOS (an ASA, IOS XR or other export detected with low
+ * confidence) is not reported for a default it does not have.
+ */
+const IOS_MARKER = /^(?:version\s+\d{1,2}\.\d{1,2}\s*$|boot-start-marker\s*$|service\s+timestamps\b)/i;
+const IOS_NOT_JUDGED =
+  'Not judged for the missing line: no "version", "boot-start-marker" or "service timestamps" line shows a whole Cisco IOS configuration, so the IOS default is not assumed.';
+
+/**
+ * NET-SVC-002: IP source routing must be disabled
+ *
+ * IOS enables IP source routing by default and does not print the default,
+ * so the rule judges the whole configuration once. The last `ip source-route`
+ * or `no ip source-route` line wins, as on NX-OS (NXOS-DATA-001): a final
+ * `ip source-route` is an error at that line, a final `no ip source-route`
+ * passes. With neither line, `ip options drop` passes, and otherwise the
+ * missing line is an absent warning at the first statement, reported only
+ * when the configuration carries an IOS marker (see IOS_MARKER).
  */
 export const NoIpSourceRoute: IRule = {
   id: 'NET-SVC-002',
-  selector: 'ip source-route',
   vendor: 'cisco-ios',
   category: 'Service-Hardening',
   metadata: {
@@ -1350,24 +1774,71 @@ export const NoIpSourceRoute: IRule = {
       { type: 'general', label: 'routing' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (node.id.toLowerCase() === 'ip source-route') {
-      return {
-        passed: false,
-        message: 'IP source-route is enabled. Disable with "no ip source-route".',
-        ruleId: 'NET-SVC-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+  check: judgeOnce(
+    (statements, anchor) => {
+      const last = statementsMatching(statements, /^(?:no\s+)?ip\s+source-route$/i).pop();
+      if (last && !/^no\s/i.test(last.id.trim())) {
+        return {
+          passed: false,
+          message: 'IP source-route is enabled. Disable with "no ip source-route".',
+          ruleId: 'NET-SVC-002',
+          nodeId: last.id,
+          level: 'error',
+          loc: locOf(last),
+        };
+      }
+      if (last) return passResult('NET-SVC-002', last, 'IP source routing is disabled ("no ip source-route").');
+      // IP Options Selective Drop: "ip options drop" drops every packet that
+      // carries IP options, source-routed packets included.
+      const optionsDrop = statementsMatching(statements, /^ip\s+options\s+drop$/i)[0];
+      if (optionsDrop) {
+        return passResult('NET-SVC-002', optionsDrop, 'Packets with IP options, source routes included, are dropped ("ip options drop").');
+      }
+      return absentFinding(
+        'NET-SVC-002',
+        anchor,
+        'warning',
+        'No "no ip source-route" line: IOS enables IP source routing by default, so the device forwards packets that carry a source route. Configure "no ip source-route".'
+      );
+    },
+    {
+      wholeMarker: IOS_MARKER,
+      notWholeMessage: IOS_NOT_JUDGED,
     }
+  ),
+};
 
-    return { passed: true, message: 'IP source-route check passed.', ruleId: 'NET-SVC-002', nodeId: node.id, level: 'info', loc: node.loc };
-  },
+/**
+ * The hash type of an `enable [algorithm-type <a>] secret [level <n>] [<type>] <value>`
+ * line: the algorithm named by `algorithm-type` (md5 5, sha256 8, scrypt 9),
+ * else the digit before the value. A value alone, or type 0, is a cleartext
+ * value the device hashes when it reads the line: '0'. No `secret` word:
+ * `undefined`.
+ */
+const enableSecretType = (params: readonly string[]): string | undefined => {
+  const words = params.map((p) => p.toLowerCase());
+  const at = words.indexOf('algorithm-type');
+  if (at !== -1) {
+    const algorithm = words[at + 1];
+    if (algorithm === 'md5') return '5';
+    if (algorithm === 'sha256') return '8';
+    if (algorithm === 'scrypt') return '9';
+  }
+  let i = words.indexOf('secret') + 1;
+  if (i === 0) return undefined;
+  if (words[i] === 'level') i += 2;
+  const type = words[i];
+  // A type digit is always followed by its value; a single word is the value.
+  if (type === undefined || words[i + 1] === undefined || !/^\d$/.test(type)) return '0';
+  return type;
 };
 
 /**
  * NET-AAA-003: Enable secret must use strong encryption (not type 7 or plaintext)
+ *
+ * `enable password` is an error. On `enable secret`, type 4 (one unsalted
+ * SHA-256 iteration, deprecated by Cisco) is an error and type 5 (MD5) a
+ * warning; types 8 and 9, and the `algorithm-type sha256 | scrypt` forms, pass.
  */
 export const EnableSecretStrong: IRule = {
   id: 'NET-AAA-003',
@@ -1414,7 +1885,38 @@ export const EnableSecretStrong: IRule = {
       };
     }
 
-    return { passed: true, message: 'Enable secret check passed.', ruleId: 'NET-AAA-003', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
+    const type = node.params.some((p) => p.toLowerCase() === 'secret') ? enableSecretType(node.params) : undefined;
+    if (type === '4') {
+      return {
+        passed: false,
+        message:
+          'Enable secret uses type 4, a single unsalted SHA-256 pass that Cisco has deprecated. Use type 9 ("enable algorithm-type scrypt secret") or type 8.',
+        ruleId: 'NET-AAA-003',
+        nodeId: maskSecretLine(node),
+        level: 'error',
+        loc: node.loc,
+      };
+    }
+    if (type === '5') {
+      return {
+        passed: false,
+        message:
+          'Enable secret uses type 5 (MD5). Use type 9 ("enable algorithm-type scrypt secret") or type 8 ("enable algorithm-type sha256 secret").',
+        ruleId: 'NET-AAA-003',
+        nodeId: maskSecretLine(node),
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+
+    const pass = (message: string): RuleResult => ({ passed: true, message, ruleId: 'NET-AAA-003', nodeId: maskSecretLine(node), level: 'info', loc: node.loc });
+    if (type === '0') {
+      return pass(
+        'Enable secret is written in clear text (no type, or type 0): the device keeps only a hash of it, but which hash type it stores depends on the release. Use "enable algorithm-type scrypt secret" to get type 9.'
+      );
+    }
+    if (type === undefined) return pass('Not an enable password or enable secret line.');
+    return pass(`Enable secret uses type ${type}.`);
   },
 };
 
@@ -1592,6 +2094,80 @@ export const CiscoNoPlaintextPasswords: IRule = {
 };
 
 /**
+ * `username` attributes that take values, with how many words follow them
+ * (Cisco IOS Security Command Reference, `username`; NX-OS `role`). Any other
+ * word, such as `noescape`, `nohangup`, `dnis`, `mac`, `nocallback-verify`,
+ * `one-time` or `callback-line` and its `tty` and line numbers, is read as a
+ * one-word flag.
+ */
+const USERNAME_VALUE_WORDS: ReadonlyMap<string, number> = new Map([
+  ['privilege', 1],
+  ['view', 1],
+  ['access-class', 1],
+  ['algorithm-type', 1],
+  ['common-criteria-policy', 1],
+  ['role', 1],
+  ['user-maxlinks', 1],
+  ['callback-dialstring', 1],
+  ['callback-rotary', 1],
+  ['aaa', 3], // aaa attribute list <name>
+]);
+
+const CREDENTIAL_KEYWORDS: ReadonlySet<string> = new Set(['secret', 'password', 'nopassword', 'sshkey']);
+
+/**
+ * Whether the word at `i`, where a value or a user name could stand, is a
+ * credential keyword instead: `nopassword` always is; `secret`, `password` and
+ * `sshkey` are when a value follows them, that is a word that is neither
+ * another credential keyword nor an attribute. So `privilege password 0 x`
+ * (privilege level missing) still shows its password, while a view named
+ * `secret` followed by `password 0 x`, or ending the line, is a name.
+ */
+const readsAsCredential = (params: readonly string[], i: number): boolean => {
+  const word = params[i]?.toLowerCase() ?? '';
+  if (!CREDENTIAL_KEYWORDS.has(word)) return false;
+  if (word === 'nopassword') return true;
+  const next = params[i + 1]?.toLowerCase();
+  return (
+    next !== undefined && !CREDENTIAL_KEYWORDS.has(next) && !USERNAME_VALUE_WORDS.has(next) && next !== 'autocommand'
+  );
+};
+
+/**
+ * The user name of a `username [lawful-intercept] <name> ...` line, and the
+ * index of the word after it. A user named `lawful-intercept` is read as the
+ * name when a credential follows it directly.
+ */
+const usernameOf = (params: readonly string[]): { name: string | undefined; next: number } =>
+  params[1]?.toLowerCase() === 'lawful-intercept' && params[2] !== undefined && !readsAsCredential(params, 2)
+    ? { name: params[2], next: 3 }
+    : { name: params[1], next: 2 };
+
+/**
+ * The credential keyword of a `username` line and its index: the first
+ * `secret`, `password`, `nopassword` or NX-OS `sshkey` met when walking the
+ * words after the user name. Attributes that take values skip them, but never
+ * a word that reads as a credential (see readsAsCredential), so a missing
+ * value cannot hide the credential after it. `autocommand` takes the rest of
+ * the line, so the walk stops there. Any other word is a flag, so an unknown
+ * attribute never hides a credential after it.
+ */
+const usernameCredential = (params: readonly string[]): { keyword: string; index: number } | undefined => {
+  let i = usernameOf(params).next;
+  while (i < params.length) {
+    const word = params[i]?.toLowerCase() ?? '';
+    if (CREDENTIAL_KEYWORDS.has(word)) return { keyword: word, index: i };
+    if (word === 'autocommand') return undefined;
+    i++;
+    for (let left = USERNAME_VALUE_WORDS.get(word) ?? 0; left > 0 && i < params.length; left--) {
+      if (readsAsCredential(params, i)) break;
+      i++;
+    }
+  }
+  return undefined;
+};
+
+/**
  * NET-SEC-004: "username ... password" must not be cleartext or type 7
  *
  * "username <name> password ..." stores cleartext (or reversible type 7).
@@ -1618,17 +2194,53 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const params = node.params;
-    const idx = params.findIndex((p, i) => i >= 2 && p.toLowerCase() === 'password');
-    if (params[0]?.toLowerCase() !== 'username' || idx === -1) {
-      return { passed: true, message: 'Username does not use a "password" keyword.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
+    const userName = usernameOf(params).name;
+    if (params[0]?.toLowerCase() !== 'username' || userName === undefined) {
+      return { passed: true, message: 'Not a username line.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
     }
+    const pass = (message: string): RuleResult => ({ passed: true, message, ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc });
+    const credential = usernameCredential(params);
+    if (credential?.keyword === 'nopassword') {
+      return {
+        passed: false,
+        message: `Local user "${userName}" is configured with "nopassword": it logs in without any password. Give it "algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
+        ruleId: 'NET-SEC-004',
+        nodeId: maskSecretLine(node),
+        level: 'error',
+        loc: node.loc,
+      };
+    }
+    if (credential?.keyword === 'secret') return pass('Username uses "secret", not "password".');
+    if (credential?.keyword === 'sshkey') return pass(`Local user "${userName}" logs in with an SSH key ("sshkey").`);
+    if (credential === undefined) {
+      // A user's attributes can sit on several top-level lines; judge the
+      // user once, at its first line, from all of them. A `username` entry
+      // nested in another section (an SSH public-key chain) is not an account line.
+      const ast = context?.getAst?.();
+      const top = ast ? ast.flatMap((n) => (n.type === 'virtual_root' ? n.children : [n])) : [node];
+      if (!top.includes(node)) return pass('Not a local account line.');
+      const lines = top.filter((n) => n.params[0]?.toLowerCase() === 'username' && usernameOf(n.params).name === userName);
+      if (lines.some((l) => usernameCredential(l.params) !== undefined)) {
+        return pass(`Local user "${userName}" has its credential on another line.`);
+      }
+      if (lines[0] !== node) return pass(`Local user "${userName}" has no credential; reported at its first line.`);
+      return {
+        passed: false,
+        message: `Local user "${userName}" has neither a "secret" nor a "password" on any of its lines. Give it "algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
+        ruleId: 'NET-SEC-004',
+        nodeId: maskSecretLine(node),
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+    const idx = credential.index;
     return evaluatePasswordStorage({
       ruleId: 'NET-SEC-004',
       node,
-      label: `username "${params[1] ?? ''}"`,
-      fix: `Use "username ${params[1] ?? '<name>'} algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
+      label: `username "${userName}"`,
+      fix: `Use "username ${userName} algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
       args: params.slice(idx + 1),
     });
   },
@@ -1743,11 +2355,40 @@ const bgpAuthFinding = (
 };
 
 /**
- * CISCO-MGMT-004: SSH must be version 2
+ * A `line vty` section with a `transport input` line that names `ssh`, in any
+ * position, or `all` (Cisco's terminal services reference: "Selects all
+ * protocols", SSH among them).
+ */
+const vtyAcceptsSsh = (statement: ConfigNode): boolean =>
+  /^line\s+vty\b/i.test(statement.id.trim()) &&
+  statement.children.some((c) => {
+    const words = c.params.map((p) => p.toLowerCase());
+    return words[0] === 'transport' && words[1] === 'input' && words.slice(2).some((w) => w === 'ssh' || w === 'all');
+  });
+
+/** True for a `version <major>.<minor>` line of IOS XE 17.10 or later. */
+const isIosXe1710OrLater = (statement: ConfigNode): boolean => {
+  const m = statement.id.trim().match(/^version\s+(\d+)\.(\d+)\b/i);
+  if (!m?.[1] || !m[2]) return false;
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  return major > 17 || (major === 17 && minor >= 10);
+};
+
+/**
+ * CISCO-MGMT-004: SSH must be set to version 2
+ *
+ * Judged once for the whole configuration. Without `ip ssh version 2`, IOS
+ * runs SSH 1.99 and accepts SSHv1 too, so when SSH is in use (an `ip ssh`
+ * line, `crypto key generate`, or a VTY line whose `transport input` names
+ * `ssh`) a missing line is an absent error. `ip ssh version 1` is an error at
+ * that line. IOS XE 17.10 and later do not support SSH 1.99, so a
+ * configuration whose `version` line is 17.10 or later passes without the line.
+ * The missing line is reported only when the configuration carries an IOS
+ * marker (see IOS_MARKER).
  */
 export const CiscoSshVersion2: IRule = {
   id: 'CISCO-MGMT-004',
-  selector: 'ip ssh version',
   vendor: 'cisco-ios',
   category: 'Protocol-Security',
   metadata: {
@@ -1765,19 +2406,43 @@ export const CiscoSshVersion2: IRule = {
       { type: 'general', label: 'protocol' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (node.params[3] === '1') {
-      return {
+  check: judgeOnce((statements, anchor) => {
+    const versions = statementsMatching(statements, /^ip\s+ssh\s+version\s/i);
+    const v1 = versions.filter((v) => v.params[3] === '1');
+    if (v1.length > 0) {
+      return v1.map((node) => ({
         passed: false,
         message: 'SSH version 1 is insecure and deprecated. Configure "ip ssh version 2".',
         ruleId: 'CISCO-MGMT-004',
         nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+        level: 'error' as const,
+        loc: locOf(node),
+      }));
     }
-    return passResult('CISCO-MGMT-004', node, 'SSH version 2 is configured.');
-  },
+    const v2 = versions.find((v) => v.params[3] === '2');
+    if (v2) return passResult('CISCO-MGMT-004', v2, 'SSH version 2 is configured.');
+    const inUse = statements.some(
+      (s) => /^ip\s+ssh\b/i.test(s.id.trim()) || /^crypto\s+key\s+generate\b/i.test(s.id.trim()) || vtyAcceptsSsh(s)
+    );
+    if (!inUse) return [];
+    const release = statements.find(isIosXe1710OrLater);
+    if (release) {
+      return passResult(
+        'CISCO-MGMT-004',
+        release,
+        'No "ip ssh version 2" line, but IOS XE 17.10 and later do not support SSH 1.99, so the device accepts SSH version 2 only.'
+      );
+    }
+    return absentFinding(
+      'CISCO-MGMT-004',
+      anchor,
+      'error',
+      'SSH is in use and there is no "ip ssh version 2" line: IOS then runs SSH 1.99, which also accepts SSH version 1 connections. Configure "ip ssh version 2".'
+    );
+  }, {
+    wholeMarker: IOS_MARKER,
+    notWholeMessage: IOS_NOT_JUDGED,
+  }),
 };
 
 /**
@@ -1830,6 +2495,29 @@ export const NxosTelnetFeature: IRule = {
 const BANNER_DISCLOSURE = /\b(cisco|ios|ios-xe)\b|\bversion\s+\d+\.\d+/i;
 
 /**
+ * The text of a `banner <kind> <d>text<d>` statement between its delimiters.
+ * The delimiter is `^C` (how IOS prints the Ctrl-C character) when the
+ * statement starts and ends with those two characters, or starts with them
+ * and has no other `^` (an unterminated banner); otherwise it is the
+ * first character after the banner kind, so in `banner login ^Cisco router^`
+ * it is `^`. The text ends at the next delimiter, or at the end of the
+ * statement. Without this, a word written straight after `^C` ("^CIOS-XE")
+ * has no word boundary before it.
+ */
+const bannerBody = (rawText: string): string => {
+  const m = rawText.match(/^\s*banner\s+\S+\s*/i);
+  const rest = m ? rawText.slice(m[0].length) : rawText;
+  // `^C` delimits when the text is closed by `^C`, or when it is not closed
+  // at all (no other `^` follows: an unterminated banner as printed).
+  const caretC = /^\^c/i.test(rest) && (/\^c\s*$/i.test(rest.slice(2)) || !rest.slice(1).includes('^'));
+  const delimiter = caretC ? rest.slice(0, 2) : rest.slice(0, 1);
+  if (delimiter === '') return '';
+  const body = rest.slice(delimiter.length);
+  const end = caretC ? body.search(/\^c/i) : body.indexOf(delimiter);
+  return end === -1 ? body : body.slice(0, end);
+};
+
+/**
  * CISCO-MGMT-008: Login banner must not reveal system information
  */
 export const CiscoLoginBannerNoDisclosure: IRule = {
@@ -1849,7 +2537,7 @@ export const CiscoLoginBannerNoDisclosure: IRule = {
   },
   check: (node: ConfigNode): RuleResult => {
     // Whole words only: "ios" must not match "previous" or "various".
-    if (BANNER_DISCLOSURE.test(node.rawText)) {
+    if (BANNER_DISCLOSURE.test(bannerBody(node.rawText))) {
       return {
         passed: false,
         message: 'Login banner reveals system information. Remove vendor/version details from banner.',
@@ -1864,11 +2552,44 @@ export const CiscoLoginBannerNoDisclosure: IRule = {
 };
 
 /**
+ * The words after the version keyword of an `snmp-server user <user> <group>
+ * [remote <host> [udp-port <port>] [vrf <vrf>]] {v1 | v2c | v3 ...}` line,
+ * with the version: the user and group names and the remote engine's values
+ * are skipped, so a group named `v3` or `priv` is not read as a keyword.
+ */
+const snmpUserVersion = (params: readonly string[]): { version: string; after: string[] } | undefined => {
+  const words = params.map((p) => p.toLowerCase());
+  let i = 4;
+  if (words[i] === 'remote') {
+    i += 2;
+    while (words[i] === 'udp-port' || words[i] === 'vrf') i += 2;
+  }
+  const version = words[i];
+  if (version === undefined) return undefined;
+  return { version, after: words.slice(i + 1) };
+};
+
+/**
+ * Whether the words after `v3` on a user line set auth-priv: `[encrypted]
+ * auth <algorithm> <password> priv ...`. The keywords are read at their
+ * positions, so a password spelled `priv` is not the priv keyword.
+ */
+const snmpUserIsAuthPriv = (after: readonly string[]): boolean => {
+  const i = after[0] === 'encrypted' ? 1 : 0;
+  return after[i] === 'auth' && after[i + 3] === 'priv';
+};
+
+/**
  * CISCO-SNMP-003: SNMPv3 users must use authentication and privacy (auth-priv)
+ *
+ * Reads `snmp-server group <group> v3 {noauth | auth | priv}` (the level is
+ * the word after `v3`; IOS prints group lines in full but hides most of a
+ * user line) and `snmp-server user` lines, whose level is read only from the
+ * words after `v3`.
  */
 export const CiscoSnmpv3AuthPriv: IRule = {
   id: 'CISCO-SNMP-003',
-  selector: 'snmp-server user',
+  selectors: ['snmp-server user', 'snmp-server group'],
   vendor: 'cisco-ios',
   category: 'Protocol-Security',
   metadata: {
@@ -1884,14 +2605,31 @@ export const CiscoSnmpv3AuthPriv: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    // Keywords, not substrings: a user or group named "author" or "private" proves nothing.
-    const words = node.params.slice(3).map((p) => p.toLowerCase());
+  check: (node: ConfigNode): RuleCheckResult => {
+    const kind = node.params[1]?.toLowerCase();
+    if (kind === 'group') {
+      // snmp-server group <group> {v1 | v2c | v3 {noauth | auth | priv}} ...
+      if (node.params[3]?.toLowerCase() !== 'v3') return passResult('CISCO-SNMP-003', node, 'Not an SNMPv3 group.');
+      const level = node.params[4]?.toLowerCase();
+      if (level === 'priv') return passResult('CISCO-SNMP-003', node, 'SNMPv3 group uses the priv (auth-priv) security level.');
+      return {
+        passed: false,
+        message: `SNMPv3 group "${node.params[2] ?? ''}" uses the ${level ?? 'missing'} security level: its users are not both authenticated and encrypted. Use "snmp-server group ${node.params[2] ?? '<group>'} v3 priv".`,
+        ruleId: 'CISCO-SNMP-003',
+        nodeId: node.id,
+        level: 'warning',
+        loc: node.loc,
+      };
+    }
+    if (kind !== 'user') return [];
+    // The level is read only after the version keyword: the user and group
+    // names, such as a group called "priv", are not keywords.
+    const parsed = snmpUserVersion(node.params);
     // v1 and v2c user lines have no security level to judge.
-    if (!words.includes('v3')) {
+    if (parsed?.version !== 'v3') {
       return passResult('CISCO-SNMP-003', node, 'Not an SNMPv3 user.');
     }
-    if (!(words.includes('auth') && words.includes('priv'))) {
+    if (!snmpUserIsAuthPriv(parsed.after)) {
       return {
         passed: false,
         message: `SNMPv3 user "${node.params[2] ?? ''}" should use auth-priv security level for authentication and encryption.`,
@@ -1906,12 +2644,16 @@ export const CiscoSnmpv3AuthPriv: IRule = {
 };
 
 /**
- * CISCO-SVC-002: Dangerous services must be disabled
+ * CISCO-SVC-002: Listed services must not be turned on by a configuration line
+ *
+ * Judges the lines that turn a listed service on. A service that is on by the
+ * release's default, with no line, is not judged: the defaults differ by
+ * release, so a configuration line is the only evidence.
  */
 export const CiscoNoDangerousServices: IRule = {
   id: 'CISCO-SVC-002',
   // The services isDangerousService checks ("ip http server" is NET-MGMT-005's).
-  selectors: ['service', 'ip finger', 'ip bootp server', 'boot network'],
+  selectors: ['service', 'ip finger', 'ip bootp server'],
   vendor: 'cisco-ios',
   category: 'Service-Hardening',
   metadata: {
@@ -1946,8 +2688,49 @@ export const CiscoNoDangerousServices: IRule = {
   },
 };
 
+/** How an interface's OSPF packets are authenticated, from its own `ip ospf authentication` line. */
+type OspfInterfaceAuth = 'null' | 'plain' | 'message-digest' | 'key-chain' | 'no-key-chain';
+
+/** The interface's own authentication type (the last `ip ospf authentication ...` line), if any. */
+const ospfInterfaceAuth = (iface: ConfigNode): OspfInterfaceAuth | undefined => {
+  let auth: OspfInterfaceAuth | undefined;
+  for (const child of iface.children) {
+    const words = wordsOf(child);
+    if (words[0] !== 'ip' || words[1] !== 'ospf' || words[2] !== 'authentication') continue;
+    const kind = words[3];
+    if (kind === undefined) auth = 'plain';
+    else if (kind === 'null') auth = 'null';
+    else if (kind === 'message-digest') auth = 'message-digest';
+    else if (kind === 'key-chain') auth = words[4] ? 'key-chain' : 'no-key-chain';
+  }
+  return auth;
+};
+
+/** Whether the interface has an `ip ospf message-digest-key` line. */
+const hasOspfMessageDigestKey = (iface: ConfigNode): boolean =>
+  iface.children.some((child) => {
+    const words = wordsOf(child);
+    return words[0] === 'ip' && words[1] === 'ospf' && words[2] === 'message-digest-key';
+  });
+
+/** Whether the interface has an OSPF authentication line (`ip ospf authentication...` or `ip ospf message-digest-key`). */
+const hasOspfAuthLine = (iface: ConfigNode): boolean =>
+  iface.children.some((child) => {
+    const words = wordsOf(child);
+    return words[0] === 'ip' && words[1] === 'ospf' && (words[2]?.startsWith('authentication') === true || words[2] === 'message-digest-key');
+  });
+
 /**
  * CISCO-CTRL-002: OSPF interfaces must have authentication
+ *
+ * An interface is in OSPF by `ip ospf <process> area <id>` or by a `network`
+ * statement of a process in the interface's VRF that covers its primary
+ * address. Loopback, shut-down and passive interfaces pass. When the configuration has no
+ * `router ospf` section (one interface linted on its own), an interface with
+ * its own OSPF authentication lines is judged on them. The interface's
+ * `ip ospf authentication` type overrides its area's; message-digest needs an
+ * `ip ospf message-digest-key`, and key-chain authentication passes. Null,
+ * plain text and no authentication are findings.
  */
 export const CiscoOspfInterfaceAuthentication: IRule = {
   id: 'CISCO-CTRL-002',
@@ -1959,7 +2742,7 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation:
-      'Configure OSPF MD5 authentication: "ip ospf message-digest-key <id> md5 <key>" and "ip ospf authentication message-digest".',
+      'Configure OSPF cryptographic authentication: "ip ospf authentication message-digest" with "ip ospf message-digest-key <id> md5 <key>", or "ip ospf authentication key-chain <name>" (IOS XE), on the interface or with "area <id> authentication message-digest" for its area.',
     security: {
       cwe: ['CWE-306'],
     },
@@ -1968,25 +2751,66 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    if (!hasChildCommand(node, 'ip ospf')) {
-      return passResult('CISCO-CTRL-002', node, 'OSPF not configured on interface.');
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const index = ospfIndexOf(context?.getAst?.() ?? []);
+    const membership = ospfMembership(node, index);
+    // A configuration with no OSPF section at all is a fragment (one interface
+    // linted on its own): judge the interface on its own authentication lines.
+    if (!membership && !(!index.anyOspfSection && hasOspfAuthLine(node))) {
+      return passResult('CISCO-CTRL-002', node, 'OSPF version 2 is not configured on the interface (OSPFv3 authentication is not judged).');
     }
     // A loopback never forms an adjacency, so there is nothing to authenticate.
     if (isLoopbackInterface(node.id)) {
       return passResult('CISCO-CTRL-002', node, 'Loopback interface forms no OSPF adjacency.');
     }
-    if (!hasOspfAuthentication(node)) {
-      return {
-        passed: false,
-        message: `Interface "${interfaceLabel(node)}" has OSPF enabled but no authentication. Configure MD5 authentication.`,
-        ruleId: 'CISCO-CTRL-002',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+    // Nor does an interface that is administratively down.
+    if (isShutdown(node)) {
+      return passResult('CISCO-CTRL-002', node, 'Shut-down interface forms no OSPF adjacency.');
     }
-    return passResult('CISCO-CTRL-002', node, 'OSPF authentication is configured.');
+    // `ip ospf shutdown`: OSPF neither advertises the interface nor forms
+    // adjacencies over it.
+    if (node.children.some((child) => wordsOf(child).join(' ') === 'ip ospf shutdown')) {
+      return passResult('CISCO-CTRL-002', node, 'OSPF is shut down on the interface.');
+    }
+    // Nor does a passive interface: OSPF sends no hellos on it.
+    const process = membership ? index.processes.find((p) => p.process === membership.process) : undefined;
+    if (process && isOspfPassive(process, node)) {
+      return passResult('CISCO-CTRL-002', node, 'Passive OSPF interface forms no adjacency.');
+    }
+
+    const label = interfaceLabel(node);
+    const own = ospfInterfaceAuth(node);
+    const areaAuth = membership ? process?.areaAuth.get(membership.area) : undefined;
+    const from = own ? 'the interface' : `area ${membership?.area ?? ''}`;
+    const fail = (message: string): RuleResult => ({
+      passed: false,
+      message,
+      ruleId: 'CISCO-CTRL-002',
+      nodeId: node.id,
+      level: 'warning',
+      loc: node.loc,
+    });
+
+    switch (own ?? areaAuth) {
+      case 'key-chain':
+        return passResult('CISCO-CTRL-002', node, 'OSPF authentication is configured (key chain).');
+      case 'message-digest':
+        if (hasOspfMessageDigestKey(node)) {
+          return passResult('CISCO-CTRL-002', node, 'OSPF authentication is configured (message digest).');
+        }
+        return fail(`Interface "${label}" has OSPF message-digest authentication (set on ${from}) but no message-digest-key. Configure "ip ospf message-digest-key <id> md5 <key>".`);
+      case 'null':
+        return fail(`Interface "${label}" turns OSPF authentication off with "ip ospf authentication null". Configure message-digest or key-chain authentication.`);
+      case 'plain':
+        return fail(`Interface "${label}" uses plain-text OSPF authentication (set on ${from}), which sends the key in clear text. Configure message-digest or key-chain authentication.`);
+      case 'no-key-chain':
+        return fail(`Interface "${label}" has "ip ospf authentication key-chain" without a key chain name. Name the key chain.`);
+      default:
+        if (hasOspfMessageDigestKey(node)) {
+          return fail(`Interface "${label}" has an OSPF message-digest-key but no message-digest authentication on the interface or its area. Configure "ip ospf authentication message-digest".`);
+        }
+        return fail(`Interface "${label}" has OSPF enabled but no authentication. Configure message-digest or key-chain authentication.`);
+    }
   },
 };
 
@@ -2229,8 +3053,14 @@ const systemDefaultSwitchport = (ast: readonly ConfigNode[]): boolean => {
   return on;
 };
 
+/** Description words that mark a WAN interface for CISCO-DATA-001 (see isWanInterface in the core helpers). */
+const URPF_WAN_WORDS = ['wan', 'internet', 'isp', 'external', 'outside', 'border', 'edge'] as const;
+
+/** Description words that mark an external interface for CISCO-DATA-002..004 (isWanInterface or isExternalFacing). */
+const EXTERNAL_INTERFACE_WORDS = [...URPF_WAN_WORDS, 'dmz', 'perimeter'] as const;
+
 /**
- * CISCO-DATA-001: WAN interfaces should have uRPF enabled
+ * CISCO-DATA-001: Interfaces described as WAN or external should have uRPF enabled
  */
 export const CiscoWanUrpf: IRule = {
   id: 'CISCO-DATA-001',
@@ -2264,7 +3094,7 @@ export const CiscoWanUrpf: IRule = {
       return passResult('CISCO-DATA-001', node, 'Not applicable.');
     }
     if (!isWanInterface(node)) {
-      return passResult('CISCO-DATA-001', node, 'Not a WAN interface.');
+      return passResult('CISCO-DATA-001', node, notJudgedMessage(URPF_WAN_WORDS));
     }
     if (!hasUrpf(node)) {
       return {
@@ -2288,13 +3118,13 @@ interface ExternalInterfaceCheck {
   ok: string;
 }
 
-/** Shared check of CISCO-DATA-002..004: an external interface must disable a feature. */
+/** Shared check of CISCO-DATA-002..004: an interface described as external must disable a feature. */
 const checkExternalInterface = (node: ConfigNode, opts: ExternalInterfaceCheck): RuleResult => {
   if (isShutdown(node) || isLoopbackInterface(node.id)) {
     return passResult(opts.ruleId, node, 'Not applicable.');
   }
   if (!isWanInterface(node) && !isExternalFacing(node)) {
-    return passResult(opts.ruleId, node, 'Not an external interface.');
+    return passResult(opts.ruleId, node, notJudgedMessage(EXTERNAL_INTERFACE_WORDS));
   }
   if (!opts.present(node)) {
     return {
@@ -2310,7 +3140,7 @@ const checkExternalInterface = (node: ConfigNode, opts: ExternalInterfaceCheck):
 };
 
 /**
- * CISCO-DATA-002: WAN interfaces should have IP redirects disabled
+ * CISCO-DATA-002: Interfaces described as WAN or external should have IP redirects disabled
  */
 export const CiscoWanNoIpRedirects: IRule = {
   id: 'CISCO-DATA-002',
@@ -2340,7 +3170,7 @@ export const CiscoWanNoIpRedirects: IRule = {
 };
 
 /**
- * CISCO-DATA-003: WAN interfaces should have IP unreachables disabled
+ * CISCO-DATA-003: Interfaces described as WAN or external should have IP unreachables disabled
  */
 export const CiscoWanNoIpUnreachables: IRule = {
   id: 'CISCO-DATA-003',
@@ -2371,7 +3201,7 @@ export const CiscoWanNoIpUnreachables: IRule = {
 };
 
 /**
- * CISCO-DATA-004: WAN interfaces should have proxy-arp disabled
+ * CISCO-DATA-004: Interfaces described as WAN or external should have proxy-arp disabled
  */
 export const CiscoWanNoProxyArp: IRule = {
   id: 'CISCO-DATA-004',
@@ -2427,7 +3257,25 @@ export const CiscoNoDirectedBroadcast: IRule = {
       return passResult('CISCO-DATA-005', node, 'Not applicable.');
     }
     // Disabled by default since IOS 12.0; only an explicit "ip directed-broadcast" enables it.
-    if (hasChildCommand(node, 'ip directed-broadcast') && !hasNoDirectedBroadcast(node)) {
+    const line = node.children.find((child) => {
+      const words = wordsOf(child);
+      return words[0] === 'ip' && words[1] === 'directed-broadcast';
+    });
+    if (line && !hasNoDirectedBroadcast(node)) {
+      // The form with an access list (IOS `ip directed-broadcast 110`, NX-OS
+      // `ip directed-broadcast <acl-name>`) forwards only what the list
+      // permits: the controlled use Cisco's hardening guide describes.
+      const acl = line.params[2];
+      if (acl && acl.toLowerCase() !== 'hw-assist') {
+        return {
+          passed: false,
+          message: `Interface "${interfaceLabel(node)}" forwards directed broadcasts that access list ${acl} permits. Keep it only where the network needs directed broadcasts.`,
+          ruleId: 'CISCO-DATA-005',
+          nodeId: node.id,
+          level: 'info',
+          loc: node.loc,
+        };
+      }
       return {
         passed: false,
         message: `Interface "${interfaceLabel(node)}" has ip directed-broadcast enabled. Disable with "no ip directed-broadcast".`,
@@ -3273,6 +4121,7 @@ export const allCiscoRules: IRule[] = [
   AccessExplicitMode,
   AccessVlanNotOne,
   AccessBpduGuard,
+  AccessPortfast,
   VtpConfiguration,
   VtyNoTelnet,
   VtyExecTimeout,
@@ -3286,7 +4135,6 @@ export const allCiscoRules: IRule[] = [
   CdpDisabledOnExternal,
   LldpDisabledOnExternal,
   FhrpAuthentication,
-  VlanNameRequired,
   NoIpSourceRoute,
   EnableSecretStrong,
   CiscoNoPlaintextPasswords,

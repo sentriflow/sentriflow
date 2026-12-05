@@ -1,7 +1,7 @@
 // packages/rules-default/src/mikrotik/index.ts
 // MikroTik RouterOS rules module exports
 
-import type { IRule } from '@sentriflow/core';
+import { ruleAppliesToVendor, type IRule } from '@sentriflow/core';
 
 // Re-export all rules
 export * from './routeros-rules';
@@ -20,7 +20,8 @@ import { allCommonRules } from '../common/network-rules';
  * @returns Array of IRule objects for MikroTik RouterOS
  */
 export function getRulesByMikroTikVendor(): IRule[] {
-  return [...allCommonRules, ...allMikroTikRules];
+  // A common rule that names its platforms (NET-IP-001) is left out of the others.
+  return [...allCommonRules.filter((rule) => ruleAppliesToVendor(rule, 'mikrotik-routeros')), ...allMikroTikRules];
 }
 
 /**

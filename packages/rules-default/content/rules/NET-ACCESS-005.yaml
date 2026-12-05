@@ -1,0 +1,22 @@
+title: "Access ports should have spanning-tree portfast enabled"
+checks: |
+  Reads each interface on Cisco IOS whose last `switchport mode` line is `switchport mode access`. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line. An access port is `info`, at the interface line, unless it has PortFast. PortFast is read as NET-ACCESS-004 reads it: `spanning-tree portfast` or `spanning-tree portfast edge` on the interface, with or without `trunk` after it, or, without such a line, the global `spanning-tree portfast default` or `spanning-tree portfast edge default`. `spanning-tree portfast disable` and `spanning-tree portfast network` leave it off, also under the global default. Statements are read word by word, in any letter case and with any spacing. When an interface has more than one line of a kind, the last one counts.
+
+  Until 0.14.0 this rule was the JSON rule JSON-CISCO-002, which could read only the interface and so not the global default.
+
+  NET-ACCESS-004 checks the opposite side: it reports PortFast without BPDU guard. This rule passes an access port that has PortFast and no BPDU guard, and NET-ACCESS-004 reports that port.
+why: |
+  Without PortFast, a port that comes up waits for spanning tree to converge before it forwards traffic. Cisco's Catalyst 9300 Layer 2 configuration guide says you can use PortFast on interfaces connected to a single workstation or server, so that those devices connect to the network immediately: the port goes straight from blocking to forwarding, bypassing the listening and learning states. PortFast is disabled on all interfaces by default.
+
+  Use PortFast only on ports connected to a single end station. The guide warns that on an interface leading to a switch or hub, PortFast can stop spanning tree from finding and blocking loops, and those loops can cause broadcast storms and problems with address learning.
+sources:
+  - title: "Cisco: Configuring Optional Spanning-Tree Features, Layer 2 Configuration Guide, IOS XE 17.12 (Catalyst 9300)"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_optional_spanning_tree_features.html
+  - title: "Cisco: Configuring Optional Spanning-Tree Features, Layer 2 Configuration Guide, IOS 15.2(7)E (Catalyst 2960-L)"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960l/software/15-2_7_e/configuration_guide/lyr2/b_1527e_layer2_2960l_cg/configuring_optional_spanning_tree_features.html
+  - title: "Cisco: Catalyst 2960-X Switch Command Reference, spanning-tree commands, IOS 15.2(4)E"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960x/software/15-2_4_e/command_reference/b_1524e_consolidated_2960x_cr/b_1524e_consolidated_2960x_cr_chapter_0101.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_optional_spanning_tree_features.html
+  date: 2026-12-05
+topic: stp-edge-port

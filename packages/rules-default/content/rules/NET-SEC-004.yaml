@@ -1,6 +1,8 @@
-title: "Local user passwords must not be cleartext or type 7"
+title: "Local users need a credential (password, secret or key), never cleartext or type 7"
 checks: |
-  Reads every `username` line on Cisco IOS and NX-OS that uses the `password` keyword. The value after `password` is an `error` when it is cleartext (no type, or type 0) or type 7, one finding per line. Types 5, 6, 8 and 9 pass, and so does every `username ... secret` line.
+  Reads every `username` line on Cisco IOS and NX-OS. The credential keyword is the first `secret`, `password`, `nopassword` or `sshkey` after the user name. Settings that take a value, such as `privilege`, `view`, `access-class`, `role` or `callback-dialstring`, are skipped with their value, so a view named `secret` is not a keyword. A value that is itself `secret`, `password` or `sshkey` followed by a value of its own, or `nopassword`, is read as the credential, so a missing value (`privilege password 0 <password>`) hides nothing. One-word settings such as `noescape`, `nohangup` or `one-time` are skipped, and nothing after `autocommand`, which takes the rest of the line, is read. In `username lawful-intercept <name> ...` the name is the word after `lawful-intercept`; when a credential follows `lawful-intercept` directly, `lawful-intercept` is the name. On a line with the `password` keyword, the value after it is an `error` when it is cleartext (no type, or type 0) or type 7, one finding per line. Types 5, 6, 8 and 9 pass, and so does every `username ... secret` line. A line with `nopassword` is an `error`, because that user logs in with no password at all.
+
+  A user can have its settings on several `username` lines. A user with none of `secret`, `password`, `nopassword` or the NX-OS `sshkey` as the keyword of any of its lines is a `warning`, once, at its first line; the lines of a user that has a credential on another line pass. A `username` entry inside another section, such as an SSH public-key chain, is not an account line and passes.
 
   `enable password` is checked by NET-AAA-003, line passwords by NET-SEC-001, and other stored keys by CISCO-SEC-001.
 why: |
@@ -12,5 +14,5 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
 checked:
   against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
-  date: 2026-12-03
+  date: 2026-12-05
 topic: plaintext-passwords

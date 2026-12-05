@@ -722,7 +722,7 @@ describe('Fixture coverage: SRX rules evaluate logical systems', () => {
         }
     }
     log {
-        mode event;
+        stream SIEM { host { 192.0.2.50; } }
     }
 }
 ${LOGICAL_SYSTEMS}`;

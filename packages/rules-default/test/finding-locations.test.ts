@@ -165,8 +165,8 @@ describe('precise finding locations', () => {
     const enc = failing(JuniperJunOSSchema, vpn2!, config);
     expect(enc.map((r) => r.loc)).toEqual([at('proposal WEAK'), at('proposal-set standard')]);
     expect(enc.map((r) => r.message)).toEqual([
-      'IPsec proposal "WEAK" uses weak encryption (3des-cbc). Use AES-256-CBC or AES-256-GCM.',
-      'IPsec policy "OLD" uses "proposal-set standard" (DES/3DES). Use AES-256-CBC or AES-256-GCM.',
+      'IPsec proposal "WEAK" uses 3des-cbc (3DES). Use AES (CBC or GCM).',
+      'IPsec policy "OLD" uses "proposal-set standard", which by name includes a 3DES proposal (g2-esp-3des-sha) beside an AES-128 one (g2-esp-aes128-sha). Use AES (CBC or GCM).',
     ]);
     const dpd = failing(JuniperJunOSSchema, vpn3!, config);
     expect(dpd.map((r) => r.loc)).toEqual([at('gateway GW-NO-DPD')]);

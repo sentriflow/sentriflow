@@ -17,14 +17,11 @@ import {
   VtyIdleTimeoutRequired,
   VtyAclRequired,
   LocalUserEncryptedPassword,
-  HighPrivilegeUserWarning,
   BgpRouterIdRequired,
   BgpPeerDescriptionRequired,
   OspfRouterIdRequired,
-  OspfAuthenticationRecommended,
   InfoCenterEnabled,
   SyslogServerRequired,
-  SshServerEnabled,
   TelnetDisabled,
   BgpPeerAuthenticationRequired,
   BgpPeerGtsmRequired,
@@ -83,7 +80,8 @@ describe('Huawei System Rules', () => {
     });
 
     test('should fail when NTP has no server', () => {
-      const config = `ntp-service
+      const config = `sysname R1
+ntp-service
  enable`;
       const results = runRule(NtpRequired, config);
       const failures = results.filter((r) => !r.passed);
@@ -93,15 +91,15 @@ describe('Huawei System Rules', () => {
     test('judges one-line ntp-service commands once, by any unicast-server line', () => {
       const withServer = ['ntp-service server disable', 'ntp-service unicast-server 10.0.0.10', 'ntp-service source-interface LoopBack0'].join('\n');
       expect(runRule(NtpRequired, withServer).filter((r) => !r.passed)).toEqual([]);
-      const without = ['ntp-service server disable', 'ntp-service source-interface LoopBack0'].join('\n');
+      const without = ['sysname R1', 'ntp-service server disable', 'ntp-service source-interface LoopBack0'].join('\n');
       const failures = runRule(NtpRequired, without).filter((r) => !r.passed);
-      expect(failures.map((f) => f.nodeId)).toEqual(['ntp-service server disable']);
+      expect(failures.map((f) => [f.nodeId, f.absent])).toEqual([['sysname R1', true]]);
     });
 
     // Each ntp-service line scanned the whole configuration: 4.4 s for
     // 10,000 lines.
     test('is linear in the number of ntp-service lines', () => {
-      const lines = Array.from({ length: 10_000 }, (_, i) => `ntp-service unicast-peer 10.${(i >> 8) & 255}.${i & 255}.1`);
+      const lines = ['sysname R1', ...Array.from({ length: 10_000 }, (_, i) => `ntp-service unicast-peer 198.51.100.${(i % 250) + 1}`)];
       for (const [last, failed] of [['ntp-service unicast-server 10.0.0.10', 0], ['ntp-service source-interface LoopBack0', 1]] as const) {
         const ast = parseHuawei([...lines, last].join('\n'));
         const start = performance.now();
@@ -344,13 +342,20 @@ describe('Huawei VTY Rules', () => {
   });
 
   describe('HUAWEI-VTY-003: VTY Idle Timeout Required', () => {
-    test('should fail when no idle timeout is configured', () => {
+    test('should pass when no idle timeout is configured (the default applies)', () => {
       const config = `user-interface vty 0 4
  authentication-mode aaa`;
       const results = runRule(VtyIdleTimeoutRequired, config);
-      const failures = results.filter((r) => !r.passed);
+      expect(results.filter((r) => !r.passed)).toEqual([]);
+      expect(results.map((r) => r.message)).toEqual(["No idle-timeout is configured: VRP's default timeout applies."]);
+    });
+
+    test('should fail when the idle timeout is switched off', () => {
+      const config = `user-interface vty 0 4
+ idle-timeout 0 0`;
+      const failures = runRule(VtyIdleTimeoutRequired, config).filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('idle timeout');
+      expect(failures[0]?.message).toContain('disables the timeout');
     });
 
     test('should pass when idle timeout is configured', () => {
@@ -442,18 +447,6 @@ describe('Huawei AAA Rules', () => {
       ]);
     });
   });
-
-  describe('HUAWEI-AAA-002: High Privilege User Warning', () => {
-    test('should report privilege level 15 users', () => {
-      const config = `local-user admin
- privilege level 15
- password cipher %$%$abc123...`;
-      const results = runRule(HighPrivilegeUserWarning, config);
-      const passed = results.filter((r) => r.passed);
-      expect(passed.length).toBeGreaterThan(0);
-      expect(passed[0]?.message).toContain('privilege level 15');
-    });
-  });
 });
 
 // ============================================================================
@@ -537,27 +530,6 @@ describe('Huawei Routing Protocol Rules', () => {
       expect(results.map((r) => [r.nodeId, r.passed])).toEqual([['ospf 1 router-id 1.1.1.1', true]]);
     });
   });
-
-  describe('HUAWEI-OSPF-002: OSPF Authentication Recommended', () => {
-    test('should report when OSPF area has no authentication', () => {
-      const config = `area 0.0.0.0
- network 10.0.0.0 0.0.0.255`;
-      const results = runRule(OspfAuthenticationRecommended, config);
-      const passed = results.filter((r) => r.passed);
-      expect(passed.length).toBeGreaterThan(0);
-      expect(passed[0]?.message).toContain('does not have authentication');
-    });
-
-    test('should pass when OSPF area has authentication', () => {
-      const config = `area 0.0.0.0
- authentication-mode md5
- network 10.0.0.0 0.0.0.255`;
-      const results = runRule(OspfAuthenticationRecommended, config);
-      const passed = results.filter((r) => r.passed);
-      expect(passed.length).toBeGreaterThan(0);
-      expect(passed[0]?.message).toContain('has authentication');
-    });
-  });
 });
 
 // ============================================================================
@@ -589,15 +561,6 @@ describe('Huawei Logging Rules', () => {
 // ============================================================================
 
 describe('Huawei SSH Rules', () => {
-  describe('HUAWEI-SSH-001: SSH Server Enabled', () => {
-    test('should pass when SSH server is enabled', () => {
-      const config = `ssh server enable`;
-      const results = runRule(SshServerEnabled, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
-  });
-
   describe('HUAWEI-SSH-002: Telnet Disabled', () => {
     test('should pass when Telnet is disabled', () => {
       const config = `undo telnet server enable`;
@@ -850,7 +813,7 @@ ntp-service unicast-server 10.0.0.1 authentication-keyid 1
 describe('Huawei Rules Export', () => {
   test('should export all Huawei rules', () => {
     expect(allHuaweiRules.length).toBeGreaterThan(0);
-    expect(allHuaweiRules.length).toBe(43);
+    expect(allHuaweiRules.length).toBe(40);
   });
 
   test('should have unique rule IDs', () => {

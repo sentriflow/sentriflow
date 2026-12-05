@@ -727,6 +727,10 @@ describe('Palo Alto HA Rules', () => {
             }
         }
         enabled yes;
+        group {
+            group-id 1;
+            peer-ip 192.0.2.2;
+        }
     }
 }`;
       const results = runRule(HARecommended, config);
@@ -865,14 +869,21 @@ describe('Palo Alto ported rules: PAN-OS defaults', () => {
     expect(failuresOf(HAMonitoring, config)).toEqual([]);
   });
 
-  test('PAN-HA-002/003: a configured HA group without "enabled" is judged (enabled defaults to yes)', () => {
+  test('PAN-HA-002/003: a group without "enabled yes" is not HA on, as for PAN-HA-001 (no default is documented)', () => {
     const config = `deviceconfig {
     high-availability {
         group { group-id 1; peer-ip 10.255.0.2; }
     }
 }`;
-    expect(failuresOf(HABackupLinks, config)).toHaveLength(1);
-    expect(failuresOf(HAMonitoring, config)).toHaveLength(1);
+    for (const rule of [HABackupLinks, HAMonitoring]) {
+      const results = runRule(rule, config);
+      expect(results.map((r) => [r.passed, r.message])).toEqual([
+        [true, 'High Availability is not enabled ("enabled yes" is not set); not judged.'],
+      ]);
+    }
+    expect(failuresOf(HARecommended, config).map((r) => r.message)).toEqual([
+      'High Availability is configured but "enabled yes" is not set, so HA is not confirmed on. Consider HA for production deployments.',
+    ]);
   });
 
   test('PAN-HA-003: link and path monitoring are off unless enabled', () => {
@@ -891,7 +902,7 @@ describe('Palo Alto ported rules: PAN-OS defaults', () => {
     expect(failuresOf(HAMonitoring, config)).toHaveLength(1);
   });
 
-  test('PAN-HA-002/003: pre-9.0 group entries are read', () => {
+  test('PAN-HA-002/003: pre-8.1 group entries are read', () => {
     const config = `deviceconfig {
     high-availability {
         enabled yes;

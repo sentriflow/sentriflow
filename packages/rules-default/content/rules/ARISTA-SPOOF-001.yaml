@@ -1,2 +1,6 @@
-title: "External interfaces should have uRPF configured"
+title: "Interfaces described as WAN or external should have uRPF configured"
+checks: |
+  Reads each `interface Ethernet` on Arista EOS that is not `shutdown`. Only an interface described as WAN or external is judged: a whole word of its `description` is `wan`, `internet`, `isp`, `external` or `peering` (words are split at every character that is not a letter, so `WAN_ISP-A` and `ISP2` are read as words). Such an interface without `ip verify unicast source reachable-via rx` (strict) or `any` (loose) is a `warning`.
+
+  Interfaces without such a description are not judged, whatever their address; the result is a pass whose message says "Not judged" and lists these words. `uplink` is not one of them.
 topic: urpf

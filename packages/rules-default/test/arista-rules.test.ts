@@ -2,6 +2,7 @@
 
 import { describe, test, expect } from 'bun:test';
 import { SchemaAwareParser, AristaEOSSchema, RuleEngine } from '@sentriflow/core';
+import { medianMs, scalingRatio } from '../../core/test/helpers/timing';
 import {
   allAristaRules,
   MlagConfigComplete,
@@ -13,7 +14,6 @@ import {
   BgpRouterId,
   EvpnConfigured,
   SpanningTreeMode,
-  AaaConfigured,
   ManagementSshEnabled,
   VrfDescription,
 } from '../src/arista/eos-rules';
@@ -336,15 +336,6 @@ interface Ethernet2
 // ============================================================================
 
 describe('Arista Security Rules', () => {
-  describe('ARI-SEC-001: AAA Configured', () => {
-    test('should pass when AAA is configured', () => {
-      const config = `aaa authentication login default local`;
-      const results = runRule(AaaConfigured, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
-  });
-
   describe('ARI-SEC-002: Management SSH Enabled', () => {
     test('should warn when SSH is shutdown', () => {
       const config = `management ssh
@@ -411,11 +402,21 @@ describe('Arista Rules Export', () => {
     expect(uniqueIds.size).toBe(ids.length);
   });
 
+  const WHOLE_CONFIG_RULES = new Set([
+    'ARISTA-SEC-001',
+    'ARI-SYS-002',
+    'ARI-SYS-003',
+    'ARI-SYS-004',
+    'ARISTA-MGMT-007',
+    'ARISTA-MGMT-013',
+    'ARISTA-CTRL-001',
+  ]);
+
   test('all rules should have required metadata', () => {
     for (const rule of allAristaRules) {
       expect(rule.id).toBeDefined();
-      // ARISTA-SEC-001 judges the whole configuration and has no selector
-      if (rule.id !== 'ARISTA-SEC-001') expect(rule.selector).toBeDefined();
+      // These judge the whole configuration and have no selector
+      if (!WHOLE_CONFIG_RULES.has(rule.id)) expect(rule.selector).toBeDefined();
       expect(rule.metadata).toBeDefined();
       expect(rule.metadata.level).toBeDefined();
       expect(rule.metadata.obu).toBeDefined();
@@ -478,8 +479,24 @@ describe('Arista rules on many matching lines', () => {
     ['ARI-STP-001', many((i) => `spanning-tree mst ${i} priority 4096`), 'spanning-tree mode mstp', 1, 0],
     ['ARISTA-MGMT-008', many((i) => `aaa authentication login L${i} group tacacs+ local`), 'aaa accounting commands all default start-stop group tacacs+', 1, 0],
     ['ARISTA-LOG-003', many((i) => `logging host 10.0.${i >> 8}.${i & 255}`), 'logging source-interface Loopback0', 1, 0],
-    ['ARISTA-CTRL-003', many((i) => `router ospf ${i + 1}`), 'interface Ethernet1\n   ip ospf authentication message-digest', 10_000, 0],
-    ['ARISTA-CTRL-004', many((i) => `router isis I${i}`), 'interface Ethernet1\n   isis authentication mode sha key-id 1', 10_000, 0],
+    // One finding per interface of the process: the interfaces are the many lines.
+    ['ARISTA-CTRL-003', many((i) => `interface Ethernet${i}\n   ip ospf area 0.0.0.0`), 'router ospf 1', 0, 10_000],
+    ['ARISTA-CTRL-004', many((i) => `interface Ethernet${i}\n   isis enable CORE`), 'router isis CORE', 0, 10_000],
+    // Many processes, one unauthenticated interface that each of them judges.
+    [
+      'ARISTA-CTRL-003',
+      `interface Ethernet1\n   ip ospf area 0.0.0.0\n${many((i) => `router ospf ${i + 1}`)}`,
+      'hostname sw1',
+      10_000,
+      10_000,
+    ],
+    [
+      'ARISTA-CTRL-004',
+      `interface Ethernet1\n   isis enable CORE\n${many(() => 'router isis CORE')}`,
+      'hostname sw1',
+      10_000,
+      10_000,
+    ],
     [
       'ARISTA-BGP-003',
       many(() => 'router bgp 65000\n   neighbor 10.0.0.1 remote-as 65001\n   neighbor 10.0.0.1 maximum-routes 0'),
@@ -501,12 +518,40 @@ describe('Arista rules on many matching lines', () => {
       if (!rule) throw new Error(`${id} not found`);
       for (const [config, failed] of [[lines, without], [`${extra}\n${lines}`, withExtra]] as const) {
         const ast = parseArista(config);
-        const start = performance.now();
         const results = new RuleEngine().run(ast, [rule]);
-        const ms = performance.now() - start;
         expect(results.filter((r) => !r.passed)).toHaveLength(failed);
-        expect(ms).toBeLessThan(500);
+        // Median of 5 runs, so one descheduled run cannot fail the limit
+        expect(medianMs(() => new RuleEngine().run(ast, [rule]), 5)).toBeLessThan(500);
       }
+    });
+  }
+});
+
+// ARISTA-CTRL-003 judged each interface against every line of the process: the
+// time grew with interfaces times process lines.
+describe('ARISTA-CTRL-003 and ARISTA-CTRL-004 scale with interfaces and process lines together', () => {
+  // 4,000 distinct /24 networks do not fit in the documentation ranges, so this
+  // timing input numbers them from 10.0.0.0/8.
+  const build = (n: number, kind: 'ospf' | 'isis'): string => {
+    const lines: string[] = [];
+    for (let i = 0; i < n; i++) {
+      lines.push(`interface Vlan${i + 1}`, kind === 'ospf' ? `   ip address 10.${i >> 8}.${i & 255}.1/24` : '   isis enable CORE');
+    }
+    lines.push(kind === 'ospf' ? 'router ospf 1' : 'router isis CORE');
+    for (let i = 0; i < n; i++) {
+      lines.push(kind === 'ospf' ? `   network 10.${i >> 8}.${i & 255}.0/24 area 0.0.0.0` : `   authentication mode md5 level-${(i % 2) + 1}`);
+      if (kind === 'ospf') lines.push(`   passive-interface Vlan${i + 1}`);
+    }
+    return lines.join('\n');
+  };
+  for (const [id, kind] of [['ARISTA-CTRL-003', 'ospf'], ['ARISTA-CTRL-004', 'isis']] as const) {
+    test(`${id}: 4N interfaces and lines take about 4x the time of N`, () => {
+      const rule = allAristaRules.find((r) => r.id === id);
+      if (!rule) throw new Error(`${id} not found`);
+      const small = parseArista(build(1000, kind));
+      const big = parseArista(build(4000, kind));
+      const { ratio } = scalingRatio(() => new RuleEngine().run(small, [rule]), () => new RuleEngine().run(big, [rule]), 3);
+      expect(ratio).toBeLessThan(10);
     });
   }
 });

@@ -135,8 +135,11 @@ describe('EXOS-MGMT-007: SNMPv3 users', () => {
 });
 
 describe('EXOS-MGMT-008: SNMPv1/v2c', () => {
-  test('absent SNMP access passes (disabled by default)', () => {
-    expect(failures(ExosSnmpV1V2cDisabled, 'configure snmp community "x" read-only\n')).toEqual([]);
+  test('absent SNMP access is an info hint: the default depends on the release (enabled on 16.1, disabled from 22.1)', () => {
+    const f = failures(ExosSnmpV1V2cDisabled, 'configure snmp community "x" read-only\n');
+    expect(f).toHaveLength(1);
+    expect(f[0]?.level).toBe('info');
+    expect(f[0]?.absent).toBe(true);
   });
 
   test('enable snmp access (all versions) fails', () => {
