@@ -62,7 +62,8 @@ Rule coverage differs by platform; the [rule catalogue](https://www.sentriflow.c
 - Files ending in `.conf`, `.cfg`, `.ios` or `.junos`, and files named `startup-config` or `running-config`, open as the **Network Config** language and are scanned.
 - Plain Text files are scanned too, which covers `.txt` exports and extensions VS Code does not recognise.
 - For a file open in any other language, run **SentriFlow: Set as Network Config**. **SentriFlow: Scan Configuration** scans a file in any language once.
-- An untitled document is not scanned: save it as a file first, for example with a `.cfg` extension.
+- An untitled document is not scanned as you type, and **Scan Configuration** asks you to save it as a file first, for example with a `.cfg` extension. **Scan Selected Text** works in an untitled document.
+- A document that is not a file on disk (the older side of a git diff, a virtual workspace) is not scanned.
 - **Scan with SentriFlow** in the Explorer scans folders recursively and accepts `.txt`, `.cfg`, `.conf`, `.config`, `.ios`, `.junos`, `.eos`, `.nxos`, `.routeros`, `.vyos`, `.panos`, `.sros`, `.vrp`, `.exos` and `.voss` files.
 - Files larger than 500,000 characters are not scanned while editing.
 
@@ -171,8 +172,8 @@ All commands are in the Command Palette under the **SentriFlow** category. When 
 |---|---|
 | SentriFlow: Scan Configuration | Scan the active file now, say how many findings it has and open the Problems panel when there are any |
 | SentriFlow: Scan Selected Text | Scan only the selected text, with the same notification; it uses the vendor chosen for the file |
-| SentriFlow: Select Vendor | Choose the vendor for the active file, or return it to auto-detection |
-| SentriFlow: Set as Network Config | Switch the active file to the Network Config language |
+| SentriFlow: Select Vendor | Choose the vendor for the active file, or return it to auto-detection, then scan the file and say what it found |
+| SentriFlow: Set as Network Config | Switch the active file to the Network Config language, then scan it and say what it found |
 | SentriFlow: Filter Diagnostics by Category | Show findings from one rule category only |
 | SentriFlow: Toggle Debug Logging | Turn debug output in the SentriFlow output channel on or off |
 
@@ -205,7 +206,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 
 | Command | Where |
 |---|---|
-| Scan with SentriFlow | Explorer context menu, on folders and configuration files; a notification gives the findings across the files, and the Problems panel opens when there are any |
+| Scan with SentriFlow | Explorer context menu, on folders and configuration files; a notification gives the findings across the files it scanned and names the files it did not scan (vendor not detected, over 500,000 characters), and the Problems panel opens when there are findings |
 | Suppress This Occurrence, Suppress Rule in This File | Hover and quick fix menu on a finding |
 | Enable, Disable | Inline toggle and context menu in the Rules view |
 | View Details, Copy Rule ID, Copy Rule to Custom Rules | Rules view context menu |

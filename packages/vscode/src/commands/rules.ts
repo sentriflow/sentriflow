@@ -26,8 +26,9 @@ import {
 import { CUSTOM_RULES_PACK, packRuleVendors, ruleVendors } from '../services/ruleState';
 import type { RuleState } from '../services/ruleState';
 import { disableNode, enableNode, packNodeState } from './ruleToggles';
-import { scheduleScan, runScan } from '../services/scanner';
-import { editorForCommand } from '../services/recentEditor';
+import { scheduleScan } from '../services/scanner';
+import { documentForCommand } from '../services/recentEditor';
+import { scanAndAnnounce } from './scanning';
 import { NO_EDITOR_TEXT } from '../services/scanFeedback';
 import { updateVendorStatusBar } from '../ui/statusBar';
 import { saveDocumentVendorOverrides } from '../extension';
@@ -651,17 +652,21 @@ export async function cmdFilterByCategory(): Promise<void> {
 
 /**
  * Select vendor for current document via command palette.
- * Sets a per-document override that persists for this file.
+ * Sets a per-document override that persists for this file, then scans the
+ * file and says what the scan found, like Scan Configuration.
+ *
+ * @param target - the file's URI when a notification or quick fix names it;
+ *   otherwise (palette, status bar, walkthrough) the file of the current editor
  */
-export async function cmdSelectVendor(): Promise<void> {
-  const editor = editorForCommand();
-  if (!editor) {
+export async function cmdSelectVendor(target?: unknown): Promise<void> {
+  const document = documentForCommand(target);
+  if (!document) {
     vscode.window.showWarningMessage(NO_EDITOR_TEXT);
     return;
   }
 
   const state = getState();
-  const uri = editor.document.uri.toString();
+  const uri = document.uri.toString();
 
   // Get current override for this document (if any)
   const currentOverride = state.documentVendorOverrides.get(uri);
@@ -690,7 +695,7 @@ export async function cmdSelectVendor(): Promise<void> {
   }
 
   // Show QuickPick
-  const fileName = path.basename(editor.document.fileName);
+  const fileName = path.basename(document.fileName);
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: `Select vendor for ${fileName}`,
     title: 'SENTRIFLOW: Select Vendor for This File',
@@ -715,7 +720,7 @@ export async function cmdSelectVendor(): Promise<void> {
 
     // Update current vendor immediately for status bar
     if (selected.vendorId === 'auto') {
-      const text = editor.document.getText();
+      const text = document.getText();
       state.currentVendor = detectVendorWithConfidence(text).vendor;
     } else {
       state.currentVendor = getVendor(selected.vendorId);
@@ -724,7 +729,7 @@ export async function cmdSelectVendor(): Promise<void> {
     // Update status bar immediately
     updateVendorStatusBar();
 
-    // Re-scan document with forced re-parse
-    runScan(editor.document, true);
+    // Re-scan document with forced re-parse, and say what it found
+    await scanAndAnnounce(document);
   }
 }

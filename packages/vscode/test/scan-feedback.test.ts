@@ -7,9 +7,9 @@
  * rule engine, built-in rules and suppression handling.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { editors, env, executed, fake, messages, notification, resetFake, scopes } from './fake-vscode';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { editors, env, executed, executedArgs, fake, messages, notification, quickPick, resetFake, scopes } from './fake-vscode';
 import type { ExtensionState } from '../src/state/context';
 import type { ScanOutcome } from '../src/services/scanFeedback';
 
@@ -18,12 +18,21 @@ const { initState, disposeState, getState, isStateInitialized } = await import('
 const scanning = await import('../src/commands/scanning');
 const { cmdSelectVendor } = await import('../src/commands/rules');
 const { runScan, scheduleScan } = await import('../src/services/scanner');
+const { forgetEditor } = await import('../src/services/recentEditor');
 const { onDocumentChange, onActiveEditorChange, onConfigurationChange } = await import('../src/handlers/events');
 const { SuppressionManager } = await import('../src/services/suppressionManager');
 const { IncrementalParser, RuleEngine } = await import('@sentriflow/core');
 
 const SRC = join(import.meta.dir, '..', 'src');
 const source = (...parts: string[]): string => readFileSync(join(SRC, ...parts), 'utf8');
+/** Every .ts file under a directory, recursively. */
+function tsFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return tsFiles(path);
+    return name.endsWith('.ts') ? [path] : [];
+  });
+}
 
 // ============================================================================
 // The decisions
@@ -35,6 +44,7 @@ const OUTCOMES: readonly ScanOutcome[] = [
   { kind: 'undetected', reason: 'no vendor markers' },
   { kind: 'empty' },
   { kind: 'unsaved' },
+  { kind: 'notFile' },
   { kind: 'skipped' },
   { kind: 'superseded' },
   { kind: 'failed' },
@@ -99,6 +109,13 @@ describe('scanFeedback', () => {
     });
   });
 
+  it('a document that is not a file on disk', () => {
+    expect(scanFeedback('explicit', { kind: 'notFile' }, 'edge.cfg', true)).toEqual({
+      message: { level: 'warning', text: 'SentriFlow: edge.cfg is not a file on disk, so it is not scanned.', actions: [] },
+      revealProblems: false,
+    });
+  });
+
   it('language not scanned', () => {
     expect(scanFeedback('explicit', { kind: 'skipped' }, 'notes.md', true)).toEqual({
       message: {
@@ -125,39 +142,63 @@ describe('scanFeedback', () => {
     });
   });
 
-  it('bulk feedback', () => {
-    expect(bulkScanFeedback(4, 7, 0, true)).toEqual({
+  it('bulk feedback counts only the files it scanned', () => {
+    const counts = { scanned: 4, findings: 7, undetected: 0, tooLarge: 0, failed: 0 };
+    const LIMIT = 500_000;
+    expect(bulkScanFeedback(counts, LIMIT, true)).toEqual({
       message: { level: 'info', text: 'SentriFlow: 7 findings in 4 files', actions: ['Show'] },
       revealProblems: true,
     });
-    expect(bulkScanFeedback(4, 7, 0, false)).toEqual({
+    expect(bulkScanFeedback(counts, LIMIT, false)).toEqual({
       message: { level: 'info', text: 'SentriFlow: 7 findings in 4 files', actions: ['Show'] },
       revealProblems: false,
     });
-    expect(bulkScanFeedback(4, 0, 1, true)).toEqual({
-      message: { level: 'warning', text: 'SentriFlow: No findings in 4 files (1 file could not be scanned)', actions: ['Show Log'] },
-      revealProblems: false,
-    });
-    expect(bulkScanFeedback(1, 1, 0, true)).toEqual({
+    expect(bulkScanFeedback({ ...counts, scanned: 1, findings: 1 }, LIMIT, true)).toEqual({
       message: { level: 'info', text: 'SentriFlow: 1 finding in 1 file', actions: ['Show'] },
       revealProblems: true,
     });
-    expect(bulkScanFeedback(3, 2, 2, true)).toEqual({
-      message: { level: 'warning', text: 'SentriFlow: 2 findings in 3 files (2 files could not be scanned)', actions: ['Show', 'Show Log'] },
-      revealProblems: true,
-    });
-    expect(bulkScanFeedback(2, 0, 0, true)).toEqual({
+    expect(bulkScanFeedback({ ...counts, scanned: 2, findings: 0 }, LIMIT, true)).toEqual({
       message: { level: 'info', text: 'SentriFlow: No findings in 2 files', actions: [] },
       revealProblems: false,
     });
+    expect(bulkScanFeedback({ ...counts, scanned: 3, findings: 0, failed: 1 }, LIMIT, true)).toEqual({
+      message: { level: 'warning', text: 'SentriFlow: No findings in 3 files. Not scanned: 1 file with an error.', actions: ['Show Log'] },
+      revealProblems: false,
+    });
+    expect(bulkScanFeedback({ scanned: 1, findings: 9, undetected: 1, tooLarge: 1, failed: 2 }, LIMIT, true)).toEqual({
+      message: {
+        level: 'warning',
+        text: 'SentriFlow: 9 findings in 1 file. Not scanned: 1 file whose vendor could not be detected, 1 file over 500,000 characters, 2 files with an error.',
+        actions: ['Show', 'Show Log'],
+      },
+      revealProblems: true,
+    });
+    // never "No findings" for a file that was not scanned
+    expect(bulkScanFeedback({ scanned: 0, findings: 0, undetected: 1, tooLarge: 0, failed: 0 }, LIMIT, true)).toEqual({
+      message: {
+        level: 'warning',
+        text: 'SentriFlow: No file was scanned. Not scanned: 1 file whose vendor could not be detected.',
+        actions: ['Show Log'],
+      },
+      revealProblems: false,
+    });
+    expect(bulkScanFeedback({ scanned: 0, findings: 0, undetected: 0, tooLarge: 2, failed: 0 }, LIMIT, true).message?.text).toBe(
+      'SentriFlow: No file was scanned. Not scanned: 2 files over 500,000 characters.',
+    );
   });
 
   it('only the scan commands announce', () => {
-    for (const file of [['services', 'scanner.ts'], ['handlers', 'events.ts'], ['extension.ts']]) {
-      const text = source(...file);
+    const files = tsFiles(SRC).map((f) => relative(SRC, f).split(sep).join('/'));
+    expect(files).toContain('commands/scanning.ts');
+    for (const file of files) {
+      if (file === 'commands/scanning.ts' || file === 'services/scanFeedback.ts') continue;
+      const text = source(file);
       expect(text).not.toContain('announceScanResult');
       expect(text).not.toContain('workbench.action.problems.focus');
+      expect(text).not.toContain('workbench.action.focusActiveEditorGroup');
       expect(text).not.toContain('scanFeedback(');
+      // scanAndAnnounce is for commands the user runs: Select Vendor, in commands/rules.ts
+      if (file !== 'commands/rules.ts') expect(text).not.toContain('scanAndAnnounce');
     }
     const commands = source('commands', 'scanning.ts');
     expect(commands).toContain('announceScanResult');
@@ -323,8 +364,25 @@ beforeEach(() => {
   diagnostics.clear();
   outputLines.length = 0;
   logShown.length = 0;
-  onActiveEditorChange(undefined);
+  forgetEditor();
 });
+
+/** Open a document in an editor tab and make it the active editor, as VS Code reports it. */
+function open(document: FakeDoc, selection: Sel = WHOLE): FakeEditor {
+  const editor = editorOf(document, selection);
+  if (!editors.tabs.includes(document.uri)) editors.tabs.push(document.uri);
+  if (!editors.documents.includes(document)) editors.documents.push(document);
+  editors.active = editor;
+  onActiveEditorChange(editor as never);
+  return editor;
+}
+/** Close a document's tab (VS Code may keep the document itself open for a while). */
+function closeTab(document: FakeDoc): void {
+  editors.tabs = editors.tabs.filter((u) => u !== document.uri);
+}
+/** A scripted answer to the vendor quick pick: the item for a vendor id or 'auto', or undefined (Esc). */
+const pickVendor = (id: string | undefined) => (items: readonly { readonly [key: string]: unknown }[]) =>
+  id === undefined ? undefined : (items.find((i) => i['vendorId'] === id) as never);
 
 describe('explicit scans: Scan Configuration (editor menu, Command Palette, status bar, walkthrough)', () => {
   it('a file with findings opens Problems, gives focus back to the editor and says how many', async () => {
@@ -381,6 +439,18 @@ describe('explicit scans: Scan Configuration (editor menu, Command Palette, stat
     ]);
   });
 
+  it('a document that is not a file on disk is not scanned and says so', async () => {
+    for (const scheme of ['git', 'vscode-vfs']) {
+      open(makeDoc('edge-ios.cfg', EDGE_IOS, { scheme }));
+      await scanning.cmdScanFile();
+    }
+    expect(diagnostics.size).toBe(0);
+    expect(messages).toEqual([
+      { kind: 'warning', text: 'SentriFlow: edge-ios.cfg is not a file on disk, so it is not scanned.' },
+      { kind: 'warning', text: 'SentriFlow: edge-ios.cfg is not a file on disk, so it is not scanned.' },
+    ]);
+  });
+
   it('an empty file says so', async () => {
     editors.active = editorOf(makeDoc('empty.cfg', '  \n'));
     await scanning.cmdScanFile();
@@ -388,10 +458,10 @@ describe('explicit scans: Scan Configuration (editor menu, Command Palette, stat
     expect(messages).toEqual([{ kind: 'info', text: 'SentriFlow: empty.cfg is empty. Nothing to scan.' }]);
   });
 
-  it('an undetected vendor offers Select Vendor, which runs the command', async () => {
+  it('an undetected vendor offers Select Vendor, which runs the command on the scanned file', async () => {
     notification.answer = () => 'Select Vendor';
     const doc = makeDoc('notes.cfg', NOT_A_CONFIG);
-    editors.active = editorOf(doc);
+    open(doc);
     await scanning.cmdScanFile();
     await settle();
     const [message] = messages;
@@ -399,6 +469,8 @@ describe('explicit scans: Scan Configuration (editor menu, Command Palette, stat
     expect(message?.text).toMatch(/^SentriFlow: Couldn't detect the vendor of notes\.cfg \(.+\)\. Choose one to scan it\.$/);
     expect(message?.actions).toEqual(['Select Vendor']);
     expect(executed).toEqual(['sentriflow.selectVendor']);
+    // the scanned file, even if another editor is active by the time the button is clicked
+    expect(executedArgs).toEqual([[doc.uri]]);
   });
 
   it('a file in a language SentriFlow does not scan on its own is still scanned', async () => {
@@ -428,18 +500,46 @@ describe('explicit scans: Scan Configuration (editor menu, Command Palette, stat
 
   it('with the walkthrough tab active it scans the editor that was active last', async () => {
     const doc = makeDoc('edge-ios.cfg', EDGE_IOS);
-    const editor = editorOf(doc);
-    onActiveEditorChange(editor as never);
+    open(doc);
     editors.active = undefined; // the walkthrough is not a text editor
     await scanning.cmdScanFile();
     expect(findingsIn(doc)).toBe(EDGE_IOS_FINDINGS);
     expect(messages[0]?.text).toBe(`SentriFlow: ${EDGE_IOS_FINDINGS} findings in edge-ios.cfg`);
   });
 
-  it('a closed last editor is skipped for the first visible one', async () => {
+  it('the editor active at activation is remembered', () => {
+    const extension = source('extension.ts');
+    const remember = extension.indexOf('rememberEditor(vscode.window.activeTextEditor);');
+    expect(remember).toBeGreaterThan(0);
+    // before the first scan of the active editor, in activate()
+    expect(remember).toBeLessThan(extension.indexOf('scheduleScan(vscode.window.activeTextEditor.document, 0);'));
+    expect(extension.indexOf('export function activate')).toBeLessThan(remember);
+    expect(source('handlers', 'events.ts')).toMatch(/export function onActiveEditorChange[\s\S]*?rememberEditor\(editor\);/);
+  });
+
+  it('with the Output panel focused it scans the editor that was active last', async () => {
+    const doc = makeDoc('ether.cfg', 'interface ether1\n');
+    open(doc);
+    const output = editorOf(makeDoc('extension-output-1', 'log line', { scheme: 'output' }));
+    editors.active = output;
+    onActiveEditorChange(output as never);
+    await scanning.cmdScanFile();
+    expect(messages).toEqual([{ kind: 'info', text: 'SentriFlow: 1 finding in ether.cfg', actions: ['Show'] }]);
+  });
+
+  it('a last editor whose tab is closed, or whose document is closed, is skipped', async () => {
+    const tabClosed = makeDoc('closed-tab.cfg', EDGE_IOS);
+    open(tabClosed);
+    closeTab(tabClosed); // the document stays open in VS Code for a while
+    editors.active = undefined;
+    await scanning.cmdScanFile();
+    expect(messages).toEqual([{ kind: 'warning', text: NO_EDITOR_TEXT }]);
+    messages.length = 0;
+
     const closed = makeDoc('closed.cfg', EDGE_IOS);
+    open(closed);
     closed.isClosed = true;
-    onActiveEditorChange(editorOf(closed) as never);
+    editors.active = undefined;
     const visible = makeDoc('clean.cfg', 'hostname example\n');
     editors.visible = [editorOf(visible)];
     await scanning.cmdScanFile();
@@ -459,6 +559,128 @@ describe('explicit scans: Scan Configuration (editor menu, Command Palette, stat
     ]);
     expect(NO_EDITOR_TEXT).toBe('SentriFlow: Open a configuration file first.');
     expect(executed).toEqual([]);
+  });
+});
+
+describe('explicit scans: Select Vendor and Set as Network Config scan and say what they found', () => {
+  it('Command Palette, vendor status bar item and walkthrough: the chosen vendor is scanned and announced', async () => {
+    const doc = makeDoc('edge-ios.cfg', EDGE_IOS);
+    open(doc);
+    quickPick.answer = pickVendor('cisco-ios');
+    await cmdSelectVendor();
+    expect(quickPick.options?.['placeHolder']).toBe('Select vendor for edge-ios.cfg');
+    expect(getState().documentVendorOverrides.get(doc.uri.toString())).toBe('cisco-ios');
+    expect(messages).toEqual([
+      { kind: 'info', text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in edge-ios.cfg`, actions: ['Show'] },
+    ]);
+    expect(executed).toEqual(REVEAL_KEEP_FOCUS);
+
+    // the walkthrough's Select Vendor runs with the walkthrough tab active
+    messages.length = 0;
+    executed.length = 0;
+    editors.active = undefined;
+    quickPick.answer = pickVendor('auto');
+    await cmdSelectVendor();
+    expect(quickPick.options?.['placeHolder']).toBe('Select vendor for edge-ios.cfg');
+    expect(getState().documentVendorOverrides.has(doc.uri.toString())).toBe(false);
+    expect(messages).toEqual([
+      { kind: 'info', text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in edge-ios.cfg`, actions: ['Show'] },
+    ]);
+
+    // every entry point runs the same command: palette, status bar item, tooltips, walkthrough, quick fix
+    expect(source('extension.ts')).toContain("vendorStatusBarItem.command = 'sentriflow.selectVendor';");
+    expect(source('ui', 'statusBar.ts')).toContain("vendorStatusBarItem.command = 'sentriflow.selectVendor';");
+    const manifest = readFileSync(join(SRC, '..', 'package.json'), 'utf8');
+    expect(manifest).toContain('(command:sentriflow.selectVendor)');
+  });
+
+  it('back to Auto-detect on a file whose vendor cannot be detected says why', async () => {
+    const notes = makeDoc('notes.cfg', NOT_A_CONFIG);
+    open(notes);
+    quickPick.answer = pickVendor('cisco-ios');
+    await cmdSelectVendor();
+    expect((diagnostics.get(notes.uri.toString()) ?? []).length).toBe(0);
+    quickPick.answer = pickVendor('auto');
+    await cmdSelectVendor();
+    expect(messages).toEqual([
+      { kind: 'info', text: 'SentriFlow: No findings in notes.cfg' },
+      {
+        kind: 'warning',
+        text: "SentriFlow: Couldn't detect the vendor of notes.cfg (No vendor-specific syntax recognised). Choose one to scan it.",
+        actions: ['Select Vendor'],
+      },
+    ]);
+    expect(diagnostics.get(notes.uri.toString())?.map((d) => (d as { message: string }).message)).toEqual([
+      "SentriFlow couldn't detect the vendor (No vendor-specific syntax recognised) — choose one",
+    ]);
+  });
+
+  it('Esc in the vendor quick pick changes nothing and says nothing', async () => {
+    open(makeDoc('edge-ios.cfg', EDGE_IOS));
+    quickPick.answer = pickVendor(undefined);
+    await cmdSelectVendor();
+    expect(messages).toEqual([]);
+    expect(executed).toEqual([]);
+    expect(diagnostics.size).toBe(0);
+  });
+
+  it('the quick fix names its file, so another active editor does not matter', async () => {
+    expect(source('providers', 'CodeActionProvider.ts')).toMatch(
+      /command: 'sentriflow\.selectVendor',\s*title: 'Select Vendor',\s*arguments: \[document\.uri\],/,
+    );
+    const notes = makeDoc('notes.cfg', NOT_A_CONFIG);
+    open(notes);
+    open(makeDoc('edge-ios.cfg', EDGE_IOS));
+    quickPick.answer = pickVendor('cisco-ios');
+    await cmdSelectVendor(notes.uri);
+    getState().documentVendorOverrides.clear();
+    getState().incrementalParser.invalidate(notes.uri.toString());
+    expect(quickPick.options?.['placeHolder']).toBe('Select vendor for notes.cfg');
+    expect(messages).toEqual([{ kind: 'info', text: 'SentriFlow: No findings in notes.cfg' }]);
+  });
+
+  it('Scan Configuration, then "Couldn\'t detect the vendor", then Select Vendor, then the result', async () => {
+    const notes = makeDoc('notes.cfg', NOT_A_CONFIG);
+    open(notes);
+    notification.answer = (_text, actions) => (actions.includes('Select Vendor') ? 'Select Vendor' : undefined);
+    await scanning.cmdScanFile();
+    await settle();
+    expect(executed).toEqual(['sentriflow.selectVendor']);
+    // the user clicks into another file before choosing
+    open(makeDoc('edge-ios.cfg', EDGE_IOS));
+    // VS Code runs the command the button asked for, with its argument
+    quickPick.answer = pickVendor('cisco-ios');
+    await cmdSelectVendor(...(executedArgs[0] ?? []));
+    getState().documentVendorOverrides.clear();
+    getState().incrementalParser.invalidate(notes.uri.toString());
+    expect(quickPick.options?.['placeHolder']).toBe('Select vendor for notes.cfg');
+    expect(messages.map((m) => m.text)).toEqual([
+      "SentriFlow: Couldn't detect the vendor of notes.cfg (No vendor-specific syntax recognised). Choose one to scan it.",
+      'SentriFlow: No findings in notes.cfg',
+    ]);
+  });
+
+  it('Set as Network Config scans the file and says what it found', async () => {
+    const md = makeDoc('edge-ios.md', EDGE_IOS, { languageId: 'markdown' });
+    open(md);
+    await scanning.cmdSetLanguage();
+    expect(md.languageId).toBe('network-config');
+    expect(messages).toEqual([
+      { kind: 'info', text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in edge-ios.md`, actions: ['Show'] },
+    ]);
+    expect(executed).toEqual(REVEAL_KEEP_FOCUS);
+  });
+
+  it('Set as Network Config on an untitled document asks to save it and claims no scan', async () => {
+    const doc = makeDoc('Untitled-1', EDGE_IOS, { scheme: 'untitled', languageId: 'plaintext' });
+    open(doc);
+    await scanning.cmdSetLanguage();
+    expect(doc.languageId).toBe('network-config');
+    expect(messages).toEqual([
+      { kind: 'warning', text: 'SentriFlow: Save Untitled-1 as a file (for example .cfg) to scan it.' },
+    ]);
+    expect(diagnostics.size).toBe(0);
+    expect(source('commands', 'scanning.ts')).not.toContain('Language set to Network Config');
   });
 });
 
@@ -501,6 +723,19 @@ describe('explicit scans: Scan Selected Text', () => {
     });
     expect(lines).toEqual(['21 [NET-MGMT-001]', '20 [JSON-CISCO-005]']);
     expect(messages).toEqual([{ kind: 'info', text: 'SentriFlow: 2 findings in the selection', actions: ['Show'] }]);
+  });
+
+  it('after a file scan, the selection count is the selection\'s own', async () => {
+    const doc = makeDoc('edge-ios.cfg', EDGE_IOS);
+    open(doc);
+    await scanning.cmdScanFile();
+    editors.active = editorOf(doc, { isEmpty: false, start: { line: 19 }, end: { line: 21 } });
+    await scanning.cmdScanSelection();
+    expect(messages.map((m) => m.text)).toEqual([
+      `SentriFlow: ${EDGE_IOS_FINDINGS} findings in edge-ios.cfg`,
+      'SentriFlow: 2 findings in the selection',
+    ]);
+    expect(findingsIn(doc)).toBe(EDGE_IOS_FINDINGS);
   });
 
   it('a selection scan that throws says it failed', async () => {
@@ -558,11 +793,75 @@ describe('explicit scans: Explorer "Scan with SentriFlow"', () => {
     await scanning.cmdScanBulk(undefined, [uriOf(b.uri.path), uriOf('/work/locked.cfg')] as never);
     await settle();
     expect(messages).toEqual([
-      { kind: 'warning', text: 'SentriFlow: No findings in 2 files (1 file could not be scanned)', actions: ['Show Log'] },
+      { kind: 'warning', text: 'SentriFlow: No findings in 1 file. Not scanned: 1 file with an error.', actions: ['Show Log'] },
     ]);
-    expect(outputLines).toContain('SentriFlow could not scan /work/locked.cfg: permission denied');
+    expect(outputLines).toEqual(['SentriFlow could not scan /work/locked.cfg: permission denied']);
     expect(logShown).toEqual([true]);
     expect(executed).toEqual([]);
+  });
+
+  it('a file whose vendor is not detected is not called clean', async () => {
+    const notes = makeDoc('notes.cfg', NOT_A_CONFIG);
+    explorer({ [notes.uri.path]: notes });
+    await scanning.cmdScanBulk(uriOf(notes.uri.path) as never);
+    expect(messages).toEqual([
+      {
+        kind: 'warning',
+        text: 'SentriFlow: No file was scanned. Not scanned: 1 file whose vendor could not be detected.',
+        actions: ['Show Log'],
+      },
+    ]);
+    expect(outputLines).toEqual([
+      'SentriFlow did not scan /work/notes.cfg: vendor not detected (No vendor-specific syntax recognised)',
+    ]);
+    // the hint at line 1 still offers to choose a vendor
+    expect((diagnostics.get(notes.uri.toString()) ?? []).length).toBe(1);
+  });
+
+  it('scanned, undetected and oversized files are counted apart', async () => {
+    const edge = makeDoc('edge-ios.cfg', EDGE_IOS);
+    const notes = makeDoc('notes.cfg', NOT_A_CONFIG);
+    const big = makeDoc('big.cfg', `hostname big\n${'!\n'.repeat(250_001)}`);
+    explorer({ [edge.uri.path]: edge, [notes.uri.path]: notes, [big.uri.path]: big });
+    await scanning.cmdScanBulk(undefined, [uriOf(edge.uri.path), uriOf(notes.uri.path), uriOf(big.uri.path)] as never);
+    expect(messages).toEqual([
+      {
+        kind: 'warning',
+        text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in 1 file. Not scanned: 1 file whose vendor could not be detected, 1 file over 500,000 characters.`,
+        actions: ['Show', 'Show Log'],
+      },
+    ]);
+    expect(outputLines).toEqual([
+      'SentriFlow did not scan /work/notes.cfg: vendor not detected (No vendor-specific syntax recognised)',
+      'SentriFlow did not scan /work/big.cfg: 500,015 characters, over the 500,000 limit',
+    ]);
+    expect(executed).toEqual(['workbench.action.problems.focus']);
+  });
+
+  it('the vendor chosen for a file applies to its Explorer scan', async () => {
+    const doc = makeDoc('edge-ios.cfg', EDGE_IOS);
+    explorer({ [doc.uri.path]: doc });
+    getState().documentVendorOverrides.set(doc.uri.toString(), 'juniper-junos');
+    open(doc);
+    await scanning.cmdScanFile();
+    await scanning.cmdScanBulk(uriOf(doc.uri.path) as never);
+    getState().documentVendorOverrides.clear();
+    getState().incrementalParser.invalidate(doc.uri.toString());
+    const [file, bulk] = messages.map((m) => m.text);
+    const fileCount = file?.match(/^SentriFlow: (\d+) findings? in edge-ios\.cfg$/)?.[1];
+    expect(fileCount).toBeDefined();
+    expect(fileCount).not.toBe(String(EDGE_IOS_FINDINGS));
+    expect(bulk).toBe(`SentriFlow: ${fileCount} finding${fileCount === '1' ? '' : 's'} in 1 file`);
+  });
+
+  it('Show after an Explorer scan opens Problems and leaves the focus there', async () => {
+    scopes.user['revealResultsOnScan'] = false;
+    notification.answer = () => 'Show';
+    const a = makeDoc('edge-ios.cfg', EDGE_IOS);
+    explorer({ [a.uri.path]: a });
+    await scanning.cmdScanBulk(uriOf(a.uri.path) as never);
+    await settle();
+    expect(executed).toEqual(['workbench.action.problems.focus']);
   });
 
   it('with the setting off it only notifies', async () => {
@@ -612,6 +911,7 @@ describe('automatic scans (open, edit, save, settings) never pop anything', () =
       [makeDoc('clean.cfg', 'hostname example\n'), false, { kind: 'scanned', findings: 0 }],
       [makeDoc('empty.cfg', ''), false, { kind: 'empty' }],
       [makeDoc('Untitled-1', EDGE_IOS, { scheme: 'untitled' }), true, { kind: 'unsaved' }],
+      [makeDoc('edge-ios.cfg', EDGE_IOS, { scheme: 'git' }), true, { kind: 'notFile' }],
       [makeDoc('notes.md', EDGE_IOS, { languageId: 'markdown' }), false, { kind: 'skipped' }],
       [makeDoc('broken.cfg', EDGE_IOS, { throws: true }), false, { kind: 'failed' }],
     ];

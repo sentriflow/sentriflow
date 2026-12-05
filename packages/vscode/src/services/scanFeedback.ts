@@ -16,8 +16,10 @@ export type ScanOutcome =
   | { readonly kind: 'scanned'; readonly findings: number }
   | { readonly kind: 'undetected'; readonly reason: string }
   | { readonly kind: 'empty' }
-  /** Not a saved file (untitled and other schemes): never scanned. */
+  /** An untitled document: never scanned until it is saved. */
   | { readonly kind: 'unsaved' }
+  /** Not a file on disk (a git revision, a virtual workspace): never scanned. */
+  | { readonly kind: 'notFile' }
   /** The language is not one SentriFlow scans on its own; scan commands always scan. */
   | { readonly kind: 'skipped' }
   /** A newer scan of the same document replaced this one. */
@@ -93,6 +95,11 @@ export function scanFeedback(
         },
         revealProblems: false,
       };
+    case 'notFile':
+      return {
+        message: { level: 'warning', text: `SentriFlow: ${target} is not a file on disk, so it is not scanned.`, actions: [] },
+        revealProblems: false,
+      };
     case 'skipped':
       return {
         message: {
@@ -116,26 +123,44 @@ export function scanFeedback(
   }
 }
 
+/** The files an Explorer scan opened, and what became of them. */
+export interface BulkScanCounts {
+  /** Files scanned (rules ran on them; an empty file counts, with no findings). */
+  readonly scanned: number;
+  /** Findings across the scanned files. */
+  readonly findings: number;
+  /** Files not scanned because their vendor could not be detected. */
+  readonly undetected: number;
+  /** Files not scanned because they are larger than `sizeLimit` characters. */
+  readonly tooLarge: number;
+  /** Files whose scan failed with an error (unreadable, for example). */
+  readonly failed: number;
+}
+
 /**
- * The feedback for an Explorer scan of files and folders: `findings` across
- * `files` scanned, `failedFiles` of which could not be read or scanned.
+ * The feedback for an Explorer scan of files and folders. Only scanned files
+ * are counted as having findings or none; the others are named apart, and
+ * the output channel (Show Log) lists them by path.
  */
-export function bulkScanFeedback(
-  files: number,
-  findings: number,
-  failedFiles: number,
-  autoReveal: boolean,
-): ScanFeedback {
-  const where = plural(files, 'file');
-  let text = findings === 0 ? `SentriFlow: No findings in ${where}` : `SentriFlow: ${plural(findings, 'finding')} in ${where}`;
+export function bulkScanFeedback(counts: BulkScanCounts, sizeLimit: number, autoReveal: boolean): ScanFeedback {
+  const { scanned, findings, undetected, tooLarge, failed } = counts;
+  const notScanned: string[] = [];
+  if (undetected > 0) notScanned.push(`${plural(undetected, 'file')} whose vendor could not be detected`);
+  if (tooLarge > 0) notScanned.push(`${plural(tooLarge, 'file')} over ${sizeLimit.toLocaleString('en-US')} characters`);
+  if (failed > 0) notScanned.push(`${plural(failed, 'file')} with an error`);
+
+  const result =
+    findings === 0 ? `No findings in ${plural(scanned, 'file')}` : `${plural(findings, 'finding')} in ${plural(scanned, 'file')}`;
+  let text: string;
+  if (notScanned.length === 0) text = `SentriFlow: ${result}`;
+  else if (scanned === 0) text = `SentriFlow: No file was scanned. Not scanned: ${notScanned.join(', ')}.`;
+  else text = `SentriFlow: ${result}. Not scanned: ${notScanned.join(', ')}.`;
+
   const actions: FeedbackAction[] = [];
   if (findings > 0) actions.push('Show');
-  if (failedFiles > 0) {
-    text += ` (${plural(failedFiles, 'file')} could not be scanned)`;
-    actions.push('Show Log');
-  }
+  if (notScanned.length > 0) actions.push('Show Log');
   return {
-    message: { level: failedFiles > 0 ? 'warning' : 'info', text, actions },
+    message: { level: notScanned.length > 0 ? 'warning' : 'info', text, actions },
     revealProblems: autoReveal && findings > 0,
   };
 }

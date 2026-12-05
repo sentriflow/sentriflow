@@ -136,7 +136,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
 
   // Skip non-file schemes (git, gitlens, untitled, etc.)
   if (document.uri.scheme !== 'file') {
-    return { kind: 'unsaved' };
+    return document.uri.scheme === 'untitled' ? { kind: 'unsaved' } : { kind: 'notFile' };
   }
 
   const uri = document.uri.toString();

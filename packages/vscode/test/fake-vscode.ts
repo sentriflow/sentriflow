@@ -25,8 +25,18 @@ export const notification: { answer: (text: string, actions: readonly string[]) 
   answer: () => undefined,
 };
 export const executed: string[] = [];
-/** The window's editors: the active text editor and the visible ones. */
-export const editors: { active: unknown; visible: unknown[] } = { active: undefined, visible: [] };
+/** The arguments of each command in `executed`, in the same order. */
+export const executedArgs: unknown[][] = [];
+/**
+ * The window's editors: the active text editor, the visible ones, the URIs
+ * shown in editor tabs, and the open documents (`workspace.textDocuments`).
+ */
+export const editors: { active: unknown; visible: unknown[]; tabs: unknown[]; documents: unknown[] } = {
+  active: undefined,
+  visible: [],
+  tabs: [],
+  documents: [],
+};
 /** Whether a folder is open (workspace settings can only be written then). */
 export const env = { folderOpen: true };
 
@@ -69,9 +79,12 @@ export function resetFake(): void {
   scopes.workspace = {};
   messages.length = 0;
   executed.length = 0;
+  executedArgs.length = 0;
   notification.answer = () => undefined;
   editors.active = undefined;
   editors.visible = [];
+  editors.tabs = [];
+  editors.documents = [];
   env.folderOpen = true;
   quickPick.answer = () => undefined;
   quickPick.shown = [];
@@ -204,6 +217,10 @@ class Hover {
   ) {}
 }
 
+class TabInputText {
+  constructor(public uri: unknown) {}
+}
+
 class Diagnostic {
   source?: string;
   code?: unknown;
@@ -225,8 +242,9 @@ const say =
 /** Commands: executeCommand is recorded; everything else is a stub. */
 const commands = new Proxy(
   {
-    executeCommand: async (id: string): Promise<undefined> => {
+    executeCommand: async (id: string, ...args: unknown[]): Promise<undefined> => {
       executed.push(id);
+      executedArgs.push(args);
       return undefined;
     },
   } as Record<string, unknown>,
@@ -253,6 +271,7 @@ export const fake = {
   CompletionItem: stub('CompletionItem'),
   CompletionList: stub('CompletionList'),
   Diagnostic,
+  TabInputText,
   Disposable: stub('Disposable'),
   Hover,
   Position: stub('Position'),
@@ -262,7 +281,16 @@ export const fake = {
   SnippetString: stub('SnippetString'),
   Uri: stub('Uri'),
   commands,
-  languages: stub('languages'),
+  languages: new Proxy(
+    {
+      // VS Code reopens the document in the new language; the fake changes it in place
+      setTextDocumentLanguage: async (document: { languageId: string }, languageId: string) => {
+        document.languageId = languageId;
+        return document;
+      },
+    } as Record<string, unknown>,
+    { get: (t, p) => (typeof p === 'string' && p in t ? t[p] : stub(`languages.${String(p)}`)) },
+  ),
   env: stub('env'),
   window: {
     showInformationMessage: say('info'),
@@ -283,13 +311,18 @@ export const fake = {
     get visibleTextEditors(): unknown[] {
       return editors.visible;
     },
+    get tabGroups(): { all: { tabs: { input: TabInputText }[] }[] } {
+      return { all: [{ tabs: editors.tabs.map((uri) => ({ input: new TabInputText(uri) })) }] };
+    },
   },
   workspace: {
     getConfiguration,
     get workspaceFolders(): { uri: Stub; name: string; index: number }[] | undefined {
       return env.folderOpen ? [{ uri: stub('uri'), name: 'w', index: 0 }] : undefined;
     },
-    textDocuments: [],
+    get textDocuments(): unknown[] {
+      return editors.documents;
+    },
     asRelativePath: (): string => 'config.cfg',
     onDidChangeConfiguration: () => ({ dispose() {} }),
     getWorkspaceFolder: (): undefined => undefined,
