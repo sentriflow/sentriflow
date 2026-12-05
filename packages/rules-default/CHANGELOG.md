@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Rule pages: explanations of 28 rules (AOSSW-TIME-001, ARISTA-BGP-002, ARISTA-CTRL-005, ARU-NTP-001, CISCO-BGP-003, CISCO-MGMT-009, CUM-BOND-001, CUM-BR-002, CUM-SNMP-001, JSON-JUNOS-002, JUN-BGP-004, JUN-BGP-005, JUN-BGP-006, JUN-CTRL-003, JUN-DATA-002, JUN-MGMT-002, JUN-MGMT-004, JUN-MGMT-006, JUN-RE-001, JUN-SNMP-001, PAN-MGMT-001, PAN-MGMT-002, PAN-SEC-002, PAN-SEC-003, PAN-SEC-004, PAN-ZONE-001, VYOS-NAT-002, VYOS-SNMP-001) reworded in SentriFlow's own words.
+
 ## [0.15.0] - 2026-12-05
 
 No rule changes in this release; it ships with the 0.15.0 engine and CLI.

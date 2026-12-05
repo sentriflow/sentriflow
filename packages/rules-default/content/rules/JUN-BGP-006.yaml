@@ -6,9 +6,9 @@ checks: |
 
   A `protocols` stanza inside `groups` is not judged, and statements that `apply-groups` adds to a peer are not read.
 why: |
-  Without policies, the Junos default BGP policy accepts all routes received from configured neighbours and readvertises all active BGP routes to all BGP speakers. PTX Series routers have a different default.
+  Where no policy is configured, Junos applies its default BGP policy: whatever routes configured neighbours send are taken in, and the router passes its active BGP routes on to every BGP speaker. PTX Series routers have a different default.
 
-  RFC 8212 says many deployed BGP speakers send and accept any and all route announcements by default, and that permissive default policies can cause route leaks. It changes the default for eBGP: routes from an eBGP peer are not used without an explicit import policy, and none are sent to it without an explicit export policy.
+  RFC 8212 observes that, by default, many BGP speakers in service put no restriction on which route announcements they send or accept, and that permissive default policies can cause route leaks. It changes the default for eBGP: routes from an eBGP peer are not used without an explicit import policy, and none are sent to it without an explicit export policy.
 sources:
   - title: "RFC 8212: Default External BGP (EBGP) Route Propagation Behavior without Policies"
     url: https://www.rfc-editor.org/rfc/rfc8212
@@ -16,5 +16,5 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-routing-policies-actions-defaults.html
 checked:
   against: https://www.rfc-editor.org/rfc/rfc8212
-  date: 2026-12-03
+  date: 2026-12-05
 topic: bgp-route-filtering

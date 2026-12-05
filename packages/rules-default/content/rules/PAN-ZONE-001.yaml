@@ -4,7 +4,7 @@ checks: |
 
   What the profiles contain is checked by PAN-DOS-001 (flood protection) and PAN-DOS-002 (reconnaissance protection).
 why: |
-  A Zone Protection profile defends a zone against floods, reconnaissance, packet-based attacks and non-IP-protocol-based attacks, based on the aggregate traffic entering it. Palo Alto Networks' documentation says to apply a Zone Protection profile to each zone, and calls it the best practice.
+  A Zone Protection profile defends a zone against floods, reconnaissance, packet-based attacks and non-IP-protocol-based attacks, based on the aggregate traffic entering it. Palo Alto Networks' documentation says every zone should have a Zone Protection profile applied, and calls this the best practice.
 sources:
   - title: "Palo Alto Networks Next-Generation Firewall: Zone Protection Profiles"
     url: https://docs.paloaltonetworks.com/ngfw/administration/zone-protection-and-dos-protection/zone-defense/zone-protection-profiles
@@ -12,5 +12,5 @@ sources:
     url: https://docs.paloaltonetworks.com/ngfw/help/11-2/network/network-zones/building-blocks-of-security-zones
 checked:
   against: https://docs.paloaltonetworks.com/ngfw/administration/zone-protection-and-dos-protection/zone-defense/zone-protection-profiles
-  date: 2026-12-03
+  date: 2026-12-05
 topic: zone-protection

@@ -4,7 +4,7 @@ checks: |
 
   A community with a unique name is not reported here, even when it has no `network` or `client` restriction.
 why: |
-  An SNMP community string is a password that controls a client's access to the device. VyOS documents that SNMPv2c authenticates requests only by the community string, which is transmitted in clear text. Its `network` option defaults to `0.0.0.0/0` and `::/0`, which permits requests from any source address, and `authorization` defaults to `ro`. A community with no `network` or `client` restriction is therefore open to every address that can reach the device.
+  An SNMP community string is a password that controls a client's access to the device. VyOS documents that SNMPv2c relies on the community string alone to authenticate a request, and that the string is sent in clear text. Its `network` option defaults to `0.0.0.0/0` and `::/0`, so requests are accepted from every source address, and `authorization` defaults to `ro`. A community with no `network` or `client` restriction is therefore open to every address that can reach the device.
 
   `public` and `private` are well-known community strings, and Cisco's SNMP security guide says not to use well-known community strings such as public or private. VyOS recommends SNMPv3 because of its improved security (authentication and encryption).
 sources:
@@ -15,4 +15,4 @@ sources:
 topic: snmp-community
 checked:
   against: https://docs.vyos.io/en/latest/configuration/service/snmp.html
-  date: 2026-12-03
+  date: 2026-12-05

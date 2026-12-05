@@ -2,9 +2,9 @@ title: "Logins should be authenticated by TACACS+ or RADIUS"
 checks: |
   Reads the top-level `system` stanza on Juniper Junos. With no `tacplus-server` and no `radius-server`, it is a `warning`. With servers but no `authentication-order`, it is a `warning`, because users are then checked against their local passwords. It is also a `warning` when `authentication-order` lists neither `tacplus` (with TACACS+ servers configured) nor `radius` (with RADIUS servers configured). There is one finding at most per configuration.
 why: |
-  Junos supports TACACS+ for central authentication of users on network devices. After authenticating a user, the device sends an authorization request to the TACACS+ server, and with TACACS+ accounting enabled it can notify the server about user activities.
+  Junos can use TACACS+ to authenticate the users of network devices centrally. Once a user is authenticated, the device requests that user's authorization from the TACACS+ server, and with TACACS+ accounting enabled it can notify the server about user activities.
 
-  The `authentication-order` statement sets the methods Junos tries for each login, in order, until the password matches. Juniper's reference says that without it, users are verified based on their configured passwords.
+  The `authentication-order` statement sets the methods Junos tries for each login, in order, until the password matches. Juniper's reference says that without it, users are checked against the passwords configured for them.
 sources:
   - title: "Juniper Junos OS: TACACS+ Authentication"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/user-access-tacacs-authentication.html
@@ -12,5 +12,5 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/authentication-order-edit-system.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/authentication-order-edit-system.html
-  date: 2026-12-03
+  date: 2026-12-05
 topic: remote-aaa

@@ -4,7 +4,7 @@ checks: |
 
   iBGP neighbours and neighbours with `ebgp-multihop` are not judged. Session authentication is checked by ARISTA-BGP-001.
 why: |
-  The Generalized TTL Security Mechanism (GTSM, RFC 5082), also called TTL security, has BGP routers send their packets with a TTL of 255 and check the TTL of what they receive. A packet with TTL 255 cannot come from a host that is not directly connected, so this stops spoofing attacks from third parties outside the shared link. RFC 7454 (BCP 194) says operators should implement TTL security on directly connected BGP peerings.
+  The Generalized TTL Security Mechanism (GTSM, RFC 5082), also called TTL security, has BGP routers send their packets with a TTL of 255 and check the TTL of what they receive. A packet with TTL 255 cannot come from a host that is not directly connected, so this stops spoofing attacks from third parties outside the shared link. RFC 7454 (BCP 194) says operators should use TTL security on BGP sessions between directly connected routers.
 sources:
   - title: "RFC 7454: BGP Operations and Security (BCP 194), section 5.2"
     url: https://www.rfc-editor.org/rfc/rfc7454#section-5.2
@@ -12,5 +12,5 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc5082
 checked:
   against: https://www.rfc-editor.org/rfc/rfc7454#section-5.2
-  date: 2026-12-03
+  date: 2026-12-05
 topic: bgp-ttl-security

@@ -4,9 +4,9 @@ checks: |
 
   Telnet is reported by JSON-JUNOS-002.
 why: |
-  Juniper's documentation says Telnet and FTP are legacy applications that use cleartext passwords, and recommends SSH and SCP instead. For J-Web, HTTP allows web access but no encryption: without SSL, communication between the device and the browser is sent in the open and can be intercepted. The Junos XML protocol documentation says the cleartext protocol does not encrypt information, and recommends SSH or SSL.
+  Juniper's documentation calls Telnet and FTP legacy applications that send passwords in cleartext, and recommends SSH and SCP instead. For J-Web, HTTP allows web access but no encryption: without SSL, traffic between the device and the browser crosses the network in the clear and can be intercepted. The Junos XML protocol documentation says the cleartext protocol does not encrypt information, and recommends SSH or SSL.
 
-  Juniper also recommends not using the finger service in a Common Criteria environment.
+  In a Common Criteria environment, Juniper also recommends against using the finger service.
 sources:
   - title: "Juniper Junos OS: Enable Remote Access Services"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-getting-started/topics/task/remote-access.html
@@ -18,5 +18,5 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/junos-software-remote-access-overview.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-getting-started/topics/task/remote-access.html
-  date: 2026-12-03
+  date: 2026-12-05
 topic: cleartext-management

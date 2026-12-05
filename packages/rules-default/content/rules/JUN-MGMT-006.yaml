@@ -4,11 +4,11 @@ checks: |
 
   A missing NTP configuration is reported by JUN-SYS-004. The rule does not check the key type.
 why: |
-  By default, network time synchronization on Junos is unauthenticated. Juniper's documentation says time synchronization can be authenticated to ensure that the device obtains its time services only from known sources, with `trusted-key` naming the keys used to authenticate other time servers.
+  By default, network time synchronization on Junos is unauthenticated. Juniper's documentation says time synchronization can be authenticated, so that the device accepts time only from sources it knows, with `trusted-key` naming the keys used to authenticate other time servers.
 sources:
   - title: "Juniper Junos OS: NTP Authentication Keys"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/time-mgmt/topics/concept/ntp-authentication-keys.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/time-mgmt/topics/concept/ntp-authentication-keys.html
-  date: 2026-12-03
+  date: 2026-12-05
 topic: ntp-authentication

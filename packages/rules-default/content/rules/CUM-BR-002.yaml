@@ -4,7 +4,7 @@ checks: |
 
   VLANs on a VLAN-aware bridge are checked by CUM-BR-001.
 why: |
-  A bridge connects the physical and logical interfaces of the switch into a single layer 2 domain. NVIDIA's Cumulus Linux documentation says that Cumulus Linux does not put all ports into a bridge by default, and its VLAN-aware bridge example lists the member ports with `bridge-ports`.
+  A bridge connects the physical and logical interfaces of the switch into a single layer 2 domain. NVIDIA's Cumulus Linux documentation says that, by default, Cumulus Linux does not make every port a bridge member, and its VLAN-aware bridge example lists the member ports with `bridge-ports`.
 sources:
   - title: "NVIDIA Cumulus Linux: Ethernet Bridging - VLANs"
     url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-2/Ethernet-Bridging-VLANs/
@@ -12,5 +12,5 @@ sources:
     url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-2/Ethernet-Bridging-VLANs/VLAN-aware-Bridge-Mode/
 checked:
   against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-2/Ethernet-Bridging-VLANs/
-  date: 2026-12-03
+  date: 2026-12-05
 topic: bridge-members

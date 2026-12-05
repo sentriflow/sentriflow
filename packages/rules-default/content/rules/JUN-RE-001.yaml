@@ -2,9 +2,9 @@ title: "lo0 should have an input filter that protects the Routing Engine"
 checks: |
   Reads the top-level `interfaces` stanzas on Juniper Junos together. If `lo0 unit 0 family inet` has no `filter input` or `filter input-list`, the configuration gets one `warning` finding. The rule does not read what the filter does, and does not judge `family inet6`.
 why: |
-  The loopback interface is the interface to the Routing Engine, which runs and monitors all the control protocols, and it carries local packets only. Juniper's documentation says firewall filters applied to it act on the packets to and from the Routing Engine, and that the appropriate filters protect it against attacks such as TCP and ICMP floods (denial of service) and traffic from untrusted sources.
+  The loopback interface, which carries local packets only, is the way in to the Routing Engine, where every control protocol is run and monitored. Juniper's documentation says firewall filters applied to it act on the packets to and from the Routing Engine, and that the appropriate filters protect it against attacks such as TCP and ICMP floods (denial of service) and traffic from untrusted sources.
 
-  Juniper's example protect-RE filter discards all traffic destined for the Routing Engine except SSH and BGP packets from trusted sources, and is applied to the input side of lo0.
+  Juniper's example protect-RE filter lets only SSH and BGP packets from trusted sources through to the Routing Engine and discards everything else sent to it; it is applied to the input side of lo0.
 sources:
   - title: "Juniper Junos OS: Understanding How to Use Standard Firewall Filters"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/firewall-filter-stateless-basic-uses-for.html
@@ -12,5 +12,5 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/example/routing-stateless-firewall-filter-security-accept-traffic-from-trusted-source-configuring.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/firewall-filter-stateless-basic-uses-for.html
-  date: 2026-12-03
+  date: 2026-12-05
 topic: control-plane-protection
