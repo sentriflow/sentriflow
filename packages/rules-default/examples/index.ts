@@ -8254,13 +8254,13 @@ exit`,
     'AOSSW-SEC-004': {
         vendor: 'aosswitch',
         fail: `include-credentials
-radius-server host 10.0.0.20 key "radhost"
+radius-server host 192.0.2.20 key "radhost"
 tacacs-server key "tacglobal"
 `,
         failCount: 2,
         pass: `include-credentials
 encrypt-credentials
-radius-server host 10.0.0.20 encrypted-key "U2FsdGVkX1RADhostkey000000="
+radius-server host 192.0.2.20 encrypted-key "U2FsdGVkX1RADhostkey000000="
 tacacs-server encrypted-key "U2FsdGVkX1TACglobalkey0000="
 `,
     },
