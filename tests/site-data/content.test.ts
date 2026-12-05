@@ -100,7 +100,7 @@ describe('content files in the repository', () => {
     });
 
     it('marks the never-failing rules, the JUN-MGMT-008 false positive and the AOSCX-L2-003 gap with a known issue', () => {
-        const ids = ['CUM-CMD-001', 'CUM-CMD-002', 'AOSSW-MGMT-001'];
+        const ids = ['CUM-CMD-001', 'CUM-CMD-002', 'AOSSW-MGMT-001', 'AOSSW-STP-001'];
         const text = 'This rule currently never reports a finding: it always passes. A fix is planned.';
         for (const id of ids) expect({ id, knownIssue: content.rules.get(id)?.knownIssue }).toEqual({ id, knownIssue: text });
         // JUN-MGMT-008 reports the console form a device prints on one line.

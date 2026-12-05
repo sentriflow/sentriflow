@@ -1,1 +1,21 @@
-title: "VLANs should have ports assigned"
+title: "VLANs other than VLAN 1 should have tagged or untagged ports"
+checks: |
+  Reads each Aruba AOS-Switch line that starts with `vlan` and a number, takes that number as the VLAN ID, and passes VLAN 1. For any other VLAN it reads the first line starting with `tagged` and the first starting with `untagged` directly under the `vlan` line, and reports a `warning` on the `vlan` line when neither lists a port it can count. It counts port numbers (`24`), ranges of numbers (`1-4`) and trunks (`Trk1`). A second `tagged` or `untagged` line under the same VLAN is not read, and `no untagged` lines do not count.
+
+  Port names that start with a letter, such as `A1-A4`, are not counted, although HPE's AOS-S 16.11 Management and Configuration Guide for the 2930M/F uses them in its trunk examples (pp. 113-115). Its sample configuration on p. 510 gives VLAN 20 the line `untagged B21-B24`, and the rule reports that VLAN as having no ports.
+
+  Only lines the parser puts directly under the `vlan` line are read. With the indented body a switch writes, those are the lines of that body. In text where no line that opens a block has an indented body, the parser puts the lines after a `vlan` line under it, up to the next `exit` or the next line that opens a block (a `vlan`, `interface` or `trunk` line, for example). When some line that opens a block has an indented body, a `vlan` line without one keeps the lines after it only if another `vlan` block is indented and no blank or comment line comes next; otherwise that VLAN gets the `warning`. In the guide's sample on p. 533, the `name` line of VLAN 200 is not indented while the lines after it are; the parser puts those lines under the `name` line, and the rule reports VLAN 200. Every line that starts with `vlan` and a number is judged as a VLAN, so one written on a single line, such as the `vlan <vid> {<tagged | untagged> <port-list>}` form on p. 220, has nothing under it and gets the `warning`.
+
+  The AOS-S 16.11 Access Security Guide for the 3810M/5400R describes VLANs set aside for 802.1X Open VLAN mode, which a port joins as an untagged member for the length of a client's session (pp. 224-225). Such a VLAN may have no `tagged` or `untagged` line, and the rule reports it.
+sources:
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): port trunk features and trunk configuration methods, pp. 113-115"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): LLDP-MED policy elements, p. 220"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): show running-config with pattern matching, p. 510"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): show config of a saved configuration file, p. 533"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): 802.1X Open VLAN mode, pp. 224-225"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+topic: vlan-ports
