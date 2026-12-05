@@ -2,7 +2,7 @@
  "schemaVersion": 1,
  "run": {
   "date": "2026-12-05",
-  "engineCommit": "82af4f808048"
+  "engineCommit": "958790e4329d"
  },
  "totals": {
   "deviceFiles": 947,
@@ -3228,8 +3228,8 @@
   "NET-SVC-002": {
    "cisco-ios": {
     "applicableFiles": 165,
-    "filesFired": 164,
-    "findings": 164
+    "filesFired": 163,
+    "findings": 163
    }
   },
   "NET-SVC-005": {
