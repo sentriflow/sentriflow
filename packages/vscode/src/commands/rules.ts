@@ -550,7 +550,7 @@ export async function cmdFilterTagType(): Promise<void> {
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select tag type to filter',
-    title: 'Filter Tags by Type',
+    title: 'SentriFlow: Filter Tags by Type',
   });
 
   if (selected) {
@@ -590,7 +590,7 @@ export async function cmdFilterByFramework(): Promise<void> {
   }));
 
   const selected = await vscode.window.showQuickPick(items, {
-    title: 'Filter Rules by Framework',
+    title: 'SentriFlow: Filter Rules by Framework',
     placeHolder: 'Show the rules related to one framework',
   });
   if (!selected) return;
@@ -630,7 +630,7 @@ export async function cmdFilterByCategory(): Promise<void> {
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select category to filter diagnostics',
-    title: 'Filter Diagnostics by Category',
+    title: 'SentriFlow: Filter Diagnostics by Category',
   });
 
   if (selected !== undefined) {

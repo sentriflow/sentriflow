@@ -778,7 +778,7 @@ export function activate(context: vscode.ExtensionContext) {
         async (ipValue: string) => {
           if (ipValue) {
             await vscode.env.clipboard.writeText(ipValue);
-            vscode.window.showInformationMessage(`SentriFlow: Copied: ${ipValue}`);
+            vscode.window.showInformationMessage(`SentriFlow: Copied ${ipValue}`);
           }
         }
       ),

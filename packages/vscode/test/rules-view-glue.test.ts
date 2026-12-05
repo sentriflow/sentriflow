@@ -1489,7 +1489,7 @@ describe('the framework filter', () => {
       'Show only the rules related to NIST Cybersecurity Framework 2.0 controls',
       'Show only the rules related to PCI DSS v4.0.1 controls',
     ]);
-    expect(quickPick.options).toEqual({ title: 'Filter Rules by Framework', placeHolder: 'Show the rules related to one framework' });
+    expect(quickPick.options).toEqual({ title: 'SentriFlow: Filter Rules by Framework', placeHolder: 'Show the rules related to one framework' });
     expect(scopes.workspace['frameworkFilter']).toBe(PCI);
     expect(infos()).toEqual(['SentriFlow: Rules view shows the rules related to PCI DSS v4.0.1 controls. Scanning still runs every enabled rule.']);
 

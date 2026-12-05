@@ -10,6 +10,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { ExtensionState } from '../src/state/context';
+import * as esbuild from 'esbuild';
+// build.mjs builds only when run, so importing it here gives its options and defines
+import { buildOptions, createBuildOptions, versionDefine } from '../build.mjs';
 import {
   ABOUT_BUTTONS,
   ABOUT_LINKS,
@@ -21,11 +24,31 @@ import {
 
 const PKG_DIR = join(import.meta.dir, '..');
 const REPO_ROOT = join(PKG_DIR, '..', '..');
+const corePkg = JSON.parse(readFileSync(join(REPO_ROOT, 'packages', 'core', 'package.json'), 'utf8')) as { version: string };
+const rulesPkg = JSON.parse(readFileSync(join(REPO_ROOT, 'packages', 'rules-default', 'package.json'), 'utf8')) as {
+  version: string;
+};
 const pkg = JSON.parse(readFileSync(join(PKG_DIR, 'package.json'), 'utf8')) as {
+  version: string;
   homepage: string;
   repository: { url: string };
   author?: unknown;
 };
+
+/**
+ * package.json files for the build with three different versions, so a swap,
+ * a shared source or a fixed value shows. Any other path is an error.
+ */
+function readFixture(path: string): { version: string } {
+  const packages: Record<string, { version: string }> = {
+    './package.json': { version: '7.8.9' },
+    '../core/package.json': { version: '1.2.3' },
+    '../rules-default/package.json': { version: '4.5.6' },
+  };
+  const found = packages[path];
+  if (found === undefined) throw new Error(`unexpected package ${path}`);
+  return found;
+}
 
 describe('About', () => {
   test('about rows', () => {
@@ -69,8 +92,12 @@ describe('About', () => {
     expect(pkg.author).toEqual({ name: AUTHOR, email: SUPPORT_EMAIL });
   });
 
+  // Needs a git checkout: in a source tarball `git grep` fails, and so does this test.
   test('the name appears only in the manifest and the About module', () => {
-    const grep = spawnSync('git', ['grep', '--untracked', '-l', 'Danilchenko', '--', '.'], { cwd: REPO_ROOT, encoding: 'utf8' });
+    const grep = spawnSync('git', ['grep', '-i', '--untracked', '-l', '-e', 'danilchenko', '-e', 'evgeny', '--', '.'], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+    });
     expect(grep.status).toBe(0);
     expect(grep.stdout.trim().split('\n').sort()).toEqual([
       'packages/vscode/package.json',
@@ -79,13 +106,32 @@ describe('About', () => {
     ]);
   });
 
-  test('build defines the engine and rules versions', () => {
-    const build = readFileSync(join(PKG_DIR, 'build.mjs'), 'utf8');
-    expect(build).toContain('__CORE_VERSION__');
-    expect(build).toContain('__RULES_VERSION__');
-    expect(build).toContain("'../core/package.json'");
-    expect(build).toContain("'../rules-default/package.json'");
+  test('build defines the engine version from core and the rule set version from rules-default', () => {
+    expect(versionDefine(readFixture)).toEqual({ __CORE_VERSION__: '"1.2.3"', __RULES_VERSION__: '"4.5.6"' });
+    const define = createBuildOptions(readFixture).define ?? {};
+    expect([define['__VERSION__'], define['__CORE_VERSION__'], define['__RULES_VERSION__']]).toEqual(['"7.8.9"', '"1.2.3"', '"4.5.6"']);
   });
+
+  test('a bundle built from those packages shows their versions in the About section', async () => {
+    const result = await esbuild.build({ ...createBuildOptions(readFixture), write: false, logLevel: 'silent' });
+    const text = result.outputFiles?.[0]?.text ?? '';
+    expect(text).toContain('extensionVersion:"7.8.9",coreVersion:"1.2.3",rulesVersion:"4.5.6",');
+  }, 60_000);
+
+  test('the build uses the versions of this checkout', () => {
+    const define = buildOptions.define ?? {};
+    expect(define['__CORE_VERSION__']).toBe(JSON.stringify(corePkg.version));
+    expect(define['__RULES_VERSION__']).toBe(JSON.stringify(rulesPkg.version));
+    expect(define['__VERSION__']).toBe(JSON.stringify(pkg.version));
+  });
+
+  test('the bundle carries them into the About section', async () => {
+    const result = await esbuild.build({ ...buildOptions, write: false, logLevel: 'silent' });
+    const text = result.outputFiles?.[0]?.text ?? '';
+    expect(text).toContain(
+      `extensionVersion:${JSON.stringify(pkg.version)},coreVersion:${JSON.stringify(corePkg.version)},rulesVersion:${JSON.stringify(rulesPkg.version)},`,
+    );
+  }, 60_000);
 });
 
 // The Settings view, with this build's versions as the bundle defines them
@@ -204,6 +250,22 @@ describe('About section in the Settings view', () => {
     await send({ command: 'openLink', url: 'https://evil.example' });
     await send({ command: 'openLink', id: 'website', url: 'https://evil.example' });
     expect(openedExternal).toEqual([ABOUT_LINKS.website]);
+  });
+
+  test("shows 'unknown' for a version the build did not define (a run from source)", () => {
+    resetFake();
+    const names = ['__VERSION__', '__CORE_VERSION__', '__RULES_VERSION__'];
+    const before = names.map((name) => globals[name]);
+    for (const name of names) delete globals[name];
+    try {
+      const { html } = settingsView();
+      const values = Array.from(html.matchAll(/<div class="about-value">([^<]*)<\/div>/g), (m) => m[1]);
+      expect(values.slice(0, 3)).toEqual(['unknown', '@sentriflow/core unknown', `${builtInRuleIds.size} (rule set unknown)`]);
+    } finally {
+      names.forEach((name, i) => {
+        globals[name] = before[i];
+      });
+    }
   });
 
   test('Get Started runs the walkthrough command', async () => {

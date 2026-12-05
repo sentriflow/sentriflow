@@ -39,6 +39,7 @@ export async function cmdCreateCustomRulesFile(): Promise<void> {
   const fileName = await vscode.window.showInputBox({
     prompt: 'Enter the name for the custom rules file',
     placeHolder: 'my_rules.json',
+    title: 'SentriFlow: Create Custom Rules File',
     validateInput: (value) => {
       if (!value) return 'File name is required';
       if (!value.endsWith('.json')) return 'File name must end with .json';
@@ -153,6 +154,7 @@ export async function cmdCopyRuleToCustom(item?: RuleTreeItem): Promise<void> {
   } else {
     // Prompt for rule ID
     const ruleId = await vscode.window.showInputBox({
+      title: 'SentriFlow: Copy Rule to Custom Rules',
       prompt: 'Enter the rule ID to copy',
       placeHolder: 'e.g., NET-SEC-001',
     });
@@ -198,6 +200,7 @@ export async function cmdCopyRuleToCustom(item?: RuleTreeItem): Promise<void> {
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select target custom rules file',
+    title: 'SentriFlow: Copy Rule to Custom Rules',
   });
 
   if (!selected) return;
@@ -208,6 +211,7 @@ export async function cmdCopyRuleToCustom(item?: RuleTreeItem): Promise<void> {
     const fileName = await vscode.window.showInputBox({
       prompt: 'Enter the name for the custom rules file',
       placeHolder: 'custom_rules.json',
+      title: 'SentriFlow: Copy Rule to Custom Rules',
       validateInput: (value) => {
         if (!value) return 'File name is required';
         if (!value.endsWith('.json')) return 'File name must end with .json';

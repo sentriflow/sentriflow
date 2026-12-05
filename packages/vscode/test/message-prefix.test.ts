@@ -1,8 +1,9 @@
 /**
- * Every message the extension shows starts with "SentriFlow: ", and the
- * extension's own text never says "SENTRIFLOW" (status bar item, quick pick
- * titles, logs). The calls are found by parsing the sources, so a new
- * message without the prefix fails here.
+ * Every message the extension shows starts with "SentriFlow: ", and so does
+ * every quick pick, input box and progress title. The extension's own text
+ * never spells the name another way ("SENTRIFLOW", "Sentriflow"): status bar
+ * item, titles, logs. The calls are found by parsing the sources, so a new
+ * message or title without the prefix fails here.
  */
 import { describe, expect, test } from 'bun:test';
 import './fake-vscode';
@@ -40,6 +41,11 @@ function walk(node: ts.Node, visit: (node: ts.Node) => void): void {
   ts.forEachChild(node, (child) => walk(child, visit));
 }
 
+function where(node: ts.Node): string {
+  const sf = node.getSourceFile();
+  return `${sf.fileName}:${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+}
+
 /** The literal text before the first substitution, or undefined for a non-literal. */
 function literalHead(node: ts.Node): string | undefined {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
@@ -47,22 +53,42 @@ function literalHead(node: ts.Node): string | undefined {
   return undefined;
 }
 
-/** The literals a message argument can be: a literal, or each branch of a conditional. */
+/** The literals an argument can be: a literal, or each branch of a conditional. */
 function literalsOf(node: ts.Node): (string | undefined)[] {
   if (ts.isConditionalExpression(node)) return [...literalsOf(node.whenTrue), ...literalsOf(node.whenFalse)];
   if (ts.isParenthesizedExpression(node)) return literalsOf(node.expression);
   return [literalHead(node)];
 }
 
-/** A local `const name = <literal>` in the same file. */
-function localConst(sf: ts.SourceFile, name: string): ts.Expression | undefined {
-  let found: ts.Expression | undefined;
-  walk(sf, (node) => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name && node.initializer) {
-      found = node.initializer;
+/**
+ * The initializer of the `const`/`let` named `name` that is in scope at
+ * `from`: the nearest enclosing block (or the file) that declares it.
+ */
+function declarationInScope(from: ts.Node, name: string): ts.Expression | undefined {
+  for (let node: ts.Node | undefined = from.parent; node !== undefined; node = node.parent) {
+    if (!ts.isBlock(node) && !ts.isSourceFile(node) && !ts.isModuleBlock(node) && !ts.isCaseClause(node)) continue;
+    for (const statement of node.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        if (ts.isIdentifier(declaration.name) && declaration.name.text === name) return declaration.initializer;
+      }
     }
-  });
-  return found;
+  }
+  return undefined;
+}
+
+/** A text is right when it starts with the prefix once. */
+function prefixed(text: string | undefined): boolean {
+  return text !== undefined && text.startsWith(PREFIX) && !text.startsWith(PREFIX + 'SentriFlow');
+}
+
+/** The name of the method a call invokes: `a.b(...)`, `a['b'](...)` or a bare `b(...)` (destructured). */
+function calledName(call: ts.CallExpression): string | undefined {
+  const callee = call.expression;
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
+  if (ts.isElementAccessExpression(callee)) return literalHead(callee.argumentExpression);
+  if (ts.isIdentifier(callee)) return callee.text;
+  return undefined;
 }
 
 /**
@@ -78,44 +104,126 @@ const CHECKED_ELSEWHERE = new Set([
   'message.text', // scanFeedback's messages, checked below
 ]);
 
-/** The name of a non-literal message argument: an identifier, a property path or the called function. */
+/** The name of a non-literal argument: an identifier, a property path or the called function. */
 function nameOf(node: ts.Expression): string {
   if (ts.isCallExpression(node)) return nameOf(node.expression);
   return node.getText();
 }
+
+const MESSAGE = /^show(Information|Warning|Error)Message$/;
+
+/** The calls that show a title, and which argument holds their options. */
+const TITLED = new Map([
+  ['showQuickPick', 1],
+  ['showInputBox', 0],
+  ['withProgress', 0],
+  ['showOpenDialog', 0],
+  ['showSaveDialog', 0],
+]);
 
 describe('message prefix', () => {
   test('every message starts with "SentriFlow: "', () => {
     const wrong: string[] = [];
     let count = 0;
     for (const file of sourceFiles()) {
-      const sf = parse(file);
-      walk(sf, (node) => {
-        if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return;
-        if (!/^show(Information|Warning|Error)Message$/.test(node.expression.name.text)) return;
+      walk(parse(file), (node) => {
+        if (!ts.isCallExpression(node)) return;
+        const name = calledName(node);
+        if (name === undefined || !MESSAGE.test(name)) return;
         count++;
-        const where = `${file}:${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
         const first = node.arguments[0];
         if (first === undefined) {
-          wrong.push(`${where}: no message`);
+          wrong.push(`${where(node)}: no message`);
           return;
         }
         let candidates = literalsOf(first);
         if (candidates.includes(undefined) && ts.isIdentifier(first)) {
-          const init = localConst(sf, first.text);
+          const init = declarationInScope(node, first.text);
           if (init !== undefined && literalsOf(init).every((t) => t !== undefined)) candidates = literalsOf(init);
         }
         if (candidates.includes(undefined)) {
-          if (!CHECKED_ELSEWHERE.has(nameOf(first))) wrong.push(`${where}: ${first.getText()}`);
+          if (!CHECKED_ELSEWHERE.has(nameOf(first))) wrong.push(`${where(node)}: ${first.getText()}`);
           return;
         }
         for (const text of candidates) {
-          if (!text?.startsWith(PREFIX)) wrong.push(`${where}: ${JSON.stringify(text)}`);
+          if (!prefixed(text)) wrong.push(`${where(node)}: ${JSON.stringify(text)}`);
         }
       });
     }
     expect(wrong).toEqual([]);
     expect(count).toBeGreaterThan(80);
+  });
+
+  test('every quick pick, input box and progress title starts with "SentriFlow: "', () => {
+    const wrong: string[] = [];
+    let titled = 0;
+    for (const file of sourceFiles()) {
+      walk(parse(file), (node) => {
+        if (!ts.isCallExpression(node)) return;
+        const name = calledName(node);
+        const index = name === undefined ? undefined : TITLED.get(name);
+        if (index === undefined) return;
+        const options = node.arguments[index];
+        if (options === undefined || !ts.isObjectLiteralExpression(options)) {
+          wrong.push(`${where(node)}: ${name} without an options object literal`);
+          return;
+        }
+        const title = options.properties.find(
+          (p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === 'title',
+        );
+        if (title === undefined) {
+          wrong.push(`${where(node)}: ${name} without a title`);
+          return;
+        }
+        titled++;
+        for (const text of literalsOf(title.initializer)) {
+          if (!prefixed(text)) wrong.push(`${where(title)}: ${title.initializer.getText()}`);
+        }
+      });
+    }
+    expect(wrong).toEqual([]);
+    expect(titled).toBeGreaterThan(15);
+  });
+
+  test('every title: and placeHolder: in src is a prefixed title or a plain placeholder', () => {
+    const wrong: string[] = [];
+    for (const file of sourceFiles()) {
+      walk(parse(file), (node) => {
+        // property assignments (`{ title: ... }`) and writes (`picker.title = ...`)
+        let key: string | undefined;
+        let value: ts.Expression | undefined;
+        let owner: ts.Node | undefined;
+        if (ts.isPropertyAssignment(node)) {
+          key = node.name.getText();
+          value = node.initializer;
+          owner = node.parent;
+        } else if (
+          ts.isBinaryExpression(node) &&
+          node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+          ts.isPropertyAccessExpression(node.left)
+        ) {
+          key = node.left.name.text;
+          value = node.right;
+        }
+        if (value === undefined || key === undefined) return;
+        if (key === 'title') {
+          // a vscode.Command ({ command, title }) names a button or link, not a heading
+          const isCommand =
+            owner !== undefined &&
+            ts.isObjectLiteralExpression(owner) &&
+            owner.properties.some((p) => p.name?.getText() === 'command');
+          if (isCommand) return;
+          for (const text of literalsOf(value)) if (!prefixed(text)) wrong.push(`${where(node)}: title ${value.getText()}`);
+        }
+        if (key === 'placeHolder' || key === 'placeholder') {
+          for (const text of literalsOf(value)) {
+            // the title carries the prefix; a placeholder says what to pick or type
+            if (text === undefined || /sentriflow/i.test(text)) wrong.push(`${where(node)}: placeHolder ${value.getText()}`);
+          }
+        }
+      });
+    }
+    expect(wrong).toEqual([]);
   });
 
   test('values from helpers', () => {
@@ -129,7 +237,7 @@ describe('message prefix', () => {
       findingsText(0, 'edge.cfg'),
       findingsText(3, 'edge.cfg'),
     ]) {
-      expect({ text, prefixed: text.startsWith(PREFIX) }).toEqual({ text, prefixed: true });
+      expect({ text, prefixed: prefixed(text) }).toEqual({ text, prefixed: true });
     }
   });
 
@@ -152,21 +260,31 @@ describe('message prefix', () => {
       // findingsText() is checked in 'values from helpers'
       if (ts.isCallExpression(value) && nameOf(value) === 'findingsText') return;
       for (const text of literalsOf(value)) {
-        if (!text?.startsWith(PREFIX)) wrong.push(value.getText());
+        if (!prefixed(text)) wrong.push(value.getText());
       }
     });
     expect(count).toBeGreaterThan(8);
     expect(wrong).toEqual([]);
   });
 
-  test('the extension never writes "SENTRIFLOW" (status bar, titles, logs)', () => {
+  test('no text spells the name another way or repeats the prefix (status bar, titles, logs)', () => {
     const found: string[] = [];
     for (const file of sourceFiles()) {
-      readFileSync(join(PKG_DIR, file), 'utf8')
-        .split('\n')
-        .forEach((line, i) => {
-          if (line.replaceAll('__SENTRIFLOW_FRAMEWORKS__', '').includes('SENTRIFLOW')) found.push(`${file}:${i + 1}`);
-        });
+      walk(parse(file), (node) => {
+        const isText =
+          ts.isStringLiteral(node) ||
+          ts.isNoSubstitutionTemplateLiteral(node) ||
+          ts.isTemplateHead(node) ||
+          ts.isTemplateMiddle(node) ||
+          ts.isTemplateTail(node);
+        if (!isText) return;
+        const text = node.text;
+        // "SentriFlow" is the name; "sentriflow" is an id (setting, command, file)
+        const odd = Array.from(text.matchAll(/sentriflow/gi), (m) => m[0]).filter((m) => m !== 'SentriFlow' && m !== 'sentriflow');
+        if (odd.length > 0 || text.includes(`${PREFIX}SentriFlow:`)) found.push(`${where(node)}: ${JSON.stringify(text)}`);
+      });
+      const source = readFileSync(join(PKG_DIR, file), 'utf8').replaceAll('__SENTRIFLOW_FRAMEWORKS__', '');
+      if (source.includes('SENTRIFLOW')) found.push(`${file}: SENTRIFLOW`);
     }
     expect(found).toEqual([]);
   });
