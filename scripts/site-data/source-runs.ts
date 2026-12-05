@@ -19,10 +19,17 @@
 // A source is fetched over the network (HTML stripped to text; an RFC Editor
 // `/rfc/rfcNNNN` URL is read as its `.txt`), unless `--sources-dir` holds a
 // saved copy named by `sourceFileName(url)` with `.txt` (plain text) or
-// `.html` (stripped first); a name over 200 characters is shortened to its
-// first 150 and a hash of the URL, so it fits the file system. `--save` writes each fetched source there as
+// `.html` (stripped first). `--save` writes each fetched source there as
 // `.txt`. Sources need the network, so this runs when pages are checked, not
 // in CI.
+//
+// A saved copy's name is the URL without its scheme, with other characters
+// than letters, digits, `.` and `-` turned into `_`. A name over 200
+// characters is shortened to its first 150, `_` and a hash of the URL as
+// written, so it fits the file system; for those names alone, `http` and
+// `https` or a trailing slash give different names. Names of 200 characters
+// or fewer are as before. A copy saved under a longer name before this rule
+// (one cited URL had a 203-character name) must be renamed to be found.
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -183,8 +190,8 @@ const KEPT_PREFIX = 150;
 /**
  * The file name of a saved copy of `url` in `--sources-dir`, without its extension: the URL
  * without its scheme, with every run of other characters than letters, digits, `.` and `-`
- * replaced by `_`. A name longer than 200 characters becomes its first 150 characters, `_` and
- * the first 16 hex characters of the URL's SHA-256.
+ * replaced by `_` and any trailing `_` dropped. A name longer than 200 characters becomes its
+ * first 150 characters, `_` and the first 16 hex characters of the SHA-256 of the URL as given.
  */
 export function sourceFileName(url: string): string {
     const name = url

@@ -123,9 +123,20 @@ describe('source text', () => {
         expect(sourceFileName(b).length).toBeLessThanOrEqual(200);
     });
 
-    it('keeps a name of 200 characters unchanged', () => {
-        const url = `https://${'a'.repeat(200)}`;
-        expect(sourceFileName(url)).toBe('a'.repeat(200));
+    it('keeps a name of 200 characters and shortens one of 201', () => {
+        expect(sourceFileName(`https://${'a'.repeat(200)}`)).toBe('a'.repeat(200));
+        expect(sourceFileName(`https://${'a'.repeat(201)}`)).toBe(`${'a'.repeat(150)}_4ce0936cfa95c023`);
+    });
+
+    it('gives a known long URL its fixed name, the one its saved copy is stored under', () => {
+        const url =
+            'https://www.cisco.com/c/en/us/td/docs/switches/datacenter/sw/nx-os/layer2/configuration/guide/' +
+            'b_Cisco_Nexus_7000_Series_NX-OS_Layer_2_Switching_Configuration_Guide_Release_5-x/' +
+            'b_Cisco_Nexus_7000_Series_NX-OS_Layer_2_Switching_Configuration_Guide_Release_5-x_chapter_0101.html';
+        expect(sourceFileName(url)).toBe(
+            'www.cisco.com_c_en_us_td_docs_switches_datacenter_sw_nx-os_layer2_configuration_guide_' +
+                'b_Cisco_Nexus_7000_Series_NX-OS_Layer_2_Switching_Configuration__114cbd283fc7ad0d',
+        );
     });
 });
 
