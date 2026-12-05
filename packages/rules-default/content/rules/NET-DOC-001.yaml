@@ -4,11 +4,11 @@ checks: |
 
   An `interface` line inside a protocol or service block (OSPF areas, LLDP, VRRP and similar) names an interface defined elsewhere and is not judged. Nokia SR OS router and service interfaces are judged by NOKIA-IF-001 instead. Vendors that define interfaces another way have their own rules, for example JUN-IF-001 for Juniper Junos and VYOS-IF-001 for VyOS.
 why: |
-  Cisco's interface command reference says the `description` command is meant solely as a comment in the configuration, to help you remember what certain interfaces are used for. The description appears in the output of `show interfaces` and in the startup and running configurations.
+  Cisco's interface command reference describes the `description` command as nothing more than a configuration comment, a reminder of what an interface is for. The text is shown by `show interfaces` and appears in the startup and running configurations.
 sources:
   - title: "Cisco IOS Interface and Hardware Component Command Reference: D through E (description)"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/interface/command/ir-cr-book/ir-d1.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/interface/command/ir-cr-book/ir-d1.html
-  date: 2026-12-03
+  date: 2026-12-05
 topic: interface-description

@@ -4,7 +4,7 @@ checks: |
 
   With no `exec-timeout` line, an IOS section (`line vty 0 4`) passes, because the IOS default is 10 minutes. An NX-OS section (`line vty`, with no line numbers) is a `warning` on its `line vty` line, because the NX-OS default is 30 minutes. Console and AUX lines are not judged. Transports are checked by NET-MGMT-001.
 why: |
-  Cisco's IOS hardening guide says to use `exec-timeout` to log out sessions on VTY or TTY lines that are left idle, and that when all VTY lines are in use, new management sessions cannot be established, which can create a denial of service. By default, IOS disconnects sessions after ten minutes of inactivity.
+  Cisco's IOS hardening guide recommends `exec-timeout` so that idle sessions on VTY or TTY lines are logged out. It points out that once every VTY line is taken, no further management session can be opened, which can amount to a denial of service. By default, IOS disconnects sessions after ten minutes of inactivity.
 
   On NX-OS the default is 30 minutes, and a value of 0 disables the timeout.
 sources:
@@ -14,5 +14,5 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus3548/101x/configuration/fundamentals/cisco-nexus-3548-nx-os-fundamentals-configuration-guide-101x/mm-configuring-terminal-settings.html
 checked:
   against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
-  date: 2026-12-03
+  date: 2026-12-05
 topic: session-timeout

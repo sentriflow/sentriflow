@@ -4,7 +4,7 @@ checks: |
 
   A community with a unique name is not reported here, even with `access any`. NCLU `net add snmp-server` commands, `/etc/snmp/snmpd.conf` and NVUE `startup.yaml` are not read.
 why: |
-  Cisco's SNMP security guide explains that SNMPv1 and SNMPv2c community strings work like shared passwords and are sent in clear text, and says not to use well-known community strings such as public or private.
+  Cisco's SNMP security guide likens SNMPv1 and SNMPv2c community strings to shared passwords, notes that they cross the network in clear text, and advises against well-known ones such as public or private.
 
   Cumulus Linux sets no default community: snmpd answers no SNMPv1 or SNMPv2c request until a read-only community is set. By default (without an `access` source or a view), a community gives access to the full OID tree regardless of the request's source; NVIDIA's example `nv set system snmp-server readonly-community showitall access any` allows requests from any source IP address. Describing the snmpd.conf community `public`, NVIDIA strongly recommends changing that password to something else, and it recommends using SNMPv3 with a username and password in place of the read-only community, because SNMPv3 does not reveal the password in GetRequest and GetResponse packets and can encrypt what the packets carry.
 sources:

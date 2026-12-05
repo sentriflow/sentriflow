@@ -6,7 +6,7 @@ checks: |
 
   NET-ACCESS-004 checks the opposite side: it reports PortFast without BPDU guard. This rule passes an access port that has PortFast and no BPDU guard, and NET-ACCESS-004 reports that port.
 why: |
-  Without PortFast, a port that comes up waits for spanning tree to converge before it forwards traffic. Cisco's Catalyst 9300 Layer 2 configuration guide says you can use PortFast on interfaces connected to a single workstation or server, so that those devices connect to the network immediately: the port goes straight from blocking to forwarding, bypassing the listening and learning states. PortFast is disabled on all interfaces by default.
+  Without PortFast, a port that comes up waits for spanning tree to converge before it forwards traffic. Cisco's Catalyst 9300 Layer 2 configuration guide presents PortFast as an option for an interface that serves a single workstation or server, letting that device join the network immediately: the port goes straight from blocking to forwarding, bypassing the listening and learning states. PortFast is disabled on all interfaces by default.
 
   Use PortFast only on ports connected to a single end station. The guide warns that on an interface leading to a switch or hub, PortFast can stop spanning tree from finding and blocking loops, and those loops can cause broadcast storms and problems with address learning.
 sources:

@@ -2,7 +2,7 @@ title: "SSH must be enabled"
 checks: |
   Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line) for `ssh server vrf <vrf>`, which runs the SSH server on that VRF. With no such line, the rule reports one `warning` at the first line, marked absent: the SSH server is not enabled on any VRF. `no ssh server vrf <vrf>` does not count. A fragment without AOS-CX statements gets no result.
 
-  Whether a factory-default AOS-CX configuration writes `ssh server vrf mgmt` is unconfirmed. On a release where SSH on the mgmt VRF is on by default and not written in the running configuration, the rule can report a switch whose SSH works.
+  HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 series says SSH is off by default and starts working only once the admin password has been set, an empty password included; the rule does not read the admin password. The same entry says that, when no VRF is named, the SSH server is enabled by default on the default VRF or on the mgmt VRF, and that the switch model decides which. The guide does not reconcile the two statements. Whether a factory-default configuration writes `ssh server vrf mgmt` is still unconfirmed: on a release where SSH runs on a VRF by default without that line in the running configuration, the rule can report a switch whose SSH works.
 
   On AOS-Switch, `no ip ssh` is reported by AOSSW-SEC-003. ArubaOS (WLC) runs SSH by default, so the rule does not apply to it.
 why: |
@@ -10,8 +10,8 @@ why: |
 sources:
   - title: "RFC 4251: The Secure Shell (SSH) Protocol Architecture"
     url: https://www.rfc-editor.org/rfc/rfc4251
-  - title: "AOS-CX CLI Bank (6200): ssh server vrf"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/AOSCX-CLI-Bank/cli_6200/Content/Chp_SSH_serv/SSH_serv_cmds/ssh-ser-vrf65.htm
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): ssh server vrf, pages 76-77"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
 checked:
   against: https://www.rfc-editor.org/rfc/rfc4251
   date: 2026-12-04

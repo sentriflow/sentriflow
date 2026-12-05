@@ -6,7 +6,7 @@ checks: |
 why: |
   An SNMP community string is a password that controls a client's access to the device. Juniper's documentation says that a community without a `clients` statement accepts every client, and that in its minimal SNMP configuration, `community public` lets any client read all MIB data. SNMPv1 and SNMPv2c send the community in plain text, and RFC 3410 calls them fundamentally insecure.
 
-  `public` and `private` are well-known community strings, and Cisco's SNMP security guide says not to use well-known community strings.
+  `public` and `private` are well-known community strings, which Cisco's SNMP security guide advises against using.
 sources:
   - title: "Juniper Junos OS: SNMP Communities"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/snmp-communities.html

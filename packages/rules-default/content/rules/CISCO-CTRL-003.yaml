@@ -4,9 +4,9 @@ checks: |
 
   A group with no authentication line passes here: NET-FHRP-002 reports HSRP groups without authentication, group by group, so the two rules are complementary.
 why: |
-  With text authentication, Hot Standby Router Protocol (HSRP) packets are authenticated with a plain text string. Cisco's IOS XE HSRP guide says MD5 authentication provides greater security than plain text and protects against the threat from HSRP-spoofing software. Each group member uses a secret key to put a keyed MD5 hash in its packets, and a packet whose hash does not match is ignored.
+  With text authentication, Hot Standby Router Protocol (HSRP) packets are authenticated with a plain text string. Cisco's IOS XE HSRP guide calls MD5 authentication more secure than plain text, and says it defends against software that spoofs HSRP. Each group member uses a secret key to put a keyed MD5 hash in its packets, and a packet whose hash does not match is ignored.
 
-  Cisco's IOS hardening guide recommends MD5 authentication for HSRP and the other first hop redundancy protocols (FHRPs), because of the threat posed by unauthenticated ones.
+  Cisco's IOS hardening guide recommends MD5 authentication for HSRP and the other first hop redundancy protocols (FHRPs), since an FHRP that runs without authentication is open to attack.
 sources:
   - title: "Cisco: HSRP MD5 Authentication, Network Services Configuration Guide, Cisco IOS XE 17.x"
     url: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ntw-servs/b-network-services/m_fhp-hsrp-md5.html

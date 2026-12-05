@@ -22,7 +22,16 @@
 // `.html` (stripped first). `--save` writes each fetched source there as
 // `.txt`. Sources need the network, so this runs when pages are checked, not
 // in CI.
+//
+// A saved copy's name is the URL without its scheme, with other characters
+// than letters, digits, `.` and `-` turned into `_`. A name over 200
+// characters is shortened to its first 150, `_` and a hash of the URL as
+// written, so it fits the file system; for those names alone, `http` and
+// `https` or a trailing slash give different names. Names of 200 characters
+// or fewer are as before. A copy saved under a longer name before this rule
+// (one cited URL had a 203-character name) must be renamed to be found.
 
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -173,12 +182,25 @@ export function stripRfcPages(text: string): string {
         .join('\n');
 }
 
-/** The file name of a saved copy of `url` in `--sources-dir`, without its extension. */
+/** Longest saved-copy name kept as it is; a longer one is shortened so it fits the file system. */
+const MAX_NAME = 200;
+/** Characters of a long name kept before the hash. */
+const KEPT_PREFIX = 150;
+
+/**
+ * The file name of a saved copy of `url` in `--sources-dir`, without its extension: the URL
+ * without its scheme, with every run of other characters than letters, digits, `.` and `-`
+ * replaced by `_` and any trailing `_` dropped. A name longer than 200 characters becomes its
+ * first 150 characters, `_` and the first 16 hex characters of the SHA-256 of the URL as given.
+ */
 export function sourceFileName(url: string): string {
-    return url
+    const name = url
         .replace(/^https?:\/\//, '')
         .replace(/[^A-Za-z0-9.-]+/g, '_')
         .replace(/_+$/, '');
+    if (name.length <= MAX_NAME) return name;
+    const hash = createHash('sha256').update(url).digest('hex').slice(0, 16);
+    return `${name.slice(0, KEPT_PREFIX)}_${hash}`;
 }
 
 const RFC = /^https:\/\/www\.rfc-editor\.org\/rfc\/(rfc\d+)\/?$/;
