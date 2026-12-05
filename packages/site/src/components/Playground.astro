@@ -98,8 +98,6 @@ const command = 'npm install -g @sentriflow/cli';
     <div class="editor">
       <div class="gutter" aria-hidden="true" set:html={gutter}></div>
       <textarea id="cfg" rows={lineCount + 1} wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-labelledby="ed-h" aria-describedby="privacy" placeholder="Paste the output of show running-config, show configuration, or a config file.">{text}</textarea>
-      {/* A marked line's popup (src/play/ui.ts fills and places it): inside the editor, so it scrolls with its line. */}
-      <div class="gtip" id="gtip" role="tooltip" hidden></div>
     </div>
     <div class="status"><span id="play-status">Checked {lineCount} lines</span><span>Stays in this tab</span></div>
     <details class="play-warn" id="play-warn" hidden></details>
@@ -129,6 +127,8 @@ const command = 'npm install -g @sentriflow/cli';
       <div class="hero-cta"><InstallCommand command={command} /><a class={CI_PAGE ? 'more' : 'more ext'} href={ciHref}>Add it to CI</a></div>
     </div>
   </section>
+  {/* A marked line's popup (src/play/ui.ts fills it and keeps it by its line): outside the editor, so no scroll container clips it. */}
+  <div class="gtip" id="gtip" role="tooltip" hidden></div>
 </div>
 </div>
 <script is:inline type="application/json" id="play-data" set:html={jsonLdString(getPlayData())} />

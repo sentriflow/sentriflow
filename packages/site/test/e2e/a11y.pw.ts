@@ -7,11 +7,13 @@ import { checkOtherSample, engineReady, frameworksBase, indexableRuleId } from '
 const SCHEMES = ['light', 'dark'] as const;
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 
-async function violations(page: Page, exclude: string[] = []): Promise<string[]> {
-  const builder = new AxeBuilder({ page }).withTags(TAGS);
-  for (const selector of exclude) builder.exclude(selector);
-  const results = await builder.analyze();
-  return results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
+/** `allow` drops one rule's findings on one element, matched by the start of its axe target. */
+async function violations(page: Page, allow?: { rule: string; target: string }): Promise<string[]> {
+  const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  return results.violations
+    .map((v) => ({ ...v, nodes: v.nodes.filter((n) => !(allow && v.id === allow.rule && n.target.join(' ').startsWith(allow.target))) }))
+    .filter((v) => v.nodes.length > 0)
+    .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
 }
 
 for (const scheme of SCHEMES) {
@@ -80,8 +82,9 @@ for (const scheme of SCHEMES) {
         await expect(page.locator('#findings > li[data-line="1"]')).toHaveCount(10);
         await page.locator('.gutter button[data-mark="1"]').focus();
         await expect(page.getByRole('tooltip')).toBeVisible();
-        // At 320 px the install command's chip (.cmd) is a scroll region without focus: older than the gutter, left out here.
-        expect(await violations(page, size.width < 400 ? ['.next .cmd'] : [])).toEqual([]);
+        // At 320 px the install command's chip (.cmd > code) is a scroll region without focus, which is older than the gutter:
+        // that one rule on that one element is allowed here.
+        expect(await violations(page, size.width < 400 ? { rule: 'scrollable-region-focusable', target: '.cmd' } : undefined)).toEqual([]);
       });
     }
 
