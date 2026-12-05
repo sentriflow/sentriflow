@@ -1,15 +1,19 @@
-title: "SNTP servers should be in use"
+title: "SNTP servers should come with timesync sntp and sntp unicast"
 checks: |
-  Reads a recognised AOS-Switch configuration for `sntp server priority <n> <address>` lines, and for `sntp server <address>` as older ProCurve software writes it. When there is one, the configuration must also have `timesync sntp` and `sntp unicast`; without either, the rule reports one `warning` at the first SNTP server line. A configuration with no SNTP server gets no result: a missing time server is reported by AOSSW-TIME-001. A fragment without AOS-Switch statements gets no result.
+  Reads a recognised AOS-Switch configuration (one with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists) for a top-level SNTP server line: `sntp server priority <n> <address>`, or `sntp server <address>` without a priority, a form that HPE's AOS-S 16.11 Management and Configuration Guide for the 2930M/F also shows (p. 21). When there is one, the configuration must also have top-level lines that read exactly `timesync sntp` and `sntp unicast` (case is ignored). Without either line, the rule reports one `warning` at the first SNTP server line. `timesync timep-or-sntp` does not count as `timesync sntp`, although the guide says that setting updates the clock with TimeP or SNTP and marks it as the default (p. 12). `sntp broadcast` does not count as `sntp unicast` either, so servers listed with it are reported; the guide says a server address is used only in unicast mode (p. 19). The parser treats each of these lines as one that can open a block, so it keeps them at the top level unless they are indented; an indented one inside another block's body is not read.
 
-  The rule applies to AOS-Switch only.
+  A configuration with no SNTP server line gets no result, also when it has `timesync sntp` with `sntp broadcast`, where the switch takes its time from servers that broadcast it (p. 19). A missing time source is reported by AOSSW-TIME-001. A configuration also gets no result when the parser takes its marking statements under another line, as after a bare `ip ssh` line in text without indentation. A fragment without AOS-Switch statements gets no result.
+
+  The guide is not consistent about the default SNTP mode: its table of SNTP parameters lists Disabled as the default (p. 18), while its overview of the SNTP modes says "DHCP mode is enabled by default" (p. 12). The rule does not depend on the default: it asks for `sntp unicast` in every case.
+
+  The rule applies to AOS-Switch only. On AOS-CX and ArubaOS, NTP servers are judged by ARU-NTP-001.
 why: |
-  HP's ProCurve switch manual says that SNTP does not operate while the SNTP mode is disabled, which is the default, even when SNTP is selected as the time synchronization method. To run SNTP, SNTP must also be selected as the time synchronization method with the `timesync` command. Unicast mode directs the switch to poll a specific server and requires at least one server address.
+  HPE's AOS-S 16.11 Management and Configuration Guide for the 2930M/F says SNTP stays idle while its mode is Disabled, even when it has been chosen as the time protocol. To turn SNTP on, you set its mode to broadcast or unicast, and you must also choose SNTP as the time protocol with the `timesync` command. In unicast mode the switch polls a server you name, so that mode needs at least one server address. The guide calls unicast more secure than broadcast, because the switch uses the server you chose rather than the first one it hears.
 sources:
-  - title: "HP ProCurve Management and Configuration Manual: Table 9-1, SNTP Parameters (ManualsLib)"
-    url: https://www.manualslib.com/manual/742768/Hp-Procurve.html?page=197
-  - title: "HP ProCurve Management and Configuration Manual: Configuring (Enabling or Disabling) the SNTP Mode (ManualsLib)"
-    url: https://www.manualslib.com/manual/742768/Hp-Procurve.html?page=202
-checked:
-  against: https://www.manualslib.com/manual/742768/Hp-Procurve.html?page=197
-  date: 2026-12-03
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): SNTP modes and timesync, pp. 11-12"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): SNTP parameters, pp. 18-19"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): Configuring (enabling or disabling) the SNTP mode, pp. 20-21"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+topic: sntp-client
