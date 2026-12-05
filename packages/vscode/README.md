@@ -16,7 +16,7 @@ It does not check command syntax and does not connect to devices. Everything run
 4. Hover a finding for the rule's description and remediation, or open the quick fix menu (`Ctrl+.`) to suppress it with a reason.
 5. Turn rules on and off in the **Rules** view of the SentriFlow side bar.
 
-Run **SentriFlow: Get Started** from the Command Palette, or choose **Get Started** in the `...` menu of the Rules view, for a short walkthrough of these steps.
+Run **SentriFlow: Get Started** from the Command Palette, or choose **Get Started** in the `...` menu of the Rules view, for a short walkthrough of these steps. Each step checks itself off when you do what it describes, for example when you start a scan or suppress a finding. VS Code notices each of these actions once per window, so a check mark you clear comes back only after the window is reloaded.
 
 A diagnostic reads like this, with the rule id linked to its page in the rule catalogue:
 
@@ -121,7 +121,7 @@ A form for the common settings: default vendor, opening Problems after a scan, t
 
 ## Suppressions
 
-Some findings are accepted risks. Hover a finding or open the quick fix menu (`Ctrl+.`) and choose **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the entry to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads when run from that folder. Commit it so CI honours the suppression too.
+Some findings are accepted risks. Hover a finding or open the quick fix menu (`Ctrl+.`) and choose **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the entry to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads when run from that folder. With a single file open and no folder, it asks you to open the folder that holds the file first (**File > Open Folder...**). Commit it so CI honours the suppression too.
 
 Inline comments work as in the CLI: `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file`, for example `! sentriflow-disable-next-line NET-SNMP-002 -- lab router`. When a rule reports several findings on one line, `RULE:word` suppresses only the one whose message contains that word.
 

@@ -794,7 +794,9 @@
               "markdown": "walkthrough/open-config.md"
             },
             "completionEvents": [
-              "onContext:resourceLangId == network-config"
+              "onCommand:workbench.action.files.openFile",
+              "onCommand:workbench.action.files.newUntitledFile",
+              "onCommand:sentriflow.setLanguage"
             ]
           },
           {
@@ -805,29 +807,33 @@
               "markdown": "walkthrough/vendor.md"
             },
             "completionEvents": [
-              "onCommand:sentriflow.selectVendor"
+              "onCommand:sentriflow.selectVendor",
+              "onSettingChanged:sentriflow.defaultVendor"
             ]
           },
           {
             "id": "scan",
             "title": "Scan and find the results",
-            "description": "SentriFlow scans as you open and edit a file. Findings appear as underlines, in the Problems panel and in the status bar; a scan you start also opens the Problems panel.\n[Scan Now](command:sentriflow.scan)",
+            "description": "SentriFlow scans as you open and edit a file. Findings appear as underlines, in the Problems panel and in the status bar; a scan you start also opens the Problems panel when it finds something.\n[Scan Now](command:sentriflow.scan)",
             "media": {
               "markdown": "walkthrough/scan.md"
             },
             "completionEvents": [
-              "onCommand:sentriflow.scan"
+              "onCommand:sentriflow.scan",
+              "onCommand:sentriflow.scanSelection",
+              "onCommand:sentriflow.scanBulk"
             ]
           },
           {
             "id": "readFinding",
             "title": "Read and handle a finding",
-            "description": "Hover over a finding to see what it means and how to fix it. Press `Ctrl+.` to suppress a finding you accept, with a reason.\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
+            "description": "Hover over a finding to see what it means and how to fix it. Press `Ctrl+.` (`Cmd+.` on macOS) to suppress a finding you accept, with a reason.\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
             "media": {
               "markdown": "walkthrough/read-finding.md"
             },
             "completionEvents": [
-              "onView:sentriflowSuppressions"
+              "onCommand:sentriflow.suppressOccurrence",
+              "onCommand:sentriflow.suppressRuleInFile"
             ]
           },
           {
@@ -838,7 +844,10 @@
               "markdown": "walkthrough/rules.md"
             },
             "completionEvents": [
-              "onView:sentriflowRules"
+              "onCommand:sentriflow.disableTreeItem",
+              "onCommand:sentriflow.enableTreeItem",
+              "onCommand:sentriflow.filterByFramework",
+              "onSettingChanged:sentriflow.treeGrouping"
             ]
           },
           {
@@ -849,7 +858,8 @@
               "markdown": "walkthrough/customise.md"
             },
             "completionEvents": [
-              "onView:sentriflowSettings"
+              "onCommand:sentriflow.createCustomRulesFile",
+              "onCommand:sentriflowSettings.focus"
             ]
           }
         ]

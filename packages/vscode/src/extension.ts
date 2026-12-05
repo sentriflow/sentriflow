@@ -685,13 +685,19 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.commands.registerCommand('sentriflow.focusRulesView', () =>
         vscode.commands.executeCommand('sentriflowRules.focus')
       ),
-      vscode.commands.registerCommand('sentriflow.getStarted', () =>
-        vscode.commands.executeCommand(
+      vscode.commands.registerCommand('sentriflow.getStarted', async () => {
+        // The walkthrough opens as a preview tab in the active group, and a
+        // preview tab replaces the group's preview tab (a file opened with a
+        // single click). Pin the active editor first so the file stays open
+        // for the walkthrough's Scan Now, Select Vendor and Set as Network
+        // Config buttons.
+        await vscode.commands.executeCommand('workbench.action.keepEditor');
+        await vscode.commands.executeCommand(
           'workbench.action.openWalkthrough',
           walkthroughRef(context.extension.id),
           false
-        )
-      )
+        );
+      })
     );
 
     // Register Custom Rules commands
@@ -828,7 +834,8 @@ export function activate(context: vscode.ExtensionContext) {
     // First activation: open the walkthrough, then ask about the default rules (each once)
     void openWalkthroughOnce()
       .catch((error: unknown) => logInfo(`Could not open the walkthrough: ${String(error)}`))
-      .finally(() => promptDefaultRulesOnce());
+      .finally(() => promptDefaultRulesOnce())
+      .catch((error: unknown) => logInfo(`Default rules prompt failed: ${String(error)}`));
 
     logInfo('SENTRIFLOW extension activated');
     logInfo(`Available vendors: ${getAvailableVendors().join(', ')}`);

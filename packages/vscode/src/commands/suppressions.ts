@@ -10,6 +10,7 @@ import * as vscode from 'vscode';
 import { getState } from '../state/context';
 import { runScan } from '../services/scanner';
 import { SUPPRESSION_FILE_NAME } from '@sentriflow/core';
+import { basename } from 'node:path';
 import type { Suppression } from '../services/suppressionManager';
 
 // ============================================================================
@@ -24,6 +25,22 @@ function log(message: string): void {
   if (state.debugMode) {
     state.outputChannel.appendLine(`[DEBUG] ${message}`);
   }
+}
+
+/**
+ * Suppressions are recorded in the suppression file of the workspace folder
+ * holding the document. With no such folder (a single file opened), say so
+ * before asking for a reason. Returns whether the suppression can be recorded.
+ */
+function checkSuppressionFolder(document: vscode.TextDocument): boolean {
+  if (getState().suppressionManager.getSuppressionFileFor(document.uri) !== undefined) return true;
+  vscode.window.showWarningMessage(folderNeededText(basename(document.uri.fsPath)));
+  return false;
+}
+
+/** The message shown when a suppression has no workspace folder to go to. */
+export function folderNeededText(fileName: string): string {
+  return `SentriFlow: To suppress findings in ${fileName}, open the folder that holds it (File > Open Folder...). Suppressions are saved in ${SUPPRESSION_FILE_NAME} at the root of that folder.`;
 }
 
 /**
@@ -73,6 +90,8 @@ export async function cmdSuppressOccurrence(args: SuppressCommandArgs): Promise<
     vscode.window.showErrorMessage('SENTRIFLOW: File has changed, please try again');
     return;
   }
+
+  if (!checkSuppressionFolder(editor.document)) return;
 
   const reason = await promptReason(
     `Why is ${args.ruleId} on line ${args.lineNumber + 1} accepted? Recorded in ${SUPPRESSION_FILE_NAME}.`
@@ -124,6 +143,8 @@ export async function cmdSuppressRuleInFile(args: { ruleId: string; filePath: st
     vscode.window.showErrorMessage('SENTRIFLOW: File has changed, please try again');
     return;
   }
+
+  if (!checkSuppressionFolder(editor.document)) return;
 
   const reason = await promptReason(
     `Why is ${args.ruleId} accepted for this whole file? Recorded in ${SUPPRESSION_FILE_NAME}.`
