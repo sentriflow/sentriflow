@@ -77,7 +77,7 @@ export async function buildSiteData(engineRoot: string, contentDir: string, home
     const releaseDate = history.latest?.date || date;
     const active = engine.rules.map((r) => r.id);
     const removed = checkRemoved(content.removed, history, active, engineRoot);
-    // Ids a prerelease printed a link for and this engine lacks get placeholder pages (spec Part B).
+    // Ids a prerelease printed a link for and this engine lacks get placeholder pages.
     const prerelease = buildUpcoming(prereleaseIds(engineRoot), history, active, removed);
 
     // Content dates come from the repo the content is read from, not the engine root.

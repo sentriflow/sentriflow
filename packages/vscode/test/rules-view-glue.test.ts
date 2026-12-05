@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { effective, env, messages, quickPick, resetFake, scopes } from './fake-vscode';
+import type { PickItem } from './fake-vscode';
 import type { IRule, JsonRule, RulePack } from '@sentriflow/core';
 import type { ExtensionState } from '../src/state/context';
 import type { RuleTreeItem as RuleTreeItemType } from '../src/providers/RulesTreeProvider';
@@ -1154,6 +1155,28 @@ describe('built-in rules sit under the vendors whose scans run them', () => {
     const runs = ruleManager.builtInVendors().get(netIp) ?? [];
     expect(runs.length).toBeGreaterThan(0);
     for (const vendor of runs) expect(scanIds(vendor)).toContain('NET-IP-001');
+  });
+
+  it('Show Rule Packs lists a built-in rule with the vendors whose scans run it', async () => {
+    const answers = [
+      (items: readonly PickItem[]) => items.find((i) => i['packName'] === DEFAULT && i['action'] === 'selectPack'),
+      (items: readonly PickItem[]) => items.find((i) => i['action'] === 'rules'),
+      () => undefined,
+    ];
+    let shownRules: readonly PickItem[] = [];
+    quickPick.answer = (items) => {
+      const answer = answers.shift();
+      if (answers.length === 0) shownRules = items;
+      return answer ? answer(items) : undefined;
+    };
+    await packsCommands.cmdShowRulePacks();
+    const row = find(shownRules, (i) => i['ruleId'] === 'NET-IP-001', 'NET-IP-001 row');
+    const netIp = find(allRules, (r) => r.id === 'NET-IP-001', 'NET-IP-001');
+    const runs = ruleManager.builtInVendors().get(netIp) ?? [];
+    const named = Array.isArray(netIp.vendor) ? netIp.vendor : [];
+    expect(row.description).toBe(named.filter((v) => runs.includes(v)).join(', '));
+    expect(row.description).not.toContain('aruba');
+    expect(find(shownRules, (i) => i['ruleId'] === 'NET-DOC-001', 'NET-DOC-001 row').description).toBe('common');
   });
 
   it('every built-in rule is listed exactly under the vendors whose scans run it', () => {
