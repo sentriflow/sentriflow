@@ -309,6 +309,8 @@ const group = { pinned: false };
 let activeEditorChanged: ((editor: unknown) => void) | undefined;
 /** The value of the first-run flag when the walkthrough opened. */
 let flagWhenOpened: unknown;
+/** The messages shown before the walkthrough opened (the default rules question must come after it). */
+let messagesWhenOpened: string[] | undefined;
 let state = new Map<string, unknown>();
 const inputBoxes: unknown[] = [];
 
@@ -325,6 +327,7 @@ patch(commandsTarget, 'executeCommand', async (id: string, ...args: unknown[]): 
   }
   if (id === 'workbench.action.openWalkthrough') {
     flagWhenOpened = state.get(WALKTHROUGH_SHOWN_KEY);
+    messagesWhenOpened = messages.map((m) => m.text);
     // The walkthrough becomes the active tab of the group; a preview file tab is replaced.
     if (!group.pinned) editors.tabs = [];
     editors.active = undefined;
@@ -410,6 +413,7 @@ function freshWindow(name?: string): void {
   if (isStateInitialized()) disposeState();
   group.pinned = false;
   flagWhenOpened = undefined;
+  messagesWhenOpened = undefined;
   inputBoxes.length = 0;
   activeEditorChanged = undefined;
   if (name === undefined) return;
@@ -493,6 +497,17 @@ describe('first run, on the extension', () => {
     await run('sentriflow.selectVendor');
     expect(quickPick.options?.['placeHolder']).toBe('Select vendor for edge-ios.cfg');
     expect(messages).toEqual([]);
+  });
+
+  test('the walkthrough opens before the default rules question, which comes after it', async () => {
+    state = new Map();
+    freshWindow('edge-ios.cfg');
+    await activate();
+    // Nothing was shown when the walkthrough opened; the question followed.
+    expect(messagesWhenOpened).toEqual([]);
+    expect(messages.map((m) => m.text)).toEqual([
+      'SENTRIFLOW: Would you like to enable the built-in default rules for configuration validation?',
+    ]);
   });
 
   test('without pinning, the walkthrough replaces the preview tab and the buttons find no file', async () => {
