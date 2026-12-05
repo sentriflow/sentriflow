@@ -6,7 +6,7 @@ checks: |
 
   HWTACACS (Huawei Terminal Access Controller Access Control System) keys are left to HUAWEI-AAA-003, and `local-user ... password simple` to HUAWEI-AAA-001. Free text after `description`, `remark` or `alias`, and `header` and `sysname` lines, are not read. Nor is an Enhanced Trunk (E-Trunk) password, `security-key simple <key>`, although the Ethernet Switching guide says that with `simple` the configuration file holds that password in plain text (Ethernet Switching, p. 140). Apart from that E-Trunk password, the pages cited here document no `simple` or `plain` form, and the `set authentication password` syntax in Basic Configuration has only `cipher` (pp. 197 and 201).
 why: |
-  The configuration guide's security conventions say to configure passwords in cipher text. For the administrator password they require an irreversible encryption algorithm, and recommend SHA2 (Secure Hash Algorithm 2) for it (Basic Configuration, pp. iii-iv). The conventions speak of passwords only, not of SNMP communities or shared keys.
+  The configuration guide's security conventions say to configure passwords in cipher text. For the administrator password they require an irreversible encryption algorithm, and recommend SHA2 (Secure Hash Algorithm 2) for it (Basic Configuration, pp. iii-iv). That rule names passwords only, not SNMP communities or shared keys.
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): About This Document, security conventions, pp. iii-iv"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
