@@ -8418,4 +8418,47 @@ sntp unicast
 sntp server priority 1 192.0.2.1
 `,
     },
+    'AOSSW-L2-001': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+vlan 10
+   untagged 1-4
+   exit
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+vlan 10
+   name "USERS"
+   untagged 1-4
+   exit
+`,
+    },
+    'AOSSW-L2-002': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+vlan 20
+   name "SPARE"
+   exit
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+vlan 20
+   name "SPARE"
+   tagged 24
+   exit
+`,
+    },
+    'AOSSW-TRUNK-001': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+trunk 23-24 trk1 trunk
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+trunk 23-24 trk1 lacp
+`,
+    },
 };
