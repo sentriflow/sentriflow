@@ -46,7 +46,7 @@ body:
     id: version
     attributes:
       label: SentriFlow version
-      description: Run `sentriflow version` and paste its output.
+      description: Run `sentriflow version` and paste its output (CLI 0.14.0 and earlier: `sentriflow --version`).
       render: text
     validations:
       required: true

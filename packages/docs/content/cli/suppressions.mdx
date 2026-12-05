@@ -171,13 +171,16 @@ named `a\b.cfg`. The VS Code extension writes these escapes for you. The CLI
 reads them from 0.15.0.
 
 <Callout type="warning">
-Older readers read these entries more broadly. The CLI 0.14.0 and earlier,
+Older readers read these entries differently. The CLI 0.14.0 and earlier,
 and the VS Code extension 0.7.6 and earlier, take every backslash for a
 folder separator and keep `*` and `?` as wildcards. An entry for one rule
 written as `lab\?/**` then reads as `lab/?/**`, which applies to every
 one-character folder inside `lab`, and `lab/r\*.cfg` reads as `lab/r/*.cfg`.
-Those readers can hide that rule's findings in folders the entry was not
-written for. Upgrade the CLI to 0.15.0 or later before relying on entries
+Those readers do not apply the entry to the path it names, and can hide that
+rule's findings in folders the entry was not written for: with
+`{ "ruleId": "NET-DOC-001", "file": "lab\\?/**" }` and the files
+`lab?/r1.cfg` and `lab/x/r1.cfg`, CLI 0.14.0 suppresses the finding in
+`lab/x/r1.cfg` and reports it in `lab?/r1.cfg`; 0.15.0 does the reverse. Upgrade the CLI to 0.15.0 or later before relying on entries
 for names that contain `*`, `?`, `[`, `]`, `{`, `}` or a backslash. (An
 entry with `"ruleId": "*"` is ignored by those versions altogether.)
 </Callout>

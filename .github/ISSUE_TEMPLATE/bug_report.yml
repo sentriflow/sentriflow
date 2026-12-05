@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: SentriFlow version
-      description: Run `sentriflow version` and paste its output. For the VS Code extension, give the extension version (Extensions view) instead.
+      description: Run `sentriflow version` and paste its output (CLI 0.14.0 and earlier: `sentriflow --version`). For the VS Code extension, give the extension version (Extensions view) instead.
       render: text
     validations:
       required: true
