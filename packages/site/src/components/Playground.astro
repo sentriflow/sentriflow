@@ -114,6 +114,8 @@ const command = 'npm install -g @sentriflow/cli';
             <label><input type="checkbox" name="show" value={l} checked><span class={`sev sev-${l}`}><svg class="i" aria-hidden="true" focusable="false"><use href={`#i-${l}`}/></svg>{l} ({counts[l]})</span></label>
           ))}
         </div>
+        {/* The line filter a gutter mark sets (src/play/ui.ts). */}
+        <p class="linef" id="linef" hidden><span id="linef-t"></span><button type="button" id="linef-all">Show all</button></p>
       </div>
       <p class="sr" id="play-live" role="status"></p>
       {/* Banners and state messages (site design 3.2, states): filled by the page script, before the list. */}
@@ -125,6 +127,8 @@ const command = 'npm install -g @sentriflow/cli';
       <div class="hero-cta"><InstallCommand command={command} /><a class={CI_PAGE ? 'more' : 'more ext'} href={ciHref}>Add it to CI</a></div>
     </div>
   </section>
+  {/* A marked line's popup (src/play/ui.ts fills it and keeps it by its line): outside the editor, so no scroll container clips it. */}
+  <div class="gtip" id="gtip" role="tooltip" hidden></div>
 </div>
 </div>
 <script is:inline type="application/json" id="play-data" set:html={jsonLdString(getPlayData())} />

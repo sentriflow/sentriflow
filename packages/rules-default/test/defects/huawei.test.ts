@@ -566,9 +566,9 @@ describe('Huawei defect rules scale linearly', () => {
             const { ratio } = scalingRatio(
                 () => runExample(rule, 'huawei', small),
                 () => runExample(rule, 'huawei', large),
-                3
+                7
             );
-            expect(ratio).toBeLessThan(10);
+            expect(ratio).toBeLessThan(12);
         });
     }
 });

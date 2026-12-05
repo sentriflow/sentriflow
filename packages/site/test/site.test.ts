@@ -122,7 +122,8 @@ describe('site source', () => {
 
 /** Nothing a visitor pastes leaves the page (plan 1b Global Constraints): no network or storage APIs in the playground scripts. */
 const PLAY_NETWORK = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|importScripts|localStorage|sessionStorage|indexedDB|serviceWorker/;
-const PLAY_UI_GZIP_BUDGET = 8192;
+/** Raised from 8192 for the gutter marks: their popup, the line filter and the roving tab stop (about 1.7 KB gzip). */
+const PLAY_UI_GZIP_BUDGET = 9216;
 /** The "Sanitise to share" panel's module, loaded on the first click. */
 const PLAY_SHARE_GZIP_BUDGET = 4096;
 /** The sanitiser module the engine worker imports on the first sanitise request (ruling A14; tests/browser-bundle.test.ts has the same). */
