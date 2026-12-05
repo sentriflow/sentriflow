@@ -625,7 +625,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "List of rule pack names to block from loading (e.g., [\"acme-security\"])"
+          "description": "Names of rule packs that are turned off (e.g., [\"acme-security\"]). Their rules do not run and their disables requests stop applying. A pack from another extension stays listed in the Rules view and 'SentriFlow: Show Rule Packs' as disabled, and Enable there takes it off this list."
         },
         "sentriflow.packOverrides": {
           "type": "object",

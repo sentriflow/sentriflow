@@ -6,6 +6,7 @@ import {
   groupStateOf,
   groupStateOfEntries,
   namesNoVendor,
+  packStateOf,
   ruleCategories,
   ruleState,
   ruleVendors,
@@ -431,7 +432,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
         name,
       );
       // The pack switch, then the effective state of the pack's rules
-      item.applyGroupState(sources.packsOff.has(name) ? 'disabled' : this.stateOf(rules, name, sources));
+      item.applyGroupState(packStateOf(rules, name, this.defaultPackName(), sources));
       return item;
     });
   }

@@ -105,7 +105,7 @@ Lists the suppressions that apply in the workspace and removes them individually
 
 ### Settings
 
-A form for the common settings: default vendor, tree grouping, tag options, the IP filter, blocked packs, per-pack vendors and the list of disabled rules.
+A form for the common settings: default vendor, tree grouping, tag options, the IP filter, blocked packs, per-pack vendors and the list of disabled rules. Its pack switches and the Blocked packs field turn packs off and on exactly as **Disable** and **Enable** on the pack in the Rules view do.
 
 ## Suppressions
 
@@ -224,7 +224,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 | `sentriflow.customRules.disabledRules` | Custom rule ids to disable | `[]` |
 | `sentriflow.debug` | Write debug output to the SentriFlow output channel | `false` |
 
-When a folder is open, enabling or disabling from the Rules view, the Settings view's vendor chips or **SentriFlow: Show Rule Packs** writes to the workspace settings. VS Code replaces list settings across user and workspace settings, and the lists inside `sentriflow.packOverrides`, while it merges objects key by key. So a toggle writes the whole list (`disabledRules`, `customRules.disabledRules`, `blockedPacks`) to the workspace settings, including entries from your user settings, or `[]` when it empties a list your user settings still fill. For `packOverrides` it writes every pack's `disabledVendors` and `disabledCategories` in full, with an empty list where it turns off a switch your user settings still hold.
+When a folder is open, enabling or disabling from the Rules view, the Settings view (pack switches, vendor chips, Blocked packs) or **SentriFlow: Show Rule Packs** writes to the workspace settings. VS Code replaces list settings across user and workspace settings, and the lists inside `sentriflow.packOverrides`, while it merges objects key by key. So a toggle writes the whole list (`disabledRules`, `customRules.disabledRules`, `blockedPacks`) to the workspace settings, including entries from your user settings, or `[]` when it empties a list your user settings still fill. For `packOverrides` it writes every pack's `disabledVendors` and `disabledCategories` in full, with an empty list where it turns on a vendor or category that your user settings still turn off.
 
 `sentriflow.disabledRules` also accepts comma-separated ids in one entry:
 
@@ -258,7 +258,7 @@ api?.registerRulePack({
 });
 ```
 
-The API also provides `unregisterRulePack`, `getRegisteredPacks` and `getPackInfo`. Packs appear in the Rules view and can be turned off there or with `sentriflow.blockedPacks`; a turned-off pack stays listed as disabled, and its rules and `disables` requests stop applying at once.
+The API also provides `unregisterRulePack`, `getRegisteredPacks` and `getPackInfo`. Packs appear in the Rules view and can be turned off there or with `sentriflow.blockedPacks`; a turned-off pack stays listed as disabled, and its rules and `disables` requests stop applying at once. `registerRulePack` returns `true` when the pack is registered, also when `sentriflow.blockedPacks` holds it turned off; its rules do not run until it is enabled, and they count toward the limit of 2,000 rules from other extensions.
 
 ## Privacy
 

@@ -813,8 +813,17 @@ export function activate(context: vscode.ExtensionContext) {
        * - Disable default rules by vendor, by rule ID, or entirely
        * - Be prioritized (higher priority packs win on rule ID conflicts)
        *
+       * A pack named in `sentriflow.blockedPacks` is registered turned off: it
+       * is listed as disabled and its rules and `disables` requests do not
+       * apply until it is enabled. Its rules still count toward the limit of
+       * MAX_EXTERNAL_RULES, because they are held in memory and come into use
+       * when the pack is enabled, without registering it again.
+       *
        * @param pack The rule pack to register
-       * @returns true if registration succeeded, false otherwise
+       * @returns true when the pack is registered, also when
+       *   `sentriflow.blockedPacks` holds it turned off (its rules do not run
+       *   until it is enabled); false when it is invalid, would pass the rule
+       *   limit or registration is rate limited
        *
        * @example
        * ```typescript

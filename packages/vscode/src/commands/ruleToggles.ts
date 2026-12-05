@@ -2,9 +2,10 @@
  * Rule Toggles
  *
  * Enable and Disable for a pack, vendor, category or rule: the Rules view
- * menus, the command palette's Toggle Pack and Toggle Vendor, and Show Rule
- * Packs all go through `enableNode` and `disableNode`, so the same action
- * writes the same settings and says the same thing wherever it starts.
+ * menus, the command palette's Toggle Pack and Toggle Vendor, Show Rule
+ * Packs and the Settings view's pack switches and "Blocked packs" field all
+ * go through `enableNode` and `disableNode`, so the same action writes the
+ * same settings and says the same thing wherever it starts.
  */
 
 import * as vscode from 'vscode';
@@ -20,11 +21,12 @@ import {
 } from '../services/ruleManager';
 import {
   CUSTOM_RULES_PACK,
-  groupStateOf,
   namesNoVendor,
+  packStateOf,
   planComeBack,
   ruleState,
   sourcesAfterPlan,
+  updateDisabledRules,
   vendorGroupStateOf,
 } from '../services/ruleState';
 import type { DisableSources, EnableRulePlan, RuleState } from '../services/ruleState';
@@ -150,11 +152,12 @@ function explainStillOff(
   const requested = off.filter((rule) => stateFor(rule, packName, withoutRequests, vendorId) === 'enabled');
   if (requested.length === 0) return explained;
 
-  // Name the packs whose own request keeps one of these rules off
+  // Name the packs whose own request keeps one of these rules off; a pack
+  // that is turned off (blockedPacks) makes no requests
   const askers = Array.from(state.registeredPacks.values())
     .filter((pack) => {
       const d = pack.disables;
-      if (!d) return false;
+      if (!d || sources.packsOff.has(pack.name)) return false;
       const only: DisableSources = {
         ...withoutRequests,
         defaultRequests: {
@@ -175,14 +178,12 @@ function explainStillOff(
 }
 
 /**
- * A pack's state as its Rules view node shows it: disabled when its own
- * switch is off, otherwise the state of its rules.
+ * A pack's state as its Rules view node shows it (`packStateOf`, the same
+ * call): disabled when its own switch is off, otherwise the state of its rules.
  */
 export function packNodeState(packName: string): RuleState {
   const state = getState();
-  const sources = readDisableSources();
-  if (sources.packsOff.has(packName)) return 'disabled';
-  return groupStateOf(state.rulesTreeProvider.getPackRules(packName), packName, state.defaultPack.name, sources);
+  return packStateOf(state.rulesTreeProvider.getPackRules(packName), packName, state.defaultPack.name, readDisableSources());
 }
 
 /**
@@ -258,18 +259,21 @@ export async function enableNode(target: ToggleTarget): Promise<void> {
         ...after,
         defaultRequests: { all: false, rules: new Set(), vendors: new Set() },
       };
-      const ownOff = rules.filter(
-        (rule) =>
-          !namesNoVendor(rule) &&
-          ruleState(rule, packName, state.defaultPack.name, withoutRequests) !== 'enabled'
-      );
+      const ownState = (rule: IRule): RuleState =>
+        namesNoVendor(rule) ? 'enabled' : ruleState(rule, packName, state.defaultPack.name, withoutRequests);
+      const ownOff = rules.filter((rule) => ownState(rule) === 'disabled').length;
+      const ownPartly = rules.filter((rule) => ownState(rule) === 'partial').length;
       const unblocked =
         written.includes('blockedPacks') && (packName === state.defaultPack.name || packName === CUSTOM_RULES_PACK)
           ? ' (removed from sentriflow.blockedPacks)'
           : '';
+      const keptParts = [
+        ...(ownOff > 0 ? [`${rulesCount(ownOff)} off`] : []),
+        ...(ownPartly > 0 ? [`${rulesCount(ownPartly)} partly off (off for some of their vendors)`] : []),
+      ];
       const kept =
-        ownOff.length > 0
-          ? ` - its own vendor, category and rule switches keep ${rulesCount(ownOff.length)} off; Enable the pack again to turn them on`
+        keptParts.length > 0
+          ? ` - its own vendor, category and rule switches keep ${keptParts.join(' and ')}; Enable the pack again to turn them on`
           : '';
       vscode.window.showInformationMessage(`SENTRIFLOW: ${what} enabled${unblocked}${kept}`);
       explainStillOff(rules, packName, after, undefined);
@@ -346,4 +350,43 @@ export async function disableNode(target: ToggleTarget): Promise<void> {
 
   state.rulesTreeProvider.refresh();
   rescanActiveEditor();
+}
+
+/**
+ * Flip a pack as Toggle Pack does, from its state now: Enable when it shows
+ * disabled, otherwise Disable (its own switch), so twice is a round trip. The
+ * Settings view's pack switches use this.
+ */
+export async function togglePack(packName: string): Promise<void> {
+  if (packNodeState(packName) === 'disabled') {
+    await enableNode({ itemType: 'pack', packName });
+  } else {
+    await disableNode({ itemType: 'pack', packName });
+  }
+}
+
+/**
+ * The Settings view's "Blocked packs" field. A known pack (the built-in pack,
+ * a registered pack, or custom rules while there are some) added to the list
+ * is turned off and one taken off it is turned on, with the Rules view's
+ * Disable and Enable on that pack. Any other name is written to
+ * `sentriflow.blockedPacks` by the same pack switch, so a pack can be blocked
+ * before its extension registers it.
+ */
+export async function setBlockedPacks(names: readonly string[]): Promise<void> {
+  const state = getState();
+  const config = vscode.workspace.getConfiguration('sentriflow');
+  const current = updateDisabledRules(config.get<string[]>('blockedPacks', []), [], true);
+  const wanted = updateDisabledRules(names, [], true);
+  const known = new Set<string>([state.defaultPack.name, ...state.registeredPacks.keys()]);
+  if (state.rulesTreeProvider.getPackRules(CUSTOM_RULES_PACK).length > 0) known.add(CUSTOM_RULES_PACK);
+
+  for (const name of wanted.filter((n) => !current.includes(n))) {
+    if (known.has(name)) await disableNode({ itemType: 'pack', packName: name });
+    else await setPackSwitch(name, false);
+  }
+  for (const name of current.filter((n) => !wanted.includes(n))) {
+    if (known.has(name)) await enableNode({ itemType: 'pack', packName: name });
+    else await setPackSwitch(name, true);
+  }
 }

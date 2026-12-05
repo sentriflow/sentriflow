@@ -49,7 +49,9 @@ export function addRegisteredPack(pack: RulePack, maxExternalRules: number): Add
     log(`Warning: Replacing existing pack '${pack.name}'`);
   }
 
-  // Total rule count limit (a replaced pack's rules are not counted twice)
+  // Total rule count limit (a replaced pack's rules are not counted twice).
+  // Blocked packs count too: their rules are held in memory and come into
+  // use when the pack is enabled, without registering it again.
   let currentRuleCount = 0;
   for (const [name, registered] of state.registeredPacks) {
     if (name !== pack.name) currentRuleCount += registered.rules.length;

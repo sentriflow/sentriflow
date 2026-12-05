@@ -2,6 +2,20 @@ import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import type { IRule, RulePack, RuleVendor } from '@sentriflow/core';
 import { readDisableSources, updatePackOverride, updateRuleIds } from '../services/ruleManager';
+import { packNodeState, setBlockedPacks, togglePack } from '../commands/ruleToggles';
+
+/**
+ * Settings the form never writes directly: pack and rule switches go through
+ * the same code as the Rules view (ruleToggles, ruleManager).
+ */
+const SWITCH_SETTINGS = new Set([
+  'enableDefaultRules',
+  'blockedPacks',
+  'customRules.enabled',
+  'packOverrides',
+  'disabledRules',
+  'customRules.disabledRules',
+]);
 
 /**
  * Provides a webview-based settings panel for SentriFlow configuration
@@ -64,6 +78,12 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         case 'setPackVendor':
           await this._setPackVendor(message.pack, message.vendor, message.disabled);
           break;
+        case 'togglePack':
+          await this._togglePack(message.pack);
+          break;
+        case 'setBlockedPacks':
+          await this._setBlockedPacks(message.packs);
+          break;
       }
     });
 
@@ -97,24 +117,28 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       disabledRules: Array.from(this._getDisabledRulesSet()),
     };
 
-    // Build pack list
+    // Build pack list; each pack shows the state of its Rules view node
     const packs = [];
     const defaultPack = this._getDefaultPack();
+    const defaultState = packNodeState(defaultPack.name);
     packs.push({
       name: defaultPack.name,
       isDefault: true,
       ruleCount: this._getAllRules().length,
-      isEnabled: settings.enableDefaultRules,
+      isEnabled: defaultState !== 'disabled',
+      isPartial: defaultState === 'partial',
       vendors: this._getVendorsForPack(defaultPack.name),
       disabledVendors: settings.packOverrides[defaultPack.name]?.disabledVendors ?? [],
     });
 
     for (const [name, pack] of this._getRegisteredPacks()) {
+      const packState = packNodeState(name);
       packs.push({
         name,
         isDefault: false,
         ruleCount: pack.rules.length,
-        isEnabled: !settings.blockedPacks.includes(name),
+        isEnabled: packState !== 'disabled',
+        isPartial: packState === 'partial',
         vendors: this._getVendorsForPack(name),
         disabledVendors: settings.packOverrides[name]?.disabledVendors ?? [],
       });
@@ -186,7 +210,8 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       : vscode.ConfigurationTarget.Global;
   }
 
-  private async _updateSetting(key: string, value: unknown): Promise<void> {
+  private async _updateSetting(key: unknown, value: unknown): Promise<void> {
+    if (typeof key !== 'string' || SWITCH_SETTINGS.has(key)) return;
     const config = vscode.workspace.getConfiguration('sentriflow');
     await config.update(key, value, this._getConfigTarget());
     await this._sendSettings();
@@ -202,6 +227,20 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   private async _enableRule(ruleId: unknown): Promise<void> {
     if (typeof ruleId !== 'string' || ruleId.length === 0) return;
     await updateRuleIds(undefined, { enable: [ruleId] });
+    await this._sendSettings();
+  }
+
+  /** A pack switch: Enable or Disable on the pack, as the Rules view does. */
+  private async _togglePack(pack: unknown): Promise<void> {
+    if (typeof pack !== 'string' || pack.length === 0) return;
+    await togglePack(pack);
+    await this._sendSettings();
+  }
+
+  /** The "Blocked packs" field: each added or removed pack goes through the pack switch. */
+  private async _setBlockedPacks(packs: unknown): Promise<void> {
+    if (!Array.isArray(packs)) return;
+    await setBlockedPacks(packs.filter((p): p is string => typeof p === 'string'));
     await this._sendSettings();
   }
 
@@ -442,7 +481,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   <div class="setting-row">
     <div class="setting-label">
       Blocked Packs
-      <div class="setting-description">Comma-separated list of pack names to block</div>
+      <div class="setting-description">Comma-separated names of packs to turn off</div>
     </div>
     <input type="text" id="blockedPacksInput" class="setting-input" placeholder="pack-name-1, pack-name-2">
   </div>
@@ -538,9 +577,8 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         .map(p => p.trim())
         .filter(p => p.length > 0);
       vscode.postMessage({
-        command: 'updateSetting',
-        key: 'blockedPacks',
-        value: packsArray,
+        command: 'setBlockedPacks',
+        packs: packsArray,
       });
     });
 
@@ -587,30 +625,18 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         nameSpan.textContent = pack.name;
         const infoSpan = document.createElement('span');
         infoSpan.className = 'pack-info';
-        infoSpan.textContent = ' (' + pack.ruleCount + ' rules)';
+        infoSpan.textContent = ' (' + pack.ruleCount + ' rules' + (pack.isPartial ? ', partly disabled' : '') + ')';
         nameContainer.appendChild(nameSpan);
         nameContainer.appendChild(infoSpan);
 
         const toggle = document.createElement('div');
         toggle.className = 'toggle' + (pack.isEnabled ? ' active' : '');
+        toggle.title = pack.isEnabled ? 'Disable the pack' : 'Enable the pack';
         toggle.addEventListener('click', () => {
-          if (pack.isDefault) {
-            vscode.postMessage({
-              command: 'updateSetting',
-              key: 'enableDefaultRules',
-              value: !pack.isEnabled,
-            });
-          } else {
-            const blockedPacks = currentSettings.blockedPacks || [];
-            const newBlockedPacks = pack.isEnabled
-              ? [...blockedPacks, pack.name]
-              : blockedPacks.filter(p => p !== pack.name);
-            vscode.postMessage({
-              command: 'updateSetting',
-              key: 'blockedPacks',
-              value: newBlockedPacks,
-            });
-          }
+          vscode.postMessage({
+            command: 'togglePack',
+            pack: pack.name,
+          });
         });
 
         header.appendChild(nameContainer);

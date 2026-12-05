@@ -40,6 +40,12 @@ const STATUS_SUFFIX: Record<RuleState, string> = {
   disabled: ' (disabled)',
   partial: ' (partly disabled)',
 };
+/** A pack's state in the Show Rule Packs list, as its Rules view node shows it. */
+const PACK_STATUS: Record<RuleState, string> = {
+  enabled: 'Enabled',
+  disabled: 'Disabled',
+  partial: 'Partly disabled',
+};
 
 // ============================================================================
 // Logging Helpers
@@ -88,10 +94,10 @@ export async function cmdShowRulePacks(): Promise<void> {
     action: 'selectPack',
   });
 
-  // Add default pack
+  // Add default pack; every pack shows its state, as its Rules view node does
   items.push({
     label: `$(package) ${DEFAULT_PACK_NAME}`,
-    description: `${allRules.length} rules | Priority: 0`,
+    description: `${allRules.length} rules | Priority: 0 | ${PACK_STATUS[packNodeState(DEFAULT_PACK_NAME)]}`,
     detail: `Built-in rules | Vendors: all`,
     packName: DEFAULT_PACK_NAME,
     action: 'selectPack',
@@ -107,7 +113,7 @@ export async function cmdShowRulePacks(): Promise<void> {
 
     items.push({
       label: `$(package) ${name}`,
-      description: `${pack.rules.length} rules | Priority: ${pack.priority}`,
+      description: `${pack.rules.length} rules | Priority: ${pack.priority} | ${PACK_STATUS[packNodeState(name)]}`,
       detail: `${pack.publisher} | v${pack.version} | Vendors: ${vendorSummary}${
         pack.disables?.all ? ' | Disables defaults' : ''
       }`,

@@ -199,6 +199,21 @@ export function groupStateOf(
   return combine(rules.map((rule) => ruleState(rule, pack, defaultPack, sources)));
 }
 
+/**
+ * A pack's state as its Rules view node, Toggle Pack, Show Rule Packs and the
+ * Settings view show it: disabled when its own switch is off (`packsOff`),
+ * otherwise the state of its rules.
+ */
+export function packStateOf(
+  rules: readonly IRule[],
+  pack: string,
+  defaultPack: string,
+  sources: DisableSources,
+): RuleState {
+  if (sources.packsOff.has(pack)) return 'disabled';
+  return groupStateOf(rules, pack, defaultPack, sources);
+}
+
 /** A rule together with the pack it comes from (the By Tag section mixes packs). */
 export interface PackedRule {
   readonly rule: IRule;

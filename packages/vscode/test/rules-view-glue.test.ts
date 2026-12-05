@@ -16,6 +16,8 @@ const { RulesTreeProvider } = await import('../src/providers/RulesTreeProvider')
 const commands = await import('../src/commands/rules');
 const toggles = await import('../src/commands/ruleToggles');
 const packManager = await import('../src/services/packManager');
+const packsCommands = await import('../src/commands/packs');
+const { SettingsWebviewProvider } = await import('../src/providers/SettingsWebviewProvider');
 const { allRules, getRulesByVendor } = await import('@sentriflow/rules-default');
 
 const DEFAULT = 'sf-default';
@@ -660,5 +662,128 @@ describe('blocked packs and their requests', () => {
     const big: RulePack = { name: 'Big', version: '1', publisher: 't', priority: 1, rules: [rule('B-1', 'cisco-ios', 'A'), rule('B-2', 'cisco-ios', 'A')] };
     expect(packManager.addRegisteredPack(big, 1)).toEqual({ ok: false, error: "Pack 'Big' has too many rules (2). Maximum allowed: 1" });
     expect(registeredPacks.has('Big')).toBe(false);
+  });
+});
+
+describe('pack switches: one code path, and what their messages count', () => {
+  const asker = (name: string, disables: RulePack['disables']): RulePack => ({
+    name,
+    version: '1',
+    publisher: 't',
+    priority: 10,
+    rules: [rule(`${name}-1`, 'cisco-ios', 'A')],
+    disables,
+  });
+
+  it('the request warning names only packs that are not blocked', async () => {
+    registeredPacks.set('A', asker('A', { all: true }));
+    registeredPacks.set('B', asker('B', { all: true }));
+    scopes.workspace['blockedPacks'] = ['A'];
+    await commands.cmdEnableTreeItem(packNode());
+    expect(warnings()).toEqual([
+      `SENTRIFLOW: ${allRules.length} built-in rules stay off because the rule pack 'B' asks to disable them. Disable that pack to run them.`,
+    ]);
+  });
+
+  it('Show Rule Packs shows each pack in the state of its Rules view node', async () => {
+    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule('X-1', 'cisco-ios', 'A')] });
+    scopes.workspace['blockedPacks'] = ['X'];
+    scopes.workspace['disabledRules'] = [R_IOS.id];
+    quickPick.answer = () => undefined;
+    await packsCommands.cmdShowRulePacks();
+    const description = (pack: string): string | undefined =>
+      find(quickPick.shown, (i) => i['packName'] === pack && i['action'] === 'selectPack', pack).description;
+    expect(description('X')).toBe('1 rules | Priority: 300 | Disabled');
+    expect(description(DEFAULT)).toBe(`${allRules.length} rules | Priority: 0 | Partly disabled`);
+    scopes.workspace['blockedPacks'] = [];
+    scopes.workspace['disabledRules'] = [];
+    await packsCommands.cmdShowRulePacks();
+    expect(description('X')).toBe('1 rules | Priority: 300 | Enabled');
+    expect(description(DEFAULT)).toBe(`${allRules.length} rules | Priority: 0 | Enabled`);
+  });
+
+  it('after a pack switch flip, rules off for some vendors only are counted apart', async () => {
+    const nxos = allRules.filter((r) => {
+      const vendors = Array.isArray(r.vendor) ? r.vendor : [r.vendor];
+      return vendors.includes('cisco-nxos');
+    });
+    const off = nxos.filter((r) => !Array.isArray(r.vendor) || r.vendor.length === 1).length;
+    const partly = nxos.length - off;
+    expect(off).toBeGreaterThan(0);
+    expect(partly).toBeGreaterThan(0);
+    scopes.workspace['enableDefaultRules'] = false;
+    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-nxos'] } };
+    await commands.cmdEnableTreeItem(packNode());
+    expect(infos()).toEqual([
+      `SENTRIFLOW: Pack 'sf-default' enabled - its own vendor, category and rule switches keep ${off} rules off and ${partly} rules partly off (off for some of their vendors); Enable the pack again to turn them on`,
+    ]);
+  });
+
+  /** The Settings view, with a fake webview that records what it posts. */
+  function settingsView(): { send: (message: Record<string, unknown>) => Promise<void>; posted: unknown[] } {
+    const view = new SettingsWebviewProvider(undefined as never);
+    view.initialize(() => defaultPack, () => registeredPacks, () => allRules, ruleManager.getDisabledRulesSet);
+    let handler: (message: unknown) => Promise<void> = async () => undefined;
+    const posted: unknown[] = [];
+    const webviewView = {
+      webview: {
+        options: {},
+        html: '',
+        onDidReceiveMessage: (h: (message: unknown) => Promise<void>) => {
+          handler = h;
+          return { dispose() {} };
+        },
+        postMessage: async (message: unknown) => {
+          posted.push(message);
+          return true;
+        },
+      },
+    };
+    view.resolveWebviewView(webviewView as never, {} as never, {} as never);
+    return { send: (message) => handler(message), posted };
+  }
+
+  it('the Settings view pack switch is the Rules view Disable and Enable on the pack', async () => {
+    scopes.workspace['disabledRules'] = [R_IOS.id];
+    const { send } = settingsView();
+    await send({ command: 'togglePack', pack: DEFAULT });
+    expect(packNode().state).toBe('disabled');
+    expect(effective('enableDefaultRules')).toBe(false);
+    expect(infos()).toEqual(['SENTRIFLOW: Default rules disabled']);
+    messages.length = 0;
+    await send({ command: 'togglePack', pack: DEFAULT });
+    // a round trip: the rule disabled by id stays off
+    expect(packNode().state).toBe('partial');
+    expect(effective('disabledRules')).toEqual([R_IOS.id]);
+    expect(infos()[0]).toStartWith("SENTRIFLOW: Pack 'sf-default' enabled - its own vendor, category and rule switches keep 1 rule off");
+  });
+
+  it('the Settings view Blocked packs field turns packs off and on through the pack switch', async () => {
+    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule('X-1', 'cisco-ios', 'A')] });
+    scopes.user['blockedPacks'] = ['Old'];
+    const { send } = settingsView();
+    await send({ command: 'setBlockedPacks', packs: ['Old', 'X', 'Later'] });
+    expect(effective('blockedPacks')).toEqual(['Old', 'X', 'Later']);
+    expect(packNode('X').state).toBe('disabled');
+    expect(scanIds('cisco-ios')).not.toContain('X-1');
+    expect(infos()).toEqual(["SENTRIFLOW: Pack 'X' disabled"]);
+    messages.length = 0;
+    await send({ command: 'setBlockedPacks', packs: [DEFAULT] });
+    // the built-in pack is turned off by its own switch; the others come off the list
+    expect(effective('enableDefaultRules')).toBe(false);
+    expect(effective('blockedPacks')).toEqual([]);
+    expect(scopes.workspace['blockedPacks']).toEqual([]);
+    expect(scanIds('cisco-ios')).toEqual(['X-1']);
+    expect(infos()).toEqual(['SENTRIFLOW: Default rules disabled', "SENTRIFLOW: Pack 'X' enabled"]);
+  });
+
+  it('the Settings view never writes a pack or rule switch directly', async () => {
+    const { send } = settingsView();
+    for (const key of ['enableDefaultRules', 'blockedPacks', 'customRules.enabled', 'packOverrides', 'disabledRules', 'customRules.disabledRules']) {
+      await send({ command: 'updateSetting', key, value: key === 'enableDefaultRules' || key === 'customRules.enabled' ? false : ['Z'] });
+    }
+    expect(scopes.workspace).toEqual({});
+    await send({ command: 'updateSetting', key: 'treeGrouping', value: 'category' });
+    expect(scopes.workspace).toEqual({ treeGrouping: 'category' });
   });
 });
