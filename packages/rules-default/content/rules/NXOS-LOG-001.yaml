@@ -4,7 +4,7 @@ checks: |
 
   The rule does not check that the server can be reached, which severities it receives, or the logging source interface; NXOS-LOG-003 reads the last.
 why: |
-  Cisco's NX-OS 10.6(x) System Management Configuration Guide lists syslog server logging as disabled by default; out of the box the switch shows its messages on terminal sessions and writes them to its own log file. The NX-OS Hardening Guide asks you to send logs to a remote syslog server, so that events from many devices, security events included, can be lined up and examined together. It adds that syslog travels over UDP (User Datagram Protocol), unencrypted and without reliable delivery, so it needs the same safeguards as other management traffic, for example encryption or an out-of-band path.
+  Cisco's NX-OS 10.6(x) System Management Configuration Guide lists syslog server logging as disabled by default; out of the box the switch shows its messages on terminal sessions and writes them to its own log file. The NX-OS Hardening Guide asks you to send logs to a remote syslog server, so that events from many devices, security events included, can be lined up and examined together. It adds that syslog travels over UDP (User Datagram Protocol), unencrypted and without reliable delivery, so it needs the same safeguards as other management traffic, such as encryption or an out-of-band path.
 sources:
   - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): System Message Logging, Overview"
     url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-system-message-logging-10x.html
