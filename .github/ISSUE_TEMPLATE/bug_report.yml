@@ -7,11 +7,12 @@ body:
       value: |
         Thanks for reporting a bug. For wrong rule results (false positives or negatives) please use the "False positive / false negative" form instead.
         **Never paste real passwords, keys, SNMP communities or other secrets. Redact them first.**
-  - type: input
+  - type: textarea
     id: version
     attributes:
       label: SentriFlow version
-      description: Run `sentriflow version` and paste its output.
+      description: Run `sentriflow version` and paste its output. For the VS Code extension, give the extension version (Extensions view) instead.
+      render: text
     validations:
       required: true
   - type: dropdown

@@ -106,6 +106,29 @@ describe('sentriflow version', () => {
     }
   });
 
+  test('an unknown vendor given through -v gets the hint too', () => {
+    write('edge.cfg', CONFIG);
+    for (const args of [['-v', 'edge.cfg'], ['-v', '-V', 'edge.cfg'], ['edge.cfg', '--vendor', 'nope']]) {
+      const r = run(args, undefined, dir);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('Unknown vendor');
+      expect(r.err).toContain(VENDOR_HINT);
+    }
+    const s = run(['sanitize', 'edge.cfg', '-v', 'nope'], undefined, dir);
+    expect(s.code).toBe(2);
+    expect(s.err).toContain(VENDOR_HINT);
+  });
+
+  test('a valid vendor error-free scan prints no hint', () => {
+    write('edge.cfg', CONFIG);
+    expect(run(['edge.cfg', '-v', 'cisco-ios'], undefined, dir).err).not.toContain(VENDOR_HINT);
+  });
+
+  test('-- does not escape the word version', () => {
+    write('version', CONFIG);
+    expect(run(['--', 'version'], undefined, dir).out.startsWith('SentriFlow CLI')).toBe(true);
+  });
+
   test('--help names the version and the command', () => {
     const r = run(['--help']);
     expect(r.out).toContain(`SentriFlow Network Configuration Validator, version ${cliPkg.version}`);

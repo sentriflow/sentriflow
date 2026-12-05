@@ -58,7 +58,7 @@ import { loadCliSuppressions, printSuppressionSummary, suppressedToJson } from '
 import type { CliSuppressor } from './src/suppressions';
 import { loadPlugins, pluginRequestsFromEnv } from './src/plugins';
 import { registerSanitizeCommand } from './src/sanitize';
-import { registerVersionCommand, runtimeVersions, withVendorHint } from './src/versionInfo';
+import { VENDOR_HINT, registerVersionCommand, runtimeVersions, withVendorHint } from './src/versionInfo';
 import { builtInRuleIds } from '@sentriflow/rules-default';
 import type { PackLoaderPlugin } from './src/plugins';
 import { redactPaths } from './src/errorText';
@@ -894,6 +894,17 @@ program
 
       // File mode - Require at least one file for scanning (FR-014)
       if (files.length === 0) {
+        // `-v edge.cfg` makes the file name the vendor and leaves nothing to scan: say so, not just print help.
+        if (options.vendor !== 'auto') {
+          try {
+            getVendor(options.vendor);
+          } catch {
+            console.error(`Error: Unknown vendor '${options.vendor}'`);
+            console.error(`Available vendors: ${getAvailableVendors().join(', ')}, auto`);
+            console.error(VENDOR_HINT);
+            process.exit(2);
+          }
+        }
         program.help();
         return;
       }
@@ -952,6 +963,7 @@ program
           } catch {
             console.error(`Error: Unknown vendor '${options.vendor}'`);
             console.error(`Available vendors: ${getAvailableVendors().join(', ')}, auto`);
+            console.error(VENDOR_HINT);
             process.exit(2);
           }
         }
@@ -1192,6 +1204,7 @@ program
           console.error(
             `Available vendors: ${getAvailableVendors().join(', ')}, auto`
           );
+          console.error(VENDOR_HINT);
           process.exit(2);
         }
       }

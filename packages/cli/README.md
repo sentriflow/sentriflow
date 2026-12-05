@@ -68,10 +68,6 @@ Arguments:
   files                           Path(s) to configuration file(s) (supports
                                   multiple files)
 
-Options:
-  -V, --version                   output the version number
-  ...
-
 Commands:
   sanitize [options] <file>       Print a config with secrets and identity
                                   replaced, and a report by category on stderr
@@ -79,7 +75,7 @@ Commands:
                                   versions and the number of built-in rules
 ```
 
-Run `sentriflow --help` for every option. Use `-` as the file to read from stdin.
+The head of `sentriflow --help` is shown above; run it for every option. Use `-` as the file to read from stdin.
 
 ### Version
 
@@ -94,7 +90,7 @@ Node.js           22.23.5
 ```
 <!-- rule-sample:end -->
 
-Under Bun, the last line also names the Bun version, for example `Node.js           24.3.0 (Bun 1.3.4)`. `-v` is short for `--vendor`, not for the version: without a value the CLI prints a hint pointing to `-V`. A file named `version` in the current directory is scanned as `./version`.
+Under Bun, the last line also names the Bun version, for example `Node.js           24.3.0 (Bun 1.3.4)`. `-v` is short for `--vendor`, not for the version: without a value the CLI prints a hint pointing to `-V`. A file named `version` in the current directory is scanned as `./version`; `--` does not escape the word, so `sentriflow -- version` still prints the version block and scans nothing.
 
 ### Output Options
 
