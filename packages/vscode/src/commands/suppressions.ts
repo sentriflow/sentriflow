@@ -9,7 +9,7 @@
 import * as vscode from 'vscode';
 import { getState } from '../state/context';
 import { runScan } from '../services/scanner';
-import { SUPPRESSION_FILE_NAME } from '@sentriflow/core';
+import { SUPPRESSION_FILE_NAME, matchSuppressionGlob } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { basename } from 'node:path';
 import type { Suppression } from '../services/suppressionManager';
@@ -20,6 +20,7 @@ import {
   ALL_RULES,
   coveredByWrites,
   planPathSuppressions,
+  relativeToSuppressionFile,
   rulesWithFindings,
   suppressPathsMessage,
   withoutSuppressedFindings,
@@ -382,8 +383,8 @@ export async function cmdRemoveSuppression(item: SuppressionTreeItem): Promise<v
     if (removed) {
       log(`Removed suppression: ${suppression.ruleId} in ${suppression.filePath}`);
 
-      // Trigger rescan for the affected file
-      await rescanFileByPath(suppression.filePath);
+      // Scan again the files the entry applied to, open or not
+      await rescanAfterRemoval([suppression]);
     } else {
       vscode.window.showWarningMessage('SentriFlow: Suppression not found');
     }
@@ -409,6 +410,7 @@ export async function cmdClearFileSuppressions(item: SuppressionTreeItem): Promi
   }
 
   try {
+    const removed = state.suppressionManager.getAllSuppressions().get(filePath) ?? [];
     const count = await state.suppressionManager.clearFileSuppressions(filePath);
 
     if (count > 0) {
@@ -417,8 +419,8 @@ export async function cmdClearFileSuppressions(item: SuppressionTreeItem): Promi
         `SentriFlow: Removed ${count} suppression${count !== 1 ? 's' : ''} from file`
       );
 
-      // Trigger rescan for the affected file
-      await rescanFileByPath(filePath);
+      // Scan again the files the entries applied to, open or not
+      await rescanAfterRemoval(removed);
     } else {
       vscode.window.showInformationMessage('SentriFlow: No suppressions to clear in this file');
     }
@@ -457,9 +459,8 @@ export async function cmdClearAllSuppressions(): Promise<void> {
   }
 
   try {
-    // Get all affected files before clearing
-    const allSuppressions = state.suppressionManager.getAllSuppressions();
-    const affectedFiles = Array.from(allSuppressions.keys());
+    // The entries, before clearing: the files they applied to are scanned again
+    const removed = [...state.suppressionManager.getAllSuppressions().values()].flat();
 
     const count = await state.suppressionManager.clearAllSuppressions();
 
@@ -469,10 +470,7 @@ export async function cmdClearAllSuppressions(): Promise<void> {
         `SentriFlow: Removed all ${count} suppression${count !== 1 ? 's' : ''}`
       );
 
-      // Trigger rescan for all affected files
-      for (const filePath of affectedFiles) {
-        await rescanFileByPath(filePath);
-      }
+      await rescanAfterRemoval(removed);
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -493,34 +491,31 @@ export function cmdFocusSuppressionsView(): void {
 // ============================================================================
 
 /**
- * Find and rescan a file by its relative path.
+ * After suppressions were removed: scan again every file showing diagnostics
+ * that one of them applied to, as a scan matches entries, so the findings it
+ * hid come back at once. Files that are not open (scanned from the Explorer)
+ * are read from disk. Like scans on edit, this shows nothing.
  */
-async function rescanFileByPath(filePath: string): Promise<void> {
-  const workspaceFolders = vscode.workspace.workspaceFolders;
-  if (!workspaceFolders || workspaceFolders.length === 0) {
-    return;
-  }
-
-  // Try to find and rescan the document
-  for (const folder of workspaceFolders) {
-    const uri = vscode.Uri.joinPath(folder.uri, filePath);
-
-    // Check if document is open
-    const openDoc = vscode.workspace.textDocuments.find(
-      (doc) => doc.uri.toString() === uri.toString()
-    );
-
-    if (openDoc) {
-      runScan(openDoc, true);
-      return;
+async function rescanAfterRemoval(
+  removed: ReadonlyArray<Pick<Suppression, 'suppressionFile' | 'entry'>>
+): Promise<void> {
+  if (removed.length === 0) return;
+  const state = getState();
+  const uris: vscode.Uri[] = [];
+  state.diagnosticCollection.forEach((uri) => {
+    if (uri.scheme !== 'file') return;
+    const applied = removed.some((r) => {
+      const rel = relativeToSuppressionFile(r.suppressionFile, uri.fsPath);
+      return rel !== undefined && matchSuppressionGlob(r.entry.file, rel);
+    });
+    if (applied) uris.push(uri);
+  });
+  for (const uri of uris) {
+    try {
+      const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+      runScan(open ?? (await vscode.workspace.openTextDocument(uri)), true);
+    } catch (err) {
+      log(`Cannot rescan ${uri.fsPath}: ${err instanceof Error ? err.message : String(err)}`);
     }
-  }
-
-  // Document not open - clear diagnostics for the file
-  // The diagnostics will be recalculated when the file is opened
-  for (const folder of workspaceFolders) {
-    const uri = vscode.Uri.joinPath(folder.uri, filePath);
-    const state = getState();
-    state.diagnosticCollection.delete(uri);
   }
 }

@@ -16,7 +16,7 @@ import type { PickItem } from './fake-vscode';
 import type { ExtensionState } from '../src/state/context';
 
 const { initState, disposeState, getState, isStateInitialized } = await import('../src/state/context');
-const { cmdSuppressInExplorer, cmdRemoveSuppression, cmdClearFileSuppressions, folderNeededText, ALL_RULES_DETAIL } =
+const { cmdSuppressInExplorer, cmdRemoveSuppression, cmdClearFileSuppressions, cmdClearAllSuppressions, folderNeededText, ALL_RULES_DETAIL } =
   await import('../src/commands/suppressions');
 const scanning = await import('../src/commands/scanning');
 const { SuppressionManager } = await import('../src/services/suppressionManager');
@@ -603,5 +603,52 @@ describe('names with glob characters, two-dot names and links', () => {
     await cmdSuppressInExplorer(uriOf(join(w, 'a.cfg')));
     expect(messages.map((m) => m.text)).toEqual(['SentriFlow: Already suppressed: 1 rule for a.cfg']);
     expect(findings(join(w, 'a.cfg'))).toEqual(before);
+  });
+});
+
+describe('removing a suppression brings the findings back at once, also in files that are not open', () => {
+  test('Remove on a folder entry, Clear on an All rules entry for an escaped name, Clear All', async () => {
+    const w = project({ 'lab/a.cfg': undefined, 'lab?/b.cfg': undefined, 'c.cfg': undefined });
+    folders = [w];
+    const files = [join(w, 'lab', 'a.cfg'), join(w, 'lab?', 'b.cfg'), join(w, 'c.cfg')];
+    await scan(...files);
+    const before = files.map(findings);
+    const manager = getState().suppressionManager;
+    const tree = new SuppressionsTreeProvider();
+    tree.setSuppressionManager(manager);
+
+    pick('NET-AAA-003');
+    reasons = ['lab'];
+    await cmdSuppressInExplorer(uriOf(join(w, 'lab')));
+    expect(findings(files[0] ?? '')).not.toContain('NET-AAA-003');
+    const labNode = tree.getChildren().find((n) => n.filePath === 'lab/**');
+    const labEntry = labNode?.children?.[0];
+    if (labEntry === undefined) throw new Error('no lab entry');
+    await cmdRemoveSuppression(labEntry);
+    expect(files.map(findings)).toEqual(before);
+
+    pick('*');
+    reasons = ['odd'];
+    await cmdSuppressInExplorer(uriOf(join(w, 'lab?')));
+    expect(findings(files[1] ?? '')).toEqual([]);
+    await cmdClearFileSuppressions({ filePath: 'lab\\?/**' });
+    expect(files.map(findings)).toEqual(before);
+
+    pick('*');
+    reasons = ['all'];
+    await cmdSuppressInExplorer(uriOf(w));
+    expect(files.map(findings)).toEqual([[], [], []]);
+    const warn = fake.window as unknown as Record<string, unknown>;
+    const said = warn['showWarningMessage'];
+    warn['showWarningMessage'] = async (text: string, ...rest: unknown[]) => {
+      messages.push({ kind: 'warning', text });
+      return rest.includes('Clear All') ? 'Clear All' : undefined;
+    };
+    try {
+      await cmdClearAllSuppressions();
+    } finally {
+      warn['showWarningMessage'] = said;
+    }
+    expect(files.map(findings)).toEqual(before);
   });
 });
