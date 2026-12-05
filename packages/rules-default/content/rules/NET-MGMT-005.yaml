@@ -4,7 +4,7 @@ checks: |
 
   `no ip http server` and `no ip http secure-server` do not start with `ip http`, so they are not read, and a configuration with no `ip http` line gets no result. CISCO-SVC-002 does not report the HTTP server.
 why: |
-  Cisco IOS XE runs its web user interface (web UI) when `ip http server` or `ip http secure-server` is configured. In its security advisory on vulnerabilities in the IOS XE web UI feature, Cisco says it is aware of active exploitation, and strongly recommends turning the HTTP Server feature off on every system that faces the internet. If both the HTTP and HTTPS servers are in use, you need both `no ip http server` and `no ip http secure-server` to disable it.
+  Cisco IOS XE runs its web user interface (web UI) when `ip http server` or `ip http secure-server` is configured. In its security advisory on vulnerabilities in the IOS XE web UI feature, Cisco says it is aware of active exploitation, and strongly recommends that the HTTP Server feature be turned off on every system that faces the internet, or that access to it be limited to trusted source addresses. If both the HTTP and HTTPS servers are in use, you need both `no ip http server` and `no ip http secure-server` to disable it.
 
   Cisco's IOS hardening guide says to disable any unnecessary service, and gives the same two commands for the HTTP and HTTPS servers.
 sources:

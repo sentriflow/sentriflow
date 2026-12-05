@@ -6,7 +6,7 @@ checks: |
 
   NET-TRUNK-001 is a subset of this check: it reports the same missing line as a `warning`, but only on trunks whose description names a non-Cisco device. On those trunks both rules report.
 why: |
-  Dynamic Trunking Protocol (DTP) is the Cisco proprietary protocol that switch ports use to negotiate a trunk. Cisco's VLAN configuration guide says a port in `switchport mode trunk` still sends DTP frames, and that DTP does not work with non-Cisco switches. It also warns that some internetworking devices may mishandle DTP frames as they forward them, at the risk of misconfigurations.
+  Dynamic Trunking Protocol (DTP) is the Cisco proprietary protocol that switch ports use to negotiate a trunk. Cisco's VLAN configuration guide says a port in `switchport mode trunk` still sends DTP frames, and that DTP does not work with non-Cisco switches. It also warns that some internetworking devices may mishandle DTP frames as they forward them, which could lead to misconfigurations.
 
   `switchport nonegotiate` keeps the port trunking but stops it from sending DTP frames, and the other end must be configured as a trunk by hand. According to the guide, it is commonly used on manually configured trunks, particularly where the other end is a non-Cisco device or where security calls for it. Cisco's campus design guide recommends setting trunks between switches to on with no negotiation, which can save seconds of outage when a failed link or node is restored.
 sources:
