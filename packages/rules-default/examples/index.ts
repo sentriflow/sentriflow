@@ -100,12 +100,13 @@ export const RULE_EXAMPLES: Readonly<Record<string, RuleExample>> = {
  switchport access vlan 10
  spanning-tree portfast disable
 `,
-        // BPDU guard too, so NET-ACCESS-004 passes this config as well.
-        pass: `interface GigabitEthernet1/0/2
+        // PortFast from the global default; global BPDU guard too, so
+        // NET-ACCESS-004 passes this config as well.
+        pass: `spanning-tree portfast default
+spanning-tree portfast bpduguard default
+interface GigabitEthernet1/0/2
  switchport mode access
  switchport access vlan 10
- spanning-tree portfast
- spanning-tree bpduguard enable
 `,
     },
     'JSON-CISCO-004': {

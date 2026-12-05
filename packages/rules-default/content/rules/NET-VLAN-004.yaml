@@ -2,6 +2,8 @@ title: "VTP versions 1 and 2 should run only in transparent or off mode"
 checks: |
   Reads each `vtp version` line on Cisco IOS and NX-OS. `vtp version 1` and `vtp version 2` are a `warning`, at that line, unless the last `vtp mode` line of the configuration is `vtp mode transparent` or `vtp mode off`, alone or for VLANs. `vtp version 3` passes, and so do the other `vtp` lines. Lines are read word by word, in any letter case and with any spacing.
 
+  On NX-OS, VTP runs in transparent mode unless a `vtp mode` line says otherwise, and the default is not printed, so a configuration with no `vtp mode` line passes there; `vtp mode server` or `client` is judged as on IOS. A configuration is read as NX-OS when it has NX-OS statements such as `feature vtp`, which NX-OS needs before any `vtp` command.
+
   A configuration with no `vtp version` line gets no finding, so a switch that runs the default version 1 without a `vtp version` line is not found. The VTP domain and password are not judged.
 why: |
   VLAN Trunking Protocol (VTP) sends a change made to the VLAN configuration on a VTP server to every device in the VTP domain. Cisco's VLAN configuration guide says VTP operates in version 1 by default, and versions 2 and 3 are disabled by default.

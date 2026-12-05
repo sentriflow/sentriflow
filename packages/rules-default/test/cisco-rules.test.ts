@@ -1160,12 +1160,12 @@ describe('Cisco Rules Integration', () => {
     const engine = new RuleEngine();
 
     test('allCiscoRules array should contain all expected rules', () => {
-        // 23 open rules (NET-VLAN-001 removed) + 14 ported rules
+        // 23 open rules (NET-VLAN-001 removed) + JSON-CISCO-002 (was a JSON rule) + 14 ported rules
         // + 5 reference rules on the symbol table
         // + 2 secret storage rules
         // + 2 more ported rules
         // + CISCO-MGMT-009
-        expect(allCiscoRules.length).toBe(47);
+        expect(allCiscoRules.length).toBe(48);
     });
 
     test('compliant configuration should pass all rules', () => {

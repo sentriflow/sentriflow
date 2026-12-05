@@ -89,4 +89,4 @@
   title: A VLAN's name line must not be empty
   vendor: cisco-ios
   removedIn: 0.14.0
-  reason: Removed in 0.14.0 because it reported only a name line with no value, which IOS rejects as an incomplete command, so it could not fail on a configuration a switch writes.
+  reason: Removed in 0.14.0 because it reported only a name line with no value under a VLAN on Cisco IOS and NX-OS, which IOS rejects as an incomplete command, so it could not fail on a configuration a switch writes.

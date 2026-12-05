@@ -423,6 +423,18 @@ const BPDUGUARD_DEFAULT_FORMS = [
   ['spanning-tree', 'portfast', 'edge', 'bpduguard', 'default'],
 ] as const;
 
+/** Whether a `switchport mode` (the words after it) makes a trunk: `trunk` or `private-vlan trunk ...`. */
+const isTrunkMode = (mode: readonly string[] | undefined): boolean =>
+  mode?.[0] === 'trunk' || (mode?.[0] === 'private-vlan' && mode[1] === 'trunk');
+
+/**
+ * Whether a `switchport mode` is fixed and nontrunking: `access`,
+ * `dot1q-tunnel`, `private-vlan host` or `promiscuous`. A port with no mode
+ * line or a dynamic mode may or may not be trunking, so it is not.
+ */
+const isFixedNontrunkingMode = (mode: readonly string[] | undefined): boolean =>
+  mode !== undefined && mode.length > 0 && mode[0] !== 'dynamic' && !isTrunkMode(mode);
+
 /**
  * Where a port gets PortFast from, or undefined when it does not have it.
  *
@@ -430,20 +442,21 @@ const BPDUGUARD_DEFAULT_FORMS = [
  * on any port, `... trunk` or `... edge trunk`; on a trunk port only the
  * `trunk` forms work. Any other `spanning-tree portfast` interface line
  * (`disable`, `network`) leaves it off. Without an interface line, a port in
- * `switchport mode access` gets PortFast from a global
- * `spanning-tree portfast [edge] default`, which covers nontrunking ports.
+ * a fixed nontrunking mode (see isFixedNontrunkingMode) gets PortFast from a
+ * global `spanning-tree portfast [edge] default`, which covers nontrunking
+ * ports.
  * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_optional_spanning_tree_features.html
  * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst2960x/software/15-2_4_e/command_reference/b_1524e_consolidated_2960x_cr/b_1524e_consolidated_2960x_cr_chapter_0101.html
  */
 const portfastSourceOf = (node: ConfigNode, context: Context | undefined): 'interface' | 'global' | undefined => {
-  const mode = switchportModeOf(node)?.[0];
+  const mode = switchportModeOf(node);
   const args = lastChildArgs(node, ['spanning-tree', 'portfast']);
   if (args !== undefined) {
     const rest = args[0] === 'edge' ? args.slice(1) : args;
-    const on = rest.length === 0 ? mode !== 'trunk' : rest.length === 1 && rest[0] === 'trunk';
+    const on = rest.length === 0 ? !isTrunkMode(mode) : rest.length === 1 && rest[0] === 'trunk';
     return on ? 'interface' : undefined;
   }
-  return mode === 'access' && hasGlobalStatement(context, PORTFAST_DEFAULT_FORMS) ? 'global' : undefined;
+  return isFixedNontrunkingMode(mode) && hasGlobalStatement(context, PORTFAST_DEFAULT_FORMS) ? 'global' : undefined;
 };
 
 /**
@@ -493,6 +506,60 @@ export const AccessBpduGuard: IRule = {
   },
 };
 
+/**
+ * JSON-CISCO-002: Access ports should have spanning-tree portfast enabled
+ *
+ * Judges ports whose last `switchport mode` line is `access`. PortFast is read
+ * as NET-ACCESS-004 reads it (portfastSourceOf): an interface line that turns
+ * it on, or the global `spanning-tree portfast [edge] default`.
+ * `spanning-tree portfast disable` and `network` leave it off.
+ *
+ * This rule was a JSON rule. A JSON rule's check reads only the interface, so
+ * it could not see the global default; it keeps its id, so suppressions and
+ * per-rule settings keep working.
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9300/software/release/17-12/configuration_guide/lyr2/b_1712_lyr2_9300_cg/configuring_optional_spanning_tree_features.html
+ */
+export const AccessPortfast: IRule = {
+  id: 'JSON-CISCO-002',
+  selector: 'interface',
+  vendor: 'cisco-ios',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'info',
+    obu: 'Network Engineering',
+    owner: 'NetOps',
+    description: 'Access ports should have spanning-tree portfast enabled',
+    remediation: "Add 'spanning-tree portfast' to access ports connected to end devices",
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    if (!isPhysicalPort(node.id) || isShutdown(node)) {
+      return { passed: true, message: 'Not applicable.', ruleId: 'JSON-CISCO-002', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    if (switchportModeOf(node)?.[0] !== 'access') {
+      return { passed: true, message: 'Not set to access mode.', ruleId: 'JSON-CISCO-002', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    const portfast = portfastSourceOf(node, context);
+    if (portfast === 'interface') {
+      return { passed: true, message: 'PortFast is enabled on the interface.', ruleId: 'JSON-CISCO-002', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+    if (portfast === 'global') {
+      return { passed: true, message: 'PortFast applies from the global "spanning-tree portfast default".', ruleId: 'JSON-CISCO-002', nodeId: node.id, level: 'info', loc: node.loc };
+    }
+
+    return {
+      passed: false,
+      message: `Access port ${node.id} should have spanning-tree portfast enabled`,
+      ruleId: 'JSON-CISCO-002',
+      nodeId: node.id,
+      level: 'info',
+      loc: node.loc,
+      remediation: "Add 'spanning-tree portfast' to access ports connected to end devices",
+    };
+  },
+};
+
 // ============================================================================
 // VTP Rules
 // ============================================================================
@@ -505,8 +572,11 @@ export const AccessBpduGuard: IRule = {
  * not erase them. Transparent and off modes disable VTP on the device, so a
  * `vtp version 1` or `2` line fails unless the last `vtp mode` line is
  * `transparent` or `off` (for VLANs). Without a `vtp version` line the rule
- * gives no finding.
+ * gives no finding. NX-OS runs VTP in transparent mode by default and does
+ * not print a default, so on NX-OS a missing `vtp mode` line is transparent;
+ * an explicit `server` or `client` line is judged as on IOS.
  * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
+ * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/layer-2-switching/cisco-nexus-9000-series-nx-os-layer-2-switching-configuration-guide-105x/m-configuring-vtp.html
  */
 export const VtpConfiguration: IRule = {
   id: 'NET-VLAN-004',
@@ -533,6 +603,9 @@ export const VtpConfiguration: IRule = {
     let mode: string[] | undefined;
     for (const statement of globalWordsOf(context)) {
       if (startsWithWords(statement, ['vtp', 'mode'])) mode = statement.slice(2);
+    }
+    if (mode === undefined && isNxosConfiguration(context)) {
+      return { passed: true, message: `VTP version ${version} with no vtp mode line: NX-OS runs VTP in transparent mode by default, so the device does not take VLAN updates.`, ruleId: 'NET-VLAN-004', nodeId: node.id, level: 'info', loc: node.loc };
     }
     const vtpOff = (mode?.[0] === 'transparent' || mode?.[0] === 'off') && (mode.length === 1 || (mode.length === 2 && mode[1] === 'vlan'));
     if (vtpOff) {
@@ -3692,6 +3765,7 @@ export const allCiscoRules: IRule[] = [
   AccessExplicitMode,
   AccessVlanNotOne,
   AccessBpduGuard,
+  AccessPortfast,
   VtpConfiguration,
   VtyNoTelnet,
   VtyExecTimeout,

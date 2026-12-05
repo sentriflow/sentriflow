@@ -48,51 +48,6 @@
       "failureMessage": "Trunk port {nodeId} should have explicit allowed VLAN list"
     },
     {
-      "id": "JSON-CISCO-002",
-      "selector": "interface",
-      "vendor": "cisco-ios",
-      "category": "Network-Segmentation",
-      "metadata": {
-        "level": "info",
-        "obu": "Network Engineering",
-        "owner": "NetOps",
-        "description": "Access ports should have spanning-tree portfast enabled",
-        "remediation": "Add 'spanning-tree portfast' to access ports connected to end devices"
-      },
-      "check": {
-        "type": "and",
-        "conditions": [
-          {
-            "type": "child_matches",
-            "selector": "switchport",
-            "pattern": "^switchport\\s+mode\\s+access\\s*$",
-            "flags": "i"
-          },
-          {
-            "type": "helper",
-            "helper": "cisco.isPhysicalPort",
-            "args": [{ "$ref": "node.id" }]
-          },
-          {
-            "type": "helper",
-            "helper": "isShutdown",
-            "args": [{ "$ref": "node" }],
-            "negate": true
-          },
-          {
-            "type": "not",
-            "condition": {
-              "type": "child_matches",
-              "selector": "spanning-tree",
-              "pattern": "^spanning-tree\\s+portfast(\\s+edge)?(\\s+trunk)?\\s*$",
-              "flags": "i"
-            }
-          }
-        ]
-      },
-      "failureMessage": "Access port {nodeId} has no spanning-tree portfast line; a global spanning-tree portfast default is not read"
-    },
-    {
       "id": "JSON-CISCO-004",
       "selector": "interface",
       "vendor": "cisco-ios",

@@ -366,6 +366,8 @@ const switchingCases: DefectCase[] = [
         config: 'interface GigabitEthernet0/1\n switchport access vlan 10\n switchport mode dot1q-tunnel\n',
         expect: 'pass',
     },
+    { rule: 'NET-ACCESS-001', vendor: 'cisco', name: 'the last mode line counts: access then dynamic auto fails', config: 'interface GigabitEthernet0/1\n switchport access vlan 10\n switchport mode access\n switchport mode dynamic auto\n', expect: { fail: 1, level: 'warning', message: /dynamic auto/ } },
+    { rule: 'NET-ACCESS-001', vendor: 'cisco', name: 'the last mode line counts: dynamic auto then access passes', config: 'interface GigabitEthernet0/1\n switchport access vlan 10\n switchport mode dynamic auto\n switchport mode access\n', expect: 'pass' },
     { rule: 'NET-ACCESS-001', vendor: 'cisco', name: 'a dynamic port without an access VLAN is not judged', config: 'interface GigabitEthernet0/1\n switchport mode dynamic desirable\n', expect: { pass: true, message: /No access VLAN/ } },
 
     // ---- NET-ACCESS-002: judges ports set to access mode ---------------------
@@ -373,6 +375,7 @@ const switchingCases: DefectCase[] = [
     { rule: 'NET-ACCESS-002', vendor: 'cisco', name: 'access-vlan1', config: ACCESS_VLAN1, expect: { fail: 1, level: 'error' } },
     { rule: 'NET-ACCESS-002', vendor: 'cisco', name: 'mixed case and double spaces in the mode line', config: 'interface GigabitEthernet0/1\n Switchport  Mode  ACCESS\n', expect: { fail: 1, level: 'error' } },
     { rule: 'NET-ACCESS-002', vendor: 'cisco', name: 'explicit access VLAN 1 with a tab fails', config: 'interface GigabitEthernet0/1\n switchport mode access\n switchport access\tvlan 1\n', expect: { fail: 1, level: 'error', message: /explicitly uses VLAN 1/ } },
+    { rule: 'NET-ACCESS-002', vendor: 'cisco', name: 'the last mode line counts: access then trunk is not judged', config: 'interface GigabitEthernet0/1\n switchport mode access\n switchport mode trunk\n', expect: { pass: true, message: /Not set to access mode/ } },
     { rule: 'NET-ACCESS-002', vendor: 'cisco', name: 'access VLAN 10 passes', config: 'interface GigabitEthernet0/1\n switchport mode access\n switchport access vlan 10\n', expect: 'pass' },
 
     // ---- NET-ACCESS-004: whole statements and the global defaults -----------
@@ -417,27 +420,53 @@ const switchingCases: DefectCase[] = [
         config: 'spanning-tree portfast edge default\nspanning-tree  portfast  edge  bpduguard  default\ninterface GigabitEthernet0/1\n switchport mode access\n',
         expect: 'pass',
     },
+    {
+        rule: 'NET-ACCESS-004',
+        vendor: 'cisco',
+        name: 'the IOS XE global portfast edge default gives an access port PortFast',
+        config: 'spanning-tree portfast edge default\ninterface GigabitEthernet0/1\n switchport mode access\n',
+        expect: { fail: 1, level: 'warning', message: /global/ },
+    },
+    { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'the last bpduguard line counts: enable then disable fails', config: 'interface GigabitEthernet0/1\n switchport mode access\n spanning-tree portfast\n spanning-tree bpduguard enable\n spanning-tree bpduguard disable\n', expect: { fail: 1, level: 'warning', message: /bpduguard disable/ } },
+    { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'the last bpduguard line counts: disable then enable passes', config: 'interface GigabitEthernet0/1\n switchport mode access\n spanning-tree portfast\n spanning-tree bpduguard disable\n spanning-tree bpduguard enable\n', expect: 'pass' },
+    { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'the global default covers a dot1q-tunnel port', config: 'spanning-tree portfast default\ninterface GigabitEthernet0/1\n switchport access vlan 10\n switchport mode dot1q-tunnel\n', expect: { fail: 1, level: 'warning', message: /global/ } },
+    { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'the global default covers a private-vlan host port', config: 'spanning-tree portfast default\ninterface GigabitEthernet0/1\n switchport private-vlan host-association 100 101\n switchport mode private-vlan host\n', expect: { fail: 1, level: 'warning', message: /global/ } },
+    { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'the global default with global BPDU guard passes a private-vlan host port', config: 'spanning-tree portfast default\nspanning-tree portfast bpduguard default\ninterface GigabitEthernet0/1\n switchport mode private-vlan host\n', expect: 'pass' },
+    { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'the global default does not cover a private-vlan trunk', config: 'spanning-tree portfast default\ninterface GigabitEthernet0/1\n switchport mode private-vlan trunk secondary\n', expect: 'no-failure' },
+    { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'plain portfast on a private-vlan trunk does not work', config: 'interface GigabitEthernet0/1\n switchport mode private-vlan trunk secondary\n spanning-tree portfast\n', expect: 'no-failure' },
+    { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'the global default does not cover a dynamic port', config: 'spanning-tree portfast default\ninterface GigabitEthernet0/1\n switchport mode dynamic auto\n', expect: 'no-failure' },
+    { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'the global default does not cover a port with no mode line', config: 'spanning-tree portfast default\ninterface GigabitEthernet0/1\n switchport access vlan 10\n', expect: 'no-failure' },
     { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'portfast disable overrides the global default', config: 'spanning-tree portfast default\ninterface GigabitEthernet0/1\n switchport mode access\n spanning-tree portfast disable\n', expect: 'no-failure' },
     { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'the global default does not cover a trunk', config: 'spanning-tree portfast default\ninterface GigabitEthernet0/1\n switchport mode trunk\n', expect: 'no-failure' },
     { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'plain portfast on a trunk does not work, so is not judged', config: 'interface GigabitEthernet0/1\n switchport mode trunk\n spanning-tree portfast\n', expect: 'no-failure' },
     { rule: 'NET-ACCESS-004', vendor: 'cisco', name: 'portfast trunk on a trunk needs BPDU guard', config: 'interface GigabitEthernet0/1\n switchport mode trunk\n spanning-tree portfast trunk\n', expect: { fail: 1, level: 'warning' } },
 
-    // ---- JSON-CISCO-002: PortFast on access ports ----------------------------
-    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'portfast-disable', config: PORTFAST_DISABLE, expect: { fail: 1, level: 'info' } },
-    // The register expects no finding here; a JSON rule's check reads only the
-    // interface, so the global line cannot be seen. The message says so.
-    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'global-portfast-default', config: GLOBAL_PORTFAST_DEFAULT, expect: { fail: 1, level: 'info', message: /global spanning-tree portfast default is not read/ } },
+    // ---- JSON-CISCO-002: PortFast on access ports (now a TypeScript rule) ----
+    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'portfast-disable', config: PORTFAST_DISABLE, expect: { fail: 1, level: 'info', message: /should have spanning-tree portfast enabled/, lines: [0] } },
+    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'global-portfast-default', config: GLOBAL_PORTFAST_DEFAULT, expect: 'no-failure' },
+    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'the global default passes with its own message', config: GLOBAL_PORTFAST_DEFAULT, expect: { pass: true, message: /global|Not applicable/ } },
+    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'the IOS XE global portfast edge default passes an access port', config: 'spanning-tree portfast edge default\ninterface GigabitEthernet0/1\n switchport mode access\n', expect: 'no-failure' },
+    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'portfast disable overrides the global default', config: 'spanning-tree portfast default\ninterface GigabitEthernet0/1\n switchport mode access\n spanning-tree portfast disable\n', expect: { fail: 1, level: 'info' } },
     { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'portfast network is not PortFast', config: 'interface GigabitEthernet0/1\n switchport mode access\n spanning-tree portfast network\n', expect: { fail: 1, level: 'info' } },
+    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'an access port with no PortFast line fails', config: 'interface GigabitEthernet0/1\n switchport mode access\n switchport access vlan 10\n', expect: { fail: 1, level: 'info', message: /^Access port interface GigabitEthernet0\/1 should have spanning-tree portfast enabled$/ } },
     { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'Spanning-Tree  PortFast in mixed case passes', config: 'interface GigabitEthernet0/1\n switchport mode access\n Spanning-Tree  PortFast\n', expect: 'pass' },
     { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'portfast edge with a tab passes', config: 'interface GigabitEthernet0/1\n switchport mode access\n spanning-tree portfast\tedge\n', expect: 'pass' },
+    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'portfast trunk on an access port passes', config: 'interface GigabitEthernet0/1\n switchport mode access\n spanning-tree portfast trunk\n', expect: 'pass' },
+    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'portfast edge trunk on an access port passes', config: 'interface GigabitEthernet0/1\n switchport mode access\n spanning-tree portfast edge trunk\n', expect: 'pass' },
     { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'mode access with double spaces and no PortFast fails', config: 'interface GigabitEthernet0/1\n Switchport  Mode  Access\n', expect: { fail: 1, level: 'info' } },
     { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'a dynamic port is not an access port', config: 'interface GigabitEthernet0/1\n switchport mode dynamic auto\n', expect: 'no-failure' },
+    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'the last mode line counts: access then trunk is not judged', config: 'interface GigabitEthernet0/1\n switchport mode access\n switchport mode trunk\n', expect: 'no-failure' },
+    { rule: 'JSON-CISCO-002', vendor: 'cisco', name: 'the last PortFast line counts: portfast then disable fails', config: 'interface GigabitEthernet0/1\n switchport mode access\n spanning-tree portfast\n spanning-tree portfast disable\n', expect: { fail: 1, level: 'info' } },
 
     // ---- NET-TRUNK-002: the last numeric native VLAN line --------------------
     { rule: 'NET-TRUNK-002', vendor: 'cisco', name: 'native-tag-first', config: NATIVE_TAG_FIRST, expect: { fail: 1, level: 'error', message: /explicitly uses native VLAN 1/ } },
     { rule: 'NET-TRUNK-002', vendor: 'cisco', name: 'tag after native VLAN 1 still fails', config: 'interface GigabitEthernet0/1\n switchport mode trunk\n switchport trunk native vlan 1\n switchport trunk native vlan tag\n', expect: { fail: 1, level: 'error' } },
     { rule: 'NET-TRUNK-002', vendor: 'cisco', name: 'tag alone leaves native VLAN 1', config: 'interface GigabitEthernet0/1\n switchport mode trunk\n switchport trunk native vlan tag\n', expect: { fail: 1, level: 'error', message: /default native VLAN 1/ } },
     { rule: 'NET-TRUNK-002', vendor: 'cisco', name: 'mixed case and double spaces in native VLAN 1', config: 'interface GigabitEthernet0/1\n Switchport  Mode  Trunk\n Switchport  Trunk  Native\tVlan  1\n', expect: { fail: 1, level: 'error' } },
+    { rule: 'NET-TRUNK-002', vendor: 'cisco', name: 'the last numeric line counts: 999 then 1 fails', config: 'interface GigabitEthernet0/1\n switchport mode trunk\n switchport trunk native vlan 999\n switchport trunk native vlan 1\n', expect: { fail: 1, level: 'error', message: /explicitly uses native VLAN 1/ } },
+    { rule: 'NET-TRUNK-002', vendor: 'cisco', name: 'the last numeric line counts: 1 then 999 passes', config: 'interface GigabitEthernet0/1\n switchport mode trunk\n switchport trunk native vlan 1\n switchport trunk native vlan 999\n', expect: 'pass' },
+    { rule: 'NET-TRUNK-002', vendor: 'cisco', name: 'a tag line between: 999, tag, 1 fails', config: 'interface GigabitEthernet0/1\n switchport mode trunk\n switchport trunk native vlan 999\n switchport trunk native vlan tag\n switchport trunk native vlan 1\n', expect: { fail: 1, level: 'error', message: /explicitly uses native VLAN 1/ } },
+    { rule: 'NET-TRUNK-002', vendor: 'cisco', name: 'a tag line between: 1, tag, 999 passes', config: 'interface GigabitEthernet0/1\n switchport mode trunk\n switchport trunk native vlan 1\n switchport trunk native vlan tag\n switchport trunk native vlan 999\n', expect: 'pass' },
     { rule: 'NET-TRUNK-002', vendor: 'cisco', name: 'native VLAN 999 with tag passes', config: 'interface GigabitEthernet0/1\n switchport mode trunk\n switchport trunk native vlan tag\n switchport trunk native vlan 999\n', expect: 'pass' },
     { rule: 'NET-TRUNK-002', vendor: 'nxos', name: 'NX-OS native VLAN 1 after tag fails', config: 'interface Ethernet1/1\n  switchport\n  switchport mode trunk\n  switchport trunk native vlan tag\n  switchport trunk native vlan 1\n  no shutdown\n', expect: { fail: 1, level: 'error' } },
 
@@ -450,6 +479,14 @@ const switchingCases: DefectCase[] = [
     { rule: 'NET-VLAN-004', vendor: 'cisco', name: 'a device in transparent mode prints version 1', config: 'vtp domain EXAMPLE\nvtp mode transparent\nvtp version 1\n', expect: 'no-failure' },
     { rule: 'NET-VLAN-004', vendor: 'cisco', name: 'mixed case and tabs', config: 'VTP Version\t2\nvtp Mode\tClient\n', expect: { fail: 1, level: 'warning' } },
     { rule: 'NET-VLAN-004', vendor: 'cisco', name: 'TRANSPARENT in capitals with double spaces', config: 'vtp  mode  TRANSPARENT\nvtp version 2\n', expect: 'no-failure' },
+    { rule: 'NET-VLAN-004', vendor: 'cisco', name: 'IOS with no mode line still fails version 1', config: 'hostname R1\nvtp domain EXAMPLE\nvtp version 1\n', expect: { fail: 1, level: 'warning', lines: [2] } },
+    { rule: 'NET-VLAN-004', vendor: 'cisco', name: 'a feature-specific transparent mode (mst) does not cover VLANs', config: 'vtp mode transparent mst\nvtp version 2\n', expect: { fail: 1, level: 'warning' } },
+    // NX-OS runs VTP in transparent mode by default and does not print it
+    // (Nexus 9000 10.5(x) and Nexus 7000 8.x default tables).
+    { rule: 'NET-VLAN-004', vendor: 'nxos', name: "NX-OS with no mode line (Cisco's own example) passes", config: 'hostname n9k\nfeature vtp\nvtp domain X\nvtp version 2\n', expect: { pass: true, message: /NX-OS runs VTP in transparent mode by default|Not a VTP version line/ } },
+    { rule: 'NET-VLAN-004', vendor: 'nxos', name: 'NX-OS with no mode line and version 1 passes', config: 'feature vtp\nvtp version 1\n', expect: { pass: true, message: /NX-OS runs VTP in transparent mode by default/ } },
+    { rule: 'NET-VLAN-004', vendor: 'nxos', name: 'NX-OS vtp mode server with version 2 fails', config: 'hostname n7k\nfeature vtp\nvtp mode server\nvtp version 2\n', expect: { fail: 1, level: 'warning', lines: [3] } },
+    { rule: 'NET-VLAN-004', vendor: 'nxos', name: 'NX-OS vtp mode client with version 1 fails', config: 'feature vtp\nvtp mode client\nvtp version 1\n', expect: { fail: 1, level: 'warning' } },
     { rule: 'NET-VLAN-004', vendor: 'cisco', name: 'the last mode line wins', config: 'vtp mode transparent\nvtp mode client\nvtp version 2\n', expect: { fail: 1, level: 'warning' } },
 ];
 

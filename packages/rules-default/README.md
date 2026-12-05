@@ -64,6 +64,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `NET-ACCESS-001` | cisco-ios | warning | Network-Segmentation | - |
 | `NET-ACCESS-002` | cisco-ios, cisco-nxos | error | Network-Segmentation | - |
 | `NET-ACCESS-004` | cisco-ios | warning | Network-Segmentation | - |
+| `JSON-CISCO-002` | cisco-ios | info | Network-Segmentation | Access ports should have spanning-tree portfast enabled |
 | `NET-VLAN-004` | cisco-ios, cisco-nxos | warning | Network-Segmentation | - |
 | `NET-MGMT-001` | cisco-ios | error | Session-Management | - |
 | `NET-MGMT-003` | cisco-ios, cisco-nxos | warning | Session-Management | - |
@@ -646,7 +647,6 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `CUM-SEC-001` | cumulus-linux | warning | Authentication | NVUE secret encryption ("system security encryption db") must not be disabled |
 | `CUM-SNMP-001` | cumulus-linux | error | Protocol-Security | - |
 | `JSON-CISCO-001` | cisco-ios | warning | Network-Segmentation | Trunk ports should have explicit allowed VLAN list |
-| `JSON-CISCO-002` | cisco-ios | info | Network-Segmentation | Access ports should have spanning-tree portfast enabled |
 | `JSON-CISCO-004` | cisco-ios | error | Protocol-Security | Trunk ports should disable DTP (Dynamic Trunking Protocol) |
 | `JSON-CISCO-005` | cisco-ios | error | Session-Management | VTY lines should have access-class configured for SSH access control |
 | `JSON-JUNOS-001` | juniper-junos | error | Session-Management | SSH should not accept protocol version 1 |
