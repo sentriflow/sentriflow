@@ -1,6 +1,6 @@
 title: "VTY lines must restrict sources with an inbound IPv4 access class (NX-OS)"
 checks: |
-  Reads each `line vty` section of a Cisco NX-OS configuration, the section that configures all virtual terminal (VTY) lines. The section passes when it has an inbound IPv4 access class, `ip access-class <acl> in` or `access-class <acl> in`. Otherwise it is a `warning`, at the `line vty` line. When the section has only `ipv6 access-class <acl> in`, the finding says that IPv4 connections are still accepted from any source. A class applied `out` does not count, for IPv4 or IPv6.
+  Reads each `line vty` section of a Cisco NX-OS configuration, the section that configures all virtual terminal (VTY) lines. The section passes when it has an inbound IPv4 access class, `ip access-class <acl> in` or `access-class <acl> in`. Otherwise it is a `warning`, at the `line vty` line. When the section has only `ipv6 access-class <acl> in`, the finding says that IPv4 connections are still accepted from any source. A class applied `out` does not count, for IPv4 or IPv6. `no` forms are not read, so `ip access-class mgmt in` followed by `no ip access-class mgmt in` still passes.
 
   The rule does not check that the named access control list (ACL) exists or what it permits, and a configuration without a `line vty` section gets no result. Control-plane policing (CoPP) and interface ACLs, the other ways the Hardening Guide names to limit VTY access, are not read.
 why: |
