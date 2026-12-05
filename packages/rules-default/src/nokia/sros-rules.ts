@@ -271,7 +271,7 @@ export const SnmpConfigured: IRule = {
  * (MD-CLI default: disable; classic `no shutdown`) and needs a `server` as its
  * time source. A whole configuration with no `time ntp` block at all gets one
  * absent warning at its first statement. Whole means a `system` block that
- * names the node (`name "PE1"`), or a `security` block with the node's local users (`user-params`,
+ * names the node (`name "PE1"`), or a `system` > `security` block with the node's local users (`user-params`,
  * classic `user "<name>"`): the lab exports of SR OS 26.3 in the corpus have no
  * node name but always have the users. An editor selection (source `snippet`) is
  * never whole.
@@ -295,11 +295,16 @@ export const NtpRequired: IRule = {
       );
       const first = ntpBlocks[0];
       if (!first) {
+        const sntp = tree.lines.some(
+          (n) => keyOf(n).toLowerCase() === 'sntp' && parentWord(tree, n) === 'time' && grandparentWord(tree, tree.parent.get(n)) === 'system'
+        );
         return absentFinding(
           'NOKIA-SYS-003',
           anchor,
           'warning',
-          'NTP is not configured ("system time ntp" is missing). Time synchronization is critical for logging and security.'
+          sntp
+            ? 'NTP is not configured ("system time ntp" is missing); the "system time sntp" block is SNTP, which this rule does not count as NTP. Time synchronization is critical for logging and security.'
+            : 'NTP is not configured ("system time ntp" is missing). Time synchronization is critical for logging and security.'
         );
       }
       // The last administrative state line decides, else the MD-CLI default (disable)
@@ -322,7 +327,7 @@ export const NtpRequired: IRule = {
       wholeMarker: /^name\s+\S/i,
       markerParent: /^system$/i,
       // Every node also exports its local users under `system security`: MD-CLI `user-params`, classic `user "<name>"`
-      alsoMarkers: [{ marker: /^(?:user-params|user\s+\S+)$/i, parent: /^security$/i }],
+      alsoMarkers: [{ marker: /^(?:user-params|user\s+\S+)$/i, parent: /^security$/i, grandparent: /^system$/i }],
       searchNested: true,
     }
   ),

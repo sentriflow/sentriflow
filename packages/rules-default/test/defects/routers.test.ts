@@ -390,6 +390,14 @@ describe('NOKIA-SYS-003: NTP must be enabled and have a server', () => {
 exit`;
         expect(outcomes(id, 'nokia', config)).toEqual([good(6, pass)]);
     });
+    test('an SNTP-only node is still reported, and the message names the sntp block', () => {
+        const sntpAbsent =
+            'NTP is not configured ("system time ntp" is missing); the "system time sntp" block is SNTP, which this rule does not count as NTP. Time synchronization is critical for logging and security.';
+        const config = 'configure\n    system\n        name "PE1"\n        time\n            sntp\n                server-address 192.0.2.1 preferred\n                no shutdown\n            exit\n        exit\n    exit\nexit';
+        expect(outcomes(id, 'nokia', config)).toEqual([bad(0, sntpAbsent, true)]);
+        const elsewhere = 'configure {\n    system {\n        name "PE1"\n    }\n    router "Base" {\n        time {\n            sntp {\n            }\n        }\n    }\n}';
+        expect(outcomes(id, 'nokia', elsewhere)).toEqual([bad(0, absent, true)]);
+    });
     test('ntp that is not under system time does not count', () => {
         const config = 'configure {\n    system {\n        name "PE1"\n    }\n    router "Base" {\n        time {\n            ntp {\n                admin-state enable\n            }\n        }\n    }\n}';
         expect(outcomes(id, 'nokia', config)).toEqual([bad(0, absent, true)]);
@@ -448,6 +456,8 @@ exit`;
         expect(outcomes(id, 'nokia', deeper)[0]?.message).toMatch(/^Not judged/);
         const elsewhere = 'configure {\n    router "Base" {\n        user "x"\n    }\n}';
         expect(outcomes(id, 'nokia', elsewhere)[0]?.message).toMatch(/^Not judged/);
+        const securityElsewhere = 'configure {\n    router "Base" {\n        security {\n            user-params {\n            }\n        }\n    }\n}';
+        expect(outcomes(id, 'nokia', securityElsewhere)[0]?.message).toMatch(/^Not judged/);
     });
     test('a fragment (no system name) is not reported as missing NTP', () => {
         const got = outcomes(id, 'nokia', 'configure {\n    system {\n        security {\n            telnet-server false\n        }\n    }\n}');

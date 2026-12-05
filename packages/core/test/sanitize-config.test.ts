@@ -687,6 +687,12 @@ describe('sanitizeConfig: review round 1', () => {
     expect(j.text).toContain('authentication-key 1 ');
     expect(j.text).toContain('trusted-key 1\n');
     expectInvariants(jn, j, { vendorId: 'juniper-junos' });
+    // an NTP key number of any length names a key (NX-OS up to 65535, IOS up to 4294967295); `key=` and words stay secrets
+    const nx = 'ntp authentication-key 12345 md5 NtpKey99x\nntp trusted-key 12345\nntp server 192.0.2.2 key 12345\nntp server 192.0.2.3 use-vrf management key 4294967295 minpoll 10\nntp server 192.0.2.4 key NtpWord99\n';
+    const n = sanitizeConfig(nx, { vendorId: 'cisco-nxos' });
+    expect(n.text).toBe('ntp authentication-key 12345 md5 sfsecret-1\nntp trusted-key 12345\nntp server 192.0.2.2 key 12345\nntp server 192.0.2.3 use-vrf management key 4294967295 minpoll 10\nntp server 192.0.2.4 key sfsecret-2\n');
+    expectInvariants(nx, n, { vendorId: 'cisco-nxos' });
+    expect(sanitizeConfig(n.text, { vendorId: 'cisco-nxos' }).text).toBe(n.text);
   });
 
   test('4: an unbalanced quote does not hide the statements after it', () => {

@@ -160,21 +160,13 @@ const lastChildArgs = (node: ConfigNode, lead: readonly string[]): string[] | un
 /** The words after `switchport mode` (for example `['dynamic', 'auto']`), or undefined without a mode line. */
 const switchportModeOf = (node: ConfigNode): string[] | undefined => lastChildArgs(node, ['switchport', 'mode']);
 
-const globalWordsCache = new WeakMap<ConfigNode[], string[][]>();
-
-/** The top-level statements of the configuration as lower-case words; empty without a syntax tree. */
-const globalWordsOf = (context: Context | undefined): string[][] => {
+/**
+ * The top-level statements of the configuration as lower-case words, in order
+ * (read with the CDP and LLDP state by globalStatementsOf); empty without a syntax tree.
+ */
+const globalWordsOf = (context: Context | undefined): readonly (readonly string[])[] => {
   const ast = context?.getAst?.();
-  if (!ast) return [];
-  const cached = globalWordsCache.get(ast);
-  if (cached) return cached;
-  const statements: string[][] = [];
-  for (const node of ast) {
-    if (node.type === 'virtual_root') statements.push(...node.children.map(wordsOf));
-    else if (node.type !== 'comment') statements.push(wordsOf(node));
-  }
-  globalWordsCache.set(ast, statements);
-  return statements;
+  return ast ? globalStatementsOf(ast).words : [];
 };
 
 /** Whether a top-level statement is exactly one of `forms`. */
@@ -974,11 +966,11 @@ const ospfMatchAddress = (iface: ConfigNode, index: OspfIndex): number | null =>
  * `network` statement that covers its address (see ospfMatchAddress).
  * Undefined when it is in neither.
  *
- * Where statements overlap, Cisco's OSPF command reference says the first
- * area in the `network` command list is adopted, and IOS keeps the list in
- * its configuration sorted from the most specific statement to the least, so
- * the first match is the narrowest wildcard. Taking the narrowest (the first
- * one on a tie) gives the device's answer for text in any order.
+ * Where statements overlap, the OSPF command reference says the earliest
+ * statement in the list decides the area. IOS is reported to sort that list
+ * from the most specific statement down (ipspace.net; no Cisco page says so),
+ * which makes the earliest match the narrowest wildcard. Taking the narrowest
+ * (the first one on a tie) gives that answer for text in any order.
  */
 const ospfMembership = (
   iface: ConfigNode,
@@ -1359,7 +1351,10 @@ export const SnmpNoRwAccess: IRule = {
  * docs/vendor-defaults.md.
  */
 interface GlobalStatements {
+  /** Trimmed, lower-case statement text, as the CDP, LLDP and NX-OS readers compare it. */
   statements: Set<string>;
+  /** The same statements as lower-case words, in order (spaces and tabs collapsed; see globalWordsOf). */
+  words: string[][];
   nxos: boolean;
 }
 const globalStatementsCache = new WeakMap<ConfigNode[], GlobalStatements>();
@@ -1367,6 +1362,7 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
   const cached = globalStatementsCache.get(ast);
   if (cached) return cached;
   const statements = new Set<string>();
+  const words: string[][] = [];
   let nxos = false;
   const walk = (nodes: ConfigNode[]) => {
     for (const n of nodes) {
@@ -1375,6 +1371,7 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
         continue;
       }
       if (n.type === 'comment') continue;
+      words.push(wordsOf(n));
       const id = n.id.trim().toLowerCase();
       statements.add(id);
       if (/^(feature\s|vrf context\s|vdc\s)/.test(id) || NXOS_STATEMENT_MARKERS.some((m) => m.test(id))) nxos = true;
@@ -1392,7 +1389,7 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
   ) {
     nxos = false;
   }
-  const result = { statements, nxos };
+  const result = { statements, words, nxos };
   globalStatementsCache.set(ast, result);
   return result;
 };
@@ -2040,8 +2037,9 @@ export const CiscoNoPlaintextPasswords: IRule = {
 /**
  * `username` attributes that take values, with how many words follow them
  * (Cisco IOS Security Command Reference, `username`; NX-OS `role`). Any other
- * word, such as `noescape`, `nohangup`, `dnis`, `mac`, `nocallback-verify`
- * or `one-time`, is read as a one-word flag.
+ * word, such as `noescape`, `nohangup`, `dnis`, `mac`, `nocallback-verify`,
+ * `one-time` or `callback-line` and its `tty` and line numbers, is read as a
+ * one-word flag.
  */
 const USERNAME_VALUE_WORDS: ReadonlyMap<string, number> = new Map([
   ['privilege', 1],
@@ -2058,20 +2056,42 @@ const USERNAME_VALUE_WORDS: ReadonlyMap<string, number> = new Map([
 
 const CREDENTIAL_KEYWORDS: ReadonlySet<string> = new Set(['secret', 'password', 'nopassword', 'sshkey']);
 
-/** The user name of a `username [lawful-intercept] <name> ...` line, and the index of the word after it. */
+/**
+ * Whether the word at `i`, where a value or a user name could stand, is a
+ * credential keyword instead: `nopassword` always is; `secret`, `password` and
+ * `sshkey` are when a value follows them, that is a word that is neither
+ * another credential keyword nor an attribute. So `privilege password 0 x`
+ * (privilege level missing) still shows its password, while a view named
+ * `secret` followed by `password 0 x`, or ending the line, is a name.
+ */
+const readsAsCredential = (params: readonly string[], i: number): boolean => {
+  const word = params[i]?.toLowerCase() ?? '';
+  if (!CREDENTIAL_KEYWORDS.has(word)) return false;
+  if (word === 'nopassword') return true;
+  const next = params[i + 1]?.toLowerCase();
+  return (
+    next !== undefined && !CREDENTIAL_KEYWORDS.has(next) && !USERNAME_VALUE_WORDS.has(next) && next !== 'autocommand'
+  );
+};
+
+/**
+ * The user name of a `username [lawful-intercept] <name> ...` line, and the
+ * index of the word after it. A user named `lawful-intercept` is read as the
+ * name when a credential follows it directly.
+ */
 const usernameOf = (params: readonly string[]): { name: string | undefined; next: number } =>
-  params[1]?.toLowerCase() === 'lawful-intercept' && params[2] !== undefined
+  params[1]?.toLowerCase() === 'lawful-intercept' && params[2] !== undefined && !readsAsCredential(params, 2)
     ? { name: params[2], next: 3 }
     : { name: params[1], next: 2 };
 
 /**
  * The credential keyword of a `username` line and its index: the first
  * `secret`, `password`, `nopassword` or NX-OS `sshkey` met when walking the
- * words after the user name. Attributes that take values skip them (a view
- * named `secret` is not a keyword); `callback-line [tty] <n> [<m>]` skips its
- * line numbers; `autocommand` takes the rest of the line, so the walk stops
- * there. Any other word is a flag, so an unknown attribute never hides a
- * credential after it.
+ * words after the user name. Attributes that take values skip them, but never
+ * a word that reads as a credential (see readsAsCredential), so a missing
+ * value cannot hide the credential after it. `autocommand` takes the rest of
+ * the line, so the walk stops there. Any other word is a flag, so an unknown
+ * attribute never hides a credential after it.
  */
 const usernameCredential = (params: readonly string[]): { keyword: string; index: number } | undefined => {
   let i = usernameOf(params).next;
@@ -2079,14 +2099,11 @@ const usernameCredential = (params: readonly string[]): { keyword: string; index
     const word = params[i]?.toLowerCase() ?? '';
     if (CREDENTIAL_KEYWORDS.has(word)) return { keyword: word, index: i };
     if (word === 'autocommand') return undefined;
-    if (word === 'callback-line') {
+    i++;
+    for (let left = USERNAME_VALUE_WORDS.get(word) ?? 0; left > 0 && i < params.length; left--) {
+      if (readsAsCredential(params, i)) break;
       i++;
-      if (params[i]?.toLowerCase() === 'tty') i++;
-      i++;
-      if (/^\d+$/.test(params[i] ?? '')) i++;
-      continue;
     }
-    i += 1 + (USERNAME_VALUE_WORDS.get(word) ?? 0);
   }
   return undefined;
 };
@@ -2675,7 +2692,7 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
     // A configuration with no OSPF section at all is a fragment (one interface
     // linted on its own): judge the interface on its own authentication lines.
     if (!membership && !(!index.anyOspfSection && hasOspfAuthLine(node))) {
-      return passResult('CISCO-CTRL-002', node, 'OSPF not configured on interface.');
+      return passResult('CISCO-CTRL-002', node, 'OSPF version 2 is not configured on the interface (OSPFv3 authentication is not judged).');
     }
     // A loopback never forms an adjacency, so there is nothing to authenticate.
     if (isLoopbackInterface(node.id)) {
@@ -3084,7 +3101,7 @@ export const CiscoWanNoIpRedirects: IRule = {
 };
 
 /**
- * CISCO-DATA-003: WAN interfaces should have IP unreachables disabled
+ * CISCO-DATA-003: Interfaces described as WAN or external should have IP unreachables disabled
  */
 export const CiscoWanNoIpUnreachables: IRule = {
   id: 'CISCO-DATA-003',

@@ -156,6 +156,17 @@ describe('NET-SVC-006 states which interfaces it judges', () => {
             outcomes(id, 'nxos', `${head}interface Ethernet1/1\n  description WAN to ISP\n  no switchport\n  no shutdown\n`)
         ).toEqual([warn(2, 'External interface "Ethernet1/1" should have LLDP disabled.')]);
     });
+    test('NX-OS-like port without NX-OS markers is read as IOS: not judged, or info when described', () => {
+        const port = 'interface Ethernet1/1\n  no switchport\n  no shutdown\n';
+        const described = 'interface Ethernet1/1\n  description WAN to ISP\n  no switchport\n  no shutdown\n';
+        expect(outcomes(id, 'nxos', port)).toEqual([pass(0, notJudgedPort)]);
+        expect(outcomes(id, 'nxos', described)).toEqual([
+            info(
+                0,
+                'External interface "Ethernet1/1" should have LLDP disabled. LLDP is not configured globally ("lldp run" or "no lldp run" is absent), and whether it is on by default depends on the platform (off on the Catalyst 9500, on on the Cisco IE3500): check your platform.'
+            ),
+        ]);
+    });
 });
 
 describe('ARISTA-CTRL-002 and ARISTA-SPOOF-001 judge only interfaces described as WAN or external', () => {

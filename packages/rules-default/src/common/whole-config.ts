@@ -56,10 +56,17 @@ export interface JudgeOnceOptions {
   markerParent?: RegExp;
   /**
    * More statements that also make the input whole, each a marker with its
-   * parent (needs `searchNested`). Use when a platform's exports have no one
-   * line that all of them carry.
+   * parent and, optionally, the parent's parent (needs `searchNested`). Use
+   * when a platform's exports have no one line that all of them carry.
    */
-  alsoMarkers?: readonly { marker: RegExp; parent: RegExp }[];
+  alsoMarkers?: readonly AlsoMarker[];
+}
+
+/** A marker statement, the statement it must sit directly under, and optionally that statement's own parent. */
+export interface AlsoMarker {
+  marker: RegExp;
+  parent: RegExp;
+  grandparent?: RegExp;
 }
 
 const DEFAULT_WHOLE_MARKER = /^(?:hostname|sysname|switchname|version)\s+\S/i;
@@ -90,16 +97,27 @@ const hasMarker = (
   marker: RegExp,
   nested: boolean,
   parent?: RegExp,
-  also: readonly { marker: RegExp; parent: RegExp }[] = []
+  also: readonly AlsoMarker[] = []
 ): boolean => {
-  const stack: { node: ConfigNode; up: ConfigNode | undefined }[] = nodes.map((node) => ({ node, up: undefined }));
+  type Item = { node: ConfigNode; up: ConfigNode | undefined; upUp: ConfigNode | undefined };
+  const stack: Item[] = nodes.map((node) => ({ node, up: undefined, upUp: undefined }));
   while (stack.length > 0) {
     const item = stack.pop();
     if (!item) continue;
-    const { node, up } = item;
+    const { node, up, upUp } = item;
     if (marker.test(node.id.trim()) && (parent === undefined || (up !== undefined && parent.test(up.id.trim())))) return true;
-    if (up !== undefined && also.some((a) => a.marker.test(node.id.trim()) && a.parent.test(up.id.trim()))) return true;
-    if (nested) for (const child of node.children) stack.push({ node: child, up: node });
+    if (
+      up !== undefined &&
+      also.some(
+        (a) =>
+          a.marker.test(node.id.trim()) &&
+          a.parent.test(up.id.trim()) &&
+          (a.grandparent === undefined || (upUp !== undefined && a.grandparent.test(upUp.id.trim())))
+      )
+    ) {
+      return true;
+    }
+    if (nested) for (const child of node.children) stack.push({ node: child, up: node, upUp: up });
   }
   return false;
 };
@@ -109,7 +127,7 @@ const isWhole = (
   marker: RegExp,
   nested: boolean,
   parent?: RegExp,
-  also?: readonly { marker: RegExp; parent: RegExp }[]
+  also?: readonly AlsoMarker[]
 ): boolean =>
   index.anchor !== undefined && index.anchor.source !== 'snippet' && hasMarker(index.statements, marker, nested, parent, also);
 

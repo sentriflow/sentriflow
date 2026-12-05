@@ -150,6 +150,25 @@ describe('judgeOnce', () => {
         expect(passed('configure {\n    system {\n        user-params {\n        }\n    }\n}')).toEqual([true]);
     });
 
+    test('alsoMarkers: a grandparent, when given, must hold the parent', () => {
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const rule: IRule = {
+            ...ruleWith(judge),
+            vendor: 'nokia-sros',
+            check: judgeOnce(judge, {
+                wholeMarker: /^name\s+\S/i,
+                markerParent: /^system$/i,
+                alsoMarkers: [{ marker: /^user-params$/i, parent: /^security$/i, grandparent: /^system$/i }],
+                searchNested: true,
+            }),
+        };
+        const passed = (text: string) => new RuleEngine().run(parseExample('nokia', text), [rule]).map((x) => x.passed);
+        expect(passed('configure {\n    system {\n        security {\n            user-params {\n            }\n        }\n    }\n}')).toEqual([false]);
+        expect(passed('configure {\n    router "Base" {\n        security {\n            user-params {\n            }\n        }\n    }\n}')).toEqual([true]);
+        // At the top level the parent has no parent of its own
+        expect(passed('security {\n    user-params {\n    }\n}')).toEqual([true]);
+    });
+
     test('a fragment keeps findings that are not about an absent setting', () => {
         const fragment = 'interface Ethernet1\n   description access\n';
         const results = run(

@@ -353,6 +353,11 @@ describe('PAN-HA-001: a Panorama HA pair has no group', () => {
         expect(failedCounts('PAN-HA-001', brace)).toEqual({ brace: 1, xml: 1, set: 1 });
         expect(failedCounts('PAN-HA-001', PANORAMA_BRACE)).toEqual({ brace: 0, xml: 0, set: 0 });
     });
+    test('a one-line peer ip-address statement names the peer; without a value it does not', () => {
+        expect(run(ha('        enabled yes;\n        peer ip-address 192.0.2.2;\n'))).toEqual([good(0, HA.pass)]);
+        expect(run(ha('        enabled yes;\n        peer ip-address;\n'))).toEqual([bad('info', 4, HA.peerless)]);
+        expect(run(ha('        enabled yes;\n        peer ip-address "";\n'))).toEqual([bad('info', 4, HA.peerless)]);
+    });
     test('an empty ip-address is no peer', () =>
         expect(run(ha('        enabled yes;\n        peer {\n            ip-address "";\n        }\n'))).toEqual([bad('info', 4, HA.peerless)]));
     test('peer forms no source shows do not count', () => {
