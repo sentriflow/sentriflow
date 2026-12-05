@@ -199,7 +199,7 @@ export class SuppressionsTreeProvider
       if (legacy.lineText) tooltip.appendMarkdown(`**Content:** \`${legacy.lineText}\`\n\n`);
       tooltip.appendMarkdown(`**Added:** ${new Date(legacy.timestamp).toLocaleString()}\n\n`);
       tooltip.appendMarkdown(
-        'Stored only in this VS Code workspace (not used by the CLI). Run **SENTRIFLOW: Migrate Suppressions to Shared File** to move it to `.sentriflow-suppressions.json`.'
+        'Stored only in this VS Code workspace (not used by the CLI). Run **SentriFlow: Migrate Suppressions to Shared File** to move it to `.sentriflow-suppressions.json`.'
       );
     }
 

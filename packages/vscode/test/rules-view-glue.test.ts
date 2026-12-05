@@ -259,7 +259,7 @@ describe('vendor switches', () => {
     messages.length = 0;
     await commands.cmdDisableTreeItem(vendorNode('cisco-ios'));
     expect(JSON.stringify(scopes)).toBe(before);
-    expect(infos()).toEqual([`SENTRIFLOW: Vendor 'cisco-ios' in pack '${DEFAULT}' is already disabled`]);
+    expect(infos()).toEqual([`SentriFlow: Vendor 'cisco-ios' in pack '${DEFAULT}' is already disabled`]);
   });
 
   it('enabling one rule under a disabled vendor brings back the shared rules and says how many', async () => {
@@ -285,7 +285,7 @@ describe('vendor switches', () => {
 
   it('Enable on an enabled node says it is already enabled', async () => {
     await commands.cmdEnableTreeItem(ruleNode(R_IOS.id, 'cisco-ios'));
-    expect(infos()).toEqual([`SENTRIFLOW: Rule '${R_IOS.id}' is already enabled`]);
+    expect(infos()).toEqual([`SentriFlow: Rule '${R_IOS.id}' is already enabled`]);
     expect(scopes.workspace).toEqual({});
   });
 
@@ -408,7 +408,7 @@ describe('pack Enable', () => {
     expect(scanIds('cisco-ios').length).toBe(iosBefore);
     expect(packNode().state).toBe('partial');
     expect(infos()).toHaveLength(1);
-    expect(infos()[0]).toMatch(/^SENTRIFLOW: Pack 'sf-default' enabled - its own vendor, category and rule switches keep \d+ rules? off(?: and \d+ rules? partly off \(off for some of their vendors\))?; Enable the pack again to turn them on$/);
+    expect(infos()[0]).toMatch(/^SentriFlow: Pack 'sf-default' enabled - its own vendor, category and rule switches keep \d+ rules? off(?: and \d+ rules? partly off \(off for some of their vendors\))?; Enable the pack again to turn them on$/);
 
     messages.length = 0;
     await commands.cmdEnableTreeItem(packNode());
@@ -416,7 +416,7 @@ describe('pack Enable', () => {
     expect(effective('disabledRules')).toEqual([]);
     expect(effective('packOverrides')).toEqual({});
     expect(infos()[0]).toBe(
-      "SENTRIFLOW: Pack 'sf-default' enabled - vendor 'juniper-junos' enabled, category 'Documentation' enabled, 2 individually disabled rules enabled"
+      "SentriFlow: Pack 'sf-default' enabled - vendor 'juniper-junos' enabled, category 'Documentation' enabled, 2 individually disabled rules enabled"
     );
   });
 
@@ -435,7 +435,7 @@ describe('pack Enable', () => {
     await commands.cmdEnableTreeItem(packNode());
     expect(scopes.user['enableDefaultRules']).toBe(true);
     expect(scopes.workspace).toEqual({});
-    expect(infos()).toEqual(['SENTRIFLOW: Default rules disabled', "SENTRIFLOW: Pack 'sf-default' enabled"]);
+    expect(infos()).toEqual(['SentriFlow: Default rules disabled', "SentriFlow: Pack 'sf-default' enabled"]);
   });
 
   it('Enable writes nothing when a rule pack asks to disable every built-in rule', async () => {
@@ -463,7 +463,7 @@ describe('pack Enable', () => {
     const before = JSON.stringify(scopes);
     await toggles.disableNode({ itemType: 'pack', packName: 'X' });
     expect(JSON.stringify(scopes)).toBe(before);
-    expect(infos()).toEqual(["SENTRIFLOW: Pack 'X' is already disabled"]);
+    expect(infos()).toEqual(["SentriFlow: Pack 'X' is already disabled"]);
     await toggles.enableNode({ itemType: 'pack', packName: 'X' });
     expect(effective('blockedPacks')).toEqual([]);
     expect(scanIds('cisco-ios')).toContain('X-1');
@@ -479,7 +479,7 @@ describe('Enable that cannot turn anything on', () => {
     expect(JSON.stringify(scopes)).toBe(before);
     expect(infos()).toEqual([]);
     expect(warnings()).toEqual([
-      "SENTRIFLOW: 1 built-in rule stays off because the rule pack 'Asker' asks to disable it. Disable that pack to run it.",
+      "SentriFlow: 1 built-in rule stays off because the rule pack 'Asker' asks to disable it. Disable that pack to run it.",
     ]);
   });
 
@@ -492,7 +492,7 @@ describe('Enable that cannot turn anything on', () => {
     expect(JSON.stringify(scopes)).toBe(before);
     expect(infos()).toEqual([]);
     expect(warnings()).toEqual([
-      "SENTRIFLOW: Pack 'sf-default' is disabled, so its rules do not run. Enable the pack to run them.",
+      "SentriFlow: Pack 'sf-default' is disabled, so its rules do not run. Enable the pack to run them.",
     ]);
   });
 });
@@ -527,7 +527,7 @@ describe('registered packs whose ids are built-in', () => {
     await commands.cmdEnableTreeItem(ruleNode('X-OWN', 'cisco-ios', 'X'));
     expect(effective('disabledRules')).toEqual([]);
     expect(scan('cisco-ios')).toContain(xMirror);
-    expect(infos()[0]).toBe("SENTRIFLOW: Rule 'X-OWN' enabled - vendor 'cisco-ios' enabled, 1 other rule comes back with it");
+    expect(infos()[0]).toBe("SentriFlow: Rule 'X-OWN' enabled - vendor 'cisco-ios' enabled, 1 other rule comes back with it");
   });
 });
 
@@ -550,7 +550,7 @@ describe('rule and vendor scope', () => {
     // shared IOS and NX-OS rules stay off on NX-OS files, which this node does not show
     expect(ruleNode(R_SHARED.id, 'cisco-ios').state).toBe('partial');
     expect(warnings()).toEqual([]);
-    expect(infos()).toEqual([`SENTRIFLOW: Vendor 'cisco-ios' in pack '${DEFAULT}' enabled - vendor 'cisco-ios' enabled`]);
+    expect(infos()).toEqual([`SentriFlow: Vendor 'cisco-ios' in pack '${DEFAULT}' enabled - vendor 'cisco-ios' enabled`]);
   });
 });
 
@@ -626,10 +626,10 @@ describe('blocked packs and their requests', () => {
     messages.length = 0;
     await commands.cmdEnableTreeItem(packNode());
     expect(infos()).toEqual([
-      "SENTRIFLOW: Pack 'sf-default' enabled - its own vendor, category and rule switches keep 1 rule off; Enable the pack again to turn them on",
+      "SentriFlow: Pack 'sf-default' enabled - its own vendor, category and rule switches keep 1 rule off; Enable the pack again to turn them on",
     ]);
     expect(warnings()).toEqual([
-      "SENTRIFLOW: 1 built-in rule stays off because the rule pack 'Asker' asks to disable it. Disable that pack to run it.",
+      "SentriFlow: 1 built-in rule stays off because the rule pack 'Asker' asks to disable it. Disable that pack to run it.",
     ]);
   });
 
@@ -639,7 +639,7 @@ describe('blocked packs and their requests', () => {
     await commands.cmdEnableTreeItem(packNode());
     expect(effective('blockedPacks')).toEqual(['Other']);
     expect(packNode().state).toBe('enabled');
-    expect(infos()).toEqual(["SENTRIFLOW: Pack 'sf-default' enabled (removed from sentriflow.blockedPacks)"]);
+    expect(infos()).toEqual(["SentriFlow: Pack 'sf-default' enabled (removed from sentriflow.blockedPacks)"]);
   });
 
   it('a blocked pack from another extension is registered turned off, stays visible and can be enabled', async () => {
@@ -692,7 +692,7 @@ describe('pack switches: one code path, and what their messages count', () => {
     scopes.workspace['blockedPacks'] = ['A'];
     await commands.cmdEnableTreeItem(packNode());
     expect(warnings()).toEqual([
-      `SENTRIFLOW: ${allRules.length} built-in rules stay off because the rule pack 'B' asks to disable them. Disable that pack to run them.`,
+      `SentriFlow: ${allRules.length} built-in rules stay off because the rule pack 'B' asks to disable them. Disable that pack to run them.`,
     ]);
   });
 
@@ -726,7 +726,7 @@ describe('pack switches: one code path, and what their messages count', () => {
     scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-nxos'] } };
     await commands.cmdEnableTreeItem(packNode());
     expect(infos()).toEqual([
-      `SENTRIFLOW: Pack 'sf-default' enabled - its own vendor, category and rule switches keep ${off} rules off and ${partly} rules partly off (off for some of their vendors); Enable the pack again to turn them on`,
+      `SentriFlow: Pack 'sf-default' enabled - its own vendor, category and rule switches keep ${off} rules off and ${partly} rules partly off (off for some of their vendors); Enable the pack again to turn them on`,
     ]);
   });
 
@@ -760,13 +760,13 @@ describe('pack switches: one code path, and what their messages count', () => {
     await send({ command: 'togglePack', pack: DEFAULT });
     expect(packNode().state).toBe('disabled');
     expect(effective('enableDefaultRules')).toBe(false);
-    expect(infos()).toEqual(['SENTRIFLOW: Default rules disabled']);
+    expect(infos()).toEqual(['SentriFlow: Default rules disabled']);
     messages.length = 0;
     await send({ command: 'togglePack', pack: DEFAULT });
     // a round trip: the rule disabled by id stays off
     expect(packNode().state).toBe('partial');
     expect(effective('disabledRules')).toEqual([R_IOS.id]);
-    expect(infos()[0]).toStartWith("SENTRIFLOW: Pack 'sf-default' enabled - its own vendor, category and rule switches keep 1 rule off");
+    expect(infos()[0]).toStartWith("SentriFlow: Pack 'sf-default' enabled - its own vendor, category and rule switches keep 1 rule off");
   });
 
   it('the Settings view Blocked packs field turns packs off and on through the pack switch', async () => {
@@ -777,7 +777,7 @@ describe('pack switches: one code path, and what their messages count', () => {
     expect(effective('blockedPacks')).toEqual(['Old', 'X', 'Later']);
     expect(packNode('X').state).toBe('disabled');
     expect(scanIds('cisco-ios')).not.toContain('X-1');
-    expect(infos()).toEqual(["SENTRIFLOW: Pack 'X' disabled"]);
+    expect(infos()).toEqual(["SentriFlow: Pack 'X' disabled"]);
     messages.length = 0;
     await send({ command: 'setBlockedPacks', packs: [DEFAULT] });
     // the built-in pack is turned off by its own switch; the others come off the list
@@ -785,7 +785,7 @@ describe('pack switches: one code path, and what their messages count', () => {
     expect(effective('blockedPacks')).toEqual([]);
     expect(scopes.workspace['blockedPacks']).toEqual([]);
     expect(scanIds('cisco-ios')).toEqual(['X-1']);
-    expect(infos()).toEqual(['SENTRIFLOW: Default rules disabled', "SENTRIFLOW: Pack 'X' enabled"]);
+    expect(infos()).toEqual(['SentriFlow: Default rules disabled', "SentriFlow: Pack 'X' enabled"]);
   });
 
   it('the Settings view never writes a pack or rule switch directly', async () => {
@@ -920,7 +920,7 @@ describe('framework and control nodes', () => {
 
   it('disabling a control disables its rules everywhere, and their other parents show partly disabled', async () => {
     await commands.cmdDisableTreeItem(controlNode(NIST, 'PR.DS-02'));
-    expect(infos()).toEqual(['SENTRIFLOW: Rules related to PR.DS-02 disabled']);
+    expect(infos()).toEqual(['SentriFlow: Rules related to PR.DS-02 disabled']);
     expect(effective('disabledRules')).toEqual(controlIds(NIST, 'PR.DS-02'));
     expect(controlNode(NIST, 'PR.DS-02').state).toBe('disabled');
     expect(controlNode(NIST, 'PR.DS-02').description).toBe(`disabled · ${find(nistFramework.controls, (c) => c.id === 'PR.DS-02', 'c').title}`);
@@ -941,7 +941,7 @@ describe('framework and control nodes', () => {
     // enabling any parent re-enables the shared rule
     messages.length = 0;
     await commands.cmdEnableTreeItem(controlNode(PCI, '2.2.7'));
-    expect(infos()[0]).toStartWith('SENTRIFLOW: Rules related to 2.2.7 enabled');
+    expect(infos()[0]).toStartWith('SentriFlow: Rules related to 2.2.7 enabled');
     expect(controlNode(PCI, '2.2.7').state).toBe('enabled');
     expect(scanIds(sharedVendor)).toContain(SHARED);
     expect(controlNode(NIST, 'PR.DS-02').state).toBe('partial');
@@ -956,7 +956,7 @@ describe('framework and control nodes', () => {
     scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-ios'] } };
     expect(controlNode(NIST, 'PR.DS-02').state).toBe('partial');
     await commands.cmdEnableTreeItem(controlNode(NIST, 'PR.DS-02'));
-    expect(infos()[0]).toStartWith("SENTRIFLOW: Rules related to PR.DS-02 enabled - vendor 'cisco-ios' enabled");
+    expect(infos()[0]).toStartWith("SentriFlow: Rules related to PR.DS-02 enabled - vendor 'cisco-ios' enabled");
     expect(effective('packOverrides')).toEqual({});
     expect(controlNode(NIST, 'PR.DS-02').state).toBe('enabled');
     expect(scanIds('cisco-ios')).toContain(IOS_RULE);
@@ -984,7 +984,7 @@ describe('framework and control nodes', () => {
     const before = JSON.stringify(scopes);
     await commands.cmdEnableTreeItem(node);
     expect(JSON.stringify(scopes)).toBe(before);
-    expect(infos()).toEqual(['SENTRIFLOW: Rules related to NIST Cybersecurity Framework 2.0 are already enabled']);
+    expect(infos()).toEqual(['SentriFlow: Rules related to NIST Cybersecurity Framework 2.0 are already enabled']);
   });
 
   it('a rule disabled under one control leaves another control disabled when it was that control\'s only rule', async () => {
@@ -1491,7 +1491,7 @@ describe('the framework filter', () => {
     ]);
     expect(quickPick.options).toEqual({ title: 'Filter Rules by Framework', placeHolder: 'Show the rules related to one framework' });
     expect(scopes.workspace['frameworkFilter']).toBe(PCI);
-    expect(infos()).toEqual(['SENTRIFLOW: Rules view shows the rules related to PCI DSS v4.0.1 controls. Scanning still runs every enabled rule.']);
+    expect(infos()).toEqual(['SentriFlow: Rules view shows the rules related to PCI DSS v4.0.1 controls. Scanning still runs every enabled rule.']);
 
     // the current one is marked; All rules turns the filter off
     messages.length = 0;
@@ -1499,7 +1499,7 @@ describe('the framework filter', () => {
     await commands.cmdFilterByFramework();
     expect(quickPick.shown.map((i) => i.label)).toEqual(['All rules', 'NIST Cybersecurity Framework 2.0', '$(check) PCI DSS v4.0.1']);
     expect(scopes.workspace['frameworkFilter']).toBe('all');
-    expect(infos()).toEqual(['SENTRIFLOW: Rules view shows all rules']);
+    expect(infos()).toEqual(['SentriFlow: Rules view shows all rules']);
 
     // cancelling writes nothing; an unknown value marks no choice
     messages.length = 0;
@@ -1530,7 +1530,7 @@ describe('the framework filter', () => {
     try {
       quickPick.answer = (items) => items[0];
       await commands.cmdFilterByFramework();
-      expect(infos()).toEqual(['SENTRIFLOW: No framework mappings are available in this build.']);
+      expect(infos()).toEqual(['SentriFlow: No framework mappings are available in this build.']);
       expect(quickPick.shown).toEqual([]);
       expect(scopes.workspace).toEqual({});
     } finally {
@@ -1556,7 +1556,7 @@ describe('the framework filter', () => {
       scopes.workspace['frameworkFilter'] = 'cis';
       onConfigurationChange(change);
       expect(counts).toEqual({ tree: 2, view: 2 });
-      expect(warnings()).toEqual(['SENTRIFLOW: The framework filter "cis" is not available, so the Rules view shows all rules.']);
+      expect(warnings()).toEqual(['SentriFlow: The framework filter "cis" is not available, so the Rules view shows all rules.']);
       expect(state.rulesVersion).toBe(version);
     } finally {
       tree.refresh = refresh;

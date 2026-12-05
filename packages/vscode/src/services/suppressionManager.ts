@@ -197,7 +197,7 @@ export class SuppressionManager implements vscode.Disposable {
       if (this._reportedErrors.has(key)) continue;
       this._reportedErrors.add(key);
       vscode.window.showWarningMessage(
-        `SENTRIFLOW: ${path} is invalid and is ignored: ${state.error}`
+        `SentriFlow: ${path} is invalid and is ignored: ${state.error}`
       );
     }
   }

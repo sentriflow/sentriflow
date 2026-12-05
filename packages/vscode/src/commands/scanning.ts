@@ -631,7 +631,7 @@ export async function cmdToggleDebug(): Promise<void> {
   await config.update('debug', state.debugMode, vscode.ConfigurationTarget.Global);
 
   vscode.window.showInformationMessage(
-    `SENTRIFLOW: Debug logging ${state.debugMode ? 'enabled' : 'disabled'}`
+    `SentriFlow: Debug logging ${state.debugMode ? 'enabled' : 'disabled'}`
   );
 
   if (state.debugMode) {

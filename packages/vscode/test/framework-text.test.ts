@@ -132,17 +132,17 @@ describe('framework text', () => {
   it('messages say scanning is unchanged', () => {
     const pci: FrameworkFilter = { kind: 'framework', framework: PCI };
     expect(filterAppliedMessage(pci)).toBe(
-      'SENTRIFLOW: Rules view shows the rules related to PCI DSS v4.0.1 controls. Scanning still runs every enabled rule.',
+      'SentriFlow: Rules view shows the rules related to PCI DSS v4.0.1 controls. Scanning still runs every enabled rule.',
     );
     expect(filterAppliedMessage(pci)).toContain('Scanning still runs every enabled rule.');
-    expect(filterAppliedMessage({ kind: 'all' })).toBe('SENTRIFLOW: Rules view shows all rules');
-    expect(unknownFilterWarning('cis')).toBe('SENTRIFLOW: The framework filter "cis" is not available, so the Rules view shows all rules.');
+    expect(filterAppliedMessage({ kind: 'all' })).toBe('SentriFlow: Rules view shows all rules');
+    expect(unknownFilterWarning('cis')).toBe('SentriFlow: The framework filter "cis" is not available, so the Rules view shows all rules.');
     // pack, vendor and category nodes: both actions act on the hidden rules too
     expect(FILTERED_SCOPE_NOTE).toBe('Enable and Disable apply to all its rules, including rules the framework filter hides.');
     // tag nodes have no toggle: only their state includes the hidden rules
     expect(FILTERED_TAG_NOTE).toBe('Its state includes rules the framework filter hides.');
     expect(FILTERED_TAG_NOTE).not.toMatch(/Enable|Disable/);
-    expect(NO_FRAMEWORK_MAPPINGS_MESSAGE).toBe('SENTRIFLOW: No framework mappings are available in this build.');
+    expect(NO_FRAMEWORK_MAPPINGS_MESSAGE).toBe('SentriFlow: No framework mappings are available in this build.');
   });
 
   it('no banned wording in any framework string', () => {

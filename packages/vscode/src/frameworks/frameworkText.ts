@@ -139,13 +139,13 @@ export function filterViewDescription(filter: FrameworkFilter): string | undefin
 /** The confirmation after a filter is picked. The filter never changes what a scan runs. */
 export function filterAppliedMessage(filter: FrameworkFilter): string {
   return filter.kind === 'framework'
-    ? `SENTRIFLOW: Rules view shows the rules related to ${filter.framework.label} controls. Scanning still runs every enabled rule.`
-    : 'SENTRIFLOW: Rules view shows all rules';
+    ? `SentriFlow: Rules view shows the rules related to ${filter.framework.label} controls. Scanning still runs every enabled rule.`
+    : 'SentriFlow: Rules view shows all rules';
 }
 
 /** The warning for a `sentriflow.frameworkFilter` value that names no bundled framework. */
 export function unknownFilterWarning(value: string): string {
-  return `SENTRIFLOW: The framework filter "${value}" is not available, so the Rules view shows all rules.`;
+  return `SentriFlow: The framework filter "${value}" is not available, so the Rules view shows all rules.`;
 }
 
 /**
@@ -161,7 +161,7 @@ export const FILTERED_SCOPE_NOTE = 'Enable and Disable apply to all its rules, i
 export const FILTERED_TAG_NOTE = 'Its state includes rules the framework filter hides.';
 
 /** Filter by Framework in a build with no framework mappings. */
-export const NO_FRAMEWORK_MAPPINGS_MESSAGE = 'SENTRIFLOW: No framework mappings are available in this build.';
+export const NO_FRAMEWORK_MAPPINGS_MESSAGE = 'SentriFlow: No framework mappings are available in this build.';
 
 /** The Settings view's line under "Framework Filter". */
 export const FILTER_SETTING_HINT = 'Rules view only; scanning is unchanged';

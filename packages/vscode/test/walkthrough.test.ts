@@ -486,7 +486,7 @@ describe('first run, on the extension', () => {
     expect(flagWhenOpened).toBe(true);
     expect(state.get(WALKTHROUGH_SHOWN_KEY)).toBe(true);
     expect(messages.map((m) => m.text)).toEqual([
-      'SENTRIFLOW: Would you like to enable the built-in default rules for configuration validation?',
+      'SentriFlow: Would you like to enable the built-in default rules for configuration validation?',
     ]);
 
     // The file opened with a single click keeps its tab, so the buttons act on it.
@@ -506,7 +506,7 @@ describe('first run, on the extension', () => {
     // Nothing was shown when the walkthrough opened; the question followed.
     expect(messagesWhenOpened).toEqual([]);
     expect(messages.map((m) => m.text)).toEqual([
-      'SENTRIFLOW: Would you like to enable the built-in default rules for configuration validation?',
+      'SentriFlow: Would you like to enable the built-in default rules for configuration validation?',
     ]);
   });
 

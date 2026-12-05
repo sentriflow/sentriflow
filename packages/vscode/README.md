@@ -260,7 +260,7 @@ When a folder is open, enabling or disabling from the Rules view, the Settings v
 
 ## Status bar
 
-- **SENTRIFLOW** shows the scan state and the number of errors or warnings in the active file. Click it to rescan; hover it for a summary with links to common actions.
+- **SentriFlow** shows the scan state and the number of errors or warnings in the active file. Click it to rescan; hover it for a summary with links to common actions.
 - The **vendor** item shows the detected vendor, `(override)` when you chose one for the file, or "Vendor: undetected". Click it to choose a vendor.
 
 ## Rule packs from other extensions

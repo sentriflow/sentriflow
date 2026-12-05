@@ -65,7 +65,7 @@ export async function cmdCreateCustomRulesFile(): Promise<void> {
   try {
     await vscode.workspace.fs.stat(fileUri);
     const overwrite = await vscode.window.showWarningMessage(
-      `File "${fileName}" already exists. Overwrite?`,
+      `SentriFlow: File "${fileName}" already exists. Overwrite?`,
       'Overwrite',
       'Cancel'
     );
@@ -132,7 +132,7 @@ export async function cmdCreateCustomRulesFile(): Promise<void> {
   await vscode.window.showTextDocument(doc);
 
   vscode.window.showInformationMessage(
-    `Created custom rules file: ${fileName}`
+    `SentriFlow: Created custom rules file: ${fileName}`
   );
 }
 
@@ -160,7 +160,7 @@ export async function cmdCopyRuleToCustom(item?: RuleTreeItem): Promise<void> {
 
     rule = state.currentRuleMap.get(ruleId);
     if (!rule) {
-      vscode.window.showErrorMessage(`Rule "${ruleId}" not found.`);
+      vscode.window.showErrorMessage(`SentriFlow: Rule "${ruleId}" not found.`);
       return;
     }
   }
@@ -293,7 +293,7 @@ export async function cmdCopyRuleToCustom(item?: RuleTreeItem): Promise<void> {
   );
   if (existingIndex >= 0) {
     const replace = await vscode.window.showWarningMessage(
-      `Rule "${jsonRule.id}" already exists in this file. Replace?`,
+      `SentriFlow: Rule "${jsonRule.id}" already exists in this file. Replace?`,
       'Replace',
       'Cancel'
     );
@@ -312,7 +312,7 @@ export async function cmdCopyRuleToCustom(item?: RuleTreeItem): Promise<void> {
   if (existingDoc && existingDoc.isDirty) {
     // File is open with unsaved changes - warn user
     const choice = await vscode.window.showWarningMessage(
-      'The target file has unsaved changes. Save and update?',
+      'SentriFlow: The target file has unsaved changes. Save and update?',
       'Save & Update',
       'Cancel'
     );
@@ -336,11 +336,11 @@ export async function cmdCopyRuleToCustom(item?: RuleTreeItem): Promise<void> {
   // Show appropriate message based on copy type
   if (isFullCopy) {
     vscode.window.showInformationMessage(
-      `Copied "${rule.id}" as "${jsonRule.id}" with all original settings.`
+      `SentriFlow: Copied "${rule.id}" as "${jsonRule.id}" with all original settings.`
     );
   } else {
     vscode.window.showInformationMessage(
-      `Copied "${rule.id}" as "${jsonRule.id}". The check is a placeholder - edit it to define your custom logic.`,
+      `SentriFlow: Copied "${rule.id}" as "${jsonRule.id}". The check is a placeholder - edit it to define your custom logic.`,
       'OK'
     );
   }
@@ -357,7 +357,7 @@ export async function cmdDeleteCustomRule(item?: RuleTreeItem): Promise<void> {
   const state = getState();
 
   if (!item?.rule) {
-    vscode.window.showErrorMessage('No rule selected.');
+    vscode.window.showErrorMessage('SentriFlow: No rule selected.');
     return;
   }
 
@@ -365,7 +365,7 @@ export async function cmdDeleteCustomRule(item?: RuleTreeItem): Promise<void> {
 
   // Confirm deletion
   const confirm = await vscode.window.showWarningMessage(
-    `Delete custom rule "${ruleId}"? This cannot be undone.`,
+    `SentriFlow: Delete custom rule "${ruleId}"? This cannot be undone.`,
     { modal: true },
     'Delete'
   );
@@ -376,7 +376,7 @@ export async function cmdDeleteCustomRule(item?: RuleTreeItem): Promise<void> {
 
   // Use the CustomRulesLoader to delete the rule
   if (!state.customRulesLoader) {
-    vscode.window.showErrorMessage('Custom rules loader not available.');
+    vscode.window.showErrorMessage('SentriFlow: Custom rules loader not available.');
     return;
   }
 
@@ -384,10 +384,10 @@ export async function cmdDeleteCustomRule(item?: RuleTreeItem): Promise<void> {
   if (deleted) {
     // Reload to ensure tree view is updated
     await state.customRulesLoader.reload();
-    vscode.window.showInformationMessage(`Deleted rule "${ruleId}".`);
+    vscode.window.showInformationMessage(`SentriFlow: Deleted rule "${ruleId}".`);
   } else {
     vscode.window.showErrorMessage(
-      `Rule "${ruleId}" not found in custom rules files.`
+      `SentriFlow: Rule "${ruleId}" not found in custom rules files.`
     );
   }
 }
@@ -403,7 +403,7 @@ export async function cmdEditCustomRule(item?: RuleTreeItem): Promise<void> {
   const state = getState();
 
   if (!item?.rule) {
-    vscode.window.showErrorMessage('No rule selected.');
+    vscode.window.showErrorMessage('SentriFlow: No rule selected.');
     return;
   }
 
@@ -411,14 +411,14 @@ export async function cmdEditCustomRule(item?: RuleTreeItem): Promise<void> {
 
   // Find the file containing this rule
   if (!state.customRulesLoader) {
-    vscode.window.showErrorMessage('Custom rules loader not available.');
+    vscode.window.showErrorMessage('SentriFlow: Custom rules loader not available.');
     return;
   }
 
   const found = state.customRulesLoader.findRuleById(ruleId);
   if (!found) {
     vscode.window.showErrorMessage(
-      `Rule "${ruleId}" not found in custom rules files.`
+      `SentriFlow: Rule "${ruleId}" not found in custom rules files.`
     );
     return;
   }

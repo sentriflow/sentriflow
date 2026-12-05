@@ -135,7 +135,7 @@ export async function cmdShowRulePacks(): Promise<void> {
   // Show QuickPick
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select a pack to manage',
-    title: 'SENTRIFLOW: Rule Packs',
+    title: 'SentriFlow: Rule Packs',
     matchOnDescription: true,
     matchOnDetail: true,
   });
@@ -146,7 +146,7 @@ export async function cmdShowRulePacks(): Promise<void> {
     state.outputChannel.show(true);
     state.outputChannel.appendLine(`\n${'#'.repeat(60)}`);
     state.outputChannel.appendLine(
-      `SENTRIFLOW Rule Packs - ${new Date().toISOString()}`
+      `SentriFlow Rule Packs - ${new Date().toISOString()}`
     );
     state.outputChannel.appendLine(`${'#'.repeat(60)}`);
     state.outputChannel.appendLine(
@@ -232,7 +232,7 @@ async function showPackActions(packName: string): Promise<void> {
 
   const action = await vscode.window.showQuickPick(actions, {
     placeHolder: `${packName} - Select action`,
-    title: `SENTRIFLOW: ${packName}`,
+    title: `SentriFlow: ${packName}`,
   });
 
   if (!action) return;
@@ -278,7 +278,7 @@ async function managePackVendors(
 
   if (vendors.length === 0) {
     vscode.window.showInformationMessage(
-      'This pack has no vendor-specific rules.'
+      'SentriFlow: This pack has no vendor-specific rules.'
     );
     return;
   }
@@ -313,7 +313,7 @@ async function managePackVendors(
   const selected = await vscode.window.showQuickPick(items, {
     canPickMany: true,
     placeHolder: 'Check vendors to enable, uncheck to disable',
-    title: `SENTRIFLOW: ${packName} - Vendor Settings`,
+    title: `SentriFlow: ${packName} - Vendor Settings`,
   });
 
   if (selected === undefined) return; // User cancelled
@@ -332,7 +332,7 @@ async function managePackVendors(
     disabledVendors.length > 0
       ? `Disabled ${disabledVendors.length} vendor(s) for ${packName}`
       : `All vendors enabled for ${packName}`;
-  vscode.window.showInformationMessage(`SENTRIFLOW: ${msg}`);
+  vscode.window.showInformationMessage(`SentriFlow: ${msg}`);
 
   // Rescan to apply changes
   rescanActiveEditor();
@@ -386,7 +386,7 @@ async function showPackRules(
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: `${rules.length} rules - Select to view/toggle`,
-    title: `SENTRIFLOW: ${packName} - Rules`,
+    title: `SentriFlow: ${packName} - Rules`,
     matchOnDescription: true,
     matchOnDetail: true,
   });
@@ -448,7 +448,7 @@ async function showRuleActions(
 
   const action = await vscode.window.showQuickPick(actions, {
     placeHolder: `${ruleId} - Select action`,
-    title: `SENTRIFLOW: ${ruleId}`,
+    title: `SentriFlow: ${ruleId}`,
   });
 
   if (!action) return;

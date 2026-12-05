@@ -77,7 +77,7 @@ Press `Ctrl+Shift+M` (or `Cmd+Shift+M` on macOS) to open the Problems panel. Eac
 
 **3. After a scan you start**
 
-Right-click in the editor and choose **Scan Configuration** (or run it from the Command Palette, or click **SENTRIFLOW** in the status bar). A notification says what the scan found, for example `SentriFlow: 9 findings in router.conf` with a **Show** button, or `SentriFlow: No findings in router.conf`. When there are findings the Problems panel opens, and the cursor stays in the editor. **Scan with SentriFlow** in the Explorer does the same for the files and folders you select, and leaves the focus in the Problems panel.
+Right-click in the editor and choose **Scan Configuration** (or run it from the Command Palette, or click **SentriFlow** in the status bar). A notification says what the scan found, for example `SentriFlow: 9 findings in router.conf` with a **Show** button, or `SentriFlow: No findings in router.conf`. When there are findings the Problems panel opens, and the cursor stays in the editor. **Scan with SentriFlow** in the Explorer does the same for the files and folders you select, and leaves the focus in the Problems panel.
 
 An untitled document is not scanned as you type, and **Scan Configuration** asks you to save it as a file first, for example with a `.cfg` extension. **Scan Selected Text** works in an untitled document. If the vendor cannot be detected, the notification offers **Select Vendor**; once you choose one, the file is scanned again and the notification says what it found. To keep the Problems panel closed and get only the notification, set `sentriflow.revealResultsOnScan` to `false`.
 
@@ -176,7 +176,7 @@ The status bar shows two items (left side):
 
 | Item | Description | Click Action |
 |------|-------------|--------------|
-| **SENTRIFLOW** | Scan status with error/warning counts | Trigger manual scan |
+| **SentriFlow** | Scan status with error/warning counts | Trigger manual scan |
 | **Vendor** | Detected or configured vendor (e.g., "cisco-ios"), or "Vendor: undetected" | Change vendor |
 
 Hover over any status bar item for detailed information and quick action links.

@@ -46,13 +46,13 @@ export function updateStatusBar(
 
   switch (statusState) {
     case 'scanning':
-      statusBarItem.text = '$(sync~spin) SENTRIFLOW';
+      statusBarItem.text = '$(sync~spin) SentriFlow';
       statusBarItem.backgroundColor = undefined;
       statusBarItem.tooltip = 'Scanning configuration...';
       break;
 
     case 'error':
-      statusBarItem.text = '$(error) SENTRIFLOW';
+      statusBarItem.text = '$(error) SentriFlow';
       statusBarItem.backgroundColor = new vscode.ThemeColor(
         'statusBarItem.errorBackground'
       );
@@ -67,20 +67,20 @@ export function updateStatusBar(
       tooltip.appendMarkdown('**SentriFlow**\n\n');
 
       if (errors > 0) {
-        statusBarItem.text = `$(error) SENTRIFLOW: ${errors}`;
+        statusBarItem.text = `$(error) SentriFlow: ${errors}`;
         statusBarItem.backgroundColor = new vscode.ThemeColor(
           'statusBarItem.errorBackground'
         );
         tooltip.appendMarkdown(`$(error) **Errors:** ${errors}\n\n`);
         tooltip.appendMarkdown(`$(warning) **Warnings:** ${warnings}\n\n`);
       } else if (warnings > 0) {
-        statusBarItem.text = `$(warning) SENTRIFLOW: ${warnings}`;
+        statusBarItem.text = `$(warning) SentriFlow: ${warnings}`;
         statusBarItem.backgroundColor = new vscode.ThemeColor(
           'statusBarItem.warningBackground'
         );
         tooltip.appendMarkdown(`$(warning) **Warnings:** ${warnings}\n\n`);
       } else {
-        statusBarItem.text = '$(check) SENTRIFLOW';
+        statusBarItem.text = '$(check) SentriFlow';
         statusBarItem.backgroundColor = undefined;
         tooltip.appendMarkdown('$(check) **No issues found**\n\n');
       }

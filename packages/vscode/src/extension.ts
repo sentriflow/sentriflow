@@ -230,7 +230,7 @@ async function promptDefaultRulesOnce(): Promise<void> {
 
   // Show the prompt
   const result = await vscode.window.showInformationMessage(
-    'SENTRIFLOW: Would you like to enable the built-in default rules for configuration validation?',
+    'SentriFlow: Would you like to enable the built-in default rules for configuration validation?',
     { modal: false },
     'Yes, Enable',
     'No, Disable'
@@ -248,7 +248,7 @@ async function promptDefaultRulesOnce(): Promise<void> {
     );
     log('Default rules disabled by user choice during first activation');
     vscode.window.showInformationMessage(
-      'SENTRIFLOW: Default rules disabled. You can re-enable them in settings.'
+      'SentriFlow: Default rules disabled. You can re-enable them in settings.'
     );
     rulesTreeProvider.refresh();
     rescanActiveEditor();
@@ -316,7 +316,7 @@ const engine = new RuleEngine({
     onRuleDisabled: (ruleId: string, reason: string) => {
       log(`Rule ${ruleId} auto-disabled: ${reason}`);
       vscode.window.showWarningMessage(
-        `SENTRIFLOW: Rule ${ruleId} was auto-disabled due to slow performance`
+        `SentriFlow: Rule ${ruleId} was auto-disabled due to slow performance`
       );
     },
     onError: (ruleId: string, nodeId: string, error: unknown) => {
@@ -767,10 +767,10 @@ export function activate(context: vscode.ExtensionContext) {
           await vscode.env.clipboard.writeText(allIPs);
           const counts = ipAddressesTreeProvider.getCounts();
           vscode.window.showInformationMessage(
-            `Copied ${counts.total} IP addresses/subnets to clipboard.`
+            `SentriFlow: Copied ${counts.total} IP addresses/subnets to clipboard.`
           );
         } else {
-          vscode.window.showInformationMessage('No IP addresses to copy.');
+          vscode.window.showInformationMessage('SentriFlow: No IP addresses to copy.');
         }
       }),
       vscode.commands.registerCommand(
@@ -778,7 +778,7 @@ export function activate(context: vscode.ExtensionContext) {
         async (ipValue: string) => {
           if (ipValue) {
             await vscode.env.clipboard.writeText(ipValue);
-            vscode.window.showInformationMessage(`Copied: ${ipValue}`);
+            vscode.window.showInformationMessage(`SentriFlow: Copied: ${ipValue}`);
           }
         }
       ),
@@ -799,7 +799,7 @@ export function activate(context: vscode.ExtensionContext) {
                 .replace(/-/g, ' ')
                 .replace(/ipv(\d)/g, 'IPv$1');
               vscode.window.showInformationMessage(
-                `Copied ${count} ${categoryLabel} to clipboard.`
+                `SentriFlow: Copied ${count} ${categoryLabel} to clipboard.`
               );
             }
           }
@@ -837,7 +837,7 @@ export function activate(context: vscode.ExtensionContext) {
       .finally(() => promptDefaultRulesOnce())
       .catch((error: unknown) => logInfo(`Default rules prompt failed: ${String(error)}`));
 
-    logInfo('SENTRIFLOW extension activated');
+    logInfo('SentriFlow extension activated');
     logInfo(`Available vendors: ${getAvailableVendors().join(', ')}`);
     logInfo(`Framework mappings: ${frameworkIndex.frameworks.map((f) => f.label).join(', ') || 'none'}`);
 
@@ -891,16 +891,16 @@ export function activate(context: vscode.ExtensionContext) {
           // SEC-003: Rate limit API calls to prevent DoS
           if (!apiRateLimiter.check()) {
             const msg = 'Too many registration attempts. Please try again.';
-            console.error(`SENTRIFLOW: ${msg}`);
-            vscode.window.showErrorMessage(`SENTRIFLOW: ${msg}`);
+            console.error(`SentriFlow: ${msg}`);
+            vscode.window.showErrorMessage(`SentriFlow: ${msg}`);
             return false;
           }
 
           const validationError = validateRulePack(pack, DEFAULT_PACK_NAME);
           if (validationError) {
-            console.error(`SENTRIFLOW: Invalid rule pack - ${validationError}`);
+            console.error(`SentriFlow: Invalid rule pack - ${validationError}`);
             vscode.window.showErrorMessage(
-              `SENTRIFLOW: Invalid rule pack - ${validationError}`
+              `SentriFlow: Invalid rule pack - ${validationError}`
             );
             return false;
           }
@@ -912,8 +912,8 @@ export function activate(context: vscode.ExtensionContext) {
           // so it stays visible and can be enabled again
           const added = addRegisteredPack(validPack, MAX_EXTERNAL_RULES);
           if (!added.ok) {
-            console.error(`SENTRIFLOW: ${added.error}`);
-            vscode.window.showErrorMessage(`SENTRIFLOW: ${added.error}`);
+            console.error(`SentriFlow: ${added.error}`);
+            vscode.window.showErrorMessage(`SentriFlow: ${added.error}`);
             return false;
           }
           logInfo(
@@ -925,9 +925,9 @@ export function activate(context: vscode.ExtensionContext) {
           return true;
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Unknown error';
-          console.error(`SENTRIFLOW: Failed to register rule pack - ${msg}`);
+          console.error(`SentriFlow: Failed to register rule pack - ${msg}`);
           vscode.window.showErrorMessage(
-            `SENTRIFLOW: Failed to register rule pack - ${msg}`
+            `SentriFlow: Failed to register rule pack - ${msg}`
           );
           return false;
         }
@@ -1193,8 +1193,8 @@ export function activate(context: vscode.ExtensionContext) {
       getAvailableVendorInfo: () => getAvailableVendorInfo(),
     };
   } catch (error) {
-    console.error('SENTRIFLOW Activation Error:', error);
-    vscode.window.showErrorMessage('SENTRIFLOW Extension failed to activate.');
+    console.error('SentriFlow: Activation error:', error);
+    vscode.window.showErrorMessage('SentriFlow: The extension failed to activate.');
     return undefined;
   }
 }

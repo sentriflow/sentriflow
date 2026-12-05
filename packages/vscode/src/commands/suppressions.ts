@@ -49,7 +49,7 @@ export function folderNeededText(fileName: string): string {
  */
 async function promptReason(prompt: string): Promise<string | undefined> {
   const reason = await vscode.window.showInputBox({
-    title: 'SENTRIFLOW: Suppression reason',
+    title: 'SentriFlow: Suppression reason',
     prompt,
     placeHolder: 'e.g. Lab router, no AAA server available',
     ignoreFocusOut: true,
@@ -80,14 +80,14 @@ export async function cmdSuppressOccurrence(args: SuppressCommandArgs): Promise<
   const editor = vscode.window.activeTextEditor;
 
   if (!editor) {
-    vscode.window.showErrorMessage('SENTRIFLOW: No active editor');
+    vscode.window.showErrorMessage('SentriFlow: No active editor');
     return;
   }
 
   // Verify the active editor matches the expected file to prevent race conditions
   const currentFilePath = vscode.workspace.asRelativePath(editor.document.uri);
   if (currentFilePath !== args.filePath) {
-    vscode.window.showErrorMessage('SENTRIFLOW: File has changed, please try again');
+    vscode.window.showErrorMessage('SentriFlow: File has changed, please try again');
     return;
   }
 
@@ -114,12 +114,12 @@ export async function cmdSuppressOccurrence(args: SuppressCommandArgs): Promise<
       runScan(editor.document, true);
     } else {
       vscode.window.showWarningMessage(
-        `SENTRIFLOW: ${result.error || 'Failed to suppress occurrence'}`
+        `SentriFlow: ${result.error || 'Failed to suppress occurrence'}`
       );
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    vscode.window.showErrorMessage(`SENTRIFLOW: Failed to suppress - ${message}`);
+    vscode.window.showErrorMessage(`SentriFlow: Failed to suppress - ${message}`);
     log(`Error suppressing occurrence: ${message}`);
   }
 }
@@ -133,14 +133,14 @@ export async function cmdSuppressRuleInFile(args: { ruleId: string; filePath: st
   const editor = vscode.window.activeTextEditor;
 
   if (!editor) {
-    vscode.window.showErrorMessage('SENTRIFLOW: No active editor');
+    vscode.window.showErrorMessage('SentriFlow: No active editor');
     return;
   }
 
   // Verify the active editor matches the expected file to prevent race conditions
   const currentFilePath = vscode.workspace.asRelativePath(editor.document.uri);
   if (currentFilePath !== args.filePath) {
-    vscode.window.showErrorMessage('SENTRIFLOW: File has changed, please try again');
+    vscode.window.showErrorMessage('SentriFlow: File has changed, please try again');
     return;
   }
 
@@ -166,12 +166,12 @@ export async function cmdSuppressRuleInFile(args: { ruleId: string; filePath: st
       runScan(editor.document, true);
     } else {
       vscode.window.showWarningMessage(
-        `SENTRIFLOW: ${result.error || 'Failed to suppress rule in file'}`
+        `SentriFlow: ${result.error || 'Failed to suppress rule in file'}`
       );
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    vscode.window.showErrorMessage(`SENTRIFLOW: Failed to suppress - ${message}`);
+    vscode.window.showErrorMessage(`SentriFlow: Failed to suppress - ${message}`);
     log(`Error suppressing rule in file: ${message}`);
   }
 }
@@ -199,7 +199,7 @@ export async function cmdRemoveSuppression(item: SuppressionTreeItem): Promise<v
   // Extract suppression from tree item
   const suppression = item.suppression;
   if (!suppression) {
-    vscode.window.showErrorMessage('SENTRIFLOW: Invalid suppression item');
+    vscode.window.showErrorMessage('SentriFlow: Invalid suppression item');
     return;
   }
 
@@ -212,11 +212,11 @@ export async function cmdRemoveSuppression(item: SuppressionTreeItem): Promise<v
       // Trigger rescan for the affected file
       await rescanFileByPath(suppression.filePath);
     } else {
-      vscode.window.showWarningMessage('SENTRIFLOW: Suppression not found');
+      vscode.window.showWarningMessage('SentriFlow: Suppression not found');
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    vscode.window.showErrorMessage(`SENTRIFLOW: Failed to remove suppression - ${message}`);
+    vscode.window.showErrorMessage(`SentriFlow: Failed to remove suppression - ${message}`);
     log(`Error removing suppression: ${message}`);
   }
 }
@@ -231,7 +231,7 @@ export async function cmdClearFileSuppressions(item: SuppressionTreeItem): Promi
   // Extract filePath from tree item
   const filePath = item.filePath;
   if (!filePath) {
-    vscode.window.showErrorMessage('SENTRIFLOW: Invalid file item');
+    vscode.window.showErrorMessage('SentriFlow: Invalid file item');
     return;
   }
 
@@ -241,17 +241,17 @@ export async function cmdClearFileSuppressions(item: SuppressionTreeItem): Promi
     if (count > 0) {
       log(`Cleared ${count} suppression(s) from ${filePath}`);
       vscode.window.showInformationMessage(
-        `SENTRIFLOW: Removed ${count} suppression${count !== 1 ? 's' : ''} from file`
+        `SentriFlow: Removed ${count} suppression${count !== 1 ? 's' : ''} from file`
       );
 
       // Trigger rescan for the affected file
       await rescanFileByPath(filePath);
     } else {
-      vscode.window.showInformationMessage('SENTRIFLOW: No suppressions to clear in this file');
+      vscode.window.showInformationMessage('SentriFlow: No suppressions to clear in this file');
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    vscode.window.showErrorMessage(`SENTRIFLOW: Failed to clear suppressions - ${message}`);
+    vscode.window.showErrorMessage(`SentriFlow: Failed to clear suppressions - ${message}`);
     log(`Error clearing file suppressions: ${message}`);
   }
 }
@@ -266,12 +266,12 @@ export async function cmdClearAllSuppressions(): Promise<void> {
   // Confirm before clearing all
   const totalCount = state.suppressionManager.getSuppressionCount();
   if (totalCount === 0) {
-    vscode.window.showInformationMessage('SENTRIFLOW: No suppressions to clear');
+    vscode.window.showInformationMessage('SentriFlow: No suppressions to clear');
     return;
   }
 
   const confirm = await vscode.window.showWarningMessage(
-    `Clear all ${totalCount} suppression${totalCount !== 1 ? 's' : ''}?`,
+    `SentriFlow: Clear all ${totalCount} suppression${totalCount !== 1 ? 's' : ''}?`,
     {
       modal: true,
       detail: `This removes every entry from the workspace's ${SUPPRESSION_FILE_NAME} (used by the CLI and CI) and any suppressions stored only in this workspace. Inline sentriflow-disable comments are not changed.`,
@@ -293,7 +293,7 @@ export async function cmdClearAllSuppressions(): Promise<void> {
     if (count > 0) {
       log(`Cleared all ${count} suppression(s)`);
       vscode.window.showInformationMessage(
-        `SENTRIFLOW: Removed all ${count} suppression${count !== 1 ? 's' : ''}`
+        `SentriFlow: Removed all ${count} suppression${count !== 1 ? 's' : ''}`
       );
 
       // Trigger rescan for all affected files
@@ -303,7 +303,7 @@ export async function cmdClearAllSuppressions(): Promise<void> {
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    vscode.window.showErrorMessage(`SENTRIFLOW: Failed to clear suppressions - ${message}`);
+    vscode.window.showErrorMessage(`SentriFlow: Failed to clear suppressions - ${message}`);
     log(`Error clearing all suppressions: ${message}`);
   }
 }
@@ -321,7 +321,7 @@ export async function cmdMigrateSuppressions(): Promise<void> {
   const state = getState();
   const count = state.suppressionManager.getLegacySuppressionCount();
   if (count === 0) {
-    vscode.window.showInformationMessage('SENTRIFLOW: No workspace suppressions to migrate');
+    vscode.window.showInformationMessage('SentriFlow: No workspace suppressions to migrate');
     return;
   }
 
@@ -339,14 +339,14 @@ export async function cmdMigrateSuppressions(): Promise<void> {
         ? ` ${result.skipped} could not be migrated (no line text recorded or outside the workspace) and stay in this workspace only.`
         : '';
     vscode.window.showInformationMessage(
-      `SENTRIFLOW: Moved ${result.migrated} suppression${result.migrated !== 1 ? 's' : ''} to ${SUPPRESSION_FILE_NAME}. Commit it so the CLI and CI use them.${skipped}`
+      `SentriFlow: Moved ${result.migrated} suppression${result.migrated !== 1 ? 's' : ''} to ${SUPPRESSION_FILE_NAME}. Commit it so the CLI and CI use them.${skipped}`
     );
     for (const doc of vscode.workspace.textDocuments) {
       if (doc.uri.scheme === 'file') runScan(doc, false);
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    vscode.window.showErrorMessage(`SENTRIFLOW: Failed to migrate suppressions - ${message}`);
+    vscode.window.showErrorMessage(`SentriFlow: Failed to migrate suppressions - ${message}`);
     log(`Error migrating suppressions: ${message}`);
   }
 }
@@ -360,7 +360,7 @@ export async function offerSuppressionMigration(): Promise<void> {
   await state.suppressionManager.markMigrationOffered();
   const count = state.suppressionManager.getLegacySuppressionCount();
   const choice = await vscode.window.showInformationMessage(
-    `SENTRIFLOW: ${count} suppression${count !== 1 ? 's are' : ' is'} stored only in this VS Code workspace. Move ${count !== 1 ? 'them' : 'it'} to ${SUPPRESSION_FILE_NAME} so the CLI and CI honour ${count !== 1 ? 'them' : 'it'} too?`,
+    `SentriFlow: ${count} suppression${count !== 1 ? 's are' : ' is'} stored only in this VS Code workspace. Move ${count !== 1 ? 'them' : 'it'} to ${SUPPRESSION_FILE_NAME} so the CLI and CI honour ${count !== 1 ? 'them' : 'it'} too?`,
     'Migrate',
     'Not now'
   );

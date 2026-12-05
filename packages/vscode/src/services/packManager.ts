@@ -120,7 +120,7 @@ export async function handlePackDisables(pack: RulePack): Promise<void> {
   }
 
   // Show prompt
-  const message = `Pack '${pack.name}' requests to ${disableActions.join(
+  const message = `SentriFlow: Pack '${pack.name}' requests to ${disableActions.join(
     ' and '
   )}. Apply these settings?`;
 
@@ -166,7 +166,7 @@ export async function handlePackDisables(pack: RulePack): Promise<void> {
     }
 
     vscode.window.showInformationMessage(
-      `SENTRIFLOW: Applied disable settings from '${pack.name}'`
+      `SentriFlow: Applied disable settings from '${pack.name}'`
     );
     state.rulesTreeProvider.refresh();
     rescanActiveEditor();

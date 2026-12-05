@@ -151,7 +151,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
   state.scanVersions.set(uri, currentVersion);
 
   // Update status bar to scanning state
-  state.statusBarItem.text = '$(sync~spin) SENTRIFLOW';
+  state.statusBarItem.text = '$(sync~spin) SentriFlow';
   state.statusBarItem.backgroundColor = undefined;
   state.statusBarItem.tooltip = 'Scanning configuration...';
 
@@ -344,7 +344,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     return { kind: 'scanned', findings };
   } catch (e) {
     // Update status bar to error state
-    state.statusBarItem.text = '$(error) SENTRIFLOW';
+    state.statusBarItem.text = '$(error) SentriFlow';
     state.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
     state.statusBarItem.tooltip = 'Scan error - click to retry';
 
@@ -359,7 +359,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
  * Status bar state for a document whose vendor could not be detected.
  */
 function updateStatusBarUndetected(state: ReturnType<typeof getState>, reason: string): void {
-  state.statusBarItem.text = '$(question) SENTRIFLOW: no vendor';
+  state.statusBarItem.text = '$(question) SentriFlow: no vendor';
   state.statusBarItem.backgroundColor = undefined;
 
   const tooltip = new vscode.MarkdownString();
@@ -388,16 +388,16 @@ function updateStatusBarReady(
   tooltip.appendMarkdown('**SentriFlow**\n\n');
 
   if (errors > 0) {
-    state.statusBarItem.text = `$(error) SENTRIFLOW: ${errors}`;
+    state.statusBarItem.text = `$(error) SentriFlow: ${errors}`;
     state.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
     tooltip.appendMarkdown(`$(error) **Errors:** ${errors}\n\n`);
     tooltip.appendMarkdown(`$(warning) **Warnings:** ${warnings}\n\n`);
   } else if (warnings > 0) {
-    state.statusBarItem.text = `$(warning) SENTRIFLOW: ${warnings}`;
+    state.statusBarItem.text = `$(warning) SentriFlow: ${warnings}`;
     state.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
     tooltip.appendMarkdown(`$(warning) **Warnings:** ${warnings}\n\n`);
   } else {
-    state.statusBarItem.text = '$(check) SENTRIFLOW';
+    state.statusBarItem.text = '$(check) SentriFlow';
     state.statusBarItem.backgroundColor = undefined;
     tooltip.appendMarkdown('$(check) **No issues found**\n\n');
   }

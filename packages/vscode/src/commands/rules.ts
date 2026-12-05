@@ -85,7 +85,7 @@ export async function cmdCopyRuleId(item: RuleTreeItem): Promise<void> {
   if (!item || !item.rule) return;
   await vscode.env.clipboard.writeText(item.rule.id);
   vscode.window.showInformationMessage(
-    `SENTRIFLOW: Copied '${item.rule.id}' to clipboard`
+    `SentriFlow: Copied '${item.rule.id}' to clipboard`
   );
 }
 
@@ -234,7 +234,7 @@ export async function cmdTogglePack(): Promise<void> {
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select a pack to toggle',
-    title: 'SENTRIFLOW: Toggle Pack',
+    title: 'SentriFlow: Toggle Pack',
   });
 
   if (!selected) return;
@@ -307,7 +307,7 @@ export async function cmdToggleVendor(): Promise<void> {
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select a vendor to toggle',
-    title: 'SENTRIFLOW: Toggle Vendor',
+    title: 'SentriFlow: Toggle Vendor',
     matchOnDescription: true,
   });
 
@@ -356,14 +356,14 @@ export async function cmdDisableRuleById(): Promise<void> {
 
   if (items.length === 0) {
     vscode.window.showInformationMessage(
-      'SENTRIFLOW: All rules are already disabled'
+      'SentriFlow: All rules are already disabled'
     );
     return;
   }
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Type to search rules to disable...',
-    title: 'SENTRIFLOW: Disable Rule',
+    title: 'SentriFlow: Disable Rule',
     matchOnDescription: true,
     matchOnDetail: true,
   });
@@ -380,7 +380,7 @@ export async function cmdEnableRuleById(): Promise<void> {
   const disabledRules = Array.from(getDisabledRulesSet());
 
   if (disabledRules.length === 0) {
-    vscode.window.showInformationMessage('SENTRIFLOW: No rules are disabled');
+    vscode.window.showInformationMessage('SentriFlow: No rules are disabled');
     return;
   }
 
@@ -407,7 +407,7 @@ export async function cmdEnableRuleById(): Promise<void> {
 
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: 'Select a rule to enable',
-    title: 'SENTRIFLOW: Enable Disabled Rule',
+    title: 'SentriFlow: Enable Disabled Rule',
     matchOnDescription: true,
     matchOnDetail: true,
   });
@@ -430,7 +430,7 @@ export async function cmdShowDisabled(): Promise<void> {
 
   state.outputChannel.show(true);
   state.outputChannel.appendLine(`\n${'='.repeat(60)}`);
-  state.outputChannel.appendLine('SENTRIFLOW: Disabled Items Summary');
+  state.outputChannel.appendLine('SentriFlow: Disabled Items Summary');
   state.outputChannel.appendLine(`${'='.repeat(60)}`);
 
   // Packs
@@ -557,7 +557,7 @@ export async function cmdFilterTagType(): Promise<void> {
     // Workspace settings when a folder is open, user settings otherwise
     await config.update('tagTypeFilter', selected.value, settingsTarget());
     vscode.window.showInformationMessage(
-      `SENTRIFLOW: Tag filter set to "${selected.value}"`
+      `SentriFlow: Tag filter set to "${selected.value}"`
     );
   }
 }
@@ -645,7 +645,7 @@ export async function cmdFilterByCategory(): Promise<void> {
       ? `"${state.categoryFilter}"`
       : 'all categories';
     vscode.window.showInformationMessage(
-      `SENTRIFLOW: Showing diagnostics from ${filterMsg}`
+      `SentriFlow: Showing diagnostics from ${filterMsg}`
     );
   }
 }
@@ -698,7 +698,7 @@ export async function cmdSelectVendor(target?: unknown): Promise<void> {
   const fileName = path.basename(document.fileName);
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: `Select vendor for ${fileName}`,
-    title: 'SENTRIFLOW: Select Vendor for This File',
+    title: 'SentriFlow: Select Vendor for This File',
   });
 
   if (selected) {

@@ -141,13 +141,13 @@ function explainStillOff(
   if (noVendor.length > 0) {
     const one = noVendor.length === 1;
     vscode.window.showWarningMessage(
-      `SENTRIFLOW: ${quotedList(noVendor.map((r) => r.id))} ${one ? 'names' : 'name'} no vendor ("vendor": []), so ${one ? 'it never runs' : 'they never run'}. Name the vendors in the custom rules file, or remove the empty list.`
+      `SentriFlow: ${quotedList(noVendor.map((r) => r.id))} ${one ? 'names' : 'name'} no vendor ("vendor": []), so ${one ? 'it never runs' : 'they never run'}. Name the vendors in the custom rules file, or remove the empty list.`
     );
     explained = true;
   }
   if (sources.packsOff.has(packName)) {
     vscode.window.showWarningMessage(
-      `SENTRIFLOW: Pack '${packName}' is disabled, so its rules do not run. Enable the pack to run them.`
+      `SentriFlow: Pack '${packName}' is disabled, so its rules do not run. Enable the pack to run them.`
     );
     return true;
   }
@@ -180,7 +180,7 @@ function explainStillOff(
     .map((pack) => pack.name);
   const one = requested.length === 1;
   vscode.window.showWarningMessage(
-    `SENTRIFLOW: ${rulesCount(requested.length, 'built-in')} ${one ? 'stays' : 'stay'} off because the rule pack ${quotedList(askers)} ${askers.length > 1 ? 'ask' : 'asks'} to disable ${one ? 'it' : 'them'}. Disable that pack to run ${one ? 'it' : 'them'}.`
+    `SentriFlow: ${rulesCount(requested.length, 'built-in')} ${one ? 'stays' : 'stay'} off because the rule pack ${quotedList(askers)} ${askers.length > 1 ? 'ask' : 'asks'} to disable ${one ? 'it' : 'them'}. Disable that pack to run ${one ? 'it' : 'them'}.`
   );
   return true;
 }
@@ -245,9 +245,9 @@ export async function enableNode(target: ToggleTarget): Promise<void> {
     // Nothing would come on: write nothing and say why
     const allOn = rules.every((rule) => stateFor(rule, packName, sources, scope) === 'enabled');
     if (allOn) {
-      vscode.window.showInformationMessage(`SENTRIFLOW: ${what} ${are} already enabled`);
+      vscode.window.showInformationMessage(`SentriFlow: ${what} ${are} already enabled`);
     } else if (!explainStillOff(rules, packName, best, scope)) {
-      vscode.window.showInformationMessage(`SENTRIFLOW: ${what}: nothing could be turned on`);
+      vscode.window.showInformationMessage(`SentriFlow: ${what}: nothing could be turned on`);
     }
     return;
   }
@@ -257,7 +257,7 @@ export async function enableNode(target: ToggleTarget): Promise<void> {
     const after = readDisableSources();
     if (written.length === 0 || after.packsOff.has(packName)) {
       vscode.window.showWarningMessage(
-        `SENTRIFLOW: ${what} could not be turned on. Check sentriflow.blockedPacks${
+        `SentriFlow: ${what} could not be turned on. Check sentriflow.blockedPacks${
           packName === state.defaultPack.name
             ? ' and sentriflow.enableDefaultRules'
             : packName === CUSTOM_RULES_PACK
@@ -288,13 +288,13 @@ export async function enableNode(target: ToggleTarget): Promise<void> {
         keptParts.length > 0
           ? ` - its own vendor, category and rule switches keep ${keptParts.join(' and ')}; Enable the pack again to turn them on`
           : '';
-      vscode.window.showInformationMessage(`SENTRIFLOW: ${what} enabled${unblocked}${kept}`);
+      vscode.window.showInformationMessage(`SentriFlow: ${what} enabled${unblocked}${kept}`);
       explainStillOff(rules, packName, after, undefined);
     }
   } else {
     const comeBack = planComeBack(plan, rules, packName, state.defaultPack.name, packRules, sources);
     await writeEnablePlan(packName, plan);
-    vscode.window.showInformationMessage(`SENTRIFLOW: ${what} enabled${describeEnable(plan, comeBack, target)}`);
+    vscode.window.showInformationMessage(`SentriFlow: ${what} enabled${describeEnable(plan, comeBack, target)}`);
     explainStillOff(rules, packName, readDisableSources(), scope);
   }
 
@@ -328,7 +328,7 @@ export async function disableNode(target: ToggleTarget): Promise<void> {
           : packName === CUSTOM_RULES_PACK
             ? 'Custom rules disabled'
             : `Pack '${packName}' disabled`;
-      vscode.window.showInformationMessage(`SENTRIFLOW: ${text}`);
+      vscode.window.showInformationMessage(`SentriFlow: ${text}`);
       break;
     }
 
@@ -338,8 +338,8 @@ export async function disableNode(target: ToggleTarget): Promise<void> {
       const changed = await updatePackOverride(packName, { disableVendors: [vendorId] });
       vscode.window.showInformationMessage(
         changed
-          ? `SENTRIFLOW: Vendor '${vendorId}' in pack '${packName}' disabled (applies to ${vendorId} files)`
-          : `SENTRIFLOW: Vendor '${vendorId}' in pack '${packName}' is already disabled`
+          ? `SentriFlow: Vendor '${vendorId}' in pack '${packName}' disabled (applies to ${vendorId} files)`
+          : `SentriFlow: Vendor '${vendorId}' in pack '${packName}' is already disabled`
       );
       break;
     }
@@ -350,8 +350,8 @@ export async function disableNode(target: ToggleTarget): Promise<void> {
       const changed = await updatePackOverride(packName, { disableCategories: [categoryId] });
       vscode.window.showInformationMessage(
         changed
-          ? `SENTRIFLOW: Category '${categoryId}' in pack '${packName}' disabled (applies to the whole pack, for every vendor)`
-          : `SENTRIFLOW: Category '${categoryId}' in pack '${packName}' is already disabled`
+          ? `SentriFlow: Category '${categoryId}' in pack '${packName}' disabled (applies to the whole pack, for every vendor)`
+          : `SentriFlow: Category '${categoryId}' in pack '${packName}' is already disabled`
       );
       break;
     }
@@ -362,7 +362,7 @@ export async function disableNode(target: ToggleTarget): Promise<void> {
       if (ids.length === 0) return;
       const changed = await updateRuleIds(packName, { disable: ids });
       vscode.window.showInformationMessage(
-        `SENTRIFLOW: ${describeTarget(target, packName)} ${changed ? 'disabled' : 'are already disabled'}`
+        `SentriFlow: ${describeTarget(target, packName)} ${changed ? 'disabled' : 'are already disabled'}`
       );
       break;
     }

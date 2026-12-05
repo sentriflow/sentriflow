@@ -4,7 +4,7 @@ You don't have to start a scan. SentriFlow scans a configuration when you open i
 
 - underlines in the editor: red for errors, yellow for warnings, blue for information;
 - the **Problems** panel (`Ctrl+Shift+M`, or `Cmd+Shift+M` on macOS), one line per finding with its rule id;
-- the **SENTRIFLOW** item at the left of the status bar, which shows the number of errors, or of warnings when there are no errors.
+- the **SentriFlow** item at the left of the status bar, which shows the number of errors, or of warnings when there are no errors.
 
 When you start a scan yourself (**Scan Now**, **SentriFlow: Scan Configuration**, or a click on the status bar item), a notification says how many findings there are, and the Problems panel opens if there are any. To keep the panel closed, turn off **Open Problems After a Scan** in the Settings panel; the notification stays.
 
