@@ -4,9 +4,9 @@ checks: |
 
   A profile that lists `opensystem` together with an encrypted mode, such as `opmode opensystem,wpa2-aes`, is judged as encrypted. The finding's message suggests WPA3-Enterprise, but any WPA3 mode passes, including `wpa3-sae-aes`, which uses a pre-shared key, and so does `enhanced-open`, which ARUWLC-WLAN-001 reports as weak encryption. Only the first `opmode` line is read.
 why: |
-  HPE's AOS 8 user guide lists Simultaneous Authentication of Equals (SAE) among the features of Wi-Fi Protected Access 3 (WPA3): it takes the place of WPA2 authentication with a pre-shared key (PSK), holds up against dictionary attacks on the password, and gives each pair of client and access point (AP) pairwise keys that belong to that pair alone (p. 308). RFC 8110 explains what is at stake with a shared PSK: once the key is widely known, a passive listener who captures a client's 4-way handshake can compute that client's traffic keys (section 2).
+  HPE's AOS 8 user guide lists Simultaneous Authentication of Equals (SAE) among the features of Wi-Fi Protected Access 3 (WPA3): it takes the place of WPA2 authentication with a pre-shared key (PSK), holds up against dictionary attacks on the password, and gives each pair of client and access point (AP) pairwise keys that belong to that pair alone (p. 308). RFC 8110 explains the risk of a PSK that everyone knows: a passive listener who sees a client's 4-way handshake can compute the traffic keys of that client and the access point (section 2).
 
-  For open networks, the guide's enhanced open mode has the client and the network run a Diffie-Hellman exchange while the client joins and feed the resulting key into the 4-way handshake, so that user data is less exposed to passive sniffing (pp. 304-305). RFC 8110 specifies the same exchange as Opportunistic Wireless Encryption (OWE) and notes that it encrypts traffic without authenticating either side (sections 2 and 7).
+  For open networks, the guide's enhanced open mode has the client and the network run a Diffie-Hellman exchange while the client joins and feed the resulting key into the 4-way handshake, so that user data is less exposed to passive sniffing (pp. 304-305). RFC 8110 defines Opportunistic Wireless Encryption (OWE), in which the client and the access point also run a Diffie-Hellman exchange while the client joins and use the result in the 4-way handshake; the RFC notes that this encrypts the wireless traffic but authenticates neither side (sections 2 and 7).
 
   The guide also says virtual APs that use `wpa2-psk-aes` are not upgraded to `wpa3-sae-aes` automatically (p. 309).
 sources:
@@ -18,4 +18,7 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
   - title: "RFC 8110: Opportunistic Wireless Encryption"
     url: https://www.rfc-editor.org/rfc/rfc8110
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
+  date: 2026-12-05
 topic: wpa3

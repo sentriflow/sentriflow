@@ -2,11 +2,13 @@ title: "Virtual AP profiles should have an ssid-profile line"
 checks: |
   Reads each AOS 8 virtual access point (AP) profile (`wlan virtual-ap`) and reports an `error` on the profile when it has no line starting with `ssid-profile` followed by a name. Any name passes, including `default`, and the named profile is not read.
 
-  HPE's AOS 8 CLI reference describes a virtual AP profile as the place that names the service set identifier (SSID) profile and the authentication, authorisation and accounting (AAA) profile of a wireless LAN (p. 3952), and it lists `default` as the default value of `ssid-profile` (p. 3964). A profile without the line therefore has the SSID profile named `default`, yet the rule reports it as having no SSID profile.
+  HPE's AOS 8 CLI reference describes a virtual AP profile as the place that names the service set identifier (SSID) profile and the authentication, authorisation and accounting (AAA) profile of a wireless LAN (p. 3952), and it lists `default` as the default value of `ssid-profile` (p. 3964). A profile without the line therefore has the SSID profile named `default`, yet the rule reports it as having no SSID profile. HPE's AOS 8 user guide also says that a virtual AP profile created in the WebUI starts out with the default SSID profile, and tells you to set up your own ESSID and SSID profile before you apply it (p. 963); the rule passes `ssid-profile default`, so it does not check that.
 sources:
   - title: "AOS-8 CLI Reference Guide: wlan virtual-ap, p. 3952"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
   - title: "AOS-8 CLI Reference Guide: wlan virtual-ap ssid-profile, p. 3964"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "AOS-8 User Guide: Remote Access Points, configuring the virtual AP profile, p. 963"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
 topic: virtual-ap-ssid-profile
 knownIssue: "A virtual AP profile without an ssid-profile line is reported as having no SSID profile, although HPE's AOS 8 CLI reference lists default as the default SSID profile of a virtual AP (p. 3964)."

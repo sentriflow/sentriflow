@@ -4,11 +4,13 @@ checks: |
 
   `enhanced-open` is reported as weak encryption, although HPE's AOS 8 CLI reference lists it as the mode that encrypts traffic on open networks and shields it from sniffing (p. 3940); ARU-WIFI-001 passes the same profile. That page names `bSec-128` and `bSec-256` as Wi-Fi Protected Access 2 (WPA2) modes with Advanced Encryption Standard (AES) GCM encryption, and the rule still reports them. HPE's AOS 8 user guide calls AES the most secure method and keeps the Temporal Key Integrity Protocol (TKIP) for devices that cannot use AES (p. 579), but WPA2 modes with TKIP pass.
 
-  The same reference page gives `opensystem` as the default value of `opmode`, and also says that enhanced open has taken over from open system as the default (p. 3940), so the guide leaves unclear whether a profile with no `opmode` line is open or uses enhanced open; the rule reports it as having no encryption mode in both cases. `opmode-transition` is a separate setting (p. 3941), but because the rule matches the start of the line, an `opmode-transition` line placed before the `opmode` line is read in its place, and the profile is then reported as having no encryption mode.
+  The same reference page gives `opensystem` as the default value of `opmode`, and also says that enhanced open has taken over from open system as the default (p. 3940); the user guide turns enhanced open off with `no opmode` (p. 306). The guides therefore leave unclear whether a profile with no `opmode` line is open or uses enhanced open; the rule reports it as having no encryption mode in both cases. `opmode-transition` is a separate setting (p. 3941), but because the rule matches the start of the line, an `opmode-transition` line placed before the `opmode` line is read in its place, and the profile is then reported as having no encryption mode.
 sources:
   - title: "AOS-8 CLI Reference Guide: wlan ssid-profile opmode, pp. 3940-3941"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
   - title: "AOS-8 User Guide: SSID Profile Overview, p. 579"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
+  - title: "AOS-8 User Guide: Configuring Enhanced Open, p. 306"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
 topic: ssid-encryption
 knownIssue: "A profile with opmode enhanced-open is reported as weak encryption, although HPE's AOS 8 CLI reference lists enhanced open as the mode that encrypts open networks (p. 3940)."
