@@ -68,6 +68,7 @@ import { scheduleScan, runScan, rescanActiveEditor } from './services/scanner';
 import { getDisabledRulesSet, getAllRules, getRuleById, readDisableSources } from './services/ruleManager';
 import { addRegisteredPack } from './services/packManager';
 import { SuppressionManager } from './services/suppressionManager';
+import { rememberEditor } from './services/recentEditor';
 
 // Import handlers
 import { onDocumentChange, onDocumentClose, onActiveEditorChange, onConfigurationChange } from './handlers/events';
@@ -799,6 +800,7 @@ export function activate(context: vscode.ExtensionContext) {
     );
 
     // Initial scan of active editor
+    rememberEditor(vscode.window.activeTextEditor);
     if (vscode.window.activeTextEditor) {
       scheduleScan(vscode.window.activeTextEditor.document, 0);
     }

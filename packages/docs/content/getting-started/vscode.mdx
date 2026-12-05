@@ -50,7 +50,7 @@ If the vendor cannot be detected, the file is not scanned as Cisco IOS. The stat
 
 ### View Diagnostics
 
-After opening a configuration file, SentriFlow scans it automatically. Issues appear in two places:
+After opening a configuration file, SentriFlow scans it automatically, and again as you edit and save it. These scans stay quiet: they never open a panel or show a notification. Issues appear in two places:
 
 **1. Editor Squiggles**
 
@@ -72,6 +72,12 @@ Press `Ctrl+Shift+M` (or `Cmd+Shift+M` on macOS) to open the Problems panel. Eac
 - **Category**: `Protocol-Security` - rule category
 - **Message**: Description of the issue
 - **Location**: File name, line number, and column
+
+**3. After a scan you start**
+
+Right-click in the editor and choose **Scan Configuration** (or run it from the Command Palette, or click **SENTRIFLOW** in the status bar). A notification says what the scan found, for example `SentriFlow: 9 findings in router.conf` with a **Show** button, or `SentriFlow: No findings in router.conf`. When there are findings the Problems panel opens, and the cursor stays in the editor. **Scan with SentriFlow** in the Explorer does the same for the files and folders you select, and leaves the focus in the Problems panel.
+
+An untitled document is not scanned: the notification asks you to save it as a file first, for example as `router.cfg`. If the vendor cannot be detected, the notification offers **Select Vendor**. To keep the Problems panel closed and get only the notification, set `sentriflow.revealResultsOnScan` to `false`.
 
 ### Understand Hover Tooltips
 
@@ -179,7 +185,7 @@ Open the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`) and type "SentriFlow"
 
 | Command | Description |
 |---------|-------------|
-| **Scan Configuration** | Manually trigger a validation scan |
+| **Scan Configuration** | Scan the file now and say how many findings it has |
 | **Scan Selected Text** | Validate only selected text |
 | **Select Vendor** | Override automatic vendor detection |
 | **Disable Rule...** | Fuzzy search to disable any rule |
@@ -229,7 +235,7 @@ When a rule does not apply to your environment, disable it using one of these me
 
 ### No Diagnostics Appearing
 
-1. Run **"SentriFlow: Scan Configuration"** to trigger a manual scan
+1. Run **"SentriFlow: Scan Configuration"** to trigger a manual scan. The notification says what happened: the number of findings, an empty file, an untitled document to save first, or a vendor that cannot be detected
 2. Enable **"SentriFlow: Toggle Debug Logging"** and check the Output panel
 3. Verify `sentriflow.enableDefaultRules` is `true` in settings
 

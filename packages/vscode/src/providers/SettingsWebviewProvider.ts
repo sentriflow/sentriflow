@@ -123,6 +123,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     const settings = {
       defaultVendor: config.get<string>('defaultVendor', 'auto'),
       showVendorInStatusBar: config.get<boolean>('showVendorInStatusBar', true),
+      revealResultsOnScan: config.get<boolean>('revealResultsOnScan', true),
       treeGrouping: config.get<string>('treeGrouping', 'vendor'),
       showTagsSection: config.get<boolean>('showTagsSection', true),
       tagTypeFilter: config.get<string>('tagTypeFilter', 'all'),
@@ -460,6 +461,13 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   </div>
   <div class="setting-row">
     <div class="setting-label">
+      Open Problems After a Scan
+      <div class="setting-description">When a scan you start finds issues</div>
+    </div>
+    <div class="toggle" id="revealResultsOnScan"></div>
+  </div>
+  <div class="setting-row">
+    <div class="setting-label">
       Tree Grouping
       <div class="setting-description">How to organize rules in the tree view</div>
     </div>
@@ -531,6 +539,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
 
     const defaultVendorSelect = document.getElementById('defaultVendor');
     const showVendorToggle = document.getElementById('showVendorInStatusBar');
+    const revealResultsToggle = document.getElementById('revealResultsOnScan');
     const treeGroupingSelect = document.getElementById('treeGrouping');
     const showTagsSectionToggle = document.getElementById('showTagsSection');
     const tagTypeFilterSelect = document.getElementById('tagTypeFilter');
@@ -564,6 +573,15 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       vscode.postMessage({
         command: 'updateSetting',
         key: 'showVendorInStatusBar',
+        value: newValue,
+      });
+    });
+
+    revealResultsToggle.addEventListener('click', () => {
+      const newValue = !revealResultsToggle.classList.contains('active');
+      vscode.postMessage({
+        command: 'updateSetting',
+        key: 'revealResultsOnScan',
         value: newValue,
       });
     });
@@ -639,6 +657,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       defaultVendorSelect.value = currentValue;
 
       showVendorToggle.classList.toggle('active', data.settings.showVendorInStatusBar);
+      revealResultsToggle.classList.toggle('active', data.settings.revealResultsOnScan !== false);
       treeGroupingSelect.value = data.settings.treeGrouping || 'vendor';
       showTagsSectionToggle.classList.toggle('active', data.settings.showTagsSection !== false);
       tagTypeFilterSelect.value = data.settings.tagTypeFilter || 'all';

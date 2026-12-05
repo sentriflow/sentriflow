@@ -31,6 +31,7 @@ import {
   vendorNotice,
 } from './vendorDetection';
 import type { ScanNotice } from './vendorDetection';
+import type { ScanOutcome } from './scanFeedback';
 import { updateVendorStatusBar } from '../ui/statusBar';
 
 // ============================================================================
@@ -124,20 +125,25 @@ export function scheduleScan(document: vscode.TextDocument, delay: number): void
 /**
  * Run a scan on a document.
  * This is the main entry point for document validation.
+ *
+ * Returns what happened and never tells the user: the scan commands turn the
+ * outcome into a notification; scans on open, edit and save ignore it.
+ * `findings` counts the rule diagnostics set for the document after
+ * suppression, every severity, not the vendor and parser notices.
  */
-export function runScan(document: vscode.TextDocument, force: boolean): void {
+export function runScan(document: vscode.TextDocument, force: boolean): ScanOutcome {
   const state = getState();
 
   // Skip non-file schemes (git, gitlens, untitled, etc.)
   if (document.uri.scheme !== 'file') {
-    return;
+    return { kind: 'unsaved' };
   }
 
   const uri = document.uri.toString();
 
   // Skip unsupported languages unless forced
   if (!force && !SUPPORTED_LANGUAGES.includes(document.languageId)) {
-    return;
+    return { kind: 'skipped' };
   }
 
   // Increment scan version to invalidate in-flight scans
@@ -156,7 +162,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
     if (text.trim().length === 0) {
       state.diagnosticCollection.set(document.uri, []);
       updateStatusBarReady(state, 0, 0);
-      return;
+      return { kind: 'empty' };
     }
 
     // Per-document override first, then the global setting, then detection
@@ -184,7 +190,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
           `[DEBUG] Vendor not detected for ${document.fileName}: ${resolution.reason}`
         );
       }
-      return;
+      return { kind: 'undetected', reason: resolution.reason };
     }
     clearVendorUndetected(uri);
     const vendorOption: VendorSchema | 'auto' = resolution.option;
@@ -251,7 +257,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
       if (state.debugMode) {
         state.outputChannel.appendLine(`[DEBUG] Scan cancelled (superseded): ${document.fileName}`);
       }
-      return;
+      return { kind: 'superseded' };
     }
 
     const diagnostics: vscode.Diagnostic[] = [];
@@ -306,7 +312,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
 
     // Final check before setting diagnostics
     if (state.scanVersions.get(uri) !== currentVersion) {
-      return;
+      return { kind: 'superseded' };
     }
 
     // Filter out legacy (workspace-only) suppressions
@@ -321,6 +327,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
       );
     }
 
+    const findings = filteredDiagnostics.length;
     for (const notice of notices) {
       const noticeDiagnostic = noticeToDiagnostic(document, notice);
       if (noticeDiagnostic) filteredDiagnostics.push(noticeDiagnostic);
@@ -334,6 +341,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
         `[DEBUG] Scanned ${document.fileName}: ${errorCount} errors, ${warningCount} warnings`
       );
     }
+    return { kind: 'scanned', findings };
   } catch (e) {
     // Update status bar to error state
     state.statusBarItem.text = '$(error) SENTRIFLOW';
@@ -343,6 +351,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): void {
     if (state.debugMode) {
       state.outputChannel.appendLine(`[DEBUG] Scan error: ${e instanceof Error ? e.message : e}`);
     }
+    return { kind: 'failed' };
   }
 }
 

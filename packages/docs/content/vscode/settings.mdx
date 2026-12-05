@@ -1,6 +1,6 @@
 ---
 title: "VS Code Extension Settings: All Configuration Options"
-description: "Complete reference for the SentriFlow VS Code extension settings: vendor selection, built-in and custom rules, rule packs, the rules tree, the IP Addresses view and debug logging."
+description: "Complete reference for the SentriFlow VS Code extension settings: vendor selection, scan results, built-in and custom rules, rule packs, the rules tree, the IP Addresses view and debug logging."
 ---
 
 import { Callout } from 'nextra/components'
@@ -54,6 +54,19 @@ Show the detected vendor in the status bar.
 |----------|-------|
 | Type | `boolean` |
 | Default | `true` |
+
+## Scan Results
+
+### sentriflow.revealResultsOnScan
+
+Open the Problems panel when a scan you start finds issues. Scans that run as you open, edit or save a file never open it.
+
+| Property | Value |
+|----------|-------|
+| Type | `boolean` |
+| Default | `true` |
+
+A scan you start is **Scan Configuration** (editor context menu, Command Palette or the status bar item), **Scan Selected Text**, or **Scan with SentriFlow** in the Explorer. Each one shows a notification with the number of findings, for example "SentriFlow: 3 findings in edge.cfg", and a **Show** button that opens the Problems panel. With this setting on, the panel also opens by itself when there are findings; after an editor scan the cursor stays in the editor. Set it to `false` to keep only the notification. In the Settings panel it is **Open Problems After a Scan**.
 
 ## Rule Settings
 

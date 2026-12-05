@@ -204,3 +204,15 @@ describe('sentriflow.frameworkFilter', () => {
     );
   });
 });
+
+describe('sentriflow.revealResultsOnScan', () => {
+  test('revealResultsOnScan defaults to on', () => {
+    const setting = pkg.contributes.configuration.properties['sentriflow.revealResultsOnScan'];
+    expect(setting).toEqual({
+      type: 'boolean',
+      default: true,
+      description:
+        'Open the Problems view when a scan you start finds issues. Scans that run as you open, edit or save a file never open it.',
+    });
+  });
+});

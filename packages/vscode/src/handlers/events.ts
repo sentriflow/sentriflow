@@ -12,6 +12,7 @@ import { scheduleScan, rescanActiveEditor } from '../services/scanner';
 import { DEBOUNCE_MS } from '../utils/helpers';
 import { updateStatusBar, updateVendorStatusBar } from '../ui/statusBar';
 import { unknownFilterWarning } from '../frameworks/frameworkText';
+import { rememberEditor } from '../services/recentEditor';
 
 // ============================================================================
 // Logging Helpers
@@ -83,6 +84,9 @@ export function onActiveEditorChange(
   editor: vscode.TextEditor | undefined
 ): void {
   const state = getState();
+
+  // The editor that scan, vendor and language commands use while a non-text tab is active
+  rememberEditor(editor);
 
   // Update IP Addresses TreeView
   state.ipAddressesTreeProvider?.updateFromDocument(editor?.document);
@@ -235,6 +239,11 @@ export function onConfigurationChange(
     if (filter.kind === 'unknown') {
       vscode.window.showWarningMessage(unknownFilterWarning(filter.value));
     }
+  }
+
+  if (event.affectsConfiguration('sentriflow.revealResultsOnScan')) {
+    // Read by the scan commands when they run: only the Settings view shows it
+    state.settingsWebviewProvider.refresh();
   }
 
   if (event.affectsConfiguration('sentriflow.ipAddresses.filterSpecialRanges')) {

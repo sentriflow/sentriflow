@@ -27,6 +27,8 @@ import { CUSTOM_RULES_PACK, packRuleVendors, ruleVendors } from '../services/rul
 import type { RuleState } from '../services/ruleState';
 import { disableNode, enableNode, packNodeState } from './ruleToggles';
 import { scheduleScan, runScan } from '../services/scanner';
+import { editorForCommand } from '../services/recentEditor';
+import { NO_EDITOR_TEXT } from '../services/scanFeedback';
 import { updateVendorStatusBar } from '../ui/statusBar';
 import { saveDocumentVendorOverrides } from '../extension';
 import { formatSelectors, getUniqueCategoriesFromRules } from '../utils/helpers';
@@ -652,9 +654,9 @@ export async function cmdFilterByCategory(): Promise<void> {
  * Sets a per-document override that persists for this file.
  */
 export async function cmdSelectVendor(): Promise<void> {
-  const editor = vscode.window.activeTextEditor;
+  const editor = editorForCommand();
   if (!editor) {
-    vscode.window.showErrorMessage('No active editor');
+    vscode.window.showWarningMessage(NO_EDITOR_TEXT);
     return;
   }
 

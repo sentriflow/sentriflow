@@ -12,7 +12,7 @@ It does not check command syntax and does not connect to devices. Everything run
 
 1. Install the extension: search for "SentriFlow" in the Extensions view (`Ctrl+Shift+X`), or run `code --install-extension sentriflow.sentriflow-vscode`. It is also published on [Open VSX](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) for VSCodium and other compatible editors.
 2. Open a configuration file, for example `router1.cfg` or a saved `running-config`.
-3. SentriFlow detects the vendor and scans the file. Findings appear as underlines in the editor and in the Problems panel (`Ctrl+Shift+M`); the status bar shows the error and warning counts and the detected vendor.
+3. SentriFlow detects the vendor and scans the file as you open, edit and save it. Findings appear as underlines in the editor and in the Problems panel (`Ctrl+Shift+M`); the status bar shows the error and warning counts and the detected vendor. Those scans stay quiet. When you start a scan yourself (right-click in the editor and choose **Scan Configuration**, use the Command Palette, click the status bar item, or **Scan with SentriFlow** in the Explorer), a notification says how many findings there are, for example "SentriFlow: 9 findings in edge.cfg", and the Problems panel opens when there are any. Turn that off with `sentriflow.revealResultsOnScan`; the notification and its **Show** button stay.
 4. Hover a finding for the rule's description and remediation, or open the quick fix menu (`Ctrl+.`) to suppress it with a reason.
 
 A diagnostic reads like this, with the rule id linked to its page in the rule catalogue:
@@ -61,7 +61,8 @@ Rule coverage differs by platform; the [rule catalogue](https://www.sentriflow.c
 
 - Files ending in `.conf`, `.cfg`, `.ios` or `.junos`, and files named `startup-config` or `running-config`, open as the **Network Config** language and are scanned.
 - Plain Text files are scanned too, which covers `.txt` exports and extensions VS Code does not recognise.
-- For a file open in any other language, run **SentriFlow: Set as Network Config**.
+- For a file open in any other language, run **SentriFlow: Set as Network Config**. **SentriFlow: Scan Configuration** scans a file in any language once.
+- An untitled document is not scanned: save it as a file first, for example with a `.cfg` extension.
 - **Scan with SentriFlow** in the Explorer scans folders recursively and accepts `.txt`, `.cfg`, `.conf`, `.config`, `.ios`, `.junos`, `.eos`, `.nxos`, `.routeros`, `.vyos`, `.panos`, `.sros`, `.vrp`, `.exos` and `.voss` files.
 - Files larger than 500,000 characters are not scanned while editing.
 
@@ -112,7 +113,7 @@ Lists the suppressions that apply in the workspace and removes them individually
 
 ### Settings
 
-A form for the common settings: default vendor, tree grouping, tag options, the IP filter, blocked packs, per-pack vendors and the list of disabled rules. Its pack switches and the Blocked packs field turn packs off and on exactly as **Disable** and **Enable** on the pack in the Rules view do.
+A form for the common settings: default vendor, opening Problems after a scan, tree grouping, tag options, the IP filter, blocked packs, per-pack vendors and the list of disabled rules. Its pack switches and the Blocked packs field turn packs off and on exactly as **Disable** and **Enable** on the pack in the Rules view do.
 
 ## Suppressions
 
@@ -162,14 +163,14 @@ Custom rules are JSON files in `~/.sentriflow/rules/` (`%USERPROFILE%\.sentriflo
 
 ## Commands
 
-All commands are in the Command Palette under the **SentriFlow** category.
+All commands are in the Command Palette under the **SentriFlow** category. When the active tab is not a text editor (the Get Started page, for example), the scan, vendor and language commands act on the file you used last.
 
 ### Scanning and vendor
 
 | Command | What it does |
 |---|---|
-| SentriFlow: Scan Configuration | Scan the active file now |
-| SentriFlow: Scan Selected Text | Scan only the selected text |
+| SentriFlow: Scan Configuration | Scan the active file now, say how many findings it has and open the Problems panel when there are any |
+| SentriFlow: Scan Selected Text | Scan only the selected text, with the same notification; it uses the vendor chosen for the file |
 | SentriFlow: Select Vendor | Choose the vendor for the active file, or return it to auto-detection |
 | SentriFlow: Set as Network Config | Switch the active file to the Network Config language |
 | SentriFlow: Filter Diagnostics by Category | Show findings from one rule category only |
@@ -204,7 +205,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 
 | Command | Where |
 |---|---|
-| Scan with SentriFlow | Explorer context menu, on folders and configuration files |
+| Scan with SentriFlow | Explorer context menu, on folders and configuration files; a notification gives the findings across the files, and the Problems panel opens when there are any |
 | Suppress This Occurrence, Suppress Rule in This File | Hover and quick fix menu on a finding |
 | Enable, Disable | Inline toggle and context menu in the Rules view |
 | View Details, Copy Rule ID, Copy Rule to Custom Rules | Rules view context menu |
@@ -220,6 +221,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 |---|---|---|
 | `sentriflow.defaultVendor` | Vendor used to parse files: `auto` or a vendor id listed under Supported platforms | `auto` |
 | `sentriflow.showVendorInStatusBar` | Show the detected vendor in the status bar | `true` |
+| `sentriflow.revealResultsOnScan` | Open the Problems panel when a scan you start finds issues. Scans that run as you open, edit or save a file never open it | `true` |
 | `sentriflow.enableDefaultRules` | Run the built-in rules; set to `false` to use only custom rules and packs from other extensions | `true` |
 | `sentriflow.disabledRules` | Rule ids to disable everywhere | `[]` |
 | `sentriflow.blockedPacks` | Rule packs turned off: their rules and their `disables` requests do not apply. A pack from another extension stays listed as disabled, and **Enable** turns it back on | `[]` |

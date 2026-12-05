@@ -15,8 +15,18 @@ type Scope = Record<string, unknown>;
 
 /** Settings by key without the `sentriflow.` prefix, per scope. */
 export const scopes: { user: Scope; workspace: Scope } = { user: {}, workspace: {} };
-/** Every message shown, in order. */
-export const messages: { kind: 'info' | 'warning' | 'error'; text: string }[] = [];
+/** Every message shown, in order, with its buttons when it has any. */
+export const messages: { kind: 'info' | 'warning' | 'error'; text: string; actions?: string[] }[] = [];
+/**
+ * Scripted notification buttons: `answer` chooses the button a message's
+ * user clicks (undefined closes it). Every command run is recorded in `executed`.
+ */
+export const notification: { answer: (text: string, actions: readonly string[]) => string | undefined } = {
+  answer: () => undefined,
+};
+export const executed: string[] = [];
+/** The window's editors: the active text editor and the visible ones. */
+export const editors: { active: unknown; visible: unknown[] } = { active: undefined, visible: [] };
 /** Whether a folder is open (workspace settings can only be written then). */
 export const env = { folderOpen: true };
 
@@ -49,6 +59,7 @@ const DEFAULTS: Record<string, unknown> = {
   showTagsSection: true,
   tagTypeFilter: 'all',
   frameworkFilter: 'all',
+  revealResultsOnScan: true,
   debug: false,
 };
 
@@ -57,6 +68,10 @@ export function resetFake(): void {
   scopes.user = {};
   scopes.workspace = {};
   messages.length = 0;
+  executed.length = 0;
+  notification.answer = () => undefined;
+  editors.active = undefined;
+  editors.visible = [];
   env.folderOpen = true;
   quickPick.answer = () => undefined;
   quickPick.shown = [];
@@ -189,12 +204,34 @@ class Hover {
   ) {}
 }
 
+class Diagnostic {
+  source?: string;
+  code?: unknown;
+  constructor(
+    public range: unknown,
+    public message: string,
+    public severity?: number,
+  ) {}
+}
+
 const say =
   (kind: 'info' | 'warning' | 'error') =>
-  async (text: string): Promise<undefined> => {
-    messages.push({ kind, text });
-    return undefined;
+  async (text: string, ...rest: unknown[]): Promise<string | undefined> => {
+    const actions = rest.filter((a): a is string => typeof a === 'string');
+    messages.push(actions.length > 0 ? { kind, text, actions } : { kind, text });
+    return actions.length > 0 ? notification.answer(text, actions) : undefined;
   };
+
+/** Commands: executeCommand is recorded; everything else is a stub. */
+const commands = new Proxy(
+  {
+    executeCommand: async (id: string): Promise<undefined> => {
+      executed.push(id);
+      return undefined;
+    },
+  } as Record<string, unknown>,
+  { get: (t, p) => (typeof p === 'string' && p in t ? t[p] : stub(`commands.${String(p)}`)) },
+);
 
 export const fake = {
   ConfigurationTarget,
@@ -215,7 +252,7 @@ export const fake = {
   CodeAction: stub('CodeAction'),
   CompletionItem: stub('CompletionItem'),
   CompletionList: stub('CompletionList'),
-  Diagnostic: stub('Diagnostic'),
+  Diagnostic,
   Disposable: stub('Disposable'),
   Hover,
   Position: stub('Position'),
@@ -224,7 +261,7 @@ export const fake = {
   Selection: stub('Selection'),
   SnippetString: stub('SnippetString'),
   Uri: stub('Uri'),
-  commands: stub('commands'),
+  commands,
   languages: stub('languages'),
   env: stub('env'),
   window: {
@@ -240,6 +277,12 @@ export const fake = {
       return quickPick.answer(items);
     },
     createOutputChannel: () => ({ appendLine() {}, show() {}, clear() {}, dispose() {} }),
+    get activeTextEditor(): unknown {
+      return editors.active;
+    },
+    get visibleTextEditors(): unknown[] {
+      return editors.visible;
+    },
   },
   workspace: {
     getConfiguration,
@@ -249,6 +292,7 @@ export const fake = {
     textDocuments: [],
     asRelativePath: (): string => 'config.cfg',
     onDidChangeConfiguration: () => ({ dispose() {} }),
+    getWorkspaceFolder: (): undefined => undefined,
   },
 };
 

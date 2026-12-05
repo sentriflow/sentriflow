@@ -625,6 +625,11 @@
           "default": true,
           "description": "Show detected vendor name in the status bar"
         },
+        "sentriflow.revealResultsOnScan": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open the Problems view when a scan you start finds issues. Scans that run as you open, edit or save a file never open it."
+        },
         "sentriflow.enableDefaultRules": {
           "type": "boolean",
           "default": true,
