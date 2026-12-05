@@ -1,4 +1,4 @@
-title: "SSID profiles should set an opmode whose first value contains wpa2, wpa3 or aes"
+title: "SSID profiles should set an opmode whose first word contains wpa2, wpa3 or aes"
 checks: |
   Reads each AOS 8 service set identifier (SSID) profile (`wlan ssid-profile`) and the first line in it that starts with `opmode`, and from that line only the first word after `opmode`. It reports an `error` on the profile when there is no such line, when the word is `opensystem` or `open`, or when the word contains none of `wpa2`, `wpa3` and `aes`. A word that contains one of them passes, so `wpa2-psk-tkip`, `wpa2-tkip`, `wpa-aes` and `mpsk-aes` pass, while `wpa-tkip`, `wpa-psk-tkip`, `static-wep`, `dynamic-wep`, `xSec`, `bSec-128` and `bSec-256` are reported as weak encryption. A comma-separated list is read as one word, so `opmode opensystem,wpa2-aes` passes; in a list separated by spaces only the first value is read.
 

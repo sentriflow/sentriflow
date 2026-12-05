@@ -2,7 +2,7 @@ title: "Virtual AP profiles should have an aaa-profile line"
 checks: |
   Reads each AOS 8 virtual access point (AP) profile (`wlan virtual-ap`) and reports an `error` on the profile when it has no line starting with `aaa-profile` followed by a name. Any name passes, including `default`, and the named profile is not read.
 
-  HPE's AOS 8 CLI reference describes a virtual AP profile as the place that names the service set identifier (SSID) profile and the authentication, authorisation and accounting (AAA) profile of a wireless LAN (p. 3952), and it lists `default` as the default value of `aaa-profile` (p. 3953). A profile without the line therefore has the AAA profile named `default`, yet the rule reports it as having no AAA profile.
+  HPE's AOS 8 CLI reference describes a virtual AP profile as the place that names the service set identifier (SSID) profile and the authentication, authorisation and accounting (AAA) profile of a wireless LAN (p. 3952), and its `aaa-profile` entry ends with the value `default`, which by the layout of the reference's tables is the default (p. 3953). Read that way, a profile without the line uses the AAA profile named `default`, yet the rule reports it as having no AAA profile.
 sources:
   - title: "AOS-8 CLI Reference Guide: wlan virtual-ap aaa-profile, pp. 3952-3953"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
