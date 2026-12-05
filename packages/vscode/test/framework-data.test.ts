@@ -129,11 +129,22 @@ describe('bundled framework data', () => {
   });
 
   it('the default options read the repository files', () => {
-    // FRAMEWORKS_PUBLISHED decides the default; the real files give the same data as above when on.
     const real = withFiles(['nist-csf.yaml', 'pci-dss.yaml'], {}, (dir) => bundledFrameworks({ dir, published: true }));
     expect(bundledFrameworks({ published: true })).toEqual(real);
     expect(JSON.parse(frameworkDefine({ published: true }).__SENTRIFLOW_FRAMEWORKS__)).toEqual(real);
   });
+
+  it('by default the site flag FRAMEWORKS_PUBLISHED decides, as SITE_FRAMEWORKS_PUBLISHED sets it', () => {
+    // The flag is read when flags.mjs loads, so each value needs its own process.
+    const define = (flag: '0' | '1'): string => {
+      const script = `import { frameworkDefine } from ${JSON.stringify(join(VSCODE_DIR, 'scripts', 'framework-data.ts'))}; process.stdout.write(frameworkDefine().__SENTRIFLOW_FRAMEWORKS__);`;
+      const run = Bun.spawnSync([process.execPath, '-e', script], { cwd: VSCODE_DIR, env: { ...process.env, SITE_FRAMEWORKS_PUBLISHED: flag }, stdout: 'pipe', stderr: 'pipe' });
+      expect(run.exitCode).toBe(0);
+      return run.stdout.toString();
+    };
+    expect(define('0')).toBe('[]');
+    expect(JSON.parse(define('1'))).toEqual(bundledFrameworks({ published: true }));
+  }, 60_000);
 
   it('an unreviewed framework file fails the bundle', () => {
     const cis = withFiles(['nist-csf.yaml'], { 'cis.yaml': VALID_CIS }, (dir) => problemsOf({ dir, published: true }));
@@ -153,8 +164,18 @@ describe('bundled framework data', () => {
   it('nothing is bundled when FRAMEWORKS_PUBLISHED is off', () => {
     expect(bundledFrameworks({ published: false })).toEqual([]);
     expect(frameworkDefine({ published: false })).toEqual({ __SENTRIFLOW_FRAMEWORKS__: '[]' });
-    // Off, not even an unreviewed file is read.
-    withFiles([], { 'cis.yaml': VALID_CIS }, (dir) => expect(bundledFrameworks({ dir, published: false })).toEqual([]));
+  });
+
+  it('with FRAMEWORKS_PUBLISHED off, an unreviewed file and CIS still fail the bundle, as they fail the site build', () => {
+    const cis = withFiles(['nist-csf.yaml'], { 'cis.yaml': VALID_CIS }, (dir) => problemsOf({ dir, published: false }));
+    expect(cis).toEqual(['frameworks/cis.yaml: ' + unreviewedMessage('cis')]);
+    const pci = withFiles(['pci-dss.yaml'], {}, (dir) => problemsOf({ dir, published: false, reviewed: ['nist-csf'] }));
+    expect(pci).toEqual(['frameworks/pci-dss.yaml: ' + unreviewedMessage('pci-dss')]);
+    withFiles(['nist-csf.yaml'], { 'cis.yaml': VALID_CIS }, (dir) => {
+      expect(() => bundledFrameworks({ dir, published: false, reviewed: ['nist-csf', 'pci-dss', 'cis'] })).toThrow(
+        'CIS mappings are never bundled in the extension',
+      );
+    });
   });
 
   it('a framework with fewer than five related rules is not bundled', () => {

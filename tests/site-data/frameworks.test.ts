@@ -224,8 +224,11 @@ describe('review gate (REVIEWED_FRAMEWORKS, decisions 0022 and 0025)', () => {
     it('the site and rules-default share one reviewed list', async () => {
         const shared = await import('../../packages/rules-default/src/reviewed-frameworks.mjs');
         expect(REVIEWED_FRAMEWORKS).toBe(shared.REVIEWED_FRAMEWORKS); // same array object, re-exported by flags.mjs
-        // the regex text below does not match itself, so this test file is not reported
-        const defs = spawnSync('git', ['grep', '--untracked', '-lE', 'REVIEWED_FRAMEWORKS\\s*=\\s*\\['], { cwd: join(import.meta.dir, '..', '..'), encoding: 'utf8' }).stdout.trim().split('\n');
+        // An assignment to the name, with or without a type annotation (": readonly string[]") and
+        // whatever the value, or a re-export under the name. The regex text below does not match
+        // itself, so this test file is not reported.
+        const definition = 'REVIEWED_FRAMEWORKS\\s*(:[^=]*)?=([^=>]|$)|as\\s+REVIEWED_FRAMEWORKS\\b';
+        const defs = spawnSync('git', ['grep', '--untracked', '-lE', definition], { cwd: join(import.meta.dir, '..', '..'), encoding: 'utf8' }).stdout.trim().split('\n');
         expect(defs).toEqual(['packages/rules-default/src/reviewed-frameworks.mjs']);
     });
 });

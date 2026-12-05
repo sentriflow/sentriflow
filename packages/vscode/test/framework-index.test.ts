@@ -173,6 +173,45 @@ describe('groupByFramework', () => {
     expect(groupByFramework([R1], ONLY_B, index)).toEqual({ groups: [], unrelated: [] });
   });
 
+  it('a rule only under a later control of a framework is not unrelated, also when the first control has rules', () => {
+    const C: BundledFramework = {
+      slug: 'C',
+      label: 'Framework C',
+      disclaimer: 'Disclaimer C.',
+      pageUrl: 'https://www.sentriflow.com.au/frameworks/C/',
+      controls: [
+        { id: 'C1', title: 'Control C1', ruleIds: ['X1'] },
+        { id: 'C2', title: 'Control C2', ruleIds: ['X2'] },
+      ],
+    };
+    const D: BundledFramework = {
+      slug: 'D',
+      label: 'Framework D',
+      disclaimer: 'Disclaimer D.',
+      pageUrl: 'https://www.sentriflow.com.au/frameworks/D/',
+      controls: [
+        { id: 'D1', title: 'Control D1', ruleIds: ['X1'] },
+        { id: 'D2', title: 'Control D2', ruleIds: ['X3'] },
+      ],
+    };
+    const later = buildFrameworkIndex([C, D]);
+    // X2 and X3 sit only under the second control of their framework.
+    expect(shape(groupByFramework([{ id: 'X1' }, { id: 'X2' }, { id: 'X3' }, { id: 'X4' }], ALL, later))).toEqual({
+      groups: [
+        { slug: 'C', controls: [{ id: 'C1', rules: ['X1'] }, { id: 'C2', rules: ['X2'] }] },
+        { slug: 'D', controls: [{ id: 'D1', rules: ['X1'] }, { id: 'D2', rules: ['X3'] }] },
+      ],
+      unrelated: ['X4'],
+    });
+    expect(shape(groupByFramework([{ id: 'X2' }, { id: 'X3' }, { id: 'X4' }], ALL, later))).toEqual({
+      groups: [
+        { slug: 'C', controls: [{ id: 'C2', rules: ['X2'] }] },
+        { slug: 'D', controls: [{ id: 'D2', rules: ['X3'] }] },
+      ],
+      unrelated: ['X4'],
+    });
+  });
+
   it('keeps the order of the input rules inside a control', () => {
     expect(shape(groupByFramework([R3, R2], ALL, index))).toEqual({
       groups: [

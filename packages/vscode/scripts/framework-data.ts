@@ -4,8 +4,9 @@
  * with the website's own loader and limited to the frameworks the website
  * publishes (decision 0022). A framework is bundled when FRAMEWORKS_PUBLISHED is
  * on, its slug is in REVIEWED_FRAMEWORKS and it has at least
- * FRAMEWORK_PAGE_MIN_RULES related rules: the site's rule. An unreviewed file
- * fails the build as it fails the site build, and CIS is refused outright.
+ * FRAMEWORK_PAGE_MIN_RULES related rules: the site's rule. The files are read
+ * whatever the flag: an unreviewed file fails the build as it fails the site
+ * build, with FRAMEWORKS_PUBLISHED on or off, and CIS is refused outright.
  * Labels, the disclaimer and the PCI DSS title note come from the site's text
  * functions, so the wording has one source. Notes and check records stay on
  * the website.
@@ -49,14 +50,15 @@ function toBundled(fw: Framework): BundledFramework {
 }
 
 /**
- * The frameworks to bundle, in page order. Throws FrameworkError for an
- * unreviewed or invalid mapping file, and an Error for CIS.
+ * The frameworks to bundle, in page order; none while `published` is off.
+ * Throws FrameworkError for an unreviewed or invalid mapping file, and an
+ * Error for CIS, with `published` on or off.
  */
 export function bundledFrameworks(options: BundleOptions = {}): BundledFramework[] {
   const { dir = DEFAULT_DIR, reviewed = REVIEWED_FRAMEWORKS, published = FRAMEWORKS_PUBLISHED } = options;
-  if (!published) return [];
   const frameworks = loadFrameworks(dir, new Set(allRules.map((r) => r.id)), undefined, reviewed);
   if (frameworks.some(isCis)) throw new Error('CIS mappings are never bundled in the extension');
+  if (!published) return [];
   return frameworks
     .filter((fw) => new Set(fw.controls.flatMap((c) => c.rules.map((m) => m.id))).size >= FRAMEWORK_PAGE_MIN_RULES)
     .map(toBundled);
