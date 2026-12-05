@@ -19,11 +19,13 @@ import type {
 } from '@sentriflow/core';
 
 import {
+  ALL_RULES,
   fileSuppressionEntry,
   lineSuppressionEntry,
   relativeToSuppressionFile,
   sameSuppressionEntry,
 } from './suppressionHelpers';
+import type { SuppressWrite } from './suppressionHelpers';
 import { SuppressionFileStore, entryDisplayPath } from './suppressionStore';
 
 // ============================================================================
@@ -116,6 +118,11 @@ export class SuppressionManager implements vscode.Disposable {
   getSuppressionFileFor(uri: vscode.Uri): string | undefined {
     const folder = vscode.workspace.getWorkspaceFolder(uri);
     return folder ? this._store.locate(folder.uri.fsPath) : undefined;
+  }
+
+  /** Suppression file of a workspace folder, given its path. */
+  suppressionFileForRoot(root: string): string {
+    return this._store.locate(root);
   }
 
   /** Suppression file of every workspace folder (deduplicated). */
@@ -219,6 +226,55 @@ export class SuppressionManager implements vscode.Disposable {
     if (!added) return { success: false, error: 'Suppression already exists' };
     this._onDidChange.fire();
     return { success: true, suppressionFile };
+  }
+
+  /**
+   * Suppress rules for files and folders chosen in the Explorer: one
+   * whole-file entry per path and rule (only the `*` entry when `*` is among
+   * the rules). Paths already suppressed for a rule are counted as existing.
+   * A suppression file that cannot be written (invalid, too large) is left
+   * as it is, named in `error` and listed in `failed`; the other files are
+   * still written.
+   */
+  suppressPaths(
+    writes: readonly SuppressWrite[],
+    ruleIds: readonly string[],
+    reason: string
+  ): SuppressionResult & { added: number; existing: number; failed: string[] } {
+    if (reason.trim() === '') {
+      return { success: false, error: 'A reason is required', added: 0, existing: 0, failed: [] };
+    }
+    const ids = ruleIds.some((id) => id.trim() === ALL_RULES)
+      ? [ALL_RULES]
+      : ruleIds.filter((id, i) => ruleIds.findIndex((o) => o.toUpperCase() === id.toUpperCase()) === i);
+    if (ids.length === 0) {
+      return { success: false, error: 'Choose at least one rule', added: 0, existing: 0, failed: [] };
+    }
+    let added = 0;
+    let existing = 0;
+    const errors: string[] = [];
+    const failed: string[] = [];
+    for (const write of writes) {
+      if (failed.includes(write.suppressionFile)) continue;
+      try {
+        for (const id of ids) {
+          if (this._store.add(write.suppressionFile, fileSuppressionEntry(id, write.file, reason))) added++;
+          else existing++;
+        }
+      } catch (err) {
+        failed.push(write.suppressionFile);
+        errors.push(`${write.suppressionFile}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (added > 0) this._onDidChange.fire();
+    return {
+      success: errors.length === 0,
+      ...(errors.length > 0 && { error: errors.join('; ') }),
+      ...(writes[0] && { suppressionFile: writes[0].suppressionFile }),
+      added,
+      existing,
+      failed,
+    };
   }
 
   // -------------------------------------------------------------------------

@@ -18,6 +18,7 @@ import {
 } from '../src/frameworks/frameworkText';
 
 const { folderNeededText } = await import('../src/commands/suppressions');
+const { suppressPathsMessage } = await import('../src/services/suppressionHelpers');
 
 const PREFIX = 'SentriFlow: ';
 const PKG_DIR = join(import.meta.dir, '..');
@@ -101,6 +102,7 @@ const CHECKED_ELSEWHERE = new Set([
   'filterAppliedMessage',
   'unknownFilterWarning',
   'folderNeededText',
+  'suppressPathsMessage',
   'message.text', // scanFeedback's messages, checked below
 ]);
 
@@ -234,6 +236,8 @@ describe('message prefix', () => {
       filterAppliedMessage({ kind: 'framework', framework: { slug: 'x', label: 'X' } } as never),
       unknownFilterWarning('cis'),
       folderNeededText('edge.cfg'),
+      suppressPathsMessage(['NET-1'], ['a.cfg'], { added: 1, existing: 0 }),
+      suppressPathsMessage(['*'], ['**'], { added: 0, existing: 1 }),
       findingsText(0, 'edge.cfg'),
       findingsText(3, 'edge.cfg'),
     ]) {

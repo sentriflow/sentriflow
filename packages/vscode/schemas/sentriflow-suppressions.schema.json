@@ -31,7 +31,7 @@
           "type": "string",
           "minLength": 1,
           "pattern": "\\S",
-          "description": "Rule ID to suppress (case-insensitive), e.g. NET-DOC-001"
+          "description": "Rule ID to suppress (case-insensitive), e.g. NET-DOC-001, or * for every rule"
         },
         "file": {
           "type": "string",

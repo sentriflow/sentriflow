@@ -114,7 +114,7 @@ banners and other free-text blocks are ignored with a warning too.
 
 | Field | Required | Description |
 |---|---|---|
-| `ruleId` | Yes | Rule to suppress (case-insensitive) |
+| `ruleId` | Yes | Rule to suppress (case-insensitive), or `*` for every rule; use it sparingly: it hides findings from rules added later |
 | `file` | Yes | Path or glob relative to the directory containing the suppression file, with `/` separators. Supports `**`, `*` and `?` |
 | `reason` | Yes | Why the finding is accepted. An entry without a non-empty reason makes the whole file invalid |
 | `match` | No | Text of the reported line. Matched as a substring that does not split words (`Gi0/1` does not match `Gi0/10`). On its own it applies to every matching line, wherever it moves |
@@ -125,6 +125,34 @@ banners and other free-text blocks are ignored with a warning too.
 | `expires` | No | ISO date or timestamp. After it the entry is ignored with a warning. A date lasts until the end of that day in UTC; a timestamp without an offset (`2027-06-30T18:00`) is UTC. Impossible dates such as `2027-02-30` are rejected |
 
 Omit both `match` and `line` to suppress the rule for the whole file.
+
+### Folders, the Whole Workspace and Every Rule
+
+A `file` glob can name a folder or everything: `lab/**` matches every file
+under `lab`, and `**` every file under the suppression file's directory. With
+`"ruleId": "*"` an entry suppresses every rule for its files:
+
+```json
+{
+  "version": 1,
+  "suppressions": [
+    { "ruleId": "NET-SNMP-002", "file": "lab/**", "reason": "Lab routers share a read-only community" },
+    { "ruleId": "NET-DOC-001", "file": "**", "reason": "Interface descriptions are not used in this network" },
+    { "ruleId": "*", "file": "archive/**", "reason": "Retired sites, kept for reference only" }
+  ]
+}
+```
+
+A `*` entry can still be narrowed with `match`, `line` or `message`, and it
+still needs a reason. When an inline directive and a file entry both apply,
+the finding is reported as suppressed by the directive; among file entries,
+by the first one that applies, whether it names the rule or `*`.
+
+<Callout type="warning">
+`*` also hides the findings of rules added in later releases. If the files
+should not be checked at all, leave them out of the scan instead (`--exclude`,
+or a narrower `--directory`).
+</Callout>
 
 The JSON schema ships with `@sentriflow/core` (`@sentriflow/core/suppressions/schema.json`)
 and the VS Code extension, which validates the file as you edit it.
@@ -171,5 +199,13 @@ CLI, so the Problems panel matches what CI reports.
   honours the suppression too. **Suppress This Occurrence** records both the
   `line` and its text (`match`), so identical lines elsewhere in the file (for
   example the same command under another `line vty`) stay reported.
+- **SentriFlow: Suppress...** in the Explorer context menu (on configuration
+  files, folders and workspace folders, one or several) asks for the rules,
+  then a reason, and writes one whole-file entry per rule and path: the
+  file's relative path, `<folder>/**` for a folder, `**` for a workspace
+  folder itself. The rules with findings there come first, then **All rules**
+  (`"ruleId": "*"`, written alone), then the other built-in rules. In a
+  workspace with several folders each path goes to its own folder's file;
+  paths outside every workspace folder are refused.
 - The **Suppressions** view lists the entries (including expired ones) and can
-  remove them.
+  remove them. A `*` entry reads **All rules — `<path>`**.

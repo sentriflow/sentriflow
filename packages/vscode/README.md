@@ -13,7 +13,7 @@ It does not check command syntax and does not connect to devices. Everything run
 1. Install the extension: search for "SentriFlow" in the Extensions view (`Ctrl+Shift+X`), or run `code --install-extension sentriflow.sentriflow-vscode`. It is also published on [Open VSX](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) for VSCodium and other compatible editors. The **Get Started with SentriFlow** walkthrough opens the first time the extension starts.
 2. Open a configuration file, for example `router1.cfg` or a saved `running-config`. To check text you copied from a device, paste it into a new file and save it as `.cfg` or `.conf`: SentriFlow scans files on disk, not unsaved tabs.
 3. SentriFlow detects the vendor and scans the file as you open, edit and save it. Findings appear as underlines in the editor and in the Problems panel (`Ctrl+Shift+M`); the status bar shows the error and warning counts and the detected vendor. Those scans stay quiet. When you start a scan yourself (right-click in the editor and choose **Scan Configuration**, use the Command Palette, click the status bar item, or **Scan with SentriFlow** in the Explorer), a notification says how many findings there are, for example "SentriFlow: 9 findings in edge.cfg", and the Problems panel opens when there are any. Turn that off with `sentriflow.revealResultsOnScan`; the notification and its **Show** button stay.
-4. Hover a finding for the rule's description and remediation, or open the quick fix menu (`Ctrl+.`) to suppress it with a reason.
+4. Hover a finding for the rule's description and remediation, or open the quick fix menu (`Ctrl+.`) to suppress it with a reason. To suppress findings for a whole file, folder or workspace, right-click it in the Explorer and choose **SentriFlow: Suppress...**.
 5. Turn rules on and off in the **Rules** view of the SentriFlow side bar.
 
 Run **SentriFlow: Get Started** from the Command Palette, or choose **Get Started** in the `...` menu of the Rules view, for a short walkthrough of these steps. Each step checks itself off when you do what it describes, for example when you start a scan or suppress a finding. VS Code notices each of these actions once per window, so a check mark you clear comes back only after the window is reloaded.
@@ -113,7 +113,7 @@ Lists the addresses and subnets found in the active file, grouped as IPv4 Addres
 
 ### Suppressions
 
-Lists the suppressions that apply in the workspace and removes them individually, per file or all at once.
+Lists the suppressions that apply in the workspace and removes them individually, per file or all at once. An entry for every rule (`"ruleId": "*"`) reads **All rules — `<path>`**.
 
 ### Settings
 
@@ -124,6 +124,8 @@ The **About** section at the end of the Settings view shows the extension, engin
 ## Suppressions
 
 Some findings are accepted risks. Hover a finding or open the quick fix menu (`Ctrl+.`) and choose **Suppress This Occurrence** or **Suppress Rule in This File**. The extension asks for a reason and writes the entry to `.sentriflow-suppressions.json` at the root of the workspace folder, the same file the CLI reads when run from that folder. With a single file open and no folder, it asks you to open the folder that holds the file first (**File > Open Folder...**). Commit it so CI honours the suppression too.
+
+To suppress findings for whole files and folders, right-click configuration files, folders or a workspace folder in the Explorer (one or several) and choose **SentriFlow: Suppress...**. Pick the rules (the rules with findings there come first, with how many; then **All rules**; then the other built-in rules) and give a reason. Each rule gets one entry per path: the file's relative path, `<folder>/**` for a folder and `**` for a workspace folder itself. **All rules** writes a single `"ruleId": "*"` entry, which also hides the findings of rules added later; if the files should not be checked at all, leave them out of your scans instead. In a workspace with several folders, each path goes to its own folder's `.sentriflow-suppressions.json`. The findings disappear at once, and the CLI honours the same entries.
 
 Inline comments work as in the CLI: `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file`, for example `! sentriflow-disable-next-line NET-SNMP-002 -- lab router`. When a rule reports several findings on one line, `RULE:word` suppresses only the one whose message contains that word.
 
@@ -208,7 +210,7 @@ All commands are in the Command Palette under the **SentriFlow** category. When 
 
 | Command | What it does |
 |---|---|
-| SentriFlow: Get Started | Open the Get Started walkthrough, which also opens by itself the first time the extension starts. It walks through opening a configuration, the vendor, scanning, findings, rules, custom rules and settings |
+| SentriFlow: Get Started | Open the Get Started walkthrough, which also opens by itself the first time the extension starts. It walks through opening a configuration, the vendor, scanning, findings, suppressing findings for files and folders, rules, custom rules and settings |
 
 ### In menus and views
 
@@ -218,6 +220,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 |---|---|
 | Scan with SentriFlow | Explorer context menu, on folders and configuration files; a notification gives the findings across the files it scanned and names the files it did not scan (vendor not detected, over 500,000 characters), and the Problems panel opens when there are findings |
 | Suppress This Occurrence, Suppress Rule in This File | Hover and quick fix menu on a finding |
+| SentriFlow: Suppress... | Explorer context menu, on configuration files, folders and workspace folders, one or several: suppress chosen rules, or all rules, for them |
 | Enable, Disable | Inline toggle and context menu in the Rules view |
 | View Details, Copy Rule ID, Copy Rule to Custom Rules | Rules view context menu |
 | Edit Custom Rule, Delete Custom Rule | Rules view context menu, on custom rules |

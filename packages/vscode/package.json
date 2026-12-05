@@ -321,6 +321,10 @@
         "icon": "$(file-code)"
       },
       {
+        "command": "sentriflow.suppressInExplorer",
+        "title": "SentriFlow: Suppress..."
+      },
+      {
         "command": "sentriflow.removeSuppression",
         "title": "Remove Suppression",
         "category": "SentriFlow",
@@ -368,6 +372,11 @@
           "command": "sentriflow.scanBulk",
           "group": "navigation",
           "when": "resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|sros|vrp|exos|voss)$/"
+        },
+        {
+          "command": "sentriflow.suppressInExplorer",
+          "group": "navigation@9",
+          "when": "explorerResourceIsFolder || resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|sros|vrp|exos|voss)$/"
         }
       ],
       "commandPalette": [
@@ -437,6 +446,10 @@
         },
         {
           "command": "sentriflow.suppressRuleInFile",
+          "when": "false"
+        },
+        {
+          "command": "sentriflow.suppressInExplorer",
           "when": "false"
         },
         {
@@ -832,6 +845,17 @@
             "completionEvents": [
               "onCommand:sentriflow.suppressOccurrence",
               "onCommand:sentriflow.suppressRuleInFile"
+            ]
+          },
+          {
+            "id": "suppressPaths",
+            "title": "Suppress findings for a file or folder",
+            "description": "Right-click a configuration file, a folder or the workspace root in the Explorer and choose \"SentriFlow: Suppress...\". Pick the rules, or All rules, and give a reason. The entries go to `.sentriflow-suppressions.json`, which the CLI reads too.\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
+            "media": {
+              "markdown": "walkthrough/suppress-paths.md"
+            },
+            "completionEvents": [
+              "onCommand:sentriflow.suppressInExplorer"
             ]
           },
           {

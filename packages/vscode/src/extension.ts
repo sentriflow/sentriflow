@@ -108,6 +108,7 @@ import {
   // Suppression commands
   cmdSuppressOccurrence,
   cmdSuppressRuleInFile,
+  cmdSuppressInExplorer,
   cmdRemoveSuppression,
   cmdClearFileSuppressions,
   cmdClearAllSuppressions,
@@ -726,6 +727,10 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.commands.registerCommand(
         'sentriflow.suppressRuleInFile',
         cmdSuppressRuleInFile
+      ),
+      vscode.commands.registerCommand(
+        'sentriflow.suppressInExplorer',
+        cmdSuppressInExplorer
       ),
       vscode.commands.registerCommand(
         'sentriflow.removeSuppression',

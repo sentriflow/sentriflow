@@ -12,4 +12,4 @@ When a finding is expected, put the cursor on it and press `Ctrl+.` (`Cmd+.` on 
 
 The hover has links for the first two as well.
 
-A suppression asks for a reason and is saved in `.sentriflow-suppressions.json` at the root of the folder open in VS Code, which the SentriFlow CLI reads too. Open the folder that holds the file first (**File > Open Folder...**); with a single file open, the suppress actions tell you to do that. The **Suppressions** view lists the suppressions and removes them.
+A suppression asks for a reason and is saved in `.sentriflow-suppressions.json` at the root of the folder open in VS Code, which the SentriFlow CLI reads too. Open the folder that holds the file first (**File > Open Folder...**); with a single file open, the suppress actions tell you to do that. The **Suppressions** view lists the suppressions and removes them. The next step suppresses findings for a whole file, folder or workspace.

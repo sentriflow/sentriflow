@@ -64,7 +64,9 @@ To fix a finding, follow the remediation text in the hover and save the file to 
 
 Suppressions are shared with the CLI. **Suppress This Occurrence** and **Suppress Rule in This File** write to `.sentriflow-suppressions.json` at the root of the workspace folder, the file the CLI reads when run from that folder; commit it so CI honours the suppression too. Inline `sentriflow-disable` comments in the configuration are honoured, including `RULE:word` to suppress one of several findings a rule reports on a line.
 
-The **Suppressions** view lists the entries, including expired ones, and removes them. See [Suppressions](/cli/suppressions) for the syntax and the file format.
+To suppress findings for whole files and folders, right-click configuration files, folders or a workspace folder in the Explorer (one or several) and choose **SentriFlow: Suppress...**. The quick pick lists the rules with findings there first, with how many, then **All rules**, then the other built-in rules; a reason is required. Each rule gets one whole-file entry per path: the file's relative path, `<folder>/**` for a folder, `**` for a workspace folder itself. **All rules** writes a single `"ruleId": "*"` entry, which also hides findings from rules added later; to skip files entirely, leave them out of your scans instead. In a multi-root workspace each path goes to its own folder's file, and paths outside every workspace folder are refused. The findings disappear at once.
+
+The **Suppressions** view lists the entries, including expired ones, and removes them; a `*` entry reads **All rules — `<path>`**. See [Suppressions](/cli/suppressions) for the syntax and the file format.
 
 ## Sidebar
 
@@ -104,6 +106,7 @@ Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type "SentriFlow":
 | SentriFlow: Scan Configuration | Scan the current file and show its results |
 | SentriFlow: Scan Selected Text | Scan only the selection |
 | SentriFlow: Scan with SentriFlow | Scan files or folders (Explorer context menu) |
+| SentriFlow: Suppress... | Suppress chosen rules, or all rules, for files and folders (Explorer context menu) |
 | SentriFlow: Select Vendor | Choose the vendor for parsing, then scan the file and show its results |
 | SentriFlow: Set as Network Config | Set the file's language to Network Config, then scan it and show its results |
 | SentriFlow: Disable Rule... / Enable Disabled Rule... | Disable or re-enable a rule by ID |

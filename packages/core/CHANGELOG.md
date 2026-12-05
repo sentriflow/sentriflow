@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A suppression-file entry with `"ruleId": "*"` matches every rule in `applySuppressions`. `file`, `line`, `match` and `message` narrow it as for any entry, a `reason` is still required, inline directives are still checked first, and the first matching entry is still the one reported. The `ruleId` description in `suppressions/schema.json` says so.
+
 ## [0.14.0] - 2026-12-05
 
 ### Added

@@ -205,7 +205,8 @@ function matchFileEntry(
 ): SuppressionFileEntry | undefined {
   const id = result.ruleId.toUpperCase();
   return entries.find((e) => {
-    if (e.ruleId.toUpperCase() !== id) return false;
+    // `*` matches every rule; the rest of the entry narrows it as usual.
+    if (e.ruleId.trim() !== '*' && e.ruleId.toUpperCase() !== id) return false;
     if (e.message !== undefined && !messageNames(unmaskedMessageOf(result), e.message)) return false;
     if (e.match !== undefined) {
       if (!result.loc || !lines) return false;

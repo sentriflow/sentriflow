@@ -10,8 +10,21 @@ import * as vscode from 'vscode';
 import { getState } from '../state/context';
 import { runScan } from '../services/scanner';
 import { SUPPRESSION_FILE_NAME } from '@sentriflow/core';
+import { allRules } from '@sentriflow/rules-default';
 import { basename } from 'node:path';
 import type { Suppression } from '../services/suppressionManager';
+import { ruleIdOf } from '../services/diagnosticCode';
+import { getRuleById } from '../services/ruleManager';
+import { isUri } from '../services/recentEditor';
+import {
+  ALL_RULES,
+  coveredByWrites,
+  planPathSuppressions,
+  rulesWithFindings,
+  suppressPathsMessage,
+  withoutSuppressedFindings,
+} from '../services/suppressionHelpers';
+import type { SuppressTarget } from '../services/suppressionHelpers';
 
 // ============================================================================
 // Logging Helpers
@@ -174,6 +187,166 @@ export async function cmdSuppressRuleInFile(args: { ruleId: string; filePath: st
     vscode.window.showErrorMessage(`SentriFlow: Failed to suppress - ${message}`);
     log(`Error suppressing rule in file: ${message}`);
   }
+}
+
+// ============================================================================
+// Suppress from the Explorer
+// ============================================================================
+
+/** The detail of the "All rules" item: what it hides, and the alternative. */
+export const ALL_RULES_DETAIL =
+  'Hides every SentriFlow finding for these paths, also from rules added later. If the files should not be checked at all, leave them out of your scans instead.';
+
+interface RulePick extends vscode.QuickPickItem {
+  ruleId?: string;
+}
+
+/** The rule ids of the SentriFlow findings in each file, from the diagnostics shown now. */
+function currentFindings(): Array<{ absPath: string; ruleIds: string[] }> {
+  const out: Array<{ absPath: string; ruleIds: string[] }> = [];
+  getState().diagnosticCollection.forEach((uri, diagnostics) => {
+    if (uri.scheme !== 'file') return;
+    const ruleIds: string[] = [];
+    for (const d of diagnostics) {
+      if (d.source !== 'SentriFlow') continue;
+      const id = ruleIdOf(d.code);
+      if (id !== undefined) ruleIds.push(id);
+    }
+    if (ruleIds.length > 0) out.push({ absPath: uri.fsPath, ruleIds });
+  });
+  return out;
+}
+
+/**
+ * The rules to offer: first the rules with findings under the targets (with
+ * how many), then "All rules", then the other built-in rules.
+ */
+function rulePicks(targets: readonly SuppressTarget[]): RulePick[] {
+  const found = rulesWithFindings(currentFindings(), targets);
+  const listed = new Set(found.map((f) => f.ruleId.toUpperCase()));
+  const items: RulePick[] = found.map((f) => {
+    const description = getRuleById(f.ruleId)?.metadata.description;
+    return {
+      label: f.ruleId,
+      description: `${f.findings} finding${f.findings === 1 ? '' : 's'}`,
+      ...(description && { detail: description }),
+      ruleId: f.ruleId,
+    };
+  });
+  items.push(
+    { label: '', kind: vscode.QuickPickItemKind.Separator },
+    { label: 'All rules', detail: ALL_RULES_DETAIL, ruleId: ALL_RULES },
+    { label: 'Other built-in rules', kind: vscode.QuickPickItemKind.Separator }
+  );
+  for (const rule of allRules) {
+    if (listed.has(rule.id.toUpperCase())) continue;
+    items.push({
+      label: rule.id,
+      ...(rule.metadata.description && { description: rule.metadata.description }),
+      ruleId: rule.id,
+    });
+  }
+  return items;
+}
+
+/** Explorer targets from the command arguments: the selection, else the clicked item. */
+function explorerUris(uri: unknown, selected: unknown): vscode.Uri[] {
+  const list = Array.isArray(selected) && selected.length > 0 ? (selected as unknown[]) : [uri];
+  return list.filter(isUri);
+}
+
+/**
+ * Command: SentriFlow: Suppress... in the Explorer context menu, for config
+ * files, folders and workspace roots, one or several. Asks for the rules and
+ * a reason, then writes one whole-file entry per path and rule to the
+ * suppression file of the workspace folder that owns each path.
+ * @param uri - The right-clicked item
+ * @param selected - All selected items (includes the clicked one)
+ */
+export async function cmdSuppressInExplorer(uri?: unknown, selected?: unknown): Promise<void> {
+  const state = getState();
+  const uris = explorerUris(uri, selected);
+  if (uris.length === 0) {
+    vscode.window.showWarningMessage('SentriFlow: Choose a file or folder in the Explorer to suppress findings for.');
+    return;
+  }
+
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  if (folders.length === 0) {
+    vscode.window.showWarningMessage(folderNeededText(uris.map((u) => basename(u.fsPath)).join(', ')));
+    return;
+  }
+
+  const targets: SuppressTarget[] = [];
+  const unreadable: string[] = [];
+  for (const u of uris) {
+    try {
+      const stat = await vscode.workspace.fs.stat(u);
+      targets.push({ absPath: u.fsPath, isDirectory: (stat.type & vscode.FileType.Directory) !== 0 });
+    } catch (err) {
+      unreadable.push(basename(u.fsPath));
+      log(`Cannot read ${u.fsPath}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (unreadable.length > 0) {
+    vscode.window.showWarningMessage(`SentriFlow: Not suppressed, cannot be read: ${unreadable.join(', ')}`);
+  }
+
+  const roots = folders.map((f) => f.uri.fsPath);
+  const plan = planPathSuppressions(targets, roots, (root) =>
+    state.suppressionManager.suppressionFileForRoot(root)
+  );
+  if (plan.refused.length > 0) {
+    vscode.window.showWarningMessage(
+      `SentriFlow: Not suppressed, outside every workspace folder: ${plan.refused.map((p) => basename(p)).join(', ')}`
+    );
+  }
+  if (plan.writes.length === 0) return;
+
+  const accepted = targets.filter((t) => !plan.refused.includes(t.absPath));
+  const files = plan.writes.map((w) => w.file);
+  const where = files.join(', ');
+  const picked = await vscode.window.showQuickPick(rulePicks(accepted), {
+    title: 'SentriFlow: Suppress Findings',
+    placeHolder: `Rules to suppress for ${where}`,
+    canPickMany: true,
+    matchOnDescription: true,
+    ignoreFocusOut: true,
+  });
+  const ruleIds = (picked ?? []).flatMap((p) => (p.ruleId === undefined ? [] : [p.ruleId]));
+  if (ruleIds.length === 0) return;
+
+  const all = ruleIds.includes(ALL_RULES);
+  const reason = await promptReason(
+    all
+      ? `Why are all findings accepted for ${where}? Recorded in ${SUPPRESSION_FILE_NAME}.`
+      : `Why ${ruleIds.length === 1 ? 'is' : 'are'} ${ruleIds.join(', ')} accepted for ${where}? Recorded in ${SUPPRESSION_FILE_NAME}.`
+  );
+  if (!reason) return;
+
+  // With All rules among them, only the * entry is written, and the message says "all rules"
+  const result = state.suppressionManager.suppressPaths(plan.writes, ruleIds, reason);
+  const written = plan.writes.filter((w) => !result.failed.includes(w.suppressionFile));
+  if (result.added > 0 || result.existing > 0) {
+    const writtenFiles = written.map((w) => w.file);
+    log(`Suppressed ${all ? ALL_RULES : ruleIds.join(', ')} for ${writtenFiles.join(', ')}`);
+    vscode.window.showInformationMessage(suppressPathsMessage(ruleIds, writtenFiles, result));
+  }
+  if (!result.success) {
+    vscode.window.showErrorMessage(`SentriFlow: Failed to suppress - ${result.error ?? 'unknown error'}`);
+  }
+  if (result.added === 0) return;
+
+  // Files that are not open keep the diagnostics of their last (Explorer)
+  // scan: drop the findings the new entries hide. Open documents are
+  // rescanned through the suppression manager's change event.
+  const updates: Array<[vscode.Uri, vscode.Diagnostic[]]> = [];
+  state.diagnosticCollection.forEach((u, diagnostics) => {
+    if (u.scheme !== 'file' || !coveredByWrites(u.fsPath, written, roots)) return;
+    const kept = withoutSuppressedFindings(diagnostics, ruleIds);
+    if (kept.length !== diagnostics.length) updates.push([u, kept]);
+  });
+  for (const [u, kept] of updates) state.diagnosticCollection.set(u, kept);
 }
 
 // ============================================================================

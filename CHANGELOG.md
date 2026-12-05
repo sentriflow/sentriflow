@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`sentriflow version`:** prints the CLI, core engine and Node.js versions and the number of built-in rules, so an issue report can say exactly what ran. `-v` or `--vendor` without a value keeps its error and exit code and now adds a hint (the same hint follows an unknown vendor given with `-v`) that `-v` is short for `--vendor` and the version is printed by `-V`, `--version` or `sentriflow version`. `sentriflow --help` starts with the version. `-V` and `--version` are unchanged and still print the bare version number. A file named `version` in the current directory is scanned as `./version`, like `sanitize`.
+- **`"ruleId": "*"` in `.sentriflow-suppressions.json`** suppresses every rule for the entry's files, for example `{ "ruleId": "*", "file": "archive/**", "reason": "retired sites" }`. `file`, `line`, `match` and `message` narrow it as for any entry, and a `reason` is still required. It also hides the findings of rules added later, so use it sparingly; to skip files entirely, leave them out of the scan. Both copies of the JSON schema say so. The VS Code extension writes such entries from **SentriFlow: Suppress...** in the Explorer.
 
 ## [0.14.0] - 2026-12-05
 

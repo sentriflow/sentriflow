@@ -7,6 +7,7 @@
 
 import * as vscode from 'vscode';
 import type { Suppression, SuppressionManager } from '../services/suppressionManager';
+import { ALL_RULES, suppressionLabel } from '../services/suppressionHelpers';
 
 // ============================================================================
 // Tree Item Class
@@ -131,8 +132,8 @@ export class SuppressionsTreeProvider
         this.createSuppressionItem(s, filePath, index)
       );
 
-      // Get filename for display
-      const fileName = filePath.split('/').pop() || filePath;
+      // The file name; a pattern (folder/**, **) in full, so folders stay apart
+      const fileName = /[*?]/.test(filePath) ? filePath : filePath.split('/').pop() || filePath;
 
       // File node
       items.push(
@@ -163,7 +164,11 @@ export class SuppressionsTreeProvider
     index: number
   ): SuppressionTreeItem {
     const tooltip = new vscode.MarkdownString();
-    tooltip.appendMarkdown(`**Rule:** \`${suppression.ruleId}\`\n\n`);
+    tooltip.appendMarkdown(
+      suppression.ruleId.trim() === ALL_RULES
+        ? '**Rule:** all rules (`*`)\n\n'
+        : `**Rule:** \`${suppression.ruleId}\`\n\n`
+    );
 
     const { entry } = suppression;
     const isFileWide = entry.match === undefined && entry.line === undefined;
@@ -193,7 +198,7 @@ export class SuppressionsTreeProvider
 
     const item = new SuppressionTreeItem(
       `suppression-${suppression.source}-${filePath}-${index}-${suppression.ruleId}-${key}`,
-      suppression.ruleId,
+      suppressionLabel(suppression.ruleId, filePath),
       vscode.TreeItemCollapsibleState.None,
       'suppression',
       description,

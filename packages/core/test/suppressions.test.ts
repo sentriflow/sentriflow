@@ -894,3 +894,105 @@ describe('targeting one of several results on a line', () => {
     expect(names(anywhere.kept)).toEqual(['telnet', 'api']);
   });
 });
+
+describe('ruleId "*" in the suppression file', () => {
+  const text = ['hostname r1', 'interface Gi0/1', ' shutdown', 'interface Gi0/2'].join('\n');
+
+  test('ruleId * suppresses every rule for the matched file', () => {
+    const results = [fail('NET-1', 0), fail('NET-2', 2)];
+    const file = [{ ruleId: '*', file: 'configs/**', reason: 'x' }];
+    const inside = applySuppressions(results, { file, filePath: 'configs/a.cfg', sourceText: text });
+    expect(inside.kept).toEqual([]);
+    expect(inside.suppressed.map((s) => s.result.ruleId)).toEqual(['NET-1', 'NET-2']);
+    expect(inside.suppressed[0]?.suppression).toMatchObject({ kind: 'external', justification: 'x', source: 'file' });
+    const outside = applySuppressions(results, { file, filePath: 'other/a.cfg', sourceText: text });
+    expect(outside.kept.map((r) => r.ruleId)).toEqual(['NET-1', 'NET-2']);
+    expect(outside.suppressed).toEqual([]);
+  });
+
+  test('* with line or match narrows like any entry', () => {
+    const results = [fail('NET-1', 0), fail('NET-2', 2), fail('NET-3', 2), fail('NET-4', 3)];
+    const byLine = applySuppressions(results, {
+      file: [{ ruleId: '*', file: 'a.cfg', line: 3, reason: 'x' }],
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(byLine.suppressed.map((s) => `${s.result.ruleId}@${s.result.loc?.startLine}`)).toEqual(['NET-2@2', 'NET-3@2']);
+    expect(byLine.kept.map((r) => r.ruleId)).toEqual(['NET-1', 'NET-4']);
+    const byMatch = applySuppressions(results, {
+      file: [{ ruleId: '*', file: 'a.cfg', match: 'Gi0/2', reason: 'x' }],
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(byMatch.suppressed.map((s) => s.result.ruleId)).toEqual(['NET-4']);
+  });
+
+  test('folder and root globs', () => {
+    expect(matchSuppressionGlob('dir/**', 'dir/sub/x.cfg')).toBe(true);
+    expect(matchSuppressionGlob('dir/**', 'dir/x.cfg')).toBe(true);
+    expect(matchSuppressionGlob('dir/**', 'dirx/x.cfg')).toBe(false);
+    expect(matchSuppressionGlob('**', 'x.cfg')).toBe(true);
+    expect(matchSuppressionGlob('**', 'a/b/c.cfg')).toBe(true);
+  });
+
+  test('precedence is unchanged', () => {
+    const vendor = getVendor('cisco-ios');
+    const src = ['! sentriflow-disable-next-line NET-1 -- inline reason', 'hostname r1'].join('\n');
+    const inline = parseInlineDirectives(src, vendor);
+    const both = applySuppressions([fail('NET-1', 1)], {
+      inline,
+      file: [{ ruleId: '*', file: '**', reason: 'file reason' }],
+      filePath: 'a.cfg',
+      sourceText: src,
+    });
+    expect(both.suppressed[0]?.suppression.source).toBe('inline');
+    expect(both.suppressed[0]?.suppression.justification).toBe('inline reason');
+
+    const ordered = applySuppressions([fail('NET-1', 0)], {
+      file: [
+        { ruleId: 'NET-1', file: 'a.cfg', reason: 'specific' },
+        { ruleId: '*', file: '**', reason: 'everything' },
+      ],
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(ordered.suppressed[0]?.suppression.justification).toBe('specific');
+    const reversed = applySuppressions([fail('NET-1', 0)], {
+      file: [
+        { ruleId: '*', file: '**', reason: 'everything' },
+        { ruleId: 'NET-1', file: 'a.cfg', reason: 'specific' },
+      ],
+      filePath: 'a.cfg',
+      sourceText: text,
+    });
+    expect(reversed.suppressed[0]?.suppression.justification).toBe('everything');
+  });
+
+  test('only a lone * is a wildcard', () => {
+    const results = [fail('NET-1', 0)];
+    for (const ruleId of ['NET-*', '**', '*-1']) {
+      const out = applySuppressions(results, { file: [{ ruleId, file: 'a.cfg', reason: 'x' }], filePath: 'a.cfg', sourceText: text });
+      expect({ ruleId, kept: out.kept.length }).toEqual({ ruleId, kept: 1 });
+    }
+  });
+
+  test('a * entry still needs a reason', () => {
+    expect(() =>
+      loadSuppressionFile(JSON.stringify({ version: 1, suppressions: [{ ruleId: '*', file: '**', reason: '' }] }))
+    ).toThrow(SuppressionFileError);
+    const loaded = loadSuppressionFile(
+      JSON.stringify({ version: 1, suppressions: [{ ruleId: '*', file: '**', reason: 'lab' }] })
+    );
+    expect(loaded.entries).toHaveLength(1);
+  });
+
+  test('the schema accepts * and says so', () => {
+    const schema = JSON.parse(readFileSync(join(import.meta.dir, '..', 'src', 'suppressions', 'schema.json'), 'utf-8'));
+    expect(schema.definitions.suppression.properties.ruleId.description).toBe(
+      'Rule ID to suppress (case-insensitive), e.g. NET-DOC-001, or * for every rule'
+    );
+    const validate = new Ajv({ allErrors: true }).compile(schema);
+    expect(validate({ version: 1, suppressions: [{ ruleId: '*', file: '**', reason: 'lab' }] })).toBe(true);
+    expect(validate({ version: 1, suppressions: [{ ruleId: '*', file: '**' }] })).toBe(false);
+  });
+});

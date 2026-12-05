@@ -407,3 +407,61 @@ describe('several findings of one rule (PAN-OS)', () => {
     expect(kinds).toEqual(['external', 'inSource']);
   });
 });
+
+describe('ruleId "*" (every rule)', () => {
+  // Fails several rules: enable password, SNMP community "public", HTTP server, Telnet on the VTY lines.
+  const MANY = 'hostname r1\nenable password cisco\nsnmp-server community public RO\nip http server\nline vty 0 4\n transport input telnet\n';
+  const failed = (out: { results: { passed: boolean }[] }): unknown[] => out.results.filter((x) => !x.passed);
+
+  test('baseline: the configuration fails at least two rules', () => {
+    const dir = makeProject('star-baseline', { 'lab/r1.cfg': MANY });
+    const r = run(dir, ['lab/r1.cfg', '-f', 'json']);
+    expect(r.code).toBe(1);
+    const ids = new Set((failed(JSON.parse(r.stdout)) as { ruleId: string }[]).map((x) => x.ruleId));
+    expect(ids.size).toBeGreaterThanOrEqual(2);
+  });
+
+  const dir = makeProject('star', {
+    '.sentriflow-suppressions.json': suppressionFile([{ ruleId: '*', file: '**', reason: 'lab' }]),
+    'lab/r1.cfg': MANY,
+  });
+
+  test('a * entry for ** hides every finding and the run passes', () => {
+    const r = run(dir, ['lab/r1.cfg', '-f', 'json']);
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(failed(out)).toEqual([]);
+    expect(out.suppressed.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(out.suppressed.map((x: { ruleId: string }) => x.ruleId)).size).toBeGreaterThanOrEqual(2);
+  });
+
+  test('SARIF marks every result with the entry as an external suppression', () => {
+    const r = run(dir, ['-D', 'lab', '-f', 'sarif']);
+    expect(r.code).toBe(0);
+    const results = JSON.parse(r.stdout).runs[0].results as { suppressions?: unknown[] }[];
+    expect(results.length).toBeGreaterThanOrEqual(2);
+    for (const x of results) {
+      expect(x.suppressions).toEqual([{ kind: 'external', status: 'accepted', justification: 'lab' }]);
+    }
+  });
+
+  test('a * entry for a folder applies only under that folder', () => {
+    const scoped = makeProject('star-folder', {
+      '.sentriflow-suppressions.json': suppressionFile([{ ruleId: '*', file: 'lab/**', reason: 'lab' }]),
+      'lab/r1.cfg': MANY,
+      'prod/r1.cfg': MANY,
+    });
+    expect(run(scoped, ['lab/r1.cfg', '-q']).code).toBe(0);
+    expect(run(scoped, ['prod/r1.cfg', '-q']).code).toBe(1);
+  });
+
+  test('a * entry without a reason exits 2', () => {
+    const bad = makeProject('star-no-reason', {
+      '.sentriflow-suppressions.json': suppressionFile([{ ruleId: '*', file: '**' }]),
+      'lab/r1.cfg': MANY,
+    });
+    const r = run(bad, ['lab/r1.cfg', '-q']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('reason');
+  });
+});

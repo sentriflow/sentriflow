@@ -60,6 +60,7 @@ export {
 export {
   cmdSuppressOccurrence,
   cmdSuppressRuleInFile,
+  cmdSuppressInExplorer,
   cmdRemoveSuppression,
   cmdClearFileSuppressions,
   cmdClearAllSuppressions,

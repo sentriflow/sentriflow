@@ -111,6 +111,7 @@ const EXPECTED_EVENTS: Record<string, string[]> = {
   vendor: ['onCommand:sentriflow.selectVendor', 'onSettingChanged:sentriflow.defaultVendor'],
   scan: ['onCommand:sentriflow.scan', 'onCommand:sentriflow.scanSelection', 'onCommand:sentriflow.scanBulk'],
   readFinding: ['onCommand:sentriflow.suppressOccurrence', 'onCommand:sentriflow.suppressRuleInFile'],
+  suppressPaths: ['onCommand:sentriflow.suppressInExplorer'],
   rules: [
     'onCommand:sentriflow.disableTreeItem',
     'onCommand:sentriflow.enableTreeItem',
@@ -137,7 +138,7 @@ const COMPLETION_EVENT_TYPES = new Set([
 describe('Get Started walkthrough', () => {
   test('steps in order', () => {
     expect(walkthrough.title).toBe('Get Started with SentriFlow');
-    expect(steps.map((s) => s.id)).toEqual(['openConfig', 'vendor', 'scan', 'readFinding', 'rules', 'customise']);
+    expect(steps.map((s) => s.id)).toEqual(['openConfig', 'vendor', 'scan', 'readFinding', 'suppressPaths', 'rules', 'customise']);
   });
 
   test('every step has a markdown page that exists and is packaged', () => {

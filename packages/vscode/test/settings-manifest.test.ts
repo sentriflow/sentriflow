@@ -216,3 +216,41 @@ describe('sentriflow.revealResultsOnScan', () => {
     });
   });
 });
+
+describe('SentriFlow: Suppress... in the Explorer', () => {
+  const CONFIG_EXTS = 'resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|sros|vrp|exos|voss)$/';
+
+  test('Suppress... is in the Explorer menu for config files and folders only', () => {
+    const command = pkg.contributes.commands.find((c) => c.command === 'sentriflow.suppressInExplorer');
+    expect(command).toEqual({ command: 'sentriflow.suppressInExplorer', title: 'SentriFlow: Suppress...' });
+    const entries = (pkg.contributes.menus['explorer/context'] ?? []).filter((m) => m.command === 'sentriflow.suppressInExplorer');
+    expect(entries).toEqual([
+      { command: 'sentriflow.suppressInExplorer', group: 'navigation@9', when: `explorerResourceIsFolder || ${CONFIG_EXTS}` },
+    ]);
+    // the same file extensions as "Scan with SentriFlow"
+    const scanWhens = (pkg.contributes.menus['explorer/context'] ?? [])
+      .filter((m) => m.command === 'sentriflow.scanBulk')
+      .map((m) => m.when);
+    expect(scanWhens).toContain(CONFIG_EXTS);
+    const palette = (pkg.contributes.menus['commandPalette'] ?? []).filter((m) => m.command === 'sentriflow.suppressInExplorer');
+    expect(palette).toEqual([{ command: 'sentriflow.suppressInExplorer', when: 'false' }]);
+  });
+
+  test('the menu shows for folders and config files, not for other files', () => {
+    const when = (pkg.contributes.menus['explorer/context'] ?? []).find((m) => m.command === 'sentriflow.suppressInExplorer')?.when ?? '';
+    const regex = new RegExp(when.match(/=~ \/(.+)\/$/)?.[1] ?? '^$');
+    for (const ext of ['.cfg', '.conf', '.txt', '.junos']) expect({ ext, shown: regex.test(ext) }).toEqual({ ext, shown: true });
+    for (const ext of ['.json', '.md', '.cfgx', '']) expect({ ext, shown: regex.test(ext) }).toEqual({ ext, shown: false });
+    expect(when.startsWith('explorerResourceIsFolder || ')).toBe(true);
+  });
+
+  test('the migrate command is gone', () => {
+    expect(pkgText).not.toContain('migrateSuppressions');
+    expect(pkgText).not.toContain('Migrate Suppressions');
+  });
+
+  test('activation registers the command', () => {
+    const source = readFileSync(join(PKG_DIR, 'src', 'extension.ts'), 'utf8');
+    expect(source).toMatch(/registerCommand\(\s*'sentriflow\.suppressInExplorer',\s*cmdSuppressInExplorer\s*\)/);
+  });
+});
