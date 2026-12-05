@@ -274,7 +274,7 @@ export async function cmdClearAllSuppressions(): Promise<void> {
     `SentriFlow: Clear all ${totalCount} suppression${totalCount !== 1 ? 's' : ''}?`,
     {
       modal: true,
-      detail: `This removes every entry from the workspace's ${SUPPRESSION_FILE_NAME} (used by the CLI and CI) and any suppressions stored only in this workspace. Inline sentriflow-disable comments are not changed.`,
+      detail: `This removes every entry from the workspace's ${SUPPRESSION_FILE_NAME} (used by the CLI and CI). Inline sentriflow-disable comments are not changed.`,
     },
     'Clear All'
   );
@@ -305,67 +305,6 @@ export async function cmdClearAllSuppressions(): Promise<void> {
     const message = err instanceof Error ? err.message : String(err);
     vscode.window.showErrorMessage(`SentriFlow: Failed to clear suppressions - ${message}`);
     log(`Error clearing all suppressions: ${message}`);
-  }
-}
-
-// ============================================================================
-// Legacy migration
-// ============================================================================
-
-/**
- * Command: Move suppressions stored only in this VS Code workspace (older
- * versions) into the shared .sentriflow-suppressions.json, so the CLI and CI
- * honour them too.
- */
-export async function cmdMigrateSuppressions(): Promise<void> {
-  const state = getState();
-  const count = state.suppressionManager.getLegacySuppressionCount();
-  if (count === 0) {
-    vscode.window.showInformationMessage('SentriFlow: No workspace suppressions to migrate');
-    return;
-  }
-
-  // No pre-filled text: every migrated entry needs a real reason.
-  const reason = await promptReason(
-    `Why are the ${count} suppression${count !== 1 ? 's' : ''} being migrated accepted? Recorded with each entry in ${SUPPRESSION_FILE_NAME}.`
-  );
-  if (!reason) return;
-
-  try {
-    const result = await state.suppressionManager.migrateLegacy(reason);
-    log(`Migrated ${result.migrated} suppression(s) to ${result.files.join(', ')}`);
-    const skipped =
-      result.skipped > 0
-        ? ` ${result.skipped} could not be migrated (no line text recorded or outside the workspace) and stay in this workspace only.`
-        : '';
-    vscode.window.showInformationMessage(
-      `SentriFlow: Moved ${result.migrated} suppression${result.migrated !== 1 ? 's' : ''} to ${SUPPRESSION_FILE_NAME}. Commit it so the CLI and CI use them.${skipped}`
-    );
-    for (const doc of vscode.workspace.textDocuments) {
-      if (doc.uri.scheme === 'file') runScan(doc, false);
-    }
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    vscode.window.showErrorMessage(`SentriFlow: Failed to migrate suppressions - ${message}`);
-    log(`Error migrating suppressions: ${message}`);
-  }
-}
-
-/**
- * Offers the migration once per workspace when legacy suppressions exist.
- */
-export async function offerSuppressionMigration(): Promise<void> {
-  const state = getState();
-  if (!state.suppressionManager.shouldOfferMigration()) return;
-  await state.suppressionManager.markMigrationOffered();
-  const count = state.suppressionManager.getLegacySuppressionCount();
-  const choice = await vscode.window.showInformationMessage(
-    `SentriFlow: ${count} suppression${count !== 1 ? 's are' : ' is'} stored only in this VS Code workspace. Move ${count !== 1 ? 'them' : 'it'} to ${SUPPRESSION_FILE_NAME} so the CLI and CI honour ${count !== 1 ? 'them' : 'it'} too?`,
-    'Migrate',
-    'Not now'
-  );
-  if (choice === 'Migrate') {
-    await cmdMigrateSuppressions();
   }
 }
 

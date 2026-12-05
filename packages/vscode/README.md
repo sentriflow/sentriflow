@@ -127,7 +127,7 @@ Some findings are accepted risks. Hover a finding or open the quick fix menu (`C
 
 Inline comments work as in the CLI: `sentriflow-disable-next-line`, `sentriflow-disable-line`, `sentriflow-disable`/`sentriflow-enable` and `sentriflow-disable-file`, for example `! sentriflow-disable-next-line NET-SNMP-002 -- lab router`. When a rule reports several findings on one line, `RULE:word` suppresses only the one whose message contains that word.
 
-Versions before 0.6.0 stored suppressions only in VS Code. Run **SentriFlow: Migrate Suppressions to Shared File** to move them into `.sentriflow-suppressions.json`. See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
+See the [suppressions guide](https://docs.sentriflow.com.au/cli/suppressions).
 
 ## Custom rules
 
@@ -203,7 +203,6 @@ All commands are in the Command Palette under the **SentriFlow** category. When 
 |---|---|
 | SentriFlow: Show Suppressions | Open the Suppressions view |
 | SentriFlow: Clear All Suppressions | Remove every suppression in the workspace |
-| SentriFlow: Migrate Suppressions to Shared File | Move suppressions stored by versions before 0.6.0 into `.sentriflow-suppressions.json` |
 
 ### Help
 

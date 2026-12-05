@@ -51,6 +51,9 @@ Published as pre-releases for testing (0.7.0 to 0.7.6); the stable release follo
 - The Rules view now redraws when `sentriflow.treeGrouping`, `sentriflow.showTagsSection` or `sentriflow.tagTypeFilter` changes; it kept the old layout until something else refreshed it.
 - **SentriFlow: Filter Tags by Type...** with no folder open now writes to user settings; it failed because there were no workspace settings to write.
 
+### Removed
+- Suppressions stored only in VS Code by versions before 0.6.0 are no longer read, and the **SentriFlow: Migrate Suppressions to Shared File** command and its prompt are gone. Only `.sentriflow-suppressions.json` and inline comments suppress findings.
+
 ## [0.6.1] - 2026-12-04
 
 ### Changed

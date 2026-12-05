@@ -5,12 +5,8 @@
 import { describe, expect, test } from 'bun:test';
 import { join as pathJoin } from 'path';
 import {
-  contentHash,
-  truncateForPreview,
-  MAX_PREVIEW_LENGTH,
   relativeToSuppressionFile,
   sameSuppressionEntry,
-  legacyToFileEntry,
   isoDate,
 } from '../src/services/suppressionHelpers';
 import {
@@ -23,7 +19,6 @@ import type { RuleResult } from '@sentriflow/core';
 import { readFileSync } from 'fs';
 import {
   SuppressionFileStore,
-  planLegacyMigration,
   entryDisplayPath,
 } from '../src/services/suppressionStore';
 import type { SuppressionFs } from '../src/services/suppressionStore';
@@ -32,159 +27,6 @@ import {
   fileSuppressionEntry,
   matchLineEndings,
 } from '../src/services/suppressionHelpers';
-
-// =============================================================================
-// contentHash Tests
-// =============================================================================
-
-describe('contentHash', () => {
-  test('returns consistent hash for same content', () => {
-    const hash1 = contentHash('no ip domain-lookup');
-    const hash2 = contentHash('no ip domain-lookup');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('ignores leading whitespace', () => {
-    const hash1 = contentHash('  no ip domain-lookup');
-    const hash2 = contentHash('no ip domain-lookup');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('ignores trailing whitespace', () => {
-    const hash1 = contentHash('no ip domain-lookup  ');
-    const hash2 = contentHash('no ip domain-lookup');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('ignores mixed leading/trailing whitespace', () => {
-    const hash1 = contentHash('  no ip domain-lookup  ');
-    const hash2 = contentHash('no ip domain-lookup');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('ignores tabs in leading/trailing whitespace', () => {
-    const hash1 = contentHash('\t\tno ip domain-lookup\t');
-    const hash2 = contentHash('no ip domain-lookup');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('different content produces different hash', () => {
-    const hash1 = contentHash('line A');
-    const hash2 = contentHash('line B');
-    expect(hash1).not.toBe(hash2);
-  });
-
-  test('preserves internal whitespace differences', () => {
-    const hash1 = contentHash('no  ip domain-lookup'); // two spaces
-    const hash2 = contentHash('no ip domain-lookup'); // one space
-    expect(hash1).not.toBe(hash2);
-  });
-
-  test('returns string in base36 format', () => {
-    const hash = contentHash('test line');
-    // base36 contains only 0-9 and a-z
-    expect(hash).toMatch(/^[0-9a-z]+$/);
-  });
-
-  test('handles empty string', () => {
-    const hash = contentHash('');
-    expect(typeof hash).toBe('string');
-    expect(hash.length).toBeGreaterThan(0);
-  });
-
-  test('handles whitespace-only string', () => {
-    const hash1 = contentHash('   ');
-    const hash2 = contentHash('');
-    expect(hash1).toBe(hash2); // trimmed to empty
-  });
-
-  test('handles unicode characters', () => {
-    const hash1 = contentHash('interface 日本語');
-    const hash2 = contentHash('interface 日本語');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('handles long lines', () => {
-    const longLine = 'a'.repeat(10000);
-    const hash = contentHash(longLine);
-    expect(typeof hash).toBe('string');
-    expect(hash.length).toBeGreaterThan(0);
-  });
-
-  test('case sensitive', () => {
-    const hash1 = contentHash('Interface GigabitEthernet0/0');
-    const hash2 = contentHash('interface GigabitEthernet0/0');
-    expect(hash1).not.toBe(hash2);
-  });
-
-  test('handles special characters', () => {
-    const hash1 = contentHash('ip access-list extended BLOCK_RFC1918');
-    const hash2 = contentHash('ip access-list extended BLOCK_RFC1918');
-    expect(hash1).toBe(hash2);
-  });
-
-  test('stability across multiple calls', () => {
-    // Test that the hash function is deterministic
-    const input = 'service password-encryption';
-    const hashes = new Set<string>();
-
-    for (let i = 0; i < 100; i++) {
-      hashes.add(contentHash(input));
-    }
-
-    expect(hashes.size).toBe(1); // All hashes should be identical
-  });
-});
-
-// =============================================================================
-// truncateForPreview Tests
-// =============================================================================
-
-describe('truncateForPreview', () => {
-  test('returns unchanged text when under max length', () => {
-    const short = 'no ip domain-lookup';
-    expect(truncateForPreview(short)).toBe(short);
-  });
-
-  test('trims leading whitespace', () => {
-    const text = '  no ip domain-lookup';
-    expect(truncateForPreview(text)).toBe('no ip domain-lookup');
-  });
-
-  test('trims trailing whitespace', () => {
-    const text = 'no ip domain-lookup  ';
-    expect(truncateForPreview(text)).toBe('no ip domain-lookup');
-  });
-
-  test('truncates long text with ellipsis', () => {
-    const longText = 'a'.repeat(100);
-    const result = truncateForPreview(longText);
-    expect(result.length).toBe(MAX_PREVIEW_LENGTH);
-    expect(result.endsWith('...')).toBe(true);
-  });
-
-  test('respects custom max length', () => {
-    const text = 'This is a test string for truncation';
-    const result = truncateForPreview(text, 20);
-    expect(result.length).toBe(20);
-    expect(result.endsWith('...')).toBe(true);
-  });
-
-  test('handles exact max length', () => {
-    const text = 'a'.repeat(MAX_PREVIEW_LENGTH);
-    const result = truncateForPreview(text);
-    expect(result.length).toBe(MAX_PREVIEW_LENGTH);
-    expect(result.endsWith('...')).toBe(false); // No truncation needed
-  });
-
-  test('handles empty string', () => {
-    expect(truncateForPreview('')).toBe('');
-  });
-
-  test('handles whitespace-only string', () => {
-    expect(truncateForPreview('   ')).toBe('');
-  });
-});
 
 // =============================================================================
 // Shared suppression file helpers
@@ -199,42 +41,6 @@ describe('relativeToSuppressionFile', () => {
   });
   test('returns undefined outside the directory', () => {
     expect(relativeToSuppressionFile(file, pathJoin('/', 'elsewhere', 'r1.cfg'))).toBeUndefined();
-  });
-});
-
-describe('legacyToFileEntry', () => {
-  test('file-level suppression becomes a whole-file entry', () => {
-    const entry = legacyToFileEntry(
-      { type: 'file', filePath: 'r1.cfg', ruleId: 'NET-1', timestamp: Date.UTC(2026, 0, 2) },
-      'r1.cfg',
-      'legacy'
-    );
-    expect(entry).toEqual({ ruleId: 'NET-1', file: 'r1.cfg', reason: 'legacy', created: '2026-01-02' });
-  });
-
-  test('line suppression becomes a match entry; a truncated preview is cut to whole words', () => {
-    const entry = legacyToFileEntry(
-      {
-        type: 'line',
-        filePath: 'r1.cfg',
-        ruleId: 'NET-1',
-        timestamp: 0,
-        contentHash: 'x',
-        lineText: 'snmp-server community verylongstring...',
-      },
-      'r1.cfg',
-      'legacy'
-    );
-    // "verylongstring" may itself be truncated, and match does not split words.
-    expect(entry?.match).toBe('snmp-server community');
-    // The produced entry validates against the shared schema.
-    expect(() => loadSuppressionFile(formatSuppressionFile(entry ? [entry] : []))).not.toThrow();
-  });
-
-  test('line suppression without preview text cannot be migrated', () => {
-    expect(
-      legacyToFileEntry({ type: 'line', filePath: 'r1.cfg', ruleId: 'NET-1', timestamp: 0 }, 'r1.cfg', 'x')
-    ).toBeNull();
   });
 });
 
@@ -474,48 +280,6 @@ describe('suppress this occurrence on duplicate lines (review)', () => {
     const b = lineSuppressionEntry('NET-1', 'r1.cfg', 3, ' transport input telnet', 'x');
     expect(sameSuppressionEntry(a, b)).toBe(false);
     expect(sameSuppressionEntry(a, { ...a, reason: 'other' })).toBe(true);
-  });
-});
-
-describe('planLegacyMigration', () => {
-  const target = (s: { filePath: string }) => ({
-    suppressionFile: SFILE,
-    absPath: pathJoin(ROOT, s.filePath),
-  });
-
-  test('converts line and file suppressions, dedupes and skips unmigratable ones', () => {
-    const plan = planLegacyMigration(
-      [
-        { type: 'file', filePath: 'configs/r1.cfg', ruleId: 'NET-1', timestamp: 0 },
-        { type: 'file', filePath: 'configs/r1.cfg', ruleId: 'NET-1', timestamp: 1 },
-        { type: 'line', filePath: 'configs/r1.cfg', ruleId: 'NET-2', timestamp: 0, contentHash: 'h', lineText: 'enable password x' },
-        { type: 'line', filePath: 'configs/r1.cfg', ruleId: 'NET-3', timestamp: 0, contentHash: 'h' },
-      ],
-      target,
-      'migrated'
-    );
-    expect(plan.migrated).toHaveLength(3);
-    expect(plan.skipped.map((s) => s.ruleId)).toEqual(['NET-3']);
-    const entries = plan.entries.get(SFILE) ?? [];
-    expect(entries.map((e) => [e.ruleId, e.file, e.match])).toEqual([
-      ['NET-1', 'configs/r1.cfg', undefined],
-      ['NET-2', 'configs/r1.cfg', 'enable password x'],
-    ]);
-    // The planned file is valid for the CLI.
-    expect(() => loadSuppressionFile(formatSuppressionFile(entries))).not.toThrow();
-  });
-
-  test('files outside the suppression file directory or without a target are skipped', () => {
-    const plan = planLegacyMigration(
-      [
-        { type: 'file', filePath: '../outside.cfg', ruleId: 'NET-1', timestamp: 0 },
-        { type: 'file', filePath: 'r1.cfg', ruleId: 'NET-1', timestamp: 0 },
-      ],
-      (s) => (s.filePath === 'r1.cfg' ? undefined : target(s)),
-      'x'
-    );
-    expect(plan.migrated).toHaveLength(0);
-    expect(plan.skipped).toHaveLength(2);
   });
 });
 

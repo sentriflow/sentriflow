@@ -9,64 +9,8 @@ import { dirname, isAbsolute, relative } from 'path';
 import type { SuppressionFileEntry } from '@sentriflow/core';
 
 // ============================================================================
-// Constants
-// ============================================================================
-
-/** Maximum length for line preview text */
-export const MAX_PREVIEW_LENGTH = 80;
-
-// ============================================================================
-// Helper Functions
-// ============================================================================
-
-/**
- * Compute content hash for line tracking using djb2 algorithm.
- * This hash is used to identify specific line content across edits.
- *
- * @param line - Line text to hash
- * @returns Hash string in base36
- */
-export function contentHash(line: string): string {
-  const trimmed = line.trim();
-  let hash = 5381;
-  for (let i = 0; i < trimmed.length; i++) {
-    hash = ((hash << 5) + hash) + trimmed.charCodeAt(i);
-  }
-  return (hash >>> 0).toString(36);
-}
-
-/**
- * Truncate line text for preview display.
- *
- * @param text - Full line text
- * @param maxLength - Maximum length (default 80)
- * @returns Truncated text with ellipsis if needed
- */
-export function truncateForPreview(text: string, maxLength: number = MAX_PREVIEW_LENGTH): string {
-  const trimmed = text.trim();
-  if (trimmed.length <= maxLength) {
-    return trimmed;
-  }
-  return trimmed.slice(0, maxLength - 3) + '...';
-}
-
-// ============================================================================
 // Shared suppression file helpers
 // ============================================================================
-
-/**
- * Legacy suppression persisted (by versions up to 0.5.x) in VS Code workspaceState only.
- * Kept for reading and one-time migration to the shared suppression file.
- */
-export interface LegacySuppression {
-  type: 'line' | 'file';
-  /** Workspace-relative path */
-  filePath: string;
-  ruleId: string;
-  timestamp: number;
-  contentHash?: string;
-  lineText?: string;
-}
 
 /**
  * Path of `absFile` relative to the directory holding `suppressionFile`, with
@@ -97,38 +41,6 @@ export function sameSuppressionEntry(
 /** Today's date as YYYY-MM-DD (UTC). */
 export function isoDate(date: Date = new Date()): string {
   return date.toISOString().slice(0, 10);
-}
-
-/**
- * Converts a legacy workspaceState suppression to a suppression-file entry.
- * Line suppressions become `match` entries on the stored line preview. A
- * truncated preview ("...") is cut back to its last whole word, because
- * `match` does not split words.
- * Returns null when a line suppression has no usable preview text.
- */
-export function legacyToFileEntry(
-  legacy: LegacySuppression,
-  file: string,
-  reason: string
-): SuppressionFileEntry | null {
-  const entry: SuppressionFileEntry = {
-    ruleId: legacy.ruleId,
-    file,
-    reason,
-    created: isoDate(new Date(legacy.timestamp)),
-  };
-  if (legacy.type === 'line') {
-    const preview = (legacy.lineText ?? '').trim();
-    let match = preview;
-    if (preview.endsWith('...')) {
-      const cut = preview.slice(0, -3);
-      const lastSpace = cut.search(/\s\S*$/);
-      match = (lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trimEnd();
-    }
-    if (!match) return null;
-    entry.match = match;
-  }
-  return entry;
 }
 
 /**

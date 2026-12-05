@@ -466,21 +466,11 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
     }
   }
 
-  // Filter out legacy (workspace-only) suppressions
-  const filteredDiagnostics = diagnostics.filter(
-    (d) => !state.suppressionManager.isSuppressed(document, d)
-  );
-
-  const suppressedCount = diagnostics.length - filteredDiagnostics.length;
-  if (suppressedCount > 0) {
-    log(`Filtered ${suppressedCount} suppressed diagnostic(s) from ${uri.fsPath}`);
-  }
-
   // Set diagnostics for this file
-  state.diagnosticCollection.set(uri, filteredDiagnostics);
+  state.diagnosticCollection.set(uri, diagnostics);
 
   // What the user sees: findings left after suppression
-  return { kind: 'scanned', findings: filteredDiagnostics.length };
+  return { kind: 'scanned', findings: diagnostics.length };
 }
 
 /**

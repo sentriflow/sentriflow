@@ -112,8 +112,6 @@ import {
   cmdClearFileSuppressions,
   cmdClearAllSuppressions,
   cmdFocusSuppressionsView,
-  cmdMigrateSuppressions,
-  offerSuppressionMigration,
 } from './commands';
 
 // Re-export parseCommaSeparated for external consumers (testing)
@@ -579,10 +577,9 @@ export function activate(context: vscode.ExtensionContext) {
 
     // Initialize suppression manager (must be after initState)
     suppressionManager
-      .initialize(context)
+      .initialize()
       .then(() => {
         updateSuppressionContext();
-        return offerSuppressionMigration();
       })
       .catch((err) => {
         log(`Failed to initialize suppression manager: ${(err as Error).message}`);
@@ -745,10 +742,6 @@ export function activate(context: vscode.ExtensionContext) {
       vscode.commands.registerCommand(
         'sentriflow.focusSuppressionsView',
         cmdFocusSuppressionsView
-      ),
-      vscode.commands.registerCommand(
-        'sentriflow.migrateSuppressions',
-        cmdMigrateSuppressions
       )
     );
 

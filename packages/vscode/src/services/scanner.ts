@@ -315,25 +315,13 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
       return { kind: 'superseded' };
     }
 
-    // Filter out legacy (workspace-only) suppressions
-    const filteredDiagnostics = diagnostics.filter(
-      (d) => !state.suppressionManager.isSuppressed(document, d)
-    );
-
-    const suppressedCount = diagnostics.length - filteredDiagnostics.length;
-    if (suppressedCount > 0 && state.debugMode) {
-      state.outputChannel.appendLine(
-        `[DEBUG] Filtered ${suppressedCount} suppressed diagnostic(s)`
-      );
-    }
-
-    const findings = filteredDiagnostics.length;
+    const findings = diagnostics.length;
     for (const notice of notices) {
       const noticeDiagnostic = noticeToDiagnostic(document, notice);
-      if (noticeDiagnostic) filteredDiagnostics.push(noticeDiagnostic);
+      if (noticeDiagnostic) diagnostics.push(noticeDiagnostic);
     }
 
-    state.diagnosticCollection.set(document.uri, filteredDiagnostics);
+    state.diagnosticCollection.set(document.uri, diagnostics);
     updateStatusBarReady(state, errorCount, warningCount);
 
     if (state.debugMode) {

@@ -64,7 +64,7 @@ To fix a finding, follow the remediation text in the hover and save the file to 
 
 Suppressions are shared with the CLI. **Suppress This Occurrence** and **Suppress Rule in This File** write to `.sentriflow-suppressions.json` at the root of the workspace folder, the file the CLI reads when run from that folder; commit it so CI honours the suppression too. Inline `sentriflow-disable` comments in the configuration are honoured, including `RULE:word` to suppress one of several findings a rule reports on a line.
 
-The **Suppressions** view lists the entries, including expired ones, and removes them. Suppressions created by versions before 0.6.0 were stored only in VS Code; they still apply, are shown as "workspace only", and **SentriFlow: Migrate Suppressions to Shared File** moves them. See [Suppressions](/cli/suppressions) for the syntax and the file format.
+The **Suppressions** view lists the entries, including expired ones, and removes them. See [Suppressions](/cli/suppressions) for the syntax and the file format.
 
 ## Sidebar
 
@@ -113,7 +113,6 @@ Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type "SentriFlow":
 | SentriFlow: Filter by Framework... | Show only the rules related to one framework's controls in the Rules view; scanning is unchanged |
 | SentriFlow: Create Custom Rules File | Create `~/.sentriflow/rules/*.json` with an example |
 | SentriFlow: Show Suppressions | Focus the Suppressions view |
-| SentriFlow: Migrate Suppressions to Shared File | Move workspace-only suppressions to the shared file |
 | SentriFlow: Toggle Debug Logging | Turn debug output on or off |
 
 The extension adds no keyboard shortcuts of its own. Assign them in Keyboard Shortcuts (`Ctrl+K Ctrl+S`), for example:

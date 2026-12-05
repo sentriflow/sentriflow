@@ -343,12 +343,6 @@
         "title": "Show Suppressions",
         "category": "SentriFlow",
         "icon": "$(circle-slash)"
-      },
-      {
-        "command": "sentriflow.migrateSuppressions",
-        "title": "Migrate Suppressions to Shared File",
-        "category": "SentriFlow",
-        "icon": "$(git-commit)"
       }
     ],
     "menus": {

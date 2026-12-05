@@ -26,12 +26,10 @@ import type {
   VendorSchema,
 } from '@sentriflow/core';
 import {
-  legacyToFileEntry,
   matchLineEndings,
   relativeToSuppressionFile,
   sameSuppressionEntry,
 } from './suppressionHelpers';
-import type { LegacySuppression } from './suppressionHelpers';
 
 /** File access used by the store (node `fs` by default). */
 export interface SuppressionFs {
@@ -192,46 +190,6 @@ export class SuppressionFileStore {
     }
     return applySuppressions(results, { inline, file, filePath, sourceText: doc.text });
   }
-}
-
-/** Where a legacy suppression goes when migrated. */
-export interface MigrationTarget {
-  /** Suppression file to write to. */
-  suppressionFile: string;
-  /** Absolute path of the suppressed file. */
-  absPath: string;
-}
-
-export interface MigrationPlan {
-  /** Suppression file → entries to add. */
-  entries: Map<string, SuppressionFileEntry[]>;
-  /** Legacy suppressions that will be represented in a suppression file. */
-  migrated: LegacySuppression[];
-  /** Legacy suppressions that cannot be migrated (no line text, or outside the file's directory). */
-  skipped: LegacySuppression[];
-}
-
-/** Converts legacy workspaceState suppressions into suppression-file entries. */
-export function planLegacyMigration(
-  legacy: readonly LegacySuppression[],
-  target: (s: LegacySuppression) => MigrationTarget | undefined,
-  reason: string
-): MigrationPlan {
-  const plan: MigrationPlan = { entries: new Map(), migrated: [], skipped: [] };
-  for (const s of legacy) {
-    const t = target(s);
-    const file = t ? relativeToSuppressionFile(t.suppressionFile, t.absPath) : undefined;
-    const entry = t && file !== undefined ? legacyToFileEntry(s, file, reason) : null;
-    if (!t || !entry) {
-      plan.skipped.push(s);
-      continue;
-    }
-    const list = plan.entries.get(t.suppressionFile) ?? [];
-    if (!list.some((e) => sameSuppressionEntry(e, entry))) list.push(entry);
-    plan.entries.set(t.suppressionFile, list);
-    plan.migrated.push(s);
-  }
-  return plan;
 }
 
 /** Display path of a suppression-file entry relative to a workspace folder. */
