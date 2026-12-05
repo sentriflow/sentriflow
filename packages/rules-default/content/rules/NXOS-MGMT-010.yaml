@@ -1,1 +1,21 @@
 title: "NX-API must not enable weak TLS ciphers or versions (NX-OS)"
+checks: |
+  Reads two top-level Transport Layer Security (TLS) settings of NX-API, the interface of a Cisco NX-OS switch for running command-line interface (CLI) commands over HTTP or HTTPS. Cisco writes each in two ways: the table of NX-API management commands in the NX-OS 10.6(x) Programmability Guide lists `nxapi ssl-ciphers weak` and `nxapi ssl-protocols`, while the same guide's examples and the 10.6(3) command reference write `nxapi ssl ciphers weak` and `nxapi ssl protocols`. The rule reads both spellings of each as one setting, and the last line of either spelling, `no` form included, decides.
+
+  A last `nxapi ssl ciphers weak` line is a `warning`. A last `nxapi ssl protocols` line whose list names `TLSv1`, `TLSv1.0` or `TLSv1.1`, in any letter case, is a `warning` too; the other names in the list are not judged. Each finding sits at its own line, so a configuration has at most two. `feature nxapi` is not read, and every line is read, so a pasted fragment is judged too.
+
+  With neither line the configuration passes. The guide gives two separate TLS defaults: weak ciphers are off from NX-OS 9.2(1), and only TLSv1.2 is on from NX-OS 9.3(2). It does not list the ciphers that `weak` turns on.
+why: |
+  Cisco's NX-OS 10.6(x) Programmability Guide says NX-API, the switch's interface for running command-line interface (CLI) commands over HTTP or HTTPS, keeps weak ciphers off by default, and that `nxapi ssl-ciphers weak` changes this and turns them on in its web server. It also says only Transport Layer Security (TLS) 1.2 is on by default from NX-OS 9.3(2), and it recommends TLSv1.2 with TLSv1.3 when you list versions. RFC 8996 deprecates TLS 1.0 and 1.1 and says neither may be used or negotiated. Among its reasons, their handshake depends on the Secure Hash Algorithm 1 (SHA-1), and they have none of the authenticated encryption cipher suites that arrived with TLS 1.2.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Programmability Guide, 10.6(x): NX-API CLI, About NX-API CLI"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/programmability/cisco-nexus-9000-series-nx-os-programmability-guide-106x/m-nx-api-cli.html
+  - title: "Cisco Nexus 9000 NX-OS Programmability Guide, 10.6(x): NX-API CLI, NX-API Management Commands"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/programmability/cisco-nexus-9000-series-nx-os-programmability-guide-106x/m-nx-api-cli.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): N Commands, nxapi ssl ciphers weak"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_n_cmds.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): N Commands, nxapi ssl protocols"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_n_cmds.html
+  - title: "RFC 8996: Deprecating TLS 1.0 and TLS 1.1"
+    url: https://www.rfc-editor.org/rfc/rfc8996
+topic: management-tls

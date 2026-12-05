@@ -1,1 +1,29 @@
-title: "Login must use a TACACS+ or RADIUS server group (NX-OS)"
+title: "Default login must use a remote AAA server group (NX-OS)"
+checks: |
+  Reads the top-level `aaa authentication login default ...` lines of a Cisco NX-OS configuration, which set the authentication, authorisation and accounting (AAA) methods for Telnet and Secure Shell (SSH) logins. The last such line, `no` form included, decides. The rule passes when that line is `aaa authentication login default group <group> ...`, whatever follows, so `group TAC none` passes here; NXOS-AAA-004 reports the `none`. The group is not checked. These all pass: `group radius`, which uses every Remote Authentication Dial-In User Service (RADIUS) server; `group tacacs+`; a named Lightweight Directory Access Protocol (LDAP) group; and a name that no `aaa group server` defines. `aaa authentication login console` is not read.
+
+  On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, anything else is a `warning`, marked absent, at the first line of the configuration: no login line, `aaa authentication login default local`, `aaa authentication login default none`, or a last line in the `no` form. A pasted fragment is not reported.
+
+  `[no] aaa authentication login default fallback error local` also begins with `aaa authentication login default`, and the rule takes it as the login line. When it comes after the group line, the group is lost: `aaa authentication login default group tacacs+` followed by `aaa authentication login default fallback error local`, the pair in the NX-OS Hardening Guide's fallback example, is reported, and so is the group line followed by `no aaa authentication login default fallback error local`.
+
+  The finding says login then uses only local accounts. That is not so in the fallback case above, nor for `none`, which Cisco's NX-OS 10.6(x) Security Configuration Guide describes as no AAA authentication. The guide gives local as the default method for both default and console login. It also says that changing the default method without the `local` keyword overrides the console method, unless you set the console method yourself.
+why: |
+  Cisco's NX-OS 10.6(x) Security Configuration Guide makes the switch's local database the default login method. It lists the gains of remote authentication, authorisation and accounting (AAA) services over local ones: each switch's user password lists and user attributes are easier to manage, and the accounting log of every switch can be managed in one place. Its TACACS+ (Terminal Access Controller Access-Control System Plus) chapter presents TACACS+ as a protocol that centralises AAA for users who log in to the switch. If a server group is the login method, the switch still falls back to its local accounts when every AAA server is unreachable, unless you turn that fallback off.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, Remote AAA services"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, Configure default login authentication methods"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, Default settings for AAA"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, Disable fallback to local authentication"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, Guidelines and limitations for AAA"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring TACACS+, TACACS+"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
+  - title: "Cisco NX-OS Software Hardening Guide: Authentication Fallback"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): A Commands, aaa authentication login default fallback error local"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_a_cmds.html
+topic: remote-aaa

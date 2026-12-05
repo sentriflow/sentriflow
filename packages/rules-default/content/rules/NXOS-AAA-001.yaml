@@ -1,1 +1,19 @@
 title: "Password strength checking must not be disabled (NX-OS)"
+checks: |
+  Reads the top-level `password strength-check` and `no password strength-check` lines of a Cisco NX-OS configuration; the last of them decides. When it is `no password strength-check`, it is a `warning`, at that line. A configuration with neither line passes: Cisco's NX-OS 10.6(x) Security Configuration Guide says checking is on by default. Every line is read, so a pasted fragment is judged too.
+
+  Only that exact command is read. The NX-OS Hardening Guide spells the disabling command `no password strength-checking`; a line in that spelling is not read and passes.
+
+  Turning checking back on does not reach passwords set while it was off: the guide says that enabling it leaves the passwords that already exist unchecked. The rule reads the setting, not the passwords.
+why: |
+  Cisco's NX-OS 10.6(x) Security Configuration Guide says password-strength checking stops weak passwords from being set for user accounts, and that it is on by default; with it on, the switch rejects short or trivial passwords. The guide describes a strong password as eight characters or longer, with upper-case and lower-case letters and numbers, and with no dictionary words, personal details, or runs of consecutive or repeated characters. The NX-OS Hardening Guide lists similar rules for the built-in check and says turning it off is not recommended.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring User Accounts and RBAC, Enable Password-Strength checking"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-user-accounts-and-rbac.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring User Accounts and RBAC, Characteristics of strong passwords"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-user-accounts-and-rbac.html
+  - title: "Cisco NX-OS Software Hardening Guide: Enforcing Strong Password Selection"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): P Commands, password strength-check"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_p_cmds.html
+topic: password-complexity

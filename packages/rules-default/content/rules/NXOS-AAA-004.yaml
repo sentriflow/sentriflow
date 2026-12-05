@@ -1,1 +1,19 @@
-title: "Login authentication must not fall back to no authentication (NX-OS)"
+title: "Login authentication must not include the none method (NX-OS)"
+checks: |
+  Reads the top-level `aaa authentication login default ...` and `aaa authentication login console ...` lines of a Cisco NX-OS configuration: `default` sets the methods for Telnet and Secure Shell (SSH) logins, `console` those for the console. Each is a setting of its own, and its last line, `no` form included, decides. When that line has the word `none` anywhere after `default` or `console`, in any letter case, it is an `error`, at that line, so a configuration has at most two findings. Every line is read, so a pasted fragment is judged too.
+
+  `[no] aaa authentication login {default | console} fallback error local` counts as a line of the same setting, so it replaces an earlier method line: `aaa authentication login default group TAC none` followed by `aaa authentication login default fallback error local` passes, and so does `aaa authentication login console none` followed by `no aaa authentication login console fallback error local`.
+
+  The finding quotes the line and says it lets anyone log in without authentication when the servers do not answer. That fits `group <group> none`, where Cisco's NX-OS 10.6(x) Security Configuration Guide says no authentication is done if the group cannot authenticate you. It does not fit a bare `aaa authentication login default none` or `aaa authentication login console none`: no server is in that list, and the guide says the `none` method means no authentication is used.
+why: |
+  Cisco's NX-OS 10.6(x) Security Configuration Guide says the `none` method means no authentication is done. With `group <group> none`, the switch skips authentication when the group cannot authenticate you; without `none`, it tries its local accounts instead. The NX-OS Hardening Guide says not to use `none`: a denial-of-service (DoS) attack on the authentication, authorisation and accounting (AAA) servers could then remove authentication from the switch. It recommends falling back to the local accounts when the servers are unreachable.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, Configure default login authentication methods"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, Configure console login authentication methods"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  - title: "Cisco NX-OS Software Hardening Guide: Authentication Fallback"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): A Commands, aaa authentication login default fallback error local"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_a_cmds.html
+topic: aaa-fallback
