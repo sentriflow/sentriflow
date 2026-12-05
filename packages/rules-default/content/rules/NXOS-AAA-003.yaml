@@ -30,4 +30,4 @@ checked:
   against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
   date: 2026-12-05
 topic: remote-aaa
-knownIssue: "The NX-OS Hardening Guide's Authentication Fallback example follows aaa authentication login default group tacacs+ with aaa authentication login default fallback error local, and the Security Configuration Guide's Disable fallback to local authentication section turns fallback off with the no form of that second line; this rule takes either line as the login method and reports both configurations as having no login server group."
+knownIssue: "The NX-OS Hardening Guide's Authentication Fallback example follows aaa authentication login default group tacacs+ with aaa authentication login default fallback error local, and the Security Configuration Guide's Disable fallback to local authentication section turns fallback off with the no form of that second line; when either line comes later than the group line, this rule takes it as the login method and reports the configuration as having no login server group."

@@ -6,7 +6,7 @@ checks: |
 
   The finding quotes the line and says it lets anyone log in without authentication when the servers do not answer. That fits `group <group> none`, where Cisco's NX-OS 10.6(x) Security Configuration Guide says no authentication is done if the group cannot authenticate you. It does not fit a bare `aaa authentication login default none` or `aaa authentication login console none`: no server is in that list, and the guide says the `none` method means no authentication is used.
 why: |
-  Cisco's NX-OS 10.6(x) Security Configuration Guide says the `none` method means no authentication is done. With `group <group> none`, the switch skips authentication when the group cannot authenticate you; without `none`, it tries its local accounts instead. The NX-OS Hardening Guide says not to use `none`: a denial-of-service (DoS) attack on the authentication, authorisation and accounting (AAA) servers could then remove authentication from the switch. It recommends falling back to the local accounts when the servers are unreachable.
+  Cisco's NX-OS 10.6(x) Security Configuration Guide says the `none` method means no authentication is done. With `group <group> none`, the switch skips authentication when the group cannot authenticate you; without `none`, it tries its local accounts instead, unless you have turned that fallback off. The NX-OS Hardening Guide says not to use `none`: a denial-of-service (DoS) attack on the authentication, authorisation and accounting (AAA) servers could then remove authentication from the switch. It recommends falling back to the local accounts when the servers are unreachable.
 sources:
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, Configure default login authentication methods"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
@@ -20,3 +20,4 @@ checked:
   against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   date: 2026-12-05
 topic: aaa-fallback
+knownIssue: "When aaa authentication login default fallback error local, or the no form of it that the Security Configuration Guide's Disable fallback to local authentication section uses, comes later than a method line that includes none, this rule takes the fallback line as the method line and passes, so the none is not reported; the console forms behave the same way."

@@ -20,4 +20,4 @@ checked:
   against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
   date: 2026-12-05
 topic: aaa-accounting
-knownIssue: "The NX-OS Hardening Guide's Accounting example builds on its Authentication Fallback example, which follows aaa authentication login default group tacacs+ with aaa authentication login default fallback error local, and this rule takes that second line, or the no form the Security Configuration Guide uses to turn fallback off, as the login method, so it gives no result on such a configuration, with or without an accounting line."
+knownIssue: "The NX-OS Hardening Guide's Accounting example builds on its Authentication Fallback example, which follows aaa authentication login default group tacacs+ with aaa authentication login default fallback error local, and when that second line, or the no form the Security Configuration Guide uses to turn fallback off, comes later than the group line, this rule takes it as the login method, so it gives no result on such a configuration, with or without an accounting line."
