@@ -108,7 +108,7 @@ describe('content files in the repository', () => {
         // HUAWEI-VTY-002 reports a VTY block without `protocol inbound`, though SSH is the default.
         expect(content.rules.get('HUAWEI-VTY-002')?.knownIssue).toContain('support SSH by default');
         // HUAWEI-SYS-001 reports only an empty `sysname` line; HUAWEI-CTRL-001 reports a default that is on.
-        expect(content.rules.get('HUAWEI-SYS-001')?.knownIssue).toContain('only a sysname line with an empty name fails');
+        expect(content.rules.get('HUAWEI-SYS-001')?.knownIssue).toContain('only a sysname line with a trailing space and no name fails');
         expect(content.rules.get('HUAWEI-CTRL-001')?.knownIssue).toContain('enabled by default in V200R009 and later');
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
         expect(marked.sort()).toEqual([...ids, 'HUAWEI-CTRL-001', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008'].sort());
