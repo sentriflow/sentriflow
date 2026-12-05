@@ -5,15 +5,9 @@ checks: |
   An `error` is given for a value after `simple` on a line where `password`, `shared-key` or `pre-shared-key` comes earlier, such as `peer 192.0.2.1 password simple <key>` or `set authentication password simple <password>`, and for a value after `plain` on a line where an `authentication-mode` keyword comes earlier, such as `authentication-mode md5 1 plain <key>`. A `warning` is given for an SNMP (Simple Network Management Protocol) community, `snmp-agent community read|write <name>`, without `cipher`; for a RADIUS (Remote Authentication Dial-In User Service) key, `radius-server ... shared-key <key>`, with neither `cipher` nor `simple`; and for a local user password set with `cipher` rather than `irreversible-cipher`. A community name or RADIUS key that is already cipher text (starting `%^%#`, `%$%$`, `%@%@`, `%#%#` or `@%@%`) passes, and placeholder values such as `******` are skipped.
 
   HWTACACS (Huawei Terminal Access Controller Access Control System) keys are left to HUAWEI-AAA-003, and `local-user ... password simple` to HUAWEI-AAA-001. Free text after `description`, `remark` or `alias`, and `header` and `sysname` lines, are not read. Nor is an Enhanced Trunk (E-Trunk) password, `security-key simple <key>`, although the Ethernet Switching guide says that with `simple` the configuration file holds that password in plain text (Ethernet Switching, p. 140).
-why: |
-  For the Enhanced Trunk (E-Trunk) password, Huawei spells out the risk of the `simple` keyword: the configuration file then holds the password unencrypted, and users with a lower privilege level can read it by viewing the file. Huawei advises `cipher` instead, which keeps it in cipher text (Ethernet Switching, p. 140; Security Hardening Guide, p. 69).
-
-  The configuration guide's security conventions say to configure passwords in cipher text. For the administrator password they require an irreversible encryption algorithm, and recommend SHA2 (Secure Hash Algorithm 2) for it (Basic Configuration, pp. iii-iv).
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): About This Document, security conventions, pp. iii-iv"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): configuring an E-Trunk password, p. 140"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
-  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): E-Trunk security, p. 69"
-    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
 topic: plaintext-passwords

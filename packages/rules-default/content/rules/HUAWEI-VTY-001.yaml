@@ -4,9 +4,9 @@ checks: |
 
   The configuration guide gives two VTY defaults that do not agree. Its Telnet command table says no authentication mode is configured by default (Basic Configuration, p. 201). The VTY row of its command table for STelnet, Huawei's name for login over SSH (Secure Shell), names password authentication, in a sentence about console port login users (p. 207). The rule reports a block without the line either way. It does not judge the console user interface (`user-interface con 0`), whose default mode the Security Hardening Guide gives by release (p. 14), and it does not check that local users or an AAA server are configured.
 why: |
-  AAA (authentication, authorisation and accounting) authentication asks a user who logs in through a virtual type terminal (VTY) user interface, by Telnet or by STelnet (Huawei's name for login over SSH, Secure Shell), for both a user name and a password, and admits the user only when the pair is correct. Password authentication asks only for the password set on the user interface (Basic Configuration, pp. 188, 191 and 199). Under AAA, each user gets the privilege level of their own local user account, and the level set on the user interface does not apply (p. 202).
+  AAA (authentication, authorisation and accounting) authentication asks a user who logs in by Telnet through a virtual type terminal (VTY) user interface for both a user name and a password, and admits the user only when the pair is correct. Password authentication asks only for the password set on the user interface (Basic Configuration, pp. 188, 191 and 199). A Telnet user under AAA gets the privilege level of their own local user account, and the level set on the user interface does not apply (p. 202).
 
-  Huawei's configuration guide recommends AAA authentication in its console and Telnet login procedures and in its STelnet example, where it calls AAA more secure than password authentication (pp. 196, 200 and 224). STelnet needs the VTY user interfaces to use AAA authentication (p. 192).
+  STelnet, Huawei's name for login over SSH (Secure Shell), needs the VTY user interfaces to use AAA authentication (p. 192). Huawei's configuration guide recommends AAA authentication in its console and Telnet login procedures, and calls it more secure than password authentication in the console procedure and in an STelnet example (pp. 196, 200 and 224).
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): CLI login methods, user interfaces and authentication modes, pp. 188-192"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
@@ -20,4 +20,7 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): login through the console port, p. 14"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
-topic: remote-aaa
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  date: 2026-12-05
+topic: vty-authentication

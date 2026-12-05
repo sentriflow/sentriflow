@@ -10,4 +10,7 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): About This Document, security conventions, p. iii"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  date: 2026-12-05
 topic: plaintext-passwords

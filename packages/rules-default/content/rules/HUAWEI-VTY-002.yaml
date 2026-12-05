@@ -19,4 +19,4 @@ sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): login failure through Telnet, p. 233"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
 topic: telnet
-knownIssue: "A VTY user interface without a `protocol inbound` line is reported as having no SSH, but VTY user interfaces support SSH by default (Basic Configuration, p. 201)."
+knownIssue: "A VTY user interface without a protocol inbound line is reported as having no SSH, but VTY user interfaces support SSH by default (Basic Configuration, p. 201)."
