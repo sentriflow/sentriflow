@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Published as pre-release 0.7.0 for testing; the stable release follows when the remaining work on this branch is done.
+Published as pre-releases for testing (0.7.0, 0.7.1); the stable release follows when the remaining work on this branch is done. 0.7.1 fixes turning a pack off and on again, which in 0.7.0 cleared the pack's own rule, vendor and category switches.
 
 ### Changed
 - `sentriflow.packVendorOverrides` is renamed `sentriflow.packOverrides`, and each pack entry now also holds `disabledCategories`. The old setting is not read; turn the vendors off again in the Rules view.
