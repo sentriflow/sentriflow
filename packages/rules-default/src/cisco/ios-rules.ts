@@ -565,11 +565,15 @@ export const AccessPortfast: IRule = {
  * not erase them. Transparent and off modes disable VTP on the device, so a
  * `vtp version 1` or `2` line fails unless the last `vtp mode` line is
  * `transparent` or `off` (for VLANs). Without a `vtp version` line the rule
- * gives no finding. NX-OS runs VTP in transparent mode by default and does
- * not print a default, so on NX-OS a missing `vtp mode` line is transparent;
- * an explicit `server` or `client` line is judged as on IOS.
+ * gives no finding. On NX-OS the default mode is not settled by Cisco's
+ * guides: the Nexus 9000 10.5(x) default table gives transparent, and the
+ * Nexus 7000 8.x page gives transparent in its table but server (for the VLAN
+ * instance) in its text. So on NX-OS a missing `vtp mode` line is an `info`
+ * finding that asks for an explicit mode; an explicit `server` or `client`
+ * line is judged as on IOS.
  * Source: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf
  * Source: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/105x/configuration/layer-2-switching/cisco-nexus-9000-series-nx-os-layer-2-switching-configuration-guide-105x/m-configuring-vtp.html
+ * Source: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus7000/sw/layer2/config/cisco_nexus7000_layer2switching_config_guide_8x/config_vtp.html
  */
 export const VtpConfiguration: IRule = {
   id: 'NET-VLAN-004',
@@ -598,7 +602,14 @@ export const VtpConfiguration: IRule = {
       if (startsWithWords(statement, ['vtp', 'mode'])) mode = statement.slice(2);
     }
     if (mode === undefined && isNxosConfiguration(context)) {
-      return { passed: true, message: `VTP version ${version} with no vtp mode line: NX-OS runs VTP in transparent mode by default, so the device does not take VLAN updates.`, ruleId: 'NET-VLAN-004', nodeId: node.id, level: 'info', loc: node.loc };
+      return {
+        passed: false,
+        message: `VTP version ${version} with no vtp mode line on NX-OS: Cisco's Nexus guides disagree on the default VTP mode (transparent on some platforms and releases, server on others), so whether the device takes VLAN updates is not known. Set "vtp mode transparent" (or "vtp mode off") explicitly.`,
+        ruleId: 'NET-VLAN-004',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
     }
     const vtpOff = (mode?.[0] === 'transparent' || mode?.[0] === 'off') && (mode.length === 1 || (mode.length === 2 && mode[1] === 'vlan'));
     if (vtpOff) {

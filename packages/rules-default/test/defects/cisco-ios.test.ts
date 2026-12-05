@@ -496,10 +496,13 @@ const switchingCases: DefectCase[] = [
     { rule: 'NET-VLAN-004', vendor: 'cisco', name: 'TRANSPARENT in capitals with double spaces', config: 'vtp  mode  TRANSPARENT\nvtp version 2\n', expect: 'no-failure' },
     { rule: 'NET-VLAN-004', vendor: 'cisco', name: 'IOS with no mode line still fails version 1', config: 'hostname R1\nvtp domain EXAMPLE\nvtp version 1\n', expect: { fail: 1, level: 'warning', lines: [2] } },
     { rule: 'NET-VLAN-004', vendor: 'cisco', name: 'a feature-specific transparent mode (mst) does not cover VLANs', config: 'vtp mode transparent mst\nvtp version 2\n', expect: { fail: 1, level: 'warning' } },
-    // NX-OS runs VTP in transparent mode by default and does not print it
-    // (Nexus 9000 10.5(x) and Nexus 7000 8.x default tables).
-    { rule: 'NET-VLAN-004', vendor: 'nxos', name: "NX-OS with no mode line (Cisco's own example) passes", config: 'hostname n9k\nfeature vtp\nvtp domain X\nvtp version 2\n', expect: { pass: true, message: /NX-OS runs VTP in transparent mode by default|Not a VTP version line/ } },
-    { rule: 'NET-VLAN-004', vendor: 'nxos', name: 'NX-OS with no mode line and version 1 passes', config: 'feature vtp\nvtp version 1\n', expect: { pass: true, message: /NX-OS runs VTP in transparent mode by default/ } },
+    // NX-OS default VTP mode: the Nexus 9000 10.5(x) table says transparent; the Nexus 7000 8.x page says
+    // transparent in its table and server in its text. With no mode line the rule asks for one, at info.
+    { rule: 'NET-VLAN-004', vendor: 'nxos', name: "NX-OS with no mode line (Cisco's own example) is an info finding", config: 'hostname n9k\nfeature vtp\nvtp domain X\nvtp version 2\n', expect: { fail: 1, level: 'info', lines: [3], message: /^VTP version 2 with no vtp mode line on NX-OS: .*default VTP mode.*Set "vtp mode transparent" \(or "vtp mode off"\) explicitly\.$/ } },
+    { rule: 'NET-VLAN-004', vendor: 'nxos', name: 'NX-OS with no mode line and version 1 is an info finding', config: 'feature vtp\nvtp version 1\n', expect: { fail: 1, level: 'info', lines: [1], message: /^VTP version 1 with no vtp mode line on NX-OS/ } },
+    { rule: 'NET-VLAN-004', vendor: 'nxos', name: 'NX-OS explicit transparent mode passes', config: 'hostname n7k\nfeature vtp\nvtp mode transparent\nvtp version 2\n', expect: { pass: true, message: /with VTP mode transparent|Not a VTP version line/ } },
+    { rule: 'NET-VLAN-004', vendor: 'nxos', name: 'NX-OS explicit off mode passes', config: 'hostname n7k\nfeature vtp\nvtp mode off\nvtp version 1\n', expect: { pass: true, message: /with VTP mode off|Not a VTP version line/ } },
+    { rule: 'NET-VLAN-004', vendor: 'nxos', name: 'NX-OS version 3 with no mode line passes', config: 'hostname n7k\nfeature vtp\nvtp version 3\n', expect: 'pass' },
     { rule: 'NET-VLAN-004', vendor: 'nxos', name: 'NX-OS vtp mode server with version 2 fails', config: 'hostname n7k\nfeature vtp\nvtp mode server\nvtp version 2\n', expect: { fail: 1, level: 'warning', lines: [3] } },
     { rule: 'NET-VLAN-004', vendor: 'nxos', name: 'NX-OS vtp mode client with version 1 fails', config: 'feature vtp\nvtp mode client\nvtp version 1\n', expect: { fail: 1, level: 'warning' } },
     { rule: 'NET-VLAN-004', vendor: 'cisco', name: 'the last mode line wins', config: 'vtp mode transparent\nvtp mode client\nvtp version 2\n', expect: { fail: 1, level: 'warning' } },
