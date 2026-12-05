@@ -297,6 +297,11 @@ describe('Suppress... on files, folders and workspace roots', () => {
     // Esc in the quick pick: no reason asked, nothing written
     expect(inputBoxes).toEqual([]);
     expect(existsSync(join(w, SFILE))).toBe(false);
+
+    // a folder never scanned: no counts, and the list starts with All rules
+    diagnostics.clear();
+    await cmdSuppressInExplorer(uriOf(join(w, 'prod')));
+    expect(quickPick.shown[0]).toMatchObject({ label: 'All rules', ruleId: '*' });
   });
 
   test('All rules writes only the * entry, hides every finding there, and the next scan agrees', async () => {

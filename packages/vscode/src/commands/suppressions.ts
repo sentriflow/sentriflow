@@ -233,8 +233,8 @@ function rulePicks(targets: readonly SuppressTarget[]): RulePick[] {
       ruleId: f.ruleId,
     };
   });
+  if (items.length > 0) items.push({ label: '', kind: vscode.QuickPickItemKind.Separator });
   items.push(
-    { label: '', kind: vscode.QuickPickItemKind.Separator },
     { label: 'All rules', detail: ALL_RULES_DETAIL, ruleId: ALL_RULES },
     { label: 'Other built-in rules', kind: vscode.QuickPickItemKind.Separator }
   );
