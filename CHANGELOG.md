@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Rule pages:** 28 rule pages were reworded in SentriFlow's own words where they followed their sources' wording too closely.
+
 ## [0.15.0] - 2026-12-05
 
 ### Added

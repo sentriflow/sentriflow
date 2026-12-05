@@ -4,13 +4,13 @@ checks: |
 
   Other clear-text services (FTP, finger, `xnm-clear-text` and J-Web over HTTP) are reported by JUN-MGMT-002, and SSH root logins by JUN-MGMT-003.
 why: |
-  Juniper's guide to remote access says Telnet and FTP are legacy applications that use cleartext passwords, which create a potential security vulnerability, and recommends SSH: it encrypts all traffic, including passwords, and is the recommended method for remote access.
+  Juniper's guide to remote access calls Telnet and FTP legacy applications whose passwords travel in cleartext, a potential security vulnerability, and recommends SSH for remote access instead: SSH encrypts all traffic, passwords included.
 
-  These services are all disabled by default in Junos OS, so Telnet is on only where `system services telnet` is configured.
+  In Junos OS, SSH, Telnet and FTP are all off by default, so Telnet is on only where `system services telnet` is configured.
 sources:
   - title: "Juniper Junos OS: Enable Remote Access Services"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-getting-started/topics/task/remote-access.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-getting-started/topics/task/remote-access.html
-  date: 2026-12-03
+  date: 2026-12-05
 topic: telnet

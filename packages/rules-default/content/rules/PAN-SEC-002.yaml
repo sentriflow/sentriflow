@@ -4,7 +4,7 @@ checks: |
 
   Panorama pre-rules and post-rules are not read.
 why: |
-  Security profiles scan allowed traffic for threats such as viruses, malware and spyware. Palo Alto Networks' best practices say to attach the appropriate Security profiles or Security profile group to every Security policy rule that allows traffic. Traffic that a rule blocks is not inspected.
+  Security profiles look for viruses, malware, spyware and other threats in the traffic that rules allow. Palo Alto Networks' best practices say that any Security policy rule allowing traffic should have the appropriate Security profiles, or a Security profile group, attached to it. Traffic that a rule blocks is not inspected.
 sources:
   - title: "Palo Alto Networks: Security Policy Rule Best Practices"
     url: https://docs.paloaltonetworks.com/best-practices/security-policy-best-practices/security-policy-best-practices/deploy-security-policy-best-practices/security-policy-rule-best-practices
@@ -12,5 +12,5 @@ sources:
     url: https://docs.paloaltonetworks.com/best-practices/security-policy-best-practices/security-policy-best-practices/plan-security-policy-best-practices
 checked:
   against: https://docs.paloaltonetworks.com/best-practices/security-policy-best-practices/security-policy-best-practices/deploy-security-policy-best-practices/security-policy-rule-best-practices
-  date: 2026-12-03
+  date: 2026-12-05
 topic: security-profiles

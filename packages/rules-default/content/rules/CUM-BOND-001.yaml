@@ -4,11 +4,11 @@ checks: |
 
   MLAG settings on bonds are checked by CUM-BOND-002 and the CUM-MLAG rules.
 why: |
-  Linux bonding aggregates several network interfaces into one logical link. NVIDIA's Cumulus Linux documentation says link aggregation is useful for linear scaling of bandwidth, load balancing and failover protection, and that to create a bond you specify its members: in `/etc/network/interfaces` they are listed with `bond-slaves`.
+  Linux bonding aggregates several network interfaces into one logical link. NVIDIA's Cumulus Linux documentation names linear bandwidth scaling, load balancing and failover protection as uses of link aggregation, and says that to create a bond you specify its members: in `/etc/network/interfaces` they are listed with `bond-slaves`.
 sources:
   - title: "NVIDIA Cumulus Linux: Bonding - Link Aggregation"
     url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-2/Bonding-Link-Aggregation/
 checked:
   against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux/Layer-2/Bonding-Link-Aggregation/
-  date: 2026-12-03
+  date: 2026-12-05
 topic: bond-members

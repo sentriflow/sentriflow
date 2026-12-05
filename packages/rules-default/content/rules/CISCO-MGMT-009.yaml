@@ -4,7 +4,7 @@ checks: |
 
   The rule judges only the statement. A configuration without `feature telnet` passes, so a device that has Telnet enabled by some other means is not found. NX-OS does not use IOS's `transport input` on `line vty`, so NET-MGMT-001, which reads that line on Cisco IOS, does not apply to NX-OS.
 why: |
-  Cisco's NX-OS hardening guide recommends SSHv2 in place of Telnet, so that both the login data and the management information of a session are encrypted. It warns that when management traffic crosses the network in clear text, an attacker can learn sensitive information about the device and the network. A vty line accepts any remote protocol that is turned on, so the guide's way to keep Telnet sessions off the vty lines is to turn Telnet off globally with `no feature telnet`.
+  Cisco's NX-OS hardening guide recommends SSHv2 in place of Telnet, so that both the login data and the management information of a session are encrypted. It warns that when management traffic crosses the network unencrypted, an attacker can obtain sensitive details of the device and of the network. A vty line accepts any remote protocol that is turned on, so the guide's way to keep Telnet sessions off the vty lines is to turn Telnet off globally with `no feature telnet`.
 
   DISA's STIG for Cisco NX-OS switches (V-220486, CISC-ND-000470) names `feature telnet` as a feature that should never be enabled, and its fix text says Telnet must always be disabled.
 sources:
@@ -14,5 +14,5 @@ sources:
     url: https://stigviewer.com/stigs/cisco_nx_os_switch_ndm/2025-05-19/finding/V-220486
 checked:
   against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
-  date: 2026-12-04
+  date: 2026-12-05
 topic: telnet

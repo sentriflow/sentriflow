@@ -6,7 +6,7 @@ checks: |
 why: |
   Aruba's Central help for AOS-Switches says time synchronization keeps one uniform time across all the devices that work together, and offers the Network Time Protocol (NTP) and Simple NTP (SNTP), a less complex form of NTP, to set it up. RFC 5905, which specifies NTP version 4, describes it as keeping the system clocks of time servers and their clients in step, and SNTP version 4 as a subset of it.
 
-  The syslog standard, RFC 5424, lets a device say in its messages whether it is synchronized to a reliable external time source such as NTP, to show how far the message's timestamp can be trusted.
+  The syslog standard, RFC 5424, gives a device a way to state in its messages whether its clock is synchronized with a reliable time source outside the device, NTP for example, so that the message shows how far its timestamp can be trusted.
 sources:
   - title: "Aruba Central (on-premises) 2.5.3 Online Help: Configuring Time Synchronization on AOS-Switches"
     url: https://help.centralon-prem.arubanetworks.com/2.5.3/documentation/online_help/content/nms-on-prem/switches/cfg/conf-time-sync-method.htm
@@ -16,4 +16,4 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc5424
 checked:
   against: https://help.centralon-prem.arubanetworks.com/2.5.3/documentation/online_help/content/nms-on-prem/switches/cfg/conf-time-sync-method.htm
-  date: 2026-12-04
+  date: 2026-12-05
