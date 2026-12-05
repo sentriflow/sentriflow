@@ -6423,6 +6423,109 @@ nv set interface swp2 storm-control broadcast 400
 nv set interface swp1-2 storm-control broadcast 400
 `,
     },
+    // ---- Aruba AOS-CX
+    'AOSCX-IF-001': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    vlan access 10
+`,
+        pass: `interface 1/1/1
+    description uplink-to-r1
+    no shutdown
+    vlan access 10
+`,
+    },
+    'AOSCX-L2-001': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/49
+    no shutdown
+    no routing
+    vlan trunk native 99
+`,
+        pass: `interface 1/1/49
+    no shutdown
+    no routing
+    vlan trunk native 99
+    vlan trunk allowed 10,20,99
+`,
+    },
+    'AOSCX-L2-002': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/2
+    no shutdown
+    no routing
+    vlan access 1
+`,
+        pass: `interface 1/1/2
+    no shutdown
+    no routing
+    vlan access 10
+`,
+    },
+    'AOSCX-L2-003': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/49
+    no shutdown
+    no routing
+    vlan trunk native 1
+    vlan trunk allowed 1,10
+`,
+        pass: `interface 1/1/49
+    no shutdown
+    no routing
+    vlan trunk native 99
+    vlan trunk allowed 10,99
+`,
+    },
+    'AOSCX-VLAN-001': {
+        vendor: 'aoscx',
+        fail: `vlan 10
+`,
+        pass: `vlan 10
+    name USERS
+`,
+    },
+    'AOSCX-LAG-001': {
+        vendor: 'aoscx',
+        fail: `interface lag 1
+    no shutdown
+`,
+        pass: `interface lag 1
+    no shutdown
+    lacp mode active
+`,
+    },
+    'AOSCX-STP-001': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    no routing
+    vlan access 10
+    spanning-tree port-type admin-edge
+`,
+        pass: `interface 1/1/1
+    no shutdown
+    no routing
+    vlan access 10
+    spanning-tree bpdu-guard
+    spanning-tree port-type admin-edge
+`,
+    },
+    'AOSCX-STP-002': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    no routing
+    vlan access 10
+`,
+        pass: `interface 1/1/1
+    no shutdown
+    no routing
+    vlan access 10
+    spanning-tree port-type admin-edge
+`,
+    },
     // ---- Aruba AOS-CX: ported rules
     'ARU-HARD-001': {
         vendor: 'aoscx',
