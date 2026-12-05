@@ -74,6 +74,16 @@ const cases: DefectCase[] = [
     { rule: 'NET-AAA-003', vendor: 'cisco', name: 'algorithm-type md5 is type 5', config: 'enable algorithm-type md5 secret example-secret\n', expect: { fail: 1, level: 'warning', message: /type 5/ } },
     { rule: 'NET-AAA-003', vendor: 'cisco', name: 'a level before the type is skipped', config: 'enable secret level 5 5 $1$abcd$abcdefghijklmnopqrstu.\n', expect: { fail: 1, level: 'warning', message: /type 5/ } },
     { rule: 'NET-AAA-003', vendor: 'cisco', name: 'upper-case keywords are read', config: 'ENABLE SECRET 4 Rv4kArhts7yA2xd8BD2YTVbts\n', expect: { fail: 1, level: 'error' } },
+    {
+        rule: 'NET-AAA-003',
+        vendor: 'cisco',
+        name: 'a cleartext enable secret passes and says the stored type depends on the release',
+        config: 'enable secret example-secret\n',
+        expect: { pass: true, message: /depends on the release/ },
+    },
+    { rule: 'NET-AAA-003', vendor: 'cisco', name: 'enable secret 0 is cleartext', config: 'enable secret 0 example-secret\n', expect: { pass: true, message: /depends on the release/ } },
+    { rule: 'NET-AAA-003', vendor: 'cisco', name: 'a single word after secret is the value, not a type', config: 'enable secret 4\n', expect: { pass: true, message: /clear text/ } },
+    { rule: 'NET-AAA-003', vendor: 'cisco', name: 'type 9 pass message names the type', config: 'enable secret 9 $9$nhEmQVczB7dqsO$X.HsgL6x1il0RxkOSSvyQYwucySCt7qFm4v7pqCxkKM\n', expect: { pass: true, message: /^Enable secret uses type 9\.$/ } },
     { rule: 'NET-AAA-003', vendor: 'cisco', name: 'enable password still fails', config: 'enable password example-secret\n', expect: { fail: 1, level: 'error' } },
 
     // ---- NET-SEC-004: nopassword and users with no credential ---------------
@@ -114,6 +124,24 @@ const cases: DefectCase[] = [
         config: 'username ops secret 9 $9$nhEmQVczB7dqsO$X.HsgL6x1il0RxkOSSvyQYwucySCt7qFm4v7pqCxkKM\nip ssh pubkey-chain\n username ops\n  key-hash ssh-rsa 0123456789ABCDEF0123456789ABCDEF\n',
         expect: 'no-failure',
     },
+    {
+        rule: 'NET-SEC-004',
+        vendor: 'cisco',
+        name: 'secret inside an autocommand is not a credential',
+        config: 'hostname R1\nusername ops privilege 15 autocommand show secret\n',
+        expect: { fail: 1, level: 'warning', message: /neither/ },
+    },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'a view named secret is not a credential', config: 'hostname R1\nusername ops view secret\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'sshkey inside an autocommand is not a credential', config: 'username ops autocommand sshkey\n', expect: { fail: 1, level: 'warning' } },
+    {
+        rule: 'NET-SEC-004',
+        vendor: 'cisco',
+        name: 'a password value spelled nopassword is a cleartext password',
+        config: 'username admin password 0 nopassword\n',
+        // The plaintext-password message, not the "nopassword" one.
+        expect: { fail: 1, level: 'error', message: /^Plaintext password detected in username "admin"/ },
+    },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'algorithm-type before secret is skipped', config: 'username ops privilege 15 algorithm-type scrypt secret example-secret\n', expect: { pass: true, message: /"secret"/ } },
     { rule: 'NET-SEC-004', vendor: 'cisco', name: 'cleartext password still fails', config: 'username ops password example-secret\n', expect: { fail: 1, level: 'error' } },
     {
         rule: 'NET-SEC-004',
@@ -125,9 +153,17 @@ const cases: DefectCase[] = [
     {
         rule: 'NET-SEC-004',
         vendor: 'nxos',
-        name: 'NX-OS: an SSH key is a credential',
+        name: 'NX-OS: an SSH key on another line is a credential',
         config: 'username ops role network-operator\nusername ops sshkey ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQexample\n',
         expect: 'no-failure',
+    },
+
+    {
+        rule: 'NET-SEC-004',
+        vendor: 'nxos',
+        name: 'NX-OS: a one-line sshkey user passes with a message about its key',
+        config: 'username ops sshkey ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQexample\n',
+        expect: { pass: true, message: /logs in with an SSH key/ },
     },
 
     // ---- CISCO-MGMT-004: SSH version 2 ------------------------------------
@@ -142,6 +178,10 @@ const cases: DefectCase[] = [
         config: 'hostname R1\nline vty 0 4\n transport input  telnet\tSSH\n',
         expect: { fail: 1, level: 'error', absent: true },
     },
+    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'transport input all is SSH in use', config: 'hostname R1\nline vty 0 4\n transport input all\n', expect: { fail: 1, level: 'error', absent: true, lines: [0] } },
+    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'transport input all with ip ssh version 2 passes', config: 'hostname R1\nip ssh version 2\nline vty 0 4\n transport input all\n', expect: 'pass' },
+    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'transport input ssh telnet, either order', config: 'hostname R1\nline vty 0 4\n transport input ssh telnet\nline vty 5 15\n transport input telnet ssh\n', expect: { fail: 1, level: 'error', absent: true } },
+    { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'transport input none is not SSH in use', config: 'hostname R1\nline vty 0 4\n transport input none\n', expect: 'silent' },
     { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'crypto key generate is SSH in use', config: 'hostname R1\ncrypto key generate rsa modulus 2048\n', expect: { fail: 1, level: 'error', absent: true } },
     { rule: 'CISCO-MGMT-004', vendor: 'cisco', name: 'a VTY line with telnet only is not SSH in use', config: 'hostname R1\nline vty 0 4\n transport input telnet\n', expect: 'no-failure' },
     {
@@ -158,6 +198,15 @@ const cases: DefectCase[] = [
     { rule: 'NET-SVC-002', vendor: 'cisco', name: 'default-on', config: DEFAULT_ON, expect: { fail: 1, level: 'error', absent: true, lines: [0] } },
     { rule: 'NET-SVC-002', vendor: 'cisco', name: 'no ip source-route passes', config: 'hostname R1\nno ip source-route\n', expect: 'pass' },
     { rule: 'NET-SVC-002', vendor: 'cisco', name: 'an explicit ip source-route line is an error at that line', config: 'hostname R1\nip source-route\n', expect: { fail: 1, level: 'error', absent: false, lines: [1] } },
+    {
+        rule: 'NET-SVC-002',
+        vendor: 'cisco',
+        name: 'ip options drop drops source-routed packets too',
+        config: 'hostname R1\nip options drop\n',
+        expect: { pass: true, message: /"ip options drop"/ },
+    },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'ip options ignore does not count', config: 'hostname R1\nip options ignore\n', expect: { fail: 1, level: 'error', absent: true } },
+    { rule: 'NET-SVC-002', vendor: 'cisco', name: 'an explicit ip source-route still fails with ip options drop', config: 'hostname R1\nip options drop\nip source-route\n', expect: { fail: 1, level: 'error', absent: false, lines: [2] } },
     { rule: 'NET-SVC-002', vendor: 'cisco', name: 'a fragment is not judged absent', config: 'interface GigabitEthernet0/0\n ip address 192.0.2.1 255.255.255.0\n', expect: 'no-failure' },
 
     // ---- CISCO-SVC-002: the listed services --------------------------------
@@ -171,6 +220,9 @@ const cases: DefectCase[] = [
     { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a word glued to the closing ^C', config: 'banner login ^CAuthorized use only on this Cisco^C\n', expect: { fail: 1, level: 'warning' } },
     { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a word glued to a one-character delimiter', config: 'banner login #IOS-XE router#\n', expect: { fail: 1, level: 'warning' } },
     { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a multi-line banner', config: 'banner login ^C\nIOS-XE 17.3 router\n^C\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a ^ delimiter before Cisco is not ^C', config: 'banner login ^Cisco router^\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a ^ delimiter: the C belongs to the text', config: 'banner login ^Cwelcome router^\n', expect: 'pass' },
+    { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a lower-case ^c delimiter', config: 'banner login ^cIOS-XE router^c\n', expect: { fail: 1, level: 'warning' } },
     { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a clean banner passes', config: 'banner login ^CAuthorized access only^C\n', expect: 'pass' },
     { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a word that only contains ios passes', config: 'banner login ^CPrevious sessions are logged^C\n', expect: 'pass' },
 
@@ -201,7 +253,21 @@ const cases: DefectCase[] = [
         vendor: 'cisco',
         name: 'the encrypted keyword and a remote engine are skipped',
         config: 'snmp-server user alice NMS remote 192.0.2.5 udp-port 162 v3 encrypted auth sha example-auth priv aes 128 example-priv\n',
-        expect: 'pass',
+        expect: { pass: true, message: /^SNMPv3 user has auth-priv configured\.$/ },
+    },
+    {
+        rule: 'CISCO-SNMP-003',
+        vendor: 'cisco',
+        name: 'an auth-only user behind a remote engine with port and VRF fails',
+        config: 'snmp-server user alice NMS remote 192.0.2.5 udp-port 162 vrf MGMT v3 auth sha example-auth\n',
+        expect: { fail: 1, level: 'warning' },
+    },
+    {
+        rule: 'CISCO-SNMP-003',
+        vendor: 'cisco',
+        name: 'an auth-only user behind a remote engine without a port fails',
+        config: 'snmp-server user alice NMS remote 192.0.2.5 v3 auth sha example-auth\n',
+        expect: { fail: 1, level: 'warning' },
     },
 
     // ---- NET-SNMP-004: the access token ------------------------------------

@@ -1,6 +1,6 @@
 title: "IP source routing must be disabled"
 checks: |
-  Judges the whole configuration once on Cisco IOS. An `ip source-route` line is an `error`, at that line. Otherwise a configuration with no `no ip source-route` line is an `error` at its first line, marked as a missing setting, because IOS turns source routing on by default and does not print it. `no ip source-route` passes.
+  Judges the whole configuration once on Cisco IOS. An `ip source-route` line is an `error`, at that line. Otherwise a configuration with no `no ip source-route` line is an `error` at its first line, marked as a missing setting, because IOS turns source routing on by default and does not print it. `no ip source-route` passes, and so does `ip options drop`, which drops every packet with IP options, source-routed ones included; `ip options ignore` does not count.
 
   A fragment with no `hostname` or `version` line is not reported for the missing line.
 why: |

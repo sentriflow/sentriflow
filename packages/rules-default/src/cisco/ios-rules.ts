@@ -1386,6 +1386,12 @@ export const NoIpSourceRoute: IRule = {
       }));
     }
     const disabled = statementsMatching(statements, /^no\s+ip\s+source-route$/i)[0];
+    // IP Options Selective Drop: "ip options drop" drops every packet that
+    // carries IP options, source-routed packets included.
+    const optionsDrop = statementsMatching(statements, /^ip\s+options\s+drop$/i)[0];
+    if (!disabled && optionsDrop) {
+      return passResult('NET-SVC-002', optionsDrop, 'Packets with IP options, source routes included, are dropped ("ip options drop").');
+    }
     if (!disabled) {
       return absentFinding(
         'NET-SVC-002',
@@ -1402,7 +1408,8 @@ export const NoIpSourceRoute: IRule = {
  * The hash type of an `enable [algorithm-type <a>] secret [level <n>] [<type>] <value>`
  * line: the algorithm named by `algorithm-type` (md5 5, sha256 8, scrypt 9),
  * else the digit before the value. A value alone, or type 0, is a cleartext
- * value the device hashes when it reads the line: `undefined`.
+ * value the device hashes when it reads the line: '0'. No `secret` word:
+ * `undefined`.
  */
 const enableSecretType = (params: readonly string[]): string | undefined => {
   const words = params.map((p) => p.toLowerCase());
@@ -1418,7 +1425,7 @@ const enableSecretType = (params: readonly string[]): string | undefined => {
   if (words[i] === 'level') i += 2;
   const type = words[i];
   // A type digit is always followed by its value; a single word is the value.
-  if (type === undefined || words[i + 1] === undefined || !/^\d$/.test(type) || type === '0') return undefined;
+  if (type === undefined || words[i + 1] === undefined || !/^\d$/.test(type)) return '0';
   return type;
 };
 
@@ -1498,7 +1505,14 @@ export const EnableSecretStrong: IRule = {
       };
     }
 
-    return { passed: true, message: 'Enable secret check passed.', ruleId: 'NET-AAA-003', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
+    const pass = (message: string): RuleResult => ({ passed: true, message, ruleId: 'NET-AAA-003', nodeId: maskSecretLine(node), level: 'info', loc: node.loc });
+    if (type === '0') {
+      return pass(
+        'Enable secret is written in clear text (no type, or type 0): the device keeps only a hash of it, but which hash type it stores depends on the release. Use "enable algorithm-type scrypt secret" to get type 9.'
+      );
+    }
+    if (type === undefined) return pass('Not an enable password or enable secret line.');
+    return pass(`Enable secret uses type ${type}.`);
   },
 };
 
@@ -1675,6 +1689,36 @@ export const CiscoNoPlaintextPasswords: IRule = {
   },
 };
 
+/** Words that may come before a `username` line's credential keyword, with how many values each takes. */
+const USERNAME_MODIFIERS: ReadonlyMap<string, number> = new Map([
+  ['privilege', 1],
+  ['view', 1],
+  ['algorithm-type', 1],
+  ['common-criteria-policy', 1],
+  ['role', 1],
+  ['one-time', 0],
+]);
+
+/**
+ * The credential keyword of a `username <u> [privilege <n>] [view <v>]
+ * [algorithm-type <a>] [one-time] ...` line and its index: the first word
+ * after the user name and the modifiers, when it is `secret`, `password`,
+ * `nopassword` or the NX-OS `sshkey`. Words further on (an `autocommand`
+ * command, a view name, a password value) are not read.
+ */
+const usernameCredential = (params: readonly string[]): { keyword: string; index: number } | undefined => {
+  let i = 2;
+  for (;;) {
+    const word = params[i]?.toLowerCase();
+    if (word === undefined) return undefined;
+    const values = USERNAME_MODIFIERS.get(word);
+    if (values === undefined) {
+      return ['secret', 'password', 'nopassword', 'sshkey'].includes(word) ? { keyword: word, index: i } : undefined;
+    }
+    i += 1 + values;
+  }
+};
+
 /**
  * NET-SEC-004: "username ... password" must not be cleartext or type 7
  *
@@ -1708,9 +1752,9 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
     if (params[0]?.toLowerCase() !== 'username' || userName === undefined) {
       return { passed: true, message: 'Not a username line.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
     }
-    const keywordAt = (line: ConfigNode, keyword: string): number =>
-      line.params.findIndex((p, i) => i >= 2 && p.toLowerCase() === keyword);
-    if (keywordAt(node, 'nopassword') !== -1) {
+    const pass = (message: string): RuleResult => ({ passed: true, message, ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc });
+    const credential = usernameCredential(params);
+    if (credential?.keyword === 'nopassword') {
       return {
         passed: false,
         message: `Local user "${userName}" is configured with "nopassword": it logs in without any password. Give it "algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
@@ -1720,24 +1764,20 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
         loc: node.loc,
       };
     }
-    const idx = keywordAt(node, 'password');
-    if (idx === -1) {
-      if (keywordAt(node, 'secret') !== -1) {
-        return { passed: true, message: 'Username uses "secret", not "password".', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
-      }
+    if (credential?.keyword === 'secret') return pass('Username uses "secret", not "password".');
+    if (credential?.keyword === 'sshkey') return pass(`Local user "${userName}" logs in with an SSH key ("sshkey").`);
+    if (credential === undefined) {
       // A user's attributes can sit on several top-level lines; judge the
       // user once, at its first line, from all of them. A `username` entry
       // nested in another section (an SSH public-key chain) is not an account line.
       const ast = context?.getAst?.();
       const top = ast ? ast.flatMap((n) => (n.type === 'virtual_root' ? n.children : [n])) : [node];
-      if (!top.includes(node)) {
-        return { passed: true, message: 'Not a local account line.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
-      }
+      if (!top.includes(node)) return pass('Not a local account line.');
       const lines = top.filter((n) => n.params[0]?.toLowerCase() === 'username' && n.params[1] === userName);
-      const credential = lines.some((l) => ['secret', 'password', 'nopassword', 'sshkey'].some((k) => keywordAt(l, k) !== -1));
-      if (credential || lines[0] !== node) {
-        return { passed: true, message: `Local user "${userName}" has its credential on another line.`, ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
+      if (lines.some((l) => usernameCredential(l.params) !== undefined)) {
+        return pass(`Local user "${userName}" has its credential on another line.`);
       }
+      if (lines[0] !== node) return pass(`Local user "${userName}" has no credential; reported at its first line.`);
       return {
         passed: false,
         message: `Local user "${userName}" has neither a "secret" nor a "password" on any of its lines. Give it "algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
@@ -1747,6 +1787,7 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
         loc: node.loc,
       };
     }
+    const idx = credential.index;
     return evaluatePasswordStorage({
       ruleId: 'NET-SEC-004',
       node,
@@ -1865,12 +1906,16 @@ const bgpAuthFinding = (
   }
 };
 
-/** A `line vty` section with a `transport input` line that names `ssh`. */
+/**
+ * A `line vty` section with a `transport input` line that names `ssh`, in any
+ * position, or `all` (Cisco's terminal services reference: "Selects all
+ * protocols", SSH among them).
+ */
 const vtyAcceptsSsh = (statement: ConfigNode): boolean =>
   /^line\s+vty\b/i.test(statement.id.trim()) &&
   statement.children.some((c) => {
     const words = c.params.map((p) => p.toLowerCase());
-    return words[0] === 'transport' && words[1] === 'input' && words.slice(2).includes('ssh');
+    return words[0] === 'transport' && words[1] === 'input' && words.slice(2).some((w) => w === 'ssh' || w === 'all');
   });
 
 /** True for a `version <major>.<minor>` line of IOS XE 17.10 or later. */
@@ -1998,15 +2043,17 @@ const BANNER_DISCLOSURE = /\b(cisco|ios|ios-xe)\b|\bversion\s+\d+\.\d+/i;
 
 /**
  * The text of a `banner <kind> <d>text<d>` statement between its delimiters.
- * The delimiter is `^C` (how IOS prints the Ctrl-C character) or the first
- * character after the banner kind; the text ends at the next delimiter, or
- * at the end of the statement. Without this, a word written straight after
- * `^C` ("^CIOS-XE") has no word boundary before it.
+ * The delimiter is `^C` (how IOS prints the Ctrl-C character) when the
+ * statement starts and ends with those two characters; otherwise it is the
+ * first character after the banner kind, so in `banner login ^Cisco router^`
+ * it is `^`. The text ends at the next delimiter, or at the end of the
+ * statement. Without this, a word written straight after `^C` ("^CIOS-XE")
+ * has no word boundary before it.
  */
 const bannerBody = (rawText: string): string => {
   const m = rawText.match(/^\s*banner\s+\S+\s*/i);
   const rest = m ? rawText.slice(m[0].length) : rawText;
-  const caretC = /^\^c/i.test(rest);
+  const caretC = /^\^c/i.test(rest) && /\^c\s*$/i.test(rest.slice(2));
   const delimiter = caretC ? rest.slice(0, 2) : rest.slice(0, 1);
   if (delimiter === '') return '';
   const body = rest.slice(delimiter.length);
