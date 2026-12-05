@@ -141,6 +141,22 @@ const cases: DefectCase[] = [
         // The plaintext-password message, not the "nopassword" one.
         expect: { fail: 1, level: 'error', message: /^Plaintext password detected in username "admin"/ },
     },
+    // Attributes before the credential (Cisco "username" syntax): an attribute
+    // that takes a value skips it, any other word is a flag, so no attribute
+    // hides a credential after it.
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'access-class before a cleartext password', config: 'hostname R1\nusername u access-class 10 password 0 example-secret\n', expect: { fail: 1, level: 'error', message: /^Plaintext password detected in username "u"/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'access-class before a secret', config: 'hostname R1\nusername u access-class 10 secret 9 $9$nhEmQVczB7dqsO$X.HsgL6x1il0RxkOSSvyQYwucySCt7qFm4v7pqCxkKM\n', expect: { pass: true, message: /"secret"/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'nohangup before a secret', config: 'hostname R1\nusername u nohangup secret 5 $1$abcd$abcdefghijklmnopqrstu.\n', expect: { pass: true, message: /"secret"/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'noescape and nohangup before a type 7 password', config: 'hostname R1\nusername u noescape nohangup password 7 0822455D0A16\n', expect: { fail: 1, level: 'error', message: /type 7/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'a view named secret, then a cleartext password', config: 'hostname R1\nusername u view secret password 0 example-secret\n', expect: { fail: 1, level: 'error', message: /^Plaintext password detected in username "u"/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'noescape before nopassword, then an autocommand', config: 'hostname R1\nusername u noescape nopassword autocommand show version\n', expect: { fail: 1, level: 'error', message: /"nopassword"/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'a credential word after autocommand is not read', config: 'hostname R1\nusername u autocommand show running-config | include secret\n', expect: { fail: 1, level: 'warning', message: /neither/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'one-time before a secret', config: 'hostname R1\nusername u privilege 15 one-time secret 0 example-secret\n', expect: { pass: true, message: /"secret"/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'one-time before a cleartext password', config: 'hostname R1\nusername u one-time password 0 example-secret\n', expect: { fail: 1, level: 'error', message: /^Plaintext password detected in username "u"/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'callback-line with tty and a range before a password', config: 'hostname R1\nusername u callback-line tty 2 7 password 0 example-secret\n', expect: { fail: 1, level: 'error', message: /^Plaintext password detected in username "u"/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'an AAA attribute list named secret is not a credential', config: 'hostname R1\nusername u aaa attribute list secret\n', expect: { fail: 1, level: 'warning', message: /neither/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'role and common-criteria-policy values are skipped', config: 'hostname R1\nusername u role secret common-criteria-policy password\n', expect: { fail: 1, level: 'warning', message: /neither/ } },
+    { rule: 'NET-SEC-004', vendor: 'cisco', name: 'lawful-intercept comes before the user name', config: 'hostname R1\nusername lawful-intercept u privilege 15 password 0 example-secret\n', expect: { fail: 1, level: 'error', message: /^Plaintext password detected in username "u"/ } },
     { rule: 'NET-SEC-004', vendor: 'cisco', name: 'algorithm-type before secret is skipped', config: 'username ops privilege 15 algorithm-type scrypt secret example-secret\n', expect: { pass: true, message: /"secret"/ } },
     { rule: 'NET-SEC-004', vendor: 'cisco', name: 'cleartext password still fails', config: 'username ops password example-secret\n', expect: { fail: 1, level: 'error' } },
     {
@@ -222,6 +238,8 @@ const cases: DefectCase[] = [
     { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a multi-line banner', config: 'banner login ^C\nIOS-XE 17.3 router\n^C\n', expect: { fail: 1, level: 'warning' } },
     { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a ^ delimiter before Cisco is not ^C', config: 'banner login ^Cisco router^\n', expect: { fail: 1, level: 'warning' } },
     { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a ^ delimiter: the C belongs to the text', config: 'banner login ^Cwelcome router^\n', expect: 'pass' },
+    { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'an unterminated ^C banner on one line', config: 'banner login ^CIOS-XE router\n', expect: { fail: 1, level: 'warning' } },
+    { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'an unterminated multi-line ^C banner', config: 'banner login ^CIOS-XE router\nauthorized use only\n', expect: { fail: 1, level: 'warning' } },
     { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a lower-case ^c delimiter', config: 'banner login ^cIOS-XE router^c\n', expect: { fail: 1, level: 'warning' } },
     { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a clean banner passes', config: 'banner login ^CAuthorized access only^C\n', expect: 'pass' },
     { rule: 'CISCO-MGMT-008', vendor: 'cisco', name: 'a word that only contains ios passes', config: 'banner login ^CPrevious sessions are logged^C\n', expect: 'pass' },

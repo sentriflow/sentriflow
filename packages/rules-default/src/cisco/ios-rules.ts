@@ -1689,34 +1689,58 @@ export const CiscoNoPlaintextPasswords: IRule = {
   },
 };
 
-/** Words that may come before a `username` line's credential keyword, with how many values each takes. */
-const USERNAME_MODIFIERS: ReadonlyMap<string, number> = new Map([
+/**
+ * `username` attributes that take values, with how many words follow them
+ * (Cisco IOS Security Command Reference, `username`; NX-OS `role`). Any other
+ * word, such as `noescape`, `nohangup`, `dnis`, `mac`, `nocallback-verify`
+ * or `one-time`, is read as a one-word flag.
+ */
+const USERNAME_VALUE_WORDS: ReadonlyMap<string, number> = new Map([
   ['privilege', 1],
   ['view', 1],
+  ['access-class', 1],
   ['algorithm-type', 1],
   ['common-criteria-policy', 1],
   ['role', 1],
-  ['one-time', 0],
+  ['user-maxlinks', 1],
+  ['callback-dialstring', 1],
+  ['callback-rotary', 1],
+  ['aaa', 3], // aaa attribute list <name>
 ]);
 
+const CREDENTIAL_KEYWORDS: ReadonlySet<string> = new Set(['secret', 'password', 'nopassword', 'sshkey']);
+
+/** The user name of a `username [lawful-intercept] <name> ...` line, and the index of the word after it. */
+const usernameOf = (params: readonly string[]): { name: string | undefined; next: number } =>
+  params[1]?.toLowerCase() === 'lawful-intercept' && params[2] !== undefined
+    ? { name: params[2], next: 3 }
+    : { name: params[1], next: 2 };
+
 /**
- * The credential keyword of a `username <u> [privilege <n>] [view <v>]
- * [algorithm-type <a>] [one-time] ...` line and its index: the first word
- * after the user name and the modifiers, when it is `secret`, `password`,
- * `nopassword` or the NX-OS `sshkey`. Words further on (an `autocommand`
- * command, a view name, a password value) are not read.
+ * The credential keyword of a `username` line and its index: the first
+ * `secret`, `password`, `nopassword` or NX-OS `sshkey` met when walking the
+ * words after the user name. Attributes that take values skip them (a view
+ * named `secret` is not a keyword); `callback-line [tty] <n> [<m>]` skips its
+ * line numbers; `autocommand` takes the rest of the line, so the walk stops
+ * there. Any other word is a flag, so an unknown attribute never hides a
+ * credential after it.
  */
 const usernameCredential = (params: readonly string[]): { keyword: string; index: number } | undefined => {
-  let i = 2;
-  for (;;) {
-    const word = params[i]?.toLowerCase();
-    if (word === undefined) return undefined;
-    const values = USERNAME_MODIFIERS.get(word);
-    if (values === undefined) {
-      return ['secret', 'password', 'nopassword', 'sshkey'].includes(word) ? { keyword: word, index: i } : undefined;
+  let i = usernameOf(params).next;
+  while (i < params.length) {
+    const word = params[i]?.toLowerCase() ?? '';
+    if (CREDENTIAL_KEYWORDS.has(word)) return { keyword: word, index: i };
+    if (word === 'autocommand') return undefined;
+    if (word === 'callback-line') {
+      i++;
+      if (params[i]?.toLowerCase() === 'tty') i++;
+      i++;
+      if (/^\d+$/.test(params[i] ?? '')) i++;
+      continue;
     }
-    i += 1 + values;
+    i += 1 + (USERNAME_VALUE_WORDS.get(word) ?? 0);
   }
+  return undefined;
 };
 
 /**
@@ -1748,7 +1772,7 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const params = node.params;
-    const userName = params[1];
+    const userName = usernameOf(params).name;
     if (params[0]?.toLowerCase() !== 'username' || userName === undefined) {
       return { passed: true, message: 'Not a username line.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
     }
@@ -1773,7 +1797,7 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
       const ast = context?.getAst?.();
       const top = ast ? ast.flatMap((n) => (n.type === 'virtual_root' ? n.children : [n])) : [node];
       if (!top.includes(node)) return pass('Not a local account line.');
-      const lines = top.filter((n) => n.params[0]?.toLowerCase() === 'username' && n.params[1] === userName);
+      const lines = top.filter((n) => n.params[0]?.toLowerCase() === 'username' && usernameOf(n.params).name === userName);
       if (lines.some((l) => usernameCredential(l.params) !== undefined)) {
         return pass(`Local user "${userName}" has its credential on another line.`);
       }
@@ -1791,8 +1815,8 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
     return evaluatePasswordStorage({
       ruleId: 'NET-SEC-004',
       node,
-      label: `username "${params[1] ?? ''}"`,
-      fix: `Use "username ${params[1] ?? '<name>'} algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
+      label: `username "${userName}"`,
+      fix: `Use "username ${userName} algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
       args: params.slice(idx + 1),
     });
   },
@@ -2044,7 +2068,8 @@ const BANNER_DISCLOSURE = /\b(cisco|ios|ios-xe)\b|\bversion\s+\d+\.\d+/i;
 /**
  * The text of a `banner <kind> <d>text<d>` statement between its delimiters.
  * The delimiter is `^C` (how IOS prints the Ctrl-C character) when the
- * statement starts and ends with those two characters; otherwise it is the
+ * statement starts and ends with those two characters, or starts with them
+ * and has no other `^` (an unterminated banner); otherwise it is the
  * first character after the banner kind, so in `banner login ^Cisco router^`
  * it is `^`. The text ends at the next delimiter, or at the end of the
  * statement. Without this, a word written straight after `^C` ("^CIOS-XE")
@@ -2053,7 +2078,9 @@ const BANNER_DISCLOSURE = /\b(cisco|ios|ios-xe)\b|\bversion\s+\d+\.\d+/i;
 const bannerBody = (rawText: string): string => {
   const m = rawText.match(/^\s*banner\s+\S+\s*/i);
   const rest = m ? rawText.slice(m[0].length) : rawText;
-  const caretC = /^\^c/i.test(rest) && /\^c\s*$/i.test(rest.slice(2));
+  // `^C` delimits when the text is closed by `^C`, or when it is not closed
+  // at all (no other `^` follows: an unterminated banner as printed).
+  const caretC = /^\^c/i.test(rest) && (/\^c\s*$/i.test(rest.slice(2)) || !rest.slice(1).includes('^'));
   const delimiter = caretC ? rest.slice(0, 2) : rest.slice(0, 1);
   if (delimiter === '') return '';
   const body = rest.slice(delimiter.length);
