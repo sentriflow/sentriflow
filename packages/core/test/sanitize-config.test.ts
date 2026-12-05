@@ -5,6 +5,7 @@ import * as core from '../src/index';
 import { MAX_LINE_COUNT, SANITIZE_CATEGORIES, SanitizeError, detectVendorWithConfidence, isValidVendor, sanitizeConfig } from '../src/index';
 import type { SanitizeResult } from '../src/index';
 import * as sanitizeIndex from '../src/sanitize';
+import { scalingRatio } from './helpers/timing';
 
 const IOS = [
   'hostname edge-syd-01',
@@ -1195,18 +1196,14 @@ describe('sanitizeConfig: Task 5 review round 1', () => {
   });
 
   test('a deep one-line brace document is read in time linear in its depth', () => {
-    const time = (depth: number): number => {
+    const run = (depth: number): (() => unknown) => {
       const text = `system { host-name r1; }\n${`${'a { '.repeat(depth)}${'}'.repeat(10)}\n`.repeat(40)}`;
-      let best = Infinity;
-      for (let k = 0; k < 3; k++) {
-        const start = performance.now();
-        sanitizeConfig(text, { vendorId: 'juniper-junos' });
-        best = Math.min(best, performance.now() - start);
-      }
-      return best;
+      return () => sanitizeConfig(text, { vendorId: 'juniper-junos' });
     };
-    // twice the depth in twice the time, not four times (a copy of the block stack per statement)
-    expect(time(3600)).toBeLessThan(Math.max(time(1800) * 3, 300));
+    // twice the depth in twice the time, not four times (a copy of the block stack per statement);
+    // the median of 5 runs per size keeps one descheduled run from moving the ratio
+    const { ratio } = scalingRatio(run(1800), run(3600), 5);
+    expect(ratio).toBeLessThan(3);
   }, 60_000);
 });
 

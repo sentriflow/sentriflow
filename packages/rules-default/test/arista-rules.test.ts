@@ -2,7 +2,7 @@
 
 import { describe, test, expect } from 'bun:test';
 import { SchemaAwareParser, AristaEOSSchema, RuleEngine } from '@sentriflow/core';
-import { scalingRatio } from '../../core/test/helpers/timing';
+import { medianMs, scalingRatio } from '../../core/test/helpers/timing';
 import {
   allAristaRules,
   MlagConfigComplete,
@@ -518,11 +518,10 @@ describe('Arista rules on many matching lines', () => {
       if (!rule) throw new Error(`${id} not found`);
       for (const [config, failed] of [[lines, without], [`${extra}\n${lines}`, withExtra]] as const) {
         const ast = parseArista(config);
-        const start = performance.now();
         const results = new RuleEngine().run(ast, [rule]);
-        const ms = performance.now() - start;
         expect(results.filter((r) => !r.passed)).toHaveLength(failed);
-        expect(ms).toBeLessThan(500);
+        // Median of 5 runs, so one descheduled run cannot fail the limit
+        expect(medianMs(() => new RuleEngine().run(ast, [rule]), 5)).toBeLessThan(500);
       }
     });
   }
