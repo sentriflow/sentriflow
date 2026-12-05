@@ -6,11 +6,11 @@ checks: |
 
   A key chain is not looked up, so its keys and algorithm are not read, and VRFs are not compared, so a `network` statement of a process in a VRF can cover an interface outside it. When several `network` statements cover an interface, the one with the narrowest wildcard sets its area. Cisco's command reference says the earliest overlapping statement in the list wins; that this is the narrowest one rests on reports that IOS sorts the list from the most specific statement down, which no Cisco page states. OSPFv3 authentication (`ospfv3 authentication`, `ipv6 ospf authentication`) is not read; an interface that runs only OSPFv3 passes with a message saying so.
 why: |
-  Open Shortest Path First (OSPF) routers exchange routing information with their neighbours. Cisco's IOS hardening guide says that failure to secure this exchange allows an attacker to introduce false routing information into the network.
+  Open Shortest Path First (OSPF) routers exchange routing information with their neighbours. Cisco's IOS hardening guide warns that when this exchange is left unprotected, an attacker can feed false routes into the network.
 
-  OSPF authentication is none (null) by default. With plain-text authentication, the password goes over the network in clear text, where a sniffer can capture the packets and read it. With Message Digest 5 (MD5) authentication, the password does not pass over the network: each packet carries a hash computed from its contents and the key, with a sequence number that prevents replay attacks. Cisco's OSPF authentication guide calls MD5 the most secure OSPF authentication mode.
+  OSPF authentication is none (null) by default. With plain-text authentication, the password goes over the network in clear text, where a sniffer can capture the packets and read it. Message Digest 5 (MD5) authentication never sends the password itself: each packet carries a hash computed from its contents and the key, with a sequence number that prevents replay attacks. Cisco's OSPF authentication guide calls MD5 the most secure OSPF authentication mode.
 
-  The hardening guide adds that MD5 authentication is still open to brute-force and dictionary attacks if you use weak passwords.
+  The hardening guide adds that a weak key still leaves MD5 authentication open to brute-force and dictionary attacks.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html

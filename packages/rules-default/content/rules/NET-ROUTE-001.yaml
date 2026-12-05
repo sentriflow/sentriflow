@@ -4,9 +4,9 @@ checks: |
 
   The value of the router ID is not checked, and neither is whether two routers use the same one.
 why: |
-  Every Open Shortest Path First (OSPF) router has a router ID, which uniquely identifies it within the OSPF domain. Without a `router-id` line, Cisco IOS selects one when the OSPF process starts: the highest IP address of a loopback interface, or, with no loopback, the highest IP address on the router. Cisco's tech note on duplicate router IDs says that once the router ID is chosen, it does not change unless the OSPF process restarts or the router reloads.
+  Every Open Shortest Path First (OSPF) router has a router ID, which uniquely identifies it within the OSPF domain. Without a `router-id` line, Cisco IOS selects one when the OSPF process starts: the highest IP address of a loopback interface, or, with no loopback, the highest IP address on the router. Cisco's tech note on duplicate router IDs says the chosen ID then stays in place until the OSPF process is restarted or the router is reloaded.
 
-  When two routers use the same router ID, routing may not work correctly. With `router-id`, the ID is the one you choose, and each router ID must be unique. On a process that already has neighbours, a new router ID takes effect at the next reload or when you restart the OSPF process with `clear ip ospf`.
+  Two routers that share a router ID can break routing. With `router-id`, the ID is the one you choose, and each router ID must be unique. On a process that already has neighbours, a new router ID takes effect at the next reload or when you restart the OSPF process with `clear ip ospf`.
 sources:
   - title: "Cisco: Troubleshooting Duplicate Router IDs with OSPF"
     url: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/23862-duplicate-router-id-ospf.html

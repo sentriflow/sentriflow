@@ -4,9 +4,9 @@ checks: |
 
   IOS does not print SNMPv3 user lines in full in its running configuration, so the group lines are often where the level can be read. The algorithms after `auth` and `priv` are not judged. Community lines are checked by NET-SNMP-002, CISCO-SNMP-001 and NET-SNMP-004.
 why: |
-  Cisco's IOS hardening guide describes three SNMPv3 modes: no auth, with no authentication or encryption of SNMP packets; auth, which authenticates each packet without encrypting it; and priv, which requires both authentication and encryption (privacy) of each packet.
+  Cisco's IOS hardening guide describes three SNMPv3 modes: no auth, with no authentication or encryption of SNMP packets; auth, which authenticates each packet without encrypting it; and priv, under which every packet is both authenticated and encrypted (privacy).
 
-  Cisco's SNMP guide says to avoid the noAuthNoPriv and authNoPriv levels for secure production deployments, and to use authPriv. Authentication verifies that a message comes from a valid SNMPv3 user, and privacy encrypts the payload so that management data is not sent in clear text.
+  Cisco's SNMP guide says to avoid the noAuthNoPriv and authNoPriv levels for secure production deployments, and to use authPriv. Authentication proves that a message was sent by a known SNMPv3 user, and privacy encrypts the message body, so management data never crosses the network unencrypted.
 sources:
   - title: "Cisco: Secure Simple Network Management Protocol"
     url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html

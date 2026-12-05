@@ -6,11 +6,11 @@ checks: |
 
   A configuration with no `vtp version` line gets no finding, so a switch that runs the default version 1 without a `vtp version` line is not found. The VTP domain and password are not judged.
 why: |
-  VLAN Trunking Protocol (VTP) sends a change made to the VLAN configuration on a VTP server to every device in the VTP domain. Cisco's VLAN configuration guide says VTP operates in version 1 by default, and versions 2 and 3 are disabled by default.
+  VLAN Trunking Protocol (VTP) copies each VLAN change made on a VTP server to every device in its VTP domain. Cisco's VLAN configuration guide says VTP operates in version 1 by default, and versions 2 and 3 are disabled by default.
 
   Version 2 adds VLAN consistency checks, such as on VLAN names and values, when you enter new information through the command line or SNMP, and it passes on type-length-value (TLV) entries it cannot parse. Version 3 adds hidden or secret passwords, a primary server whose database updates every device honours, and propagation of the extended-range VLANs 1006 to 4094.
 
-  With versions 1 and 2, adding a switch whose configuration revision number is higher than the domain's can erase all VLAN information from the VTP server and the domain; with version 3, the guide says the VLAN information is not erased. Cisco's campus design guide recommends VTP transparent mode, and says to consider VTP version 3 if you need a common, centrally managed VLAN database.
+  With versions 1 and 2, adding a switch whose configuration revision number is higher than the domain's can wipe out the VLANs on the VTP server and across the domain; with version 3, the guide says the VLAN information is not erased. Cisco's campus design guide recommends VTP transparent mode, and says to consider VTP version 3 if you need a common, centrally managed VLAN database.
 sources:
   - title: "Cisco: VLAN Configuration Guide (Catalyst 9000)"
     url: https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf

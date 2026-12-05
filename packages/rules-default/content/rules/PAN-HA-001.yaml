@@ -4,7 +4,7 @@ checks: |
 
   Backup HA links are checked by PAN-HA-002, and link and path monitoring by PAN-HA-003.
 why: |
-  Palo Alto Networks' documentation describes two firewalls set up as an HA pair, with their configuration synchronized, to prevent a single point of failure: when one fails, a peer firewall takes over. HA provides redundancy to ensure business continuity.
+  Palo Alto Networks' documentation describes two firewalls set up as an HA pair that keep their configuration in step, so that losing one firewall does not take the service down: its peer takes over. HA provides redundancy to ensure business continuity.
 sources:
   - title: "Palo Alto Networks Next-Generation Firewall: High Availability"
     url: https://docs.paloaltonetworks.com/ngfw/administration/high-availability

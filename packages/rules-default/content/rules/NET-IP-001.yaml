@@ -10,7 +10,7 @@ why: |
 
   RFC 1812 also treats a source address that is not a unicast address as invalid, and says a router should not forward a packet with an invalid source address.
 
-  RFC 3021 makes an exception for point-to-point links with a 31-bit mask, which leaves only two addresses: on such a link, both must be read as host addresses.
+  RFC 3021 allows a 31-bit mask on a link between exactly two points; that mask leaves only two addresses, and both are host addresses.
 sources:
   - title: "RFC 1812: Requirements for IP Version 4 Routers"
     url: https://www.rfc-editor.org/rfc/rfc1812

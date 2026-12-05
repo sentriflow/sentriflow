@@ -4,9 +4,9 @@ checks: |
 
   Interfaces without such a description are not judged, whatever their address; the result is a pass whose message says "Not judged" and lists these words. Neither is an NX-OS Layer 2 interface: one with a `switchport` line, or any interface without `no switchport` when the last top-level `system default switchport` or `no system default switchport` line is `system default switchport`. The rule reads only the IPv4 command, not `ipv6 verify unicast`.
 why: |
-  Unicast Reverse Path Forwarding (uRPF) looks up a packet's source address in the forwarding table. In strict mode the packet passes only if it arrived on the interface the router would use to reach that source; RFC 3704 (BCP 84) calls this a simple way to implement an ingress filter, the filtering that denies traffic with spoofed source addresses. In loose mode the packet passes if any route to the source exists, so only packets from unrouted addresses, such as Martian addresses, are dropped; the RFC says this makes loose mode useless as an ingress filter in most cases.
+  Unicast Reverse Path Forwarding (uRPF) looks up a packet's source address in the forwarding table. In strict mode the packet passes only if it arrived on the interface the router would use to reach that source; RFC 3704 (BCP 84) calls this "a simple way to implement an ingress filter", the filtering that denies traffic with spoofed source addresses. In loose mode the packet passes if any route to the source exists, so only packets from unrouted addresses, such as Martian addresses, are dropped; the RFC says this makes loose mode useless as an ingress filter in most cases.
 
-  Cisco's IOS hardening guide prefers loose mode where routing is asymmetric, because strict mode is known to drop packets there. It also says not to rely on uRPF as the only protection against spoofing.
+  Cisco's IOS hardening guide prefers loose mode where routing is asymmetric, since strict mode can discard valid packets in that situation. It also warns against making uRPF the only defence against spoofing.
 sources:
   - title: "RFC 3704: Ingress Filtering for Multihomed Networks (BCP 84)"
     url: https://www.rfc-editor.org/rfc/rfc3704

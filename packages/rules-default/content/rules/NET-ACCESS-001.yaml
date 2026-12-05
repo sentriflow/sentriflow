@@ -4,9 +4,9 @@ checks: |
 
   A mode that does not negotiate a trunk passes: `switchport mode access`, `switchport mode trunk`, or another fixed mode such as `switchport mode dot1q-tunnel`, whose ports also carry an access VLAN. When an interface has more than one `switchport mode` line, the last one counts. Statements are read word by word, in any letter case and with any spacing. An interface without an access VLAN passes. The VLAN of a port in `switchport mode access` is checked by NET-ACCESS-002.
 why: |
-  Cisco's VLAN configuration guide gives `dynamic auto` as the default switchport mode for all Ethernet interfaces. A port in that mode becomes a trunk if the port at the other end is set to trunk or desirable, so a port with only a `switchport access vlan` line can still become a trunk.
+  Cisco's VLAN configuration guide says every Ethernet interface starts out in the `dynamic auto` switchport mode. A port in that mode becomes a trunk if the port at the other end is set to trunk or desirable, so a port with only a `switchport access vlan` line can still become a trunk.
 
-  The guide lists this as a security risk of Dynamic Trunking Protocol (DTP). By default, many Cisco switch ports are in a DTP mode that attempts to form a trunk, and an attacker who connects a device to such a port can force it into trunking mode by sending DTP frames. That grants access to multiple VLANs.
+  The guide lists this as a security risk of Dynamic Trunking Protocol (DTP). Out of the box, many Cisco switch ports run a DTP mode that tries to negotiate a trunk, so an attacker who plugs a device into one can send DTP frames that turn it into a trunk and reach several VLANs.
 
   `switchport mode access` puts the port into permanent non-trunking mode: it does not form a trunk, whatever mode the other end is in. Cisco's campus design guide also says to disable trunking on any port connected to a host.
 sources:

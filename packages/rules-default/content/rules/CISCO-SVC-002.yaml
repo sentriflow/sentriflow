@@ -4,9 +4,9 @@ checks: |
 
   Only lines that turn a service on are judged. The `no` forms, such as `no service pad`, are not read, and a service that is on because of the release's default, with no line in the configuration, is not found: the Cisco pages read give the commands that turn these services off, not their defaults. The HTTP server is checked by NET-MGMT-005.
 why: |
-  Cisco's IOS hardening guide says to disable any unnecessary service, as a security best practice. Unneeded services, especially those that use the User Datagram Protocol (UDP), are rarely used for legitimate purposes, but can be used to launch denial-of-service (DoS) and other attacks that packet filtering would otherwise prevent.
+  Cisco's IOS hardening guide says to disable any unnecessary service, as a security best practice. Unneeded services, particularly those that run over the User Datagram Protocol (UDP), seldom serve a legitimate need, yet an attacker can use them for denial-of-service (DoS) and other attacks that packet filtering would otherwise stop.
 
-  The guide names the commands for several of these services. The TCP and UDP small servers are disabled by default from Cisco IOS 12.0, and are turned off with `no service tcp-small-servers` and `no service udp-small-servers` in earlier releases. Finger is turned off with `no ip finger`, the Bootstrap Protocol (BOOTP) server with `no ip bootp server`, and the Packet Assembler/Disassembler (PAD) service with `no service pad`. Unless the device loads its configuration from the network when it starts, `no service config` stops it from trying to find a configuration file on the network with TFTP.
+  The guide names the commands for several of these services. The TCP and UDP small servers are disabled by default from Cisco IOS 12.0, and are turned off with `no service tcp-small-servers` and `no service udp-small-servers` in earlier releases. Finger is turned off with `no ip finger`, the Bootstrap Protocol (BOOTP) server with `no ip bootp server`, and the Packet Assembler/Disassembler (PAD) service with `no service pad`. Unless the device loads its configuration from the network at startup, `no service config` stops it from looking for one on a TFTP server.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
