@@ -1,17 +1,25 @@
-title: "NTP should be configured"
+title: "At least one NTP server should be configured with ntp server"
 checks: |
-  Reads a recognised AOS-CX or ArubaOS (WLC) configuration for an `ntp server <address>` line. With none, the rule reports one `warning` at the first line, marked absent. A fragment without platform statements gets no result.
+  Reads a recognised AOS-CX or ArubaOS (WLC) configuration for a top-level line that starts with `ntp server` and goes on to an address or name. Any such line passes, whatever follows it. With none, the rule reports one `warning` at the first line, marked absent. Lines indented under another statement are not read, and `no ntp server ...` does not count. A fragment without such statements gets no result.
 
-  An ArubaOS configuration is recognised by a `wlan ssid-profile`, `wlan virtual-ap`, `ap-group`, `rf arm-profile`, `rf dot11a-radio-profile`, `rf dot11g-radio-profile`, `aaa authentication-server radius "<name>"`, `aaa profile "<name>"` or `netservice` line. On AOS-Switch, time servers (`ntp server` or `sntp server priority`) are judged by AOSSW-TIME-001.
+  On AOS-CX (a configuration with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line), HPE's AOS-CX 10.13 CLI guide for the 9300 says the Network Time Protocol (NTP) client starts out off and that `ntp enable` turns it on (pp. 1248-1249). The rule reads neither `ntp enable` nor `ntp disable`: a configuration with an `ntp server` line and no `ntp enable` passes, although its NTP client is off by default. The `ntp server` entry says that NTP servers can also be learnt through DHCP options, and that a switch in its factory default configuration is set up with `pool.ntp.org` for Activate, zero-touch provisioning (ZTP) and similar features (p. 1251). The rule judges only the lines in the configuration, so servers learnt through DHCP do not count.
+
+  On ArubaOS (a configuration with a `wlan ssid-profile`, `wlan virtual-ap`, `ap-group`, `rf arm-profile`, `rf dot11a-radio-profile`, `rf dot11g-radio-profile`, `aaa authentication-server radius "<name>"`, `aaa profile "<name>"` or `netservice` line), the AOS-8 CLI Reference Guide says the Mobility Conductor sets its system clock by NTP once you name one or more servers with `ntp server`, which takes an IPv4 address, an IPv6 address or a fully qualified domain name (pp. 1017-1018).
+
+  On AOS-Switch, time servers (`ntp server` or `sntp server priority`) are judged by AOSSW-TIME-001.
 why: |
-  The Network Time Protocol (NTP), specified in RFC 5905, keeps the system clocks of time servers and their clients in step, over private networks and the public Internet.
+  The Network Time Protocol (NTP), specified in RFC 5905, keeps the system clocks of time servers and their clients in step, across the public Internet as well as private networks.
 
-  The syslog standard, RFC 5424, gives a device a way to state in its messages whether its clock is synchronized with a reliable time source outside the device, NTP for example, so that the message shows how far its timestamp can be trusted.
+  The syslog standard, RFC 5424, gives a device a way to state in its messages whether its clock is synchronised with a reliable time source outside the device, NTP for example, so that the message shows how far its timestamp can be trusted.
 sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): ntp disable and ntp enable, pp. 1248-1249"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): ntp server, pp. 1250-1251"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-8 CLI Reference Guide: ntp, pp. 1017-1018"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
   - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
     url: https://www.rfc-editor.org/rfc/rfc5905
   - title: "RFC 5424: The Syslog Protocol"
     url: https://www.rfc-editor.org/rfc/rfc5424
-checked:
-  against: https://www.rfc-editor.org/rfc/rfc5905
-  date: 2026-12-05
+topic: ntp-server
