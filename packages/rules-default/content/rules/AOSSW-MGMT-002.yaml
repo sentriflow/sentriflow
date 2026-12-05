@@ -8,4 +8,7 @@ why: |
 sources:
   - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): console inactivity-timer, p. 14"
     url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  date: 2026-12-05
 topic: session-timeout

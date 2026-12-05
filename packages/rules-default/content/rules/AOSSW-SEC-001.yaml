@@ -4,7 +4,7 @@ checks: |
 
   Only the bare command counts. The guide says `include-credentials radius-tacacs-only` adds only the Remote Authentication Dial-In User Service (RADIUS) and Terminal Access Controller Access-Control System Plus (TACACS+) keys, not the passwords (p. 29), and a configuration with it gets no result; so does one with `include-credentials store-in-config`. A `password manager` line that is indented is not read, and `password all` does not count. The operator password is judged by AOSSW-SEC-002, and a password stored in plain text by AOSSW-SEC-004.
 why: |
-  An AOS-Switch has two local access levels. HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R says the manager level can use every part of the console, while the operator level can look at status, counters and the event log but has no way to change the configuration. The guide gives "no password" as the factory setting for the manager password. It warns that when a switch has neither a manager nor an operator password, anyone who reaches it by Telnet or through its serial port gets full manager rights. HPE's advice is to set a manager password at the very least; without one, in some cases, a person who can open Telnet, the web interface or the serial port could alter the switch's settings.
+  The console of an AOS-Switch offers a manager level and an operator level. HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R says the manager level can use every part of the console, while the operator level can look at status, counters and the event log but has no way to change the configuration. The guide gives "no password" as the factory setting for the manager password. It warns that when a switch has neither a manager nor an operator password, anyone who reaches it by Telnet or through its serial port gets full manager rights. HPE's advice is to set a manager password at the very least; without one, in some cases, a person who can open Telnet, the web interface or the serial port could alter the switch's settings.
 sources:
   - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): console access levels and passwords, pp. 13-14"
     url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
@@ -18,4 +18,7 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
   - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): access security defaults, manager password, p. 665"
     url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  date: 2026-12-05
 topic: local-password
