@@ -8276,13 +8276,13 @@ exit`,
     'AOSSW-SEC-004': {
         vendor: 'aosswitch',
         fail: `include-credentials
-radius-server host 10.0.0.20 key "radhost"
+radius-server host 192.0.2.20 key "radhost"
 tacacs-server key "tacglobal"
 `,
         failCount: 2,
         pass: `include-credentials
 encrypt-credentials
-radius-server host 10.0.0.20 encrypted-key "U2FsdGVkX1RADhostkey000000="
+radius-server host 192.0.2.20 encrypted-key "U2FsdGVkX1RADhostkey000000="
 tacacs-server encrypted-key "U2FsdGVkX1TACglobalkey0000="
 `,
     },
@@ -8438,6 +8438,49 @@ module 1 type j9728a
 timesync sntp
 sntp unicast
 sntp server priority 1 192.0.2.1
+`,
+    },
+    'AOSSW-L2-001': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+vlan 10
+   untagged 1-4
+   exit
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+vlan 10
+   name "USERS"
+   untagged 1-4
+   exit
+`,
+    },
+    'AOSSW-L2-002': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+vlan 20
+   name "SPARE"
+   exit
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+vlan 20
+   name "SPARE"
+   tagged 24
+   exit
+`,
+    },
+    'AOSSW-TRUNK-001': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+trunk 23-24 trk1 trunk
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+trunk 23-24 trk1 lacp
 `,
     },
 };
