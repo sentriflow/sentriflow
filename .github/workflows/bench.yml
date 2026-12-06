@@ -1,8 +1,9 @@
 name: Bench
 
 # Relative benchmark: the engine at the merge base against the engine at the head, timed in one
-# process on the same runner, alternating, best round of each step. Only the ratios are judged;
-# absolute times depend on the runner. Its own workflow and job, so nothing else runs beside it.
+# process on the same runner, both engines on each file in turn, each file's best time of 15 rounds.
+# Only the ratios are judged; absolute times depend on the runner. Its own workflow and job, so
+# nothing else runs beside it. Exit 1 means a step is slower; exit 2 means it could not measure.
 
 on:
   pull_request:
@@ -12,7 +13,9 @@ on:
 permissions:
   contents: read
 
-concurrency: bench-${{ github.ref }}
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   bench:
@@ -21,7 +24,7 @@ jobs:
 
     steps:
       - name: Check out the head
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: head
@@ -31,18 +34,22 @@ jobs:
         id: merge-base
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
-        run: echo "sha=$(git -C head merge-base "origin/$BASE_REF" HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          # a failed lookup must stop the job: an empty ref would check out the head as the base
+          sha=$(git -C head merge-base "origin/$BASE_REF" HEAD)
+          if [ -z "$sha" ]; then echo "no merge base with origin/$BASE_REF" >&2; exit 1; fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Check out the merge base
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ steps.merge-base.outputs.sha }}
           path: base
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
+          bun-version: 1.4.4
 
       - name: Install dependencies
         run: |
@@ -50,9 +57,10 @@ jobs:
           (cd head && bun install --frozen-lockfile)
 
       - name: Benchmark
+        timeout-minutes: 20
         run: |
           set +e
-          bun head/scripts/corpus/bench.ts --base base --head head --files head/packages/core/test/fixtures --rounds 15 --max-ratio 1.25 > bench.md
+          bun head/scripts/corpus/bench.ts --base base --head head --files head/packages/core/test/fixtures --rounds 15 --max-ratio 1.25 --min-ms 2 > bench.md
           status=$?
           cat bench.md
           cat bench.md >> "$GITHUB_STEP_SUMMARY"

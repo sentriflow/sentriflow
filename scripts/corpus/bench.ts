@@ -9,11 +9,17 @@
  * `<checkout>/packages/core/src/index.ts` and `<checkout>/packages/rules-default/src/index.ts`, so each
  * checkout needs `bun install` run in it. Every file under `--files` is read once. A first, untimed
  * pass runs both engines over every file; a file with no detected vendor, or one that either engine
- * cannot read, is skipped. Then each round times base over every file, then head over every file,
+ * cannot read, is skipped. Then each round takes the files in order and times both engines on a file
+ * before moving to the next, swapping which goes first from file to file and from round to round,
  * step by step: vendor detection, parse, building the rule index, running the rules (masking
- * included). The best round of each step is compared, and a step fails when head takes more than
- * `--max-ratio` times what base takes. A step whose best base time is under `--min-ms` is reported
- * but not judged: it is too small to time. Exits 1 when a step fails.
+ * included). A step's time is the sum over the files of each file's best time in any round, so a
+ * burst of load spoils one file in one round, and falls on both engines alike. A step fails when
+ * head takes more than `--max-ratio` times what base takes. A step whose base time is under
+ * `--min-ms` is reported but not judged: it is too small to time.
+ *
+ * Exit status: 0 when every judged step is within the limit, 1 when a step is slower, 2 when the
+ * benchmark could not run (bad option, missing checkout or directory, no file timed, `--json` not
+ * written).
  *
  * Absolute times depend on the machine and on its load; only the ratios mean anything. Run it alone
  * on the machine, never inside the parallel test run. It prints counts, times and file paths only,
@@ -114,8 +120,16 @@ async function loadCheckout(path: string, side: 'base' | 'head'): Promise<Checko
   for (const file of [coreFile, rulesFile]) {
     if (!existsSync(file)) throw new BenchError(`${side} checkout ${root}: ${relative(root, file)} not found`);
   }
-  const core: unknown = await import(coreFile);
-  const rules: unknown = await import(rulesFile);
+  const load = async (file: string): Promise<unknown> => {
+    try {
+      return (await import(file)) as unknown;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new BenchError(`${side} checkout ${root}: ${relative(root, file)} did not load (has \`bun install\` run there?): ${reason}`);
+    }
+  };
+  const core = await load(coreFile);
+  const rules = await load(rulesFile);
   if (!isRecord(core) || !isRecord(rules)) throw new BenchError(`${side} checkout ${root}: not an engine checkout`);
   const detect = member(core, 'detectVendorWithConfidence', coreFile);
   const Parser = member(core, 'SchemaAwareParser', coreFile) as unknown as new (options: { vendor: object }) => Parser;
@@ -142,15 +156,19 @@ async function loadCheckout(path: string, side: 'base' | 'head'): Promise<Checko
 // Files
 
 /** Larger files are skipped, as in the measurements the benchmark is modelled on. */
-const MAX_FILE_BYTES = 5_000_000;
+export const MAX_FILE_BYTES = 5_000_000;
 
-interface Doc {
+export interface Doc {
   /** Relative to the files directory. */
   path: string;
   text: string;
 }
 
-function readFiles(dir: string): { docs: Doc[]; notText: number } {
+/**
+ * Every file under `dir`, sorted by path; `.git` and `node_modules` are not walked. Files that are
+ * empty, over `MAX_FILE_BYTES` or hold a NUL byte are counted in `notText` and left out.
+ */
+export function readBenchFiles(dir: string): { docs: Doc[]; notText: number } {
   const root = resolve(dir);
   if (!existsSync(root) || !statSync(root).isDirectory()) throw new BenchError(`files directory ${root} not found`);
   const paths: string[] = [];
@@ -207,32 +225,30 @@ function checkFile(checkout: Checkout, doc: Doc, ruleSets: RuleSets): string | n
   return vendorId;
 }
 
-/** Times one checkout over every file and adds each step's time to `totals`. Returns the result count. */
-function timeRound(checkout: Checkout, docs: readonly Doc[], ruleSets: RuleSets, clock: () => number, totals: Record<Step, number>): number {
-  let results = 0;
-  for (const doc of docs) {
-    let start = clock();
-    const detection = checkout.detect(doc.text);
-    totals.detect += clock() - start;
-    const vendor = detection.vendor;
-    if (!vendor) throw new BenchError(`${checkout.side}: ${doc.path} lost its vendor between rounds`);
-    const rules = ruleSets.get(vendorIdOf(vendor));
-    if (!rules) throw new BenchError(`${checkout.side}: ${doc.path} changed vendor between rounds`);
-    start = clock();
-    const nodes = checkout.parser(vendor).parse(doc.text);
-    totals.parse += clock() - start;
-    const engine = checkout.engine();
-    start = clock();
-    engine.buildIndex(rules);
-    totals.index += clock() - start;
-    start = clock();
-    results += engine.run(nodes).length;
-    totals.rules += clock() - start;
-  }
-  return results;
+/** Times one checkout on one file, step by step. */
+function timeFile(checkout: Checkout, doc: Doc, ruleSets: RuleSets, clock: () => number): Record<Step, number> {
+  const times = zero();
+  let start = clock();
+  const detection = checkout.detect(doc.text);
+  times.detect = clock() - start;
+  const vendor = detection.vendor;
+  if (!vendor) throw new BenchError(`${checkout.side}: ${doc.path} lost its vendor between rounds`);
+  const rules = ruleSets.get(vendorIdOf(vendor));
+  if (!rules) throw new BenchError(`${checkout.side}: ${doc.path} changed vendor between rounds`);
+  start = clock();
+  const nodes = checkout.parser(vendor).parse(doc.text);
+  times.parse = clock() - start;
+  const engine = checkout.engine();
+  start = clock();
+  engine.buildIndex(rules);
+  times.index = clock() - start;
+  start = clock();
+  engine.run(nodes);
+  times.rules = clock() - start;
+  return times;
 }
 
-/** A full collection before each timed pass, so one engine does not pay for the other's garbage. */
+/** A full collection before each round, so garbage left by the untimed pass or an earlier round is not collected inside a timing. */
 const collect = (): void => {
   if (typeof Bun !== 'undefined') Bun.gc(true);
 };
@@ -259,7 +275,7 @@ export async function bench(options: {
   const clock = options.clock ?? (() => performance.now());
   const base = await loadCheckout(options.base, 'base');
   const head = await loadCheckout(options.head, 'head');
-  const { docs: all, notText } = readFiles(options.files);
+  const { docs: all, notText } = readBenchFiles(options.files);
 
   // the untimed pass: base over every file, then head; keep the files both read with a vendor
   const sides = [base, head] as const;
@@ -288,18 +304,26 @@ export async function bench(options: {
   }
   const docs = all.filter((doc) => keep.has(doc));
 
-  const rounds: Record<'base' | 'head', Array<Record<Step, number>>> = { base: [], head: [] };
+  // Each round takes the files in order and times both checkouts on a file before moving to the
+  // next, swapping which goes first from file to file and from round to round, so a burst of load
+  // falls on both. A step's time is the sum over the files of that file's best time in any round:
+  // one disturbed moment spoils one file in one round, not a whole pass.
+  const emptyLists = (): Record<Step, number[]> => ({ detect: [], parse: [], index: [], rules: [] });
+  const times: Record<'base' | 'head', Array<Record<Step, number[]>>> = { base: docs.map(emptyLists), head: docs.map(emptyLists) };
   for (let round = 0; round < options.rounds; round++) {
-    for (const checkout of sides) {
-      const totals = zero();
-      collect();
-      timeRound(checkout, docs, ruleSets.get(checkout) ?? new Map(), clock, totals);
-      rounds[checkout.side].push(totals);
-    }
+    collect();
+    docs.forEach((doc, i) => {
+      const order = (round + i) % 2 === 0 ? [base, head] : [head, base];
+      for (const checkout of order) {
+        const t = timeFile(checkout, doc, ruleSets.get(checkout) ?? new Map(), clock);
+        const slot = times[checkout.side][i];
+        if (slot) for (const step of STEPS) slot[step].push(t[step]);
+      }
+    });
   }
   const best = (side: 'base' | 'head'): Record<Step, number> => {
     const out = zero();
-    for (const step of STEPS) out[step] = bestOf(rounds[side].map((r) => r[step]));
+    for (const step of STEPS) for (const file of times[side]) out[step] += bestOf(file[step]);
     return out;
   };
   return { base: best('base'), head: best('head'), files: { benched: docs.length, noVendor, notText, failed } };
@@ -358,7 +382,7 @@ export function parseBenchArgs(argv: string[]): BenchArgs {
 /** The report, in Markdown so it reads the same in a terminal and in a CI job summary. */
 export function formatReport(args: BenchArgs, files: BenchFiles, result: ReturnType<typeof verdict>): string {
   const lines = [
-    `Benchmark: ${files.benched} files timed, best of ${args.rounds} rounds. ` +
+    `Benchmark: ${files.benched} files timed, each file's best of ${args.rounds} rounds. ` +
       `Skipped: ${files.noVendor} with no vendor, ${files.notText} empty, binary or over 5 MB, ${files.failed.length} that a checkout could not read.`,
     '',
     '| step | base ms | head ms | ratio | verdict |',
@@ -376,29 +400,59 @@ export function formatReport(args: BenchArgs, files: BenchFiles, result: ReturnT
   return `${lines.join('\n')}\n`;
 }
 
-async function main(): Promise<void> {
-  let args: BenchArgs;
-  try {
-    args = parseBenchArgs(process.argv.slice(2));
-  } catch (error) {
-    if (!(error instanceof BenchError)) throw error;
-    console.error(`${error.message}\nusage: bun scripts/corpus/bench.ts --base <checkout> --head <checkout> --files <dir> [--rounds 7] [--max-ratio 1.15] [--min-ms 20] [--json <file>]`);
-    process.exitCode = 2;
-    return;
-  }
-  const measured = await bench({ base: args.base, head: args.head, files: args.files, rounds: args.rounds });
-  if (measured.files.benched === 0) {
-    console.error(`no file under ${resolve(args.files)} has a vendor both checkouts detect`);
-    process.exitCode = 1;
-    return;
-  }
-  const result = verdict(measured.base, measured.head, args.maxRatio, args.minMs);
-  process.stdout.write(formatReport(args, measured.files, result));
-  if (args.json) {
-    const report = { rounds: args.rounds, maxRatio: args.maxRatio, minMs: args.minMs, files: measured.files, rows: result.rows, ok: result.ok };
-    writeFileSync(args.json, `${JSON.stringify(report, null, 2)}\n`);
-  }
-  if (!result.ok) process.exitCode = 1;
+const USAGE =
+  'usage: bun scripts/corpus/bench.ts --base <checkout> --head <checkout> --files <dir> [--rounds 7] [--max-ratio 1.15] [--min-ms 20] [--json <file>]';
+
+export interface CliIo {
+  out: (text: string) => void;
+  err: (text: string) => void;
+  /** For tests; the real clock otherwise. */
+  clock?: () => number;
 }
 
-if (import.meta.main) await main();
+/**
+ * Runs the command line and returns its exit status: 0 when every judged step is within the limit,
+ * 1 when a step is slower, 2 when the benchmark could not run. A `BenchError` is printed as one line,
+ * without a stack trace; any other error is a bug and propagates.
+ */
+export async function runCli(argv: string[], io: CliIo): Promise<number> {
+  let args: BenchArgs;
+  try {
+    args = parseBenchArgs(argv);
+  } catch (error) {
+    if (!(error instanceof BenchError)) throw error;
+    io.err(`${error.message}\n${USAGE}\n`);
+    return 2;
+  }
+  let measured: Awaited<ReturnType<typeof bench>>;
+  try {
+    measured = await bench({ base: args.base, head: args.head, files: args.files, rounds: args.rounds, ...(io.clock ? { clock: io.clock } : {}) });
+  } catch (error) {
+    if (!(error instanceof BenchError)) throw error;
+    io.err(`${error.message}\n`);
+    return 2;
+  }
+  if (measured.files.benched === 0) {
+    io.err(`no file under ${resolve(args.files)} has a vendor both checkouts detect: nothing was timed\n`);
+    return 2;
+  }
+  const result = verdict(measured.base, measured.head, args.maxRatio, args.minMs);
+  io.out(formatReport(args, measured.files, result));
+  if (args.json) {
+    const report = { rounds: args.rounds, maxRatio: args.maxRatio, minMs: args.minMs, files: measured.files, rows: result.rows, ok: result.ok };
+    try {
+      writeFileSync(args.json, `${JSON.stringify(report, null, 2)}\n`);
+    } catch (error) {
+      io.err(`could not write ${resolve(args.json)}: ${error instanceof Error ? error.message : String(error)}\n`);
+      return 2;
+    }
+  }
+  return result.ok ? 0 : 1;
+}
+
+if (import.meta.main) {
+  process.exitCode = await runCli(process.argv.slice(2), {
+    out: (text) => process.stdout.write(text),
+    err: (text) => process.stderr.write(text),
+  });
+}
