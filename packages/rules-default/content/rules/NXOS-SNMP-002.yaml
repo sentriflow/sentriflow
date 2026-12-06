@@ -1,1 +1,25 @@
-title: "SNMP must require privacy for every SNMPv3 message (NX-OS)"
+title: "SNMPv3 privacy must be enforced globally or for each SNMPv3 user (NX-OS)"
+checks: |
+  Reads the top-level `snmp-server user` and `snmp-server community` lines of a Cisco NX-OS configuration, and gives no result when none is left after the later `no` forms; an option line such as `snmp-server user <name> enforcePriv` counts as a user line here. Otherwise the last top-level `[no] snmp-server globalEnforcePriv` line is read first: `snmp-server globalEnforcePriv` passes at that line, in a pasted fragment too.
+
+  Without it, a configuration with Simple Network Management Protocol version 3 (SNMPv3) users and no community passes when every user that a `snmp-server user` line defines, letter case counted, has its own `snmp-server user <name> enforcePriv` line that no later `no` form removes; it passes at the first user's `enforcePriv` line. With a community, only the global line passes. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, anything else gets one `info`, marked absent, at the first `snmp-server user` or `snmp-server community` line left. A pasted fragment is not reported. `username` lines are not read, so a local account without its own `enforcePriv` line does not stop the per-user pass.
+
+  Cisco's NX-OS 10.6(x) System Management Configuration Guide says two different things here. Its Enforce SNMP Message Encryption section says that by default the agent "accepts SNMPv3 messages without authentication and encryption", and that with privacy enforced the switch answers a noAuthNoPriv or authNoPriv request with an authorisation error; the finding's message follows that section. Its Security Levels and Models section, and its Guidelines and Limitations, say that SNMPv3 on NX-OS has no noAuthNoPriv level. This page takes no side.
+why: |
+  Cisco's NX-OS 10.6(x) System Management Configuration Guide lets you require privacy for SNMPv3 (Simple Network Management Protocol version 3), one user at a time or for all of them. Once it is enforced, the switch answers any SNMPv3 request that is not encrypted, authenticated or not, with an authorisation error. The NX-OS Hardening Guide recommends that SNMPv3 messages be required to carry authentication and encryption, and gives `snmp-server globalEnforcePriv` as the command that enforces encryption for all users.
+
+  RFC 3414 lists disclosure, someone listening in on the exchanges between an agent and its management station, among the threats its security model partly guards against, and it offers confidentiality only together with integrity and origin authentication.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Simple Network Management Protocol, Enforce SNMP Message Encryption"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-simple_network_management_protocol.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Simple Network Management Protocol, Security Levels and Models"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-simple_network_management_protocol.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Simple Network Management Protocol, Guidelines and Limitations"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-simple_network_management_protocol.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): S Commands, snmp-server globalEnforcePriv"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
+  - title: "Cisco NX-OS Software Hardening Guide: SNMP Version 3"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "RFC 3414: User-based Security Model (USM) for version 3 of the Simple Network Management Protocol (SNMPv3)"
+    url: https://www.rfc-editor.org/rfc/rfc3414
+topic: snmpv3

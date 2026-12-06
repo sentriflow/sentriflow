@@ -1,1 +1,27 @@
-title: "NTP authentication must be enabled (NX-OS)"
+title: "NTP authentication must be turned on when NTP sources are configured (NX-OS)"
+checks: |
+  Reads the top-level `ntp server <host> ...` and `ntp peer <host> ...` lines of a Cisco NX-OS configuration, and the top-level `[no] ntp authenticate` lines. A Network Time Protocol (NTP) source counts unless a later `no ntp server <host>` or `no ntp peer <host>` line names the same host. Without a source the rule gives no result. With one, the last `[no] ntp authenticate` line decides: `ntp authenticate` passes at that line, in a pasted fragment too. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration without the line, or whose last line is the `no` form, gets one `warning`, marked absent, at the first source line. A pasted fragment without the line is not reported.
+
+  The keys are not read here; NXOS-NTP-003 judges whether each source names a trusted, defined key. Nor does the rule read `ntp access-group`, the access list scheme that Cisco's NX-OS 10.6(x) System Management Configuration Guide offers beside authentication. It does not read `ntp passive`, `ntp broadcast client` or `ntp multicast client` either, and the `warning` is the same with or without them.
+
+  The finding says any source can set the clock, which is wider than what the guide says. Its guidelines tie `ntp authenticate` to the ephemeral associations the switch can set up after `ntp passive`, `ntp broadcast client` or `ntp multicast client`, and say the command does not authenticate associations made with `ntp server` or `ntp peer`: those need the `key` keyword. The step that turns the command on names the same three modes. The introduction to Configure Authentication says that, with authentication on, the switch synchronises only to a source that carries a trusted key and drops packets that fail the check.
+why: |
+  Cisco's NX-OS 10.6(x) System Management Configuration Guide calls the time kept on the switch a critical resource. It strongly recommends turning on NTP (Network Time Protocol) security, an access list scheme and authentication, so that a wrong time is not set by mistake or by an attacker. NTP authentication is off by default. The guide asks for `ntp authenticate` before `ntp passive`, `ntp broadcast client` or `ntp multicast client`: otherwise the switch can take its time from any device that sends it those packets, an attacker's device included.
+
+  The NX-OS Hardening Guide asks you to turn NTP authentication on wherever you can, as it gives assurance that NTP messages travel between trusted peers. RFC 5905 notes that NTP's built-in defences do not prove a server's identity to its clients, which leaves an intruder room to inject false time.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Network Time Protocol, Overview"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Network Time Protocol, Default Settings"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Network Time Protocol, Guidelines and Limitations"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Network Time Protocol, Configure Authentication"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Network Time Protocol, Configure Access Restrictions"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  - title: "Cisco NX-OS Software Hardening Guide: NTP"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
+    url: https://www.rfc-editor.org/rfc/rfc5905
+topic: ntp-authentication
