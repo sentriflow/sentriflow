@@ -448,3 +448,77 @@ describe('results are identical run after run', () => {
     expect(a).toEqual(b);
   });
 });
+
+describe('words that are not secret values', () => {
+  // Password policy, user-level and algorithm words hold no secret; the value beside them stays masked
+  const unchanged = [
+    'password complexity',
+    'no password complexity',
+    'password all',
+    'password encryption aes',
+    'no password encryption aes',
+    'snmp-agent usm-user v3 admin authentication-mode sha',
+    'snmp-agent usm-user v3 admin authentication-mode md5 privacy-mode des56',
+  ];
+  for (const line of unchanged) {
+    test(`keeps: ${line}`, () => {
+      expect(maskSecretText(line)).toBe(line);
+    });
+  }
+
+  const masked: Array<[string, string, { snmp?: boolean }?]> = [
+    ['password all plaintext S3cret-Example', `password all plaintext ${M}`],
+    ['password all S3cret-Example', `password all ${M}`],
+    ['password complexity S3cret-Example', `password ${M}`],
+    ['no password complexity S3cret-Example', `no password ${M}`],
+    ['password encryption aes S3cret-Example', `password ${M}`],
+    ['no password encryption aes S3cret-Example', `no password ${M}`],
+    ['snmp-agent usm-user v3 admin authentication-mode sha S3cret-Example', `snmp-agent usm-user v3 admin authentication-mode sha ${M}`],
+    [
+      'snmp-agent usm-user v3 admin authentication-mode md5 privacy-mode des56 S3cret-Example',
+      `snmp-agent usm-user v3 admin authentication-mode md5 privacy-mode des56 ${M}`,
+    ],
+    [
+      'snmp-agent usm-user v3 admin authentication-mode sha S3cret-Example privacy-mode aes128 Example-Key-1',
+      `snmp-agent usm-user v3 admin authentication-mode sha ${M}`,
+    ],
+    [' undo community read public', ` undo community read ${M}`, { snmp: true }],
+    [' no community read public', ` no community read ${M}`, { snmp: true }],
+    ['undo snmp-agent community read cipher %^%#a%^%#', `undo snmp-agent community read cipher ${M}`],
+    ['undo snmp-agent community write S3cret-Example', `undo snmp-agent community write ${M}`],
+  ];
+  for (const [line, want, context] of masked) {
+    test(`masks: ${line}`, () => {
+      const got = maskSecretText(line, context);
+      expect(got).toBe(want);
+      expect(got).not.toContain('S3cret-Example');
+      expect(got).not.toContain('Example-Key-1');
+    });
+  }
+
+  // A value spelled like a user level or access word is still a value when it follows one
+  const sameWord: Array<[string, string, { snmp?: boolean }?]> = [
+    ['password all all', `password all ${M}`],
+    ['password manager manager', `password manager ${M}`],
+    ['password operator operator', `password operator ${M}`],
+    ['password port-access port-access', `password port-access ${M}`],
+    ['snmp-agent community read read', `snmp-agent community read ${M}`],
+    [' undo community read read', ` undo community read ${M}`, { snmp: true }],
+    [' community write write', ` community write ${M}`, { snmp: true }],
+    // After `undo` or `no`, the one word after `community` is the community name, as before
+    [' undo community read', ` undo community ${M}`, { snmp: true }],
+    [' no community write', ` no community ${M}`, { snmp: true }],
+    ['undo snmp-agent community read', `undo snmp-agent community ${M}`],
+    ['undo snmp-agent community public', `undo snmp-agent community ${M}`],
+  ];
+  for (const [line, want, context] of sameWord) {
+    test(`masks: ${line}`, () => {
+      expect(maskSecretText(line, context)).toBe(want);
+    });
+  }
+
+  test('a lone user level or access word is not a value', () => {
+    expect(maskSecretText('password manager')).toBe('password manager');
+    expect(maskSecretText('snmp-agent community read')).toBe('snmp-agent community read');
+  });
+});

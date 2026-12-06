@@ -295,6 +295,9 @@ const isNumber = (w: string): boolean => /^\d+$/.test(w);
 
 const isSnmpWord = (w: string): boolean => w.startsWith('snmp') || w.startsWith('/snmp');
 
+/** `authentication-mode`, `ospf-authentication-mode`, `privacy-mode`: a mode word that may name an algorithm before a secret. */
+const isModeWord = (w: string): boolean => w === 'authentication-mode' || w.endsWith('-authentication-mode') || w === 'privacy-mode';
+
 /** True for a word that is always followed by a secret. */
 const isKeyword = (w: string): boolean => {
   if (KEYWORDS.has(w)) return true;
@@ -340,8 +343,8 @@ const SKIP_PAIRS: ReadonlySet<string> = new Set(['level', 'user-name', 'address'
 
 /** Words that may sit before any value: a chained `key`/`value` (`pre-shared-key key <v>`, `type md5 value <v>`). */
 const SKIP_ALWAYS: ReadonlySet<string> = new Set(['key', 'value']);
-/** AOS-Switch `password manager|operator|port-access [user-name U] plaintext <v>`. */
-const SKIP_AOS_PASSWORD: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'manager', 'operator', 'port-access']);
+/** AOS-Switch `password manager|operator|port-access|all [user-name U] plaintext <v>`. */
+const SKIP_AOS_PASSWORD: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'manager', 'operator', 'port-access', 'all']);
 /** IKEv2 `pre-shared-key local|remote <v>`. */
 const SKIP_IKE: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'local', 'remote']);
 /** Huawei VRP `snmp-agent community read|write [cipher] <v>`. */
@@ -351,11 +354,12 @@ const SKIP_TEXT: ReadonlySet<string> = new Set([...SKIP_ALWAYS, 'text']);
 const SKIP_NONE: ReadonlySet<string> = new Set();
 
 /**
- * NX-OS password policy commands, the whole line after `password` (itself
- * first, or after `no`): `password strength-check`, `password secure-mode`,
- * `password prompt username`. Any other word after them may be a password.
+ * Password policy commands, the whole line after `password` (itself first,
+ * or after `no`): NX-OS `password strength-check`, `password secure-mode`,
+ * `password prompt username`, AOS-CX `password complexity` (a context),
+ * IOS `password encryption aes`. Any other word after them may be a password.
  */
-const PASSWORD_POLICIES: readonly string[] = ['strength-check', 'secure-mode', 'prompt username'];
+const PASSWORD_POLICIES: readonly string[] = ['strength-check', 'secure-mode', 'prompt username', 'complexity', 'encryption aes'];
 const isPasswordPolicy = (tokens: readonly Token[], i: number): boolean => {
   const rest = tokens.slice(i + 1).map((t) => t.word).join(' ');
   return PASSWORD_POLICIES.includes(rest);
@@ -401,8 +405,11 @@ const valueAfter = (scan: LineScan, i: number): number => {
     if (ROUTEROS_VERBS.has(nextWord)) return -1; // the value is a `name=` word
     from = i + 1;
     // Only Huawei `snmp-agent community read|write [cipher|simple] <v>` (or `community read <v>` in its
-    // `snmp-agent` section) puts words before the community
-    if (first === 'snmp-agent' || (i === 0 && snmp === true)) skip = SKIP_VRP_COMMUNITY;
+    // `snmp-agent` section) puts words before the community; also after `undo` or `no`, where one word
+    // alone after `community` is the name (`undo snmp-agent community read`)
+    const lead = first === 'undo' || first === 'no' ? 1 : 0;
+    const vrp = tokens[lead]?.word === 'snmp-agent' || (i === lead && snmp === true);
+    if (vrp && (lead === 0 || i + 2 < tokens.length)) skip = SKIP_VRP_COMMUNITY;
     else {
       skip = SKIP_NONE;
       storage = false;
@@ -438,8 +445,11 @@ const valueAfter = (scan: LineScan, i: number): number => {
     // EXOS `privacy aes 128 <v>`
     if (!PRIV_ALGORITHMS.has(nextWord)) return -1;
     from = i + 2;
-  } else if (word === 'authentication-mode' || word.endsWith('-authentication-mode') || word === 'privacy-mode') {
+  } else if (isModeWord(word)) {
     if (MODES_WITHOUT_SECRET.has(nextWord)) return -1;
+    // VRP `authentication-mode sha` (end of line) or `authentication-mode md5 privacy-mode des56`: only an algorithm
+    const after = tokens[i + 2]?.word;
+    if ((AUTH_ALGORITHMS.has(nextWord) || PRIV_ALGORITHMS.has(nextWord)) && (after === undefined || isModeWord(after))) return -1;
     from = i + 1;
   } else if (word === 'passphrase') {
     if (PASSPHRASE_POLICY.has(nextWord)) return -1;
@@ -463,8 +473,9 @@ const isKeyNumberBefore = (next: string): boolean => STORAGE_WORDS.has(next) || 
  * Skips storage words, chained keywords (`pre-shared-key key <v>`,
  * `auth-pass plaintext <v>`), `level <n>`, `user-name <x>`, the skip words
  * of the keyword and a key number before an algorithm, while a value still
- * follows. -1 when only a skip word is left (`password manager`, which
- * prompts for the password).
+ * follows. -1 when the keyword is followed by one skip word only
+ * (`password manager`, which prompts for the password); a skip word after
+ * another one is the value (`password manager manager`).
  */
 const skipStorageWords = (tokens: readonly Token[], from: number, skip: ReadonlySet<string>, storage: boolean): number => {
   let v = from;
@@ -472,7 +483,7 @@ const skipStorageWords = (tokens: readonly Token[], from: number, skip: Readonly
     const w = tokens[v]?.word;
     if (w === undefined) return v;
     const rest = tokens.length - v;
-    if (rest === 1 && skip.has(w) && !SKIP_ALWAYS.has(w)) return -1;
+    if (rest === 1 && v === from && skip.has(w) && !SKIP_ALWAYS.has(w)) return -1;
     if (!storage) return v;
     if (rest >= 3 && SKIP_PAIRS.has(w) && (w !== 'level' || isNumber(tokens[v + 1]?.word ?? ''))) {
       v += 2;
