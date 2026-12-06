@@ -1,1 +1,37 @@
 title: "OSPF interfaces must authenticate their adjacencies (NX-OS)"
+checks: |
+  Reads each `interface` of a Cisco NX-OS configuration that is enabled and is not a loopback. Enabled means that an interface whose name starts with `Ethernet` or `Vlan` has `no shutdown` and no `shutdown` line, and that any other interface, such as a port-channel or an abbreviated `Eth1/1`, has no `shutdown` line. Each `ip router ospf <tag> area <area>` line of the interface is judged on its own, so an interface in two Open Shortest Path First version 2 (OSPFv2) instances gets two results; an interface with no such line is not judged.
+
+  The interface's own setting comes first. The OSPFv2 chapter of Cisco's NX-OS 10.6(x) Unicast Routing Configuration Guide says in both Configure authentication for an area and Configure authentication for an interface that interface authentication overrides area authentication. Of the interface's `ip ospf authentication` lines the last decides, a `no ip ospf authentication` line clears it, and an `ip ospf authentication key-chain <name>` line counts as message-digest authentication. Any mode the interface sets passes this rule, clear text included; NXOS-OSPF-002 reports clear text. `ip ospf authentication null` gets a `warning` at the `interface` line whatever the area sets, unless a `key-chain` line comes after it. The chapter gives the `null` keyword only for virtual links, in Configure virtual links; its interface procedure gives `message-digest` and `key-chain`.
+
+  Without an interface setting, the rule reads the `area <area> authentication` lines of `router ospf <tag>`, with or without `message-digest`; the last line for the interface's area decides, and `no area <area> authentication` clears it. Area ids are compared as numbers, so `area 10` and `area 0.0.0.10` are one area; the chapter's Guidelines and limitations for OSPFv2 say NX-OS shows areas in dotted decimal whichever form you type. For an interface in a virtual routing and forwarding (VRF) instance, named by its last `vrf member <name>` line, only the `vrf <name>` section of the router block is read, so an `area` line at the top of the router block does not cover it; no cited section says whether it would on a switch. Instance tags and VRF names must match letter for letter. An interface with no mode of its own and no area authentication in force for its area gets a `warning` at its `interface` line.
+
+  A passive interface is not judged, because it forms no adjacency (Verify the OSPFv2 configuration describes passive interfaces that way). The interface's own last `ip ospf passive-interface` or `no ip ospf passive-interface` line decides; with neither, or after `default ip ospf passive-interface`, the last `[no] passive-interface default` line of its VRF section decides, and then that of the router block. This order follows the notes in Configure networks in OSPFv2 and Configure Optional Parameters on an OSPFv2 Instance.
+
+  Keys are not checked. Message-digest authentication without an `ip ospf message-digest-key` line passes, and a key chain is not looked up. `ip ospf authentication-key` and `ip ospf message-digest-key` lines hold keys, so they do not count as a mode on their own. `router ospfv3` sections are never read. When the text has no `router ospf <tag>` section, area authentication is not judged and the interface passes, unless the configuration is whole: it has a top-level `hostname`, `switchname` or `version` line and is not an editor selection. Filtered output such as `show running-config interface` prints a `version` line, so an OSPF interface there is reported when its router block is not part of the output.
+why: |
+  The Authentication section of the OSPFv2 chapter of Cisco's NX-OS 10.6(x) Unicast Routing Configuration Guide says you can authenticate Open Shortest Path First version 2 (OSPFv2) messages to keep unauthorised or invalid routing updates out of your network. With Message Digest 5 (MD5) authentication, each message carries a one-way digest worked out from the message and a password that the neighbours share, and a sequence number stops a recorded message from being replayed. The same section says NX-OS also supports the hash-based message authentication code (HMAC) algorithms with the Secure Hash Algorithm (SHA) from RFC 5709, which it calls more secure than MD5.
+
+  RFC 2328, which defines OSPF version 2, says in Appendix D that under Null authentication routing exchanges are not authenticated. RFC 5709 adds that authenticating the messages of a routing protocol lowers the risk that an attacker compromises routing by deliberately injecting false information.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): OSPFv2, Authentication"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): OSPFv2, Configure authentication for an area"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): OSPFv2, Configure authentication for an interface"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): OSPFv2, Configure virtual links"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): OSPFv2, Guidelines and limitations for OSPFv2"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): OSPFv2, Verify the OSPFv2 configuration"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): OSPFv2, Configure networks in OSPFv2"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): OSPFv2, Configure Optional Parameters on an OSPFv2 Instance"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+  - title: "RFC 2328: OSPF Version 2"
+    url: https://www.rfc-editor.org/rfc/rfc2328
+  - title: "RFC 5709: OSPFv2 HMAC-SHA Cryptographic Authentication"
+    url: https://www.rfc-editor.org/rfc/rfc5709
+topic: ospf-authentication
