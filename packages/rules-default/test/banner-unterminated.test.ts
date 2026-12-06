@@ -115,4 +115,16 @@ describe('banner text never hides configuration', () => {
             'NXOS-SNMP-003@3',
         ]);
     });
+    test('limit: wrapped banner text that goes on in lowercase is read only up to that line', () => {
+        const config =
+            'banner login ^C\nThis system is the property of Example Corp. Access to this\n' +
+            'system running Cisco IOS Version 15.2 is restricted.\n!\n';
+        expect(failures(CiscoLoginBannerNoDisclosure, config, CiscoIOSSchema)).toEqual([]);
+        expect(findings('cisco-ios', config)).toEqual([]);
+    });
+
+    test('limit: a capitalised statement after the banner text is read as banner text and still checked', () => {
+        const config = 'banner login ^C\nAuthorized only\nUsername cisco password 0 S3cret-Example\n!\n';
+        expect(findings('cisco-ios', config)).toEqual(['CISCO-MGMT-008@0', 'NET-SEC-004@2']);
+    });
 });

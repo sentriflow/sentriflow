@@ -795,6 +795,10 @@ export class SchemaAwareParser {
     const unterminated: number[] = [];
     // Unterminated banners whose text was guessed: [first line, last line]
     const guessed: Array<[number, number]> = [];
+    // Last line of the latest guessed text: a banner opened inside it is not
+    // guessed again, so guessed texts never nest (each would copy the rest of
+    // the text, which grows with the square of its length)
+    let guessedUntil = -1;
     // Where the guessed text of a banner without an end delimiter stops: a
     // blank line, a comment line, an unindented line that opens a block, or a
     // line that starts with a lowercase letter, as configuration statements do
@@ -829,9 +833,16 @@ export class SchemaAwareParser {
 
       if (shortened.has(i)) this.longLines.push(this.options.startLine + i);
       const indent = originalLine.search(/\S|$/);
-      const opaque = this.findOpaqueBlock(rawLines, i, indent, search, endsText);
+      const opaque = this.findOpaqueBlock(
+        rawLines,
+        i,
+        indent,
+        search,
+        i > guessedUntil ? endsText : undefined
+      );
       if (opaque?.guessed) {
         guessed.push([this.options.startLine + i, this.options.startLine + opaque.endIndex]);
+        guessedUntil = opaque.endIndex;
       } else if (opaque?.terminated === false) {
         unterminated.push(this.options.startLine + i);
       }
@@ -874,8 +885,9 @@ export class SchemaAwareParser {
         code: 'UNTERMINATED_BLOCK',
         message:
           `${guessed.length} banner(s) whose first line holds only the delimiter have no end delimiter; ` +
-          `their text was guessed to run up to the next blank line, comment line, block or lowercase ` +
-          `statement, and those lines were also parsed as configuration (${formatGuessedBanners(guessed)})`,
+          `their text was guessed to run up to the next blank line, comment line, block or line that ` +
+          `starts with a lowercase letter, and those lines were also parsed as configuration ` +
+          `(${formatGuessedBanners(guessed)})`,
         lines: guessed.map(([first]) => first),
       });
     }
@@ -1171,7 +1183,7 @@ export class SchemaAwareParser {
     start: number,
     indent: number,
     search: LineSearch,
-    endsText: (index: number) => boolean
+    endsText: ((index: number) => boolean) | undefined
   ): { endIndex: number; terminated: boolean; guessed?: boolean } | undefined {
     const defs = this.vendor.opaqueBlocks;
     if (!defs) return undefined;
@@ -1468,7 +1480,8 @@ function withCaretC(line: string): string {
  * When no line closes the block and the first line holds nothing after its
  * delimiter (`banner login ^C`), the lines after it are guessed to be the
  * banner's text up to the first line for which `endsText` is true: the block
- * is `guessed`. The caller still parses those lines as configuration.
+ * is `guessed`. The caller still parses those lines as configuration. No
+ * guess is made without `endsText`.
  */
 function findDelimitedEnd(
   lines: string[],
@@ -1476,7 +1489,7 @@ function findDelimitedEnd(
   rest: string,
   search: LineSearch,
   escape: string | undefined,
-  endsText: (index: number) => boolean
+  endsText: ((index: number) => boolean) | undefined
 ): { endIndex: number; terminated: boolean; guessed?: boolean } {
   const text = rest.trimStart();
   const first = text[0];
@@ -1499,7 +1512,7 @@ function findDelimitedEnd(
     if (endIndex >= 0) return { endIndex, terminated: true };
   }
   const opener = candidates[0] ?? first;
-  if (text.slice(opener.length).trim() === '') {
+  if (endsText && text.slice(opener.length).trim() === '') {
     let end = start + 1;
     while (end < lines.length && !endsText(end)) end++;
     return { endIndex: end - 1, terminated: false, guessed: true };

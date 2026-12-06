@@ -146,8 +146,9 @@ line vty 0 4
 
   const guessedMessage = (banners: string): string =>
     '1 banner(s) whose first line holds only the delimiter have no end delimiter; ' +
-    'their text was guessed to run up to the next blank line, comment line, block or lowercase ' +
-    `statement, and those lines were also parsed as configuration (${banners})`;
+    'their text was guessed to run up to the next blank line, comment line, block or line that ' +
+    'starts with a lowercase letter, and those lines were also parsed as configuration ' +
+    `(${banners})`;
 
   test('an unterminated banner whose first line is only its delimiter takes the text lines after it', () => {
     const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
@@ -268,12 +269,81 @@ line vty 0 4
       [
         [0, 3],
         '2 banner(s) whose first line holds only the delimiter have no end delimiter; ' +
-          'their text was guessed to run up to the next blank line, comment line, block or lowercase ' +
-          'statement, and those lines were also parsed as configuration ' +
+          'their text was guessed to run up to the next blank line, comment line, block or line that ' +
+          'starts with a lowercase letter, and those lines were also parsed as configuration ' +
           '(line 1, text line 2; line 4, no text)',
       ],
     ]);
   });
+
+  test('the warning counts lines from the startLine option', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema, startLine: 10 });
+    const ast = parser.parse('banner login ^C\nIOS-XE router\nAuthorized only\n!\n');
+    expect(find(ast, 'banner login')?.loc).toEqual({ startLine: 10, endLine: 12 });
+    expect(parser.getWarnings().map((w) => [w.lines, w.message])).toEqual([
+      [[10], guessedMessage('line 11, text lines 12-13')],
+    ]);
+  });
+
+  test('the warning lists five guessed banners and counts the rest', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const text = ['#', '%', '@', '&', '$', '~'].map((d) => `banner motd ${d}\nWelcome\n!\n`).join('');
+    parser.parse(text);
+    const [warning] = parser.getWarnings();
+    expect(warning?.lines).toEqual([0, 3, 6, 9, 12, 15]);
+    expect(warning?.message.endsWith(
+      '(line 1, text line 2; line 4, text line 5; line 7, text line 8; line 10, text line 11; ' +
+        'line 13, text line 14; +1 more)'
+    )).toBe(true);
+    expect(warning?.message.startsWith('6 banner(s)')).toBe(true);
+  });
+
+  test('a line that starts with a lowercase letter ends the guessed text of a real banner', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const ast = parser.parse(
+      'banner login ^C\nThis system is the property of Example Corp. Access to this\n' +
+        'system running IOS Version 15.2 is restricted.\n!\n'
+    );
+    const banner = find(ast, 'banner login');
+    expect(banner?.loc).toEqual({ startLine: 0, endLine: 1 });
+    expect(banner?.rawText).not.toContain('Version');
+    expect(find(ast, 'system running')?.loc).toEqual({ startLine: 2, endLine: 2 });
+  });
+
+  test('a capitalised statement after the banner text is banner text and still a statement', () => {
+    const ast = parse('banner login ^C\nAuthorized only\nUsername admin password 0 S3cret-Example\n!\n');
+    expect(find(ast, 'banner login')?.rawText).toBe(
+      'banner login ^C\nAuthorized only\nUsername admin password 0 S3cret-Example'
+    );
+    expect(find(ast, 'Username admin')?.loc).toEqual({ startLine: 2, endLine: 2 });
+  });
+
+  test('a banner opened inside guessed text is not guessed again', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const ast = parser.parse('banner motd #\nWelcome\n BANNER LOGIN %\nAuthorized only\n!\n');
+    expect(find(ast, 'banner motd')?.loc).toEqual({ startLine: 0, endLine: 3 });
+    expect(find(ast, 'BANNER LOGIN')?.loc).toEqual({ startLine: 2, endLine: 2 });
+    expect(parser.getWarnings().map((w) => [w.lines, w.message.startsWith('1 banner or other')])).toEqual([
+      [[2], true],
+      [[0], false],
+    ]);
+  });
+
+  test('nested unterminated banners keep memory linear', () => {
+    // Each line opens a banner with a delimiter no other line holds; every
+    // one of them would run to the end of the text if guessed
+    const n = 8000;
+    const text = Array.from({ length: n }, (_, i) => ` BANNER MOTD ${String.fromCodePoint(0x4e00 + i)}`).join('\n');
+    const started = performance.now();
+    const ast = parse(text);
+    const elapsed = performance.now() - started;
+    const rawChars = all(ast).reduce((sum, node) => sum + node.rawText.length, 0);
+    expect(all(ast).filter((node) => node.id.startsWith('BANNER'))).toHaveLength(n);
+    // Linear: the one guessed text plus each line once (quadratic is about n / 2 times the text)
+    expect(rawChars).toBeLessThan(3 * text.length);
+    // Generous: about 4 s at the base commit on a loaded machine
+    expect(elapsed).toBeLessThan(60_000);
+  }, 120_000);
 
   test('CRLF text gives the same nodes', () => {
     const lf = 'banner login ^C\nIOS-XE router\nAuthorized access only\nip http server\n!\nline vty 0 4\n login\n';
