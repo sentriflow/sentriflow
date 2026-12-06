@@ -22,4 +22,7 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
   - title: "RFC 4251: The Secure Shell (SSH) Protocol Architecture"
     url: https://www.rfc-editor.org/rfc/rfc4251
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  date: 2026-12-05
 topic: telnet

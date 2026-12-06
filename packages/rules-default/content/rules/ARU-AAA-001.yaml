@@ -30,4 +30,8 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc2865
   - title: "RFC 8907: The Terminal Access Controller Access-Control System Plus (TACACS+) Protocol"
     url: https://www.rfc-editor.org/rfc/rfc8907
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc8907
+  date: 2026-12-05
 topic: remote-aaa
+knownIssue: "This rule passes AOS-CX aaa authentication login ... group local, although HPE's AOS-CX 10.13 Security Guide says local is not a server group name (p. 89), and any AOS 8 aaa authentication mgmt block with a server-group line, although HPE's AOS 8 CLI reference leaves management authentication off until enable is set and its own example names the internal database (pp. 30-31, 105)."

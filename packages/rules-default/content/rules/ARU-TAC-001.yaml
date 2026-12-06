@@ -28,4 +28,8 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
   - title: "RFC 8907: The Terminal Access Controller Access-Control System Plus (TACACS+) Protocol"
     url: https://www.rfc-editor.org/rfc/rfc8907
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc8907
+  date: 2026-12-05
 topic: tacacs-shared-secret
+knownIssue: "A keyed server is reported as keyless in an AOS-Switch configuration saved without include-credentials, since HPE's AOS-S 16.11 Access Security Guide says TACACS+ keys are left out of the configuration by default (pp. 29, 31)."

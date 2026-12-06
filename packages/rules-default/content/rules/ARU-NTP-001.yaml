@@ -22,4 +22,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc5905
   - title: "RFC 5424: The Syslog Protocol"
     url: https://www.rfc-editor.org/rfc/rfc5424
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc5905
+  date: 2026-12-05
 topic: ntp-server

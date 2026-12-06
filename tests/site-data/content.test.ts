@@ -106,7 +106,7 @@ describe('content files in the repository', () => {
         // JUN-MGMT-008 reports the console form a device prints on one line.
         expect(content.rules.get('JUN-MGMT-008')?.knownIssue).toContain('ports { console log-out-on-disconnect; }');
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
-        expect(marked.sort()).toEqual([...ids, 'AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-HA-001', 'ARU-MGMT-004', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'JUN-MGMT-008'].sort());
+        expect(marked.sort()).toEqual([...ids, 'AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARU-TAC-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'JUN-MGMT-008'].sort());
     });
 
     it('lists every vendor, Tier 1 first', () => {
