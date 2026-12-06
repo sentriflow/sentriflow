@@ -12,6 +12,15 @@
 /cookies /privacy/ 301
 /portal/signup / 301
 
+# More paths from the previous site. Its sign-in, sign-up and account pages go to the
+# home page, since the tool needs no account; /pricing goes to About, which says what is free.
+/portal / 301
+/portal/* / 301
+/customer / 301
+/customer/* / 301
+/pricing /about/ 301
+/pricing/ /about/ 301
+
 # The rule and platform pages are built here; these only add the trailing slash.
 /rules /rules/ 301
 /vendors /vendors/ 301

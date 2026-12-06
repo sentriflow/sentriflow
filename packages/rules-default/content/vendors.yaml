@@ -11,7 +11,7 @@
     - Cisco ASA and IOS-XR are not supported; the tool reports them as unrecognised.
   guides:
     - title: The Complete Cisco IOS Security Hardening Checklist
-      url: https://docs.sentriflow.com.au/guides/cisco-ios-hardening-checklist
+      url: https://docs.sentriflow.com.au/guides/cisco-ios-hardening-checklist/
 - id: cisco-nxos
   name: Cisco NX-OS
   shortName: NX-OS

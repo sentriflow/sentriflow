@@ -17,6 +17,14 @@ This checklist covers common Cisco IOS and IOS-XE hardening items. It draws on C
   `sentriflow router.conf` to audit your configurations in seconds.
 </Callout>
 
+<Callout type='info'>
+  **Try it on a synthetic config.** Open a made-up Cisco IOS edge router in the
+  [SentriFlow playground](https://www.sentriflow.com.au/play/?sample=cisco-ios-edge) and
+  see findings from this checklist, such as plaintext passwords, Telnet on the VTY
+  lines and a VTY line without an access-class. The sample uses documentation
+  addresses and placeholder secrets, and the check runs in your browser.
+</Callout>
+
 ---
 
 ## 1. Password and Authentication Security
@@ -468,6 +476,8 @@ See the full [CI/CD integration guide](/integrations/github-actions).
 ## Further Reading
 
 - [SentriFlow Rule Catalog](https://www.sentriflow.com.au/rules/) — Browse all built-in security rules
+- [Cisco IOS platform page](https://www.sentriflow.com.au/vendors/cisco-ios/) — The rules that apply to Cisco IOS, its support status and known gaps
+- [Cisco IOS sample in the playground](https://www.sentriflow.com.au/play/?sample=cisco-ios-edge) — A synthetic edge router config to check in your browser
 - [Custom Rules Guide](/authoring/json-rules) — Add organization-specific checks
 - [GitHub Actions Integration](/integrations/github-actions) — Automate validation in your pipeline
 - [CLI Reference](/cli/commands) — Full command-line documentation

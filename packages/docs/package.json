@@ -8,6 +8,7 @@
     "start": "next start",
     "type-check": "tsc --noEmit",
     "generate-sitemap": "bun run scripts/generate-sitemap.ts",
+    "check:head": "bun run scripts/check-head.ts",
     "prebuild": "bun run generate-sitemap"
   },
   "dependencies": {
@@ -17,10 +18,16 @@
     "nextra-theme-docs": "^4.0.0",
     "next": "^15.0.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "remark-frontmatter": "^5.0.0",
+    "remark-gfm": "^4.0.1",
+    "remark-mdx": "^3.1.1",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.18",
+    "@types/mdast": "^4.0.4",
     "@types/mdx": "^2.0.13",
     "@types/node": "^25.0.8",
     "@types/react": "^19.0.0",
