@@ -268,6 +268,18 @@ describe('result messages', () => {
     expect(out).toEqual(['a "****" b']);
   });
 
+  test('a parameter printed without the quotes of its value', () => {
+    // `C-"x"` is the parameter `C-x`; the secret is masked in it
+    const each = (n: ConfigNode): string => n.params.map((p, i) => `word ${i} is '${p}'`).join('; ');
+    const out = messages('huawei-vrp', 'local-user ladmin password cipher SE\' C-"Xq7w7z"\n', each);
+    for (const m of out) expect(m).not.toContain('Xq7w7z');
+  });
+
+  test('a value in a list joined with |', () => {
+    const out = messages('cisco-ios', `username ladmin secret 0 Ex$ample-1 x\n`, (n) => `params=[${n.params.join('|')}]`);
+    expect(out).toContain('params=[username|ladmin|secret|0|****|x]');
+  });
+
   test('a blob printed apart from its storage word', () => {
     const each = (n: ConfigNode): string => n.params.map((p, i) => `word ${i} is '${p}'`).join('; ');
     for (const [vendor, text, blob] of [

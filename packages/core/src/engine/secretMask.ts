@@ -1037,6 +1037,13 @@ const isAmbiguousValue = (value: string): boolean => {
  * nothing followed it (`enable password simple`).
  */
 const addPieces = (text: string, into: Set<string>, value: boolean, every = false): void => {
+  addPiecesOf(text, into, value, every);
+  // a parameter is the word without the quotes that open or close a string (`C-"x y"` prints `C-x y`)
+  if (text.includes('"') || text.includes("'")) addPiecesOf(text.replace(/["']/g, ''), into, value, every);
+};
+
+/** `addPieces` of `text` as it is. */
+const addPiecesOf = (text: string, into: Set<string>, value: boolean, every: boolean): void => {
   for (const p of text.split(PIECE_SPLIT)) {
     const piece = asciiLower(p);
     if (every) {
@@ -1189,14 +1196,25 @@ const pieceSpans = (text: string, pieces: ReadonlySet<string>): Array<[number, n
       const at = s + segment.indexOf(trimmed);
       spans.push([at, at + trimmed.length]);
     } else {
-      // Runs of name characters inside the word (`community s3cret.` -> `s3cret`)
-      let r = s;
-      while (r < e) {
-        while (r < e && !isNameCharAt(lower, r)) r++;
-        let q = r;
-        while (q < e && isNameCharAt(lower, q)) q++;
-        if (q > r && pieces.has(lower.slice(r, q))) spans.push([r, q]);
-        r = q;
+      // Each part of a word of values joined with `|`, else the runs of name characters inside it
+      // (`community s3cret.` -> `s3cret`)
+      let p = s;
+      while (p < e) {
+        let end = p;
+        while (end < e && lower.charCodeAt(end) !== 124) end++;
+        if (end > p && end - p < e - s && pieces.has(lower.slice(p, end))) {
+          spans.push([p, end]);
+        } else {
+          let r = p;
+          while (r < end) {
+            while (r < end && !isNameCharAt(lower, r)) r++;
+            let q = r;
+            while (q < end && isNameCharAt(lower, q)) q++;
+            if (q > r && pieces.has(lower.slice(r, q))) spans.push([r, q]);
+            r = q;
+          }
+        }
+        p = end + 1;
       }
     }
     s = e;
