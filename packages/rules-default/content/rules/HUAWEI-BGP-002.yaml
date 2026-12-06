@@ -2,11 +2,11 @@ title: "BGP peers set up with `as-number` should have a description line"
 checks: |
   Reads the lines directly below each line that starts with `bgp` on Huawei VRP (Versatile Routing Platform). Each of those lines that starts with `peer` and contains `as-number` names a BGP (Border Gateway Protocol) peer. The rule takes the digits and dots that follow `peer`, and gives that peer an `info` finding at its line when no line directly below `bgp` contains both `peer <that text>` and `description`. With no finding, the `bgp` line passes.
 
-  The test is a text match, not an address match. Peer 192.0.2.1 passes when peer 192.0.2.10 has a description, because the text `peer 192.0.2.1` is part of that line. An IPv6 peer such as `2001:DB8::2` is read only up to its first colon: the message calls it peer `2001`, and a description line for any peer whose address begins with `2001` lets it pass.
+  The test is a text match, not an address match. Peer 192.0.2.1 passes when peer 192.0.2.10 has a description, because the text `peer 192.0.2.1` is part of that line. An IPv6 peer is read only as far as the first character that is not a digit or a dot: `peer 2001:DB8::2` is reported as peer `2001`, and a description line for any peer whose address begins with `2001` lets it pass. An IPv6 peer whose address begins with a letter, such as `FC00::2`, is not judged.
 
   Not judged: a peer added only with `peer <address> group <name>`, a peer group given an AS (autonomous system) number with `peer <name> as-number`, unless its name starts with a digit, and peers inside an address family view, such as those under `ipv4-family vpn-instance`. A `description` line inside an address family view does not count.
 
-  The `peer ... description` command does not appear in the Huawei guides read for these pages, which have no chapter on BGP, and none of them gives a reason to describe a peer. The `peer <address> as-number <number>` line appears in their example configuration files, such as the L3VPN (layer 3 virtual private network) example in the Ethernet Switching guide (pp. 369-374).
+  The `peer ... description` command, which the rule's fix text gives, does not appear in the Huawei guides read for these pages, whose configuration guides have no chapter on BGP, and none of them gives a reason to describe a peer. The `peer <address> as-number <number>` line appears in their example configuration files, such as the L3VPN (layer 3 virtual private network) example in the Ethernet Switching guide (pp. 369-374).
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of connecting Dot1q termination sub-interfaces to an L3VPN, pp. 369-374"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
