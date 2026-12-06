@@ -855,10 +855,7 @@ export const OspfAreaInterfaceRequired: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const areaId = node.id.replace(/^area\s+/i, '').trim();
 
-    const hasInterface = node.children.some((child) => {
-      const rawText = child.rawText.trim();
-      return startsWithIgnoreCase(rawText, 'interface');
-    });
+    const hasInterface = node.children.some((child) => startsWithIgnoreCase(child.id, 'interface'));
 
     if (!hasInterface) {
       return {
@@ -1340,15 +1337,13 @@ export const LogConfigured: IRule = {
       return referencePass('NOKIA-LOG-001', node, 'Not the logging configuration.');
     }
 
-    const hasLogDestination = node.children.some((child) => {
-      const rawText = child.rawText.trim();
-      return (
-        startsWithIgnoreCase(rawText, 'log-id') ||
-        startsWithIgnoreCase(rawText, 'syslog') ||
-        startsWithIgnoreCase(rawText, 'snmp-trap-group') ||
-        startsWithIgnoreCase(rawText, 'file-id')
-      );
-    });
+    const hasLogDestination = node.children.some(
+      (child) =>
+        startsWithIgnoreCase(child.id, 'log-id') ||
+        startsWithIgnoreCase(child.id, 'syslog') ||
+        startsWithIgnoreCase(child.id, 'snmp-trap-group') ||
+        startsWithIgnoreCase(child.id, 'file-id')
+    );
 
     if (!hasLogDestination) {
       return {
@@ -1387,14 +1382,15 @@ export const LogConfigured: IRule = {
 // `shutdown` / `no shutdown`.
 
 /**
- * Trimmed line without a trailing MD-CLI `{`. No regex: one anchored at the end
- * (`/\s*\{\s*$/`) is retried at every position of a whitespace run, which is
- * quadratic in the run on lines of up to MAX_LINE_LENGTH.
+ * The statement's words (`id`: each run of spaces and tabs outside quoted
+ * strings is one space) without a trailing `{`. The parser leaves the MD-CLI
+ * `{` out of `id` in brace input; a line that ends in `{` in indentation input
+ * keeps it there. No regex: one anchored at the end (`/\s*\{\s*$/`) is retried
+ * at every position of a whitespace run, which is quadratic in a run inside a
+ * quoted string of up to MAX_LINE_LENGTH.
  */
-const keyOf = (node: ConfigNode): string => {
-  const text = node.rawText.trim();
-  return text.endsWith('{') ? text.slice(0, -1).trimEnd() : text;
-};
+const keyOf = (node: ConfigNode): string =>
+  node.id.endsWith('{') ? node.id.slice(0, -1).trimEnd() : node.id;
 
 /** First word of a line, lower-cased. */
 const wordOf = (node: ConfigNode): string => (keyOf(node).split(/\s+/)[0] ?? '').toLowerCase();
@@ -1416,7 +1412,7 @@ const treeCache = new WeakMap<ConfigNode[], IndentTree>();
 const buildTree = (roots: ConfigNode[]): IndentTree => {
   const lines: ConfigNode[] = [];
   const collect = (n: ConfigNode): void => {
-    if (n.type !== 'virtual_root' && n.type !== 'comment' && !isCloser(n.rawText.trim())) lines.push(n);
+    if (n.type !== 'virtual_root' && n.type !== 'comment' && !isCloser(n.id)) lines.push(n);
     for (const child of n.children) collect(child);
   };
   for (const root of roots) collect(root);
