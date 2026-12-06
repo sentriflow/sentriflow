@@ -16,6 +16,7 @@ export { isPlaceholderValue } from './sanitize/placeholder-values';
 // Config sanitiser: secrets and identity replaced by stable placeholders (shared by the CLI and the playground)
 export * from './sanitize';
 export * from './parser/Sanitizer';
+export { lexLine, scanWords, paramsOf, type Word, type LexedLine } from './parser/lexLine';
 export * from './constants';
 export * from './errors';
 

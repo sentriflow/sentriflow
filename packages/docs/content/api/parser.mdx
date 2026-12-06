@@ -271,6 +271,31 @@ parser.invalidate('file:///router.conf');      // drop the cache when the docume
 The `IncrementalParser` is optimized for scenarios with frequent small edits, such as IDE integrations. For one-time parsing of complete configurations, use `SchemaAwareParser` instead.
 </Callout>
 
+## Line lexer
+
+`lexLine(raw)` reads one line of a configuration and returns three views of it:
+
+- `sanitized`: the line after `sanitizeText` (control characters removed, Unicode spaces turned into plain spaces, both ends trimmed).
+- `id`: `sanitized` with each run of spaces and tabs outside quotes written as one space. For a statement the parser reads from that line, this is the same text as its `id`.
+- `words`: the words of the line. Each `Word` holds `text` (the word without its quote characters, case kept), `start` and `end` (offsets into the raw line, quotes included) and `quoted` (the word starts with a quote).
+
+`paramsOf(words)` gives the `text` of every word that is not empty. For a statement the parser reads from that line, this is the same list as its `params`.
+
+```typescript
+import { lexLine, paramsOf } from '@sentriflow/core';
+
+const line = lexLine('  description  "Uplink to  core"');
+line.id;              // 'description "Uplink to  core"'
+line.words[1];        // { text: 'Uplink to  core', start: 15, end: 32, quoted: true }
+paramsOf(line.words); // ['description', 'Uplink to  core']
+```
+
+**Quotes.** A `"` or `'` outside a quoted string opens one, which runs to the next copy of the same character. There are no escapes, and the other quote character inside is plain text (`"it's"` is the word `it's`). A quote left open runs to the end of the line. A quote can open in the middle of a word: `a"b c"d` is one word, `ab cd`. A word made only of quotes (`""`) has empty `text`, so it is not a parameter.
+
+**Separators.** Outside quotes, words are separated by space, tab, line feed, carriage return and the Unicode spaces that `sanitizeText` replaces (U+00A0, U+2000 to U+200A, U+202F, U+205F and U+3000). Control characters are skipped and do not end a word. U+1680, U+2028, U+2029 and U+FEFF are part of a word when they stand between words; at either end of a line they are trimmed.
+
+`scanWords(text)` is the same scanner over text exactly as given: it separates words on space, tab, line feed, vertical tab, form feed and carriage return, keeps every other character, and its offsets index `text`.
+
 ## Vendor Schemas
 
 Each supported platform has a `VendorSchema`:
