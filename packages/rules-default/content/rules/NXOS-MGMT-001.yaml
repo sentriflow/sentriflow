@@ -2,15 +2,15 @@ title: "SSH server key must be RSA of at least 2048 bits or ECDSA (NX-OS)"
 checks: |
   Reads the top-level Secure Shell (SSH) `ssh key` lines of a Cisco NX-OS configuration. Each key type is a setting of its own: Rivest-Shamir-Adleman (RSA), Digital Signature Algorithm (DSA) and Elliptic Curve Digital Signature Algorithm (ECDSA). For each type the last `ssh key <type>` or `no ssh key <type>` line decides. A bare `no ssh key` removes every key, and `ssh key ... export` lines are not counted as keys.
 
-  A DSA key is a `warning`. An RSA key is a `warning` when it has fewer than 2048 bits, and `ssh key rsa` written without a bit count is read as 1024 bits, the bit count the Security Configuration Guide gives as the default for key generation. An ECDSA key passes at any size. Each finding is at the key's own line.
+  A DSA key is a `warning`. An RSA key is a `warning` when it has fewer than 2048 bits, and `ssh key rsa` written without a bit count is read as 1024 bits, the bit count the Security Configuration Guide gives as the default for key generation. An ECDSA key passes at any size. Each finding is at the key's own line. A key line is judged wherever it stands: in a pasted fragment too, and also when the last `feature ssh` line is `no feature ssh`.
 
-  The 2048-bit floor is SentriFlow's. The Security Configuration Guide leaves the key size to your security requirements, and the NX-OS Hardening Guide's SSH example generates its key with `ssh key rsa 2048`.
+  The 2048-bit floor is SentriFlow's. The Security Configuration Guide leaves the key size to your security requirements; its chapter on Federal Information Processing Standards (FIPS) mode and the NX-OS Hardening Guide's SSH example both generate the key with `ssh key rsa 2048`.
 
-  When no key is left, the rule gives one `info`, marked absent, saying the switch falls back to its default RSA key of 1024 bits. It does so only on a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, and only when the last `feature ssh` line is not `no feature ssh`. A configuration with no `feature ssh` line at all also gets the `info`, since the guide lists the SSH server as on by default. A pasted fragment is not reported. Filtered `show running-config` output that keeps its top-level `version` line, such as `show running-config interface mgmt0`, is judged as a whole configuration too, so it gets the absent `info` even though the filter has left the global lines out. A bare `no ssh key` line gets the same `info`, although the guide cautions that the SSH service cannot start once every key is deleted.
+  When no key is left, the rule gives one `info`, marked absent, saying the switch falls back to its default RSA key of 1024 bits. It does so only on a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, and only when the last `feature ssh` line is not `no feature ssh`. A configuration with no `feature ssh` line at all also gets the `info`, since the guide lists the SSH server as on by default. A pasted fragment with no key line is not reported. Filtered `show running-config` output that keeps its top-level `version` line, as the Interfaces Configuration Guide's sample `show running-config interface mgmt0` output does (Configure MTU size for interfaces), is judged as a whole configuration too, so it gets the absent `info` even though the filter has left the global lines out. A bare `no ssh key` line gets the same `info`, although the guide cautions that the SSH service cannot start once every key is deleted.
 
   From NX-OS 10.6(1)F Cisco lists the DSA commands, `ssh key dsa` among them, as deprecated. The rule reports a DSA key on any release.
 why: |
-  Cisco's NX-OS 10.6(x) Security Configuration Guide says the Secure Shell (SSH) service needs a server key pair, and gives the default server key as a Rivest-Shamir-Adleman (RSA) key of 1024 bits. From release 10.6(1)F it deprecates the Digital Signature Algorithm (DSA) commands and, for better security, advises RSA or Elliptic Curve Digital Signature Algorithm (ECDSA) keys for SSH. The NX-OS Hardening Guide's SSH example creates its key with `ssh key rsa 2048`.
+  Cisco's NX-OS 10.6(x) Security Configuration Guide says the Secure Shell (SSH) service needs a server key pair, and gives the default server key as a Rivest-Shamir-Adleman (RSA) key of 1024 bits. From release 10.6(1)F it deprecates the Digital Signature Algorithm (DSA) commands and, for better security, advises RSA or Elliptic Curve Digital Signature Algorithm (ECDSA) keys for SSH. The guide's chapter on Federal Information Processing Standards (FIPS) mode gives the steps to replace the RSA server key with one of 2048 bits, which it says enhances security. The NX-OS Hardening Guide's SSH example also creates its key with `ssh key rsa 2048`.
 sources:
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring SSH and Telnet, SSH server keys"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ssh-and-telnet.html
@@ -20,9 +20,13 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ssh-and-telnet.html
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring SSH and Telnet, Unsupported commands"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ssh-and-telnet.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring FIPS, Create 2048 bit RSA key"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-fips.html
+  - title: "Cisco Nexus 9000 NX-OS Interfaces Configuration Guide, 10.6(x): Configuring Basic Interface Parameters, Configure MTU size for interfaces"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-106x/m_configuring_basic_interface_parameters_93x.html
   - title: "Cisco NX-OS Software Hardening Guide: Encrypting Management Sessions"
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ssh-and-telnet.html
-  date: 2026-12-05
+  date: 2026-12-06
 topic: ssh-host-key
