@@ -385,6 +385,11 @@ interface LineScan {
    */
   args: number[];
   /**
+   * Set by `valueAfter`: the current keyword is a line password (`password` first, inside a section). Its
+   * value may hold spaces (`line vty 0 4` > `password operator 52`), so every word from the value on is one.
+   */
+  rest: boolean;
+  /**
    * Set by `valueAfter`: where the value of the current keyword started before these rules, -1 when it had
    * none. Scanning went on after that word, so a keyword behind it is still read (`findValues`).
    */
@@ -438,6 +443,7 @@ const valueAfter = (scan: LineScan, i: number): number => {
   scan.before = -1;
   scan.also = -1;
   scan.args = [];
+  scan.rest = false;
   const word = tokens[i]?.word ?? '';
   const next = tokens[i + 1];
   if (!next) return -1;
@@ -463,6 +469,7 @@ const valueAfter = (scan: LineScan, i: number): number => {
     skip = topLevel ? SKIP_AOS_PASSWORD : SKIP_ALWAYS;
     looseSkip = SKIP_AOS_PASSWORD;
     beforeSkip = SKIP_AOS_PASSWORD_BEFORE;
+    scan.rest = !topLevel;
   } else if (word === 'pre-shared-key') {
     from = i + 1;
     skip = SKIP_IKE;
@@ -675,6 +682,13 @@ interface ValueStart {
    * word of the line is masked as for any other value.
    */
   shown?: boolean;
+  /**
+   * The value is there so that no line is masked less than before these rules: the earlier reading's
+   * value, a word of a line password. A number there is a secret, not a key number (`SecretSpan.earlier`).
+   */
+  earlier?: boolean;
+  /** The value is a word of a line password (`LineScan.rest`): every piece of it is masked, however short or keyword-like. */
+  word?: boolean;
 }
 
 /**
@@ -686,7 +700,7 @@ const findValues = (line: string, context: NodeLineContext, firstOnly = false): 
   if (context.snmp !== true && !SECRET_HINT.test(line)) return none;
   const tokens = tokenize(line);
   if (tokens.length === 0) return none;
-  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), extra: [], also: -1, args: [], before: -1 };
+  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), extra: [], also: -1, args: [], rest: false, before: -1 };
   const values: ValueStart[] = [];
   /**
    * A community value (from `at` to the end of its token) that is a default name, and not the index of a
@@ -699,8 +713,9 @@ const findValues = (line: string, context: NodeLineContext, firstOnly = false): 
     keyword !== 'snmp-community' &&
     isDefaultCommunity(line.slice(at, tokens[token]?.end ?? at)) &&
     !tokens.some((t, k) => k > token && !t.quoted && (t.word === 'name' || t.word === 'community-name'));
-  const add = (at: number, token: number, setting: boolean, community: boolean, keyword = '', mayShow = true): void => {
+  const add = (at: number, token: number, setting: boolean, community: boolean, keyword = '', mayShow = true, earlier = !mayShow): void => {
     const value: ValueStart = { at, token, setting, community };
+    if (earlier) value.earlier = true;
     if (mayShow && isShown(community, token, at, keyword)) value.shown = true;
     values.push(value);
   };
@@ -749,10 +764,29 @@ const findValues = (line: string, context: NodeLineContext, firstOnly = false): 
       // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
       const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
       add(tokens[v]?.start ?? 0, v, false, isCommunityKeyword, token.word, now);
+      const first = values[values.length - 1];
+      if (scan.rest && first) {
+        first.word = true;
+        first.earlier = true;
+      }
       // The earlier reading's value (`LineScan.extra`)
-      for (const m of scan.extra) if (m > v && m < tokens.length) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, now);
+      for (const m of scan.extra) if (m > v && m < tokens.length) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, now, true);
       if (scan.also < tokens.length && scan.also > v) add(tokens[scan.also]?.start ?? 0, scan.also, false, isCommunityKeyword, token.word, false);
       for (const m of scan.args) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, false);
+      // A line password: every word behind its first is part of it, never a community, an option or a key number
+      if (scan.rest) {
+        // from a storage word in front of it on, when that word stands in the password again (`password secret manager secret`)
+        const inValue = new Set<string>();
+        for (let m = v; m < tokens.length; m++) inValue.add(tokens[m]?.word ?? '');
+        let from = i + 1;
+        while (from < v && !inValue.has(tokens[from]?.word ?? '')) from++;
+        for (let m = from; m < tokens.length; m++) {
+          if (m === v) continue;
+          add(tokens[m]?.start ?? 0, m, false, false, token.word, false);
+          const last = values[values.length - 1];
+          if (last) last.word = true;
+        }
+      }
       // Behind the name the VRP form would give, where the reading that took it as the name went on
       if (now) next = Math.max(v, scan.also) + 1;
     }
@@ -772,6 +806,15 @@ const findValues = (line: string, context: NodeLineContext, firstOnly = false): 
   if (values.some((v) => v.shown)) {
     const masked = new Set(values.filter((v) => !v.shown).map((v) => v.token));
     if (masked.size > 0) for (const v of values) if (v.shown && masked.has(v.token)) delete v.shown;
+  }
+  // A word with such a reading is a secret in each of its readings
+  if (values.some((v) => v.earlier)) {
+    const earlier = new Set(values.filter((v) => v.earlier).map((v) => v.token));
+    const words = new Set(values.filter((v) => v.word).map((v) => v.token));
+    for (const v of values) {
+      if (earlier.has(v.token)) v.earlier = true;
+      if (words.has(v.token)) v.word = true;
+    }
   }
   values.sort((a, b) => a.at - b.at);
   return { tokens, values };
@@ -975,9 +1018,14 @@ const isAmbiguousValue = (value: string): boolean => {
  * word (`simple`, `cipher`) counts only as the first word of a value, where
  * nothing followed it (`enable password simple`).
  */
-const addPieces = (text: string, into: Set<string>, value: boolean): void => {
+const addPieces = (text: string, into: Set<string>, value: boolean, every = false): void => {
   for (const p of text.split(PIECE_SPLIT)) {
     const piece = asciiLower(p);
+    if (every) {
+      // a word of a line password: masked whatever it looks like
+      if (piece !== '') into.add(piece);
+      continue;
+    }
     if (piece.length < MIN_PIECE || into.has(piece) || (isNumber(piece) && piece.length < MIN_NUMBER_PIECE)) continue;
     if (isNotSecretPiece(piece) || (!value && STORAGE_WORDS.has(piece))) continue;
     into.add(piece);
@@ -1014,7 +1062,7 @@ const secretPiecesOf = (line: string, context: NodeLineContext, whole: boolean, 
     const text = line.slice(value ? value.at : token.start, token.end);
     const raw = pem ? text.replace(PEM_ARMOR, ' ') : text;
     if (value || ambiguous) {
-      addPieces(raw, into, value !== undefined);
+      addPieces(raw, into, value !== undefined, value?.word === true);
       continue;
     }
     // `name=value` settings: the words after the value are other settings
@@ -1130,6 +1178,11 @@ export interface SecretSpan {
   start: number;
   end: number;
   kind: SecretSpanKind;
+  /**
+   * The span is a word of a line password, or the value of a keyword as it was read before the current
+   * rules: a small number there is the secret, not a key number.
+   */
+  earlier?: true;
 }
 
 /** Anchored copies of the constant `BLOBS`: a value that is one blob, whole. */
@@ -1250,7 +1303,8 @@ const valueSpans = (line: string, context: SecretLineContext): SecretSpan[] => {
     const before = tokens[i - 1]?.start ?? -1;
     for (const [start, end] of innerParts(line, value ? value.at : token.start, token.end)) {
       const kind: SecretSpanKind = isBlobValue(line, start, end, before) ? 'blob' : owner.community ? 'community' : 'value';
-      spans.push({ start, end, kind });
+      if (value?.earlier) spans.push({ start, end, kind, earlier: true });
+      else spans.push({ start, end, kind });
     }
   }
   return spans;
@@ -1339,7 +1393,8 @@ const joinSpans = (found: readonly SecretSpan[], values: readonly SecretSpan[]):
     if (!head) return;
     const start = head.start;
     const kind = (group.find((s) => s.start === start && s.end === end) ?? group.find((s) => s.kind === 'url-password' || s.kind === 'xml') ?? head).kind;
-    out.push({ start, end, kind });
+    if (group.some((s) => s.earlier)) out.push({ start, end, kind, earlier: true });
+    else out.push({ start, end, kind });
   };
   for (const span of [...values, ...found].sort((a, b) => a.start - b.start)) {
     if (group.length > 0 && span.start < end) {

@@ -497,7 +497,7 @@ export class Analyser {
       }
       const value = text.slice(span.start, span.end);
       const keyId =
-        (isSmallNumber(value) && this.#isKeyId(text, span.start, span.end, spans[k - 1]?.end ?? -1, k + 1 < spans.length)) ||
+        (!span.earlier && isSmallNumber(value) && this.#isKeyId(text, span.start, span.end, spans[k - 1]?.end ?? -1, k + 1 < spans.length)) ||
         (isNumberUpTo(value, NTP_KEY_DIGITS) && isNtpKeyNumber(text, span.start));
       this.#secret(claims, text, span.start, span.end, span.kind, keyId);
     }

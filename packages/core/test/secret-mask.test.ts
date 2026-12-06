@@ -1196,7 +1196,8 @@ describe('a keyword behind a value that moved is still read', () => {
         `line vty 0 4\n password operator trap-community trap-community ${C}\n`,
         `password ${M}`,
         `Line "password ${M} ${M} ${M} ${M}" (raw password ${M} ${M} ${M} ${M}) has value ${M} ${M} ${M} ${M}`,
-        'line vty 0 4\n password sfsecret-1 sfsecret-2 sfsecret-2 sfcommunity-1\n',
+        // every word of a line password is a password word, never a community
+        'line vty 0 4\n password sfsecret-1 sfsecret-2 sfsecret-2 sfsecret-3\n',
       ],
     ];
     for (const [vendor, config, id, message, sanitised] of cases) {
@@ -1529,5 +1530,109 @@ describe('default community names: split statements and shared words', () => {
     expect(maskSecretWords(host)).toBe(host);
     expect(secretSpans(host)).toEqual([]);
     expect(ids('cisco-ios', `${host}\n`)).toEqual([host]);
+  });
+});
+
+describe('a line password is masked whole in every path', () => {
+  type Context = { snmp?: boolean; nested?: boolean };
+  const spans = (line: string, context?: Context): string[] => secretSpans(line, context).map((s) => line.slice(s.start, s.end));
+
+  // Inside a section the value of `password` may hold spaces (`line vty 0 4` > `password operator 52`): every
+  // word from its first on is the password, a short number and a keyword too. Before, the user level was shown
+  // and the number replaced; no word of it is shown now.
+  const sections: Array<[string, string, string]> = [
+    ['cisco-ios', 'line vty 0 4\n password operator 52\n', 'line vty 0 4\n password sfsecret-1 sfsecret-2\n'],
+    ['cisco-ios', 'line vty 0 4\n password manager 7\n', 'line vty 0 4\n password sfsecret-1 sfsecret-2\n'],
+    ['cisco-ios', 'line con 0\n password port-access 123\n', 'line con 0\n password sfsecret-1 sfsecret-2\n'],
+    ['cisco-ios', 'interface Gi0/1\n password port-access 123\n', 'interface Gi0/1\n password sfsecret-1 sfsecret-2\n'],
+    ['cisco-nxos', 'line vty\n  password operator 52\n', 'line vty\n  password sfsecret-1 sfsecret-2\n'],
+    ['arista-eos', 'management console\n   password manager 7\n', 'management console\n   password sfsecret-1 sfsecret-2\n'],
+    ['huawei-vrp', 'user-interface vty 0 4\n password operator 52\n', 'user-interface vty 0 4\n password sfsecret-1 sfsecret-2\n'],
+    [
+      'juniper-junos',
+      'system {\n    login {\n        password operator 52;\n    }\n}\n',
+      'system {\n    login {\n        password sfsecret-1 sfsecret-2;\n    }\n}\n',
+    ],
+    ['cisco-ios', 'line vty 0 4\n password foo 52\n', 'line vty 0 4\n password sfsecret-1 sfsecret-2\n'],
+    ['cisco-ios', 'line vty 0 4\n password secret manager secret\n', 'line vty 0 4\n password sfsecret-1 sfsecret-2 sfsecret-1\n'],
+    ['cisco-ios', 'line vty 0 4\n password my secret 9 words\n', 'line vty 0 4\n password sfsecret-1 sfsecret-2 sfsecret-3 sfsecret-4\n'],
+    ['cisco-ios', 'line vty 0 4\n password snmp-server community public\n', 'line vty 0 4\n password sfsecret-1 sfsecret-2 sfsecret-3\n'],
+  ];
+
+  test('the sanitiser replaces every word of it, with both keepText values', () => {
+    for (const [vendor, config, expected] of sections) {
+      for (const keepText of [false, true]) {
+        expect(sanitizeConfig(config, { vendorId: vendor, keepText }).text, `${config} keepText=${keepText}`).toBe(expected);
+      }
+    }
+    // a storage word in front of the value stays, as before
+    expect(sanitizeConfig('line vty 0 4\n password 7 094F471A1A0A\n login\n', { vendorId: 'cisco-ios' }).text).toMatch(/^line vty 0 4\n password 7 \S+\n login\n$/);
+  });
+
+  test('the engine: node id and message show no word of it', () => {
+    for (const [vendor, config] of sections) {
+      const results = new RuleEngine().run(parse(vendor, config), [echo]).filter((r) => r.nodeId.startsWith('password'));
+      expect(results.length, config).toBe(1);
+      const words = (/password (.*?);?\n/.exec(config)?.[1] ?? '').split(' ');
+      const masks = words.map(() => M).join(' ');
+      expect(results[0]?.nodeId, config).toBe(`password ${M}`);
+      expect(results[0]?.message, config).toBe(`Line "password ${masks}" (raw password ${masks}${config.includes(';') ? ';' : ''}) has value ${masks}`);
+    }
+  });
+
+  test('maskSecretText, maskSecretWords and secretSpans', () => {
+    const rows: Array<[string, string, string, string[]]> = [
+      ['password operator 52', `password ${M}`, `password ${M} ${M}`, ['operator', '52']],
+      ['password manager 7', `password ${M}`, `password ${M} ${M}`, ['manager', '7']],
+      ['password port-access 123', `password ${M}`, `password ${M} ${M}`, ['port-access', '123']],
+      ['password my secret 9 words', `password ${M}`, `password ${M} ${M} ${M} ${M}`, ['my', 'secret', '9', 'words']],
+      ['password operator community public', `password ${M}`, `password ${M} ${M} ${M}`, ['operator', 'community', 'public']],
+      ['password 7 key 52', `password 7 key ${M}`, `password 7 key ${M}`, ['52']],
+      // a storage word in front that stands in the password again is part of it, with every word behind it
+      ['password secret manager secret', `password ${M}`, `password ${M} ${M} ${M}`, ['secret', 'manager', 'secret']],
+      ['password cipher 7 zqword cipher', `password ${M}`, `password ${M} ${M} ${M} ${M}`, ['cipher', '7', 'zqword', 'cipher']],
+    ];
+    for (const [line, text, words, parts] of rows) {
+      for (const [shape, context] of [
+        [line, { nested: true }],
+        [` ${line}`, undefined],
+        [line, { snmp: true, nested: true }],
+      ] as Array<[string, Context | undefined]>) {
+        const lead = shape.startsWith(' ') ? ' ' : '';
+        expect(maskSecretText(shape, context), shape).toBe(lead + text);
+        expect(maskSecretWords(shape, context), shape).toBe(lead + words);
+        expect(spans(shape, context), shape).toEqual(parts);
+      }
+    }
+    // such a word is never a key number: the span says so
+    expect(secretSpans('password operator 52', { nested: true }).map((s) => s.earlier ?? false)).toEqual([true, true]);
+    expect(sanitizeConfig('line vty 0 4\n password "52" zqword\n', { vendorId: 'cisco-ios' }).text).toBe('line vty 0 4\n password "sfsecret-1" sfsecret-2\n');
+    // at top level the first word is the user level, as before
+    expect(maskSecretWords('password operator plaintext S3cret-Example', { nested: false })).toBe(`password operator plaintext ${M}`);
+  });
+
+  test('top level: a short number that the earlier reading took for a value is replaced by the sanitiser', () => {
+    for (const [vendor, config, expected] of [
+      ['aruba-aosswitch', 'password all authentication-mode 4\n', 'password all sfsecret-1 sfsecret-2\n'],
+      ['huawei-vrp', 'undo snmp-agent community read authentication-mode 4\n', 'undo snmp-agent community read sfcommunity-1 sfsecret-1\n'],
+      ['aruba-aosswitch', 'password manager manager 4\n', 'password manager sfsecret-1 sfsecret-2\n'],
+    ] as Array<[string, string, string]>) {
+      for (const keepText of [false, true]) expect(sanitizeConfig(config, { vendorId: vendor, keepText }).text, config).toBe(expected);
+    }
+  });
+
+  test('a number in the place of a key number behind a user level is shown by maskSecretText, as behind manager', () => {
+    // pinned so that a change is deliberate: the line is cut at the value, and the number is a key number by the tables
+    expect(maskSecretText('password all 52 sha1 zqval')).toBe(`password all 52 sha1 ${M}`);
+    expect(maskSecretText('password manager 52 sha1 zqval')).toBe(`password manager 52 sha1 ${M}`);
+    expect(maskSecretText('undo snmp-agent community read 52 cipher zqval')).toBe(`undo snmp-agent community read 52 cipher ${M}`);
+    // the number as the value itself is masked
+    expect(maskSecretText('password all 52')).toBe(`password all ${M}`);
+  });
+
+  test('a word behind the value as it was read before is passed over by that scan too', () => {
+    const line = 'complexity usm-community key=zqe2eqv name=zqe3eqv';
+    expect(maskSecretWords(line)).toBe(`complexity usm-community key=${M} ${M}=${M}`);
+    expect(spans(line)).toEqual(['key=zqe2eqv', 'name=zqe3eqv']);
   });
 });
