@@ -555,6 +555,31 @@ describe('playground page (plan 1b Task 4)', () => {
     }
   });
 
+  test('a Tier 1 vendor page leads with its synthetic sample; Cisco IOS also links the hardening checklist', () => {
+    for (const v of DATA.vendors) {
+      const header = between(read(`vendors/${v.id}/index.html`), /<header>/, '</header>');
+      const sample = DATA.playground.samples.find((s) => s.vendorId === v.id);
+      expect({ id: v.id, cta: header.includes(`href="/play/?sample=${sample?.name ?? '?'}">Try a synthetic ${v.shortName} config</a>`) }).toEqual({
+        id: v.id,
+        cta: PLAYGROUND && sample !== undefined,
+      });
+    }
+    const ios = read('vendors/cisco-ios/index.html');
+    expect(ios).toContain('href="/play/?sample=cisco-ios-edge"');
+    expect(ios).toContain('href="https://docs.sentriflow.com.au/guides/cisco-ios-hardening-checklist/"');
+  });
+
+  test('the Cisco IOS sample uses documentation addresses and placeholder secrets only', () => {
+    const text = DATA.playground.samples.find((s) => s.name === 'cisco-ios-edge')?.text ?? '';
+    expect(text).toContain('hostname edge-rtr-01');
+    const addresses = [...text.matchAll(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g)].map((m) => m[0]).filter((a) => !a.startsWith('255.'));
+    expect(addresses.length).toBeGreaterThan(0);
+    for (const a of addresses) expect({ a, doc: /^(?:192\.0\.2|198\.51\.100|203\.0\.113)\./.test(a) }).toEqual({ a, doc: true });
+    const secrets = [...text.matchAll(/\b(?:password|secret)(?: \d)? (\S+)/g)].map((m) => m[1]);
+    expect(secrets.length).toBeGreaterThan(0);
+    for (const s of secrets) expect(['Example-Key-1', 'S3cret-Example']).toContain(s ?? '');
+  });
+
   test('"Open in the playground" only on rule pages whose rule has an example (ruling C5a)', () => {
     const withEx = DATA.rules.find((x) => x.examples !== undefined);
     const without = DATA.rules.find((x) => x.examples === undefined);
@@ -2083,8 +2108,8 @@ describe('titles and descriptions of every indexable page (rulings C2, C3)', () 
     const html = read(pageFile(path));
     const title = decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
     const description = decode(html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
-    if (path === '/') expect(title).toBe('SentriFlow: a linter for network device configs');
-    else expect(title.endsWith(' | SentriFlow')).toBe(true);
+    if (path === '/') expect(title).toBe('Open-Source Network Configuration Linter | SentriFlow');
+    expect(title.endsWith(' | SentriFlow')).toBe(true);
     expect({ path, n: description.length >= 110 && description.length <= 155 }).toEqual({ path, n: true });
   });
 
