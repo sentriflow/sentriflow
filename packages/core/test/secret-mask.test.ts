@@ -653,9 +653,9 @@ describe('access words are skipped once, before the community name', () => {
 
   test('maskSecretWords and secretSpans name the same value', () => {
     // the secret word is masked wherever it stands, the access word spelled like it too
-    expect(maskSecretWords('snmp-agent community read read acl 2001')).toBe(`snmp-agent community ${M} ${M} acl 2001`);
-    expect(secretSpans('snmp-agent community read read acl 2001').map((s) => s.kind)).toEqual(['community']);
-    expect(maskSecretWords('community "read" rwa version both', { snmp: true })).toBe(`community "${M}" rwa version both`);
+    expect(maskSecretWords('snmp-agent community read read acl 2001')).toBe(`snmp-agent community ${M} ${M} ${M} 2001`);
+    expect(secretSpans('snmp-agent community read read acl 2001').map((s) => s.kind)).toEqual(['community', 'community']);
+    expect(maskSecretWords('community "read" rwa version both', { snmp: true })).toBe(`community "${M}" ${M} version both`);
     expect(maskSecretWords('password all plaintext S3cret-Example')).toBe(`password all plaintext ${M}`);
     expect(maskSecretWords('snmp-agent usm-user v3 admin authentication-mode sha')).toBe('snmp-agent usm-user v3 admin authentication-mode sha');
     expect(secretSpans('password complexity')).toEqual([]);
@@ -671,34 +671,89 @@ describe('access words are skipped once, before the community name', () => {
 });
 
 describe('the default SNMP communities public and private are shown', () => {
-  // Well-known defaults, not secrets: a finding names them. Exact value only, in any case
-  const shown: Array<[string, { snmp?: boolean }?]> = [
-    ['snmp-server community public RO 99'],
-    ['snmp-server community private RW'],
-    ['snmp-server community PUBLIC ro'],
-    ['snmp-server community "Private" rw'],
-    ['snmp-server host 192.0.2.1 version 2c public'],
-    ['snmp-agent community read public'],
-    ['snmp-agent community write Private acl 2001'],
-    ['undo snmp-agent community read public'],
-    [' undo community read public', { snmp: true }],
-    [' no community read public', { snmp: true }],
-    ['undo snmp-agent community public'],
-    ['set snmp community public authorization read-only'],
-    ['community "public" r version both', { snmp: true }],
-    ['community public {', { snmp: true }],
-    ['set name "public"', { snmp: true }],
-    ['/snmp community add addresses=::/0 name=public'],
-    ['nv set service snmp-server readonly-community public access any'],
-    ['<snmp-community-string>public</snmp-community-string>'],
+  // Well-known defaults, not secrets: a finding names them. Exact value only, in any case. The name is the one
+  // word shown: the rest of the line is masked as it is for any other community in the same place.
+  const shown: Array<[string, string, string, { snmp?: boolean }?]> = [
+    // [line, the default word as written, maskSecretText]
+    ['snmp-server community public RO 99', 'public', `snmp-server community public ${M}`],
+    ['snmp-server community private RW', 'private', `snmp-server community private ${M}`],
+    ['snmp-server community PUBLIC ro', 'PUBLIC', `snmp-server community PUBLIC ${M}`],
+    ['snmp-server community "Private" rw', 'Private', `snmp-server community "Private" ${M}`],
+    ['snmp-server host 192.0.2.1 version 2c public', 'public', 'snmp-server host 192.0.2.1 version 2c public'],
+    ['snmp-agent community read public', 'public', 'snmp-agent community read public'],
+    ['snmp-agent community write Private acl 2001', 'Private', `snmp-agent community write Private ${M}`],
+    ['undo snmp-agent community read public', 'public', 'undo snmp-agent community read public'],
+    [' undo community read public', 'public', ' undo community read public', { snmp: true }],
+    [' no community read public', 'public', ' no community read public', { snmp: true }],
+    ['undo snmp-agent community public', 'public', 'undo snmp-agent community public'],
+    ['set snmp community public authorization read-only', 'public', `set snmp community public ${M}`],
+    ['community "public" r version both', 'public', `community "public" ${M}`, { snmp: true }],
+    ['community public {', 'public', 'community public {', { snmp: true }],
+    ['community public;', 'public', 'community public;', { snmp: true }],
+    ['set name "public"', 'public', 'set name "public"', { snmp: true }],
+    ['/snmp community add addresses=::/0 name=public', 'public', '/snmp community add addresses=::/0 name=public'],
+    ['nv set service snmp-server readonly-community public access any', 'public', `nv set service snmp-server readonly-community public ${M}`],
+    ['<snmp-community-string>public</snmp-community-string>', 'public', '<snmp-community-string>public</snmp-community-string>'],
   ];
-  for (const [line, context] of shown) {
-    test(`shows: ${line}`, () => {
-      expect(maskSecretText(line, context)).toBe(line);
-      expect(maskSecretWords(line, context)).toBe(line);
-      expect(secretSpans(line, context)).toEqual([]);
+  for (const [line, word, text, context] of shown) {
+    test(`shows the name only: ${line}`, () => {
+      expect(maskSecretText(line, context)).toBe(text);
+      // every other word as for a community that is not a default in the same place
+      const other = line.replace(word, 'S3cretComm');
+      expect(maskSecretWords(line, context)).toBe(maskSecretWords(other, context).replace(M, word));
+      const at = line.indexOf(word);
+      const spans = secretSpans(line, context);
+      expect(spans.some((s) => s.start < at + word.length && s.end > at)).toBe(false);
+      const shift = word.length - 'S3cretComm'.length;
+      const otherSpans = secretSpans(other, context)
+        .filter((s) => !(s.start <= at && s.end >= at + 'S3cretComm'.length))
+        .map((s) => (s.start > at ? { ...s, start: s.start + shift, end: s.end + shift } : s));
+      expect(spans).toEqual(otherSpans);
     });
   }
+
+  test('a secret or word after a default name is masked as before', () => {
+    expect(maskSecretText('snmp-server community public S3cret-Example')).toBe(`snmp-server community public ${M}`);
+    expect(maskSecretWords('snmp-server community public S3cret-Example')).toBe(`snmp-server community public ${M}`);
+    expect(maskSecretWords('snmp-server community PUBLIC view V RO MyAcl')).toBe(`snmp-server community PUBLIC view V RO ${M}`);
+    expect(maskSecretText('snmp-agent community read public alias X')).toBe(`snmp-agent community read public ${M}`);
+    // scanning goes on after a default name: a later keyword's value is masked
+    expect(maskSecretWords('snmp-server community public key zqsecret')).toBe(`snmp-server community public key ${M}`);
+    const keyed = 'snmp-server community public key zqsecret';
+    expect(secretSpans(keyed).map((s) => keyed.slice(s.start, s.end))).toEqual(['zqsecret']);
+  });
+
+  test('a default word that is not the community value stays masked', () => {
+    const cases: Array<[string, string]> = [
+      ['/snmp community add name=public authentication-password=public', `/snmp community add name=public ${M}`],
+      ['/user add name=admin password=public', `/user add name=admin password=${M}`],
+      ['mgmt-user admin root public', `mgmt-user admin root ${M}`],
+      ['configure snmpv3 add community "public" name "S3cret-Example" user "v1v2c_ro"', `configure snmpv3 add community ${M}`],
+      ['configure snmpv3 add community "private" name "lowersecret" user "v1v2c_rw"', `configure snmpv3 add community ${M}`],
+      ['set snmp v3 snmp-community public community-name S3cret-Example security-name u', `set snmp v3 snmp-community ${M}`],
+      ['set snmp v3 snmp-community public security-name u', `set snmp v3 snmp-community ${M}`],
+      ['snmp-server community "public\' RO', `snmp-server community ${M}`],
+      ['snmp-server community ""public"" RO', `snmp-server community ${M}`],
+    ];
+    for (const [line, want] of cases) {
+      expect(maskSecretText(line)).toBe(want);
+      expect(maskSecretWords(line)).not.toMatch(/authentication-password=public|password=public|root public|S3cret-Example/);
+    }
+    expect(maskSecretWords('configure snmpv3 add community "public" name "S3cret-Example" user "u"')).not.toContain('"public"');
+    expect(secretSpans('set snmp v3 snmp-community public community-name S3cret-Example security-name u').length).toBeGreaterThan(0);
+  });
+
+  test('EXOS and Junos index forms: the engine and the sanitiser mask the index and the community', () => {
+    const exos = 'configure snmpv3 add community "public" name "S3cret-Example" user "v1v2c_ro"\n';
+    const junos = 'set snmp v3 snmp-community public community-name S3cret-Example security-name u\n';
+    for (const [vendor, config] of [['extreme-exos', exos], ['juniper-junos', junos]] as const) {
+      const results = JSON.stringify(new RuleEngine().run(parse(vendor, config), [echo]));
+      expect(results, vendor).not.toContain('S3cret-Example');
+      for (const keepText of [false, true]) {
+        expect(sanitizeConfig(config, { vendorId: vendor, keepText }).text, vendor).not.toContain('S3cret-Example');
+      }
+    }
+  });
 
   const masked: Array<[string, string, { snmp?: boolean }?]> = [
     ['snmp-server community public-ro RO', `snmp-server community ${M}`],
@@ -824,8 +879,8 @@ describe('every masking path agrees on nested passwords and VRP option names', (
       expect(p.words).not.toContain(HASH);
       expect(p.spans).toContain(HASH);
     }
-    // before an option word the quoted name stands alone (SR OS `community "read" rwa version both`)
-    expect(maskSecretWords('community "read" rwa version both', { snmp: true })).toBe(`community "${M}" rwa version both`);
+    // before an option word too: the earlier reading took that word as the name (SR OS `community "read" rwa version both`)
+    expect(maskSecretWords('community "read" rwa version both', { snmp: true })).toBe(`community "${M}" ${M} version both`);
   });
 
   test('survivors: negated VRP form only right after snmp-agent or first in its section', () => {
@@ -876,5 +931,84 @@ describe('nested reaches every child the result masker walks', () => {
 
   test('below a bare secret keyword', () => {
     expect(idsOf([node('secret', 0, 'section', [node('password all', 1, 'command')])])).toEqual([`password ${M}`]);
+  });
+});
+
+describe('no path masks less than before', () => {
+  const C = 'zqcanary';
+  const shows = (line: string, context?: { snmp?: boolean; nested?: boolean }): string[] => {
+    const out: string[] = [];
+    if (maskSecretText(line, context).includes(C)) out.push('text');
+    if (maskSecretWords(line, context).includes(C)) out.push('words');
+    const at = line.indexOf(C);
+    if (!secretSpans(line, context).some((s) => s.start <= at && s.end >= at + C.length)) out.push('spans');
+    return out;
+  };
+
+  test('F1: a keyword at an extra value is read too', () => {
+    const cases: Array<[string, { snmp?: boolean; nested?: boolean }?]> = [
+      [` password all authentication-mode ${C}`],
+      [` password all auth sha ${C}`],
+      [`community "read" password ${C}`, { snmp: true }],
+      [`snmp-agent community "read" password ${C}`],
+      [` password operator community ${C}`, { snmp: true }],
+    ];
+    for (const [line, context] of cases) expect(shows(line, context), line).toEqual([]);
+    const results = JSON.stringify(new RuleEngine().run(parse('cisco-ios', `line vty 0 4\n password all authentication-mode ${C}\n`), [echo]));
+    expect(results).not.toContain(C);
+  });
+
+  test('F2: an option word after a storage word is masked', () => {
+    const cases: Array<[string, string, { snmp?: boolean }?]> = [
+      ['snmp-agent community cipher acl', 'acl'],
+      ['snmp-agent community simple view', 'view'],
+      ['community sha acl', 'acl', { snmp: true }],
+      ['trap-community cipher ro', 'ro', { snmp: true }],
+    ];
+    for (const [line, word, context] of cases) {
+      // a 2-letter word is too short to mask in free text (as before); its span still names it
+      if (word.length > 2) expect(maskSecretWords(line, context), line).not.toMatch(new RegExp(`\\b${word}$`));
+      expect(secretSpans(line, context).map((s) => line.slice(s.start, s.end)), line).toContain(word);
+    }
+  });
+
+  test('F3: a value after a storage word and an own skip word is masked', () => {
+    for (const store of ['plaintext', 'sha', '7', 'key', 'cipher']) {
+      expect(shows(`password ${store} manager ${C}`), store).toEqual([]);
+      expect(shows(` password ${store} manager ${C}`), store).toEqual([]);
+    }
+    for (const store of ['cipher', 'sha', 'key']) {
+      expect(shows(`community ${store} read ${C}`, { snmp: true }), store).toEqual([]);
+      expect(shows(`snmp-agent community ${store} read ${C}`), store).toEqual([]);
+    }
+    for (const keepText of [false, true]) {
+      const out = sanitizeConfig(`password plaintext manager ${C}\nsnmp-agent community cipher read ${C}\n`, { vendorId: 'huawei-vrp', keepText }).text;
+      expect(out).not.toContain(C);
+    }
+  });
+
+  // Hand-built trees: the line-section rule reaches every top-level statement after a `line` section
+  const node = (id: string, line: number, children: ConfigNode[] = []): ConfigNode => ({
+    id,
+    type: children.length > 0 ? 'section' : 'command',
+    rawText: id,
+    params: id.split(' '),
+    children,
+    source: 'base',
+    loc: { startLine: line, endLine: line },
+    indent: 0,
+  });
+  const idsOf = (tree: ConfigNode[]): string[] =>
+    new RuleEngine()
+      .run(tree, [echo])
+      .map((r) => r.nodeId)
+      .filter((id) => id.startsWith('password'));
+
+  test('line sections: management console, any case, after other statements and sections', () => {
+    expect(idsOf([node('management console', 0), node('password all', 1)])).toEqual([`password ${M}`]);
+    expect(idsOf([node('Line VTY 0 4', 0), node('password all', 1)])).toEqual([`password ${M}`]);
+    expect(idsOf([node('line vty', 0), node('hostname r1', 1), node('password complexity', 2)])).toEqual([`password ${M}`]);
+    expect(idsOf([node('line vty', 0), node('interface x', 1, [node('description d', 2)]), node('password all', 3)])).toEqual([`password ${M}`]);
+    expect(idsOf([node('hostname r1', 0), node('password all', 1)])).toEqual(['password all']);
   });
 });

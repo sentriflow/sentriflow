@@ -183,12 +183,12 @@ const isCommunityWord = (w: string): boolean =>
 /**
  * The well-known default SNMP communities: not secrets, so a finding names
  * them. The whole value only (`public-ro`, `public1` stay secret), in any
- * case, inside one pair of quotes or before a trailing `;` or `{`.
+ * case, inside one pair of quotes or before a statement's closing `;`.
  */
 const DEFAULT_COMMUNITIES: ReadonlySet<string> = new Set(['public', 'private']);
 const isDefaultCommunity = (value: string): boolean => {
   let v = value;
-  while (v.endsWith(';') || v.endsWith('{')) v = v.slice(0, -1);
+  if (v.endsWith(';')) v = v.slice(0, -1);
   if (v.length >= 2 && (v[0] === '"' || v[0] === "'") && v.endsWith(v[0])) v = v.slice(1, -1);
   return v.length <= 7 && DEFAULT_COMMUNITIES.has(v.toLowerCase());
 };
@@ -357,10 +357,12 @@ interface LineScan {
   /** The line has an `snmp...` word (worked out on first use). */
   snmpLine?: boolean;
   /**
-   * Set by `valueAfter` when a plain VRP line reads `read|write` as the name because an option word
-   * follows it (`snmp-agent community read view`): the reading is unsure, so that word is a value too.
+   * Set by `valueAfter`: where the value of the current keyword starts when read as before these rules
+   * (an own skip word at any position, quoted or not; the VRP community form only on `snmp-agent` lines
+   * or first in a section). When that is further on, it is a value too, so a line is never masked less
+   * than before (`community cipher acl`, `password plaintext manager <v>`, `community "read" <v>`).
    */
-  alsoValue?: number;
+  extra: number[];
 }
 
 const hasSnmpWord = (scan: LineScan): boolean => (scan.snmpLine ??= scan.tokens.some((t) => isSnmpWord(t.word)));
@@ -413,12 +415,16 @@ const valueAfter = (scan: LineScan, i: number): number => {
   let from: number;
   let skip: ReadonlySet<string> = SKIP_ALWAYS;
   let storage = true;
+  /** The skip words and storage reading of the earlier rules (see `LineScan.extra`); the same unless set. */
+  let looseSkip: ReadonlySet<string> | undefined;
+  let looseStorage: boolean | undefined;
   const topLevel = !scan.nested;
   if (word === 'password' && topLevel && (i === 0 || (i === 1 && first === 'no')) && isPasswordPolicy(tokens, i)) return -1;
   if (word === 'password' && i === 0) {
     // `line vty 0 4` > `password all`: inside a section the word is the password
     from = i + 1;
     skip = topLevel ? SKIP_AOS_PASSWORD : SKIP_ALWAYS;
+    looseSkip = SKIP_AOS_PASSWORD;
   } else if (word === 'pre-shared-key') {
     from = i + 1;
     skip = SKIP_IKE;
@@ -448,18 +454,18 @@ const valueAfter = (scan: LineScan, i: number): number => {
         ? first === 'snmp-agent' || (i === 0 && snmp === true)
         : word === 'community' && ((i === 1 && snmp === true) || (i === 2 && tokens[1]?.word === 'snmp-agent'));
     // `read|write` is the name when quoted, before an option (`community read acl 2001`, `community read ro`),
-    // or alone after `undo`/`no` (`undo snmp-agent community read`)
+    // or alone after `undo`/`no` (`undo snmp-agent community read`). Where the earlier reading took the word
+    // after it as the name (`community read view`), that word is a value too (`LineScan.extra`).
     const option = COMMUNITY_OPTIONS.has(tokens[i + 2]?.word ?? '');
     const name = next.quoted || option || (lead === 1 && i + 2 >= tokens.length);
-    // On a plain VRP line the access word is required, so a `read|write` read as the name may be the access
-    // word, and the word after it the name: mask both (`community read view`, `community "read" <v>`)
-    const access = nextWord === 'read' || nextWord === 'write';
-    if (vrp && lead === 0 && access && tokens[i + 2] && (next.quoted ? !option : option)) scan.alsoValue = i + 2;
     if (vrp && !name) skip = SKIP_VRP_COMMUNITY;
     else {
       skip = SKIP_NONE;
       storage = false;
     }
+    const looseVrp = first === 'snmp-agent' || (i === 0 && snmp === true);
+    looseSkip = looseVrp ? SKIP_VRP_COMMUNITY : SKIP_NONE;
+    looseStorage = looseVrp;
   } else if (word === 'encrypted') {
     // EXOS `create account admin NAME encrypted <v>`; not PEM armor (`-----BEGIN ENCRYPTED PRIVATE KEY-----`)
     if (tokens.some((t) => t.word.includes('-----'))) return -1;
@@ -509,7 +515,12 @@ const valueAfter = (scan: LineScan, i: number): number => {
   } else {
     return -1;
   }
-  return skipStorageWords(tokens, from, skip, storage);
+  const v = skipStorageWords(tokens, from, skip, storage, false);
+  if (v >= 0) {
+    const loose = skipStorageWords(tokens, from, looseSkip ?? skip, looseStorage ?? storage, true);
+    if (loose > v) scan.extra.push(loose);
+  }
+  return v;
 };
 
 /** A key number sits before a storage word, an algorithm or another keyword (`1 md5 <v>`, `1 7 <v>`, `1 key-string <v>`). */
@@ -523,21 +534,22 @@ const isKeyNumberBefore = (next: string): boolean => STORAGE_WORDS.has(next) || 
  * right after the keyword and never quoted: after it, the same word is the
  * value (`password manager manager`, `community read read acl 2001`). -1 when
  * the keyword is followed by one skip word only (`password manager`, which
- * prompts for the password).
+ * prompts for the password). `loose`: the earlier reading, where a skip word
+ * counts at any position, quoted or not (`LineScan.extra`).
  */
-const skipStorageWords = (tokens: readonly Token[], from: number, skip: ReadonlySet<string>, storage: boolean): number => {
+const skipStorageWords = (tokens: readonly Token[], from: number, skip: ReadonlySet<string>, storage: boolean, loose: boolean): number => {
   let v = from;
   for (;;) {
     const token = tokens[v];
     if (token === undefined) return v;
     const w = token.word;
     const rest = tokens.length - v;
-    const ownSkip = v === from && !token.quoted && skip.has(w) && !SKIP_ALWAYS.has(w);
+    const ownSkip = (loose || (v === from && !token.quoted)) && skip.has(w) && !SKIP_ALWAYS.has(w);
     if (rest === 1 && ownSkip) return -1;
     if (!storage) return v;
     if (rest >= 3 && SKIP_PAIRS.has(w) && (w !== 'level' || isNumber(tokens[v + 1]?.word ?? ''))) {
       v += 2;
-    } else if (rest >= 2 && tokens[v + 1]?.word !== '' && (STORAGE_WORDS.has(w) || isKeyword(w) || ownSkip || (!token.quoted && SKIP_ALWAYS.has(w)))) {
+    } else if (rest >= 2 && tokens[v + 1]?.word !== '' && (STORAGE_WORDS.has(w) || isKeyword(w) || ownSkip || ((loose || !token.quoted) && SKIP_ALWAYS.has(w)))) {
       v += 1;
     } else if (rest >= 3 && isNumber(w) && isKeyNumberBefore(tokens[v + 1]?.word ?? '')) {
       v += 1;
@@ -612,6 +624,11 @@ interface ValueStart {
   setting: boolean;
   /** The value is an SNMP community. */
   community?: boolean;
+  /**
+   * The value is a default community name (`public`, `private`): that word alone is shown; every other
+   * word of the line is masked as for any other value.
+   */
+  shown?: boolean;
 }
 
 /**
@@ -623,15 +640,26 @@ const findValues = (line: string, context: SecretLineContext, firstOnly = false)
   if (context.snmp !== true && !SECRET_HINT.test(line)) return none;
   const tokens = tokenize(line);
   if (tokens.length === 0) return none;
-  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line) };
-  /** A community whose value (from `at` to the end of its token) is a default one: shown, not a value. */
-  const isDefault = (community: boolean | undefined, token: number, at: number): boolean =>
-    community === true && isDefaultCommunity(line.slice(at, tokens[token]?.end ?? at));
+  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), extra: [] };
+  const values: ValueStart[] = [];
+  /**
+   * A community value (from `at` to the end of its token) that is a default name, and not the index of a
+   * community whose string follows (EXOS `snmpv3 add community <index> name <v>`, Junos
+   * `snmp-community <index> community-name <v>`).
+   */
+  const isShown = (community: boolean, token: number, at: number, keyword: string): boolean =>
+    community &&
+    keyword !== 'snmp-community' &&
+    isDefaultCommunity(line.slice(at, tokens[token]?.end ?? at)) &&
+    !tokens.some((t, k) => k > token && !t.quoted && (t.word === 'name' || t.word === 'community-name'));
+  const add = (at: number, token: number, setting: boolean, community: boolean, keyword = ''): void => {
+    const value: ValueStart = { at, token, setting, community };
+    if (isShown(community, token, at, keyword)) value.shown = true;
+    values.push(value);
+  };
   const host = snmpHostValue(tokens);
   const fixed = [host, positionalValue(tokens)].filter((v) => v >= 0);
-  const values: ValueStart[] = fixed
-    .map((v) => ({ at: tokens[v]?.start ?? 0, token: v, setting: false, community: v === host }))
-    .filter((v) => !isDefault(v.community, v.token, v.at));
+  for (const v of fixed) add(tokens[v]?.start ?? 0, v, false, v === host);
   let community: boolean | undefined;
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
@@ -646,34 +674,26 @@ const findValues = (line: string, context: SecretLineContext, firstOnly = false)
       const isCommunity = name === 'community' || name === 'name' ? (community ??= snmpCommunity(tokens, scan.snmp)) : isCommunityWord(name);
       if (isCommunity || isSecretSetting(name)) {
         const at = line.indexOf('=', token.start) + 1;
-        if (at > 0 && at < token.end && !isDefault(isCommunity, i, at)) values.push({ at, token: i, setting: true, community: isCommunity });
+        if (at > 0 && at < token.end) add(at, i, true, isCommunity);
       }
       continue;
     }
     if (scan.snmp === true && token.word === 'name' && tokens[i - 1]?.word === 'set' && tokens[i + 1]) {
       // FortiGate `config system snmp community` > `edit 1` > `set name "public"`
-      const at = tokens[i + 1]?.start ?? 0;
-      if (!isDefault(true, i + 1, at)) values.push({ at, token: i + 1, setting: false, community: true });
+      add(tokens[i + 1]?.start ?? 0, i + 1, false, true);
       i += 1;
       continue;
     }
     if (!mayStartSecret(token.word)) continue;
-    scan.alsoValue = undefined;
+    scan.extra = [];
     const v = valueAfter(scan, i);
     if (v >= 0 && v < tokens.length) {
       // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
       const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
-      const at = tokens[v]?.start ?? 0;
-      if (!isDefault(isCommunityKeyword, v, at)) values.push({ at, token: v, setting: false, community: isCommunityKeyword });
-      let last = v;
-      // A nested `password <level> ... <v>` masks at least what the top-level reading masks
-      const top = scan.nested && token.word === 'password' && i === 0 ? valueAfter({ ...scan, nested: false }, i) : -1;
-      const more = [scan.alsoValue ?? -1, top].filter((m) => m > v && m < tokens.length);
-      for (const m of more) {
-        values.push({ at: tokens[m]?.start ?? 0, token: m, setting: false, community: isCommunityKeyword });
-        last = Math.max(last, m);
-      }
-      i = last;
+      add(tokens[v]?.start ?? 0, v, false, isCommunityKeyword, token.word);
+      // The earlier reading's value (`LineScan.extra`); scanning goes on from `v`, so a keyword there is read too
+      for (const m of scan.extra) if (m > v && m < tokens.length) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word);
+      i = v;
     }
   }
   values.sort((a, b) => a.at - b.at);
@@ -684,8 +704,25 @@ const findValues = (line: string, context: SecretLineContext, firstOnly = false)
  * Offset in `line` where its secret value starts (the value runs to the end
  * of the line), or -1 when the line holds no secret keyword.
  */
-export const secretValueOffset = (line: string, context: SecretLineContext = {}): number =>
-  findValues(line, context, true).values[0]?.at ?? -1;
+export const secretValueOffset = (line: string, context: SecretLineContext = {}): number => {
+  const { tokens, values } = findValues(line, context, true);
+  return maskStart(tokens, values);
+};
+
+/**
+ * Where masking to the end of the line starts: the first value, or after it when it is a default
+ * community name (`snmp-server community public ****`); -1 when nothing follows a default name.
+ */
+const maskStart = (tokens: readonly Token[], values: readonly ValueStart[]): number => {
+  const first = values[0];
+  if (!first) return -1;
+  if (!first.shown) return first.at;
+  for (let k = first.token + 1; k < tokens.length; k++) {
+    const token = tokens[k];
+    if (token && token.word !== '') return token.start;
+  }
+  return -1;
+};
 
 // ---------------------------------------------------------------------------
 // Secrets masked anywhere
@@ -885,6 +922,7 @@ const secretPiecesOf = (line: string, context: SecretLineContext, whole: boolean
     const token = tokens[i];
     if (!token) break;
     const value = starts.get(i);
+    if (value?.shown) continue; // a default community name is the one word shown
     const text = line.slice(value ? value.at : token.start, token.end);
     const raw = pem ? text.replace(PEM_ARMOR, ' ') : text;
     if (value || ambiguous) {
@@ -896,7 +934,7 @@ const secretPiecesOf = (line: string, context: SecretLineContext, whole: boolean
     const bare = raw.replace(/^["']|["';{]+$/g, '');
     if (!OPTION_WORD.test(bare)) addPieces(raw, into, false);
   }
-  return firstValue.at;
+  return maskStart(tokens, values);
 };
 
 /** A word that starts or ends with punctuation (`s3cret.`). */
@@ -1112,6 +1150,7 @@ const valueSpans = (line: string, context: SecretLineContext): SecretSpan[] => {
     const value = starts.get(i);
     if (value) {
       owner = value;
+      if (value.shown) continue; // a default community name is the one word shown
     } else if (i >= comment) {
       continue;
     } else if (!ambiguous) {
