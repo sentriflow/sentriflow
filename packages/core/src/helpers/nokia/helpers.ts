@@ -3,6 +3,7 @@
 
 import type { ConfigNode } from '../../types/ConfigNode';
 import { hasChildCommand, getChildCommand, getChildCommands } from '../common/helpers';
+import { collapseStatementSpacing } from '../../parser/Sanitizer';
 
 // Re-export common helpers for convenience
 export { hasChildCommand, getChildCommand, getChildCommands } from '../common/helpers';
@@ -11,7 +12,8 @@ export { hasChildCommand, getChildCommand, getChildCommands } from '../common/he
  * A statement's words, lower-cased: `id`, where each run of spaces and tabs
  * outside quoted strings is one space, so `no  shutdown` reads as
  * `no shutdown`. The helpers match on this, not on `rawText`, which keeps
- * the line as written.
+ * the line as written (`getAdminState` alone also reads the line of a block
+ * written on one line).
  */
 const textOf = (node: ConfigNode | undefined): string => node?.id?.toLowerCase() ?? '';
 
@@ -31,10 +33,10 @@ export const getAdminState = (node: ConfigNode): 'enable' | 'disable' | undefine
   }
   if (state) return state;
 
-  // A compact block written on one line (`lag 1 { admin-state enable lacp { ... } }`):
-  // the parser does not split its statements, so the line as written is read,
-  // as before. Only here does a helper match on `rawText`.
-  const nodeText = node?.rawText?.toLowerCase() ?? '';
+  // A block written on one line with its statements (`lag 1 { admin-state
+  // enable lacp { ... } }`): a statement followed by a nested block is not
+  // split from it, so the line is read, with its spacing collapsed as in `id`.
+  const nodeText = collapseStatementSpacing(node?.rawText ?? '').toLowerCase();
   if (nodeText.includes('admin-state enable') || nodeText.includes('admin-state up')) return 'enable';
   if (nodeText.includes('admin-state disable')) return 'disable';
   return undefined;

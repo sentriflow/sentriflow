@@ -333,3 +333,39 @@ describe('respaced statements', () => {
         expect(hasTacacsConfig(find(nodes, 'security'))).toBe(true);
     });
 });
+
+// A statement written after the `{` of a block on the block's line is a child
+// of that block with its own `id`; 0.16.0 read the child's line, which is the
+// whole block, and missed each of these.
+describe('statements of a block written on one line', () => {
+    test('shutdown', () => {
+        const bgp = find(parse('configure {\n    router "Base" {\n        bgp { shutdown }\n    }\n}\n'), 'bgp');
+        expect(isShutdown(bgp)).toBe(true);
+    });
+
+    test('port mode', () => {
+        const port = find(parse('configure {\n    port 1/1/1 {\n        ethernet { mode network }\n    }\n}\n'), 'port');
+        expect(getPortMode(port)).toBe('network');
+    });
+
+    test('interface port and address', () => {
+        const ifc = find(parse('configure {\n    router "Base" {\n        interface "to-P1" { port 1/1/1 }\n    }\n}\n'), 'interface');
+        expect(hasPortAssignment(ifc)).toBe(true);
+        expect(getPortAssignment(ifc)).toBe('1/1/1');
+        const addressed = find(parse('configure {\n    router "Base" {\n        interface "to-P2" { address 192.0.2.1/31 }\n    }\n}\n'), 'interface');
+        expect(hasIpAddress(addressed)).toBe(true);
+        expect(getIpAddress(addressed)).toBe('192.0.2.1/31');
+    });
+
+    test('SAP', () => {
+        const ifc = find(parse('configure {\n    service {\n        ies "10" {\n            interface "to-CE1" { sap 1/1/1:200 { } }\n        }\n    }\n}\n'), 'interface');
+        expect(hasSap(ifc)).toBe(true);
+        expect(getSapId(ifc)).toBe('1/1/1:200');
+    });
+
+    test('customer', () => {
+        const vprn = find(parse('configure {\n    service {\n        vprn "CUST-A" { customer "1" }\n    }\n}\n'), 'vprn');
+        expect(hasCustomer(vprn)).toBe(true);
+        expect(getCustomerId(vprn)).toBe('1');
+    });
+});
