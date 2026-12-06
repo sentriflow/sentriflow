@@ -16,7 +16,7 @@ import type { DeclarativeRule, DeclarativeCheck } from '../types/DeclarativeRule
 import { type ExpressionEvaluator, createExpressionEvaluator } from '../json-rules/ExpressionEvaluator';
 import { compileRulePattern, testRulePattern } from '../json-rules/SafeRegex';
 import { RuleCompileError, abortedRuleResult } from '../json-rules/RuleErrors';
-import { idMatchesSelector } from './selector';
+import { selectorText } from './selector';
 
 /**
  * Compiles a DeclarativeRule into an IRule with a safe check function.
@@ -167,29 +167,18 @@ export class SandboxedExecutor {
                 return !node.id.includes(check.text);
 
             case 'child_exists':
-                return node.children.some(c =>
-                    idMatchesSelector(c.id, check.selector)
-                );
+                return childrenMatching(node, check.selector).length > 0;
 
             case 'child_not_exists':
-                return !node.children.some(c =>
-                    idMatchesSelector(c.id, check.selector)
-                );
+                return childrenMatching(node, check.selector).length === 0;
 
             case 'child_matches': {
                 const regex = this.getRegex(check.pattern, check.flags);
-                const matchingChildren = node.children.filter(c =>
-                    idMatchesSelector(c.id, check.selector)
-                );
-                return matchingChildren.some(c => testRulePattern(regex, c.id));
+                return childrenMatching(node, check.selector).some(c => testRulePattern(regex, c.id));
             }
 
-            case 'child_contains': {
-                const containsChildren = node.children.filter(c =>
-                    idMatchesSelector(c.id, check.selector)
-                );
-                return containsChildren.some(c => c.id.includes(check.text));
-            }
+            case 'child_contains':
+                return childrenMatching(node, check.selector).some(c => c.id.includes(check.text));
 
             case 'and':
                 return check.conditions.every(c => this.evaluateCondition(c, node));
@@ -208,6 +197,15 @@ export class SandboxedExecutor {
                 throw new Error(`Unknown check type '${String((check as { type?: unknown }).type)}'`);
         }
     }
+}
+
+/**
+ * Children whose id starts with `selector`, compared like a rule selector
+ * (`idMatchesSelector`), with the selector normalised once.
+ */
+function childrenMatching(node: ConfigNode, selector: string): ConfigNode[] {
+    const prefix = selectorText(selector);
+    return node.children.filter(c => selectorText(c.id).startsWith(prefix));
 }
 
 /**

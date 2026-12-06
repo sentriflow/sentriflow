@@ -2,6 +2,7 @@
 // MikroTik RouterOS-specific helper functions
 
 import type { ConfigNode } from '../../types/ConfigNode';
+import { selectorText } from '../../engine/selector';
 import { parseIp, prefixToMask } from '../common/helpers';
 import { escapeRegExp } from '../common/internal';
 
@@ -260,8 +261,8 @@ export const getSetCommands = (node: ConfigNode): ConfigNode[] => {
  * Example: isPathBlock(node, '/ip firewall filter') checks if node.id matches
  */
 export const isPathBlock = (node: ConfigNode, path: string): boolean => {
-  const nodeId = node.id.toLowerCase().trim();
-  const targetPath = path.toLowerCase().trim();
+  const nodeId = selectorText(node.id.trim());
+  const targetPath = selectorText(path.trim());
   return nodeId === targetPath || nodeId.startsWith(targetPath + ' ');
 };
 
@@ -271,7 +272,7 @@ export const isPathBlock = (node: ConfigNode, path: string): boolean => {
 export const findPathBlock = (node: ConfigNode, pathPrefix: string): ConfigNode | undefined => {
   if (!node?.children) return undefined;
   return node.children.find((child) =>
-    child?.id?.toLowerCase().trim().startsWith(pathPrefix.toLowerCase())
+    child?.id !== undefined && selectorText(child.id.trim()).startsWith(selectorText(pathPrefix))
   );
 };
 
@@ -281,7 +282,7 @@ export const findPathBlock = (node: ConfigNode, pathPrefix: string): ConfigNode 
 export const findPathBlocks = (node: ConfigNode, pathPrefix: string): ConfigNode[] => {
   if (!node?.children) return [];
   return node.children.filter((child) =>
-    child?.id?.toLowerCase().trim().startsWith(pathPrefix.toLowerCase())
+    child?.id !== undefined && selectorText(child.id.trim()).startsWith(selectorText(pathPrefix))
   );
 };
 

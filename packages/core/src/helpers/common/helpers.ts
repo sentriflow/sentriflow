@@ -2,6 +2,7 @@
 // Common helper functions used across vendor-specific rules
 
 import type { ConfigNode } from '../../types/ConfigNode';
+import { selectorText } from '../../engine/selector';
 
 // Re-export validation helpers for convenience
 export {
@@ -82,20 +83,22 @@ export const maskToPrefix = (mask: number): number => {
 };
 
 /**
- * Check if a node has a specific child command (case-insensitive prefix match).
+ * Check if a node has a specific child command (case-insensitive prefix match,
+ * compared like a rule selector: a run of whitespace counts as one space).
  * @param node The parent ConfigNode
  * @param prefix The command prefix to search for
  * @returns true if a matching child exists, false if node/children is nullish
  */
 export const hasChildCommand = (node: ConfigNode, prefix: string): boolean => {
   if (!node?.children || !prefix) return false;
+  const want = selectorText(prefix);
   return node.children.some((child) =>
-    child?.id?.toLowerCase().startsWith(prefix.toLowerCase()) ?? false
+    child?.id !== undefined && selectorText(child.id).startsWith(want)
   );
 };
 
 /**
- * Get a child command's node if it exists.
+ * Get a child command's node if it exists (matched like {@link hasChildCommand}).
  * @param node The parent ConfigNode
  * @param prefix The command prefix to search for
  * @returns The matching child node, or undefined if not found or node is nullish
@@ -105,13 +108,14 @@ export const getChildCommand = (
   prefix: string
 ): ConfigNode | undefined => {
   if (!node?.children || !prefix) return undefined;
+  const want = selectorText(prefix);
   return node.children.find((child) =>
-    child?.id?.toLowerCase().startsWith(prefix.toLowerCase()) ?? false
+    child?.id !== undefined && selectorText(child.id).startsWith(want)
   );
 };
 
 /**
- * Get all child commands matching a prefix.
+ * Get all child commands matching a prefix (matched like {@link hasChildCommand}).
  * @param node The parent ConfigNode
  * @param prefix The command prefix to search for
  * @returns Array of matching child nodes, empty array if node is nullish
@@ -121,8 +125,9 @@ export const getChildCommands = (
   prefix: string
 ): ConfigNode[] => {
   if (!node?.children || !prefix) return [];
+  const want = selectorText(prefix);
   return node.children.filter((child) =>
-    child?.id?.toLowerCase().startsWith(prefix.toLowerCase()) ?? false
+    child?.id !== undefined && selectorText(child.id).startsWith(want)
   );
 };
 
@@ -245,7 +250,8 @@ export const findParentSection = (
  */
 export const isInterfaceDefinition = (node: ConfigNode): boolean => {
   if (!node?.id) return false;
-  const id = node.id.toLowerCase();
+  // Compared like a selector: `interface\tGi1` is an interface header too.
+  const id = selectorText(node.id);
 
   // Must be a section type (has children or is a block)
   if (node.type !== 'section') {

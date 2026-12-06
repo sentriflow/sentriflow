@@ -2,6 +2,7 @@
 // Huawei VRP-specific helper functions
 
 import type { ConfigNode } from '../../types/ConfigNode';
+import { idMatchesSelector } from '../../engine/selector';
 import { hasChildCommand, getChildCommand, getChildCommands } from '../common/helpers';
 
 // Re-export common helpers for convenience
@@ -336,7 +337,7 @@ export const hasAclInbound = (node: ConfigNode): boolean => {
  */
 export const findStanza = (node: ConfigNode, stanzaName: string): ConfigNode | undefined => {
   if (!node?.id) return undefined;
-  if (node.id.toLowerCase().startsWith(stanzaName.toLowerCase())) {
+  if (idMatchesSelector(node.id, stanzaName)) {
     return node;
   }
   if (!node?.children) return undefined;
@@ -353,7 +354,7 @@ export const findStanza = (node: ConfigNode, stanzaName: string): ConfigNode | u
 export const findStanzas = (node: ConfigNode, stanzaName: string): ConfigNode[] => {
   const results: ConfigNode[] = [];
   if (!node?.id) return results;
-  if (node.id.toLowerCase().startsWith(stanzaName.toLowerCase())) {
+  if (idMatchesSelector(node.id, stanzaName)) {
     results.push(node);
   }
   if (!node?.children) return results;

@@ -2,6 +2,7 @@
 // NVIDIA Cumulus Linux-specific helper functions
 
 import type { ConfigNode } from '../../types/ConfigNode';
+import { selectorText } from '../../engine/selector';
 import { hasChildCommand, getChildCommand, parseIp, prefixToMask } from '../common/helpers';
 
 /**
@@ -232,7 +233,7 @@ export const findStanza = (
  */
 export const findStanzasByPrefix = (node: ConfigNode, prefix: string): ConfigNode[] => {
   return node.children.filter((child) =>
-    child.id.toLowerCase().startsWith(prefix.toLowerCase())
+    selectorText(child.id).startsWith(selectorText(prefix))
   );
 };
 
