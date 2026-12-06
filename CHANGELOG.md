@@ -32,12 +32,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Rule pages:** 72 Aruba rules (AOS-CX, AOS-Switch, AOS 8) described from the AOS-CX 10.13, AOS-S 16.11 and AOS 8 guides, 40 with a checked explanation; 15 rules marked with a known issue.
 - **Rule pages:** 40 Huawei VRP rules described from Huawei's S Series Switches Security Hardening Guide and the S5700 and S6700 V200R024C10 configuration guides, 24 with a checked explanation; 6 rules marked with a known issue.
 - **Rule pages (Cisco NX-OS):** 40 NX-OS rules described from Cisco's Nexus 9000 NX-OS 10.6(x) guides and the NX-OS Hardening Guide, 35 with a checked explanation; 2 marked with a known issue; the NX-OS sentences of seven IOS rules that also run on NX-OS checked against the same guides.
+- Findings now show the default SNMP community names `public` and `private` where they are the community value, and only there: not in a statement cut from the tail of another value, and not where the word could also be read as something else. Everything else on the line stays masked as before, any other community name is still masked, and a password or key spelled `public` or `private` stays masked.
+- The SARIF fingerprints of findings on lines with these words change with their messages (ARU-HARD-002, AOSSW-SEC-004, CISCO-SEC-001, HUAWEI-SYS-006, HUAWEI-SYS-003, NET-SEC-001 on line passwords, the default-community rules, and any rule that quotes such a line).
 
 ### Fixed
 
 - Brace-form VyOS configurations with no `;`-terminated statements are detected as VyOS instead of JunOS. This fixes the known issue of 0.11.0 that some brace-form VyOS files were detected as Junos.
 - ArubaOS configurations whose only marker is a `version 6.x` or `version 8.x` line are detected as ArubaOS instead of Cisco IOS.
 - AOS-Switch exports whose editor header names a part number with two leading letters (`; JL322A Configuration Editor`) are detected as AOS-Switch instead of Cisco IOS.
+- Secret masking no longer hides words that are not secrets in top-level statements: the AOS-CX `password complexity` context, IOS `password encryption aes`, and the AOS-Switch user level `all` in `password all`. It also no longer hides an SNMPv3 algorithm with no key after it (VRP `authentication-mode sha`, `authentication-mode md5 privacy-mode des56`). A `password` line inside a section (`line vty`, `management console`), and any top-level `password` line that follows such a section in the same file, has every word from its value on masked as the password. A secret after any of these words stays masked.
+- The community name on a VRP `undo community read|write <name>` or `undo snmp-agent community read|write <name>` line is now masked; before, the access word was masked and the name printed.
+- A password or community spelled like the user level or access word in front of it is now masked (`password manager manager`, `snmp-agent community read read acl 2001`, a quoted `"read"`). Where a word could be either the access word or the name, both are masked. A keyword after a user level or access word still has its value masked (`password all authentication-mode <v>`, `undo snmp-agent community read auth sha <v>`), and so has the argument of `user-name` or `type` there. After `undo` or `no`, a word other than `read` or `write` is masked as the community name, as before. No line is masked less than before.
 
 ## [0.15.0] - 2026-12-05
 
