@@ -803,7 +803,7 @@ describe('every masking path agrees on nested passwords and VRP option names', (
     spans: secretSpans(line, context).map((s) => line.slice(s.start, s.end)),
   });
 
-  test('N1: a line password that is not indented, sanitiser (both keepText values) and engine', () => {
+  test('a line password that is not indented, sanitiser (both keepText values) and engine', () => {
     const cases: Array<[string, string]> = [
       ['cisco-ios', 'hostname r1\nline vty 0 4\npassword all\nlogin\n'],
       ['cisco-ios', 'hostname r1\nline con 0\npassword complexity\n'],
@@ -826,7 +826,7 @@ describe('every masking path agrees on nested passwords and VRP option names', (
     }
   });
 
-  test('N1: nested context in every path; top level and an NX-OS file without line sections keep the word', () => {
+  test('nested context in every path; top level and an NX-OS file without line sections keep the word', () => {
     for (const line of ['password all', 'password complexity', 'password encryption aes']) {
       const p = paths(line, { nested: true });
       expect(p.text).toBe(`password ${M}`);
@@ -838,7 +838,7 @@ describe('every masking path agrees on nested passwords and VRP option names', (
     expect(sanitizeConfig('password all\n', { vendorId: 'aruba-aosswitch' }).text).toBe('password all\n');
   });
 
-  test('N2: a plain VRP line with an option word after read|write masks both words in every path', () => {
+  test('a plain VRP line with an option word after read|write masks both words in every path', () => {
     for (const option of ['version', 'clients', 'authorization', 'acl', 'read-only', 'view']) {
       const line = `snmp-agent community read ${option}`;
       const p = paths(line);
@@ -855,7 +855,7 @@ describe('every masking path agrees on nested passwords and VRP option names', (
     }
   });
 
-  test('N3: nested output masks at least what top-level output masks', () => {
+  test('nested output masks at least what top-level output masks', () => {
     const hashLine = ` password operator sha1 ${HASH}`;
     for (const context of [undefined, { nested: true }]) {
       const p = paths(hashLine, context);
@@ -875,7 +875,7 @@ describe('every masking path agrees on nested passwords and VRP option names', (
     }
   });
 
-  test('N2: a quoted access word as the name, then a word that is not an option: both masked', () => {
+  test('a quoted access word as the name, then a word that is not an option: both masked', () => {
     for (const line of [` community "read" ${HASH}`, `community "write" ${HASH}`]) {
       const p = paths(line, { snmp: true });
       expect(p.text).not.toContain(HASH);
@@ -948,7 +948,7 @@ describe('no path masks less than before', () => {
     return out;
   };
 
-  test('F1: a keyword at an extra value is read too', () => {
+  test('a keyword at an extra value is read too', () => {
     const cases: Array<[string, { snmp?: boolean; nested?: boolean }?]> = [
       [` password all authentication-mode ${C}`],
       [` password all auth sha ${C}`],
@@ -961,7 +961,7 @@ describe('no path masks less than before', () => {
     expect(results).not.toContain(C);
   });
 
-  test('F2: an option word after a storage word is masked', () => {
+  test('an option word after a storage word is masked', () => {
     const cases: Array<[string, string, { snmp?: boolean }?]> = [
       ['snmp-agent community cipher acl', 'acl'],
       ['snmp-agent community simple view', 'view'],
@@ -975,7 +975,7 @@ describe('no path masks less than before', () => {
     }
   });
 
-  test('F3: a value after a storage word and an own skip word is masked', () => {
+  test('a value after a storage word and an own skip word is masked', () => {
     for (const store of ['plaintext', 'sha', '7', 'key', 'cipher']) {
       expect(shows(`password ${store} manager ${C}`), store).toEqual([]);
       expect(shows(` password ${store} manager ${C}`), store).toEqual([]);
@@ -1022,15 +1022,15 @@ describe('split statements and shared tokens keep base masking', () => {
     return { ids: results.map((r) => r.nodeId), text: JSON.stringify(results) };
   };
 
-  test('C1: the nodes cut from a default community line mask as for any other community', () => {
+  test('the nodes cut from a default community line mask as for any other community', () => {
     const cases: Array<[string, string, string[]]> = [
       ['juniper-junos', 'set snmp community public authorization read-only\n', ['read-only']],
-      ['juniper-junos', 'set snmp community public clients 10.0.0.0/8\n', ['10.0.0.0/8']],
+      ['juniper-junos', 'set snmp community public clients 192.0.2.0/24\n', ['192.0.2.0/24']],
       ['juniper-junos', 'set snmp community public view zqview\n', ['zqview']],
       ['juniper-junos', 'set snmp community private client-list-name mgmt-hosts\n', ['mgmt-hosts', 'client-list-name']],
       ['vyos', 'set service snmp community public authorization ro\n', ['authorization']],
-      ['vyos', 'set service snmp community public client 10.1.1.1\n', ['10.1.1.1']],
-      ['vyos', 'set service snmp community private network 10.0.0.0/8\n', ['10.0.0.0/8']],
+      ['vyos', 'set service snmp community public client 198.51.100.1\n', ['198.51.100.1']],
+      ['vyos', 'set service snmp community private network 192.0.2.0/24\n', ['192.0.2.0/24']],
       ['nokia-sros', '/configure system security snmp community "public" access-permissions r\n', ['access-permissions']],
       ['nokia-sros', '/configure system security snmp community "public" version v2c\n', ['v2c']],
     ];
@@ -1045,7 +1045,7 @@ describe('split statements and shared tokens keep base masking', () => {
     }
   });
 
-  test('C2: a default word on a token another reading takes as a password stays masked', () => {
+  test('a default word on a token another reading takes as a password stays masked', () => {
     const lines: Array<[string, string]> = [
       ['aruba-wlc', 'mgmt-user admin trap-community public\n'],
       ['extreme-exos', 'create account admin trap-community public\n'],
@@ -1351,7 +1351,7 @@ describe('a keyword behind a value that moved is still read', () => {
     // the default community names, in the place of the community
     for (const [line, context] of [
       ['snmp-server community public', undefined],
-      ['snmp-server host 10.1.1.1 version 2c public', undefined],
+      ['snmp-server host 198.51.100.1 version 2c public', undefined],
       ['snmp-agent community read private', undefined],
       [' community "public";', { snmp: true }],
     ] as Array<[string, Context | undefined]>) {
@@ -1376,7 +1376,7 @@ describe('default community names: split statements and shared words', () => {
       .filter((r) => !r.nodeId.startsWith('virtual_root'))
       .map((r) => r.message);
 
-  test('C1: the nodes cut from a community line, as literal ids and messages', () => {
+  test('the nodes cut from a community line, as literal ids and messages', () => {
     // The ids and the tail message are those given before default names were shown, with only the name in
     // place of its mask (`community ****` > `community public`); the tail was `**** ****` then and still is.
     const cases: Array<[string, string, string[], string]> = [
@@ -1388,7 +1388,7 @@ describe('default community names: split statements and shared words', () => {
       ],
       [
         'juniper-junos',
-        'set snmp community public clients 10.0.0.0/8\n',
+        'set snmp community public clients 192.0.2.0/24\n',
         ['snmp', 'community public', `${M} ${M}`],
         `Line "${M} ${M}" (raw set snmp community public ${M} ${M}) has value ${M}`,
       ],
@@ -1425,13 +1425,13 @@ describe('default community names: split statements and shared words', () => {
       ],
       [
         'vyos',
-        'set service snmp community public client 10.1.1.1\n',
+        'set service snmp community public client 198.51.100.1\n',
         ['service', 'snmp', 'community public', `${M} ${M}`],
         `Line "${M} ${M}" (raw set service snmp community public ${M} ${M}) has value ${M}`,
       ],
       [
         'vyos',
-        'set service snmp community private network 10.0.0.0/8\n',
+        'set service snmp community private network 192.0.2.0/24\n',
         ['service', 'snmp', 'community private', `${M} ${M}`],
         `Line "${M} ${M}" (raw set service snmp community private ${M} ${M}) has value ${M}`,
       ],
@@ -1525,7 +1525,7 @@ describe('default community names: split statements and shared words', () => {
     expect(secretSpans(line).map((s) => [line.slice(s.start, s.end), s.kind])).toEqual([['public', 'community']]);
     expect(ids('cisco-ios', `${line}\n`)).toEqual([`snmp-server host snmp-community ${M}`]);
     // one reading: shown in every path
-    const host = 'snmp-server host 10.1.1.1 version 2c public';
+    const host = 'snmp-server host 198.51.100.1 version 2c public';
     expect(maskSecretText(host)).toBe(host);
     expect(maskSecretWords(host)).toBe(host);
     expect(secretSpans(host)).toEqual([]);

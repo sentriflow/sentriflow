@@ -69,7 +69,8 @@ IDs) suppresses nothing and is reported as a warning on stderr, as are a
 `sentriflow-enable` without a matching `sentriflow-disable` and a
 `sentriflow-disable` that is never closed. The CLI and the playground also
 warn about a rule ID that none of their rules has, such as a typo, which
-suppresses nothing: `line 1: unknown rule ID "NOPE-001" in sentriflow-disable`.
+suppresses nothing: `line 1: unknown rule ID "NOPE-001" in sentriflow-disable`. Every built-in rule counts as known for this check, even in a run that leaves the defaults out
+(`includeDefaults: false`), so a directive naming a built-in rule that the run does not load gets no warning.
 
 ```text
 # sentriflow-disable JUN-FW-001 -- filters applied on the upstream firewall

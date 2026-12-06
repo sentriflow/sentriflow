@@ -92,7 +92,7 @@ const MIXED =
   'interface 2\nno ip ssh\nno web-management\n';
 
 describe('AOS-Switch flat text: rules read top-level statements', () => {
-  test('AOSSW-SEC-003 fails on the review repro at the no ip ssh line', () => {
+  test('AOSSW-SEC-003 fails on the reported example at the no ip ssh line', () => {
     const results = runExample(AosSwitchSshEnabled, 'aosswitch', REPRO);
     const failed = results.filter((r) => !r.passed);
     expect(failed).toHaveLength(1);
@@ -100,7 +100,7 @@ describe('AOS-Switch flat text: rules read top-level statements', () => {
     expect(failed[0]?.loc?.startLine).toBe(3);
   });
 
-  test('ARU-HTTP-001 passes on the review repro', () => {
+  test('ARU-HTTP-001 passes on the reported example', () => {
     const results = runExample(HttpDisabled, 'aosswitch', REPRO);
     expect(results.some((r) => r.passed)).toBe(true);
     expect(results.filter((r) => !r.passed)).toEqual([]);

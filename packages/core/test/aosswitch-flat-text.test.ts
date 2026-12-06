@@ -203,7 +203,7 @@ describe('AOS-Switch flat text', () => {
     expect(topIds(ast).at(-1)).toBe('no ip ssh');
   });
 
-  test('the review repro keeps the marker and the statements at the top level', () => {
+  test('the reported example keeps the marker and the statements at the top level', () => {
     const ast = parse('hostname "SW1"\nip ssh\nmodule 1 type j9728a\nno ip ssh\nno web-management\n');
     expect(topIds(ast)).toEqual([
       'hostname "SW1"',
