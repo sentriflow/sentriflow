@@ -18,6 +18,7 @@
 //   appear, and nothing else. Words of other lines, and the rule's own text,
 //   stay as the rule wrote them.
 
+import { scanWords, type Word } from '../parser/lexLine';
 import type { ConfigNode } from '../types/ConfigNode';
 import type { RuleResult } from '../types/IRule';
 
@@ -49,50 +50,30 @@ export interface Token {
 const asciiLower = (s: string): string => (s.includes('\u0130') ? s.replace(/[A-Z]+/g, (m) => m.toLowerCase()) : s.toLowerCase());
 
 /**
- * Splits a line like the parser's `parseParameters`: whitespace separates
- * words, a quote (`"` or `'`) groups words up to the same quote, with no
- * escapes. Each token keeps its offsets in the line.
+ * A word's comparison form: lower case, no quote character, no trailing run
+ * of `;` and `{`. A word holding a capital sigma is lowered as written, its
+ * quotes included: `toLowerCase` lowers that letter by its neighbours (final
+ * sigma), and a quote is one.
+ */
+const tokenWord = (line: string, w: Word): string => {
+  let word = (w.text.includes('\u03A3') ? line.slice(w.start, w.end) : w.text).toLowerCase();
+  // a quote of the other kind inside a quoted word is in `text`
+  if (word.includes('"') || word.includes("'")) word = word.replace(/["']/g, '');
+  // cut by index: a `[;{]+$` pattern backtracks on a long run (quadratic)
+  let cut = word.length;
+  while (cut > 0 && (word.charCodeAt(cut - 1) === 59 || word.charCodeAt(cut - 1) === 123)) cut--;
+  return cut === word.length ? word : word.slice(0, cut);
+};
+
+/**
+ * The words of a line as the line lexer's `scanWords` reads them: space,
+ * tab, line feed, vertical tab, form feed and carriage return separate words,
+ * a quote (`"` or `'`) groups words up to the same quote, with no escapes.
+ * Each token keeps its offsets in the line.
  * @internal
  */
-export const tokenize = (line: string): Token[] => {
-  const tokens: Token[] = [];
-  let start = -1;
-  let quote = 0;
-  let quoted = false;
-  const push = (end: number): void => {
-    let word = line.slice(start, end).toLowerCase();
-    if (quoted || word.includes('"') || word.includes("'")) word = word.replace(/["']/g, '');
-    const last = word.charCodeAt(word.length - 1);
-    if (last === 59 || last === 123) {
-      // trailing `;` or `{`, cut by index: a `[;{]+$` pattern backtracks on a long run (quadratic)
-      let cut = word.length - 1;
-      while (cut > 0 && (word.charCodeAt(cut - 1) === 59 || word.charCodeAt(cut - 1) === 123)) cut--;
-      word = word.slice(0, cut);
-    }
-    tokens.push({ start, end, word, quoted });
-    start = -1;
-  };
-  for (let i = 0; i < line.length; i++) {
-    const c = line.charCodeAt(i);
-    if (quote !== 0) {
-      if (c === quote) quote = 0;
-      continue;
-    }
-    // space, tab, line feed, vertical tab, form feed, carriage return
-    if (c === 32 || (c >= 9 && c <= 13)) {
-      if (start >= 0) push(i);
-      continue;
-    }
-    const isQuote = c === 34 || c === 39; // `"` or `'`
-    if (start < 0) {
-      start = i;
-      quoted = isQuote;
-    }
-    if (isQuote) quote = c;
-  }
-  if (start >= 0) push(line.length);
-  return tokens;
-};
+export const tokenize = (line: string): Token[] =>
+  scanWords(line).map((w) => ({ start: w.start, end: w.end, word: tokenWord(line, w), quoted: w.quoted }));
 
 // ---------------------------------------------------------------------------
 // Keywords
