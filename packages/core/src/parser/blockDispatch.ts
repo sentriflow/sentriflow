@@ -56,12 +56,6 @@ const headOf = (line: string): string =>
 
 const indexes = new WeakMap<readonly BlockStarterDef[], BlockStarterIndex>();
 
-/**
- * What the index of a pattern depends on beside its identity: `compile()` changes its `source` and
- * `flags` in place, and a property of its own (literalPrefixesOf) can be added to it.
- */
-const keyOf = (pattern: RegExp): string => `${Reflect.ownKeys(pattern).length}${pattern.flags}/${pattern.source}`;
-
 /** The union of two ascending lists of indexes, ascending, each index once. */
 const merge = (a: readonly number[], b: readonly number[]): number[] => {
   const out: number[] = [];
@@ -87,13 +81,11 @@ export class BlockStarterIndex {
   private readonly firsts = new Set<string>();
   /** Candidates by line head (headOf); cleared when MAX_HEADS are held. */
   private readonly heads = new Map<string, readonly number[]>();
-  /** The patterns indexed and their keys (keyOf), to tell a changed array: the index depends on nothing else. */
+  /** The patterns indexed, to tell a changed array. */
   private readonly patterns: RegExp[];
-  private readonly keys: string[];
 
   private constructor(blockStarters: readonly BlockStarterDef[]) {
     this.patterns = blockStarters.map((def) => def.pattern);
-    this.keys = this.patterns.map(keyOf);
     this.patterns.forEach((pattern, i) => {
       // once per prefix: `^(?:a|A)` reads `a` twice
       for (const p of new Set(literalPrefixesOf(pattern))) {
@@ -107,16 +99,16 @@ export class BlockStarterIndex {
 
   /**
    * The index of a vendor's block starters, kept per `blockStarters` array and built again when the
-   * array, its length, the pattern of one of its definitions, or that pattern's `source` or `flags` is
-   * not the one indexed.
+   * array, its length or the pattern object of one of its definitions is not the one indexed. The check
+   * compares identities only, since the parser makes it on every parse(). Accepted limits: a change made
+   * to an indexed RegExp object itself goes unnoticed until its definition gets another object, namely
+   * `RegExp.prototype.compile()` called on it, a property of its own added to it (an `exec` or `test`),
+   * and `Object.setPrototypeOf` on it.
    */
   static of(vendor: VendorSchema): BlockStarterIndex {
     const starters = vendor.blockStarters;
     const known = indexes.get(starters);
-    if (
-      known?.patterns.length === starters.length &&
-      starters.every((def, i) => def.pattern === known.patterns[i] && keyOf(def.pattern) === known.keys[i])
-    ) {
+    if (known?.patterns.length === starters.length && starters.every((def, i) => def.pattern === known.patterns[i])) {
       return known;
     }
     const index = new BlockStarterIndex(starters);

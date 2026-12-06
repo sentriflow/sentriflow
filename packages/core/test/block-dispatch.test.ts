@@ -287,16 +287,10 @@ describe('block-starter dispatch', () => {
     expect(BlockStarterIndex.of(vendor).candidates('odd-replaced 2')).toContain(0);
     expect(kinds(text)).toEqual(['section', 'section']);
 
-    // A pattern compiled again in place, and one given an `exec` of its own.
-    const compiled = /^odd-none\s/i;
-    vendor.blockStarters[1] = { pattern: compiled, depth: 0 };
-    expect(kinds('odd-compiled 4\n child\n')).toEqual(['command']);
-    (compiled as RegExp & { compile(source: string, flags: string): RegExp }).compile('^odd-compiled\\s', 'i');
-    expect(kinds('odd-compiled 4\n child\n')).toEqual(['section']);
+    // A pattern with an `exec` of its own put in place of another: always tested.
     const owned = /^odd-never\s/i;
-    vendor.blockStarters[2] = { pattern: owned, depth: 0 };
-    expect(kinds('odd-owned 5\n child\n')).toEqual(['command']);
     owned.exec = (line: string): RegExpExecArray | null => (line.startsWith('odd-owned') ? /x/.exec('x') : null);
+    vendor.blockStarters[2] = { pattern: owned, depth: 0 };
     expect(kinds('odd-owned 5\n child\n')).toEqual(['section']);
 
     // Two parsers sharing one schema object see a change made between their parses.
@@ -377,16 +371,85 @@ describe('block-starter dispatch', () => {
     expect(vlan.length).toBeGreaterThan(0);
     expect(iosIndex.candidates('vlan 20')).toBe(vlan);
 
-    // The memo holds at most 50,000 heads: it is cleared when full and goes on remembering the heads
-    // after, and answers stay the same.
+  });
+
+  test('the head memo is cleared when it holds 50,000 heads', () => {
+    const ios = getVendor('cisco-ios');
+    const index = BlockStarterIndex.of({ ...ios, blockStarters: [...ios.blockStarters] });
     const heads = (index as unknown as { heads: Map<string, readonly number[]> }).heads;
+    let next = 1_000_000;
+    // every head distinct and led by a prefix, so every line goes through the memo
+    const vlans = (n: number): string[] => Array.from({ length: n }, () => `vlan ${(next++).toString(36)} x`);
     const before = [...index.candidates('interface 1')];
-    const many = fresh(60_000);
-    for (const line of many) index.candidates(line);
-    expect(heads.size).toBeLessThan(50_000);
-    const lastVlan = many.filter((line) => line.startsWith('vlan')).pop() ?? '';
-    expect(heads.has(lastVlan.slice(0, 10))).toBe(true);
+    for (const line of vlans(49_998)) index.candidates(line);
+    const full = heads.size;
+    expect(full).toBe(49_999);
+    // crossing the cap clears the memo once; it goes on remembering the heads after
+    const after = vlans(20_000);
+    for (const line of after) index.candidates(line);
+    expect(heads.size).toBeLessThan(full);
+    expect(heads.size).toBeGreaterThan(0);
+    expect(heads.has((after[after.length - 1] ?? '').slice(0, 10))).toBe(true);
+    // and stays bounded over a second batch
+    for (const line of vlans(40_000)) index.candidates(line);
+    expect(heads.size).toBeLessThanOrEqual(50_000);
     expect([...index.candidates('interface 1')]).toEqual(before);
+  });
+
+  test('a parse that changes no block starter reads none of their patterns', () => {
+    // The refresh at each parse() compares pattern identities only: the reads of `source` and `flags`
+    // and the calls of Reflect.ownKeys a parse makes do not grow with the definitions.
+    const countPatternReads = (fn: () => void): number => {
+      let reads = 0;
+      const restores: Array<() => void> = [];
+      for (const key of ['source', 'flags']) {
+        const descriptor = Object.getOwnPropertyDescriptor(RegExp.prototype, key);
+        const get = descriptor?.get;
+        if (!descriptor || !get) throw new Error(`RegExp.prototype.${key} is not a getter`);
+        Object.defineProperty(RegExp.prototype, key, {
+          ...descriptor,
+          get(this: RegExp): unknown {
+            reads++;
+            return get.call(this);
+          },
+        });
+        restores.push(() => Object.defineProperty(RegExp.prototype, key, descriptor));
+      }
+      const ownKeys = Reflect.ownKeys;
+      Reflect.ownKeys = (target: object): (string | symbol)[] => {
+        reads++;
+        return ownKeys(target);
+      };
+      restores.push(() => {
+        Reflect.ownKeys = ownKeys;
+      });
+      try {
+        fn();
+      } finally {
+        for (const restore of restores.reverse()) restore();
+      }
+      return reads;
+    };
+    const vyos = getVendor('vyos');
+    const once = { ...vyos, blockStarters: [...vyos.blockStarters] };
+    // four times the definitions; the copies come after the originals, so no line's result changes
+    const four = { ...vyos, blockStarters: [1, 2, 3, 4].flatMap(() => vyos.blockStarters) };
+    const text = 'zzz one\nzzz two\n';
+    const reads = (vendor: VendorSchema): number => {
+      const parser = new SchemaAwareParser({ vendor });
+      parser.parse(text); // builds the index
+      return countPatternReads(() => {
+        for (let i = 0; i < 10; i++) parser.parse(text);
+      });
+    };
+    expect(four.blockStarters.length).toBe(4 * once.blockStarters.length);
+    // other steps of a parse read a few patterns of their own (about 10 per parse): the same count
+    // with four times the definitions, and far fewer than one read per definition
+    const base = reads(once);
+    expect(reads(four)).toBe(base);
+    expect(base).toBeLessThan(10 * once.blockStarters.length);
+    // the same probe sees an index being built
+    expect(countPatternReads(() => BlockStarterIndex.of({ ...vyos, blockStarters: [...vyos.blockStarters] }))).toBeGreaterThan(0);
   });
 
   test('most lines test few patterns', () => {
