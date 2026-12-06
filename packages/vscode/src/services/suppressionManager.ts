@@ -20,8 +20,10 @@ import type {
 
 import {
   ALL_RULES,
+  canonicalPath,
   fileSuppressionEntry,
   lineSuppressionEntry,
+  reasonProblem,
   suppressionFileValue,
   sameSuppressionEntry,
 } from './suppressionHelpers';
@@ -209,12 +211,12 @@ export class SuppressionManager implements vscode.Disposable {
     reason: string,
     build: (file: string) => SuppressionFileEntry
   ): SuppressionResult {
-    if (reason.trim() === '') {
-      return { success: false, error: 'A reason is required' };
-    }
+    const invalid = reasonProblem(reason);
+    if (invalid) return { success: false, error: invalid };
     const suppressionFile = this.getSuppressionFileFor(uri);
+    // real paths, as the CLI matches them
     const file = suppressionFile
-      ? suppressionFileValue(suppressionFile, uri.fsPath)
+      ? suppressionFileValue(canonicalPath(suppressionFile), canonicalPath(uri.fsPath))
       : undefined;
     if (!suppressionFile || file === undefined) {
       return {
@@ -241,9 +243,8 @@ export class SuppressionManager implements vscode.Disposable {
     ruleIds: readonly string[],
     reason: string
   ): SuppressionResult & { added: number; existing: number; failed: string[] } {
-    if (reason.trim() === '') {
-      return { success: false, error: 'A reason is required', added: 0, existing: 0, failed: [] };
-    }
+    const invalid = reasonProblem(reason);
+    if (invalid) return { success: false, error: invalid, added: 0, existing: 0, failed: [] };
     const ids = ruleIds.some((id) => id.trim() === ALL_RULES)
       ? [ALL_RULES]
       : ruleIds.filter((id, i) => ruleIds.findIndex((o) => o.toUpperCase() === id.toUpperCase()) === i);

@@ -18,6 +18,8 @@ import {
   matchSuppressionGlob,
   escapeSuppressionPath,
   SuppressionFileError,
+  updateSuppressionFileText,
+  isUsableReason,
   RuleEngine,
   locOf,
 } from '../src';
@@ -303,6 +305,27 @@ describe('loadSuppressionFile', () => {
         { now }
       )
     ).toThrow(/suppressions\[0\]\.reason/);
+  });
+
+  test('a reason of invisible characters is rejected', () => {
+    const file = (reason: string) =>
+      JSON.stringify({ version: 1, suppressions: [{ ruleId: 'NET-1', file: 'a.cfg', reason }] });
+    // zero-width space, word joiner, soft hyphen, punctuation only
+    for (const reason of ['​', '⁠', '­', '--']) {
+      expect(() => loadSuppressionFile(file(reason), { now })).toThrow(SuppressionFileError);
+      expect(() => loadSuppressionFile(file(reason), { now })).toThrow(
+        'suppressions[0].reason must contain a letter or digit'
+      );
+    }
+    for (const reason of ['ok', '1', 'Lab: ок']) {
+      expect(loadSuppressionFile(file(reason), { now }).entries.map((e) => e.reason)).toEqual([reason]);
+    }
+    // writing an entry checks the same
+    expect(() =>
+      updateSuppressionFileText(undefined, () => [{ ruleId: 'NET-1', file: 'a.cfg', reason: '​' }])
+    ).toThrow('reason must contain a letter or digit');
+    expect(isUsableReason('​⁠')).toBe(false);
+    expect(isUsableReason(' x ')).toBe(true);
   });
 
   test('rejects unknown properties and bad types', () => {

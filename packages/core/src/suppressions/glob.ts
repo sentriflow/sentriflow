@@ -5,7 +5,9 @@
 // A backslash makes the next `*`, `?`, `[`, `]`, `{`, `}` or `\` literal, so a
 // name holding one of them can be matched exactly (`lab\?/**`). Any other
 // backslash is a path separator, as in hand-written Windows paths. All other
-// characters match literally. Paths use `/` separators.
+// characters match literally. Paths use `/` separators. Matching takes time
+// linear in the path length for any pattern; no regular expression is built
+// from a pattern.
 
 /** Characters a backslash makes literal in a pattern. */
 const ESCAPABLE = '*?[]{}\\';
@@ -49,8 +51,6 @@ function normalizePattern(pattern: string): string {
   return normalizeSuppressionPath(out);
 }
 
-const escapeRegExp = (c: string): string => c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-
 /** Whether a normalised pattern has a wildcard outside escape pairs. */
 function hasWildcard(pattern: string): boolean {
   for (let i = 0; i < pattern.length; i++) {
@@ -66,41 +66,122 @@ function unescapeLiteral(pattern: string): string {
   return pattern.replace(/\\(.)/g, '$1');
 }
 
-function globToRegExp(pattern: string): RegExp {
-  let re = '';
+/**
+ * One step of a compiled pattern: a literal character, `?` (one character
+ * other than `/`), `*` (any run without `/`), `**` (any run), or `**` before
+ * a `/` (zero or more whole segments: nothing, or any run that ends in `/`).
+ */
+type GlobToken = { k: 'char'; c: string } | { k: 'one' } | { k: 'star' } | { k: 'any' } | { k: 'dirs' };
+
+/** Compiles a normalised pattern (only escape pairs left) to tokens. */
+function tokenize(pattern: string): GlobToken[] {
+  const tokens: GlobToken[] = [];
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i] ?? '';
     if (c === '\\') {
-      // only escape pairs are left after normalizePattern
-      re += escapeRegExp(pattern[i + 1] ?? '');
+      tokens.push({ k: 'char', c: pattern[i + 1] ?? '' });
       i += 1;
     } else if (c === '*') {
       if (pattern[i + 1] === '*') {
-        // `**/` matches zero or more whole segments; a trailing `**` matches the rest.
         if (pattern[i + 2] === '/') {
-          re += '(?:[^/]*/)*';
+          tokens.push({ k: 'dirs' });
           i += 2;
         } else {
-          re += '.*';
+          tokens.push({ k: 'any' });
           i += 1;
         }
       } else {
-        re += '[^/]*';
+        tokens.push({ k: 'star' });
       }
     } else if (c === '?') {
-      re += '[^/]';
+      tokens.push({ k: 'one' });
     } else {
-      re += escapeRegExp(c);
+      tokens.push({ k: 'char', c });
     }
   }
-  return new RegExp(`^${re}$`);
+  return tokens;
+}
+
+/**
+ * Whether `path` matches `tokens` as a whole. Every position in the pattern
+ * is followed at once (a set of active token indexes per path character), so
+ * the time is O(path length x tokens) for any pattern: no backtracking.
+ * State `i` waits before token `i`; `inDirs[i]` is inside a segment of the
+ * segments token `i`, which only a `/` closes.
+ */
+function runGlob(tokens: readonly GlobToken[], path: string): boolean {
+  const n = tokens.length;
+  let at = new Uint8Array(n + 1);
+  let inDirs = new Uint8Array(n + 1);
+  let nextAt = new Uint8Array(n + 1);
+  let nextInDirs = new Uint8Array(n + 1);
+  // `*`, `**` and `**/` can match nothing: their state also waits before the next token
+  const close = (set: Uint8Array): void => {
+    for (let i = 0; i < n; i++) {
+      const k = tokens[i]?.k;
+      if (set[i] && (k === 'star' || k === 'any' || k === 'dirs')) set[i + 1] = 1;
+    }
+  };
+  at[0] = 1;
+  close(at);
+  for (let p = 0; p < path.length; p++) {
+    const c = path[p];
+    const slash = c === '/';
+    nextAt.fill(0);
+    nextInDirs.fill(0);
+    let live = false;
+    for (let i = 0; i < n; i++) {
+      if (inDirs[i]) {
+        if (slash) nextAt[i] = 1;
+        else nextInDirs[i] = 1;
+        live = true;
+      }
+      if (!at[i]) continue;
+      const t = tokens[i];
+      if (t === undefined) continue;
+      switch (t.k) {
+        case 'char':
+          if (t.c === c) {
+            nextAt[i + 1] = 1;
+            live = true;
+          }
+          break;
+        case 'one':
+          if (!slash) {
+            nextAt[i + 1] = 1;
+            live = true;
+          }
+          break;
+        case 'star':
+          if (!slash) {
+            nextAt[i] = 1;
+            live = true;
+          }
+          break;
+        case 'any':
+          nextAt[i] = 1;
+          live = true;
+          break;
+        case 'dirs':
+          if (slash) nextAt[i] = 1;
+          else nextInDirs[i] = 1;
+          live = true;
+          break;
+      }
+    }
+    if (!live) return false;
+    close(nextAt);
+    [at, nextAt] = [nextAt, at];
+    [inDirs, nextInDirs] = [nextInDirs, inDirs];
+  }
+  return at[n] === 1;
 }
 
 /**
  * A pattern as it is matched: the literal path for a pattern without
- * wildcards (compared as a string), otherwise its regular expression.
+ * wildcards (compared as a string), otherwise its tokens.
  */
-type Matcher = string | RegExp;
+type Matcher = string | GlobToken[];
 
 /**
  * Matchers by raw pattern, least recently used first. When full, the least
@@ -118,7 +199,7 @@ function matcherOf(pattern: string): Matcher {
     return cached;
   }
   const normalized = normalizePattern(pattern);
-  const matcher: Matcher = hasWildcard(normalized) ? globToRegExp(normalized) : unescapeLiteral(normalized);
+  const matcher: Matcher = hasWildcard(normalized) ? tokenize(normalized) : unescapeLiteral(normalized);
   if (matcherCache.size >= MATCHER_CACHE_LIMIT) {
     const oldest = matcherCache.keys().next().value;
     if (oldest !== undefined) matcherCache.delete(oldest);
@@ -141,5 +222,5 @@ export function matchSuppressionGlob(pattern: string, path: string): boolean {
   // most entries are, and a large suppression file must not churn the cache.
   if (!PLAIN_NEEDS_MATCHER.test(pattern)) return normalizeSuppressionPath(pattern) === target;
   const matcher = matcherOf(pattern);
-  return typeof matcher === 'string' ? matcher === target : matcher.test(target);
+  return typeof matcher === 'string' ? matcher === target : runGlob(matcher, target);
 }

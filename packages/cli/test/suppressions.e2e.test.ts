@@ -8,6 +8,7 @@ import { tmpdir } from 'os';
 import { join, resolve, sep } from 'path';
 
 const entry = resolve(import.meta.dir, '../index.ts');
+const WINDOWS_REJECTS_NAMES = process.platform === 'win32'; // Windows file names cannot hold * ? \
 const root = mkdtempSync(join(tmpdir(), 'suppress-'));
 
 // r1.cfg fails NET-AAA-003 (error) on line 2 ("enable password cisco"), and no other error rule
@@ -476,7 +477,7 @@ describe('ruleId "*" (every rule)', () => {
   });
 });
 
-describe('names with glob characters (escaped entries)', () => {
+describe.skipIf(WINDOWS_REJECTS_NAMES)('names with glob characters (escaped entries)', () => {
   const MANY = 'hostname r1\nenable password cisco\nsnmp-server community public RO\nip http server\nline vty 0 4\n transport input telnet\n';
   /** Failed results per scanned file, from a -D . -R scan. */
   function failedByFile(dir: string): Record<string, number> {

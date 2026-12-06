@@ -27,6 +27,7 @@ const { IncrementalParser, RuleEngine, loadSuppressionFile } = await import('@se
 // Fails several built-in rules: enable password, SNMP community, HTTP server, Telnet on the VTY lines.
 const CONFIG = 'version 15.2\nhostname r1\nenable password cisco\nsnmp-server community public RO\nip http server\nline vty 0 4\n transport input telnet\n';
 const SFILE = '.sentriflow-suppressions.json';
+const WINDOWS_REJECTS_NAMES = process.platform === 'win32'; // Windows file names cannot hold * ? \
 
 interface FakeUri {
   scheme: string;
@@ -499,7 +500,7 @@ describe('the Suppressions view, remove and clear', () => {
 });
 
 describe('names with glob characters, two-dot names and links', () => {
-  test('All rules on folders a?, * and [x] and the file r*.cfg hides exactly those paths', async () => {
+  test.skipIf(WINDOWS_REJECTS_NAMES)('All rules on folders a?, * and [x] and the file r*.cfg hides exactly those paths', async () => {
     const w = project({
       'a?/y.cfg': undefined,
       'ab/y.cfg': undefined,
@@ -548,7 +549,7 @@ describe('names with glob characters, two-dot names and links', () => {
     expect(findings(join(w, 'lab', 'x.cfg'))).toEqual(lab);
   });
 
-  test('the editor action escapes the file name too', async () => {
+  test.skipIf(WINDOWS_REJECTS_NAMES)('the editor action escapes the file name too', async () => {
     const w = project({ 'r*.cfg': undefined, 'r1.cfg': undefined });
     folders = [w];
     const result = await getState().suppressionManager.suppressFile(
@@ -570,7 +571,8 @@ describe('names with glob characters, two-dot names and links', () => {
     pick('*');
     reasons = ['link'];
     await cmdSuppressInExplorer(uriOf(join(w, 'lnk')));
-    expect(entries(w).map((e) => e['file'])).toEqual(['lnk/**']);
+    // the entry names the real folder, as the CLI matches real paths
+    expect(entries(w).map((e) => e['file'])).toEqual(['real/**']);
   });
 
   test('a suppression file that is a link is not written, and nothing is created through it', async () => {
@@ -607,7 +609,7 @@ describe('names with glob characters, two-dot names and links', () => {
 });
 
 describe('removing a suppression brings the findings back at once, also in files that are not open', () => {
-  test('Remove on a folder entry, Clear on an All rules entry for an escaped name, Clear All', async () => {
+  test.skipIf(WINDOWS_REJECTS_NAMES)('Remove on a folder entry, Clear on an All rules entry for an escaped name, Clear All', async () => {
     const w = project({ 'lab/a.cfg': undefined, 'lab?/b.cfg': undefined, 'c.cfg': undefined });
     folders = [w];
     const files = [join(w, 'lab', 'a.cfg'), join(w, 'lab?', 'b.cfg'), join(w, 'c.cfg')];

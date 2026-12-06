@@ -5,8 +5,9 @@
  * Extracted to allow unit testing without vscode dependency.
  */
 
+import { realpathSync } from 'fs';
 import * as nodePath from 'path';
-import { escapeSuppressionPath, matchSuppressionGlob } from '@sentriflow/core';
+import { escapeSuppressionPath, isUsableReason, matchSuppressionGlob } from '@sentriflow/core';
 import type { SuppressionFileEntry } from '@sentriflow/core';
 import { ruleIdOf } from './diagnosticCode';
 
@@ -16,6 +17,31 @@ import { ruleIdOf } from './diagnosticCode';
 
 /** The `path` functions the helpers use: Node's for this platform, or `path.win32`/`path.posix` in tests. */
 export type PathApi = Pick<typeof nodePath, 'dirname' | 'isAbsolute' | 'relative' | 'resolve' | 'sep'>;
+
+/**
+ * A path with symbolic links resolved, as the CLI compares paths: the real
+ * path when `realpath` finds one. A path that does not exist yet (a
+ * suppression file before its first entry, a dangling link) is its nearest
+ * existing folder's real path joined with the rest, so a workspace opened
+ * through a linked folder still contains it; `path.resolve(p)` when no
+ * folder of it resolves.
+ */
+export function canonicalPath(p: string, realpath: (p: string) => string = realpathSync.native): string {
+  const resolved = nodePath.resolve(p);
+  const rest: string[] = [];
+  let at = resolved;
+  for (;;) {
+    try {
+      const real = realpath(at);
+      return rest.length === 0 ? real : nodePath.join(real, ...rest.reverse());
+    } catch {
+      const parent = nodePath.dirname(at);
+      if (parent === at) return resolved;
+      rest.push(nodePath.basename(at));
+      at = parent;
+    }
+  }
+}
 
 /** A relative path from `relative()` that leaves its base (`..`, `../x`), not a name such as `..lab`. */
 const LEAVES_BASE = /^\.\.(?:[\\/]|$)/;
@@ -70,6 +96,17 @@ export function sameSuppressionEntry(
     a.line === b.line &&
     a.message === b.message
   );
+}
+
+/**
+ * Why a suppression reason cannot be recorded, or undefined when it can: it
+ * must not be blank and must hold a letter or digit (as the suppression file
+ * requires).
+ */
+export function reasonProblem(reason: string): string | undefined {
+  if (reason.trim() === '') return 'A reason is required';
+  if (!isUsableReason(reason)) return 'A reason needs a letter or digit';
+  return undefined;
 }
 
 /** Today's date as YYYY-MM-DD (UTC). */
@@ -170,21 +207,47 @@ export function suppressionPattern(
   return target.isDirectory ? `${literal}/**` : literal;
 }
 
-/** The workspace folder that owns a path: the innermost one that contains it. */
-function owningRoot(absPath: string, roots: readonly string[]): string | undefined {
-  let owner: string | undefined;
+/**
+ * The workspace folder that owns a path: the innermost one that contains it,
+ * comparing real paths (`canonical` holds each path's real path). Returns the
+ * root as given, and its real path.
+ */
+function owningRoot(
+  absPath: string,
+  roots: readonly string[],
+  canonical: (p: string) => string
+): { root: string; real: string } | undefined {
+  const target = canonical(absPath);
+  let owner: { root: string; real: string } | undefined;
   for (const root of roots) {
-    if (relativeInside(root, absPath) === undefined) continue;
-    if (owner === undefined || nodePath.resolve(root).length > nodePath.resolve(owner).length) owner = root;
+    const real = canonical(root);
+    if (relativeInside(real, target) === undefined) continue;
+    if (owner === undefined || real.length > owner.real.length) owner = { root, real };
   }
   return owner;
+}
+
+/** `canonicalPath`, computed once per path for one call. */
+function memoCanonical(): (p: string) => string {
+  const seen = new Map<string, string>();
+  return (p) => {
+    let real = seen.get(p);
+    if (real === undefined) {
+      real = canonicalPath(p);
+      seen.set(p, real);
+    }
+    return real;
+  };
 }
 
 /**
  * Where each target's entries go: the suppression file of the innermost
  * workspace folder that contains it (`locate` gives a folder's file), with
- * the target's `file` value. The same path twice is written once. `refused`
- * lists the paths outside every workspace folder, in input order.
+ * the target's `file` value. Targets and folders are compared by their real
+ * paths (`canonicalPath`), so the value names where a linked file or folder
+ * really is, as a CLI scan matches it; a link that leaves every folder is
+ * refused. The same path twice is written once. `refused` lists the paths
+ * outside every workspace folder, in input order, as given.
  */
 export function planPathSuppressions(
   targets: readonly SuppressTarget[],
@@ -194,18 +257,22 @@ export function planPathSuppressions(
   const writes: SuppressWrite[] = [];
   const refused: string[] = [];
   const seen = new Set<string>();
+  const canonical = memoCanonical();
   for (const target of targets) {
-    const root = owningRoot(target.absPath, roots);
-    const file = root === undefined ? undefined : suppressionPattern(root, target);
-    if (root === undefined || file === undefined) {
+    const owner = owningRoot(target.absPath, roots, canonical);
+    const file =
+      owner === undefined
+        ? undefined
+        : suppressionPattern(owner.real, { absPath: canonical(target.absPath), isDirectory: target.isDirectory });
+    if (owner === undefined || file === undefined) {
       if (!refused.includes(target.absPath)) refused.push(target.absPath);
       continue;
     }
-    const suppressionFile = locate(root);
+    const suppressionFile = locate(owner.root);
     const key = `${suppressionFile}\u0000${file}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    writes.push({ suppressionFile, root, file });
+    writes.push({ suppressionFile, root: owner.root, file });
   }
   return { writes, refused };
 }
@@ -243,19 +310,20 @@ export function suppressionLabel(ruleId: string, displayPath: string): string {
 
 /**
  * Whether a file's next scan applies one of the written entries: the file's
- * own workspace folder (the innermost) is the one written to, and its path
- * matches the entry's `file` glob, as core matches it.
+ * own workspace folder (the innermost) is the one written to, and its real
+ * path matches the entry's `file` glob, as core matches it.
  */
 export function coveredByWrites(
   absPath: string,
   writes: readonly SuppressWrite[],
   roots: readonly string[]
 ): boolean {
-  const root = owningRoot(absPath, roots);
-  if (root === undefined) return false;
-  const rel = relativeInside(root, absPath);
+  const canonical = memoCanonical();
+  const owner = owningRoot(absPath, roots, canonical);
+  if (owner === undefined) return false;
+  const rel = relativeInside(owner.real, canonical(absPath));
   if (rel === undefined || rel === '') return false;
-  return writes.some((w) => w.root === root && matchSuppressionGlob(w.file, rel));
+  return writes.some((w) => w.root === owner.root && matchSuppressionGlob(w.file, rel));
 }
 
 /**
