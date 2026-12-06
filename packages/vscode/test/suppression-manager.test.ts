@@ -35,8 +35,11 @@ import {
   suppressionLabel,
   suppressionPattern,
   withoutSuppressedFindings,
+  isInsideFolder,
+  owningWorkspaceFolder,
+  pathCaseIgnored,
 } from '../src/services/suppressionHelpers';
-import { win32 } from 'path';
+import { posix, win32 } from 'path';
 import { matchSuppressionGlob } from '@sentriflow/core';
 
 // =============================================================================
@@ -618,5 +621,41 @@ describe('the store with message, expiry and escapes', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// The owning folder is found as VS Code finds it: on macOS and Windows a path
+// written in another case still lies in the folder. The flag is passed in, so
+// both behaviours are tested on every platform.
+describe('the owning workspace folder ignores case where the file system does', () => {
+  test('pathCaseIgnored: macOS and Windows ignore case, Linux does not', () => {
+    expect(pathCaseIgnored('darwin')).toBe(true);
+    expect(pathCaseIgnored('win32')).toBe(true);
+    expect(pathCaseIgnored('linux')).toBe(false);
+  });
+
+  test('isInsideFolder folds case only when told to', () => {
+    expect(isInsideFolder('/Users/me/WS', '/users/me/ws/r1.cfg', true, posix)).toBe(true);
+    expect(isInsideFolder('/Users/me/WS', '/users/me/ws/r1.cfg', false, posix)).toBe(false);
+    expect(isInsideFolder('/Users/me/WS', '/Users/me/WS/r1.cfg', false, posix)).toBe(true);
+    expect(isInsideFolder('/Users/me/WS', '/users/me/ws2/r1.cfg', true, posix)).toBe(false);
+    expect(isInsideFolder('C:\\Work\\WS', 'c:\\work\\ws\\r1.cfg', true, win32)).toBe(true);
+  });
+
+  test('a path written in another case finds its innermost folder only where case is ignored', () => {
+    const roots = ['/Users/me/WS', '/Users/me/WS/Lab'];
+    expect(owningWorkspaceFolder('/users/me/ws/lab/r1.cfg', roots, true, posix)).toBe('/Users/me/WS/Lab');
+    expect(owningWorkspaceFolder('/USERS/ME/WS/core/r1.cfg', roots, true, posix)).toBe('/Users/me/WS');
+    expect(owningWorkspaceFolder('/users/me/ws/lab/r1.cfg', roots, false, posix)).toBeUndefined();
+    expect(owningWorkspaceFolder('/Users/me/WS/Lab/r1.cfg', roots, false, posix)).toBe('/Users/me/WS/Lab');
+    const winRoots = ['C:\\Users\\me\\WS', 'C:\\Users\\me\\WS\\Lab'];
+    expect(owningWorkspaceFolder('c:\\users\\me\\ws\\lab\\r1.cfg', winRoots, pathCaseIgnored('win32'), win32)).toBe(
+      'C:\\Users\\me\\WS\\Lab'
+    );
+  });
+
+  test('without a flag, this platform decides', () => {
+    const roots = ['/Users/me/WS'];
+    expect(owningWorkspaceFolder('/users/me/ws/r1.cfg', roots) !== undefined).toBe(pathCaseIgnored());
   });
 });

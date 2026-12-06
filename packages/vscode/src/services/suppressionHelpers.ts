@@ -208,17 +208,42 @@ export function suppressionPattern(
 }
 
 /**
- * The workspace folder that owns a path: the innermost one that contains it
- * as written, as VS Code's `getWorkspaceFolder` finds it. A scan reads that
- * folder's suppression file, and suppressions are written to the same file,
- * so both pick the folder with this function. Real paths only decide the
- * entry's `file` value and whether the path really lies inside the folder.
+ * Whether the local file system ignores the case of path names, as VS Code
+ * assumes when it finds a file's workspace folder: on macOS and Windows, not
+ * on Linux.
  */
-export function owningWorkspaceFolder(absPath: string, roots: readonly string[]): string | undefined {
+export function pathCaseIgnored(platform: string = process.platform): boolean {
+  return platform === 'darwin' || platform === 'win32';
+}
+
+/**
+ * Whether `absPath` is `root` or lies under it, as written (no links are
+ * resolved). With `ignoreCase`, both paths are compared in lower case, so
+ * `/Users/Me/WS/r.cfg` lies under `/users/me/ws`.
+ */
+export function isInsideFolder(root: string, absPath: string, ignoreCase: boolean, p: PathApi = nodePath): boolean {
+  const fold = (s: string): string => (ignoreCase ? p.resolve(s).toLowerCase() : s);
+  return relativeInside(fold(root), fold(absPath), p) !== undefined;
+}
+
+/**
+ * The workspace folder that owns a path: the innermost one that contains it
+ * as written, as VS Code's `getWorkspaceFolder` finds it, ignoring case where
+ * the file system does (`pathCaseIgnored`). A scan reads that folder's
+ * suppression file, and suppressions are written to the same file, so both
+ * pick the folder with this function. Real paths only decide the entry's
+ * `file` value and whether the path really lies inside the folder.
+ */
+export function owningWorkspaceFolder(
+  absPath: string,
+  roots: readonly string[],
+  ignoreCase: boolean = pathCaseIgnored(),
+  p: PathApi = nodePath
+): string | undefined {
   let owner: string | undefined;
   for (const root of roots) {
-    if (relativeInside(root, absPath) === undefined) continue;
-    if (owner === undefined || nodePath.resolve(root).length > nodePath.resolve(owner).length) owner = root;
+    if (!isInsideFolder(root, absPath, ignoreCase, p)) continue;
+    if (owner === undefined || p.resolve(root).length > p.resolve(owner).length) owner = root;
   }
   return owner;
 }
