@@ -1920,15 +1920,15 @@ const UNSUPPORTED_PLATFORMS: ReadonlyArray<{ name: string; patterns: readonly Re
   },
   {
     // Dell Networking OS9 (Force10 FTOS) statements; its other statements
-    // read as IOS. Sources: `stack-unit <n> provision` is listed in Dell's
-    // Command Line Reference Guide for the S4048-ON System (9.14.2.6);
-    // `boot system stack-unit` follows the syntax in Dell's OS9 manual for
-    // the PowerEdge FX2 I/O modules; `interface fortyGigE <slot>/<port>`
-    // (a space before slot/port) follows Dell's OS9 user guide output and
-    // S4048-ON configurations.
+    // read as IOS. Source: Dell Command Line Reference Guide for the S4048-ON
+    // System, release 9.14.2.6 (June 2020): `boot system stack-unit
+    // {stack-unit-number | all}` (p. 58, and the `show running-config`
+    // example on p. 78), `stack-unit [stack-number] provision
+    // {model-identifier}` (p. 1548) and `interface fortyGigE 1/49`, with a
+    // space before slot/port (p. 692).
     name: 'Dell EMC Networking OS9',
     patterns: [
-      /^boot\s+system\s+stack-unit\s+\d+/m,
+      /^boot\s+system\s+stack-unit\s+(?:\d+|all)\b/m,
       /^stack-unit\s+\d+\s+provision\b/m,
       /^interface\s+fortyGigE\s+\d+\/\d+/m,
     ],

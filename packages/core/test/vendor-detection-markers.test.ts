@@ -83,6 +83,7 @@ describe('vendor detection markers', () => {
     const ios = 'hostname s4048\n!\nservice timestamps log datetime\n!\n';
     for (const marker of [
       'boot system stack-unit 1 primary system://A',
+      'boot system stack-unit all primary system: A:',
       'stack-unit 1 provision S4048-ON',
       'interface fortyGigE 1/49\n no ip address',
       'interface fortyGigE 1/1/1\n shutdown',
@@ -93,6 +94,15 @@ describe('vendor detection markers', () => {
         expect(result.reason).toContain('Dell EMC Networking OS9');
       });
     }
+
+    test('boot system stack-unit takes a unit number or the word all', () => {
+      for (const text of [
+        'service timestamps log datetime\nboot system stack-unit allx primary system: A:\n',
+        'service timestamps log datetime\nboot system stack-unit primary system: A:\n',
+      ]) {
+        expect(detectVendorWithConfidence(text).vendor?.id).toBe('cisco-ios');
+      }
+    });
 
     test('fortyGigE is the OS9 spelling only as an unindented, case-exact interface statement', () => {
       for (const text of [
