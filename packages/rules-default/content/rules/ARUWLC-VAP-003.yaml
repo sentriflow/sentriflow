@@ -1,1 +1,12 @@
-title: "Virtual-AP should have VLAN assigned"
+title: "Virtual AP profiles should have a vlan line"
+checks: |
+  Reads each AOS 8 virtual access point (AP) profile (`wlan virtual-ap`) and reports a `warning` on the profile when no line in it starts with `vlan`. Any such line passes: a VLAN ID, a list, a VLAN name, `vlan 1`, and also `vlan-mobility`, which is a different setting (p. 3965).
+
+  In HPE's AOS 8 CLI reference, `vlan` chooses the VLANs in which the virtual AP's users get their IP address; it takes the IDs or the names of VLANs that already exist, not a mix of both, and its entry ends with the value 1, which by the layout of the reference's tables is the default (p. 3965). The same entry carries a note that an existing VLAN ID has to be added to the profile (p. 3965), and the user guide repeats that note without giving a default (p. 562). Read with the default, a profile without the line uses VLAN 1; the rule reports it as having no VLAN.
+sources:
+  - title: "AOS-8 CLI Reference Guide: wlan virtual-ap vlan, vlan-mobility, pp. 3965-3966"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "AOS-8 User Guide: Virtual AP Profile Parameters (Table 98), p. 562"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
+topic: virtual-ap-vlan
+knownIssue: "A virtual AP profile without a vlan line is reported as having no VLAN, although the vlan entry of a virtual AP in HPE's AOS 8 CLI reference ends with the value 1, which by the layout of its tables is the default (p. 3965)."

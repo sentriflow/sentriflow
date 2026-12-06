@@ -1,19 +1,36 @@
-title: "Time synchronization should be configured"
+title: "An NTP, SNTP or TimeP time source should be configured"
 checks: |
-  Reads a recognised AOS-Switch configuration for a time server: `ntp server <address>`, `sntp server priority <n> <address>` or `sntp server <address>` (older ProCurve software writes no `priority`). SNTP that learns its server by DHCP or broadcast (`timesync sntp` with `sntp dhcp` or `sntp broadcast`) and TimeP (`ip timep dhcp` or `ip timep manual <address>`) also pass; `sntp dhcp` or `sntp broadcast` without `timesync sntp` does not. Server and TimeP lines are read at the top level or one level down, under the block before them (for example `timesync ntp`); `timesync sntp` and `sntp dhcp` or `sntp broadcast` are read at the top level only. With none of these, the rule reports one `warning` at the first line, marked absent. A fragment without AOS-Switch statements gets no result.
+  Reads a recognised AOS-Switch configuration (one with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists) for a time source. Each of these passes: a Network Time Protocol (NTP) server line, `ntp server <address>`; a Simple NTP (SNTP) server line, `sntp server priority <n> <address>` or `sntp server <address>`; a TimeP line, `ip timep dhcp` or `ip timep manual <address>`; and `timesync sntp` together with `sntp dhcp` or `sntp broadcast`, where SNTP learns its server without an address. `sntp dhcp` or `sntp broadcast` without `timesync sntp` does not pass. Server and TimeP lines are read at the top level and directly under a top-level line, where the parser can put them after a line that opens a block (`timesync ntp`, for example). `timesync sntp`, `sntp dhcp` and `sntp broadcast` are read at the top level only. With none of these, the rule reports one `warning` at the first line that is not a comment, marked absent. A configuration gets no result when the parser takes its marking statements under another line, as after a bare `ip ssh` line in text without indentation. A fragment without AOS-Switch statements gets no result.
 
-  Whether configured SNTP servers are used (`timesync sntp` and `sntp unicast`) is judged by ARU-NTP-002. On AOS-CX and ArubaOS (WLC), NTP servers are judged by ARU-NTP-001.
+  The rule does not check that the source it finds is in use. In HPE's AOS-S 16.11 Management and Configuration Guide for the 2930M/F, `timesync ntp` selects NTP as the time protocol (pp. 12, 34) and `ntp enable` turns NTP on (p. 35). An `ntp server` line passes without either line. TimeP passes without `timesync timep`, which the guide uses to select TimeP (p. 15). Apart from `timesync sntp` for the SNTP modes above, no `timesync` line is read, so `no timesync`, which turns time synchronisation off (p. 13), does not change the result. `timesync sntp` with `sntp dhcp` passes, although the guide's syntax for the SNTP mode lists only `broadcast` and `unicast` (p. 21); its overview describes a DHCP mode, in which the DHCP reply supplies the server address (pp. 11-12).
+
+  `timesync sntp` with no SNTP mode line and no server gets the `warning`. The guide is not consistent about the default SNTP mode here: its table of SNTP parameters lists Disabled as the default (p. 18), while its overview of the SNTP modes says "DHCP mode is enabled by default" (p. 12).
+
+  Whether SNTP servers are used (`timesync sntp` and `sntp unicast`) is judged by ARU-NTP-002. On AOS-CX and ArubaOS, NTP servers are judged by ARU-NTP-001.
 why: |
-  Aruba's Central help for AOS-Switches says time synchronization keeps one uniform time across all the devices that work together, and offers the Network Time Protocol (NTP) and Simple NTP (SNTP), a less complex form of NTP, to set it up. RFC 5905, which specifies NTP version 4, describes it as keeping the system clocks of time servers and their clients in step, and SNTP version 4 as a subset of it.
+  HPE's AOS-S 16.11 Management and Configuration Guide for the 2930M/F says time synchronisation gives devices that work together one common time, so the times attached to event and error messages are useful when you manage the switch and track down faults. The guide also says time synchronisation is off in the factory-default configuration. For the 2930F, which has no real-time clock chip, it advises you to set up one of the time protocols: without one, a reload, a software upgrade or a power cycle could put the clock back to its factory value of 1 January 1990.
 
-  The syslog standard, RFC 5424, gives a device a way to state in its messages whether its clock is synchronized with a reliable time source outside the device, NTP for example, so that the message shows how far its timestamp can be trusted.
+  RFC 5905, which specifies version 4 of the Network Time Protocol (NTP), describes NTP as keeping the system clocks of time servers and their clients in step, and Simple NTP (SNTP) version 4 as a subset of it. The syslog standard, RFC 5424, gives a device a way to state in its messages whether its clock is synchronised with a reliable time source outside the device, NTP for example, so that the message shows how far its timestamp can be trusted.
 sources:
-  - title: "Aruba Central (on-premises) 2.5.3 Online Help: Configuring Time Synchronization on AOS-Switches"
-    url: https://help.centralon-prem.arubanetworks.com/2.5.3/documentation/online_help/content/nms-on-prem/switches/cfg/conf-time-sync-method.htm
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): Time Protocols, p. 11"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): SNTP modes, NTP and timesync, p. 12"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): Selecting a time synchronization protocol, p. 13"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): Configuring (enabling or disabling) the TimeP mode, p. 15"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): SNTP parameters, p. 18"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): Configuring (enabling or disabling) the SNTP mode, pp. 20-21"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): timesync ntp, ntp and ntp enable, pp. 34-35"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
   - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
     url: https://www.rfc-editor.org/rfc/rfc5905
   - title: "RFC 5424: The Syslog Protocol"
     url: https://www.rfc-editor.org/rfc/rfc5424
 checked:
-  against: https://help.centralon-prem.arubanetworks.com/2.5.3/documentation/online_help/content/nms-on-prem/switches/cfg/conf-time-sync-method.htm
+  against: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
   date: 2026-12-05
+topic: ntp-server
