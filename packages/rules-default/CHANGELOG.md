@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+The root CHANGELOG.md lists every rule change in this release: the Aruba rules now recognise the platform from the markers that occur most often (the one change to this package's code), and the parser, detection and engine fixes change what other rules read, with the findings that can be added.
+
 ### Changed
 
 - Rule pages: explanations of 43 rules (AOSSW-TIME-001, ARISTA-BGP-002, ARISTA-CTRL-005, ARU-NTP-001, CISCO-BGP-003, CISCO-CTRL-003, CISCO-MGMT-009, CISCO-REF-002, CISCO-REF-005, CISCO-SEC-001, CISCO-SNMP-001, CUM-BOND-001, CUM-BR-002, CUM-SNMP-001, JSON-CISCO-004, JSON-CISCO-005, JSON-JUNOS-002, JUN-BGP-004, JUN-BGP-005, JUN-BGP-006, JUN-CTRL-003, JUN-DATA-002, JUN-MGMT-002, JUN-MGMT-004, JUN-MGMT-006, JUN-RE-001, JUN-SNMP-001, NET-ACCESS-004, NET-ACCESS-005, NET-DOC-001, NET-MGMT-003, NET-MGMT-005, NET-SNMP-004, NET-SVC-005, NET-TRUNK-001, PAN-MGMT-001, PAN-MGMT-002, PAN-SEC-002, PAN-SEC-003, PAN-SEC-004, PAN-ZONE-001, VYOS-NAT-002, VYOS-SNMP-001) reworded in SentriFlow's own words.

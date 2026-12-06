@@ -7,11 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- AOS-Switch: a global statement such as `ip ssh`, `password` or `snmp-server` no longer takes the unindented lines after it, and option lines such as `ip ssh filetransfer` are no longer children of the bare statement. A global-only statement such as `no ip ssh` or `hostname` also ends an open `vlan`, `interface`, `router`, ACL or `area` block that has no indented body. Rules now read these lines in flat, mixed and device text, so findings can be added or removed.
+- Auto-detection now recognises Dell EMC Networking OS9 files that hold a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line, and reports them as unsupported: the file is skipped and the run exits with code 2, where it used to be checked with Cisco IOS rules. Pass `-v cisco-ios` to scan such a file as before.
+- Aruba rules now recognise the platform (AOS-CX, AOS-Switch or ArubaOS) from the markers that occur most often, not from the first one, so a single line that looks like another platform's no longer switches off the real platform's whole-configuration checks or brings in findings judged by the wrong platform's defaults; when two platforms have the same count, the one whose first marker comes earlier decides.
+- Statement ids now collapse each run of spaces and tabs outside quoted strings to one space, so rules match and judge a line written with repeated spaces or tabs as they do the line written with one space, and such lines can gain findings. `nodeId` in output shows the collapsed statement; the line text, line numbers and SARIF fingerprints are unchanged. Many Huawei VRP and Nokia SR OS checks still read the raw line, so on text with repeated whitespace they can miss a finding or report a wrong one; among the built-in rules this includes:
+  - HUAWEI-VTY-002, HUAWEI-CTRL-001, HUAWEI-IF-002, -003, -004, -005, -007 and HUAWEI-BGP-002;
+  - NOKIA-HA-001, NOKIA-SYS-003, NOKIA-CPM-001, NOKIA-CTRL-001, -002, -004, NOKIA-LAG-003 and NOKIA-MGMT-004.
+
+  Lines written with single spaces are not affected.
+- Banner rules now read the text of an unterminated banner whose first line holds only its delimiter (`banner login ^C` with no closing `^C`), so they can report on text they skipped before. The text is guessed to run up to the next blank line, comment line, block or line that starts with a lowercase letter. Wrapped banner text that goes on in lowercase is therefore read only up to that line, and a capitalised statement right after the text is read as banner text too. Every line is still checked and sanitised as configuration, and the `UNTERMINATED_BLOCK` warning names the lines read as banner text.
+- A suppression `reason` must contain at least one letter or digit, in any script. A suppression file whose reason is only punctuation or invisible characters (for example `"reason": "-"`) now stops the run with exit code 2.
+
+### Added
+
+- JSON rules can read the top-level statements of the configuration with four new checks: `top_level_exists`, `top_level_not_exists`, `top_level_matches` and `top_level_contains`. A rule on a block can then allow for a global setting, such as `spanning-tree portfast default` for an access port.
+- The CLI and the playground warn about inline `sentriflow-disable*` directives that name a rule ID none of their rules has (for example a typo); such an ID suppresses nothing, and the warning does not change the exit code.
+
 ### Changed
 
 - **Rule pages:** explanations of 43 rules reworded in SentriFlow's own words.
 - **Rule pages:** the check description of ARU-SEC-001 now gives the AOS-CX SSH defaults as HPE's AOS-CX 10.13 Security Guide states them, and ARU-SEC-001 and ARU-LOG-001 cite the current HPE AOS-CX 10.13 guides.
 - **Rule pages:** 72 Aruba rules (AOS-CX, AOS-Switch, AOS 8) described from the AOS-CX 10.13, AOS-S 16.11 and AOS 8 guides, 40 with a checked explanation; 15 rules marked with a known issue.
+
+### Fixed
+
+- Brace-form VyOS configurations with no `;`-terminated statements are detected as VyOS instead of JunOS. This fixes the known issue of 0.11.0 that some brace-form VyOS files were detected as Junos.
+- ArubaOS configurations whose only marker is a `version 6.x` or `version 8.x` line are detected as ArubaOS instead of Cisco IOS.
+- AOS-Switch exports whose editor header names a part number with two leading letters (`; JL322A Configuration Editor`) are detected as AOS-Switch instead of Cisco IOS.
 
 ## [0.15.0] - 2026-12-05
 

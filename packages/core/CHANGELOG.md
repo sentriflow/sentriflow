@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- A suppression `reason` must contain at least one letter or digit, in any script. A file whose reason is only punctuation or invisible characters (for example `"reason": "-"`) is now invalid, and the CLI exits 2 where 0.15.0 exited 0. `isUsableReason` is exported.
+
+### Added
+
+- `collapseStatementSpacing`, the function the parser uses to build a statement's `id`.
+- JSON check types `top_level_exists`, `top_level_not_exists`, `top_level_matches` and `top_level_contains` work on the configuration's top-level statements: the AST roots, with the content of virtual roots in their place. The selector is matched like a child selector. They are known to `isJsonCheck`, the validator and `schema.json`. Run without the AST, such a check gives an aborted result.
+- `parseInlineDirectives` accepts `knownRuleIds`; a directive naming an ID outside it gets the warning `line N: unknown rule ID "<id>" in sentriflow-<kind>` and is still returned.
+
+### Fixed
+
+- `ArubaAOSSwitchSchema`: one-line global statements hold no unindented lines, and an indented continuation such as a wrapped password hash stays under its statement. The new `topLevelStatements` ends any open block without an indented body, including `vlan`, `interface`, `router`, ACL and `area` blocks.
+- The parser collapses each run of spaces and tabs outside quoted strings in a statement's `id` to one space (`rawText`, `params` and locations keep the line as written). Rule selectors, JSON and declarative child checks, `locate` and `notUnder` compare by words too, and the Huawei helper `hasAaaAuthentication` reads the statement id. Prefix matching is unchanged (`ip address` still matches `ip address-pool`).
+- Parser: an unterminated delimited banner whose first line holds only the delimiter keeps its guessed text (up to the next blank line, comment line, unindented block opener or line that starts with a lowercase letter) in its node's `rawText` and `loc`. Those lines are still parsed as statements and sanitised as statements. Guessed texts never nest, and the warning has its own `UNTERMINATED_BLOCK` message naming the lines.
+- Suppression-file `file` globs are matched in time linear in the path length, so a pattern with many wildcards can no longer stall a scan, and ordinary globs match about as fast as before. `**` now also matches names that contain a line break.
+
 ## [0.15.0] - 2026-12-05
 
 ### Added
