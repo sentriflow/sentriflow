@@ -1,1 +1,22 @@
-title: "User-facing ports should have port security enabled"
+title: "Access ports should have a port-security enable line"
+checks: |
+  Reads each `interface` on Huawei VRP (Versatile Routing Platform) whose name does not contain Vlanif, LoopBack, NULL, Tunnel, Eth-Trunk, NVE or VBDIF, and judges it only when it has a line that contains `port link-type access` and a line that reads exactly `undo shutdown`; because the text is matched anywhere in the line, `undo port link-type access` still makes the port an access port to the rule. Such a port without a line that contains `port-security enable` gets an `info` finding at its first line. The text is matched anywhere in the line, so `undo port-security enable` passes as well. Other port security lines, such as `port-security max-mac-num 2`, do not count on their own, and the rule does not read the limit, the protect action or sticky MAC (media access control) addresses.
+
+  Only an explicit `port link-type access` line makes a port an access port to the rule. By default an Ethernet interface's link type is `negotiation-desirable`, or `negotiation-auto` on the S5736-S (Ethernet Switching, pp. 195-196), so a port left at that default is not judged, nor is a trunk or hybrid port. A port without `undo shutdown` passes as "Not an active access port." Neither Huawei's Security Hardening Guide for S series switches (Issue 24) nor Huawei's V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) say whether a port starts out shut down, and Huawei's own configuration files show access ports in use without that line (Ethernet Switching, p. 234; Basic Configuration, p. 185).
+why: |
+  Huawei's Security Hardening Guide lists port security among its optional level-2 policies, for a network that needs high access security. On an interface with port security, the MAC (media access control) addresses it learns become secure or sticky MAC address entries, and once their number reaches the configured limit the interface stops learning new ones. Hosts whose MAC addresses are not trusted then cannot gain access through that interface (Security Hardening Guide, p. 79).
+
+  The guide's examples run `port-security enable` on the interface and set the limit with `port-security max-mac-num`, for instance two addresses for a port that serves two PCs (p. 79).
+sources:
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): port security, p. 79"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): default VLAN settings and interface-based VLAN assignment, pp. 195-196"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of VLANIF interfaces for intra-VLAN communication, p. 234"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): example of basic switch configuration, p. 185"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  date: 2026-12-06
+topic: port-security

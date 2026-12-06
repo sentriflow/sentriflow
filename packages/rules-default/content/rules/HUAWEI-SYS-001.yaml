@@ -1,1 +1,14 @@
-title: "System name must be configured"
+title: "Only a sysname line with a trailing space and no name is reported"
+checks: |
+  Reads each `sysname` line on Huawei VRP (Versatile Routing Platform). A `sysname` line followed by a space and no name is a `warning`: "System name is empty." Every other `sysname` line passes. That includes a bare `sysname` with nothing after it, which passes as "System name is configured: sysname". A configuration without a `sysname` line gets no result, and so does an `undo sysname` line.
+
+  Huawei's V200R024C10 Basic Configuration guide for the S5700 and S6700 gives `HUAWEI` as the default host name, the one the command prompt shows (p. 2). `undo sysname` brings that name back (p. 7), and the guide's example of `display current-configuration` output prints the line `sysname HUAWEI` (p. 17). The rule passes that line. None of the configurations printed in that guide has a `sysname` line without a name, so the rule reports none of the forms shown there.
+sources:
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): common command views, p. 2"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): using the undo command, p. 7"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): filtering command output, p. 17"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+topic: system-name
+knownIssue: "A configuration without a sysname line gives no result, and only a sysname line with a trailing space and no name fails, so the default name HUAWEI (Huawei's V200R024C10 Basic Configuration guide for the S5700 and S6700, p. 2) is never reported."

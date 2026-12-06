@@ -1,2 +1,13 @@
-title: "User-interface idle timeout should not be disabled or too long"
+title: "User interface idle timeouts should not be 0 or more than 30 minutes"
+checks: |
+  Reads every user interface on Huawei VRP (Versatile Routing Platform): the console (`user-interface con 0`) and each virtual type terminal (VTY) block alike. The one-line `user-interface maximum-vty` command gets no result. In each block, the last `idle-timeout` or `undo idle-timeout` line decides. `idle-timeout 0 0` is a `warning`, and so is any value above 30 minutes, seconds included, such as `idle-timeout 35` or `idle-timeout 30 1`; each is reported at that line. A value of 30 minutes or less passes.
+
+  A block without an `idle-timeout` line passes, and so does one whose last such line is `undo idle-timeout`. Huawei's V200R024C10 Basic Configuration guide for the S5700 and S6700 gives a default timeout of 10 minutes for the console user interface (p. 198) and for VTY user interfaces (pp. 202 and 209). The 30-minute limit is the rule's own choice.
+sources:
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): console user interface commands, p. 198"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): Telnet login commands, p. 202"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): STelnet login commands, p. 209"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
 topic: session-timeout
