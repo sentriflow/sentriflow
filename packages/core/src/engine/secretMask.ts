@@ -18,7 +18,7 @@
 //   appear, and nothing else. Words of other lines, and the rule's own text,
 //   stay as the rule wrote them.
 
-import { scanWords, type Word } from '../parser/lexLine';
+import { quotedStrings, scanWords, scanWordsOpeningEveryQuote, type Word } from '../parser/lexLine';
 import type { ConfigNode } from '../types/ConfigNode';
 import type { RuleResult } from '../types/IRule';
 
@@ -69,12 +69,31 @@ const tokenWord = (line: string, w: Word): string => {
 /**
  * The words of a line as the line lexer's `scanWords` reads them: space,
  * tab, line feed, vertical tab, form feed and carriage return separate words,
- * a quote (`"` or `'`) groups words up to the same quote, with no escapes.
- * Each token keeps its offsets in the line.
+ * a quote (`"` or `'`) at the start of a word or after punctuation groups
+ * words up to the same quote, with no escapes, and a quote right after a
+ * letter or digit (`l'admin`) is a character of the word. Each token keeps
+ * its offsets in the line.
  * @internal
  */
 export const tokenize = (line: string): Token[] =>
   scanWords(line).map((w) => ({ start: w.start, end: w.end, word: tokenWord(line, w), quoted: w.quoted }));
+
+/** The words of a line with every quote outside a quoted string opening one (`scanWordsOpeningEveryQuote`). */
+const tokenizeOpeningEveryQuote = (line: string): Token[] =>
+  scanWordsOpeningEveryQuote(line).map((w) => ({ start: w.start, end: w.end, word: tokenWord(line, w), quoted: w.quoted }));
+
+/**
+ * Whether `line` holds a quote that `tokenize` keeps as a character of a
+ * word (`l'admin`, `19"`). Such a quote is ambiguous: it may have been meant
+ * to open a quoted string. Secrets are looked for in both readings of the
+ * line, and what either finds is masked, so reading the quote as a
+ * character never shows what reading it as a string start masked.
+ */
+const hasQuoteInWord = (line: string): boolean =>
+  (line.includes("'") || line.includes('"')) && scanWords(line).some((w) => w.text.includes("'") || w.text.includes('"'));
+
+/** The earlier of two offsets, -1 standing for none. */
+const earliest = (a: number, b: number): number => (a < 0 ? b : b < 0 ? a : Math.min(a, b));
 
 // ---------------------------------------------------------------------------
 // Keywords
@@ -677,10 +696,10 @@ interface ValueStart {
  * Every secret value of a line, in line order: the value of each secret
  * keyword (`snmp-server user U auth sha <v> priv aes <v>` has two).
  */
-const findValues = (line: string, context: NodeLineContext, firstOnly = false): { tokens: Token[]; values: ValueStart[] } => {
+const findValues = (line: string, context: NodeLineContext, firstOnly = false, everyQuote = false): { tokens: Token[]; values: ValueStart[] } => {
   const none = { tokens: [], values: [] };
   if (context.snmp !== true && !SECRET_HINT.test(line)) return none;
-  const tokens = tokenize(line);
+  const tokens = everyQuote ? tokenizeOpeningEveryQuote(line) : tokenize(line);
   if (tokens.length === 0) return none;
   const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), extra: [], also: -1, args: [], rest: false, before: -1 };
   const values: ValueStart[] = [];
@@ -802,6 +821,10 @@ const findValues = (line: string, context: NodeLineContext, firstOnly = false): 
   return { tokens, values };
 };
 
+/** Whether `line` holds a secret value, in either reading of a quote inside a word. */
+const hasValue = (line: string, context: NodeLineContext): boolean =>
+  findValues(line, context, true).values.length > 0 || (hasQuoteInWord(line) && findValues(line, context, true, true).values.length > 0);
+
 /**
  * The values of a line by their token. Where a token has two readings (a whole word after a keyword and
  * the value of its own `name=`), the one that starts first stands, so the whole word is masked.
@@ -816,9 +839,15 @@ const byToken = (values: readonly ValueStart[]): Map<number, ValueStart> => {
  * Offset in `line` where its secret value starts (the value runs to the end
  * of the line), or -1 when the line holds no secret keyword.
  */
-export const secretValueOffset = (line: string, context: SecretLineContext = {}): number => {
+export const secretValueOffset = (line: string, context: SecretLineContext = {}): number => valueOffset(line, context);
+
+/** Where masking to the end of `line` starts (`maskStart`): the earlier of the two readings of a quote inside a word. */
+const valueOffset = (line: string, context: NodeLineContext): number => {
   const { tokens, values } = findValues(line, context, true);
-  return maskStart(tokens, values);
+  const at = maskStart(tokens, values);
+  if (!hasQuoteInWord(line)) return at;
+  const other = findValues(line, context, true, true);
+  return earliest(at, maskStart(other.tokens, other.values));
 };
 
 /**
@@ -900,8 +929,7 @@ const maskAnywhere = (text: string): string => {
 
 const maskLine = (text: string, context: NodeLineContext): string => {
   const line = maskUrls(text);
-  const { tokens, values } = findValues(line, context, true);
-  const at = maskStart(tokens, values);
+  const at = valueOffset(line, context);
   const kept = at < 0 ? line : `${line.slice(0, at)}${SECRET_MASK}`;
   return maskAnywhere(kept);
 };
@@ -1026,7 +1054,14 @@ const secretPiecesOf = (line: string, context: NodeLineContext, whole: boolean, 
   if (line.includes('://')) {
     for (const m of line.matchAll(URL_PASSWORD)) addPieces(m[0].slice((m[1] ?? '').length, -1), into, true);
   }
-  const { tokens, values } = findValues(line, context);
+  const at = readingPieces(line, context, whole, into, false);
+  // a quote inside a word: also the reading where it opens a quoted string
+  return hasQuoteInWord(line) ? earliest(at, readingPieces(line, context, whole, into, true)) : at;
+};
+
+/** `secretPiecesOf` in one reading of the line's quotes (`findValues`). */
+const readingPieces = (line: string, context: NodeLineContext, whole: boolean, into: Set<string>, everyQuote: boolean): number => {
+  const { tokens, values } = findValues(line, context, false, everyQuote);
   const firstValue = values[0];
   if (!firstValue) {
     if (whole) addPieces(line.replace(PEM_ARMOR, ' '), into, false);
@@ -1118,17 +1153,34 @@ const maskPieces = (text: string, pieces: ReadonlySet<string>): string => {
 /** A whole quoted string (`"public"`, `'public'`) with no quote inside. */
 const QUOTED_STRING = /"([^"\r\n]*)"|'([^'\r\n]*)'/g;
 
-/** `text` with every quoted string made only of `pieces` (ignoring case) masked inside its quotes. */
-const maskQuotedPieces = (text: string, pieces: ReadonlySet<string>): string =>
-  pieces.size === 0
-    ? text
-    : text.replace(QUOTED_STRING, (m, double: string | undefined, single: string | undefined) => {
-        const inner = asciiLower(double ?? single ?? '');
-        const words = inner.split(PIECE_SPLIT).filter((w) => w !== '');
-        if (!pieces.has(inner) && (words.length === 0 || !words.every((w) => pieces.has(w)))) return m;
-        const q = m[0] ?? '"';
-        return `${q}${SECRET_MASK}${q}`;
-      });
+/** Whether the text inside a quoted string is made only of `pieces` (ignoring case). */
+const isPiecesOnly = (text: string, pieces: ReadonlySet<string>): boolean => {
+  const inner = asciiLower(text);
+  const words = inner.split(PIECE_SPLIT).filter((w) => w !== '');
+  return pieces.has(inner) || (words.length > 0 && words.every((w) => pieces.has(w)));
+};
+
+/**
+ * `text` with every quoted string made only of `pieces` (ignoring case)
+ * masked inside its quotes: each one the line lexer reads (a quote inside a
+ * word, `l'admin`, opens none), then each pair of quotes with no quote between.
+ */
+const maskQuotedPieces = (text: string, pieces: ReadonlySet<string>): string => {
+  if (pieces.size === 0) return text;
+  let out = '';
+  let at = 0;
+  for (const { start, end } of quotedStrings(text)) {
+    if (end - start < 2 || !isPiecesOnly(text.slice(start + 1, end - 1), pieces)) continue;
+    const q = text[start] ?? '"';
+    out += `${text.slice(at, start)}${q}${SECRET_MASK}${q}`;
+    at = end;
+  }
+  return (out + text.slice(at)).replace(QUOTED_STRING, (m, double: string | undefined, single: string | undefined) => {
+    if (!isPiecesOnly(double ?? single ?? '', pieces)) return m;
+    const q = m[0] ?? '"';
+    return `${q}${SECRET_MASK}${q}`;
+  });
+};
 
 /**
  * `text` with the secret words of each of its lines masked and everything
@@ -1257,7 +1309,14 @@ const secretDataMarkerAt = (line: string, tokens: readonly Token[], from: number
  * masking, no word is let through for looking like a keyword or placeholder.
  */
 const valueSpans = (line: string, context: SecretLineContext): SecretSpan[] => {
-  const { tokens, values } = findValues(line, context);
+  if (!hasQuoteInWord(line)) return readingSpans(line, context, false);
+  // a quote inside a word: also the reading where it opens a quoted string (`joinSpans` joins the overlaps)
+  return [...readingSpans(line, context, false), ...readingSpans(line, context, true)].sort((a, b) => a.start - b.start);
+};
+
+/** `valueSpans` in one reading of the line's quotes (`findValues`). */
+const readingSpans = (line: string, context: SecretLineContext, everyQuote: boolean): SecretSpan[] => {
+  const { tokens, values } = findValues(line, context, false, everyQuote);
   const first = values[0];
   if (!first) return [];
   const starts = byToken(values);
@@ -1463,7 +1522,7 @@ const walkSecretScopes = (nodes: readonly ConfigNode[], visit: (node: ConfigNode
       } else if (whole || isBareKeyword(node.id, inSnmp)) {
         // `secret {` > `<value>`
         walk(node.children, inSnmp, true, below);
-      } else if (node.loc && findValues(node.id, contextOf({ snmp: inSnmp, whole, nested: here }), true).values.length > 0) {
+      } else if (node.loc && hasValue(node.id, contextOf({ snmp: inSnmp, whole, nested: here }))) {
         // Children cut from the section's own source line belong to its value (SR OS `secret "a" {` > `b"`),
         // also after a default community name (Junos `set snmp community public` > `authorization read-only`)
         const line = node.loc.startLine;

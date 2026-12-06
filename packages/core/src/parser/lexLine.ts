@@ -6,9 +6,11 @@ import { sanitizeText } from './Sanitizer';
 /**
  * A word of a line.
  *
- * A `"` or `'` outside a quoted string opens one, up to the same character,
- * with no escapes; an unclosed quote runs to the end of the line. Separators
- * outside quoted strings end a word.
+ * A `"` or `'` at the start of a word, or after punctuation (`name="a b"`),
+ * opens a quoted string, up to the same character, with no escapes; an
+ * unclosed quote runs to the end of the line. A quote right after a letter
+ * or a digit (`l'admin`, `19"`) is a character of the word. Separators outside
+ * quoted strings end a word.
  */
 export interface Word {
     /**
@@ -39,6 +41,30 @@ const SPACE = 32;
 const TAB = 9;
 const DOUBLE_QUOTE = 34;
 const SINGLE_QUOTE = 39;
+const BACKSLASH = 92;
+
+/** Letters, combining marks and digits beyond ASCII. */
+const NAME_CHAR = /[\p{L}\p{M}\p{N}]/u;
+
+/** A letter, combining mark or digit. */
+const isNameChar = (c: number): boolean =>
+    (c >= 48 && c <= 57) || ((c | 32) >= 97 && (c | 32) <= 122) || (c >= 128 && NAME_CHAR.test(String.fromCharCode(c)));
+
+/**
+ * The one rule for where a quoted string starts, read outside one: whether
+ * the quote character `c` (`"` or `'`) opens one. `atWordStart`: nothing of
+ * its word comes before it. `prev`: the character before it in its word, or
+ * -1 right after a closing quote.
+ *
+ * A quote opens a quoted string at the start of a word, and after
+ * punctuation where a value starts (`name="a b"`, `["a"]`, `{"k":"v"}`). A
+ * quote right after a letter, a digit, a backslash or a quote that is itself
+ * a character of the word is a character of the word: an apostrophe
+ * (`l'admin`) or an inch mark (`19"`) never swallows the rest of the line.
+ */
+const opensQuote = (c: number, atWordStart: boolean, prev: number): boolean =>
+    (c === DOUBLE_QUOTE || c === SINGLE_QUOTE) &&
+    (atWordStart || !(prev === SINGLE_QUOTE || prev === DOUBLE_QUOTE || prev === BACKSLASH || isNameChar(prev)));
 
 /** Space, tab, line feed, vertical tab, form feed and carriage return. */
 const isAsciiSeparator = (c: number): boolean => c === SPACE || (c >= 9 && c <= 13);
@@ -85,15 +111,20 @@ const isTrimmed = (c: number): boolean =>
 /**
  * The one word scanner. Reads `text` from `from` to `to`; `mode` sets the
  * separators and, for `SANITIZE`, reads the text as `sanitizeText`
- * leaves it.
+ * leaves it. `everyQuote`: every quote outside a quoted string opens one,
+ * also one that {@link opensQuote} keeps as a character of its word.
+ * `strings`: receives the offsets of each closed quoted string, its quotes
+ * included (start, then end).
  */
-const scan = (text: string, from: number, to: number, mode: Mode): Word[] => {
+const scan = (text: string, from: number, to: number, mode: Mode, everyQuote = false, strings?: number[]): Word[] => {
     const sanitize = mode === SANITIZE;
     const words: Word[] = [];
     let start = -1; // start of the current word, or -1
     let end = -1; // offset after the word's last character that is not skipped
     let quoted = false;
     let quote = 0;
+    let closed = -1; // offset of the last closing quote
+    let opened = -1; // offset of the quote that opened the current quoted string
     let out = ''; // the word's text up to `seg`
     let seg = -1; // start of the pending run of text characters, or -1
     for (let i = from; i < to; i++) {
@@ -115,16 +146,30 @@ const scan = (text: string, from: number, to: number, mode: Mode): Word[] => {
             }
             continue;
         }
-        if (start < 0) {
+        const atWordStart = start < 0;
+        // offset of the word's character before `c` (skipped characters left out)
+        const last = end - 1;
+        if (atWordStart) {
             start = i;
-            quoted = c === DOUBLE_QUOTE || c === SINGLE_QUOTE;
+            quoted = opensQuote(c, true, -1);
         }
         end = i + 1;
-        if (quote === 0 ? c === DOUBLE_QUOTE || c === SINGLE_QUOTE : c === quote) {
+        if (
+            quote === 0
+                ? (c === DOUBLE_QUOTE || c === SINGLE_QUOTE) &&
+                  opensQuote(c, atWordStart || everyQuote, atWordStart || last === closed ? -1 : text.charCodeAt(last))
+                : c === quote
+        ) {
             // an opening or closing quote: not part of the text
             if (seg >= 0) {
                 out += text.slice(seg, i);
                 seg = -1;
+            }
+            if (quote !== 0) {
+                closed = i;
+                strings?.push(opened, i + 1);
+            } else {
+                opened = i;
             }
             quote = quote === 0 ? c : 0;
         } else if (sanitize && quote !== 0 && isUnicodeSpace(c)) {
@@ -144,13 +189,39 @@ const scan = (text: string, from: number, to: number, mode: Mode): Word[] => {
 
 /**
  * Splits `text` into words. Separators are space, tab, line feed, vertical
- * tab, form feed and carriage return. A `"` or `'` outside a quoted string
- * opens one, up to the same character, with no escapes; an unclosed quote
- * runs to the end. A word of only quotes (`""`) is a word with empty `text`.
- * Offsets index `text`.
+ * tab, form feed and carriage return. A `"` or `'` at the start of a word or
+ * after punctuation opens a quoted string, up to the same character, with no
+ * escapes; an unclosed quote runs to the end. A quote right after a letter
+ * or a digit (`l'admin`, `19"`) is a character of the word. A word of only
+ * quotes (`""`) is a word with empty `text`. Offsets index `text`.
  */
 export function scanWords(text: string): Word[] {
     return scan(text, 0, text.length, PLAIN);
+}
+
+/**
+ * The words of `text` as {@link scanWords} splits them, but with every `"`
+ * or `'` outside a quoted string opening one, also a quote right after a
+ * letter or digit. Such a quote is ambiguous: secret masking reads a line
+ * both ways and masks what either reading finds.
+ * @internal
+ */
+export function scanWordsOpeningEveryQuote(text: string): Word[] {
+    return scan(text, 0, text.length, PLAIN, true);
+}
+
+/**
+ * The quoted strings of `text` that close, as {@link scanWords} reads them:
+ * offsets of the opening quote and after the closing one. A quote that
+ * stays a character of its word (`l'admin`) opens none.
+ * @internal
+ */
+export function quotedStrings(text: string): { start: number; end: number }[] {
+    const offsets: number[] = [];
+    scan(text, 0, text.length, PLAIN, false, offsets);
+    const out: { start: number; end: number }[] = [];
+    for (let k = 0; k + 1 < offsets.length; k += 2) out.push({ start: offsets[k] ?? 0, end: offsets[k + 1] ?? 0 });
+    return out;
 }
 
 /**
@@ -163,17 +234,26 @@ export function scanParameters(line: string): Word[] {
     return scan(line, 0, line.length, PARAMS);
 }
 
-/** `line` with each run of spaces and tabs outside quoted strings replaced by one space. */
-const collapseSpacing = (line: string): string => {
+/**
+ * `line` with each run of spaces and tabs outside quoted strings replaced by
+ * one space. Quoted strings start where {@link opensQuote} says, as in the
+ * words of the line. For a sanitized line (the parser's `id`).
+ * @internal
+ */
+export const collapseSpacing = (line: string): string => {
     if (!line.includes('\t') && !line.includes('  ')) return line;
     let out = '';
     let seg = 0; // start of the text not yet copied to `out`
     let quote = 0;
+    let closed = -1; // offset of the last closing quote
     let run = -1; // start of the current run of spaces and tabs, or -1
     for (let i = 0; i < line.length; i++) {
         const c = line.charCodeAt(i);
         if (quote !== 0) {
-            if (c === quote) quote = 0;
+            if (c === quote) {
+                quote = 0;
+                closed = i;
+            }
             continue;
         }
         if (c === SPACE || c === TAB) {
@@ -187,9 +267,11 @@ const collapseSpacing = (line: string): string => {
             }
             run = -1;
         }
-        if (c === DOUBLE_QUOTE || c === SINGLE_QUOTE) quote = c;
+        const before = i === 0 ? SPACE : line.charCodeAt(i - 1);
+        if (opensQuote(c, isSeparator(before, PARAMS), i - 1 === closed ? -1 : before)) quote = c;
     }
-    // `line` is trimmed, so it never ends in a run of spaces or tabs
+    // a run at the end (not in a trimmed line) becomes one space
+    if (run >= 0 && (line.length - run > 1 || line.charCodeAt(run) === TAB)) return `${out}${line.slice(seg, run)} `;
     return out + line.slice(seg);
 };
 

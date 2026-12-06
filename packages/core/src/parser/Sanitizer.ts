@@ -1,7 +1,7 @@
 // packages/core/src/parser/Sanitizer.ts
 
 import { MAX_LINE_LENGTH } from '../constants';
-import { paramsOf, scanParameters } from './lexLine';
+import { collapseSpacing, paramsOf, scanParameters } from './lexLine';
 
 /**
  * Control characters to remove (M-3 fix: Insufficient Input Sanitization).
@@ -54,43 +54,25 @@ export function sanitizeText(text: string): string {
  * outside quoted strings replaced by one space, so `snmp-server  community`
  * and `snmp-server\tcommunity` are the same statement as
  * `snmp-server community`. Quoted strings are kept as written, and a quote
- * opens and closes as in {@link parseParameters} (a `"` or `'` anywhere
- * outside a quoted string opens one, up to the same character; an unclosed
- * quote runs to the end of the line). Text without a tab or two spaces in a
- * row is returned unchanged.
+ * opens and closes as in {@link parseParameters} (a `"` or `'` at the start
+ * of a word or after punctuation opens one, up to the same character; a
+ * quote right after a letter or digit is a character of the word; an
+ * unclosed quote runs to the end of the line). Text without a tab or two
+ * spaces in a row is returned unchanged.
  *
  * @param line The sanitized line (no leading or trailing whitespace).
  */
 export function collapseStatementSpacing(line: string): string {
-    if (!line.includes('\t') && !line.includes('  ')) return line;
-    let out = '';
-    let quote = '';
-    let space = false;
-    for (const char of line) {
-        if (quote) {
-            out += char;
-            if (char === quote) quote = '';
-            continue;
-        }
-        if (char === ' ' || char === '\t') {
-            space = true;
-            continue;
-        }
-        if (space) {
-            out += ' ';
-            space = false;
-        }
-        if (char === '"' || char === "'") quote = char;
-        out += char;
-    }
-    return space ? `${out} ` : out;
+    return collapseSpacing(line);
 }
 
 /**
  * Parses a line into parameters: its words, quotes removed, empty words
  * (`""`) dropped. Whitespace outside quotes separates parameters (JavaScript
  * whitespace but U+1680, U+2028, U+2029 and U+FEFF, which are part of a
- * word); a `"` or `'` groups words up to the same quote, with no escapes.
+ * word); a `"` or `'` at the start of a word or after punctuation groups
+ * words up to the same quote, with no escapes, and a quote right after a
+ * letter or digit (`l'admin`) is a character of the word.
  * The line is read as given: nothing is removed or trimmed.
  *
  * SEC-006: Added explicit length check to prevent DoS via very long strings.

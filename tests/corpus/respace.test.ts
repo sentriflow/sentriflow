@@ -39,7 +39,9 @@ describe('respace', () => {
   });
 
   test('a quote opens as in the parser: either quote character, unclosed to the end of the line', () => {
-    expect(respace("description it's a b\nhostname r1", 'double')).toBe("description  it's a b\nhostname  r1");
+    expect(respace("description 'it s a b\nhostname r1", 'double')).toBe("description  'it s a b\nhostname  r1");
+    // a quote right after a letter or digit is a character of its word, as in the parser
+    expect(respace("description it's a b\nrack 19\" x", 'double')).toBe("description  it's  a  b\nrack  19\"  x");
     expect(respace('name "a b" c "d e', 'double')).toBe('name  "a b"  c  "d e');
     expect(respace('a""b c', 'tab')).toBe('a""b\tc');
   });

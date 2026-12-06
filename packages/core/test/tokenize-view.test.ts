@@ -3,7 +3,10 @@
 // of `scanWords`, in the masker's comparison form. Its answers are checked
 // against the 0.16.0 tokenizer (test/helpers/scanners-0.16.0.ts) on every
 // fixture line, on generated lines, on every UTF-16 code unit and on every
-// surrogate pair split by a quote. Masking is security behaviour: these tests
+// surrogate pair split by a quote. One rule differs from 0.16.0: a quote right
+// after a letter, digit, backslash or another such quote is a character of its
+// word; the 0.16.0 tokenizer is read with those quotes hidden
+// (test/helpers/quote-in-word.ts). Masking is security behaviour: these tests
 // only add cases, and a word that compares differently can change what is
 // masked, as the last cases show.
 
@@ -13,6 +16,7 @@ import { join } from 'node:path';
 import { maskSecretText, secretSpans, secretValueOffset, tokenize } from '../src/engine/secretMask';
 import { RuleEngine, SchemaAwareParser, getVendor, sanitizeConfig, type IRule } from '../src/index';
 import * as old from './helpers/scanners-0.16.0';
+import * as oracle from './helpers/quote-in-word';
 
 const FIXTURES = join(import.meta.dir, 'fixtures');
 const SECRET_MASK_SOURCE = join(import.meta.dir, '..', 'src', 'engine', 'secretMask.ts');
@@ -57,10 +61,10 @@ const generatedLines = (count: number, seed: number): string[] => {
   return lines;
 };
 
-const differences = (lines: readonly string[]): string[] => {
+const differences = (lines: readonly string[], expected: (line: string) => old.Token[] = oracle.tokenize): string[] => {
   const out: string[] = [];
   for (const line of lines) {
-    if (JSON.stringify(tokenize(line)) !== JSON.stringify(old.tokenize(line))) out.push(JSON.stringify(line));
+    if (JSON.stringify(tokenize(line)) !== JSON.stringify(expected(line))) out.push(JSON.stringify(line));
   }
   return out;
 };
@@ -88,7 +92,7 @@ describe('tokenize is the lexer\'s scan', () => {
   });
 });
 
-describe('tokenize equals the 0.16.0 tokenizer', () => {
+describe('tokenize equals the 0.16.0 tokenizer, a quote inside a word read as a character', () => {
   test('on every line of every fixture', () => {
     const lines = fixtureLines();
     expect(lines.length).toBeGreaterThan(10_000);
@@ -113,8 +117,10 @@ describe('tokenize equals the 0.16.0 tokenizer', () => {
   test('a capital sigma lowers as written, its quotes included', () => {
     // a `"` after a sigma makes it final (`\u03C2`) in the line as written; without the quote it is not
     const cases = ['\u0391\u03A3"\u0392"', '"\u0392"\u03A3', `'\u0391\u03A3'"\u0392"`, 'key \u0391\u03A3"\u0392 \u0393"', '\u03A3"\u03A3"\u03A3'];
-    for (const line of cases) expect(tokenize(line)).toEqual(old.tokenize(line));
+    for (const line of cases) expect(tokenize(line)).toEqual(oracle.tokenize(line));
     expect(tokenize('\u0391\u03A3"\u0392"')[0]?.word).toBe('\u03B1\u03C2\u03B2');
+    // `"` after a letter is a character of the word: the second quoted part no longer joins the first
+    expect(tokenize('key \u0391\u03A3"\u0392 \u0393"').map((t) => t.word)).toEqual(['key', '\u03B1\u03C2\u03B2', '\u03B3']);
   });
 
   test('U+0130 lowers to two characters, as in 0.16.0', () => {
@@ -162,7 +168,8 @@ describe('a surrogate pair split by a quote stays apart, as in 0.16.0', () => {
         if (h <= 0xd83f) lines.push(`"${high}"${low}`, `${high}''${low}`, `${high}'${low}'`);
       }
     }
-    expect(differences(lines).slice(0, 10)).toEqual([]);
+    // a lone surrogate is no letter: a quote after it opens a string under both rules, so 0.16.0 is the oracle as it is
+    expect(differences(lines, old.tokenize).slice(0, 10)).toEqual([]);
   });
 });
 

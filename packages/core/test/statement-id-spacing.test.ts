@@ -53,8 +53,11 @@ describe('statement ids collapse repeated whitespace', () => {
   test('quoted strings keep their spacing', () => {
     expect(collapseStatementSpacing('description  "Core  uplink\tA"  x')).toBe('description "Core  uplink\tA" x');
     expect(collapseStatementSpacing("set  comments 'two  spaces'")).toBe("set comments 'two  spaces'");
-    // An apostrophe opens a quote, as in parameter parsing: the rest is kept as written.
-    expect(collapseStatementSpacing("description  Bob's  link")).toBe("description Bob's  link");
+    // An apostrophe inside a word is a character of the word, as in parameter parsing: spacing after it collapses.
+    expect(collapseStatementSpacing("description  Bob's  link")).toBe("description Bob's link");
+    expect(collapseStatementSpacing(" local-user l'admin password  cipher X")).toBe(" local-user l'admin password cipher X");
+    // A quote that starts a word still opens one: the rest is kept as written.
+    expect(collapseStatementSpacing("description  'Bob  link")).toBe("description 'Bob  link");
     expect(collapseStatementSpacing('a  "b  c"  d  "e  f"')).toBe('a "b  c" d "e  f"');
     // Only the quote that opened a string closes it.
     expect(collapseStatementSpacing(`description  "it's  a  test"  x`)).toBe(`description "it's  a  test" x`);
