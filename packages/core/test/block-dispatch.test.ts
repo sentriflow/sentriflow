@@ -12,6 +12,7 @@ import { sanitizeText } from '../src/parser/Sanitizer';
 import type { BlockStarterDef, VendorSchema } from '../src/parser/VendorSchema';
 import { getAvailableVendors, getVendor } from '../src/parser/vendors';
 import type { ConfigNode } from '../src/types/ConfigNode';
+import { countBuiltinWork, expectLinearWork } from './helpers/work-counter';
 
 const FIXTURES = join(import.meta.dir, 'fixtures');
 const HASHES = join(import.meta.dir, 'fixtures-tree-hashes.json');
@@ -101,6 +102,7 @@ const oddStarters = (): BlockStarterDef[] => [
   { pattern: /^vlans?\s+odd/i, depth: 0 },
   { pattern: /^odd-one|^odd-two/i, depth: 0 },
   { pattern: /^(?:int|interface)\s+odd/i, depth: 0 },
+  { pattern: /^(?:dup|DUP)-odd/i, depth: 0 },
   { pattern: /^Case-Odd\s/, depth: 0 },
   { pattern: /^key-odd\s/iu, depth: 0 },
   { pattern: /^sk-odd\s/iu, depth: 0 },
@@ -137,6 +139,7 @@ const ODD_LINES = [
   'odd-two',
   'int odd',
   'interface odd',
+  'dup-odd',
   'Case-Odd x',
   'case-odd x',
   'Key-odd x',
@@ -208,6 +211,27 @@ describe('block-starter dispatch', () => {
     expect(literalPrefixesOf(/^multi/im)).toEqual(['']);
     expect(literalPrefixesOf(/^global/gi)).toEqual(['']);
     expect(literalPrefixesOf(/^sticky/iy)).toEqual(['']);
+    // inline modifiers: none is read inside a group; the literal start before one is
+    expect(literalPrefixesOf(new RegExp('^(?i:a)b'))).toEqual(['']);
+    expect(literalPrefixesOf(new RegExp('^a(?i:kx)', 'u'))).toEqual(['a']);
+    // a group repeated from zero, and a class holding `|` or `)` in a first group
+    expect(literalPrefixesOf(/^(?:ab){0}c/)).toEqual(['']);
+    expect(literalPrefixesOf(/^(?:[a|b]|c)/)).toEqual(['']);
+    expect(literalPrefixesOf(/^(?:[)]x|c)/)).toEqual(['']);
+    // a pattern whose matching its `source` does not tell: a subclass, an own `exec` or `test`
+    class Overridden extends RegExp {
+      override exec(line: string): RegExpExecArray | null {
+        return line.startsWith('odd') ? super.exec('never') : null;
+      }
+    }
+    class Plain extends RegExp {}
+    const ownExec = /^never/i;
+    ownExec.exec = () => null;
+    const ownTest = /^never/i;
+    ownTest.test = () => true;
+    for (const pattern of [new Overridden('^never'), new Plain('^never'), ownExec, ownTest]) {
+      expect(literalPrefixesOf(pattern)).toEqual(['']);
+    }
 
     // Each prefix read is one every matching line starts with, compared without ASCII case.
     const confirm = (pattern: RegExp, lines: string[], expected: string[]): void => {
@@ -231,6 +255,8 @@ describe('block-starter dispatch', () => {
     confirm(/^set\.x/i, ['set.x'], ['set.x']);
     confirm(/^interface/iu, ['interface x', 'INTERFACE'], ['interface']);
     confirm(/^ask/iu, ['ask', 'aſk', 'asK'], ['a']);
+    // an escaped `|` in a first group: `a|b` starts with `a`, and `b` is one prefix too many
+    confirm(/^(?:a\|b|c)/i, ['a|b', 'c'], ['a', 'b', 'c']);
   });
 
   test('a pattern without the i flag still gets its lines', () => {
@@ -261,9 +287,106 @@ describe('block-starter dispatch', () => {
     expect(BlockStarterIndex.of(vendor).candidates('odd-replaced 2')).toContain(0);
     expect(kinds(text)).toEqual(['section', 'section']);
 
+    // A pattern compiled again in place, and one given an `exec` of its own.
+    const compiled = /^odd-none\s/i;
+    vendor.blockStarters[1] = { pattern: compiled, depth: 0 };
+    expect(kinds('odd-compiled 4\n child\n')).toEqual(['command']);
+    (compiled as RegExp & { compile(source: string, flags: string): RegExp }).compile('^odd-compiled\\s', 'i');
+    expect(kinds('odd-compiled 4\n child\n')).toEqual(['section']);
+    const owned = /^odd-never\s/i;
+    vendor.blockStarters[2] = { pattern: owned, depth: 0 };
+    expect(kinds('odd-owned 5\n child\n')).toEqual(['command']);
+    owned.exec = (line: string): RegExpExecArray | null => (line.startsWith('odd-owned') ? /x/.exec('x') : null);
+    expect(kinds('odd-owned 5\n child\n')).toEqual(['section']);
+
+    // Two parsers sharing one schema object see a change made between their parses.
+    const other = new SchemaAwareParser({ vendor });
+    const kindsOf = (p: SchemaAwareParser, text: string): string[] =>
+      p.parse(text).flatMap((n) => (n.type === 'virtual_root' ? n.children : [n])).map((n) => n.type);
+    expect(kindsOf(other, 'odd-shared 6\n child\n')).toEqual(['command']);
+    vendor.blockStarters.push({ pattern: /^odd-shared\s/i, depth: 0 });
+    expect(kindsOf(parser, 'odd-shared 6\n child\n')).toEqual(['section']);
+    expect(kindsOf(other, 'odd-shared 6\n child\n')).toEqual(['section']);
+
     // A new array.
     vendor.blockStarters = [{ pattern: /^odd-new\s/i, depth: 0 }];
     expect(kinds('odd-new 3\n child\nodd-pushed 1\n child\n')).toEqual(['section', 'command']);
+  });
+
+  test('a schema without usable block starters fails in parse(), not when the parser is made', () => {
+    const broken = { ...getVendor('cisco-ios'), blockStarters: undefined } as unknown as VendorSchema;
+    const parser = new SchemaAwareParser({ vendor: broken });
+    expect(() => parser.parse('interface Gi0/1\n description x\n')).toThrow(TypeError);
+  });
+
+  test('a `g` and a `y` block starter with bodies give the trees of 0.16.0', () => {
+    // Base-anchored: the hash is that of the parser before block-starter dispatch. A skipped test of a
+    // `g` or `y` pattern would leave its lastIndex where a test of every pattern resets it.
+    const base = getVendor('cisco-ios');
+    const vendor: VendorSchema = {
+      ...base,
+      blockStarters: [
+        { pattern: new RegExp('^global-odd', 'gi'), depth: 0, body: /^member\b/i },
+        ...base.blockStarters.slice(0, 5),
+        { pattern: new RegExp('^sticky-odd', 'iy'), depth: 0, body: false },
+        { pattern: /^odd-body\s/i, depth: 0, body: /^allowed\b/i },
+        ...base.blockStarters.slice(5),
+      ],
+    };
+    const text =
+      'global-odd 1\n member a\n other b\nglobal-odd 2\n member c\nsticky-odd 1\n child\nodd-body x\n allowed y\n' +
+      ' not z\ninterface Gi0/1\n description d\nglobal-odd 3\nsticky-odd 2\n';
+    const parser = new SchemaAwareParser({ vendor });
+    const first = parser.parse(text);
+    const second = parser.parse(text);
+    const hash = createHash('sha256').update(JSON.stringify([first, second, parser.getWarnings()])).digest('hex');
+    expect(hash).toBe('54004afde55591ff2da789908cb77a35c7460ef82f9bce1a27eeb7b036b5a7fb');
+  });
+
+  test('a head not seen before costs bounded work, and a full memo is cleared', () => {
+    const ios = getVendor('cisco-ios');
+    // 400 patterns with no prefix: candidates for every line
+    const unindexable = Array.from({ length: 400 }, (_, i) => ({ pattern: new RegExp(`(?:)^odd-${i}\\s`, 'i'), depth: 0 }));
+    const vendor: VendorSchema = { ...ios, blockStarters: [...ios.blockStarters, ...unindexable] };
+    const defs = vendor.blockStarters.length;
+    const index = BlockStarterIndex.of(vendor);
+    let next = 1_000_000;
+    /** n lines, each with a head not seen before; half start with a number, half with `vlan` (a prefix). */
+    const fresh = (n: number): string[] =>
+      Array.from({ length: n }, (_, i) => (i % 2 ? `${next++} permit ip any` : `vlan ${(next++).toString(36)} x`));
+    const work = (lines: readonly string[]): number =>
+      countBuiltinWork(() => {
+        for (const line of lines) index.candidates(line);
+      }).work;
+    // linear in the lines; a head that starts with a prefix costs up to ten lookups and one merge of two
+    // lists (about 480 here), and one whose first character starts no prefix only the head, whatever
+    // `defs` is
+    expectLinearWork((n) => work(fresh(n)), 500);
+    const lines = fresh(1000);
+    expect(work(lines) / lines.length).toBeLessThan(defs);
+    const numbered = fresh(1000).filter((line) => !line.startsWith('vlan'));
+    expect(work(numbered) / numbered.length).toBeLessThan(40);
+
+    // A head that starts with no prefix gets the shared list of patterns with none, not a copy.
+    const none = index.candidates('1234 permit');
+    expect(index.candidates('5678 deny')).toBe(none);
+    expect(none.length).toBe(400);
+    // A head that starts with one prefix while every pattern has one gets that prefix's list itself.
+    const iosIndex = BlockStarterIndex.of({ ...ios, blockStarters: [...ios.blockStarters] });
+    const vlan = iosIndex.candidates('vlan 10');
+    expect(vlan.length).toBeGreaterThan(0);
+    expect(iosIndex.candidates('vlan 20')).toBe(vlan);
+
+    // The memo holds at most 50,000 heads: it is cleared when full and goes on remembering the heads
+    // after, and answers stay the same.
+    const heads = (index as unknown as { heads: Map<string, readonly number[]> }).heads;
+    const before = [...index.candidates('interface 1')];
+    const many = fresh(60_000);
+    for (const line of many) index.candidates(line);
+    expect(heads.size).toBeLessThan(50_000);
+    const lastVlan = many.filter((line) => line.startsWith('vlan')).pop() ?? '';
+    expect(heads.has(lastVlan.slice(0, 10))).toBe(true);
+    expect([...index.candidates('interface 1')]).toEqual(before);
   });
 
   test('most lines test few patterns', () => {

@@ -149,8 +149,11 @@ export class SchemaAwareParser {
   /** Shortened configuration lines seen by the current parse (see boundLine()). */
   private longLines: number[] = [];
   private inputFormat: ParseInputFormat | undefined;
-  /** The vendor's block starters by literal prefix, refreshed by each parse() (BlockStarterIndex.of). */
-  private starters: BlockStarterIndex;
+  /**
+   * The vendor's block starters by literal prefix (BlockStarterIndex.of), looked up on the first use in
+   * each parse(), so a schema without usable block starters fails where it always did.
+   */
+  private starters: BlockStarterIndex | undefined;
 
   constructor(options?: ParserOptions) {
     this.options = {
@@ -158,7 +161,6 @@ export class SchemaAwareParser {
       source: options?.source ?? 'base',
     };
     this.vendor = options?.vendor ?? defaultVendor;
-    this.starters = BlockStarterIndex.of(this.vendor);
   }
 
   /**
@@ -217,7 +219,7 @@ export class SchemaAwareParser {
 
     this.warnings = [];
     this.longLines = [];
-    this.starters = BlockStarterIndex.of(this.vendor);
+    this.starters = undefined;
     this.reportUnsupportedFormat(configText);
 
     // Over-long lines are shortened, never dropped: dropping them would hide
@@ -1229,10 +1231,15 @@ export class SchemaAwareParser {
     return this.vendor.blockStarters[this.blockStarterIndex(sanitizedLine)]?.depth ?? -1;
   }
 
+  /** Indexes of the block starter definitions that can match a line, ascending (BlockStarterIndex). */
+  private starterCandidates(sanitizedLine: string): readonly number[] {
+    return (this.starters ??= BlockStarterIndex.of(this.vendor)).candidates(sanitizedLine);
+  }
+
   /** Index of the first block starter definition matching a line, or -1. */
   private blockStarterIndex(sanitizedLine: string): number {
     const defs = this.vendor.blockStarters;
-    for (const i of this.starters.candidates(sanitizedLine)) {
+    for (const i of this.starterCandidates(sanitizedLine)) {
       if (defs[i]?.pattern.test(sanitizedLine)) return i;
     }
     return -1;
@@ -1255,7 +1262,7 @@ export class SchemaAwareParser {
   private blockStarterDepthsUnder(sanitizedLine: string, parent: ConfigNode | undefined): number[] {
     const depths: number[] = [];
     const defs = this.vendor.blockStarters;
-    for (const i of this.starters.candidates(sanitizedLine)) {
+    for (const i of this.starterCandidates(sanitizedLine)) {
       const def = defs[i];
       if (!def?.pattern.test(sanitizedLine)) continue;
       if (!parent || !def.parents || def.parents.some((re) => re.test(parent.id))) {
@@ -1278,7 +1285,7 @@ export class SchemaAwareParser {
     const patternToDepths = new Map<string, number[]>();
 
     const defs = this.vendor.blockStarters;
-    for (const i of this.starters.candidates(sanitizedLine)) {
+    for (const i of this.starterCandidates(sanitizedLine)) {
       const def = defs[i];
       if (def?.pattern.test(sanitizedLine)) {
         // Include regex flags in key to properly distinguish patterns
