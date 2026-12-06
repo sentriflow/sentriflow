@@ -1,0 +1,14 @@
+[
+  { "ruleId": "HUAWEI-BGP-002", "vendor": "huawei-vrp", "reason": "The rule matches peer statements on rawText (`peer ${ip}`), whose spacing respacing changes." },
+  { "ruleId": "HUAWEI-IF-002", "vendor": "huawei-vrp", "reason": "The core Huawei interface helpers (isAccessPort, hasStpEdgedPort) compare lower-cased rawText with literals that hold one space." },
+  { "ruleId": "HUAWEI-IF-003", "vendor": "huawei-vrp", "reason": "The core Huawei interface helpers (isTrunkPort, getTrunkAllowedVlans) compare lower-cased rawText with literals that hold one space." },
+  { "ruleId": "HUAWEI-IF-004", "vendor": "huawei-vrp", "reason": "The core Huawei interface helpers (isAccessPort, hasPortSecurity) compare lower-cased rawText with literals that hold one space." },
+  { "ruleId": "HUAWEI-SYS-003", "vendor": "huawei-vrp", "reason": "The rule reads the community name from rawText, whose spacing respacing changes." },
+  { "ruleId": "HUAWEI-VTY-002", "vendor": "huawei-vrp", "reason": "The rule compares rawText with `protocol inbound ssh` and `protocol inbound telnet`; a respaced line matches neither." },
+  { "ruleId": "NOKIA-CTRL-001", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText: respaced `ospf  0` or `interface  \"x\"` no longer matches." },
+  { "ruleId": "NOKIA-CTRL-002", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText, so respaced statements are not recognised." },
+  { "ruleId": "NOKIA-CTRL-004", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText, so respaced statements are not recognised." },
+  { "ruleId": "NOKIA-LAG-003", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText, so respaced statements are not recognised." },
+  { "ruleId": "NOKIA-MGMT-004", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText, so respaced statements are not recognised." },
+  { "ruleId": "NOKIA-SYS-003", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText, so respaced statements are not recognised." }
+]

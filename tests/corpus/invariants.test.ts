@@ -1,0 +1,270 @@
+// Structural invariants (scripts/corpus/invariants.ts) over every file of
+// packages/core/test/fixtures/<vendor>/, parsed with that directory's vendor. The same checks run over the
+// fetched corpus, with the check for stale exceptions, from the command line:
+//
+//   bun scripts/corpus/invariants.ts --cache .corpus-cache
+//
+// A failure prints keys, line numbers, rule ids and shapes; never configuration text.
+
+import { describe, expect, test } from 'bun:test';
+import type { ConfigNode } from '@sentriflow/core';
+import * as secretMask from '../../packages/core/src/engine/secretMask';
+import { diffEntries, diffResults, parseDiffArgs } from '../../scripts/corpus/diff-results';
+import { fileResults, fixtureFiles, fromJsonl, loadEngine, parseFile, parseFullResultsArgs, toJsonl, type FileResults } from '../../scripts/corpus/full-results';
+import {
+  InvariantsError,
+  LINE_FORMATS,
+  RAW_TEXT_LIMIT,
+  checkFile,
+  coverageShape,
+  emptyInvariantRun,
+  lineCoverage,
+  loadInvariantExceptions,
+  loadRespaceExceptions,
+  longLines,
+  maskingAgreement,
+  maskingDisagreements,
+  parseInvariantArgs,
+  parseInvariantExceptions,
+  parseRespaceExceptions,
+  rawTextRatio,
+  staleExceptions,
+  textLines,
+} from '../../scripts/corpus/invariants';
+import { classify } from '../../scripts/corpus/mask-diff';
+import { RESPACE_MODES } from '../../scripts/corpus/respace';
+
+const engine = await loadEngine();
+const fixtures = fixtureFiles((id) => engine.core.isValidVendor(id));
+const invariantExceptions = loadInvariantExceptions();
+const respaceExceptions = loadRespaceExceptions();
+
+const excepted = (invariant: 'coverage' | 'masking', vendor: string, shape: string): boolean =>
+  invariantExceptions.some((e) => e.invariant === invariant && e.vendor === vendor && e.shape === shape);
+
+const node = (id: string, line: number, children: ConfigNode[] = [], rawText = id): ConfigNode => ({
+  id,
+  type: children.length > 0 ? 'section' : 'command',
+  rawText,
+  params: id.split(' '),
+  children,
+  source: 'base',
+  loc: { startLine: line, endLine: line },
+  indent: rawText.length - rawText.trimStart().length,
+});
+
+describe('invariants over the fixtures', () => {
+  test('there are fixtures of every layout checked', () => {
+    expect(fixtures.length).toBeGreaterThan(50);
+    const formats = new Set(fixtures.map((f) => parseFile(engine, f.vendor, f.text).inputFormat));
+    for (const format of LINE_FORMATS) expect(formats.has(format)).toBe(true);
+  });
+
+  test('every statement line lies inside a node', () => {
+    const uncovered: string[] = [];
+    let checked = 0;
+    for (const file of fixtures) {
+      const parsed = parseFile(engine, file.vendor, file.text);
+      if (parsed.inputFormat !== 'indent' && parsed.inputFormat !== 'brace') continue;
+      checked++;
+      if (excepted('coverage', file.vendor, coverageShape(parsed.inputFormat))) continue;
+      const lines = lineCoverage(file.text, parsed.ast, engine.core.getVendor(file.vendor), parsed.inputFormat, longLines(parsed.warnings));
+      for (const line of lines) uncovered.push(`${file.key} ${line + 1}`);
+    }
+    expect(checked).toBeGreaterThan(50);
+    expect(uncovered).toEqual([]);
+  });
+
+  test('rawText stays within three times the input', () => {
+    const over = fixtures
+      .map((file) => ({ key: file.key, ratio: rawTextRatio(file.text, parseFile(engine, file.vendor, file.text).ast) }))
+      .filter((r) => r.ratio > RAW_TEXT_LIMIT)
+      .map((r) => `${r.key} ${r.ratio.toFixed(2)}`);
+    expect(over).toEqual([]);
+  });
+
+  test('results on respaced text equal results as written', () => {
+    const unexpected: string[] = [];
+    let compared = 0;
+    for (const file of fixtures) {
+      const asWritten = [fileResults(engine, file.key, file.vendor, file.text)];
+      compared += asWritten[0]?.results.length ?? 0;
+      for (const mode of RESPACE_MODES) {
+        const respaced = [fileResults(engine, file.key, file.vendor, file.text, mode)];
+        const lines = diffResults(asWritten, respaced, 'results', true);
+        const entries = diffEntries(asWritten, respaced, 'results', true);
+        expect(lines.length).toBe(entries.length);
+        for (const e of entries) {
+          const listed = respaceExceptions.some((x) => x.ruleId === e.ruleId && x.vendor === e.vendor);
+          if (!listed) unexpected.push(`${e.key} ${e.ruleId || '-'} ${e.line} ${e.kind} ${mode}`);
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(1000);
+    expect(unexpected).toEqual([]);
+  });
+
+  test('the three masking outputs agree', () => {
+    const disagreements: string[] = [];
+    let lines = 0;
+    for (const file of fixtures) {
+      const parsed = parseFile(engine, file.vendor, file.text);
+      lines += secretMask.lineSecretContexts(parsed.ast).size;
+      for (const d of maskingDisagreements(parsed.ast, textLines(file.text))) {
+        if (!excepted('masking', file.vendor, d.shape)) disagreements.push(`${file.key} ${d.line + 1} ${d.shape}`);
+      }
+    }
+    expect(lines).toBeGreaterThan(1000);
+    expect(disagreements).toEqual([]);
+  });
+});
+
+describe('the invariants report what they are built to find', () => {
+  const vendor = engine.core.getVendor('cisco-ios');
+
+  test('an invariant fails on a tree that hides a line', () => {
+    const text = 'hostname r1\ninterface GigabitEthernet1\n ip address 192.0.2.1 255.255.255.0\n shutdown\n!\nend\n';
+    const parsed = parseFile(engine, 'cisco-ios', text);
+    expect(lineCoverage(text, parsed.ast, vendor, 'indent')).toEqual([]);
+    // the same tree without the `shutdown` line
+    const hidden: ConfigNode[] = [
+      node('hostname r1', 0),
+      node('interface GigabitEthernet1', 1, [node('ip address 192.0.2.1 255.255.255.0', 2, [], ' ip address 192.0.2.1 255.255.255.0')]),
+      node('end', 5),
+    ];
+    expect(lineCoverage(text, hidden, vendor, 'indent')).toEqual([3]);
+    // a line the parser shortened is not checked; nor are layouts rebuilt from their lines
+    expect(lineCoverage(text, hidden, vendor, 'indent', new Set([3]))).toEqual([]);
+    expect(lineCoverage(text, hidden, vendor, 'set')).toEqual([]);
+  });
+
+  test('comments, block enders and brace structure are not statement lines', () => {
+    const junos = engine.core.getVendor('juniper-junos');
+    const text = [
+      'system {',
+      '    /* a comment',
+      '       over lines */',
+      '    host-name r1;',
+      '    /* note */;',
+      '    inactive: syslog {',
+      '        file messages;',
+      '    }',
+      '}',
+      'interfaces',
+      '{',
+      '}',
+      'routing-options;',
+    ].join('\n');
+    const tree = [node('system', 0, [node('host-name r1', 3)]), node('interfaces', 9)];
+    expect(lineCoverage(text, tree, junos, 'brace')).toEqual([12]);
+  });
+
+  test('on a node that copies its siblings\' text', () => {
+    const lines = ['interface GigabitEthernet1', ' description uplink', ' ip address 192.0.2.1 255.255.255.0', ' shutdown'];
+    const text = `${lines.join('\n')}\n`;
+    const own = (i: number): string => lines[i] ?? '';
+    const tree = [node('interface GigabitEthernet1', 0, [1, 2, 3].map((i) => node(own(i).trim(), i, [], own(i))))];
+    expect(rawTextRatio(text, tree)).toBeLessThanOrEqual(1);
+    // every child holds the whole block
+    const copies = [node('interface GigabitEthernet1', 0, [1, 2, 3].map((i) => node(own(i).trim(), i, [], text)))];
+    expect(rawTextRatio(text, copies)).toBeGreaterThan(RAW_TEXT_LIMIT);
+    // a statement cut from its parent's line holds that line, not a copy
+    const oneLine = 'system { host-name r1; services { ssh; } }';
+    const cut = [node('system', 0, [node('host-name r1', 0, [], oneLine), node('services', 0, [node('ssh', 0, [], oneLine)], oneLine)], oneLine)];
+    expect(rawTextRatio(oneLine, cut)).toBe(1);
+  });
+
+  test('a masker whose outputs disagree is reported', () => {
+    const text = 'username admin secret Example-Key-1\nsnmp-server community S3cret-Example RO\n';
+    const ast = parseFile(engine, 'cisco-ios', text).ast;
+    const lines = textLines(text);
+    expect(maskingAgreement(ast, lines)).toEqual([]);
+    const noSpans = { ...secretMask, secretSpans: () => [] };
+    // with no span the text masker may still fail closed, from some point to the end of the line
+    expect(maskingAgreement(ast, lines, noSpans)).toEqual(['1 words-hide-outside-spans', '2 words-hide-outside-spans']);
+    const midLine = { ...noSpans, maskSecretWords: (line: string) => line, maskSecretText: (line: string) => line.replace(' ', ` ${secretMask.SECRET_MASK} `) };
+    expect(maskingAgreement(ast, lines, midLine)).toEqual(['1 text-without-span', '2 text-without-span']);
+    const wordsShow = { ...secretMask, maskSecretWords: (line: string) => line };
+    expect(maskingAgreement(ast, lines, wordsShow)).toEqual(['1 words-show-span', '2 words-show-span']);
+    const textShows = { ...secretMask, maskSecretText: (line: string) => line };
+    expect(maskingAgreement(ast, lines, textShows)).toEqual(['1 span-without-text', '2 span-without-text']);
+    const textEarly = { ...secretMask, maskSecretText: () => secretMask.SECRET_MASK };
+    expect(maskingAgreement(ast, lines, textEarly)).toEqual(['1 text-before-span', '2 text-before-span']);
+  });
+
+  test('a respaced result that differs is reported, and an exception covers only its rule and vendor', () => {
+    const text = 'interface GigabitEthernet1\n switchport mode access\n';
+    const asWritten = fileResults(engine, 'k', 'cisco-ios', text);
+    const changed: FileResults = {
+      ...asWritten,
+      results: asWritten.results.map((r, i) => (i === 0 ? { ...r, passed: !r.passed, nodeId: 'other', message: 'other' } : r)),
+    };
+    const first = asWritten.results[0];
+    expect(first).toBeDefined();
+    const entries = diffEntries([asWritten], [changed], 'results', true);
+    const kinds: string[] = entries.map((e) => e.kind).sort();
+    expect(kinds).toEqual([first?.passed ? 'extra:failed' : 'extra:passed', first?.passed ? 'missing:passed' : 'missing:failed'].sort());
+    // texts are not compared on respaced text; they are as written
+    const texts: FileResults = { ...asWritten, results: asWritten.results.map((r) => ({ ...r, message: `${r.message}.` })) };
+    expect(diffResults([asWritten], [texts], 'results', true)).toEqual([]);
+    expect(diffResults([asWritten], [texts], 'results').length).toBe(2 * asWritten.results.length);
+  });
+});
+
+describe('exceptions', () => {
+  test('every exception names what it covers and why', () => {
+    expect(() => parseInvariantExceptions([{ invariant: 'size', vendor: 'x', shape: 'y', reason: 'z' }])).toThrow(InvariantsError);
+    expect(() => parseInvariantExceptions([{ invariant: 'masking', vendor: 'x', shape: 'y' }])).toThrow(InvariantsError);
+    expect(() => parseRespaceExceptions([{ ruleId: 'R-1', vendor: 'x', reason: '' }])).toThrow(InvariantsError);
+    expect(() => parseRespaceExceptions({})).toThrow(InvariantsError);
+    for (const e of respaceExceptions) expect(engine.core.isValidVendor(e.vendor)).toBe(true);
+    for (const e of invariantExceptions) expect(engine.core.isValidVendor(e.vendor)).toBe(true);
+  });
+
+  test('an exception that covers nothing is stale; one that covers a difference is not', () => {
+    const run = emptyInvariantRun();
+    const file = { key: 'k', source: 's', vendor: 'cisco-ios', text: 'hostname r1\n' };
+    const exceptions = {
+      invariants: [{ invariant: 'masking' as const, vendor: 'cisco-ios', shape: 'words-show-span', reason: 'r' }],
+      respace: [{ ruleId: 'NOPE-001', vendor: 'cisco-ios', reason: 'r' }],
+    };
+    checkFile(engine, file, new Set(['size', 'coverage', 'masking', 'respace']), exceptions, run);
+    expect(run.findings).toEqual([]);
+    expect(staleExceptions(exceptions, run, new Set(['masking', 'respace']))).toEqual(['masking cisco-ios words-show-span', 'respace NOPE-001 cisco-ios']);
+    expect(staleExceptions(exceptions, run, new Set(['size']))).toEqual([]);
+    run.used.set('respace\u0000NOPE-001\u0000cisco-ios', 1);
+    expect(staleExceptions(exceptions, run, new Set(['respace']))).toEqual([]);
+  });
+});
+
+describe('command lines and outputs', () => {
+  test('full results round-trip through JSON lines and compare identical to themselves', () => {
+    const files = fixtures.slice(0, 5).map((f) => fileResults(engine, f.key, f.vendor, f.text));
+    const again = fromJsonl(toJsonl(files));
+    expect(again).toEqual(files);
+    expect(diffResults(files, again, 'all')).toEqual([]);
+    const moved = again.map((f, i) => (i === 0 ? { ...f, treeHash: 'x', inputFormat: 'y' } : f));
+    expect(diffResults(files, moved, 'tree')).toEqual([`${files[0]?.key} - 0 tree`, `${files[0]?.key} - 0 input-format`]);
+    expect(diffResults(files, moved, 'results')).toEqual([]);
+    expect(diffResults(files, again.slice(1), 'all')).toEqual([`${files[0]?.key} - 0 file-missing`]);
+  });
+
+  test('arguments', () => {
+    expect(parseFullResultsArgs(['--out', 'x.jsonl', '--respace', 'tab', '--only', 'a,b']).respace).toBe('tab');
+    expect(() => parseFullResultsArgs(['--respace', 'triple', '--out', 'x'])).toThrow();
+    expect(() => parseFullResultsArgs([])).toThrow();
+    expect(parseDiffArgs(['a', 'b', '--fields', 'tree', '--respaced'])).toEqual({ a: 'a', b: 'b', fields: 'tree', respaced: true });
+    expect(() => parseDiffArgs(['a'])).toThrow();
+    expect([...parseInvariantArgs(['--only', 'size,masking'], {}).checks]).toEqual(['size', 'masking']);
+    expect(() => parseInvariantArgs(['--only', 'speed'], {})).toThrow(InvariantsError);
+    expect(parseInvariantArgs([], { SENTRIFLOW_CORPUS_CACHE: '/c' }).cache).toBe('/c');
+  });
+
+  test('mask-diff classes', () => {
+    const mask = secretMask.SECRET_MASK;
+    expect(classify('secret ****', 'secret ****', mask)).toBe('equal');
+    expect(classify('secret ****', 'secret "****"', mask)).toBe('equal');
+    expect(classify('community public ro', 'community public ****', mask)).toBe('masks-more');
+    expect(classify('key ****', 'key Example-Key-1', mask)).toBe('MASKS-LESS');
+  });
+});
