@@ -30,6 +30,6 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc2865
 checked:
   against: https://www.rfc-editor.org/rfc/rfc2865
-  date: 2026-12-05
+  date: 2026-12-06
 topic: radius-shared-secret
 knownIssue: "A keyed server is reported as keyless in an AOS-Switch configuration saved without include-credentials, since HPE's AOS-S 16.11 Access Security Guide says RADIUS keys are left out of the configuration by default (pp. 29, 31), and an AOS-CX RadSec host (radius-server host ... tls) is reported although HPE's AOS-CX 10.13 Security Guide says its shared key is set to radsec (p. 172)."
