@@ -5,8 +5,6 @@ import { join } from 'path';
 import { describe, expect, test, beforeEach } from 'bun:test';
 import { IncrementalParser } from '../src/parser/IncrementalParser';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
-import type { ConfigNode } from '../src/types/ConfigNode';
-import type { VendorSchema } from '../src/parser/VendorSchema';
 import {
   CiscoIOSSchema,
   CiscoNXOSSchema,
@@ -16,6 +14,7 @@ import {
   getVendor,
   isValidVendor,
 } from '../src/parser/vendors';
+import { expectEditMatchesFullParse } from './helpers/edit-equals-full-parse';
 
 describe('IncrementalParser', () => {
   let parser: IncrementalParser;
@@ -407,22 +406,6 @@ describe('IncrementalParser matches a full parse after edits inside blocks', () 
   /** Lines `count` copies of `block(i)` long, to keep an edit under the full-reparse threshold. */
   const repeat = (count: number, block: (i: number) => string): string =>
     Array.from({ length: count }, (_, i) => block(i)).join('');
-
-  const fullParse = (content: string, vendor: VendorSchema): ConfigNode[] =>
-    new SchemaAwareParser({ vendor }).parse(content);
-
-  /** Parses `before`, then `after` as the next version, and checks it against a full parse. */
-  const expectEditMatchesFullParse = (
-    vendor: VendorSchema,
-    before: string,
-    after: string
-  ): IncrementalParser => {
-    const parser = new IncrementalParser({ vendor });
-    parser.parse('doc', before, 1);
-    const ast = parser.parse('doc', after, 2);
-    expect(ast).toEqual(fullParse(after, vendor));
-    return parser;
-  };
 
   const ciscoPad = repeat(12, (i) => `interface GigabitEthernet0/${i}\n description d${i}\n!\n`);
   const junosPad = repeat(12, (i) => `group-${i} {\n    note ${i};\n}\n`);

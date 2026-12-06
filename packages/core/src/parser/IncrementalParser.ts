@@ -1,10 +1,10 @@
 // packages/core/src/parser/IncrementalParser.ts
 
 import type { ConfigNode } from '../types/ConfigNode';
-import { SchemaAwareParser } from './SchemaAwareParser';
+import { SchemaAwareParser, detectInputFormat } from './SchemaAwareParser';
 import type { ParseInputFormat, ParseWarning, ParserOptions } from './SchemaAwareParser';
-import { looksLikeXml } from './xmlFormat';
 import { sanitizeText } from './Sanitizer';
+import { blockKindOf, indentedKindCounts, isCommentLine, isConfigLine } from './lineClass';
 import type { VendorSchema } from './VendorSchema';
 import { defaultVendor, detectVendor } from './vendors';
 import { INCREMENTAL_PARSE_THRESHOLD } from '../constants';
@@ -42,7 +42,7 @@ interface DocumentCache {
   indentedLines: number;
   /**
    * Kinds of block with an indented body in an indentation-laid-out document
-   * (see countIndentedKinds), counted when first needed
+   * (see indentedKindCounts), counted when first needed
    */
   indentedKinds?: Map<number, number>;
 }
@@ -208,19 +208,19 @@ export class IncrementalParser {
     if (changeRatio > INCREMENTAL_PARSE_THRESHOLD) {
       return parseInFull('too_many_changes', 1);
     }
-    // Set-format configs are always fully re-parsed: one top-level section
-    // is assembled from set lines spread across the whole document.
-    if (this.hasSetCommands(resolvedVendor, lines)) {
-      return parseInFull('set_format', 1);
-    }
-    // XML is one document: a run of its lines is not well-formed on its own
-    if (cached.inputFormat === 'xml' || (resolvedVendor.xmlFormat && looksLikeXml(content))) {
-      return parseInFull('xml_format', 1);
-    }
-    // Full-path lines (Nokia MD-CLI `info full-context`) are rebuilt into one
-    // tree: any line can add to a block that lines elsewhere opened
-    if (cached.inputFormat === 'flat') {
-      return parseInFull('flat_format', 1);
+    // The layout the parser chooses for the new text (detectInputFormat).
+    // Three are rebuilt from the whole document, so an edit in one of them,
+    // or into or out of one, is re-parsed in full: set commands (one
+    // top-level section is assembled from set lines spread across the
+    // document), XML (a run of its lines is not well-formed on its own) and
+    // full-path lines (Nokia MD-CLI `info full-context`: any line can add to
+    // a block that lines elsewhere opened).
+    const format =
+      cached.inputFormat === 'brace' || cached.inputFormat === 'indent'
+        ? detectInputFormat(resolvedVendor, content, lines)
+        : cached.inputFormat;
+    for (const whole of ['set', 'xml', 'flat'] as const) {
+      if (format === whole || cached.inputFormat === whole) return parseInFull(`${whole}_format`, 1);
     }
     // A document with parser warnings is never self-contained, so it is also
     // re-parsed in full: warnings are only reported from full parses.
@@ -230,6 +230,10 @@ export class IncrementalParser {
     // Significant line count change (insertions/deletions)
     if (Math.abs(lines.length - cached.lines.length) > 10) {
       return parseInFull('structural_changes', 1);
+    }
+    // Any other change of layout changes how every section parses
+    if (format !== cached.inputFormat) {
+      return parseInFull('layout_changed', 1);
     }
 
     // Incremental update
@@ -302,14 +306,6 @@ export class IncrementalParser {
       newEnd--;
     }
     return { start, oldEnd, newEnd };
-  }
-
-  /**
-   * Whether a brace-hierarchy document contains `set` commands, which the
-   * parser assembles across the whole document (see setFormat.ts).
-   */
-  private hasSetCommands(vendor: VendorSchema, lines: string[]): boolean {
-    return vendor.useBraceHierarchy && lines.some((line) => /^\s*set\s+\S/i.test(line));
   }
 
   /**
@@ -433,12 +429,29 @@ export class IncrementalParser {
     let indentedKinds: Map<number, number> | undefined;
     if (cached.inputFormat === 'indent' && !(vendor.nestByIndentation && indentedLines > 0)) {
       const oldKinds =
-        cached.indentedKinds ?? this.countIndentedKinds(vendor, cached.lines, 0, cached.lines.length - 1);
-      const newKinds = this.updateIndentedKinds(vendor, oldKinds, cached.lines, lines, change);
+        cached.indentedKinds ??
+        indentedKindCounts(vendor, this.statementLines(cached.lines, oldAst, 0), 0, cached.lines.length - 1);
+      // The re-parsed lines and the first line after them (where the next
+      // section starts), before and after the edit
+      const end = Math.min(oldSliceEnd, cached.lines.length - 1);
+      const oldRegion = this.statementLines(
+        cached.lines.slice(sliceStart, end + 1),
+        oldAst.slice(firstIndex, lastIndex + 1),
+        sliceStart
+      );
+      const newRegion = this.statementLines(lines.slice(sliceStart, end + delta + 1), reparsed, sliceStart);
+      const newKinds = this.updateIndentedKinds(vendor, oldKinds, oldRegion, newRegion);
       if (
         newKinds.size !== oldKinds.size ||
         [...oldKinds.keys()].some((kind) => !newKinds.has(kind)) ||
-        !this.sectionsEndAlike(vendor, reparsed, sliceLines, sliceStart, newKinds, resyncStart)
+        !this.sectionsEndAlike(
+          vendor,
+          reparsed,
+          newRegion.slice(0, sliceLines.length),
+          sliceStart,
+          newKinds,
+          resyncStart
+        )
       ) {
         return 'layout_changed';
       }
@@ -481,36 +494,10 @@ export class IncrementalParser {
   }
 
   /**
-   * Counts, by kind of block (the index of the first block starter definition
-   * a line matches), the configuration lines in [from, to] that open a block
-   * with an indented body: a block starter followed by a line indented deeper.
-   * The indentation parser collects these kinds over the whole text it parses.
-   */
-  private countIndentedKinds(
-    vendor: VendorSchema,
-    lines: readonly string[],
-    from: number,
-    to: number
-  ): Map<number, number> {
-    const counts = new Map<number, number>();
-    let previous: { kind: number; indent: number } | undefined;
-    for (let i = from; i <= to; i++) {
-      const line = lines[i] ?? '';
-      if (!this.isConfigLine(vendor, line)) continue;
-      const indent = line.search(/\S|$/);
-      if (previous && previous.kind >= 0 && indent > previous.indent) {
-        counts.set(previous.kind, (counts.get(previous.kind) ?? 0) + 1);
-      }
-      previous = { kind: this.blockKind(vendor, sanitizeText(line)), indent };
-    }
-    return counts;
-  }
-
-  /**
    * Whether the edited sections, re-parsed on their own, end where they would
    * in the whole document. The indentation parser ends a section that has no
    * indented body at an unindented command depending on the kinds of block
-   * with an indented body in the text (see countIndentedKinds). A section of
+   * with an indented body in the text (see indentedKindCounts). A section of
    * a kind the re-parsed lines judge differently from the document only ends
    * alike when the kinds are not asked: it has no children, and it is
    * indented or the next line is a block starter or a block ender.
@@ -526,7 +513,7 @@ export class IncrementalParser {
     documentKinds: ReadonlyMap<number, number>,
     resyncStart: number
   ): boolean {
-    const sliceKinds = this.countIndentedKinds(vendor, sliceLines, 0, sliceLines.length - 1);
+    const sliceKinds = indentedKindCounts(vendor, sliceLines, 0, sliceLines.length - 1);
     const anyKindDiffers = sliceKinds.size > 0 !== documentKinds.size > 0;
     const sections: ConfigNode[] = [];
     const sectionLines = new Set<number>();
@@ -542,7 +529,7 @@ export class IncrementalParser {
     collect(nodes);
 
     return sections.every((section) => {
-      const kind = this.blockKind(vendor, section.id);
+      const kind = blockKindOf(vendor, section.id);
       if (!anyKindDiffers && sliceKinds.has(kind) === documentKinds.has(kind)) return true;
       // A free-text block never holds the lines after it
       if (section.loc.endLine !== section.loc.startLine) return true;
@@ -551,7 +538,7 @@ export class IncrementalParser {
       // indented deeper, whatever the kinds
       if (section.indent > 0) return true;
       let next = section.loc.endLine + 1 - sliceStart;
-      while (next < sliceLines.length && !this.isConfigLine(vendor, sliceLines[next] ?? '')) next++;
+      while (next < sliceLines.length && !isConfigLine(vendor, sliceLines[next] ?? '')) next++;
       const nextLine = sliceLines[next];
       // The edit reaches the end of the document
       if (nextLine === undefined) return true;
@@ -563,31 +550,21 @@ export class IncrementalParser {
     });
   }
 
-  /** Index of the first block starter definition a sanitized line matches, or -1. */
-  private blockKind(vendor: VendorSchema, sanitizedLine: string): number {
-    return vendor.blockStarters.findIndex((def) => def.pattern.test(sanitizedLine));
-  }
-
   /**
    * The kinds of block with an indented body after an edit, from the counts
-   * before it: only pairs of configuration lines next to or within the
-   * changed lines can differ, so those are counted again.
+   * before it. Only pairs of statement lines within the re-parsed lines, or
+   * between the last of them and the line where the next section starts, can
+   * differ: the re-parsed lines start a top-level section, and the sections
+   * after them are unchanged. Those pairs are counted again in `oldRegion`
+   * and `newRegion`, the re-parsed lines and the line after them before and
+   * after the edit, as statementLines() gives them.
    */
   private updateIndentedKinds(
     vendor: VendorSchema,
     counts: ReadonlyMap<number, number>,
-    oldLines: readonly string[],
-    newLines: readonly string[],
-    change: LineChange
+    oldRegion: readonly string[],
+    newRegion: readonly string[]
   ): Map<number, number> {
-    // The configuration lines on either side of the edit, which are unchanged
-    let from = change.start - 1;
-    while (from > 0 && !this.isConfigLine(vendor, oldLines[from] ?? '')) from--;
-    let oldTo = change.oldEnd;
-    while (oldTo < oldLines.length - 1 && !this.isConfigLine(vendor, oldLines[oldTo] ?? '')) oldTo++;
-    from = Math.max(from, 0);
-    const newTo = oldTo + newLines.length - oldLines.length;
-
     const updated = new Map(counts);
     const adjust = (pairs: Map<number, number>, sign: number): void => {
       for (const [kind, count] of pairs) {
@@ -596,9 +573,33 @@ export class IncrementalParser {
         else updated.delete(kind);
       }
     };
-    adjust(this.countIndentedKinds(vendor, oldLines, from, oldTo), -1);
-    adjust(this.countIndentedKinds(vendor, newLines, from, newTo), 1);
+    adjust(indentedKindCounts(vendor, oldRegion, 0, oldRegion.length - 1), -1);
+    adjust(indentedKindCounts(vendor, newRegion, 0, newRegion.length - 1), 1);
     return updated;
+  }
+
+  /**
+   * `lines`, the first of which is line `offset`, with the text of each
+   * free-text block among `nodes` and their descendants blanked: the lines
+   * after the first of a node over several lines, other than a virtual root
+   * (a banner, see VendorSchema.opaqueBlocks). The parser reads no statement
+   * there, so for indentedKindCounts these lines are not configuration, as
+   * the parser does not count them.
+   */
+  private statementLines(lines: readonly string[], nodes: readonly ConfigNode[], offset: number): string[] {
+    const out = [...lines];
+    const blank = (list: readonly ConfigNode[]): void => {
+      for (const node of list) {
+        if (node.type !== 'virtual_root') {
+          for (let line = node.loc.startLine + 1; line <= node.loc.endLine && line - offset < out.length; line++) {
+            out[line - offset] = '';
+          }
+        }
+        blank(node.children);
+      }
+    };
+    blank(nodes);
+    return out;
   }
 
   /**
@@ -656,7 +657,7 @@ export class IncrementalParser {
     return (
       vendor.braceFormatLine !== undefined &&
       sanitized.length > 0 &&
-      !this.isComment(vendor, sanitized) &&
+      !isCommentLine(vendor, sanitized) &&
       vendor.braceFormatLine.test(sanitized)
     );
   }
@@ -670,19 +671,9 @@ export class IncrementalParser {
     if (!vendor.nestByIndentation) return 0;
     let count = 0;
     for (const line of lines) {
-      if (/^\s/.test(line) && this.isConfigLine(vendor, line)) count++;
+      if (/^\s/.test(line) && isConfigLine(vendor, line)) count++;
     }
     return count;
-  }
-
-  /** Whether a line is configuration: neither blank nor a comment. */
-  private isConfigLine(vendor: VendorSchema, line: string): boolean {
-    const sanitized = sanitizeText(line);
-    return sanitized.length > 0 && !this.isComment(vendor, sanitized);
-  }
-
-  private isComment(vendor: VendorSchema, sanitizedLine: string): boolean {
-    return vendor.commentPatterns.some((pattern) => pattern.test(sanitizedLine));
   }
 
   /**

@@ -267,6 +267,18 @@ parser.getCachedVendor('file:///router.conf'); // vendor used for the document
 parser.invalidate('file:///router.conf');      // drop the cache when the document closes
 ```
 
+An edit is applied by re-parsing the top-level sections it touches, plus the section after them, which must come out unchanged. The layout and the line decisions are the full parser's own: `detectInputFormat(vendor, text, lines)` returns the layout `parse()` would choose for the edited text, the same value `getInputFormat()` gives after it. The document is parsed in full instead when:
+
+- it is not cached yet, or its vendor changed;
+- the edit changes more than 30% of the lines, or the line count by more than ten;
+- the document is, or the edit makes it, a `set` document, an XML export or a document of full-path lines, since each of these is rebuilt from the whole text;
+- the edit changes the layout in any other way, such as switching a Nokia SR OS document to or from the brace display;
+- the cached document had parser warnings, the re-parsed sections have any, or the section after them comes out changed;
+- the edit touches more than half of the top-level sections. A classic SR OS configuration is one `configure` block, so every edit to it is parsed in full;
+- the re-parsed sections would not end where they end in the whole document, for example because the edit gave a kind of block its first indented body.
+
+`getLastStats()` reports whether the last parse was in full and why (`fullParseReason`).
+
 <Callout type="info">
 The `IncrementalParser` is optimized for scenarios with frequent small edits, such as IDE integrations. For one-time parsing of complete configurations, use `SchemaAwareParser` instead.
 </Callout>
