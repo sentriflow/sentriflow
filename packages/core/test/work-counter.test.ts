@@ -164,6 +164,38 @@ describe('built-in work counter', () => {
     expect(() => expectLinearWork(quadratic, 100)).toThrow();
   });
 
+  test('a regular-expression search from every position counts quadratically', () => {
+    // Only `RegExp.prototype.exec` sees this work: no string or array method runs in the loop.
+    const search = (n: number) =>
+      countBuiltinWork(() => {
+        const s = text(n);
+        const re = /z/g;
+        for (let i = 0; i < s.length; i++) {
+          re.lastIndex = i;
+          re.exec(s);
+        }
+        return s.length;
+      });
+    const { result: length, work } = search(100);
+    expect(work).toBeGreaterThanOrEqual((length * (length + 1)) / 2);
+    expect(() => expectLinearWork((n) => search(n).work, 100)).toThrow();
+  });
+
+  test('an includes for each item counts quadratically', () => {
+    // Only the `Array.prototype` methods see this work: the list is built by `Array.from`.
+    const lookups = (n: number) =>
+      countBuiltinWork(() => {
+        const list = Array.from({ length: n }, (_, i) => i);
+        let misses = 0;
+        for (let i = 0; i < n; i++) if (!list.includes(-i - 1)) misses++;
+        return misses;
+      });
+    const { result: misses, work } = lookups(100);
+    expect(misses).toBe(100);
+    expect(work).toBeGreaterThanOrEqual(100 * 100);
+    expect(() => expectLinearWork((n) => lookups(n).work, 100)).toThrow();
+  });
+
   test('one pass with string, regular-expression and array built-ins counts linearly', () => {
     const linear = (n: number) =>
       countBuiltinWork(() => {

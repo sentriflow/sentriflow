@@ -238,7 +238,35 @@ function callArgs(shape: string, open: number): { args: string[]; end: number } 
 
 const numberOf = (text: string): number | undefined => (/^\d[\d_]*$/.test(text) ? Number(text.replace(/_/g, '')) : undefined);
 
-/** Per-test timeouts (and default timeouts) under TIMEOUT_FLOOR_MS. */
+const NAME = /^[A-Za-z_$][\w$]*$/;
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The milliseconds a timeout argument gives: a number, a product of numbers
+ * (`30 * 1000`), `{ timeout: <ms> }`, or a name declared in the same file as
+ * one of these (`const LIMIT = 200`). `undefined` when the argument holds no
+ * timeout (an options object without one); `NaN` when it names a value the
+ * file does not declare as a number, such as an imported constant or a
+ * property, which the guard cannot read and so reports.
+ */
+function timeoutMs(arg: string, shape: string, depth = 0): number | undefined {
+  const text = arg.trim();
+  if (depth > 4) return Number.NaN;
+  if (text.startsWith('{')) {
+    const option = /\btimeout\s*:\s*([^,}]+)/.exec(text)?.[1];
+    return option === undefined ? (/\btimeout\b/.test(text) ? Number.NaN : undefined) : timeoutMs(option, shape, depth + 1);
+  }
+  const factors = text.split('*').map((f) => numberOf(f.trim()));
+  if (factors.every((f) => f !== undefined)) return factors.reduce<number>((p, f) => p * (f ?? 1), 1);
+  if (!NAME.test(text)) return Number.NaN;
+  const declared = new RegExp(`\\b(?:const|let|var)\\s+${escapeRegExp(text)}\\s*(?::[^=]*)?=\\s*([^;\\n]+)`, 'g');
+  const values = [...shape.matchAll(declared)].map((m) => timeoutMs(m[1] ?? '', shape, depth + 1));
+  if (values.length === 0) return Number.NaN;
+  const read = values.filter((v): v is number => v !== undefined);
+  return read.length === 0 ? undefined : Math.min(...read);
+}
+
+/** Per-test timeouts (and default timeouts) under TIMEOUT_FLOOR_MS, or that the guard cannot read. */
 function shortTimeouts(shape: string): Array<{ ms: number; index: number }> {
   const found: Array<{ ms: number; index: number }> = [];
   const call = /(?<![\w$.])(?:test|it)\b/g;
@@ -261,23 +289,33 @@ function shortTimeouts(shape: string): Array<{ ms: number; index: number }> {
       break;
     }
     if (!last || last.args.length < 2) continue;
-    for (const arg of last.args.slice(1)) {
-      const plain = numberOf(arg);
-      const option = /^\{[^}]*\btimeout\s*:\s*(\d[\d_]*)/.exec(arg)?.[1];
-      const ms = plain ?? (option !== undefined ? numberOf(option) : undefined);
-      if (ms !== undefined && ms < TIMEOUT_FLOOR_MS && arg === last.args[last.args.length - 1]) found.push({ ms, index: m.index });
-    }
+    // The timeout is the last argument: `test(name, fn, ms)` or `{ timeout: ms }`.
+    // With two arguments the last one is the test function, unless it is a
+    // number or an options object.
+    const arg = last.args[last.args.length - 1] ?? '';
+    const ms = timeoutMs(arg, shape);
+    if (ms === undefined) continue;
+    if (last.args.length === 2 && Number.isNaN(ms) && !arg.startsWith('{')) continue;
+    if (!(ms >= TIMEOUT_FLOOR_MS)) found.push({ ms, index: m.index });
   }
-  const defaults = /\bsetDefaultTimeout\s*\(\s*(\d[\d_]*)\s*\)/g;
+  const defaults = /\bsetDefaultTimeout\s*(?=\()/g;
   for (let m = defaults.exec(shape); m; m = defaults.exec(shape)) {
-    const ms = numberOf(m[1] ?? '');
-    if (ms !== undefined && ms < TIMEOUT_FLOOR_MS) found.push({ ms, index: m.index });
+    const arg = callArgs(shape, m.index + m[0].length).args[0];
+    const ms = arg === undefined ? Number.NaN : timeoutMs(arg, shape);
+    if (ms !== undefined && !(ms >= TIMEOUT_FLOOR_MS)) found.push({ ms, index: m.index });
   }
   return found;
 }
 
-/** Every clock read, time limit and short timeout in a source file, with its line. */
-function stopwatchFindings(src: string): string[] {
+/** A test helper file named `timing` (`helpers/timing.ts`): its functions read the clock. */
+const TIMING_HELPER = /(?:^|[\\/])helpers[\\/]timing\.[cm]?[jt]sx?$/;
+
+/**
+ * Every clock read, time limit and short timeout in a source file, with its
+ * line. Given the file's path, an import that resolves to the timing helper
+ * under any other spelling (`./timing`, a re-export) is reported too.
+ */
+function stopwatchFindings(src: string, file?: string): string[] {
   const { code, shape } = lex(src);
   const found: Array<{ index: number; what: string }> = [];
   for (const [what, pattern] of CLOCK_PATTERNS) {
@@ -286,7 +324,17 @@ function stopwatchFindings(src: string): string[] {
   for (const m of code.matchAll(TIME_LIMIT)) {
     if (DURATION_WORD.test(m[1] ?? '')) found.push({ index: m.index, what: 'a time limit on a measured duration' });
   }
-  for (const t of shortTimeouts(shape)) found.push({ index: t.index, what: `a ${t.ms} ms test timeout` });
+  for (const t of shortTimeouts(shape)) {
+    found.push({ index: t.index, what: Number.isNaN(t.ms) ? 'a test timeout the guard cannot read' : `a ${t.ms} ms test timeout` });
+  }
+  if (file !== undefined) {
+    for (const m of code.matchAll(IMPORT)) {
+      const spec = m[2] ?? '';
+      if (/helpers\/timing\b/.test(spec)) continue; // already reported as the timing helper
+      const target = resolveImport(file, spec);
+      if (target !== undefined && TIMING_HELPER.test(target)) found.push({ index: m.index, what: 'the timing helper, imported by another name' });
+    }
+  }
   return found.sort((a, b) => a.index - b.index).map((f) => `${f.what} (line ${lineAt(src, f.index)})`);
 }
 
@@ -335,7 +383,7 @@ function findingsByFile(): Record<string, number> {
   for (const abs of reachableFiles(defaultRunFiles()).sort()) {
     const rel = toRel(abs);
     if (rel === SELF) continue;
-    const count = stopwatchFindings(readFileSync(abs, 'utf8')).length;
+    const count = stopwatchFindings(readFileSync(abs, 'utf8'), abs).length;
     if (count > 0) out[rel] = count;
   }
   return out;
@@ -346,7 +394,7 @@ describe('no stopwatch in the default test run', () => {
     const found = findingsByFile();
     const detail = Object.keys(found)
       .filter((file) => found[file] !== ALLOWED[file])
-      .map((file) => `${file}: ${stopwatchFindings(readFileSync(join(ROOT, file), 'utf8')).join('; ')}`);
+      .map((file) => `${file}: ${stopwatchFindings(readFileSync(join(ROOT, file), 'utf8'), join(ROOT, file)).join('; ')}`);
     expect(detail).toEqual([]);
     expect(found).toEqual({ ...ALLOWED });
   });
@@ -401,6 +449,11 @@ describe('the guard reports every way of reading a clock', () => {
     ['a tight timeout as an option', "it('x', () => run(), { timeout: 100 });"],
     ['a tight timeout on test.each', "test.each([[1, 2]])('x %d', (a, b) => run(a, b), 1_000);"],
     ['a tight default timeout', 'setDefaultTimeout(250);'],
+    ['a tight timeout through a constant', "const LIMIT = 200;\ntest('x', () => {\n  run();\n}, LIMIT);"],
+    ['a timeout through a constant the file does not declare', "import { LIMIT } from './limits';\ntest('x', () => run(), LIMIT);"],
+    ['a tight timeout as a product', "test('x', () => run(), 2 * 1000);"],
+    ['a tight timeout constant as an option', "const T = 100;\nit('x', () => run(), { timeout: T });"],
+    ['a tight default timeout through a constant', 'const T = 250;\nsetDefaultTimeout(T);'],
   ];
   for (const [name, source] of reported) {
     test(`reports ${name}`, () => {
@@ -417,6 +470,8 @@ describe('the guard reports every way of reading a clock', () => {
     ['a ratio', 'expect(ratio).toBeLessThan(10);'],
     ['a test name', "describe('Performance Benchmarks', () => {});"],
     ['a regular expression', "const re = /a(b)c/g;\ntest('x', () => run(re), 60_000);"],
+    ['a long timeout through a constant', "const LIMIT = 60_000;\ntest('x', () => run(), LIMIT);\nconst T = 30 * 1000;\nit('y', () => run(), { timeout: T });"],
+    ['a test function given by name', "test('x', runCase);\nit.each([[1]])('y %d', runCase);"],
   ];
   for (const [name, source] of notReported) {
     test(`does not report ${name}`, () => {
@@ -434,6 +489,23 @@ describe('the guard reports every way of reading a clock', () => {
       const helper = files.find((f) => f.endsWith('zz-clock.ts'));
       expect(helper).toBeDefined();
       expect(stopwatchFindings(readFileSync(helper ?? '', 'utf8')).length).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('reports a helper that re-exports the timing helper, where a test imports it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'no-stopwatch-'));
+    try {
+      mkdirSync(join(dir, 'helpers'));
+      writeFileSync(join(dir, 'helpers', 'timing.ts'), 'export const medianMs = (f: () => void) => {\n  const s = performance.now();\n  f();\n  return performance.now() - s;\n};\n');
+      writeFileSync(join(dir, 'helpers', 'zz-reexport.ts'), "export * from './timing';\n");
+      writeFileSync(join(dir, 'x.test.ts'), "import { medianMs as cost } from './helpers/zz-reexport';\nexpect(cost(run) / cost(run)).toBeLessThan(5);\n");
+      const files = reachableFiles([join(dir, 'x.test.ts')]);
+      const helper = files.find((f) => f.endsWith('zz-reexport.ts'));
+      expect(helper).toBeDefined();
+      expect(stopwatchFindings(readFileSync(helper ?? '', 'utf8'), helper)).toEqual(['the timing helper, imported by another name (line 1)']);
+      expect(stopwatchFindings(readFileSync(join(dir, 'x.test.ts'), 'utf8'), join(dir, 'x.test.ts'))).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

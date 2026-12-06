@@ -34,12 +34,16 @@ describe('extractIPSummary', () => {
       // Characters and elements the built-ins visit (string, regular
       // expression and array methods, iterators): about 25 per input
       // character today. A scan inside a scan, or a search from every
-      // position, counts quadratically.
+      // position, counts quadratically. Backtracking inside one regular
+      // expression call counts as the input length, whatever it costs: the
+      // timing job's check covers that. The 60 s budget lets a quadratic
+      // fault, slow under the counted built-ins, fail on the count rather
+      // than on Bun's 5 s default.
       const work = (groups: number): number => countBuiltinWork(() => extractIPSummary('aaaa:'.repeat(groups) + 'aaaa')).work;
       const input = 'aaaa:'.repeat(100) + 'aaaa';
       expect(work(100)).toBeLessThanOrEqual(30 * input.length);
       expectLinearWork(work, 100);
-    });
+    }, 60_000);
 
     // T038: Test content at exactly 50MB limit (should succeed)
     test('should accept content at exactly 50MB limit', () => {

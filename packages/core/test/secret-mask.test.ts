@@ -446,7 +446,9 @@ describe('masking stays fast on long lines', () => {
       // Characters and elements the built-ins visit while the engine masks
       // its results and maskSecretText masks the line (string, regular
       // expression and array methods, iterators), at 1x and 4x: a scan from
-      // every position of the line counts quadratically.
+      // every position of the line counts quadratically. The 60 s budget lets
+      // such a fault, slow under the counted built-ins, fail on the count
+      // rather than on Bun's 5 s default.
       expectLinearWork((reps) => {
         const line = make(reps);
         const text = Array.from({ length: 40 }, () => line).join('\n') + '\n';
@@ -456,7 +458,7 @@ describe('masking stays fast on long lines', () => {
           for (let i = 0; i < 40; i++) maskSecretText(line);
         }).work;
       }, BASE);
-    });
+    }, 60_000);
   }
 });
 
