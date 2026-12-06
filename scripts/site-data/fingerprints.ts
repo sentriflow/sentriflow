@@ -1,11 +1,13 @@
 // Content fingerprints: guard the hand-written `checks` and `why`
 // of a rule page against the engine moving under them.
 //
-//   bun scripts/site-data/fingerprints.ts           # check; exits 1 when stale
-//   bun scripts/site-data/fingerprints.ts --write   # record the current hashes
+//   bun scripts/site-data/fingerprints.ts                       # check; exits 1 when a page needs a re-read
+//   bun scripts/site-data/fingerprints.ts --write               # record new and moved entries, keep stale ones
+//   bun scripts/site-data/fingerprints.ts --write --reread A,B  # also record A and B, after re-reading their pages
+//   bun scripts/site-data/fingerprints.ts --evidence            # list the rules with no finding to compare
 //
-// For every rule whose content file has `checks` or `why`, the fingerprint is
-// the sha256 of:
+// For every rule whose content file has `checks` or `why`, the fingerprint
+// holds two sha256 hashes. `source` is the hash of:
 //
 // - the rule object's source text in packages/rules-default/src (from the
 //   `{` that encloses `id: '<ID>'` to its matching `}`), CRLF read as LF;
@@ -27,8 +29,17 @@
 //   and the helpers it names, followed the same way: `<namespace>.<name>`
 //   (a vendor namespace of the JSON helper registry) from
 //   @sentriflow/core/helpers/<namespace>, a bare `name(` call or `helper`
-//   name from @sentriflow/core/helpers;
-// - the findings of its failing example (line, level, message).
+//   name from @sentriflow/core/helpers.
+//
+// `behaviour` is the hash of the rule's results on its own examples and on its
+// vendors' test configurations (`loadEvidence`, `behaviourDigest`).
+//
+// The source hash is the trigger: when it moves and the behaviour hash does
+// not, the page clears without a re-read (`--write` records it). When the
+// behaviour hash moves, the page is stale whatever the source: re-read it and
+// record it with `--reread`. A rule with no finding to compare (no example and
+// no finding on its vendors' test configurations) does not clear: a moved
+// source makes its page stale too.
 //
 // Source text, not Function#toString: Bun's transpiled output can change with
 // the Bun version, which would mark every rule stale for no content reason.
@@ -36,7 +47,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { JsonRule } from '@sentriflow/core';
+import type { ConfigNode, IRule, JsonRule, RuleResult } from '@sentriflow/core';
 import { loadContent } from './content';
 import type { Content } from './content';
 import { loadEngine, SiteDataError } from './engine';
@@ -456,18 +467,155 @@ function sourceFiles(dir: string): string[] {
     return out.sort();
 }
 
+/** A rule page's fingerprint: what its code is, and what it does. */
+export interface Fingerprint {
+    /** sha256 of the rule's source text, its helpers and its JSON definition. */
+    source: string;
+    /** sha256 of its results on its own examples and on its vendors' test configurations. */
+    behaviour: string;
+}
+
+/** What a rule reports on its own examples and on its vendors' test configurations. */
+export interface Evidence {
+    examples: (rule: IRule) => Array<{ name: 'fail' | 'pass'; results: RuleResult[] }>;
+    configurations: (rule: IRule) => Array<{ path: string; results: RuleResult[] }>;
+}
+
+const FIXTURES = 'packages/core/test/fixtures';
+
+/**
+ * The rule's own examples (both texts of its `RULE_EXAMPLES` entry, run with
+ * `runExample`) and its vendors' test configurations: the files directly
+ * under packages/core/test/fixtures/<vendor id>/ for every vendor the rule
+ * applies to (all of them for `common` or no vendor), each parsed once with
+ * that vendor's schema and run with the one rule. A directory that is not a
+ * vendor id (`sanitize`, `cumulus-nvue-yaml`) is not read. Results are kept
+ * per rule, so each rule runs once per configuration.
+ */
+export function loadEvidence(engine: Engine): Evidence {
+    const { core } = engine;
+    const vendors = core.getAvailableVendors();
+    const files = new Map<string, string[]>();
+    const filesOf = (vendor: string): string[] => {
+        let list = files.get(vendor);
+        if (list === undefined) {
+            const dir = join(engine.root, FIXTURES, vendor);
+            list = existsSync(dir)
+                ? readdirSync(dir, { withFileTypes: true })
+                      .filter((e) => e.isFile())
+                      .map((e) => `${FIXTURES}/${vendor}/${e.name}`)
+                      .sort()
+                : [];
+            files.set(vendor, list);
+        }
+        return list;
+    };
+    const trees = new Map<string, ConfigNode[]>();
+    const treeOf = (vendor: string, path: string): ConfigNode[] => {
+        let nodes = trees.get(path);
+        if (nodes === undefined) {
+            nodes = new core.SchemaAwareParser({ vendor: core.getVendor(vendor) }).parse(readFileSync(join(engine.root, path), 'utf8'));
+            trees.set(path, nodes);
+        }
+        return nodes;
+    };
+    const examples = new WeakMap<IRule, ReturnType<Evidence['examples']>>();
+    const configurations = new WeakMap<IRule, ReturnType<Evidence['configurations']>>();
+    return {
+        examples: (rule) => {
+            let out = examples.get(rule);
+            if (out === undefined) {
+                const ex = engine.examples[rule.id];
+                out = ex
+                    ? [
+                          { name: 'fail', results: engine.runExample(rule, ex.vendor, ex.fail) },
+                          { name: 'pass', results: engine.runExample(rule, ex.vendor, ex.pass) },
+                      ]
+                    : [];
+                examples.set(rule, out);
+            }
+            return out;
+        },
+        configurations: (rule) => {
+            let out = configurations.get(rule);
+            if (out === undefined) {
+                out = vendors
+                    .filter((vendor) => core.ruleAppliesToVendor(rule, vendor))
+                    .flatMap((vendor) =>
+                        filesOf(vendor).map((path) => ({
+                            path,
+                            results: new core.RuleEngine().run(treeOf(vendor, path), [rule]).filter((r) => r.ruleId === rule.id),
+                        })),
+                    );
+                configurations.set(rule, out);
+            }
+            return out;
+        },
+    };
+}
+
+/** The fields of a result that the digest covers, in a fixed order. */
+const resultFacts = (r: RuleResult) => ({
+    passed: r.passed,
+    level: r.level,
+    loc: r.loc ? { startLine: r.loc.startLine, endLine: r.loc.endLine } : null,
+    nodeId: r.nodeId,
+    message: r.message,
+});
+const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * sha256 of every result (passed, level, loc, nodeId, message) the rule gives
+ * on each of its examples, by name, and on each test configuration that gives
+ * one, by path, paths sorted. A configuration with no result is left out, so a
+ * new test file the rule says nothing about does not move the digest.
+ *
+ * `empty` is true when no result reports a finding (`passed: false`): with no
+ * example and no finding on any test configuration, identical results show
+ * nothing about what the page describes, so the rule does not clear on them.
+ */
+export function behaviourDigest(rule: IRule, evidence: Evidence): { digest: string; empty: boolean } {
+    const examples = evidence
+        .examples(rule)
+        .map((e) => ({ name: e.name, results: e.results.map(resultFacts) }))
+        .sort((a, b) => byString(a.name, b.name));
+    const configurations = evidence
+        .configurations(rule)
+        .filter((c) => c.results.length > 0)
+        .map((c) => ({ path: c.path, results: c.results.map(resultFacts) }))
+        .sort((a, b) => byString(a.path, b.path));
+    const digest = new Bun.CryptoHasher('sha256').update(JSON.stringify({ examples, configurations })).digest('hex');
+    const empty = ![...examples, ...configurations].some((e) => e.results.some((r) => !r.passed));
+    return { digest, empty };
+}
+
+const defaultEvidence = new WeakMap<Engine, Evidence>();
+function evidenceOf(engine: Engine): Evidence {
+    let evidence = defaultEvidence.get(engine);
+    if (evidence === undefined) defaultEvidence.set(engine, (evidence = loadEvidence(engine)));
+    return evidence;
+}
+
+/** The rules whose content has `checks` or `why`, sorted by id: the rules a page fingerprint covers. */
+function pagedRules(engine: Engine, content: Content): IRule[] {
+    return engine.rules
+        .filter((rule) => {
+            const c = content.rules.get(rule.id);
+            return c?.checks !== undefined || c?.why !== undefined;
+        })
+        .sort((a, b) => byString(a.id, b.id));
+}
+
 /** Fingerprint per rule id whose content has `checks` or `why`, sorted by id. */
-export function computeFingerprints(engine: Engine, content: Content, read: ReadSource = readSource): Record<string, string> {
+export function computeFingerprints(engine: Engine, content: Content, read: ReadSource = readSource, evidence: Evidence = evidenceOf(engine)): Record<string, Fingerprint> {
     const jsonRules = new Map<string, JsonRule>();
     for (const file of engine.jsonRuleFiles) for (const r of file.rules as JsonRule[]) jsonRules.set(r.id, r);
     const files = sourceFiles(join(engine.root, RULES_SRC)).map((path) => ({ path, text: read(path) }));
     const resolver = definitionsResolver(read, engine.root, existsSync);
     const namespaces = engine.core.VENDOR_NAMESPACES;
 
-    const out: Record<string, string> = {};
-    for (const rule of [...engine.rules].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
-        const c = content.rules.get(rule.id);
-        if (c?.checks === undefined && c?.why === undefined) continue;
+    const out: Record<string, Fingerprint> = {};
+    for (const rule of pagedRules(engine, content)) {
         const json = jsonRules.get(rule.id) ?? null;
         let parts: ReturnType<typeof ruleSourceParts>;
         let external: Array<[string, string]> = [];
@@ -486,54 +634,160 @@ export function computeFingerprints(engine: Engine, content: Content, read: Read
             external = resolver.exported(modules);
         }
         if (!parts && json === null) throw new SiteDataError(`Rule ${rule.id} is not declared in a .ts file under ${RULES_SRC}`);
-        const example = engine.examples[rule.id];
-        const findings = example
-            ? engine
-                  .runExample(rule, example.vendor, example.fail)
-                  .filter((r) => !r.passed)
-                  .map((r) => ({ line: r.loc ? r.loc.startLine + 1 : 0, level: r.level, message: r.message }))
-            : [];
-        const input = JSON.stringify({ source: parts?.source ?? null, helpers: parts?.helpers ?? [], external, json, findings });
-        out[rule.id] = new Bun.CryptoHasher('sha256').update(input).digest('hex');
+        const input = JSON.stringify({ source: parts?.source ?? null, helpers: parts?.helpers ?? [], external, json });
+        out[rule.id] = {
+            source: new Bun.CryptoHasher('sha256').update(input).digest('hex'),
+            behaviour: behaviourDigest(rule, evidence).digest,
+        };
     }
     return out;
 }
 
-/** One message per difference between the committed and the current fingerprints; empty when they agree. */
-export function compareFingerprints(committed: Record<string, string>, current: Record<string, string>): string[] {
+/** The ids, among the rules a page fingerprint covers, whose evidence is empty (see `behaviourDigest`), sorted. */
+export function emptyEvidence(engine: Engine, content: Content, evidence: Evidence = evidenceOf(engine)): string[] {
+    return pagedRules(engine, content)
+        .filter((rule) => behaviourDigest(rule, evidence).empty)
+        .map((rule) => rule.id);
+}
+
+const isFingerprint = (value: unknown): value is Fingerprint =>
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as Record<string, unknown>).source === 'string' &&
+    typeof (value as Record<string, unknown>).behaviour === 'string';
+
+const RUN = 'bun scripts/site-data/fingerprints.ts';
+const rereadMessage = (id: string, why: string): string => `content for ${id} may be stale: ${why}; re-read checks/why, then run ${RUN} --write --reread ${id}`;
+
+/** Why a committed entry no longer clears its page, per stale rule id. */
+function staleReasons(committed: Readonly<Record<string, unknown>>, current: Readonly<Record<string, Fingerprint>>, empty: readonly string[]): Map<string, string> {
+    const noEvidence = new Set(empty);
+    const out = new Map<string, string>();
+    for (const [id, now] of Object.entries(current)) {
+        const was = committed[id];
+        if (was === undefined) continue;
+        if (!isFingerprint(was) || was.behaviour !== now.behaviour) out.set(id, 'its findings changed');
+        else if (was.source !== now.source && noEvidence.has(id)) {
+            out.set(id, 'its source moved and it has no finding to compare (no example, no finding on its vendor test configurations)');
+        }
+    }
+    return out;
+}
+
+/**
+ * The differences between the committed and the current fingerprints.
+ * `stale`: the behaviour digest differs (or the committed entry is not a
+ * fingerprint), or the source moved on a rule in `empty`, which has no
+ * finding to clear it with; the page needs a re-read. `moved`: only the source
+ * hash differs. `problems`: an entry missing from, or surplus to, the
+ * committed file.
+ */
+export function compareFingerprints(
+    committed: Readonly<Record<string, unknown>>,
+    current: Readonly<Record<string, Fingerprint>>,
+    empty: readonly string[],
+): { stale: string[]; moved: string[]; problems: string[] } {
+    const reasons = staleReasons(committed, current, empty);
+    const stale = [...reasons].map(([id, why]) => rereadMessage(id, why));
+    const moved: string[] = [];
     const problems: string[] = [];
-    for (const [id, hash] of Object.entries(current)) {
+    for (const [id, now] of Object.entries(current)) {
         const was = committed[id];
         if (was === undefined) problems.push(`content for ${id} has no fingerprint (${WRITE})`);
-        else if (was !== hash) problems.push(`content for ${id} may be stale: re-read checks/why against the code, then update the fingerprint (${WRITE})`);
+        else if (!reasons.has(id) && isFingerprint(was) && was.source !== now.source) moved.push(`${id}: source moved, behaviour unchanged`);
     }
     for (const id of Object.keys(committed)) {
         if (!(id in current)) problems.push(`fingerprint for ${id} has no rule with checks or why: remove it (${WRITE})`);
     }
-    return problems;
+    return { stale, moved, problems };
 }
 
-async function main(): Promise<void> {
-    const { values } = parseArgs({ options: { write: { type: 'boolean' } } });
-    const engine = await loadEngine(REPO);
-    const content = loadContent(join(REPO, 'packages/rules-default/content'));
-    const current = computeFingerprints(engine, content);
-    const file = join(REPO, FINGERPRINTS_FILE);
-    if (values.write) {
-        writeFileSync(file, `${JSON.stringify(current, null, 2)}\n`);
-        console.log(`fingerprints: ${Object.keys(current).length} rules -> ${FINGERPRINTS_FILE}`);
-        return;
+/**
+ * Updates the fingerprints file at `file` to `current`: records every entry
+ * that is new or moved, removes surplus ones, and keeps the committed entry of
+ * every stale rule unless `reread` names it. Returns the stale messages left.
+ * Throws, writing nothing, when `reread` names a rule with no fingerprint.
+ */
+export function writeFingerprints(
+    file: string,
+    current: Readonly<Record<string, Fingerprint>>,
+    empty: readonly string[],
+    reread: readonly string[] = [],
+): { written: number; stale: string[] } {
+    const unknown = reread.filter((id) => !(id in current));
+    if (unknown.length > 0) throw new SiteDataError(`--reread names rules with no checks or why: ${unknown.join(', ')}`);
+    const committed: Record<string, unknown> = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {};
+    const reviewed = new Set(reread);
+    const kept = [...staleReasons(committed, current, empty)].filter(([id]) => !reviewed.has(id));
+    const keep = new Set(kept.map(([id]) => id));
+    const next: Record<string, unknown> = {};
+    for (const id of Object.keys(current).sort(byString)) next[id] = keep.has(id) ? committed[id] : current[id];
+    writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
+    return { written: Object.keys(next).length, stale: kept.map(([id, why]) => rereadMessage(id, why)) };
+}
+
+/** Where the command line reads and writes, and prints. Injectable so tests can run it on a copy. */
+export interface CliEnv {
+    engine: Engine;
+    content: Content;
+    file: string;
+    evidence?: Evidence;
+    out: (line: string) => void;
+    err: (line: string) => void;
+}
+
+/**
+ *   (no flag)              check: print moved rules; exit 1 on a stale or a missing/surplus entry
+ *   --write                record new, moved and surplus entries; keep stale ones; exit 1 if any remain
+ *   --write --reread A,B   also record the named stale entries, after their pages were re-read
+ *   --evidence             list the rules whose evidence is empty
+ *
+ * Returns the exit code.
+ */
+export function cli(argv: string[], env: CliEnv): number {
+    const { values } = parseArgs({ args: argv, options: { write: { type: 'boolean' }, reread: { type: 'string' }, evidence: { type: 'boolean' } } });
+    const evidence = env.evidence ?? evidenceOf(env.engine);
+    const empty = emptyEvidence(env.engine, env.content, evidence);
+    if (values.evidence) {
+        for (const id of empty) env.out(`${id}: no example and no finding on its vendor test configurations`);
+        env.out(`fingerprints: ${empty.length} rules with empty evidence`);
+        return 0;
     }
-    const committed = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
-    const problems = compareFingerprints(committed, current);
-    for (const p of problems) console.error(p);
-    if (problems.length > 0) process.exit(1);
-    console.log(`fingerprints: ${Object.keys(current).length} rules match`);
+    if (values.reread !== undefined && !values.write) throw new SiteDataError('--reread needs --write');
+    const current = computeFingerprints(env.engine, env.content, readSource, evidence);
+    if (values.write) {
+        const reread = (values.reread ?? '').split(',').map((id) => id.trim()).filter((id) => id !== '');
+        const { written, stale } = writeFingerprints(env.file, current, empty, reread);
+        for (const s of stale) env.err(s);
+        env.out(`fingerprints: ${written} rules -> ${relative(env.engine.root, env.file).split(sep).join('/')}${stale.length > 0 ? `, ${stale.length} stale kept` : ''}`);
+        return stale.length > 0 ? 1 : 0;
+    }
+    const committed = JSON.parse(readFileSync(env.file, 'utf8')) as Record<string, unknown>;
+    const { stale, moved, problems } = compareFingerprints(committed, current, empty);
+    for (const m of moved) env.out(m);
+    for (const p of [...problems, ...stale]) env.err(p);
+    if (stale.length > 0 || problems.length > 0) return 1;
+    const n = Object.keys(current).length;
+    env.out(moved.length > 0 ? `fingerprints: ${n - moved.length} rules match, ${moved.length} moved (record them with ${WRITE})` : `fingerprints: ${n} rules match`);
+    return 0;
 }
 
 if (import.meta.main) {
-    main().catch((e: unknown) => {
-        console.error(`fingerprints: ${e instanceof Error ? e.message : String(e)}`);
-        process.exit(1);
-    });
+    (async () => {
+        const engine = await loadEngine(REPO);
+        const content = loadContent(join(REPO, 'packages/rules-default/content'));
+        return cli(process.argv.slice(2), {
+            engine,
+            content,
+            file: join(REPO, FINGERPRINTS_FILE),
+            out: (line) => console.log(line),
+            err: (line) => console.error(line),
+        });
+    })().then(
+        (code) => process.exit(code),
+        (e: unknown) => {
+            console.error(`fingerprints: ${e instanceof Error ? e.message : String(e)}`);
+            process.exit(1);
+        },
+    );
 }

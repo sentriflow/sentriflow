@@ -1,45 +1,86 @@
 /**
  * Content fingerprints: a rule page's `checks` and `why`
  * describe the rule's code. packages/rules-default/content/fingerprints.json
- * records a hash of that code's source text (the rule object, its same-file
- * helpers and the helpers it imports from other files, CRLF read as LF) and of
- * its example findings for every rule whose
- * content has `checks` or `why`; when the code moves, the hash does too, and
- * this test asks for the text to be re-read.
+ * records, for every rule whose content has `checks` or `why`, a hash of that
+ * code's source text (the rule object, its same-file helpers and the helpers
+ * it imports from other files, CRLF read as LF) and a hash of its results on
+ * its own examples and on its vendors' test configurations. When the source
+ * moves and the results do not, the page clears without a re-read; when the
+ * results change, this test asks for the text to be re-read.
  */
 import { describe, it, expect, beforeAll } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { loadContent } from '../../scripts/site-data/content';
 import type { Content } from '../../scripts/site-data/content';
 import { loadEngine } from '../../scripts/site-data/engine';
+import type { IRule, RuleResult } from '@sentriflow/core';
 import {
+    behaviourDigest,
+    cli,
     compareFingerprints,
     computeFingerprints,
+    emptyEvidence,
     externalDefinitions,
     FINGERPRINTS_FILE,
+    loadEvidence,
     matchBrace,
     resolveModule,
     ruleSourceParts,
     unfollowedImports,
+    writeFingerprints,
 } from '../../scripts/site-data/fingerprints';
+import type { Evidence, Fingerprint } from '../../scripts/site-data/fingerprints';
 import type { Engine } from '../../scripts/site-data/types';
 
 const ROOT = resolve(import.meta.dir, '../..');
 
 let engine: Engine;
 let content: Content;
-let committed: Record<string, string>;
+let committed: Record<string, Fingerprint>;
+let evidence: Evidence;
+let current: Record<string, Fingerprint>;
+let empty: string[];
 
 beforeAll(async () => {
     engine = await loadEngine(ROOT);
     content = loadContent(join(ROOT, 'packages/rules-default/content'));
-    committed = JSON.parse(readFileSync(join(ROOT, FINGERPRINTS_FILE), 'utf8')) as Record<string, string>;
+    committed = JSON.parse(readFileSync(join(ROOT, FINGERPRINTS_FILE), 'utf8')) as Record<string, Fingerprint>;
+    evidence = loadEvidence(engine);
+    current = computeFingerprints(engine, content, undefined, evidence);
+    empty = emptyEvidence(engine, content, evidence);
+});
+
+const STALE = (id: string): string =>
+    `content for ${id} may be stale: its findings changed; re-read checks/why, then run bun scripts/site-data/fingerprints.ts --write --reread ${id}`;
+const ruleById = (id: string): IRule => {
+    const rule = engine.rules.find((r) => r.id === id);
+    if (!rule) throw new Error(`no rule ${id}`);
+    return rule;
+};
+/** `evidence`, with one rule's example or configuration results replaced. */
+const changing = (
+    id: string,
+    change: { example?: (name: 'fail' | 'pass', results: RuleResult[]) => RuleResult[]; configuration?: (path: string, results: RuleResult[]) => RuleResult[] },
+): Evidence => ({
+    examples: (rule) => evidence.examples(rule).map((e) => (rule.id === id && change.example ? { ...e, results: change.example(e.name, e.results) } : e)),
+    configurations: (rule) => evidence.configurations(rule).map((c) => (rule.id === id && change.configuration ? { ...c, results: change.configuration(c.path, c.results) } : c)),
 });
 
 describe('content fingerprints', () => {
-    it('match the code and example findings of every rule with checks or why', () => {
-        expect(compareFingerprints(committed, computeFingerprints(engine, content))).toEqual([]);
+    it('the committed file matches', () => {
+        const { stale, problems } = compareFingerprints(committed, current, empty);
+        expect(stale).toEqual([]);
+        expect(problems).toEqual([]);
+    });
+
+    it('record a source hash and a behaviour hash per rule', () => {
+        for (const fp of Object.values(committed)) {
+            expect(Object.keys(fp)).toEqual(['source', 'behaviour']);
+            expect(fp.source).toMatch(/^[0-9a-f]{64}$/);
+            expect(fp.behaviour).toMatch(/^[0-9a-f]{64}$/);
+        }
     });
 
     it('cover exactly the rules whose content has checks or why', () => {
@@ -54,24 +95,102 @@ describe('content fingerprints', () => {
         return path.endsWith(file) ? edit(text) : text;
     };
 
-    it('name a rule whose source changed as possibly stale', () => {
+    // An edited reader changes the source that is hashed, not the code that
+    // runs, so these edits move the source hash and leave the behaviour hash.
+    const sourceOnly = (read: (path: string) => string) => compareFingerprints(committed, computeFingerprints(engine, content, read, evidence), empty);
+
+    it('a source edit of the rule object is seen as moved', () => {
         const read = editing(IOS, (t) => t.replace("message: 'CDP is disabled globally.'", "message: 'CDP is off globally.'"));
-        expect(compareFingerprints(committed, computeFingerprints(engine, content, read))).toEqual([
-            'content for NET-SVC-005 may be stale: re-read checks/why against the code, then update the fingerprint (bun scripts/site-data/fingerprints.ts --write)',
-        ]);
+        expect(sourceOnly(read)).toEqual({ stale: [], moved: ['NET-SVC-005: source moved, behaviour unchanged'], problems: [] });
     });
 
-    it('name a rule whose same-file helper changed as possibly stale', () => {
+    it('a source edit of a same-file helper is seen as moved', () => {
         // isCdpDisabledGlobally is a module-level helper only NET-SVC-005 calls.
         const read = editing(IOS, (t) => t.replace("return statements.has(nxos ? 'no cdp enable' : 'no cdp run');", "return statements.has(nxos ? 'no cdp run' : 'no cdp enable');"));
-        expect(compareFingerprints(committed, computeFingerprints(engine, content, read)).map((p) => p.split(':')[0])).toEqual(['content for NET-SVC-005 may be stale']);
+        expect(sourceOnly(read)).toEqual({ stale: [], moved: ['NET-SVC-005: source moved, behaviour unchanged'], problems: [] });
     });
 
-    it('name a rule whose imported core helper changed as possibly stale', () => {
+    it('a source edit with unchanged findings is moved, not stale', () => {
         const read = editing('packages/core/src/helpers/cumulus/helpers.ts', (t) => t.replace(/(export const isBondInterface[^\n]*\n)/, '$1  // edited\n'));
-        const problems = compareFingerprints(committed, computeFingerprints(engine, content, read)).map((p) => p.split(':')[0] ?? p);
-        expect(problems).toContain('content for CUM-BOND-001 may be stale');
-        expect(problems.every((p) => p.startsWith('content for CUM-'))).toBe(true);
+        const { stale, moved, problems } = sourceOnly(read);
+        expect(stale).toEqual([]);
+        expect(problems).toEqual([]);
+        expect(moved).toContain('CUM-BOND-001: source moved, behaviour unchanged');
+        expect(moved.every((m) => m.startsWith('CUM-'))).toBe(true);
+    });
+
+    it('a changed finding is stale, whatever the source', () => {
+        const changed = changing('NET-SVC-005', { example: (name, results) => (name === 'fail' ? results.map((r) => ({ ...r, message: `${r.message} (changed)` })) : results) });
+        const now = computeFingerprints(engine, content, undefined, changed);
+        expect(now['NET-SVC-005']?.source).toBe(current['NET-SVC-005']?.source);
+        expect(now['NET-SVC-005']?.behaviour).not.toBe(current['NET-SVC-005']?.behaviour);
+        expect(compareFingerprints(committed, now, empty)).toEqual({ stale: [STALE('NET-SVC-005')], moved: [], problems: [] });
+    });
+
+    it('a changed result on a vendor test configuration is stale', () => {
+        // The first rule with checks or why that reports on a cisco-ios test configuration.
+        const target = Object.keys(current)
+            .map(ruleById)
+            .flatMap((rule) => evidence.configurations(rule).filter((c) => c.path.includes('/fixtures/cisco-ios/') && c.results.length > 0).map((c) => ({ rule, path: c.path })))[0];
+        if (!target) throw new Error('no rule reports on a cisco-ios test configuration');
+        const changed = changing(target.rule.id, { configuration: (path, results) => (path === target.path ? results.map((r, i) => (i === 0 ? { ...r, passed: !r.passed } : r)) : results) });
+        const others = Object.keys(current)
+            .map(ruleById)
+            .filter((rule) => rule.id !== target.rule.id && evidence.configurations(rule).some((c) => c.path === target.path && c.results.length > 0));
+        // Other rules report on the same file; only the one whose result changed is stale.
+        expect(others.length).toBeGreaterThan(0);
+        expect(compareFingerprints(committed, computeFingerprints(engine, content, undefined, changed), empty)).toEqual({ stale: [STALE(target.rule.id)], moved: [], problems: [] });
+    });
+
+    it('the digest covers the pass example', () => {
+        const rule = ruleById('NET-SVC-005');
+        const before = behaviourDigest(rule, evidence).digest;
+        const extra: RuleResult = { ruleId: rule.id, passed: true, level: 'info', nodeId: 'cdp run', message: 'extra', loc: { startLine: 0, endLine: 0 } };
+        expect(behaviourDigest(rule, changing(rule.id, { example: (name, results) => (name === 'pass' ? [...results, extra] : results) })).digest).not.toBe(before);
+        expect(behaviourDigest(rule, changing(rule.id, { example: (name, results) => (name === 'pass' ? results.map((r) => ({ ...r, level: 'error' as const })) : results) })).digest).not.toBe(
+            before,
+        );
+        expect(evidence.examples(rule).find((e) => e.name === 'pass')?.results.length).toBeGreaterThan(0);
+    });
+
+    it('the digest covers the location, node id and level of a result', () => {
+        const rule = ruleById('NET-SVC-005');
+        const before = behaviourDigest(rule, evidence).digest;
+        const edits: Array<(r: RuleResult) => RuleResult> = [
+            (r) => ({ ...r, loc: r.loc ? { ...r.loc, startLine: r.loc.startLine + 1 } : { startLine: 1, endLine: 1 } }),
+            (r) => ({ ...r, nodeId: `${r.nodeId} x` }),
+            (r) => ({ ...r, level: r.level === 'info' ? 'warning' : 'info' }),
+        ];
+        for (const edit of edits) {
+            expect(behaviourDigest(rule, changing(rule.id, { example: (name, results) => (name === 'fail' ? results.map(edit) : results) })).digest).not.toBe(before);
+        }
+    });
+
+    it('the digest does not depend on the order configurations are read in', () => {
+        const reversed: Evidence = { examples: (r) => [...evidence.examples(r)].reverse(), configurations: (r) => [...evidence.configurations(r)].reverse() };
+        let compared = 0;
+        for (const id of Object.keys(current)) {
+            const rule = ruleById(id);
+            if (evidence.configurations(rule).filter((c) => c.results.length > 0).length < 2) continue;
+            expect(behaviourDigest(rule, reversed).digest).toBe(behaviourDigest(rule, evidence).digest);
+            compared++;
+        }
+        expect(compared).toBeGreaterThan(0);
+        expect(computeFingerprints(engine, content, undefined, loadEvidence(engine))).toEqual(current);
+    });
+
+    it('read the test configurations of each vendor the rule names, and every vendor for common', () => {
+        const paths = (id: string): Set<string> => new Set(evidence.configurations(ruleById(id)).map((c) => c.path.split('/').slice(0, -1).join('/')));
+        // NET-SVC-005 names cisco-ios and cisco-nxos.
+        expect([...paths('NET-SVC-005')].sort()).toEqual(['packages/core/test/fixtures/cisco-ios', 'packages/core/test/fixtures/cisco-nxos']);
+        const common = engine.rules.find((r) => r.vendor === 'common' || r.vendor === undefined);
+        if (!common) throw new Error('no common rule');
+        const dirs = paths(common.id);
+        for (const vendor of engine.core.getAvailableVendors()) {
+            const files = readdirSync(join(ROOT, 'packages/core/test/fixtures', vendor), { withFileTypes: true }).filter((e) => e.isFile());
+            if (files.length > 0) expect(dirs.has(`packages/core/test/fixtures/${vendor}`)).toBe(true);
+        }
+        expect(dirs.has('packages/core/test/fixtures/sanitize')).toBe(false);
     });
 
     it('leave rules alone when an unrelated helper changes', () => {
@@ -80,22 +199,23 @@ describe('content fingerprints', () => {
         const edit = (t: string): string => t.replace(/(export const isDisabled[^\n]*\n)/, '$1  // edited\n');
         const original = readFileSync(join(ROOT, JUNIPER), 'utf8');
         expect(edit(original)).not.toBe(original);
-        const problems = compareFingerprints(committed, computeFingerprints(engine, content, editing(JUNIPER, edit))).map((p) => p.split(':')[0] ?? p);
-        expect(problems.filter((p) => p.startsWith('content for CUM-'))).toEqual([]);
+        const { stale, moved } = sourceOnly(editing(JUNIPER, edit));
+        expect(stale).toEqual([]);
         // JUN-DATA-002 calls isDisabled and has a fingerprint, so the edit is seen.
-        expect(problems).toContain('content for JUN-DATA-002 may be stale');
-        expect(problems.every((p) => p.startsWith('content for JUN-'))).toBe(true);
+        expect(moved).toContain('JUN-DATA-002: source moved, behaviour unchanged');
+        expect(moved.every((m) => m.startsWith('JUN-'))).toBe(true);
     });
 
-    it('name a JSON rule whose core helper changed as possibly stale', () => {
+    it('see a JSON rule whose core helper changed', () => {
         // JSON-JUNOS-002's expr is juniper.hasTelnetService(juniper.findStanza(node, 'services')).
         const JUNIPER = 'packages/core/src/helpers/juniper/helpers.ts';
         const edit = (t: string): string => t.replace(/(export const hasTelnetService[^\n]*\n)/, '$1  // edited\n');
         const original = readFileSync(join(ROOT, JUNIPER), 'utf8');
         expect(edit(original)).not.toBe(original);
-        const problems = compareFingerprints(committed, computeFingerprints(engine, content, editing(JUNIPER, edit))).map((p) => p.split(':')[0] ?? p);
-        expect(problems).toContain('content for JSON-JUNOS-002 may be stale');
-        expect(problems.every((p) => p.startsWith('content for JUN-') || p.startsWith('content for JSON-JUNOS-'))).toBe(true);
+        const { stale, moved } = sourceOnly(editing(JUNIPER, edit));
+        expect(stale).toEqual([]);
+        expect(moved).toContain('JSON-JUNOS-002: source moved, behaviour unchanged');
+        expect(moved.every((m) => m.startsWith('JUN-') || m.startsWith('JSON-JUNOS-'))).toBe(true);
     });
 
     it('follow a re-export chain to the defining file', () => {
@@ -173,7 +293,7 @@ describe('content fingerprints', () => {
 
     it('give the same fingerprints for CRLF and LF source files', () => {
         const crlf = (path: string): string => readFileSync(path, 'utf8').replace(/\r?\n/g, '\r\n');
-        expect(computeFingerprints(engine, content, crlf)).toEqual(computeFingerprints(engine, content));
+        expect(computeFingerprints(engine, content, crlf, evidence)).toEqual(current);
         const text = readFileSync(join(ROOT, IOS), 'utf8');
         expect(ruleSourceParts(text.replace(/\r?\n/g, '\r\n'), 'NET-SVC-006')).toEqual(ruleSourceParts(text, 'NET-SVC-006'));
     });
@@ -192,21 +312,112 @@ describe('content fingerprints', () => {
         expect(text.slice(0, matchBrace(text, 4))).toBe(text.slice(0, -1));
     });
 
-    it('name a rule whose example findings changed as possibly stale', () => {
+    it('name a rule whose example findings changed as stale', () => {
         const id = 'NET-SEC-001';
         const ex = engine.examples[id];
         if (!ex) throw new Error(`no example for ${id}`);
         const examples = { ...engine.examples, [id]: { ...ex, fail: `${ex.fail}line vty 5 15\n password 7 070C285F4D06\n` } };
-        const problems = compareFingerprints(committed, computeFingerprints({ ...engine, examples }, content));
-        expect(problems).toHaveLength(1);
-        expect(problems[0]).toContain(`content for ${id} may be stale`);
+        const changed = { ...engine, examples };
+        const now = computeFingerprints(changed, content, undefined, loadEvidence(changed));
+        expect(now[id]?.source).toBe(current[id]?.source);
+        expect(compareFingerprints(committed, now, empty)).toEqual({ stale: [STALE(id)], moved: [], problems: [] });
+    });
+
+    it('name a committed entry that is not a fingerprint as stale', () => {
+        const id = 'NET-SEC-001';
+        expect(compareFingerprints({ ...committed, [id]: 'bce2639455044581f24c5e89a6121618d9dd1efceab16d045a5aed5ee5f97cbb' }, current, empty).stale).toEqual([STALE(id)]);
     });
 
     it('name a rule with checks or why but no fingerprint, and a fingerprint without content', () => {
         const { 'NET-SEC-001': _dropped, ...rest } = committed;
-        expect(compareFingerprints({ ...rest, 'GHOST-001': 'x' }, computeFingerprints(engine, content))).toEqual([
+        expect(compareFingerprints({ ...rest, 'GHOST-001': { source: 'x', behaviour: 'x' } }, current, empty).problems).toEqual([
             'content for NET-SEC-001 has no fingerprint (bun scripts/site-data/fingerprints.ts --write)',
             'fingerprint for GHOST-001 has no rule with checks or why: remove it (bun scripts/site-data/fingerprints.ts --write)',
         ]);
+    });
+
+    /** A copy of the committed file in a temporary directory; removed after `run`. */
+    const withCopy = <T>(entries: Record<string, unknown>, run: (file: string) => T): T => {
+        const dir = mkdtempSync(join(tmpdir(), 'fingerprints-'));
+        const file = join(dir, 'fingerprints.json');
+        writeFileSync(file, `${JSON.stringify(entries, null, 2)}\n`);
+        try {
+            return run(file);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    };
+    const readJson = (file: string): Record<string, Fingerprint> => JSON.parse(readFileSync(file, 'utf8')) as Record<string, Fingerprint>;
+
+    it('--write leaves a stale entry and exits 1; --reread records it', () => {
+        const { 'NET-SEC-001': _dropped, ...rest } = committed;
+        const stale = { source: committed['NET-SVC-005']?.source, behaviour: 'old' };
+        const moved = { source: 'old', behaviour: committed['NET-SVC-006']?.behaviour };
+        const entries = { ...rest, 'NET-SVC-005': stale, 'NET-SVC-006': moved, 'GHOST-001': { source: 'x', behaviour: 'x' } };
+        withCopy(entries, (file) => {
+            expect(writeFingerprints(file, current, empty)).toEqual({ written: Object.keys(current).length, stale: [STALE('NET-SVC-005')] });
+            const written = readJson(file);
+            expect(Object.keys(written)).toEqual(Object.keys(current));
+            expect(written['NET-SVC-005']).toEqual(stale as Fingerprint);
+            expect(written['NET-SVC-006']).toEqual(current['NET-SVC-006'] as Fingerprint);
+            expect(written['NET-SEC-001']).toEqual(current['NET-SEC-001'] as Fingerprint);
+            expect(readFileSync(file, 'utf8').endsWith('}\n')).toBe(true);
+
+            const lines: string[] = [];
+            const env = { engine, content, file, evidence, out: (l: string) => lines.push(l), err: (l: string) => lines.push(l) };
+            expect(cli(['--write'], env)).toBe(1);
+            expect(lines).toContain(STALE('NET-SVC-005'));
+            expect(cli([], env)).toBe(1);
+            expect(cli(['--write', '--reread', 'NET-SVC-005'], env)).toBe(0);
+            expect(readJson(file)).toEqual(current);
+            expect(cli([], env)).toBe(0);
+        });
+    });
+
+    it('--reread a rule with no fingerprint is refused and writes nothing', () => {
+        withCopy(committed, (file) => {
+            const before = readFileSync(file, 'utf8');
+            expect(() => writeFingerprints(file, current, empty, ['GHOST-001'])).toThrow('GHOST-001');
+            expect(readFileSync(file, 'utf8')).toBe(before);
+        });
+    });
+
+    it('the check prints moved rules and exits 0', () => {
+        const moved = { ...committed, 'NET-SVC-006': { source: 'old', behaviour: committed['NET-SVC-006']?.behaviour } };
+        withCopy(moved, (file) => {
+            const out: string[] = [];
+            expect(cli([], { engine, content, file, evidence, out: (l) => out.push(l), err: (l) => out.push(l) })).toBe(0);
+            expect(out[0]).toBe('NET-SVC-006: source moved, behaviour unchanged');
+        });
+    });
+
+    it('names the rules whose evidence is empty', () => {
+        const ghost: IRule = {
+            id: 'GHOST-EMPTY-001',
+            selector: 'no-such-command-anywhere',
+            vendor: 'cisco-ios',
+            metadata: { level: 'warning', obu: 'test', owner: 'test' },
+            check: (node) => ({ passed: false, message: 'never', ruleId: 'GHOST-EMPTY-001', nodeId: node.id, level: 'warning' }),
+        };
+        const withGhost: Engine = { ...engine, rules: [...engine.rules, ghost] };
+        const ghostEvidence = loadEvidence(withGhost);
+        expect(ghostEvidence.examples(ghost)).toEqual([]);
+        expect(behaviourDigest(ghost, ghostEvidence).empty).toBe(true);
+        const rules = new Map(content.rules);
+        rules.set(ghost.id, { sources: [], why: 'A page with nothing to compare.' });
+        const out: string[] = [];
+        expect(cli(['--evidence'], { engine: withGhost, content: { ...content, rules }, file: '/nonexistent', evidence: ghostEvidence, out: (l) => out.push(l), err: (l) => out.push(l) })).toBe(0);
+        expect(out).toContain('GHOST-EMPTY-001: no example and no finding on its vendor test configurations');
+        // A rule with a failing example is never empty.
+        expect(behaviourDigest(ruleById('NET-SVC-005'), evidence).empty).toBe(false);
+    });
+
+    it('a rule with empty evidence whose source moved is stale, not moved', () => {
+        const id = empty[0] ?? 'NET-SVC-005';
+        const moved = { ...committed, [id]: { source: 'old', behaviour: committed[id]?.behaviour } };
+        expect(compareFingerprints(moved, current, [id]).stale).toEqual([
+            `content for ${id} may be stale: its source moved and it has no finding to compare (no example, no finding on its vendor test configurations); re-read checks/why, then run bun scripts/site-data/fingerprints.ts --write --reread ${id}`,
+        ]);
+        expect(compareFingerprints(moved, current, [id]).moved).toEqual([]);
     });
 });
