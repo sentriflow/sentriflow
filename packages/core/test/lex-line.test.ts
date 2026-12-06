@@ -10,6 +10,9 @@ import { join } from 'node:path';
 import { lexLine, paramsOf, scanWords, type Word } from '../src/parser/lexLine';
 import { parseParameters, sanitizeText } from '../src/parser/Sanitizer';
 import { MAX_LINE_LENGTH } from '../src/constants';
+import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
+import { getVendor } from '../src/parser/vendors';
+import type { ConfigNode } from '../src/types/ConfigNode';
 import * as core from '../src/index';
 import * as old from './helpers/scanners-0.16.0';
 
@@ -36,7 +39,7 @@ const random = (seed: number): (() => number) => {
   };
 };
 
-const ALPHABET = [' ', '\t', '\n', '\r', ' ', '　', '"', "'", ';', '{', 'a', 'B', '-', '1', '\u0001', 'İ'];
+const ALPHABET = [' ', '\t', '\n', '\r', '\u00A0', '\u3000', '"', "'", ';', '{', 'a', 'B', '-', '1', '\u0001', '\u0130'];
 
 const generatedLines = (count: number, seed: number): string[] => {
   const next = random(seed);
@@ -59,6 +62,9 @@ const tokenWord = (word: Word): string => {
   return text;
 };
 
+/** The four characters JavaScript's `\s` matches that the masker never split on. */
+const NO_LONGER_SPLIT = ['\u1680', '\u2028', '\u2029', '\uFEFF'];
+
 /** Compares one line with the 0.16.0 scanners; returns the first difference, or ''. */
 const differenceFromOld = (line: string): string => {
   const sanitized = sanitizeText(line);
@@ -66,6 +72,14 @@ const differenceFromOld = (line: string): string => {
   if (lexed.sanitized !== sanitized) return 'sanitized';
   const params = paramsOf(lexed.words);
   if (JSON.stringify(params) !== JSON.stringify(old.parseParameters(sanitized))) return 'params';
+  // parseParameters reads its argument as given, sanitized or not
+  if (JSON.stringify(parseParameters(sanitized)) !== JSON.stringify(old.parseParameters(sanitized))) return 'parseParameters';
+  if (
+    !NO_LONGER_SPLIT.some((ch) => line.includes(ch)) &&
+    JSON.stringify(parseParameters(line)) !== JSON.stringify(old.parseParameters(line))
+  ) {
+    return 'parseParameters of the raw line';
+  }
   if (lexed.id !== old.collapseStatementSpacing(sanitized)) return 'id';
   const words = scanWords(line).map((w) => ({ start: w.start, end: w.end, word: tokenWord(w), quoted: w.quoted }));
   if (JSON.stringify(words) !== JSON.stringify(old.tokenize(line))) return 'tokenize';
@@ -82,9 +96,6 @@ const differences = (lines: readonly string[]): string[] => {
   }
   return out;
 };
-
-/** The four characters JavaScript's `\s` matches that the masker never split on. */
-const NO_LONGER_SPLIT = [' ', ' ', ' ', '﻿'];
 
 describe('lexLine equals the 0.16.0 scanners', () => {
   test('on every line of every fixture', () => {
@@ -111,7 +122,13 @@ describe('lexLine equals the 0.16.0 scanners', () => {
 
   test('the four characters still trim at the ends of a line', () => {
     for (const ch of NO_LONGER_SPLIT) {
-      expect(differences([`${ch}a b${ch}`, `"a b${ch}`, `a "${ch}${ch}`])).toEqual([]);
+      expect(
+        differences([`${ch}a b${ch}`, `"a b${ch}`, `a "${ch}${ch}`, `\u0001${ch}a b`, `\u0001${ch}\u0001"a b ${ch}\u0001`])
+      ).toEqual([]);
+      expect(lexLine(`\u0001${ch}a b`).words).toEqual([
+        { text: 'a', start: 2, end: 3, quoted: false },
+        { text: 'b', start: 4, end: 5, quoted: false },
+      ]);
     }
   });
 });
@@ -150,7 +167,7 @@ describe('offsets index the raw line', () => {
   });
 
   test('a Unicode space separates words, and reads as a space inside quotes', () => {
-    const raw = 'a "b　c" d';
+    const raw = 'a\u00A0"b\u3000c"\u2003d';
     expect(lexLine(raw).words).toEqual([
       { text: 'a', start: 0, end: 1, quoted: false },
       { text: 'b c', start: 2, end: 7, quoted: true },
@@ -181,6 +198,51 @@ describe('offsets index the raw line', () => {
 
   test('case is kept', () => {
     expect(scanWords('Hostname R1').map((w) => w.text)).toEqual(['Hostname', 'R1']);
+  });
+});
+
+describe('parseParameters reads its argument as given', () => {
+  test('a vertical tab or form feed separates; another control character is part of the word', () => {
+    expect(parseParameters('a\u000Bb')).toEqual(['a', 'b']);
+    expect(parseParameters('a\u000Cb')).toEqual(['a', 'b']);
+    expect(parseParameters('a\u0001b')).toEqual(['a\u0001b']);
+    expect(parseParameters('x "a\u007F"')).toEqual(['x', 'a\u007F']);
+  });
+
+  test('an unclosed quote keeps its trailing spaces', () => {
+    expect(parseParameters('desc "a b  ')).toEqual(['desc', 'a b  ']);
+    expect(parseParameters('desc "a b\t\u00A0')).toEqual(['desc', 'a b\t\u00A0']);
+  });
+
+  test('a Unicode space inside quotes is kept, and separates outside them', () => {
+    expect(parseParameters('desc "a\u00A0b"')).toEqual(['desc', 'a\u00A0b']);
+    expect(parseParameters('a\u3000b\u2003c')).toEqual(['a', 'b', 'c']);
+  });
+
+  test('leading and trailing whitespace is not a parameter', () => {
+    expect(parseParameters('  a b\u00A0')).toEqual(['a', 'b']);
+  });
+
+  test('a PAN-OS XML value cut at MAX_LINE_LENGTH keeps the space before the cut in its last parameter', () => {
+    // the statement is cut inside the quoted value, just after a space
+    const value = 'a'.repeat(16_351) + ' b   c d e f g h i j k l m n o p q r s t u v w x y z'.repeat(3);
+    const text =
+      '<config><devices><entry name="localhost.localdomain"><deviceconfig><system><hostname>fw1</hostname>' +
+      `<login-banner>${value}</login-banner></system></deviceconfig></entry></devices></config>`;
+    const nodes: ConfigNode[] = [];
+    const walk = (list: readonly ConfigNode[]): void => {
+      for (const node of list) {
+        nodes.push(node);
+        walk(node.children);
+      }
+    };
+    walk(new SchemaAwareParser({ vendor: getVendor('paloalto-panos') }).parse(text));
+    const banner = nodes.find((n) => n.params[0] === 'login-banner');
+    const last = banner?.params[1] ?? '';
+    // as at 0.16.0: 16,370 characters, ending in the space before the cut
+    expect(last.length).toBe(16_370);
+    expect(last.endsWith('g h i ')).toBe(true);
+    expect(banner?.id.endsWith(' ')).toBe(true);
   });
 });
 

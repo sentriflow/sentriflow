@@ -1,7 +1,7 @@
 // packages/core/src/parser/Sanitizer.ts
 
 import { MAX_LINE_LENGTH } from '../constants';
-import { lexLine, paramsOf } from './lexLine';
+import { paramsOf, scanParameters } from './lexLine';
 
 /**
  * Control characters to remove (M-3 fix: Insufficient Input Sanitization).
@@ -87,9 +87,11 @@ export function collapseStatementSpacing(line: string): string {
 }
 
 /**
- * Parses a line into parameters: the words of {@link lexLine}, quotes
- * removed, empty words (`""`) dropped. Whitespace outside quotes separates
- * parameters; a `"` or `'` groups words up to the same quote, with no escapes.
+ * Parses a line into parameters: its words, quotes removed, empty words
+ * (`""`) dropped. Whitespace outside quotes separates parameters (JavaScript
+ * whitespace but U+1680, U+2028, U+2029 and U+FEFF, which are part of a
+ * word); a `"` or `'` groups words up to the same quote, with no escapes.
+ * The line is read as given: nothing is removed or trimmed.
  *
  * SEC-006: Added explicit length check to prevent DoS via very long strings.
  * While upstream MAX_LINE_LENGTH provides protection, direct calls could bypass it.
@@ -104,5 +106,5 @@ export function parseParameters(line: string): string[] {
         // Return truncated line as single parameter rather than processing
         return [line.slice(0, MAX_LINE_LENGTH)];
     }
-    return paramsOf(lexLine(line).words);
+    return paramsOf(scanParameters(line));
 }

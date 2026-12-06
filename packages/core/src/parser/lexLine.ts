@@ -1,5 +1,6 @@
 // packages/core/src/parser/lexLine.ts
 
+// Sanitizer.ts imports `scanParameters` back; neither module calls the other at load time.
 import { sanitizeText } from './Sanitizer';
 
 /**
@@ -10,7 +11,11 @@ import { sanitizeText } from './Sanitizer';
  * outside quoted strings end a word.
  */
 export interface Word {
-    /** The word with its quote characters removed, case kept. */
+    /**
+     * The word with its quote characters removed, case kept. Under
+     * {@link lexLine} it reads as in the sanitized line: control characters
+     * are removed, and a Unicode space inside quotes is a space.
+     */
     text: string;
     /** Offset of the word's first character in the scanned string (a quote included). */
     start: number;
@@ -46,9 +51,27 @@ const isControl = (c: number): boolean =>
 const isUnicodeSpace = (c: number): boolean =>
     c === 0xa0 || (c >= 0x2000 && c <= 0x200a) || c === 0x202f || c === 0x205f || c === 0x3000;
 
+/**
+ * How {@link scan} reads characters:
+ * - `PLAIN`: separators are space, tab, line feed, vertical tab, form feed and carriage return;
+ * - `PARAMS`: those and the Unicode spaces (JavaScript `\s` but U+1680, U+2028, U+2029, U+FEFF);
+ * - `SANITIZE`: as `sanitizeText` leaves the text: control characters skipped, Unicode spaces
+ *   separate words (and read as a space inside quotes).
+ */
+type Mode = 0 | 1 | 2;
+const PLAIN: Mode = 0;
+const PARAMS: Mode = 1;
+const SANITIZE: Mode = 2;
+
 /** Separators of a sanitized line: space, tab, line feed, carriage return and the Unicode spaces. */
 const isSanitizedSeparator = (c: number): boolean =>
     c === SPACE || c === 9 || c === 10 || c === 13 || isUnicodeSpace(c);
+
+/** Whether `c` separates words outside quotes in `mode`. */
+const isSeparator = (c: number, mode: Mode): boolean =>
+    mode === SANITIZE
+        ? isSanitizedSeparator(c)
+        : isAsciiSeparator(c) || (mode === PARAMS && isUnicodeSpace(c));
 
 /** Characters `String.prototype.trim` removes (ECMAScript WhiteSpace and LineTerminator). */
 const isTrimmed = (c: number): boolean =>
@@ -60,13 +83,12 @@ const isTrimmed = (c: number): boolean =>
     c === 0xfeff;
 
 /**
- * The one word scanner. Reads `text` from `from` to `to`. With `sanitize`,
- * it reads the text as `sanitizeText` leaves it: control characters are
- * skipped, and a Unicode space separates words outside quotes and reads as a
- * space inside them. Without it, separators are space, tab, line feed,
- * vertical tab, form feed and carriage return.
+ * The one word scanner. Reads `text` from `from` to `to`; `mode` sets the
+ * separators and, for `SANITIZE`, reads the text as `sanitizeText`
+ * leaves it.
  */
-const scan = (text: string, from: number, to: number, sanitize: boolean): Word[] => {
+const scan = (text: string, from: number, to: number, mode: Mode): Word[] => {
+    const sanitize = mode === SANITIZE;
     const words: Word[] = [];
     let start = -1; // start of the current word, or -1
     let end = -1; // offset after the word's last character that is not skipped
@@ -83,7 +105,7 @@ const scan = (text: string, from: number, to: number, sanitize: boolean): Word[]
             }
             continue;
         }
-        if (quote === 0 && (sanitize ? isSanitizedSeparator(c) : isAsciiSeparator(c))) {
+        if (quote === 0 && isSeparator(c, mode)) {
             if (start >= 0) {
                 if (seg >= 0) out += text.slice(seg, end);
                 words.push({ text: out, start, end, quoted });
@@ -128,7 +150,17 @@ const scan = (text: string, from: number, to: number, sanitize: boolean): Word[]
  * Offsets index `text`.
  */
 export function scanWords(text: string): Word[] {
-    return scan(text, 0, text.length, false);
+    return scan(text, 0, text.length, PLAIN);
+}
+
+/**
+ * The words of `line` as given (nothing removed or trimmed), separated by
+ * JavaScript whitespace other than U+1680, U+2028, U+2029 and U+FEFF: the
+ * words behind `parseParameters`.
+ * @internal
+ */
+export function scanParameters(line: string): Word[] {
+    return scan(line, 0, line.length, PARAMS);
 }
 
 /** `line` with each run of spaces and tabs outside quoted strings replaced by one space. */
@@ -157,9 +189,7 @@ const collapseSpacing = (line: string): string => {
         }
         if (c === DOUBLE_QUOTE || c === SINGLE_QUOTE) quote = c;
     }
-    if (run >= 0 && (line.length - run > 1 || line.charCodeAt(run) === TAB)) {
-        return `${out}${line.slice(seg, run)} `;
-    }
+    // `line` is trimmed, so it never ends in a run of spaces or tabs
     return out + line.slice(seg);
 };
 
@@ -188,7 +218,7 @@ export function lexLine(raw: string): LexedLine {
         if (!isControl(c) && !isTrimmed(c)) break;
         to--;
     }
-    return { sanitized, id: collapseSpacing(sanitized), words: scan(raw, from, to, true) };
+    return { sanitized, id: collapseSpacing(sanitized), words: scan(raw, from, to, SANITIZE) };
 }
 
 /** The `text` of every word whose `text` is not empty: a statement's parameters. */

@@ -273,13 +273,13 @@ The `IncrementalParser` is optimized for scenarios with frequent small edits, su
 
 ## Line lexer
 
-`lexLine(raw)` reads one line of a configuration once and returns the three views the parser builds a statement from:
+`lexLine(raw)` reads one line of a configuration and returns three views of it:
 
 - `sanitized`: the line after `sanitizeText` (control characters removed, Unicode spaces turned into plain spaces, both ends trimmed).
-- `id`: `sanitized` with each run of spaces and tabs outside quotes written as one space. This is the statement's `id`.
+- `id`: `sanitized` with each run of spaces and tabs outside quotes written as one space. For a statement the parser reads from that line, this is the same text as its `id`.
 - `words`: the words of the line. Each `Word` holds `text` (the word without its quote characters, case kept), `start` and `end` (offsets into the raw line, quotes included) and `quoted` (the word starts with a quote).
 
-`paramsOf(words)` gives the `text` of every word that is not empty: a statement's `params`.
+`paramsOf(words)` gives the `text` of every word that is not empty. For a statement the parser reads from that line, this is the same list as its `params`.
 
 ```typescript
 import { lexLine, paramsOf } from '@sentriflow/core';
