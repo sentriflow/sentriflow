@@ -4513,6 +4513,7 @@ snmp-agent usm-user v3 admin
 #
 interface GigabitEthernet0/0/1
  ip address 192.0.2.1 255.255.255.252
+ urpf strict
 `,
     },
     'HUAWEI-IF-006': {
@@ -4548,6 +4549,7 @@ interface Vlanif10
 `,
         pass: `interface GigabitEthernet0/0/1
  ip address 192.0.2.1 255.255.255.252
+ undo icmp redirect send
  urpf strict
 `,
     },
