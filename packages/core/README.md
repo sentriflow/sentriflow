@@ -42,8 +42,9 @@ bun add @sentriflow/core
 | VyOS | VyOS | Supported |
 | Extreme | EXOS, VOSS | Supported |
 | Aruba | AOS-CX, AOS-Switch, WLC | Supported |
+| Dell | EMC Networking OS9 | Not supported |
 
-`getAvailableVendors()` returns the vendor ids.
+`getAvailableVendors()` returns the vendor ids. Dell EMC Networking OS9 has no schema: `detectVendorWithConfidence` returns `vendor: null` for a file with a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line, and the CLI skips such a file with exit code 2 (`-v cisco-ios` checks it with the Cisco IOS rules). Other OS9 text is still read as Cisco IOS.
 
 ## Basic Usage
 

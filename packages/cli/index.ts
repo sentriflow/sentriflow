@@ -386,7 +386,7 @@ program
           `\n  auto             - Auto-detect vendor from config content (default).\n` +
             `                     If no vendor is recognised the file is skipped with a warning\n` +
             `                     and the run exits with code 2; pass -v <vendor> to force one.\n` +
-            `                     Cisco ASA and IOS-XR are not yet supported.`
+            `                     Cisco ASA, IOS-XR and Dell OS9 are not yet supported.`
         );
         console.log(`\nUse: sentriflow --vendor <vendor> <file>`);
         return;

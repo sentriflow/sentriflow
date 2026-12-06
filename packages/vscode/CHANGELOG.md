@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The custom-rules completion and the bundled rules schema know the four top-level check types.
 
 ### Changed
+- A Dell EMC Networking OS9 file that holds a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line is no longer scanned with the Cisco IOS rules: it gets the notice that its vendor could not be detected, because OS9 is not supported. Choose `cisco-ios` for the file to scan it as before.
 - The suppression reason prompt asks for at least one letter or digit, as the suppression file requires.
 
 ### Fixed
