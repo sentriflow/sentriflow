@@ -8,6 +8,7 @@
     "start": "next start",
     "type-check": "tsc --noEmit",
     "generate-sitemap": "bun run scripts/generate-sitemap.ts",
+    "check:head": "bun run scripts/check-head.ts",
     "prebuild": "bun run generate-sitemap"
   },
   "dependencies": {

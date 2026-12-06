@@ -5,34 +5,27 @@ import 'nextra-theme-docs/style.css'
 import '../styles/globals.css'
 import type { ReactNode } from 'react'
 import type { Metadata } from 'next'
+import { DOCS_ORIGIN, OG_IMAGE, SITE_NAME, TITLE_TEMPLATE } from '../lib/page-metadata'
 
+// Defaults only: every content page replaces the title, description, canonical
+// and social tags with its own (app/[[...mdxPath]]/page.tsx, lib/page-metadata.ts).
 export const metadata: Metadata = {
+  metadataBase: new URL(DOCS_ORIGIN),
   title: {
-    template: '%s – SentriFlow Docs',
-    default: 'SentriFlow Docs',
+    template: TITLE_TEMPLATE,
+    default: SITE_NAME,
   },
   description: 'A network configuration linter. Check Cisco, Juniper, Aruba, and more against security best practices.',
   keywords: ['network', 'configuration', 'linter', 'lint', 'cisco', 'juniper', 'security', 'hardening', 'audit', 'network config audit tool', 'cisco ios best practices'],
   openGraph: {
-    title: 'SentriFlow Documentation',
-    description: 'A network configuration linter',
-    siteName: 'SentriFlow Docs',
+    siteName: SITE_NAME,
     locale: 'en_US',
     type: 'website',
-    images: [
-      {
-        url: 'https://docs.sentriflow.com.au/og-image.png',
-        width: 1200,
-        height: 630,
-        alt: 'SentriFlow - Network Configuration Linter',
-      },
-    ],
+    images: [OG_IMAGE],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'SentriFlow Documentation',
-    description: 'A network configuration linter',
-    images: ['https://docs.sentriflow.com.au/og-image.png'],
+    images: [OG_IMAGE.url],
   },
 }
 
