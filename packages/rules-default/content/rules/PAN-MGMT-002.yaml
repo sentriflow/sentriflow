@@ -1,6 +1,6 @@
 title: "SNMP should use SNMPv3, not v2c communities"
 checks: |
-  Reads `deviceconfig system snmp-setting access-setting` on Palo Alto PAN-OS. A `version v2c` setting is a `warning`. When its community is `public`, `private` or `community`, the same finding also says that the community is a default one, and masks it. SNMPv3 settings pass.
+  Reads `deviceconfig system snmp-setting access-setting` on Palo Alto PAN-OS. A `version v2c` setting is a `warning`. When its community is `public`, `private` or `community`, the same finding also says that the community is a default one and names it in lower case. SNMPv3 settings pass.
 why: |
   With SNMPv2c the firewall uses a community string, and Palo Alto Networks' SNMP help says community strings travel in clear text inside SNMP messages. It also says not to use the default community string public.
 

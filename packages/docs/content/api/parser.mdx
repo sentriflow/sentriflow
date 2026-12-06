@@ -105,6 +105,8 @@ interface ParseWarning {
 
 A warning means part of the configuration may not be structured the way rules expect. The CLI prints these warnings to stderr. `UNSUPPORTED_FORMAT` means the text looks like a format of the chosen vendor that the parser does not read, such as Cumulus Linux NVUE `startup.yaml` parsed with `cumulus-linux` (export the configuration with `nv config show -o commands` instead); it is reported once, at the first matching line.
 
+`UNTERMINATED_BLOCK` has two messages. For a guessed banner it names each banner's first line and the lines read as its text, and says those lines were also parsed as configuration. For any other free-text block with no end it says the lines after it were parsed as configuration. In both, `lines` holds the first line of each block.
+
 ### Example
 
 ```typescript
@@ -127,7 +129,7 @@ for (const warning of parser.getWarnings()) {
 - **Unindented NX-OS text** (a configuration saved or pasted with its indentation removed). Nothing in the text says where a block ends, so the NX-OS schema says it in three ways. A one-line statement that is a block starter only so that it ends the blocks before it has no body (`body: false` in the schema): `feature`, `install feature-set`, `snmp-server user`, `ip prefix-list` and `ipv6 prefix-list` at the top level, and `vrf member` in an interface, so the lines after it are never its children. A block whose schema lists the commands of its body (`body`: `vlan`, `role name`, `aaa group server`, `line console`, `line vty`) ends at the first other unindented command. A statement that exists only in global configuration mode (`topLevelStatements`: `hostname`, `feature`, `logging server`, `ntp server`, `snmp-server`, `aaa authentication`, `username`, `ssh`, `ip source-route`, `system default switchport`, the global `spanning-tree port type ... default` forms and others) ends every open block when it is not indented, so it is not taken into the interface, ACL, `vrf context`, routing or QoS block before it. A command that also exists inside a block, such as `ip route` in `vrf context` or `logging event port` in an interface, is not in that list, so in unindented text it still joins the block before it. Under `router bgp`, `template peer`, `template peer-session` and `template peer-policy` are sections, the `address-family` of a neighbour under a `vrf` is a section of that neighbour, and a neighbour's `route-map <name> in|out` line is a command: only the global `route-map <name> [permit|deny] [<seq>]` opens a route-map block. Indented `show running-config` output is read by its indentation, as on every other vendor.
 - **Scoped block starters.** A block starter can be limited to certain parent sections (`parents` in the schema). On Arista EOS, `interface`, `router`, `vlan` and other top-level starters open a block only at the top level, so `spanning-tree portfast` or `lldp receive` under an interface stay sub-commands, and `vlan 10` under `router bgp` is a MAC-VRF block of that section.
 - **Brace text** (JunOS, VyOS, PAN-OS display format). `{` and `}` set the hierarchy.
-- **Free-text blocks.** Banners and certificate dumps become one node with no children, so their text is not parsed as configuration.
+- **Free-text blocks.** Banners and certificate dumps become one node with no children, so their text is not parsed as configuration. A delimited banner with no end delimiter whose first line holds only the delimiter (`banner login ^C`, `banner motd #`, AOS-Switch `banner motd "`) is a guess. Its node takes the lines after it as its text, up to the next blank line, comment line, unindented block opener or line that starts with a lowercase letter, or to the end of the text. Those lines are still parsed as configuration, so no statement is hidden from the rules, and the sanitiser masks them as statements. Banner rules read the guessed text. The guess has two limits. Banner text that goes on in lowercase (wrapped prose, a lowercase sentence) is read only up to that line; the rest is read as statements, so banner rules do not see it. A capitalised statement right after the text (`Username …`, `ENABLE SECRET …`) is read as banner text as well as checked as a statement, so a banner rule can report on it. A banner opened inside guessed text is not guessed again. A banner with text after its opening delimiter (`banner motd ^C Welcome`), an Arista banner without `EOF` and an AOS-CX banner without its closing delimiter line are not guessed: the parser keeps only their first line.
 
 ### Set-format configurations
 
@@ -214,7 +216,7 @@ interface VendorDetectionResult {
 }
 ```
 
-Recognised but unsupported platforms (Cisco ASA, IOS-XR, JunOS XML, Cumulus Linux NVUE `startup.yaml`) give `vendor: null`, so they are never parsed as Cisco IOS by mistake. XML is only detected as PAN-OS; other XML gives `vendor: null`.
+Recognised but unsupported platforms (Cisco ASA, IOS-XR, JunOS XML, Dell EMC Networking OS9, Cumulus Linux NVUE `startup.yaml`) give `vendor: null`, so they are never parsed as Cisco IOS by mistake. Dell EMC Networking OS9 is recognised only by a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line; other OS9 text still reads as Cisco IOS. XML is only detected as PAN-OS; other XML gives `vendor: null`.
 
 Detection reads the first 2,000 characters of configuration. Leading comment and blank lines (`!`, `#`, `;`, `//`), such as the `show version` output an Oxidized backup puts before the configuration, are skipped first, up to 256 KB.
 
@@ -288,6 +290,8 @@ Each supported platform has a `VendorSchema`:
 | `mikrotik-routeros` | Indented | RouterOS `/export` |
 | `nokia-sros` | Indented / brace | SR OS classic CLI and MD-CLI (MD-CLI flat form: see above) |
 | `cumulus-linux` | Indented | Cumulus Linux |
+
+Cisco ASA, IOS-XR and Dell EMC Networking OS9 have no schema: auto-detection reports them as unsupported (see [Vendor Detection](#vendor-detection)).
 
 The schema fields that shape the tree:
 

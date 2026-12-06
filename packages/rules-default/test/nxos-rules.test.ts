@@ -1448,10 +1448,10 @@ describe('SNMP and control-plane policing', () => {
       expect(f[0]?.loc?.startLine).toBe(lineOf(config, 'user bad'));
       secretFree(f, 'example-auth2');
     });
-    test('M02: auth with no passphrase is not authentication', () => {
+    test('auth with no passphrase is not authentication', () => {
       expect(r1('snmp-server user monitor network-operator auth sha\n')?.message).toBe('This SNMPv3 user has neither authentication nor privacy.');
     });
-    test('M07: a group named auth does not pass (auth is the keyword only before an algorithm)', () => {
+    test('a group named auth does not pass (auth is the keyword only before an algorithm)', () => {
       expect(r1('snmp-server user m auth auth sha priv\n')?.message).toBe(
         'This SNMPv3 user has authentication but no privacy: its messages are not encrypted.'
       );
@@ -1652,11 +1652,11 @@ describe('SNMP and control-plane policing', () => {
     test('a group or ACL named like the keyword is not the keyword', () => {
       expect(failures(NxosSnmpCommunityAcl, `${HOST}snmp-server community example-ro group use-acl\n`, CiscoNXOSSchema)).toHaveLength(1);
     });
-    test('M13: an ACL line before a plain line of the same community still restricts it', () => {
+    test('an ACL line before a plain line of the same community still restricts it', () => {
       const config = `${HOST}snmp-server community example-ro use-ipv4acl SNMP-ACL\nsnmp-server community example-ro group network-operator\n`;
       expect(failures(NxosSnmpCommunityAcl, config, CiscoNXOSSchema)).toEqual([]);
     });
-    test('M16: community names are case-sensitive', () => {
+    test('community names are case-sensitive', () => {
       const config = `${HOST}snmp-server community Example-ro ro\nsnmp-server community example-ro use-ipv4acl SNMP-ACL\n`;
       const f = failures(NxosSnmpCommunityAcl, config, CiscoNXOSSchema);
       expect(f).toHaveLength(1);
@@ -1706,7 +1706,7 @@ describe('SNMP and control-plane policing', () => {
       expect(failures(NxosCopp, flat, CiscoNXOSSchema)).toEqual([]);
       expect(shape(one(NxosCopp, flat))?.passed).toBe(true);
     });
-    test('M20: any control-plane block counts, not only the first', () => {
+    test('any control-plane block counts, not only the first', () => {
       const config = `${HOST}control-plane\n  service-policy output COPP-POLICY\ncontrol-plane\n  service-policy input COPP-POLICY\n`;
       expect(failures(NxosCopp, config, CiscoNXOSSchema)).toEqual([]);
     });

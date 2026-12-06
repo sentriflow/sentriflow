@@ -114,7 +114,7 @@ Under Bun, the last line also names the Bun version, for example `Node.js       
 
 Supported vendors: `cisco-ios`, `cisco-nxos`, `juniper-junos`, `aruba-aoscx`, `aruba-aosswitch`, `aruba-wlc`, `paloalto-panos`, `arista-eos`, `vyos`, `fortinet-fortigate`, `extreme-exos`, `extreme-voss`, `huawei-vrp`, `mikrotik-routeros`, `nokia-sros`, `cumulus-linux`.
 
-With `auto`, a file whose vendor cannot be detected is skipped with a warning and the run exits with code 2. Pass `-v <vendor>` to scan it. Cisco ASA and IOS-XR are not yet supported.
+With `auto`, a file whose vendor cannot be detected is skipped with a warning and the run exits with code 2. Pass `-v <vendor>` to scan it. Cisco ASA, IOS-XR and Dell EMC Networking OS9 are not yet supported. An OS9 file is recognised by a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line and skipped in the same way; other OS9 text is still read as Cisco IOS. Pass `-v cisco-ios` to check an OS9 file with the Cisco IOS rules, as earlier releases did.
 
 ### Rule Configuration
 

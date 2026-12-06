@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- The custom-rules completion and the bundled rules schema know the four top-level check types.
+
+### Changed
+- A Dell EMC Networking OS9 file that holds a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line is no longer scanned with the Cisco IOS rules: it gets the notice that its vendor could not be detected, because OS9 is not supported. Choose `cisco-ios` for the file to scan it as before.
+- The suppression reason prompt asks for at least one letter or digit, as the suppression file requires.
+
+### Fixed
+- Suppression-file paths are resolved through symbolic links before they are written or matched, as the CLI does. An entry names a file's real location, and a scan through a linked file or folder applies the same entries as CI. Entries the extension wrote earlier under a link path no longer apply, so their findings show again.
+
 ## [0.8.0] - 2026-12-05
 
 Published to the Marketplace and Open VSX; earlier pre-releases 0.7.0 to 0.7.7 carried these changes for testing. Suppressions that cover all rules (`"ruleId": "*"`) and names with glob characters need `@sentriflow/cli` 0.15.0 or later in CI.

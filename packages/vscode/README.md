@@ -57,6 +57,9 @@ A diagnostic reads like this, with the rule id linked to its page in the rule ca
 | NVIDIA | Cumulus Linux | `cumulus-linux` |
 | Extreme Networks | EXOS | `extreme-exos` |
 | Extreme Networks | VOSS | `extreme-voss` |
+| Dell | EMC Networking OS9 | none (not supported) |
+
+A Dell EMC Networking OS9 file that holds a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line is recognised as unsupported and is not scanned, as the CLI skips it with exit code 2. To check it with the Cisco IOS rules, choose `cisco-ios` for the file with **Choose vendor for this file...**. Other OS9 text is still read as Cisco IOS.
 
 Rule coverage differs by platform; the [rule catalogue](https://www.sentriflow.com.au/rules/) lists the rules for each one.
 

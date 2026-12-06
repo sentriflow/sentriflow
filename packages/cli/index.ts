@@ -24,6 +24,7 @@ import { formatHuman, formatMultiFileHuman } from './src/human';
 import { formatParseWarnings } from './src/parseWarnings';
 import {
   resolveRules,
+  resolveKnownRuleIds,
   findConfigFile,
   mergeDirectoryOptions,
   loadConfigFile,
@@ -385,7 +386,7 @@ program
           `\n  auto             - Auto-detect vendor from config content (default).\n` +
             `                     If no vendor is recognised the file is skipped with a warning\n` +
             `                     and the run exits with code 2; pass -v <vendor> to force one.\n` +
-            `                     Cisco ASA and IOS-XR are not yet supported.`
+            `                     Cisco ASA, IOS-XR and Dell OS9 are not yet supported.`
         );
         console.log(`\nUse: sentriflow --vendor <vendor> <file>`);
         return;
@@ -437,11 +438,13 @@ program
         cwd: configSearchDir,
         allowedBaseDirs, // SEC-011: Pass allowed base dirs for rule file validation
       };
-      const rules = await resolveRules({
+      // One object for both calls, so each config, pack and rules file loads once
+      const resolveOptions: ResolveOptions = {
         ...ruleSources,
         packLoaders: pluginPackLoaders,
         pluginOptions: options,
-      });
+      };
+      const rules = await resolveRules(resolveOptions);
 
       // Load config file for additional options (filterSpecialIps)
       // CLI option takes precedence over config file
@@ -563,6 +566,8 @@ program
         ? false
         : options.suppressions;
       const runStartedAt = Date.now(); // scan workers judge suppression expiry at the same instant
+      // Inline directives naming none of these ids are reported (every vendor, before disables)
+      const knownRuleIds = await resolveKnownRuleIds(resolveOptions);
       const {
         suppressor,
         warnings: suppressionWarnings,
@@ -573,6 +578,7 @@ program
         allowedBaseDirs,
         now: new Date(runStartedAt),
         onWarning: (w) => console.error(`Warning: ${w}`),
+        knownRuleIds,
       });
       if (suppressionNotice) console.error(suppressionNotice);
       for (const w of suppressionWarnings) console.error(`Warning: ${w}`);
@@ -605,6 +611,7 @@ program
               allowedBaseDirs,
               now: runStartedAt,
             },
+            knownRuleIds: [...knownRuleIds],
             settings,
             // Only JSON output and SARIF with --include-passed show passed results
             keepPassed: options.format === 'json' || !!options.includePassed,

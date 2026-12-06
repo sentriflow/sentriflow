@@ -127,7 +127,8 @@ const PLAY_UI_GZIP_BUDGET = 9216;
 /** The "Sanitise to share" panel's module, loaded on the first click. */
 const PLAY_SHARE_GZIP_BUDGET = 4096;
 /** The sanitiser module the engine worker imports on the first sanitise request (ruling A14; tests/browser-bundle.test.ts has the same). */
-const SANITIZE_GZIP_BUDGET = 56_000;
+// Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
+const SANITIZE_GZIP_BUDGET = 58_000;
 /** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
 const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 

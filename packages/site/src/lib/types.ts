@@ -242,6 +242,8 @@ export interface PlayFinding {
 /** A non-fatal parse problem; `lines` are 1-based. */
 export interface ParserWarning {
   code: string;
+  /** The engine's text, as the CLI prints it (lines named from 1); absent in older engines. */
+  message?: string;
   lines: number[];
 }
 

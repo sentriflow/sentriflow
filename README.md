@@ -109,6 +109,7 @@ sentriflow -f sarif router.conf
 | VyOS | VyOS | Tier 1 |
 | Cumulus | Linux | Tier 1 |
 | Extreme | EXOS, VOSS | Experimental |
+| Dell | EMC Networking OS9 | Not supported |
 
 ### Vendor support
 
@@ -120,7 +121,7 @@ Per-vendor numbers, the method and known gaps are in [docs/corpus-results.md](do
 
 PAN-OS configurations are read in brace (`show config running`), `set` and XML (`running-config.xml`) format, and give the same findings in each. Directory scans include `.xml` files only when asked (`--extensions xml`); a file passed by name is always read.
 
-Cisco ASA and Cisco IOS-XR are not yet supported. Vendor auto-detection reports these as unrecognised (it will not silently treat them as Cisco IOS); the CLI skips such files with a warning and exits with code 2.
+Cisco ASA, Cisco IOS-XR and Dell EMC Networking OS9 are not yet supported. Vendor auto-detection reports these as unrecognised (it will not silently treat them as Cisco IOS); the CLI skips such files with a warning and exits with code 2. A Dell OS9 file is recognised by a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line; other OS9 text is still read as Cisco IOS. Pass `-v cisco-ios` to check an OS9 file with the Cisco IOS rules, as earlier releases did.
 
 ---
 

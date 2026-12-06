@@ -118,8 +118,15 @@ ntp-service
       const results = runRule(SnmpCommunityNotDefault, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      // The engine masks the community itself
-      expect(failures[0]?.message).toContain('default community string "****"');
+      // A default community name is shown
+      expect(failures[0]?.message).toContain('default community string "public"');
+    });
+
+    test('a community that is not a default is never echoed', () => {
+      const results = runRule(SnmpCommunityNotDefault, `snmp-agent
+ community read S3cret-Example`);
+      expect(results.length).toBeGreaterThan(0);
+      expect(JSON.stringify(results)).not.toContain('S3cret-Example');
     });
 
     test('should check custom community strings', () => {
@@ -138,12 +145,15 @@ ntp-service
  community write cipher private
 snmp-agent community read Public mib-view iso-view
 snmp-agent community read s3cret-ro`;
-      const failures = runRule(SnmpCommunityNotDefault, config).filter((r) => !r.passed);
+      const results = runRule(SnmpCommunityNotDefault, config);
+      const failures = results.filter((r) => !r.passed);
       expect(failures.map((r) => r.message)).toEqual([
-        'SNMP using default community string "****". Use a strong, unique community string.',
-        'SNMP using default community string "****". Use a strong, unique community string.',
+        'SNMP using default community string "private". Use a strong, unique community string.',
+        'SNMP using default community string "public". Use a strong, unique community string.',
       ]);
       expect(failures.map((r) => r.loc?.startLine)).toEqual([2, 3]);
+      // names that only start like a default are not defaults, and stay masked
+      expect(JSON.stringify(results)).not.toMatch(/public-mon-7x|s3cret-ro/i);
     });
   });
 

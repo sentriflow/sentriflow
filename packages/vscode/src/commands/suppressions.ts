@@ -18,8 +18,10 @@ import { getRuleById } from '../services/ruleManager';
 import { isUri } from '../services/recentEditor';
 import {
   ALL_RULES,
+  canonicalPath,
   coveredByWrites,
   planPathSuppressions,
+  reasonProblem,
   relativeToSuppressionFile,
   rulesWithFindings,
   suppressPathsMessage,
@@ -67,7 +69,7 @@ async function promptReason(prompt: string): Promise<string | undefined> {
     prompt,
     placeHolder: 'e.g. Lab router, no AAA server available',
     ignoreFocusOut: true,
-    validateInput: (v) => (v.trim() === '' ? 'A reason is required' : undefined),
+    validateInput: (v) => reasonProblem(v),
   });
   return reason?.trim() || undefined;
 }
@@ -505,7 +507,7 @@ async function rescanAfterRemoval(
   state.diagnosticCollection.forEach((uri) => {
     if (uri.scheme !== 'file') return;
     const applied = removed.some((r) => {
-      const rel = relativeToSuppressionFile(r.suppressionFile, uri.fsPath);
+      const rel = relativeToSuppressionFile(canonicalPath(r.suppressionFile), canonicalPath(uri.fsPath));
       return rel !== undefined && matchSuppressionGlob(r.entry.file, rel);
     });
     if (applied) uris.push(uri);

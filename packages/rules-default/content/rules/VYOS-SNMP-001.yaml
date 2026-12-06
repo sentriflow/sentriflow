@@ -1,6 +1,6 @@
 title: "SNMP communities must not be named public or private"
 checks: |
-  Reads the `snmp` stanza under `service` on VyOS, in brace and set form. Each `community` named `public` or `private`, in any letter case and with or without quotes, is an `error`, one finding per community, at the community's line. The message masks the name.
+  Reads the `snmp` stanza under `service` on VyOS, in brace and set form. Each `community` named `public` or `private`, in any letter case and with or without quotes, is an `error`, one finding per community, at the community's line. The message names the community as it is written, without quotes.
 
   A community with a unique name is not reported here, even when it has no `network` or `client` restriction.
 why: |

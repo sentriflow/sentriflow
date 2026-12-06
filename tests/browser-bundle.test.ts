@@ -26,7 +26,8 @@ const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), '
 // Owner decision 2026-12-05: raised from 225,000 to leave room for new rules.
 const GZIP_BUDGET = 250_000;
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
-const SANITIZE_GZIP_BUDGET = 56_000;
+// Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
+const SANITIZE_GZIP_BUDGET = 58_000;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
@@ -151,7 +152,32 @@ describe('scanConfig outcome: detection confidence and parser warnings', () => {
   test('parser warning lines are 1-based (getWarnings() is 0-based, preflight M13)', () => {
     // Lines 1 and 3 open blocks that are never closed.
     const outcome = scanConfig('system {\n    host-name r1;\n    services {\n        ssh;\n', 'juniper-junos');
-    expect(outcome.parserWarnings).toEqual([{ code: 'UNBALANCED_BRACES', lines: [1, 3] }]);
+    expect(outcome.parserWarnings).toEqual([
+      { code: 'UNBALANCED_BRACES', message: expect.stringContaining('(lines 1, 3)'), lines: [1, 3] },
+    ]);
+  });
+
+  test('an unterminated banner warning carries core\'s message, which tells a guessed banner apart', () => {
+    // The delimiter alone on the first line: the text after it is guessed.
+    const guessed = scanConfig('hostname r1\nbanner login ^C\nAuthorized access only\n', 'cisco-ios');
+    expect(guessed.parserWarnings).toEqual([
+      {
+        code: 'UNTERMINATED_BLOCK',
+        message: expect.stringContaining('text was guessed'),
+        lines: [2],
+      },
+    ]);
+    expect(guessed.parserWarnings[0]?.message).toContain('(line 2, text line 3)');
+    // Text after the delimiter: not guessed, the lines after it are configuration.
+    const other = scanConfig('hostname r1\nbanner motd ^C Welcome\nhostname r2\n', 'cisco-ios');
+    expect(other.parserWarnings).toEqual([
+      {
+        code: 'UNTERMINATED_BLOCK',
+        message: expect.stringContaining('the lines after them were parsed as configuration (line 2)'),
+        lines: [2],
+      },
+    ]);
+    expect(other.parserWarnings[0]?.message).not.toContain('guessed');
   });
 });
 
@@ -171,8 +197,15 @@ describe('scanConfig outcome: inline directive warnings', () => {
   });
 
   test('a valid directive gives no warning', () => {
-    const outcome = scanConfig('! sentriflow-disable-next-line NET-1 -- reason\nhostname r1', 'cisco-ios');
+    const outcome = scanConfig('! sentriflow-disable-next-line NET-AAA-003 -- reason\nhostname r1', 'cisco-ios');
     expect(outcome.directiveWarnings).toEqual([]);
+  });
+
+  test('an unknown rule id gives one warning on its 1-based line; a rule of another vendor is known', () => {
+    const outcome = scanConfig('! sentriflow-disable NOPE-001\nhostname r1\n', 'cisco-ios');
+    expect(outcome.directiveWarnings).toEqual([{ message: 'unknown rule ID "NOPE-001" in sentriflow-disable', lines: [1] }]);
+    const other = scanConfig('! sentriflow-disable-next-line JUN-SNMP-001 net-aaa-003:enable\nhostname r1\n', 'cisco-ios');
+    expect(other.directiveWarnings).toEqual([]);
   });
 
   test('no vendor detected: no directive warnings', () => {

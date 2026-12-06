@@ -495,6 +495,24 @@ Both fields are checked when the rule is loaded. Neither reads the skipped conte
 }
 ```
 
+#### Top-Level Statements
+
+These look at the statements at the top of the configuration, outside every block, whichever node the rule matched (statements the parser grouped under a virtual root count as top level; in block-structured formats such as Junos or PAN-OS, brace or `set` form, the top-level statements are the hierarchy roots such as `system`; comments are not statements). `selector` is compared like a child selector. They need the parsed configuration, which the engine passes to every rule; called without it, the result is reported as aborted.
+
+| Type | True when |
+|------|-----------|
+| `top_level_exists` | A top-level statement starts with `selector` |
+| `top_level_not_exists` | No top-level statement starts with `selector` |
+| `top_level_matches` | A top-level statement starting with `selector` matches `pattern` (optional `flags`) |
+| `top_level_contains` | A top-level statement starting with `selector` contains `text`, ignoring case |
+
+```json
+{
+  "type": "top_level_not_exists",
+  "selector": "spanning-tree portfast default"
+}
+```
+
 #### Helper Functions
 
 **`helper`** - Call a helper function

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-06
+
+### Breaking
+
+- AOS-Switch: a global statement such as `ip ssh`, `password` or `snmp-server` no longer takes the unindented lines after it, and option lines such as `ip ssh filetransfer` are no longer children of the bare statement. A global-only statement such as `no ip ssh` or `hostname` also ends an open `vlan`, `interface`, `router`, ACL or `area` block that has no indented body. Rules now read these lines in flat, mixed and device text, so findings can be added or removed.
+- Auto-detection now recognises Dell EMC Networking OS9 files that hold a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line, and reports them as unsupported: the file is skipped and the run exits with code 2, where it used to be checked with Cisco IOS rules. Pass `-v cisco-ios` to scan such a file as before.
+- Aruba rules now recognise the platform (AOS-CX, AOS-Switch or ArubaOS) from the markers that occur most often, not from the first one, so a single line that looks like another platform's no longer switches off the real platform's whole-configuration checks or brings in findings judged by the wrong platform's defaults; when two platforms have the same count, the one whose first marker comes earlier decides.
+- Statement ids now collapse each run of spaces and tabs outside quoted strings to one space, so rules match and judge a line written with repeated spaces or tabs as they do the line written with one space, and such lines can gain findings. `nodeId` in output shows the collapsed statement; the line text, line numbers and SARIF fingerprints are unchanged. Many Huawei VRP and Nokia SR OS checks still read the raw line, so on text with repeated whitespace they can miss a finding or report a wrong one; among the built-in rules this includes:
+  - HUAWEI-VTY-002, HUAWEI-CTRL-001, HUAWEI-IF-002, -003, -004, -005, -007 and HUAWEI-BGP-002;
+  - NOKIA-HA-001, NOKIA-SYS-003, NOKIA-CPM-001, NOKIA-CTRL-001, -002, -004, NOKIA-LAG-003 and NOKIA-MGMT-004.
+
+  Lines written with single spaces are not affected.
+- Banner rules now read the text of an unterminated banner whose first line holds only its delimiter (`banner login ^C` with no closing `^C`), so they can report on text they skipped before. The text is guessed to run up to the next blank line, comment line, block or line that starts with a lowercase letter. Wrapped banner text that goes on in lowercase is therefore read only up to that line, and a capitalised statement right after the text is read as banner text too. Every line is still checked and sanitised as configuration, and the `UNTERMINATED_BLOCK` warning names the lines read as banner text.
+- A suppression `reason` must contain at least one letter or digit, in any script. A suppression file whose reason is only punctuation or invisible characters (for example `"reason": "-"`) now stops the run with exit code 2.
+
+### Added
+
+- JSON rules can read the top-level statements of the configuration with four new checks: `top_level_exists`, `top_level_not_exists`, `top_level_matches` and `top_level_contains`. A rule on a block can then allow for a global setting, such as `spanning-tree portfast default` for an access port.
+- The CLI and the playground warn about inline `sentriflow-disable*` directives that name a rule ID none of their rules has (for example a typo); such an ID suppresses nothing, and the warning does not change the exit code.
+
 ### Changed
 
 - **Rule pages:** explanations of 43 rules reworded in SentriFlow's own words.
@@ -14,6 +34,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Rule pages:** 72 Aruba rules (AOS-CX, AOS-Switch, AOS 8) described from the AOS-CX 10.13, AOS-S 16.11 and AOS 8 guides, 40 with a checked explanation; 15 rules marked with a known issue.
 - **Rule pages:** 40 Huawei VRP rules described from Huawei's S Series Switches Security Hardening Guide and the S5700 and S6700 V200R024C10 configuration guides, 24 with a checked explanation; 6 rules marked with a known issue.
 - **Rule pages (Cisco NX-OS):** 40 NX-OS rules described from Cisco's Nexus 9000 NX-OS 10.6(x) guides and the NX-OS Hardening Guide, 35 with a checked explanation; 2 marked with a known issue; the NX-OS sentences of seven IOS rules that also run on NX-OS checked against the same guides.
+- **Rule pages:** 20 rule pages now describe the 0.16.0 behaviour: findings show the default SNMP community names `public` and `private` and the words that are not secret values (the AOS-Switch `password all` level, SNMPv3 algorithm names), AOS-Switch statements written without indentation are read at the top level, and an Aruba configuration is recognised from the platform with the most marker lines.
+- Findings now show the default SNMP community names `public` and `private` where they are the community value, and only there: not in a statement cut from the tail of another value, and not where the word could also be read as something else. Everything else on the line stays masked as before, any other community name is still masked, and a password or key spelled `public` or `private` stays masked.
+- The SARIF fingerprints of findings on lines with these words change with their messages (ARU-HARD-002, AOSSW-SEC-004, CISCO-SEC-001, HUAWEI-SYS-006, HUAWEI-SYS-003, NET-SEC-001 on line passwords, the default-community rules, and any rule that quotes such a line).
+
+### Fixed
+
+- Brace-form VyOS configurations with no `;`-terminated statements are detected as VyOS instead of JunOS. This fixes the known issue of 0.11.0 that some brace-form VyOS files were detected as Junos.
+- ArubaOS configurations whose only marker is a `version 6.x` or `version 8.x` line are detected as ArubaOS instead of Cisco IOS.
+- AOS-Switch exports whose editor header names a part number with two leading letters (`; JL322A Configuration Editor`) are detected as AOS-Switch instead of Cisco IOS.
+- Secret masking no longer hides words that are not secrets in top-level statements: the AOS-CX `password complexity` context, IOS `password encryption aes`, and the AOS-Switch user level `all` in `password all`. It also no longer hides an SNMPv3 algorithm with no key after it (VRP `authentication-mode sha`, `authentication-mode md5 privacy-mode des56`). A `password` line inside a section (`line vty`, `management console`), and any top-level `password` line that follows such a section in the same file, has every word from its value on masked as the password. A secret after any of these words stays masked.
+- The community name on a VRP `undo community read|write <name>` or `undo snmp-agent community read|write <name>` line is now masked; before, the access word was masked and the name printed.
+- A password or community spelled like the user level or access word in front of it is now masked (`password manager manager`, `snmp-agent community read read acl 2001`, a quoted `"read"`). Where a word could be either the access word or the name, both are masked. A keyword after a user level or access word still has its value masked (`password all authentication-mode <v>`, `undo snmp-agent community read auth sha <v>`), and so has the argument of `user-name` or `type` there. After `undo` or `no`, a word other than `read` or `write` is masked as the community name, as before. No secret value is masked less than before.
 
 ## [0.15.0] - 2026-12-05
 

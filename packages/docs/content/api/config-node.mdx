@@ -65,6 +65,8 @@ node.id === 'ip address 192.168.1.1 255.255.255.0'
   The `id` is the full command including all parameters, not just the keyword.
 </Callout>
 
+Each run of spaces and tabs outside quoted strings is one space in `id`: a line written with two spaces between `ip` and `address`, or with a tab, still has the `id` `ip address 192.168.1.1 255.255.255.0`. A quoted string keeps its spacing, and `rawText` keeps the line as written.
+
 ### type
 
 The node type:

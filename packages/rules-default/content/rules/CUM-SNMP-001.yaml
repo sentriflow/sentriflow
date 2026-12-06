@@ -1,6 +1,6 @@
 title: "SNMP communities must not be named public or private"
 checks: |
-  Reads NVUE commands on Cumulus Linux (`nv config show -o commands`): `nv set system snmp-server readonly-community <name>` (Cumulus Linux 5.11 and later), `nv set service snmp-server readonly-community <name>` (5.10 and earlier), and the `readonly-community-v6` form of each. A community named `public` or `private`, in any letter case and with or without quotes, is an `error`, one finding per command, at its line. The message masks the name.
+  Reads NVUE commands on Cumulus Linux (`nv config show -o commands`): `nv set system snmp-server readonly-community <name>` (Cumulus Linux 5.11 and later), `nv set service snmp-server readonly-community <name>` (5.10 and earlier), and the `readonly-community-v6` form of each. A community named `public` or `private`, in any letter case and with or without quotes, is an `error`, one finding per command, at its line. The message names the community as it is written, without quotes.
 
   A community with a unique name is not reported here, even with `access any`. NCLU `net add snmp-server` commands, `/etc/snmp/snmpd.conf` and NVUE `startup.yaml` are not read.
 why: |

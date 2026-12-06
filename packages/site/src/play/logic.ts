@@ -166,6 +166,16 @@ export function testedOn(deviceFiles: number | undefined): string {
   return `It has been tested on ${deviceFiles} public ${deviceFiles === 1 ? 'config' : 'configs'}.`;
 }
 
+/**
+ * The text of one parser warning after its code: the engine's message, which
+ * tells the cases of one code apart (a guessed banner from another
+ * unterminated block); "line 3" or "lines 1, 3" from an older engine.
+ */
+export function parserWarningText(w: ParserWarning): string {
+  if (w.message) return w.message;
+  return `${w.lines.length === 1 ? 'line' : 'lines'} ${w.lines.join(', ')}`;
+}
+
 /** How many distinct lines the parser warnings name ("The parser skipped or could not place N lines"). */
 export function skippedLines(warnings: readonly ParserWarning[]): number {
   return new Set(warnings.flatMap((w) => w.lines)).size;

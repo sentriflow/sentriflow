@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-06
+
+### Added
+
+- Inline directives naming an unknown rule ID print `Warning: <file> line N: unknown rule ID "<id>" in sentriflow-<kind>` in every scan mode, scan workers included; every built-in rule of every vendor and every rule from the packs and rules files given counts as known, before vendor filtering and disable lists.
+
 ## [0.15.0] - 2026-12-05
 
 ### Added

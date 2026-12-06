@@ -250,6 +250,10 @@
         { "$ref": "#/definitions/ChildNotExistsCheck" },
         { "$ref": "#/definitions/ChildMatchesCheck" },
         { "$ref": "#/definitions/ChildContainsCheck" },
+        { "$ref": "#/definitions/TopLevelExistsCheck" },
+        { "$ref": "#/definitions/TopLevelNotExistsCheck" },
+        { "$ref": "#/definitions/TopLevelMatchesCheck" },
+        { "$ref": "#/definitions/TopLevelContainsCheck" },
         { "$ref": "#/definitions/HelperCheck" },
         { "$ref": "#/definitions/ExprCheck" },
         { "$ref": "#/definitions/AndCheck" },
@@ -330,6 +334,49 @@
       "additionalProperties": false,
       "properties": {
         "type": { "const": "child_contains" },
+        "selector": { "type": "string" },
+        "text": { "type": "string" }
+      }
+    },
+    "TopLevelExistsCheck": {
+      "type": "object",
+      "description": "True when a top-level statement of the configuration starts with selector (the AST roots, with the content of virtual roots in their place; the matched node counts when it is top level). Needs the AST, so outside the engine the result is aborted",
+      "required": ["type", "selector"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "top_level_exists" },
+        "selector": { "type": "string" }
+      }
+    },
+    "TopLevelNotExistsCheck": {
+      "type": "object",
+      "description": "True when no top-level statement of the configuration starts with selector",
+      "required": ["type", "selector"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "top_level_not_exists" },
+        "selector": { "type": "string" }
+      }
+    },
+    "TopLevelMatchesCheck": {
+      "type": "object",
+      "description": "True when a top-level statement starting with selector matches pattern",
+      "required": ["type", "selector", "pattern"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "top_level_matches" },
+        "selector": { "type": "string" },
+        "pattern": { "type": "string" },
+        "flags": { "type": "string", "pattern": "^[imsu]*$", "description": "Regex flags: any of i, m, s, u (g and y are not supported)" }
+      }
+    },
+    "TopLevelContainsCheck": {
+      "type": "object",
+      "description": "True when a top-level statement starting with selector contains text (case-insensitive)",
+      "required": ["type", "selector", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "const": "top_level_contains" },
         "selector": { "type": "string" },
         "text": { "type": "string" }
       }

@@ -265,8 +265,9 @@ export const isTelnetEnabled = (node: ConfigNode): boolean => {
 export const hasAaaAuthentication = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.includes('authentication-mode aaa') ?? false;
+    // The id: a run of spaces or tabs in the line is one space there.
+    const id = child?.id?.toLowerCase();
+    return id?.includes('authentication-mode aaa') ?? false;
   });
 };
 

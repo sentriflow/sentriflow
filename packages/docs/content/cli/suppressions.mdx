@@ -67,7 +67,10 @@ set telnet,api address=10.0.0.0/8
 Here the `api` finding on the same line is still reported. A malformed directive (unknown keyword, no rule
 IDs) suppresses nothing and is reported as a warning on stderr, as are a
 `sentriflow-enable` without a matching `sentriflow-disable` and a
-`sentriflow-disable` that is never closed.
+`sentriflow-disable` that is never closed. The CLI and the playground also
+warn about a rule ID that none of their rules has, such as a typo, which
+suppresses nothing: `line 1: unknown rule ID "NOPE-001" in sentriflow-disable`. Every built-in rule counts as known for this check, even in a run that leaves the defaults out
+(`includeDefaults: false`), so a directive naming a built-in rule that the run does not load gets no warning.
 
 ```text
 # sentriflow-disable JUN-FW-001 -- filters applied on the upstream firewall
@@ -116,7 +119,7 @@ banners and other free-text blocks are ignored with a warning too.
 |---|---|---|
 | `ruleId` | Yes | Rule to suppress (case-insensitive), or `*` for every rule (CLI 0.15.0 and later; earlier versions ignore such an entry); use it sparingly: it hides findings from rules added later |
 | `file` | Yes | Path or glob relative to the directory containing the suppression file, with `/` separators. Supports `**`, `*` and `?`. A backslash makes the next `*`, `?`, `[`, `]`, `{`, `}` or `\` literal (CLI 0.15.0 and later) |
-| `reason` | Yes | Why the finding is accepted. An entry without a non-empty reason makes the whole file invalid |
+| `reason` | Yes | Why the finding is accepted. It needs at least one letter or digit: an entry whose reason is empty, punctuation only or invisible characters makes the whole file invalid |
 | `match` | No | Text of the reported line. Matched as a substring that does not split words (`Gi0/1` does not match `Gi0/10`). On its own it applies to every matching line, wherever it moves |
 | `message` | No | A word or phrase of the finding's message (case-insensitive, whole words; `-` joins words). Narrows the entry to one of several findings the rule reports on the same line, such as one service of `set telnet,api ...` |
 | `line` | No | 1-based line number. On its own it applies to that line only. With `match`, the entry applies to the one matching line nearest to `line` (at most 20 lines away; a tie goes to the later line), so it survives small shifts without covering identical lines elsewhere |
@@ -196,6 +199,8 @@ the config file, it is never looked up in parent directories or next to the
 scanned files, so a file planted in a shared directory cannot hide findings.
 Run the CLI from the repository root in CI, or pass `--suppressions <path>`.
 Entries only apply to scanned files inside the suppression file's directory.
+Paths are compared after symbolic links are resolved, so an entry names a
+file's real location, not a link to it, in the CLI and VS Code alike.
 Stdin scans use inline directives only.
 
 | Option | Description |

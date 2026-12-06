@@ -48,7 +48,7 @@ Open any network device configuration file. To check text copied from a device, 
 
 SentriFlow automatically detects the vendor (Cisco, Juniper, Arista, etc.) from the configuration content. You can override this by clicking the vendor name in the status bar.
 
-If the vendor cannot be detected, the file is not scanned as Cisco IOS. The status bar shows **Vendor: undetected** and an Information hint at line 1 offers a **Choose vendor for this file...** quick fix.
+If the vendor cannot be detected, the file is not scanned as Cisco IOS. The status bar shows **Vendor: undetected** and an Information hint at line 1 offers a **Choose vendor for this file...** quick fix. Dell EMC Networking OS9 is not supported, so an OS9 file that holds a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line is treated the same way; choose `cisco-ios` for it to check it with the Cisco IOS rules.
 
 ### View Diagnostics
 

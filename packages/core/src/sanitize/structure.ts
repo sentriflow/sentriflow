@@ -2,7 +2,7 @@
 // statement stands, whether it sits in an SNMP section or below a bare secret keyword, and which
 // lines are the body of a free-text block of the parser (a banner, a certificate hex dump).
 
-import { lineSecretContexts, tokenize } from '../engine/secretMask';
+import { lineSecretContexts, nestedSecretLines, tokenize } from '../engine/secretMask';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ConfigNode } from '../types/ConfigNode';
 import { bannerText } from './blocks';
@@ -20,6 +20,8 @@ export interface Structure {
   parents: Map<number, readonly string[]>;
   /** Per line: SNMP section, and whole line a secret (`lineSecretContexts`). A missing line is neither. */
   contexts: Map<number, { snmp: boolean; whole: boolean }>;
+  /** Lines inside a section (`nestedSecretLines`): a password policy or user-level word there is a password. */
+  nested: ReadonlySet<number>;
   opaque: Map<number, OpaqueLine>;
 }
 
@@ -27,7 +29,7 @@ export const NO_PARENTS: readonly string[] = [];
 const KEEP: OpaqueLine = { kind: 'keep' };
 
 /** Nothing known: the parse failed (D2.4). */
-export const emptyStructure = (): Structure => ({ parents: new Map(), contexts: new Map(), opaque: new Map() });
+export const emptyStructure = (): Structure => ({ parents: new Map(), contexts: new Map(), nested: new Set(), opaque: new Map() });
 
 /**
  * One walk of the tree, with the path to each node carried along (the same ids `ancestorsOf` gives,
@@ -36,7 +38,7 @@ export const emptyStructure = (): Structure => ({ parents: new Map(), contexts: 
  * line stands.
  */
 export const readStructure = (nodes: readonly ConfigNode[], schema: VendorSchema, texts: readonly string[], pathInLine: boolean): Structure => {
-  const structure: Structure = { parents: new Map(), contexts: lineSecretContexts(nodes), opaque: new Map() };
+  const structure: Structure = { parents: new Map(), contexts: lineSecretContexts(nodes), nested: nestedSecretLines(nodes), opaque: new Map() };
   // a set or full-path line names its own keywords: it is never the bare value of a keyword above it,
   // whatever tree the parser builds from the shared path
   if (pathInLine) for (const context of structure.contexts.values()) context.whole = false;
@@ -52,11 +54,15 @@ export const readStructure = (nodes: readonly ConfigNode[], schema: VendorSchema
     else if (end === 'delimiter-line' || (end instanceof RegExp && end.test((texts[to] ?? '').trim()))) structure.opaque.set(to, KEEP);
     else structure.opaque.set(to, { kind: hex ? 'hex' : 'text' });
   };
+  // Lines where a node starts. A guessed banner (no end delimiter) spans lines the parser also reads
+  // as statements: those lines are statements here too, never banner text
+  const starts = new Set<number>();
   const walk = (list: readonly ConfigNode[], parents: readonly string[]): void => {
     for (const node of list) {
       const real = node.type !== 'virtual_root';
       if (real && node.loc) {
         const line = node.loc.startLine;
+        starts.add(line);
         if (!pathInLine && !structure.parents.has(line)) structure.parents.set(line, parents);
         const last = Math.min(node.loc.endLine, texts.length - 1);
         if (blocks && node.children.length === 0 && last > line) markOpaque(line, last);
@@ -65,5 +71,6 @@ export const readStructure = (nodes: readonly ConfigNode[], schema: VendorSchema
     }
   };
   walk(nodes, NO_PARENTS);
+  for (const line of starts) structure.opaque.delete(line);
   return structure;
 };

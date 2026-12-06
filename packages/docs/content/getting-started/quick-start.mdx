@@ -234,7 +234,7 @@ If auto-detection fails, the file is skipped and the run exits with code 2. Spec
 sentriflow -v cisco-ios router.conf
 ```
 
-Available vendors: `cisco-ios`, `cisco-nxos`, `juniper-junos`, `aruba-aoscx`, `aruba-aosswitch`, `aruba-wlc`, `paloalto-panos`, `arista-eos`, `vyos`, `fortinet-fortigate`, `extreme-exos`, `extreme-voss`, `huawei-vrp`, `mikrotik-routeros`, `nokia-sros`, `cumulus-linux` (`sentriflow --list-vendors` prints them).
+Available vendors: `cisco-ios`, `cisco-nxos`, `juniper-junos`, `aruba-aoscx`, `aruba-aosswitch`, `aruba-wlc`, `paloalto-panos`, `arista-eos`, `vyos`, `fortinet-fortigate`, `extreme-exos`, `extreme-voss`, `huawei-vrp`, `mikrotik-routeros`, `nokia-sros`, `cumulus-linux` (`sentriflow --list-vendors` prints them). Dell EMC Networking OS9 is not supported: a file with a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line is skipped in the same way, and `-v cisco-ios` checks it with the Cisco IOS rules.
 
 ## Validating Multiple Files
 

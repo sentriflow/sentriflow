@@ -6,6 +6,7 @@ import {
   engineWorkerUrl,
   bannersFor,
   outcomeDefaults,
+  parserWarningText,
   suppressedNote,
   skippedLines,
   testedOn,
@@ -183,6 +184,15 @@ test('testedOn: the Experimental banner sentence from the corpus count', () => {
 test('skippedLines counts distinct lines across parser warnings', () => {
   expect(skippedLines([])).toBe(0);
   expect(skippedLines([{ code: 'A', lines: [3, 5] }, { code: 'B', lines: [5, 9] }])).toBe(3);
+});
+
+test('parserWarningText shows the engine message, else the lines of an older engine', () => {
+  const guessed =
+    '1 banner(s) whose first line holds only the delimiter have no end delimiter; their text was guessed to run up to the next blank line, comment line, block or line that starts with a lowercase letter, and those lines were also parsed as configuration (line 2, text line 3)';
+  expect(parserWarningText({ code: 'UNTERMINATED_BLOCK', message: guessed, lines: [2] })).toBe(guessed);
+  expect(parserWarningText({ code: 'UNTERMINATED_BLOCK', lines: [2] })).toBe('line 2');
+  expect(parserWarningText({ code: 'UNBALANCED_BRACES', lines: [1, 3] })).toBe('lines 1, 3');
+  expect(parserWarningText({ code: 'UNBALANCED_BRACES', message: '', lines: [1, 3] })).toBe('lines 1, 3');
 });
 
 test('looksPartial: none of the playground samples looks like a fragment (fix round 1)', () => {

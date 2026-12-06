@@ -19,6 +19,7 @@ import {
 import { ExpressionEvaluator, createExpressionEvaluator } from './ExpressionEvaluator';
 import { locOf } from '../helpers/common/locations';
 import { ancestorsOf } from '../engine/ancestors';
+import { selectorText } from '../engine/selector';
 import { compileRulePattern, testRulePattern } from './SafeRegex';
 import { RuleCompileError, abortedRuleResult } from './RuleErrors';
 
@@ -38,16 +39,17 @@ export interface JsonRuleCompilerOptions {
 
 /** A rule's `locate`, normalised at compile time. */
 interface CompiledLocate {
-    /** Lower-cased selector prefix */
+    /** Selector prefix in selector form ({@link selectorText}) */
     selector: string;
     where?: JsonCheck;
 }
 
 /**
- * Whether one of the lower-cased `names` matches a lower-cased, trimmed block
- * id: the id equals the name, or begins with the name and whitespace
- * (`router bgp` matches `router bgp 65000`, `groups` matches `groups g1` but
- * not `groups-x`). Plain string operations; no pattern is built from a name.
+ * Whether one of the `names` matches a trimmed block id, both in selector form
+ * ({@link selectorText}: lower case, each run of whitespace as one space): the
+ * id equals the name, or begins with the name and a space (`router bgp`
+ * matches `router  bgp 65000`, `groups` matches `groups g1` but not
+ * `groups-x`). Plain string operations; no pattern is built from a name.
  */
 function nameMatchesBlock(names: Set<string>, id: string): boolean {
     for (const name of names) {
@@ -59,8 +61,100 @@ function nameMatchesBlock(names: Set<string>, id: string): boolean {
 /** A rule's `topLevelOnly` and `notUnder`, normalised at compile time. */
 interface CompiledScope {
     topLevelOnly: boolean;
-    /** Lower-cased names of the blocks whose content is not judged (see {@link nameMatchesBlock}) */
+    /** Names of the blocks whose content is not judged, in selector form (see {@link nameMatchesBlock}) */
     notUnder: Set<string>;
+}
+
+/**
+ * The top-level statements of a configuration: the AST roots, with the
+ * content of virtual roots (statements the parser grouped without a block
+ * header) in their place. The statements a selector picks, and the answer of
+ * each top-level check, do not depend on the node being checked, so both are
+ * kept for the AST.
+ */
+class TopLevelStatements {
+    private readonly nodes: ConfigNode[] = [];
+    /** Each node's id in selector form (same index as `nodes`). */
+    private readonly texts: string[] = [];
+    private readonly bySelector = new Map<string, readonly ConfigNode[]>();
+    /** Answers of top-level checks, by a key naming the check. */
+    private readonly answers = new Map<string, boolean>();
+
+    constructor(ast: readonly ConfigNode[]) {
+        const add = (nodes: readonly ConfigNode[]): void => {
+            for (const node of nodes) {
+                if (node.type === 'virtual_root') {
+                    add(node.children);
+                } else {
+                    this.nodes.push(node);
+                    this.texts.push(selectorText(node.id));
+                }
+            }
+        };
+        add(ast);
+    }
+
+    /** Statements whose id starts with `selector`, compared like a child selector (`idMatchesSelector` in engine/selector.ts). */
+    matching(selector: string): readonly ConfigNode[] {
+        const prefix = selectorText(selector);
+        let found = this.bySelector.get(prefix);
+        if (!found) {
+            const picked: ConfigNode[] = [];
+            this.texts.forEach((text, i) => {
+                const node = this.nodes[i];
+                if (node && text.startsWith(prefix)) picked.push(node);
+            });
+            found = picked;
+            this.bySelector.set(prefix, found);
+        }
+        return found;
+    }
+
+    /** The answer of the check named by `key`, computed on the first call. */
+    answer(key: string, compute: () => boolean): boolean {
+        let found = this.answers.get(key);
+        if (found === undefined) {
+            found = compute();
+            this.answers.set(key, found);
+        }
+        return found;
+    }
+}
+
+/**
+ * The top-level statements of each AST, computed once per AST and keyed by
+ * the root array. Contract: a configuration's root array, and the nodes in
+ * it, must not be changed in place between runs; a changed configuration is
+ * a new array (as every parse, full or incremental, returns), or its
+ * statements and answers are stale.
+ */
+const topLevelCache = new WeakMap<readonly ConfigNode[], TopLevelStatements>();
+
+function topLevelStatements(ast: readonly ConfigNode[]): TopLevelStatements {
+    let statements = topLevelCache.get(ast);
+    if (!statements) {
+        statements = new TopLevelStatements(ast);
+        topLevelCache.set(ast, statements);
+    }
+    return statements;
+}
+
+/** Whether a check tree holds a top-level check. */
+function usesTopLevel(check: JsonCheck): boolean {
+    switch (check.type) {
+        case 'top_level_exists':
+        case 'top_level_not_exists':
+        case 'top_level_matches':
+        case 'top_level_contains':
+            return true;
+        case 'and':
+        case 'or':
+            return check.conditions.some(usesTopLevel);
+        case 'not':
+            return usesTopLevel(check.condition);
+        default:
+            return false;
+    }
 }
 
 /**
@@ -108,13 +202,12 @@ export class JsonRuleCompiler {
     }
 
     /**
-     * Get children matching a selector (case-insensitive prefix match).
+     * Get children matching a selector (case-insensitive prefix match; a run
+     * of whitespace counts as one space).
      */
     private getMatchingChildren(node: ConfigNode, selector: string): ConfigNode[] {
-        const selectorLower = selector.toLowerCase();
-        return node.children.filter((child) =>
-            child.id.toLowerCase().startsWith(selectorLower)
-        );
+        const prefix = selectorText(selector);
+        return node.children.filter((child) => selectorText(child.id).startsWith(prefix));
     }
 
     /**
@@ -129,6 +222,8 @@ export class JsonRuleCompiler {
         this.prepareCheck(jsonRule.check, jsonRule.id, '/check');
         const locate = this.prepareLocate(jsonRule);
         const scope = this.prepareScope(jsonRule);
+        const readsTopLevel =
+            usesTopLevel(jsonRule.check) || (locate?.where !== undefined && usesTopLevel(locate.where));
 
         return {
             id: jsonRule.id,
@@ -147,9 +242,11 @@ export class JsonRuleCompiler {
                 let passed: boolean;
                 let reported = node;
                 try {
-                    passed = !this.evaluateCheck(jsonRule.check, node);
+                    const ast = readsTopLevel ? ctx?.getAst?.() : undefined;
+                    const statements = ast ? topLevelStatements(ast) : undefined;
+                    passed = !this.evaluateCheck(jsonRule.check, node, statements);
                     if (!passed && locate) {
-                        reported = this.locateNode(node, locate) ?? node;
+                        reported = this.locateNode(node, locate, statements) ?? node;
                     }
                 } catch (error) {
                     return abortedRuleResult(jsonRule.id, node, error, locOf(node));
@@ -199,12 +296,12 @@ export class JsonRuleCompiler {
             );
         }
         if (typeof locate === 'string') {
-            return { selector: locate.toLowerCase() };
+            return { selector: selectorText(locate) };
         }
         if (locate.where !== undefined) {
             this.prepareCheck(locate.where, jsonRule.id, '/locate/where');
         }
-        return { selector: locate.selector.toLowerCase(), where: locate.where };
+        return { selector: selectorText(locate.selector), where: locate.where };
     }
 
     /**
@@ -228,7 +325,7 @@ export class JsonRuleCompiler {
         if (!topLevelOnly && notUnder === undefined) return undefined;
         return {
             topLevelOnly: topLevelOnly === true,
-            notUnder: new Set((notUnder ?? []).map((name) => name.toLowerCase())),
+            notUnder: new Set((notUnder ?? []).map(selectorText)),
         };
     }
 
@@ -242,20 +339,25 @@ export class JsonRuleCompiler {
         if (!ast) return true;
         if (scope.topLevelOnly) return ast.includes(node);
         const enclosing = ancestorsOf(ast, node) ?? [];
-        return !enclosing.some((block) => nameMatchesBlock(scope.notUnder, block.id.trim().toLowerCase()));
+        return !enclosing.some((block) => nameMatchesBlock(scope.notUnder, selectorText(block.id.trim())));
     }
 
     /**
      * Find the first descendant of `node` (depth-first, document order) whose
-     * id starts with the locate selector and, with `where`, satisfies it.
+     * id starts with the locate selector (compared as in {@link getMatchingChildren})
+     * and, with `where`, satisfies it.
      */
-    private locateNode(node: ConfigNode, locate: CompiledLocate): ConfigNode | undefined {
+    private locateNode(
+        node: ConfigNode,
+        locate: CompiledLocate,
+        statements: TopLevelStatements | undefined
+    ): ConfigNode | undefined {
         const stack: ConfigNode[] = [...node.children].reverse();
         let candidate = stack.pop();
         while (candidate) {
             if (
-                candidate.id.toLowerCase().startsWith(locate.selector) &&
-                (locate.where === undefined || this.evaluateCheck(locate.where, candidate))
+                selectorText(candidate.id).startsWith(locate.selector) &&
+                (locate.where === undefined || this.evaluateCheck(locate.where, candidate, statements))
             ) {
                 return candidate;
             }
@@ -282,6 +384,7 @@ export class JsonRuleCompiler {
             case 'match':
             case 'not_match':
             case 'child_matches':
+            case 'top_level_matches':
                 try {
                     this.getRegex(check.pattern, check.flags);
                 } catch (error) {
@@ -316,6 +419,9 @@ export class JsonRuleCompiler {
             case 'child_exists':
             case 'child_not_exists':
             case 'child_contains':
+            case 'top_level_exists':
+            case 'top_level_not_exists':
+            case 'top_level_contains':
                 return;
             default:
                 fail(`unknown check type '${String((check as { type?: unknown }).type)}'`);
@@ -324,8 +430,16 @@ export class JsonRuleCompiler {
 
     /**
      * Evaluate a check condition against a node.
+     *
+     * @param statements The configuration's top-level statements, or
+     *        undefined when the check runs without the AST (a top-level check
+     *        then throws, so the result is reported as aborted)
      */
-    private evaluateCheck(check: JsonCheck, node: ConfigNode): boolean {
+    private evaluateCheck(
+        check: JsonCheck,
+        node: ConfigNode,
+        statements: TopLevelStatements | undefined
+    ): boolean {
         switch (check.type) {
             case 'match':
                 return this.evaluateMatch(check.pattern, check.flags, node);
@@ -351,6 +465,30 @@ export class JsonRuleCompiler {
             case 'child_contains':
                 return this.childContains(node, check.selector, check.text);
 
+            case 'top_level_exists':
+                return this.topLevel(check, statements).matching(check.selector).length > 0;
+
+            case 'top_level_not_exists':
+                return this.topLevel(check, statements).matching(check.selector).length === 0;
+
+            case 'top_level_matches': {
+                const top = this.topLevel(check, statements);
+                const key = JSON.stringify([check.type, check.selector, check.pattern, check.flags ?? '']);
+                return top.answer(key, () => {
+                    const regex = this.getRegex(check.pattern, check.flags);
+                    return top.matching(check.selector).some((s) => testRulePattern(regex, s.id));
+                });
+            }
+
+            case 'top_level_contains': {
+                const top = this.topLevel(check, statements);
+                const key = JSON.stringify([check.type, check.selector, check.text]);
+                return top.answer(key, () => {
+                    const textLower = check.text.toLowerCase();
+                    return top.matching(check.selector).some((s) => s.id.toLowerCase().includes(textLower));
+                });
+            }
+
             case 'helper':
                 return this.evaluateHelper(check, node);
 
@@ -358,13 +496,13 @@ export class JsonRuleCompiler {
                 return this.evaluator.evaluate(check.expr, node);
 
             case 'and':
-                return check.conditions.every((c) => this.evaluateCheck(c, node));
+                return check.conditions.every((c) => this.evaluateCheck(c, node, statements));
 
             case 'or':
-                return check.conditions.some((c) => this.evaluateCheck(c, node));
+                return check.conditions.some((c) => this.evaluateCheck(c, node, statements));
 
             case 'not':
-                return !this.evaluateCheck(check.condition, node);
+                return !this.evaluateCheck(check.condition, node, statements);
 
             default:
                 // Rejected at load time; reaching this means the rule was altered
@@ -377,6 +515,17 @@ export class JsonRuleCompiler {
      */
     private evaluateMatch(pattern: string, flags: string | undefined, node: ConfigNode): boolean {
         return testRulePattern(this.getRegex(pattern, flags), node.id);
+    }
+
+    /**
+     * The top-level statements a top-level check reads.
+     * @throws when they are not known (no AST in the context)
+     */
+    private topLevel(check: { type: string }, statements: TopLevelStatements | undefined): TopLevelStatements {
+        if (!statements) {
+            throw new Error(`'${check.type}' needs the configuration's top-level statements, which only the engine provides`);
+        }
+        return statements;
     }
 
     /**

@@ -446,35 +446,41 @@ describe('Cumulus VLAN devices are not bonds or bridges', () => {
 });
 
 describe('CUM-SNMP-001: well-known SNMP community in NVUE commands', () => {
-  const MESSAGE =
-    'SNMP community "****" is a well-known default (NVUE "readonly-community"). Use a unique string restricted with "access <prefix>", or SNMPv3.';
+  // A default community name is shown as written; any other name is masked
+  const message = (name: string): string =>
+    `SNMP community "${name}" is a well-known default (NVUE "readonly-community"). Use a unique string restricted with "access <prefix>", or SNMPv3.`;
+  const MESSAGE = message('public');
   const run = (config: string) => failures(CumulusSnmpDefaultCommunity, config, CumulusLinuxSchema);
-  const leaks = (config: string, value: RegExp) => JSON.stringify(run(config)).match(value);
+  const leaks = (config: string, value: RegExp) =>
+    JSON.stringify(new RuleEngine().run(parseCumulus(config), [CumulusSnmpDefaultCommunity])).match(value);
 
   test('reports the public community of the NVUE command fixture at its line', () => {
     const config = fixture('cumulus/nvue-commands.txt');
     const found = run(config);
     expect(found.map((r) => [r.loc?.startLine, r.message])).toEqual([[2, MESSAGE]]);
     expect(lineOf(config, 'readonly-community public')).toBe(2);
-    expect(found[0]?.nodeId).not.toContain('public');
+    expect(found[0]?.nodeId).toContain('readonly-community public');
+    // the same line with any other name: not reported, never echoed
+    expect(leaks(config.replace('readonly-community public', 'readonly-community S3cret-Example'), /S3cret-Example/)).toBeNull();
   });
 
-  test('reports the system path and the -v6 community without echoing the name', () => {
+  test('reports the system path and the -v6 community, naming the default', () => {
     const config = 'nv set system snmp-server readonly-community-v6 PRIVATE access any\n';
-    expect(run(config).map((r) => r.message)).toEqual([MESSAGE]);
-    expect(leaks(config, /PRIVATE/)).toBeNull();
+    expect(run(config).map((r) => r.message)).toEqual([message('PRIVATE')]);
+    expect(leaks(config, /PRIVATE/)).not.toBeNull();
+    expect(leaks('nv set system snmp-server readonly-community-v6 PRIVATE1 access any\n', /PRIVATE1/)).toBeNull();
   });
 
-  test('reports a quoted community in any letter case, masked', () => {
+  test('reports a quoted community in any letter case, naming it', () => {
     const config = "nv set system snmp-server readonly-community 'Public' access any\n";
-    expect(run(config).map((r) => r.message)).toEqual([MESSAGE]);
-    expect(leaks(config, /public/i)).toBeNull();
+    expect(run(config).map((r) => r.message)).toEqual([message('Public')]);
+    expect(leaks("nv set system snmp-server readonly-community 'Public-ro' access any\n", /public-ro/i)).toBeNull();
   });
 
   test('reports the fixture with CRLF line endings at the same line', () => {
     const config = fixture('cumulus/nvue-commands.txt').replace(/\n/g, '\r\n');
     expect(run(config).map((r) => [r.loc?.startLine, r.message])).toEqual([[2, MESSAGE]]);
-    expect(leaks(config, /public/i)).toBeNull();
+    expect(leaks(config.replace('readonly-community public', 'readonly-community S3cret-Example'), /S3cret-Example/)).toBeNull();
   });
 
   test('passes a unique, restricted community and an ifupdown file', () => {

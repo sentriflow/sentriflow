@@ -781,7 +781,13 @@ snmp-server community public RO
 
             expect(failures).toHaveLength(1);
             expect(failures[0]?.ruleId).toBe('NET-SNMP-002');
-            expect(failures[0]?.message).toContain('Default SNMP community string "****"'); // masked by the engine
+            expect(failures[0]?.message).toContain('Default SNMP community string "public"'); // a default name is shown
+        });
+
+        test('a community that is not a default is not reported and never echoed', () => {
+            const results = engine.run(parser.parse('\nsnmp-server community S3cret-Example RO\n'), rules);
+            expect(results.filter(r => !r.passed)).toHaveLength(0);
+            expect(JSON.stringify(results)).not.toContain('S3cret-Example');
         });
 
         test('should fail when using "private" community', () => {
@@ -793,7 +799,7 @@ snmp-server community private RW
             const failures = results.filter(r => !r.passed);
 
             expect(failures).toHaveLength(1);
-            expect(failures[0]?.message).toContain('Default SNMP community string "****"');
+            expect(failures[0]?.message).toContain('Default SNMP community string "private"');
         });
 
         test('should pass when using custom community string', () => {

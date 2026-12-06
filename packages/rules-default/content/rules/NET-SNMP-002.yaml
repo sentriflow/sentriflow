@@ -1,6 +1,6 @@
 title: "SNMP communities must not be named public or private"
 checks: |
-  Reads every `snmp-server community` line on Cisco IOS and NX-OS. A community named `public` or `private`, in any letter case, is an `error`, one finding per line. The message masks the community name.
+  Reads every `snmp-server community` line on Cisco IOS and NX-OS. A community named `public` or `private`, in any letter case, is an `error`, one finding per line. The message names the community in lower case.
 
   Other well-known names (`community`, `snmp`, `admin`, `cisco`, `secret`, `test`, `default`) are reported by CISCO-SNMP-001 on Cisco IOS. Read-write access is NET-SNMP-004's finding, and SNMPv3 users without authentication and privacy are CISCO-SNMP-003's.
 why: |

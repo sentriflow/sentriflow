@@ -144,6 +144,238 @@ line vty 0 4
     expect(find(ast, 'line vty 0 4')?.children.map((n) => n.id)).toEqual(['login']);
   });
 
+  const guessedMessage = (banners: string): string =>
+    '1 banner(s) whose first line holds only the delimiter have no end delimiter; ' +
+    'their text was guessed to run up to the next blank line, comment line, block or line that ' +
+    'starts with a lowercase letter, and those lines were also parsed as configuration ' +
+    `(${banners})`;
+
+  test('an unterminated banner whose first line is only its delimiter takes the text lines after it', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const ast = parser.parse(
+      'banner login ^C\nIOS-XE router\nAuthorized access only\n!\nline vty 0 4\n login\n'
+    );
+    const banner = find(ast, 'banner login');
+    expect(banner?.loc).toEqual({ startLine: 0, endLine: 2 });
+    expect(banner?.rawText).toBe('banner login ^C\nIOS-XE router\nAuthorized access only');
+    expect(banner?.children).toEqual([]);
+    expect(find(ast, 'line vty 0 4')?.children.map((n) => n.id)).toEqual(['login']);
+    expect(parser.getWarnings().map((w) => [w.code, w.lines, w.message])).toEqual([
+      ['UNTERMINATED_BLOCK', [0], guessedMessage('line 1, text lines 2-3')],
+    ]);
+  });
+
+  test('the guessed text lines are still parsed as configuration', () => {
+    const ast = parse('banner login ^C\nIOS-XE router\nAuthorized access only\n!\nline vty 0 4\n login\n');
+    expect(outline(ast)).toEqual([
+      'banner login ^C',
+      'IOS-XE router',
+      'Authorized access only',
+      'line vty 0 4',
+      '  login',
+    ]);
+  });
+
+  test('a statement after the banner text ends the text and stays configuration', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const ast = parser.parse(
+      'banner login ^C\nAuthorized only\nip http server\nenable password S3cret-Example\nline vty 0 4\n transport input telnet\n'
+    );
+    expect(find(ast, 'banner login')?.loc).toEqual({ startLine: 0, endLine: 1 });
+    expect(find(ast, 'banner login')?.rawText).toBe('banner login ^C\nAuthorized only');
+    expect(outline(ast)).toEqual([
+      'banner login ^C',
+      'Authorized only',
+      'ip http server',
+      'enable password S3cret-Example',
+      'line vty 0 4',
+      '  transport input telnet',
+    ]);
+    expect(parser.getWarnings().map((w) => w.message)).toEqual([
+      guessedMessage('line 1, text line 2'),
+    ]);
+  });
+
+  test('the text stops at a block opener when no comment line follows', () => {
+    const ast = parse('banner login ^C\nIOS-XE router\nline vty 0 4\n transport input telnet\n');
+    expect(outline(ast)).toEqual([
+      'banner login ^C',
+      'IOS-XE router',
+      'line vty 0 4',
+      '  transport input telnet',
+    ]);
+    expect(find(ast, 'banner login')?.loc).toEqual({ startLine: 0, endLine: 1 });
+  });
+
+  test('the text stops at a blank line', () => {
+    const ast = parse('banner motd #\nWelcome\n\nAuthorized only\nhostname R1\n');
+    expect(outline(ast)).toEqual(['banner motd #', 'Welcome', 'Authorized only', 'hostname R1']);
+    expect(find(ast, 'banner motd')?.loc).toEqual({ startLine: 0, endLine: 1 });
+  });
+
+  test('a banner whose next line is a statement has no guessed text', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const ast = parser.parse('banner motd ^C\nhello\nip http server\n!\n');
+    expect(outline(ast)).toEqual(['banner motd ^C', 'hello', 'ip http server']);
+    expect(find(ast, 'banner motd')?.loc).toEqual({ startLine: 0, endLine: 0 });
+    expect(parser.getWarnings().map((w) => [w.lines, w.message])).toEqual([
+      [[0], guessedMessage('line 1, no text')],
+    ]);
+  });
+
+  test('an indented banner does not hide the lines of its block', () => {
+    const ast = parse('line vty 0 4\n banner login ^C\n transport input telnet\n login\nip http server\n!\n');
+    expect(outline(ast)).toEqual([
+      'line vty 0 4',
+      '  banner login ^C',
+      '  transport input telnet',
+      '  login',
+      'ip http server',
+    ]);
+    expect(find(ast, 'banner login')?.loc).toEqual({ startLine: 1, endLine: 1 });
+  });
+
+  test('an unterminated banner at the end of the text runs to the last line', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const ast = parser.parse('hostname R1\nbanner motd ^C\nAuthorized access only\nViolators will be prosecuted');
+    expect(find(ast, 'banner motd')?.loc).toEqual({ startLine: 1, endLine: 3 });
+    expect(outline(ast)).toEqual([
+      'hostname R1',
+      'banner motd ^C',
+      'Authorized access only',
+      'Violators will be prosecuted',
+    ]);
+    expect(parser.getWarnings().map((w) => [w.code, w.lines, w.message])).toEqual([
+      ['UNTERMINATED_BLOCK', [1], guessedMessage('line 2, text lines 3-4')],
+    ]);
+  });
+
+  test('statements near the end of the text are not taken into the banner', () => {
+    const ast = parse('hostname R1\nbanner motd ^C\nAuthorized only\nip http server\nhostname evil');
+    expect(find(ast, 'banner motd')?.loc).toEqual({ startLine: 1, endLine: 2 });
+    expect(outline(ast)).toEqual([
+      'hostname R1',
+      'banner motd ^C',
+      'Authorized only',
+      'ip http server',
+      'hostname evil',
+    ]);
+  });
+
+  test('two guessed banners are both listed', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    parser.parse('banner motd #\nWelcome\n!\nbanner exec %\nip http server\n');
+    expect(parser.getWarnings().map((w) => [w.lines, w.message])).toEqual([
+      [
+        [0, 3],
+        '2 banner(s) whose first line holds only the delimiter have no end delimiter; ' +
+          'their text was guessed to run up to the next blank line, comment line, block or line that ' +
+          'starts with a lowercase letter, and those lines were also parsed as configuration ' +
+          '(line 1, text line 2; line 4, no text)',
+      ],
+    ]);
+  });
+
+  test('the warning counts lines from the startLine option', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema, startLine: 10 });
+    const ast = parser.parse('banner login ^C\nIOS-XE router\nAuthorized only\n!\n');
+    expect(find(ast, 'banner login')?.loc).toEqual({ startLine: 10, endLine: 12 });
+    expect(parser.getWarnings().map((w) => [w.lines, w.message])).toEqual([
+      [[10], guessedMessage('line 11, text lines 12-13')],
+    ]);
+  });
+
+  test('the warning lists five guessed banners and counts the rest', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const text = ['#', '%', '@', '&', '$', '~'].map((d) => `banner motd ${d}\nWelcome\n!\n`).join('');
+    parser.parse(text);
+    const [warning] = parser.getWarnings();
+    expect(warning?.lines).toEqual([0, 3, 6, 9, 12, 15]);
+    expect(warning?.message.endsWith(
+      '(line 1, text line 2; line 4, text line 5; line 7, text line 8; line 10, text line 11; ' +
+        'line 13, text line 14; +1 more)'
+    )).toBe(true);
+    expect(warning?.message.startsWith('6 banner(s)')).toBe(true);
+  });
+
+  test('a line that starts with a lowercase letter ends the guessed text of a real banner', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const ast = parser.parse(
+      'banner login ^C\nThis system is the property of Example Corp. Access to this\n' +
+        'system running IOS Version 15.2 is restricted.\n!\n'
+    );
+    const banner = find(ast, 'banner login');
+    expect(banner?.loc).toEqual({ startLine: 0, endLine: 1 });
+    expect(banner?.rawText).not.toContain('Version');
+    expect(find(ast, 'system running')?.loc).toEqual({ startLine: 2, endLine: 2 });
+  });
+
+  test('a capitalised statement after the banner text is banner text and still a statement', () => {
+    const ast = parse('banner login ^C\nAuthorized only\nUsername admin password 0 S3cret-Example\n!\n');
+    expect(find(ast, 'banner login')?.rawText).toBe(
+      'banner login ^C\nAuthorized only\nUsername admin password 0 S3cret-Example'
+    );
+    expect(find(ast, 'Username admin')?.loc).toEqual({ startLine: 2, endLine: 2 });
+  });
+
+  test('a banner opened inside guessed text is not guessed again', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const ast = parser.parse('banner motd #\nWelcome\n BANNER LOGIN %\nAuthorized only\n!\n');
+    expect(find(ast, 'banner motd')?.loc).toEqual({ startLine: 0, endLine: 3 });
+    expect(find(ast, 'BANNER LOGIN')?.loc).toEqual({ startLine: 2, endLine: 2 });
+    expect(parser.getWarnings().map((w) => [w.lines, w.message.startsWith('1 banner or other')])).toEqual([
+      [[2], true],
+      [[0], false],
+    ]);
+  });
+
+  test('nested unterminated banners keep memory linear', () => {
+    // Each line opens a banner with a delimiter no other line holds; every
+    // one of them would run to the end of the text if guessed
+    const n = 8000;
+    const text = Array.from({ length: n }, (_, i) => ` BANNER MOTD ${String.fromCodePoint(0x4e00 + i)}`).join('\n');
+    const started = performance.now();
+    const ast = parse(text);
+    const elapsed = performance.now() - started;
+    const rawChars = all(ast).reduce((sum, node) => sum + node.rawText.length, 0);
+    expect(all(ast).filter((node) => node.id.startsWith('BANNER'))).toHaveLength(n);
+    // Linear: the one guessed text plus each line once (quadratic is about n / 2 times the text)
+    expect(rawChars).toBeLessThan(3 * text.length);
+    // Generous: about 4 s at the base commit on a loaded machine
+    expect(elapsed).toBeLessThan(60_000);
+  }, 120_000);
+
+  test('CRLF text gives the same nodes', () => {
+    const lf = 'banner login ^C\nIOS-XE router\nAuthorized access only\nip http server\n!\nline vty 0 4\n login\n';
+    const shape = (nodes: ConfigNode[]): unknown[] =>
+      all(nodes).map((n) => [n.id, n.type, n.loc, n.children.length]);
+    const lfParser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const crlfParser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    expect(shape(crlfParser.parse(lf.replace(/\n/g, '\r\n')))).toEqual(
+      shape(lfParser.parse(lf))
+    );
+    expect(crlfParser.getWarnings()).toEqual(lfParser.getWarnings());
+  });
+
+  test('a banner with text after its delimiter keeps the old report', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const ast = parser.parse('banner motd ^C Welcome\nAuthorized access only\nline vty 0 4\n login\n');
+    expect(outline(ast)).toEqual([
+      'banner motd ^C Welcome',
+      'Authorized access only',
+      'line vty 0 4',
+      '  login',
+    ]);
+    expect(parser.getWarnings().map((w) => [w.code, w.lines, w.message])).toEqual([
+      [
+        'UNTERMINATED_BLOCK',
+        [0],
+        '1 banner or other free-text block(s) have no end delimiter; ' +
+          'the lines after them were parsed as configuration (line 1)',
+      ],
+    ]);
+  });
+
   test('banners in the edge-cases fixture', () => {
     const config = readFileSync(
       join(__dirname, 'fixtures/cisco-ios/edge-cases.txt'),
@@ -219,6 +451,16 @@ describe('Other vendors', () => {
     expect(find(ast, 'banner')?.children).toEqual([]);
   });
 
+  test('NX-OS: an unterminated banner opened by a lone delimiter takes the text lines after it', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoNXOSSchema });
+    const ast = parser.parse('banner motd #\nNX-OS switch\n!\nfeature ssh\n');
+    expect(outline(ast)).toEqual(['banner motd #', 'NX-OS switch', 'feature ssh']);
+    expect(find(ast, 'banner motd')?.loc).toEqual({ startLine: 0, endLine: 1 });
+    expect(parser.getWarnings().map((w) => [w.code, w.lines])).toEqual([
+      ['UNTERMINATED_BLOCK', [0]],
+    ]);
+  });
+
   test('Arista banner ended by EOF', () => {
     const ast = parse(
       'banner login\nAuthorized access only\ninterface is evil\nEOF\n!\nmanagement ssh\n   idle-timeout 10\n',
@@ -281,6 +523,16 @@ describe('Aruba banners', () => {
       ['UNTERMINATED_BLOCK', [0]],
     ]);
     expect(find(ast, 'vlan 10')?.children.map((n) => n.id)).toEqual(['name users']);
+  });
+
+  test('an unterminated AOS-Switch banner opened by a lone quote takes the text lines after it', () => {
+    const parser = new SchemaAwareParser({ vendor: ArubaAOSSwitchSchema });
+    const ast = parser.parse('banner motd "\nPrivate system\nvlan 10\n   name users\n   exit\n');
+    expect(outline(ast)).toEqual(['banner motd "', 'Private system', 'vlan 10', '  name users', 'exit']);
+    expect(find(ast, 'banner motd')?.loc).toEqual({ startLine: 0, endLine: 1 });
+    expect(parser.getWarnings().map((w) => [w.code, w.lines])).toEqual([
+      ['UNTERMINATED_BLOCK', [0]],
+    ]);
   });
 
   test('AOS-Switch quoted banner may span lines', () => {
