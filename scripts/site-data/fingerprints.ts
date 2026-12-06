@@ -35,7 +35,10 @@
 // vendors' test configurations (`loadEvidence`, `behaviourDigest`).
 //
 // The source hash is the trigger: when it moves and the behaviour hash does
-// not, the page clears without a re-read (`--write` records it). When the
+// not, the page clears without a re-read (`--write` records it). Both the
+// check and `--write` print these rules as the "moved, cleared" list: a
+// behaviour change that no example or test configuration exercises clears
+// silently, so a release reviews that list against its CHANGELOG. When the
 // behaviour hash moves, the page is stale whatever the source: re-read it and
 // record it with `--reread`. A rule with no finding to compare (no example and
 // no finding on its vendors' test configurations) does not clear: a moved
@@ -483,8 +486,13 @@ export interface Evidence {
 
 /** The trees that hold test configurations, relative to the repository root. */
 export const TEST_CONFIGURATION_ROOTS = ['packages/core/test/fixtures', 'packages/rules-default/test/fixtures', 'tests/fixtures/site'] as const;
-/** Files in those trees that are not configurations (manifests, notes). */
-const NOT_A_CONFIGURATION = /\.(?:json|ya?ml|md|mjs|ts)$/i;
+/**
+ * Files in those trees that are not configurations: the manifests, by path,
+ * so a configuration written as JSON or YAML is never left out for its
+ * extension. Dotfiles and Markdown notes are not configurations either.
+ */
+const NOT_A_CONFIGURATION = new Set(['packages/core/test/fixtures/sanitize/planted/planted.json', 'tests/fixtures/site/samples.yaml']);
+const isConfigurationName = (name: string): boolean => !name.startsWith('.') && !name.toLowerCase().endsWith('.md');
 /**
  * Directories whose name is not a vendor id: the vendor their files belong
  * to, or null for a platform SentriFlow has no vendor for (those files are
@@ -525,7 +533,7 @@ export function testConfigurations(root: string, core: Engine['core']): Array<{ 
     const walk = (dir: string): string[] =>
         readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) => {
             const path = `${dir}/${e.name}`;
-            return e.isDirectory() ? walk(path) : e.isFile() && !NOT_A_CONFIGURATION.test(e.name) ? [path] : [];
+            return e.isDirectory() ? walk(path) : e.isFile() && isConfigurationName(e.name) && !NOT_A_CONFIGURATION.has(path) ? [path] : [];
         });
     const out: Array<{ path: string; vendor: string }> = [];
     for (const path of TEST_CONFIGURATION_ROOTS.filter((dir) => existsSync(join(root, dir))).flatMap(walk).sort(byString)) {
@@ -719,7 +727,8 @@ function staleReasons(committed: Readonly<Record<string, unknown>>, current: Rea
     for (const [id, now] of Object.entries(current)) {
         const was = committed[id];
         if (was === undefined) continue;
-        if (!isFingerprint(was) || was.behaviour !== now.behaviour) out.set(id, 'its findings changed');
+        if (!isFingerprint(was)) out.set(id, 'its committed entry is not a {source, behaviour} fingerprint');
+        else if (was.behaviour !== now.behaviour) out.set(id, 'its findings changed');
         else if (was.source !== now.source && noEvidence.has(id)) {
             out.set(id, 'its source moved and it has no finding to compare (no example, no finding on its vendor test configurations)');
         }
@@ -741,24 +750,33 @@ export function compareFingerprints(
     empty: readonly string[],
 ): { stale: string[]; moved: string[]; problems: string[] } {
     const reasons = staleReasons(committed, current, empty);
-    const stale = [...reasons].map(([id, why]) => rereadMessage(id, why));
-    const moved: string[] = [];
     const problems: string[] = [];
-    for (const [id, now] of Object.entries(current)) {
-        const was = committed[id];
-        if (was === undefined) problems.push(`content for ${id} has no fingerprint (${WRITE})`);
-        else if (!reasons.has(id) && isFingerprint(was) && was.source !== now.source) moved.push(`${id}: source moved, behaviour unchanged`);
-    }
+    for (const id of Object.keys(current)) if (committed[id] === undefined) problems.push(`content for ${id} has no fingerprint (${WRITE})`);
     for (const id of Object.keys(committed)) {
         if (!(id in current)) problems.push(`fingerprint for ${id} has no rule with checks or why: remove it (${WRITE})`);
     }
-    return { stale, moved, problems };
+    return {
+        stale: [...reasons].map(([id, why]) => rereadMessage(id, why)),
+        moved: movedCleared(committed, current, reasons).map(movedMessage),
+        problems,
+    };
+}
+
+const movedMessage = (id: string): string => `${id}: source moved, behaviour unchanged`;
+
+/** The rules whose source moved and whose behaviour did not, and which are not stale: they clear without a re-read. */
+function movedCleared(committed: Readonly<Record<string, unknown>>, current: Readonly<Record<string, Fingerprint>>, stale: ReadonlyMap<string, string>): string[] {
+    return Object.entries(current).flatMap(([id, now]) => {
+        const was = committed[id];
+        return !stale.has(id) && isFingerprint(was) && was.source !== now.source ? [id] : [];
+    });
 }
 
 /**
  * Updates the fingerprints file at `file` to `current`: records every entry
  * that is new or moved, removes surplus ones, and keeps the committed entry of
- * every stale rule unless `reread` names it. Returns the stale messages left.
+ * every stale rule unless `reread` names it. Returns the stale messages left
+ * and the rules recorded as moved, cleared (source moved, behaviour unchanged).
  * Throws, writing nothing, when `reread` names a rule with no fingerprint.
  */
 export function writeFingerprints(
@@ -766,17 +784,30 @@ export function writeFingerprints(
     current: Readonly<Record<string, Fingerprint>>,
     empty: readonly string[],
     reread: readonly string[] = [],
-): { written: number; stale: string[] } {
+): { written: number; stale: string[]; cleared: string[] } {
     const unknown = reread.filter((id) => !(id in current));
     if (unknown.length > 0) throw new SiteDataError(`--reread names rules with no checks or why: ${unknown.join(', ')}`);
     const committed: Record<string, unknown> = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {};
     const reviewed = new Set(reread);
-    const kept = [...staleReasons(committed, current, empty)].filter(([id]) => !reviewed.has(id));
+    const reasons = staleReasons(committed, current, empty);
+    const kept = [...reasons].filter(([id]) => !reviewed.has(id));
     const keep = new Set(kept.map(([id]) => id));
     const next: Record<string, unknown> = {};
     for (const id of Object.keys(current).sort(byString)) next[id] = keep.has(id) ? committed[id] : current[id];
     writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
-    return { written: Object.keys(next).length, stale: kept.map(([id, why]) => rereadMessage(id, why)) };
+    return { written: Object.keys(next).length, stale: kept.map(([id, why]) => rereadMessage(id, why)), cleared: movedCleared(committed, current, reasons) };
+}
+
+/**
+ * The moved, cleared list: rules whose source moved while their results on
+ * their examples and test configurations did not. A behaviour change those do
+ * not exercise clears silently, so a release reviews this list against its
+ * CHANGELOG.
+ */
+function printCleared(ids: readonly string[], out: (line: string) => void): void {
+    if (ids.length === 0) return;
+    out(`moved, cleared: ${ids.length} rules whose source moved and whose findings did not; review them against the CHANGELOG`);
+    for (const id of ids) out(`  ${movedMessage(id)}`);
 }
 
 /** Where the command line reads and writes, and prints. Injectable so tests can run it on a copy. */
@@ -801,6 +832,7 @@ export function cli(argv: string[], env: CliEnv): number {
     const { values } = parseArgs({ args: argv, options: { write: { type: 'boolean' }, reread: { type: 'string' }, evidence: { type: 'boolean' } } });
     const evidence = env.evidence ?? evidenceOf(env.engine);
     const empty = emptyEvidence(env.engine, env.content, evidence);
+    if (values.evidence && (values.write || values.reread !== undefined)) throw new SiteDataError('--evidence takes no other flag');
     if (values.evidence) {
         for (const id of empty) env.out(`${id}: no example and no finding on its vendor test configurations`);
         env.out(`fingerprints: ${empty.length} rules with empty evidence`);
@@ -810,18 +842,19 @@ export function cli(argv: string[], env: CliEnv): number {
     const current = computeFingerprints(env.engine, env.content, readSource, evidence);
     if (values.write) {
         const reread = (values.reread ?? '').split(',').map((id) => id.trim()).filter((id) => id !== '');
-        const { written, stale } = writeFingerprints(env.file, current, empty, reread);
+        const { written, stale, cleared } = writeFingerprints(env.file, current, empty, reread);
+        printCleared(cleared, env.out);
         for (const s of stale) env.err(s);
         env.out(`fingerprints: ${written} rules -> ${relative(env.engine.root, env.file).split(sep).join('/')}${stale.length > 0 ? `, ${stale.length} stale kept` : ''}`);
         return stale.length > 0 ? 1 : 0;
     }
     const committed = JSON.parse(readFileSync(env.file, 'utf8')) as Record<string, unknown>;
     const { stale, moved, problems } = compareFingerprints(committed, current, empty);
-    for (const m of moved) env.out(m);
+    printCleared(movedCleared(committed, current, staleReasons(committed, current, empty)), env.out);
     for (const p of [...problems, ...stale]) env.err(p);
     if (stale.length > 0 || problems.length > 0) return 1;
     const n = Object.keys(current).length;
-    env.out(moved.length > 0 ? `fingerprints: ${n - moved.length} rules match, ${moved.length} moved (record them with ${WRITE})` : `fingerprints: ${n} rules match`);
+    env.out(moved.length > 0 ? `fingerprints: ${n - moved.length} rules match, ${moved.length} moved, cleared (record them with ${WRITE})` : `fingerprints: ${n} rules match`);
     return 0;
 }
 

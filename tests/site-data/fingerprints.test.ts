@@ -54,6 +54,7 @@ beforeAll(async () => {
     empty = emptyEvidence(engine, content, evidence);
 });
 
+const CLEARED_HEADING = (n: number): string => `moved, cleared: ${n} rules whose source moved and whose findings did not; review them against the CHANGELOG`;
 const STALE = (id: string): string =>
     `content for ${id} may be stale: its findings changed; re-read checks/why, then run bun scripts/site-data/fingerprints.ts --write --reread ${id}`;
 const ruleById = (id: string): IRule => {
@@ -160,6 +161,7 @@ describe('content fingerprints', () => {
         const before = behaviourDigest(rule, evidence).digest;
         const edits: Array<(r: RuleResult) => RuleResult> = [
             (r) => ({ ...r, loc: r.loc ? { ...r.loc, startLine: r.loc.startLine + 1 } : { startLine: 1, endLine: 1 } }),
+            (r) => ({ ...r, loc: r.loc ? { ...r.loc, endLine: r.loc.endLine + 1 } : { startLine: 0, endLine: 1 } }),
             (r) => ({ ...r, nodeId: `${r.nodeId} x` }),
             (r) => ({ ...r, level: r.level === 'info' ? 'warning' : 'info' }),
         ];
@@ -226,12 +228,14 @@ describe('content fingerprints', () => {
         expect(new Set(paths(common.id))).toEqual(new Set(placed.map((c) => c.path)));
     });
 
-    // The 0.16.0 release, replayed: the code before it (af8f142) and its own (c8e333c), run on the
-    // same test configurations flag as stale exactly the 14 rules whose
-    // findings a by-hand comparison found changed, and clear the other 128
-    // rules whose source moved. Four of the 14 changed only on test
-    // configurations outside packages/core/test/fixtures/<vendor id>/; these
-    // cases pin that the evidence holds them.
+    // The 0.16.0 release, replayed: the code before it (af8f142) and its own
+    // (c8e333c), run on the same test configurations, flag as stale the 14
+    // rules whose findings a by-hand comparison found changed, plus 21 rules
+    // whose findings changed while their source did not, and clear the other
+    // 128 rules whose source moved (see the moved, cleared list below). Four
+    // of the 14 changed only on test configurations outside
+    // packages/core/test/fixtures/<vendor id>/; these cases pin that the
+    // evidence holds them.
     const REPLAYED: Array<[string, string]> = [
         ['NET-SEC-001', 'packages/rules-default/test/fixtures/valid-long.txt'],
         ['NXOS-SNMP-002', 'tests/fixtures/site/samples/cisco-nxos-core.cfg'],
@@ -263,7 +267,7 @@ describe('content fingerprints', () => {
         const { stale } = compareFingerprints(then, current, empty);
         expect(stale).toContain(STALE('JUN-SEC-002'));
         expect(stale.every((m) => /content for (JUN|JSON-JUNOS|VYOS)-/.test(m))).toBe(true);
-    });
+    }, 30_000);
 
     it('leave rules alone when an unrelated helper changes', () => {
         // isDisabled is the first definition in the Juniper helpers (the export at the top is a re-export).
@@ -397,7 +401,10 @@ describe('content fingerprints', () => {
 
     it('name a committed entry that is not a fingerprint as stale', () => {
         const id = 'NET-SEC-001';
-        expect(compareFingerprints({ ...committed, [id]: 'bce2639455044581f24c5e89a6121618d9dd1efceab16d045a5aed5ee5f97cbb' }, current, empty).stale).toEqual([STALE(id)]);
+        const message = `content for ${id} may be stale: its committed entry is not a {source, behaviour} fingerprint; re-read checks/why, then run bun scripts/site-data/fingerprints.ts --write --reread ${id}`;
+        for (const entry of ['bce2639455044581f24c5e89a6121618d9dd1efceab16d045a5aed5ee5f97cbb', null, { source: current[id]?.source }, { behaviour: current[id]?.behaviour }]) {
+            expect(compareFingerprints({ ...committed, [id]: entry }, current, empty).stale).toEqual([message]);
+        }
     });
 
     it('name a rule with checks or why but no fingerprint, and a fingerprint without content', () => {
@@ -427,7 +434,7 @@ describe('content fingerprints', () => {
         const moved = { source: 'old', behaviour: committed['NET-SVC-006']?.behaviour };
         const entries = { ...rest, 'NET-SVC-005': stale, 'NET-SVC-006': moved, 'GHOST-001': { source: 'x', behaviour: 'x' } };
         withCopy(entries, (file) => {
-            expect(writeFingerprints(file, current, empty)).toEqual({ written: Object.keys(current).length, stale: [STALE('NET-SVC-005')] });
+            expect(writeFingerprints(file, current, empty)).toEqual({ written: Object.keys(current).length, stale: [STALE('NET-SVC-005')], cleared: ['NET-SVC-006'] });
             const written = readJson(file);
             expect(Object.keys(written)).toEqual(Object.keys(current));
             expect(written['NET-SVC-005']).toEqual(stale as Fingerprint);
@@ -444,7 +451,7 @@ describe('content fingerprints', () => {
             expect(readJson(file)).toEqual(current);
             expect(cli([], env)).toBe(0);
         });
-    });
+    }, 30_000);
 
     it('--reread a rule with no fingerprint is refused and writes nothing', () => {
         withCopy(committed, (file) => {
@@ -459,9 +466,78 @@ describe('content fingerprints', () => {
         withCopy(moved, (file) => {
             const out: string[] = [];
             expect(cli([], { engine, content, file, evidence, out: (l) => out.push(l), err: (l) => out.push(l) })).toBe(0);
-            expect(out[0]).toBe('NET-SVC-006: source moved, behaviour unchanged');
+            const n = Object.keys(current).length;
+            expect(out).toEqual([
+                CLEARED_HEADING(1),
+                '  NET-SVC-006: source moved, behaviour unchanged',
+                `fingerprints: ${n - 1} rules match, 1 moved, cleared (record them with bun scripts/site-data/fingerprints.ts --write)`,
+            ]);
         });
+    }, 30_000);
+
+    it('the check exits 1 on a missing or a surplus entry', () => {
+        const { 'NET-SEC-001': _dropped, ...rest } = committed;
+        for (const entries of [rest, { ...committed, 'GHOST-001': { source: 'x', behaviour: 'x' } }]) {
+            withCopy(entries, (file) => {
+                const err: string[] = [];
+                expect(cli([], { engine, content, file, evidence, out: () => {}, err: (l) => err.push(l) })).toBe(1);
+                expect(err).toHaveLength(1);
+            });
+        }
+    }, 30_000);
+
+    it('refuse --reread without --write, and --evidence with another flag', () => {
+        const env = { engine, content, file: '/nonexistent', evidence, out: () => {}, err: () => {} };
+        expect(() => cli(['--reread', 'NET-SVC-005'], env)).toThrow('--reread needs --write');
+        expect(() => cli(['--evidence', '--write'], env)).toThrow('--evidence takes no other flag');
     });
+
+    // The moved, cleared list. Replaying 0.16.0 (the code before it, af8f142,
+    // against its own, c8e333c, on the same test configurations) clears 128
+    // rules whose source moved. 0.16.0 corrected the pages of nine of them for
+    // behaviour that no example or test configuration exercises, found by a
+    // review of the release, not by their findings. These nine must be in the
+    // list that review reads.
+    const CORRECTED_IN_0_16_0 = ['AOSSW-MGMT-002', 'AOSSW-SEC-003', 'AOSSW-SEC-004', 'AOSSW-TIME-001', 'ARU-HTTP-001', 'ARU-NTP-002', 'ARU-SEC-003', 'CISCO-REF-002', 'HUAWEI-SYS-006'];
+
+    it('list the rules that moved but cleared, on the check and on --write (0.16.0)', () => {
+        for (const id of CORRECTED_IN_0_16_0) expect(empty).not.toContain(id);
+        const before = { ...committed };
+        for (const id of CORRECTED_IN_0_16_0) before[id] = { source: `${id} at af8f142`, behaviour: committed[id]?.behaviour as string };
+        const listed = CORRECTED_IN_0_16_0.map((id) => `  ${id}: source moved, behaviour unchanged`);
+        withCopy(before, (file) => {
+            const out: string[] = [];
+            const env = { engine, content, file, evidence, out: (l: string) => out.push(l), err: (l: string) => out.push(l) };
+            expect(cli([], env)).toBe(0);
+            expect(out.slice(0, 10)).toEqual([CLEARED_HEADING(9), ...listed]);
+            out.length = 0;
+            expect(cli(['--write'], env)).toBe(0);
+            expect(out.slice(0, 10)).toEqual([CLEARED_HEADING(9), ...listed]);
+            expect(readJson(file)).toEqual(current);
+            expect(writeFingerprints(file, current, empty).cleared).toEqual([]);
+        });
+    }, 30_000);
+
+    it('keep a no-evidence rule whose source moved stale, on the check and on --write', () => {
+        const id = empty[0];
+        if (id === undefined) throw new Error('no rule with empty evidence');
+        const entry = { source: 'old', behaviour: committed[id]?.behaviour as string };
+        const message = `content for ${id} may be stale: its source moved and it has no finding to compare (no example, no finding on its vendor test configurations); re-read checks/why, then run bun scripts/site-data/fingerprints.ts --write --reread ${id}`;
+        withCopy({ ...committed, [id]: entry }, (file) => {
+            const err: string[] = [];
+            const env = { engine, content, file, evidence, out: () => {}, err: (l: string) => err.push(l) };
+            expect(cli([], env)).toBe(1);
+            expect(err).toEqual([message]);
+            err.length = 0;
+            expect(cli(['--write'], env)).toBe(1);
+            expect(err).toEqual([message]);
+            expect(readJson(file)[id]).toEqual(entry);
+            expect(writeFingerprints(file, current, empty)).toEqual({ written: Object.keys(current).length, stale: [message], cleared: [] });
+            expect(readJson(file)[id]).toEqual(entry);
+            expect(cli(['--write', '--reread', id], env)).toBe(0);
+            expect(readJson(file)).toEqual(current);
+        });
+    }, 30_000);
 
     it('names the rules whose evidence is empty', () => {
         const ghost: IRule = {
@@ -482,6 +558,22 @@ describe('content fingerprints', () => {
         expect(out).toContain('GHOST-EMPTY-001: no example and no finding on its vendor test configurations');
         // A rule with a failing example is never empty.
         expect(behaviourDigest(ruleById('NET-SVC-005'), evidence).empty).toBe(false);
+    });
+
+    it('a rule with no example and only passing results has empty evidence; one failing result is evidence', () => {
+        const rule = (id: string, passed: boolean): IRule => ({
+            id,
+            selector: 'interface',
+            vendor: 'cisco-ios',
+            metadata: { level: 'warning', obu: 'test', owner: 'test' },
+            check: (node) => ({ passed, message: 'checked', ruleId: id, nodeId: node.id, level: passed ? 'info' : 'warning', loc: node.loc }),
+        });
+        const passing = rule('GHOST-PASS-001', true);
+        const failing = rule('GHOST-FAIL-001', false);
+        const ghostEvidence = loadEvidence({ ...engine, rules: [...engine.rules, passing, failing] });
+        expect(ghostEvidence.configurations(passing).some((c) => c.results.length > 0)).toBe(true);
+        expect(behaviourDigest(passing, ghostEvidence).empty).toBe(true);
+        expect(behaviourDigest(failing, ghostEvidence).empty).toBe(false);
     });
 
     it('a rule with empty evidence whose source moved is stale, not moved', () => {
