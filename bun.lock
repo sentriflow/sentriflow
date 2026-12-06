@@ -100,7 +100,7 @@
     },
     "packages/vscode": {
       "name": "sentriflow-vscode",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "devDependencies": {
         "@sentriflow/core": "workspace:*",
         "@sentriflow/rules-default": "workspace:*",
