@@ -7,4 +7,4 @@ sources:
   - title: "AOS-8 CLI Reference Guide: wlan virtual-ap aaa-profile, pp. 3952-3953"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
 topic: virtual-ap-aaa-profile
-knownIssue: "A virtual AP profile without an aaa-profile line is reported as having no AAA profile, although HPE's AOS 8 CLI reference lists default as the default AAA profile of a virtual AP (p. 3953)."
+knownIssue: "A virtual AP profile without an aaa-profile line is reported as having no AAA profile, although the aaa-profile entry in HPE's AOS 8 CLI reference ends with the value default, which by the layout of its tables is the default (p. 3953)."

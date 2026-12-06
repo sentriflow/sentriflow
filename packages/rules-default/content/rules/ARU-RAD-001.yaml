@@ -4,7 +4,7 @@ checks: |
 
   On AOS-CX, HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 gives `radius-server host <address> [key {plaintext | ciphertext} <passkey>] ... [vrf <vrf>]`. A server without a key of its own uses the global passkey set with `radius-server key`, and with neither the switch does not contact the server (pp. 161-163). The global passkey is empty by default; without it and without per-server keys, the switch cannot authenticate by RADIUS and relies on what `aaa authentication login` sets (p. 177). `radius-server host <address> tls` adds a RadSec server, and the guide says its shared key is set to `radsec` (pp. 171-172); the rule still reports such a host when no key is written on its line and the configuration has no global key.
 
-  On AOS-Switch, the AOS-S 16.11 Access Security Guide for the 3810M and 5400R gives `radius-server host <address> [key <key-string>]` or `[encrypted-key <key-string>]` for a key that one server needs in place of the global one (pp. 342-343), and `radius-server key <global-key-string>` or `encrypted-key` for the global key, which is null by default and optional when every server has its own (pp. 344-345). The same guide says RADIUS keys are not shown in the configuration in the factory default state, and are shown once `include-credentials` is on (pp. 29, 31). The rule does not read `include-credentials`: a host whose key is set but not shown is reported like a host with no key.
+  On AOS-Switch, the AOS-S 16.11 Access Security Guide for the 3810M and 5400R gives `radius-server host <address> [key <key-string>]` or `[encrypted-key <key-string>]` for a key that one server needs in place of the global one (pp. 342-343), and `radius-server key <global-key-string>` or `encrypted-key` for the global key, which is null by default and optional when every server has its own (pp. 344-345). The same guide is not consistent on whether server keys appear in a configuration without `include-credentials`: its table of storage states shows RADIUS and TACACS+ keys as not displayed in the configuration by default and displayed once `include-credentials` is on (pp. 29, 31), while its own TACACS+ example without `include-credentials` shows both keys in quotes in `show running-config` (pp. 308-309). The rule does not read `include-credentials` and judges only what is written on the lines: a host printed with its key passes, and a host printed without it is reported like a host with no key.
 
   ArubaOS (WLC) is in the rule's vendor list, but the AOS-8 CLI Reference Guide sets up a RADIUS server as a profile, `aaa authentication-server radius <name>` with `host` and `key` lines (pp. 38-39), and the rule gives no result on such a profile. ARUWLC-AAA-002 checks the profile's `key` line.
 why: |
@@ -24,6 +24,8 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
   - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): switch storage states, p. 31"
     url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): TACACS+ key configuration without include-credentials, pp. 308-309"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
   - title: "AOS-8 CLI Reference Guide: aaa authentication-server radius, pp. 38-39"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
   - title: "RFC 2865: Remote Authentication Dial In User Service (RADIUS)"
@@ -32,4 +34,4 @@ checked:
   against: https://www.rfc-editor.org/rfc/rfc2865
   date: 2026-12-06
 topic: radius-shared-secret
-knownIssue: "A keyed server is reported as keyless in an AOS-Switch configuration saved without include-credentials, since HPE's AOS-S 16.11 Access Security Guide says RADIUS keys are left out of the configuration by default (pp. 29, 31), and an AOS-CX RadSec host (radius-server host ... tls) is reported although HPE's AOS-CX 10.13 Security Guide says its shared key is set to radsec (p. 172)."
+knownIssue: "An AOS-CX RadSec host (radius-server host ... tls) in a configuration with no global key is reported as having no key, although HPE's AOS-CX 10.13 Security Guide says the shared key of a RadSec server is set to radsec (p. 172)."

@@ -4,7 +4,7 @@ checks: |
 
   On AOS-CX, HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 gives `tacacs-server host <address> [key {plaintext | ciphertext} <passkey>] ... [vrf <vrf>]`. A server without a key of its own uses the global passkey set with `tacacs-server key`, and with neither the switch does not contact the server (pp. 219-221). The global passkey is empty by default; without it and without per-server keys, the switch cannot authenticate by TACACS+ and relies on what `aaa authentication login` sets (pp. 221-222).
 
-  On AOS-Switch, the AOS-S 16.11 Access Security Guide for the 3810M and 5400R gives `tacacs-server host <address> [key <key-string>]` and a global `tacacs-server key <key-string>`. It calls the key optional, says it must match the key set on the server, and says the switch uses the global key only for servers without a key of their own. It also warns that when a TACACS+ server has no key, configuring a key for it on the switch, global or per server, blocks authentication through that server (pp. 303-304), so the key this rule asks for has to be set on the server as well as on the switch. Its `show running-config` sample, taken with `include-credentials` on, lists `tacacs-server host ... key "..."` (p. 307). The same guide says TACACS+ keys are not shown in the configuration in the factory default state, and are shown once `include-credentials` is on (pp. 29, 31). The rule does not read `include-credentials`: a host whose key is set but not shown is reported like a host with no key.
+  On AOS-Switch, the AOS-S 16.11 Access Security Guide for the 3810M and 5400R gives `tacacs-server host <address> [key <key-string>]` and a global `tacacs-server key <key-string>`. It calls the key optional, says it must match the key set on the server, and says the switch uses the global key only for servers without a key of their own. It also warns that when a TACACS+ server has no key, configuring a key for it on the switch, global or per server, blocks authentication through that server (pp. 303-304), so the key this rule asks for has to be set on the server as well as on the switch. Its `show running-config` sample, taken with `include-credentials` on, lists `tacacs-server host ... key "..."` (p. 307). The same guide is not consistent on whether server keys appear in a configuration without `include-credentials`: its table of storage states shows RADIUS and TACACS+ keys as not displayed in the configuration by default and displayed once `include-credentials` is on (pp. 29, 31), while its own TACACS+ example without `include-credentials` shows both keys in quotes in `show running-config` (pp. 308-309). The rule does not read `include-credentials` and judges only what is written on the lines: a host printed with its key passes, as in that example, and a host printed without it is reported like a host with no key.
 
   ArubaOS (WLC) is in the rule's vendor list, but the AOS-8 CLI Reference Guide sets up a TACACS+ server as a profile, `aaa authentication-server tacacs <server>` with `host` and `key` lines (pp. 42-43), and the rule gives no result on such a profile. No other rule reads that profile's `key` line.
 why: |
@@ -20,6 +20,8 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
   - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): TACACS+ key example, show running-config, p. 307"
     url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): TACACS+ key configuration without include-credentials, pp. 308-309"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
   - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): include-credentials, p. 29"
     url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
   - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): switch storage states, p. 31"
@@ -32,4 +34,3 @@ checked:
   against: https://www.rfc-editor.org/rfc/rfc8907
   date: 2026-12-06
 topic: tacacs-shared-secret
-knownIssue: "A keyed server is reported as keyless in an AOS-Switch configuration saved without include-credentials, since HPE's AOS-S 16.11 Access Security Guide says TACACS+ keys are left out of the configuration by default (pp. 29, 31)."

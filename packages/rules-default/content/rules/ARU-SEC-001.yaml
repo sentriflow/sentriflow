@@ -25,3 +25,4 @@ sources:
 checked:
   against: https://www.rfc-editor.org/rfc/rfc4251
   date: 2026-12-04
+topic: ssh-service

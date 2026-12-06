@@ -9,4 +9,4 @@ sources:
   - title: "AOS-8 User Guide: Virtual AP Profile Parameters (Table 98), p. 562"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
 topic: virtual-ap-vlan
-knownIssue: "A virtual AP profile without a vlan line is reported as having no VLAN, although HPE's AOS 8 CLI reference lists 1 as the default VLAN of a virtual AP (p. 3965)."
+knownIssue: "A virtual AP profile without a vlan line is reported as having no VLAN, although the vlan entry of a virtual AP in HPE's AOS 8 CLI reference ends with the value 1, which by the layout of its tables is the default (p. 3965)."

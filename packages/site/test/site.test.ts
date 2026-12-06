@@ -1193,7 +1193,7 @@ describe('known issues (review I7)', () => {
   const catalogue = read('rules/index.html');
 
   test('the data marks the rules that carry a known issue, and they keep their pages and rows', () => {
-    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'AOSSW-L2-002', 'AOSSW-MGMT-001', 'AOSSW-STP-001', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARU-TAC-001', 'ARUWLC-RF-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CUM-CMD-001', 'CUM-CMD-002', 'JUN-MGMT-008']);
+    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'AOSSW-L2-002', 'AOSSW-MGMT-001', 'AOSSW-STP-001', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CUM-CMD-001', 'CUM-CMD-002', 'JUN-MGMT-008']);
     for (const r of known) expect(existsSync(join(DIST, pageFile(`/rules/${r.id}/`)))).toBe(true);
   });
 
