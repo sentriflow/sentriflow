@@ -210,15 +210,14 @@ const instanceProtocols = (nodes: readonly ConfigNode[]): Set<string> => {
  * the template of a subscriber's routing instance). `main`: the top-level
  * stanza, a logical system's or a tenant system's, or one elsewhere.
  * `siblings` are the statements of the same instance (its `protocols`),
- * `instances` the routing instances defined beside a main stanza (for the
- * device, also those of its dynamic profiles), and `outer` for an instance
- * the statements of the device or the logical system whose number it uses
- * (none for a tenant system).
+ * `device` is true for a main stanza among the device's own statements, and
+ * `outer` for an instance the statements of the device or the logical system
+ * whose number it uses (none for a tenant system).
  */
 interface RoutingOptionsPlace {
   kind: 'main' | 'instance';
   siblings: ConfigNode[];
-  instances: ConfigNode[];
+  device: boolean;
   /** Instance name for messages: "CUST", "CUST (logical system LS1)". */
   name: string;
   outer?: ConfigNode[];
@@ -226,14 +225,50 @@ interface RoutingOptionsPlace {
   outerLabel: string;
 }
 
+/**
+ * Per-run state of the routing-options rules, keyed on the run's Context.
+ * This relies on one Context per run: RuleEngine.run builds a new Context for
+ * each run and passes that object to every check of the run, over a tree that
+ * does not change while the run lasts. A caller that keeps a Context and
+ * changes the tree gets the answers for the tree as it was. Each entry is
+ * read once per run, so a check costs no more when the device's statements,
+ * its routing-options stanzas or its routing instances number in thousands.
+ */
+interface RoutingRun {
+  /** The device's statements (`topLevelNodes`). */
+  topLevel: ConfigNode[];
+  /** Per outer statement list (the device's, a logical system's): whether a routing-options there sets autonomous-system. */
+  outerAs: Map<readonly ConfigNode[], boolean>;
+  /** Per statement list of a main stanza: what JUN-BGP-002 judges it by. */
+  mainBgp: Map<readonly ConfigNode[], MainBgp>;
+}
+
+const routingRuns = new WeakMap<Context, RoutingRun>();
+
+const routingRun = (context: Context): RoutingRun => {
+  let run = routingRuns.get(context);
+  if (!run) {
+    run = { topLevel: topLevelNodes(context), outerAs: new Map(), mainBgp: new Map() };
+    routingRuns.set(context, run);
+  }
+  return run;
+};
+
 const routingInstancesIn = (nodes: readonly ConfigNode[]): ConfigNode[] =>
   nodes
     .filter((n) => equalsIgnoreCase(bareId(n), 'routing-instances'))
     .flatMap((n) => n.children.filter((c) => c.type !== 'comment'));
 
+/** The routing instances defined beside a main stanza; the device's include those its dynamic profiles create. */
+const instancesBeside = (siblings: readonly ConfigNode[], device: boolean): ConfigNode[] => {
+  const profiles = device ? siblings.filter((n) => equalsIgnoreCase(bareId(n), 'dynamic-profiles')).flatMap((n) => n.children) : [];
+  return [...routingInstancesIn(siblings), ...profiles.flatMap((profile) => routingInstancesIn(profile.children))];
+};
+
 const routingOptionsPlace = (node: ConfigNode, context: Context): RoutingOptionsPlace => {
   const path = enclosingBlocks(node, context).filter((n) => n.type !== 'virtual_root');
-  const place: RoutingOptionsPlace = { kind: 'main', siblings: [], instances: [], name: '', outerLabel: 'the top-level routing-options' };
+  const run = routingRun(context);
+  const place: RoutingOptionsPlace = { kind: 'main', siblings: [], device: false, name: '', outerLabel: 'the top-level routing-options' };
   let prefix: ConfigNode[] = [];
   let rest = path;
   const head = path[0] ? bareId(path[0]).toLowerCase() : '';
@@ -248,23 +283,20 @@ const routingOptionsPlace = (node: ConfigNode, context: Context): RoutingOptions
   // A logical system has its own main instance; a dynamic profile's routing
   // instance is created on the device, beside the top-level one.
   const ownMain = head === 'logical-systems';
-  const outer = ownMain && system ? system.children : topLevelNodes(context);
+  const outer = ownMain && system ? system.children : run.topLevel;
   const instanceNode = rest[1];
   if (rest.length === 2 && instanceNode && equalsIgnoreCase(bareId(rest[0] ?? instanceNode), 'routing-instances')) {
     return {
       kind: 'instance',
       siblings: instanceNode.children,
-      instances: [],
+      device: false,
       name: system ? `${bareId(instanceNode)} (${systemLabel})` : bareId(instanceNode),
       outer: head === 'tenants' ? undefined : outer,
       outerLabel: ownMain ? `the routing-options of ${systemLabel}` : 'the top-level routing-options',
     };
   }
   const parent = path.at(-1);
-  const siblings = parent ? parent.children : topLevelNodes(context);
-  // The device's routing instances include those its dynamic profiles create.
-  const profiles = parent ? [] : siblings.filter((n) => equalsIgnoreCase(bareId(n), 'dynamic-profiles')).flatMap((n) => n.children);
-  return { ...place, siblings, instances: [...routingInstancesIn(siblings), ...profiles.flatMap((profile) => routingInstancesIn(profile.children))] };
+  return { ...place, siblings: parent ? parent.children : run.topLevel, device: !parent };
 };
 
 /**
@@ -656,26 +688,48 @@ export const JunosBgpRouterId: IRule = {
   },
 };
 
-/**
- * Per run, whether each outer `routing-options` stanza (the device's or a
- * logical system's) sets autonomous-system. Every routing instance without a
- * number of its own asks this of the same stanza, which can hold thousands of
- * routes, so it is read once per run instead of once per instance.
- */
-const outerAsByRun = new WeakMap<Context, Map<ConfigNode, boolean>>();
+/** True when a routing-options stanza sets autonomous-system. */
+const setsAs = (stanza: ConfigNode): boolean => hasStatement(stanza, 'autonomous-system', /^autonomous-system \S+/i);
 
-const outerSetsAs = (context: Context, stanza: ConfigNode, read: (stanza: ConfigNode) => boolean): boolean => {
-  let known = outerAsByRun.get(context);
-  if (!known) {
-    known = new Map();
-    outerAsByRun.set(context, known);
-  }
-  let sets = known.get(stanza);
+/** Whether a routing-options stanza in `outer` (the device's or a logical system's statements) sets autonomous-system, read once per run. */
+const outerSetsAs = (run: RoutingRun, outer: readonly ConfigNode[]): boolean => {
+  let sets = run.outerAs.get(outer);
   if (sets === undefined) {
-    sets = read(stanza);
-    known.set(stanza, sets);
+    sets = statementsNamed(outer, 'routing-options').some((stanza) => setsAs(stanza) || /^routing-options autonomous-system \S+/i.test(bareId(stanza)));
+    run.outerAs.set(outer, sets);
   }
   return sets;
+};
+
+/** What JUN-BGP-002 judges the main routing-options stanzas of one statement list by. */
+interface MainBgp {
+  /** BGP runs in the statements themselves. */
+  ownBgp: boolean;
+  /** BGP runs in a routing instance defined beside them. */
+  bgpInstances: boolean;
+  /** Routing instances running BGP without routing-options of their own, and their names. */
+  relying: ConfigNode[];
+  names: string;
+  /** Every BGP session involved takes its AS from local-as; worked out when first needed. */
+  localAsOnly?: boolean;
+}
+
+/** The MainBgp of a main stanza's statements, read once per run. */
+const mainBgpOf = (run: RoutingRun, place: RoutingOptionsPlace): MainBgp => {
+  let main = run.mainBgp.get(place.siblings);
+  if (!main) {
+    const bgpInstances = instancesBeside(place.siblings, place.device).filter((instance) => instanceProtocols(instance.children).has('bgp'));
+    // Instances with routing-options of their own are judged at that stanza.
+    const relying = bgpInstances.filter((instance) => statementsNamed(instance.children, 'routing-options').length === 0);
+    main = {
+      ownBgp: instanceProtocols(place.siblings).has('bgp'),
+      bgpInstances: bgpInstances.length > 0,
+      relying,
+      names: relying.map((instance) => bareId(instance)).join(', '),
+    };
+    run.mainBgp.set(place.siblings, main);
+  }
+  return main;
 };
 
 /**
@@ -703,18 +757,17 @@ export const JunosBgpAsNumber: IRule = {
     // BGP runs where a `protocols` block of the device, a logical system or a
     // routing instance has `bgp`; an SRX zone's `host-inbound-traffic
     // protocols { bgp; }` only accepts BGP traffic.
-    const hasAs = (stanza: ConfigNode): boolean => hasStatement(stanza, 'autonomous-system', /^autonomous-system \S+/i);
     const place = routingOptionsPlace(node, context);
+    const run = routingRun(context);
     if (place.kind === 'instance') {
       if (!instanceProtocols(place.siblings).has('bgp')) {
         return passResult('JUN-BGP-002', node, `Routing instance ${place.name} runs no BGP.`);
       }
-      if (hasAs(node)) return passResult('JUN-BGP-002', node, 'Autonomous-system is configured.');
+      if (setsAs(node)) return passResult('JUN-BGP-002', node, 'Autonomous-system is configured.');
       // A routing instance without its own number uses the main instance's
       // ("the global AS number defined in the master instance", Juniper,
       // Autonomous Systems for BGP Sessions).
-      const outerAs = (stanza: ConfigNode): boolean => hasAs(stanza) || /^routing-options autonomous-system \S+/i.test(bareId(stanza));
-      if (place.outer && statementsNamed(place.outer, 'routing-options').some((stanza) => outerSetsAs(context, stanza, outerAs))) {
+      if (place.outer && outerSetsAs(run, place.outer)) {
         return passResult('JUN-BGP-002', node, `Routing instance ${place.name} sets no autonomous-system; the one in ${place.outerLabel} applies.`);
       }
       // Sessions that all take their AS from local-as run (Junos commits it),
@@ -740,20 +793,18 @@ export const JunosBgpAsNumber: IRule = {
         'error'
       );
     }
-    const ownBgp = instanceProtocols(place.siblings).has('bgp');
-    const bgpInstances = place.instances.filter((instance) => instanceProtocols(instance.children).has('bgp'));
-    // Instances with routing-options of their own are judged at that stanza.
-    const relying = bgpInstances.filter((instance) => statementsNamed(instance.children, 'routing-options').length === 0);
+    const main = mainBgpOf(run, place);
+    const { ownBgp, relying, names } = main;
     if (!ownBgp && relying.length === 0) {
       return passResult(
         'JUN-BGP-002',
         node,
-        bgpInstances.length > 0 ? 'BGP runs only in routing instances with routing-options of their own, which are judged there.' : 'BGP not configured.'
+        main.bgpInstances ? 'BGP runs only in routing instances with routing-options of their own, which are judged there.' : 'BGP not configured.'
       );
     }
-    if (!hasAs(node)) {
-      const names = relying.map((instance) => bareId(instance)).join(', ');
-      if ((!ownBgp || bgpLocalAsEverywhere(place.siblings)) && relying.every((instance) => bgpLocalAsEverywhere(instance.children))) {
+    if (!setsAs(node)) {
+      main.localAsOnly ??= (!ownBgp || bgpLocalAsEverywhere(place.siblings)) && relying.every((instance) => bgpLocalAsEverywhere(instance.children));
+      if (main.localAsOnly) {
         return failResult(
           'JUN-BGP-002',
           node,
