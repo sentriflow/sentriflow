@@ -66,6 +66,79 @@ interface CompiledScope {
 }
 
 /**
+ * The top-level statements of a configuration: the AST roots, with the
+ * content of virtual roots (statements the parser grouped without a block
+ * header) in their place. The statements a selector picks do not depend on
+ * the node being checked, so each selector's answer is kept for the AST.
+ */
+class TopLevelStatements {
+    private readonly nodes: ConfigNode[] = [];
+    /** Each node's id in selector form (same index as `nodes`). */
+    private readonly texts: string[] = [];
+    private readonly bySelector = new Map<string, readonly ConfigNode[]>();
+
+    constructor(ast: readonly ConfigNode[]) {
+        const add = (nodes: readonly ConfigNode[]): void => {
+            for (const node of nodes) {
+                if (node.type === 'virtual_root') {
+                    add(node.children);
+                } else {
+                    this.nodes.push(node);
+                    this.texts.push(selectorText(node.id));
+                }
+            }
+        };
+        add(ast);
+    }
+
+    /** Statements whose id starts with `selector`, compared like a child selector (`idMatchesSelector` in engine/selector.ts). */
+    matching(selector: string): readonly ConfigNode[] {
+        const prefix = selectorText(selector);
+        let found = this.bySelector.get(prefix);
+        if (!found) {
+            const picked: ConfigNode[] = [];
+            this.texts.forEach((text, i) => {
+                const node = this.nodes[i];
+                if (node && text.startsWith(prefix)) picked.push(node);
+            });
+            found = picked;
+            this.bySelector.set(prefix, found);
+        }
+        return found;
+    }
+}
+
+/** The top-level statements of each AST, computed once per AST. */
+const topLevelCache = new WeakMap<readonly ConfigNode[], TopLevelStatements>();
+
+function topLevelStatements(ast: readonly ConfigNode[]): TopLevelStatements {
+    let statements = topLevelCache.get(ast);
+    if (!statements) {
+        statements = new TopLevelStatements(ast);
+        topLevelCache.set(ast, statements);
+    }
+    return statements;
+}
+
+/** Whether a check tree holds a top-level check. */
+function usesTopLevel(check: JsonCheck): boolean {
+    switch (check.type) {
+        case 'top_level_exists':
+        case 'top_level_not_exists':
+        case 'top_level_matches':
+        case 'top_level_contains':
+            return true;
+        case 'and':
+        case 'or':
+            return check.conditions.some(usesTopLevel);
+        case 'not':
+            return usesTopLevel(check.condition);
+        default:
+            return false;
+    }
+}
+
+/**
  * Compiles JSON rules into executable IRule objects.
  */
 export class JsonRuleCompiler {
@@ -130,6 +203,8 @@ export class JsonRuleCompiler {
         this.prepareCheck(jsonRule.check, jsonRule.id, '/check');
         const locate = this.prepareLocate(jsonRule);
         const scope = this.prepareScope(jsonRule);
+        const readsTopLevel =
+            usesTopLevel(jsonRule.check) || (locate?.where !== undefined && usesTopLevel(locate.where));
 
         return {
             id: jsonRule.id,
@@ -148,9 +223,11 @@ export class JsonRuleCompiler {
                 let passed: boolean;
                 let reported = node;
                 try {
-                    passed = !this.evaluateCheck(jsonRule.check, node);
+                    const ast = readsTopLevel ? ctx?.getAst?.() : undefined;
+                    const statements = ast ? topLevelStatements(ast) : undefined;
+                    passed = !this.evaluateCheck(jsonRule.check, node, statements);
                     if (!passed && locate) {
-                        reported = this.locateNode(node, locate) ?? node;
+                        reported = this.locateNode(node, locate, statements) ?? node;
                     }
                 } catch (error) {
                     return abortedRuleResult(jsonRule.id, node, error, locOf(node));
@@ -251,13 +328,17 @@ export class JsonRuleCompiler {
      * id starts with the locate selector (compared as in {@link getMatchingChildren})
      * and, with `where`, satisfies it.
      */
-    private locateNode(node: ConfigNode, locate: CompiledLocate): ConfigNode | undefined {
+    private locateNode(
+        node: ConfigNode,
+        locate: CompiledLocate,
+        statements: TopLevelStatements | undefined
+    ): ConfigNode | undefined {
         const stack: ConfigNode[] = [...node.children].reverse();
         let candidate = stack.pop();
         while (candidate) {
             if (
                 selectorText(candidate.id).startsWith(locate.selector) &&
-                (locate.where === undefined || this.evaluateCheck(locate.where, candidate))
+                (locate.where === undefined || this.evaluateCheck(locate.where, candidate, statements))
             ) {
                 return candidate;
             }
@@ -284,6 +365,7 @@ export class JsonRuleCompiler {
             case 'match':
             case 'not_match':
             case 'child_matches':
+            case 'top_level_matches':
                 try {
                     this.getRegex(check.pattern, check.flags);
                 } catch (error) {
@@ -318,6 +400,9 @@ export class JsonRuleCompiler {
             case 'child_exists':
             case 'child_not_exists':
             case 'child_contains':
+            case 'top_level_exists':
+            case 'top_level_not_exists':
+            case 'top_level_contains':
                 return;
             default:
                 fail(`unknown check type '${String((check as { type?: unknown }).type)}'`);
@@ -326,8 +411,16 @@ export class JsonRuleCompiler {
 
     /**
      * Evaluate a check condition against a node.
+     *
+     * @param statements The configuration's top-level statements, or
+     *        undefined when the check runs without the AST (a top-level check
+     *        then throws, so the result is reported as aborted)
      */
-    private evaluateCheck(check: JsonCheck, node: ConfigNode): boolean {
+    private evaluateCheck(
+        check: JsonCheck,
+        node: ConfigNode,
+        statements: TopLevelStatements | undefined
+    ): boolean {
         switch (check.type) {
             case 'match':
                 return this.evaluateMatch(check.pattern, check.flags, node);
@@ -353,6 +446,22 @@ export class JsonRuleCompiler {
             case 'child_contains':
                 return this.childContains(node, check.selector, check.text);
 
+            case 'top_level_exists':
+                return this.topLevelMatching(check, statements).length > 0;
+
+            case 'top_level_not_exists':
+                return this.topLevelMatching(check, statements).length === 0;
+
+            case 'top_level_matches': {
+                const regex = this.getRegex(check.pattern, check.flags);
+                return this.topLevelMatching(check, statements).some((s) => testRulePattern(regex, s.id));
+            }
+
+            case 'top_level_contains': {
+                const textLower = check.text.toLowerCase();
+                return this.topLevelMatching(check, statements).some((s) => s.id.toLowerCase().includes(textLower));
+            }
+
             case 'helper':
                 return this.evaluateHelper(check, node);
 
@@ -360,13 +469,13 @@ export class JsonRuleCompiler {
                 return this.evaluator.evaluate(check.expr, node);
 
             case 'and':
-                return check.conditions.every((c) => this.evaluateCheck(c, node));
+                return check.conditions.every((c) => this.evaluateCheck(c, node, statements));
 
             case 'or':
-                return check.conditions.some((c) => this.evaluateCheck(c, node));
+                return check.conditions.some((c) => this.evaluateCheck(c, node, statements));
 
             case 'not':
-                return !this.evaluateCheck(check.condition, node);
+                return !this.evaluateCheck(check.condition, node, statements);
 
             default:
                 // Rejected at load time; reaching this means the rule was altered
@@ -379,6 +488,21 @@ export class JsonRuleCompiler {
      */
     private evaluateMatch(pattern: string, flags: string | undefined, node: ConfigNode): boolean {
         return testRulePattern(this.getRegex(pattern, flags), node.id);
+    }
+
+    /**
+     * Top-level statements whose id starts with the check's selector (compared
+     * as for child checks).
+     * @throws when the top-level statements are not known (no AST in the context)
+     */
+    private topLevelMatching(
+        check: { type: string; selector: string },
+        statements: TopLevelStatements | undefined
+    ): readonly ConfigNode[] {
+        if (!statements) {
+            throw new Error(`'${check.type}' needs the configuration's top-level statements, which only the engine provides`);
+        }
+        return statements.matching(check.selector);
     }
 
     /**

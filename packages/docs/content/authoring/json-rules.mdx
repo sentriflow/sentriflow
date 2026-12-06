@@ -1,6 +1,6 @@
 ---
 title: "JSON Rule Authoring: Custom Network Validation Rules"
-description: "Create custom network configuration validation rules in JSON without writing code. Learn the rule schema, check types (match, child_exists, helper, expr), vendor targeting, severity levels, and deployment."
+description: "Create custom network configuration validation rules in JSON without writing code. Learn the rule schema, check types (match, child_exists, top_level_exists, helper, expr), vendor targeting, severity levels, and deployment."
 ---
 
 import { Callout, Steps, Tabs } from 'nextra/components'
@@ -144,6 +144,44 @@ Child checks look at the node's direct children. `selector` is a case-insensitiv
   "flags": "i"
 }
 ```
+
+### Top-level checks
+
+Top-level checks look at the statements at the top of the configuration, outside every block, whichever node the rule matched. Use them when a global statement changes what a block should hold, such as a global default that a port inherits. The statements are the roots of the parsed configuration; where the parser grouped plain top-level lines under a virtual root, those lines count as top-level statements. The matched node is one of them when it is itself top level. `selector` is compared like a child selector.
+
+| Type | True when |
+|------|-----------|
+| `top_level_exists` | A top-level statement starts with `selector` |
+| `top_level_not_exists` | No top-level statement starts with `selector` |
+| `top_level_matches` | A top-level statement starting with `selector` matches `pattern` (optional `flags`) |
+| `top_level_contains` | A top-level statement starting with `selector` contains `text` |
+
+This rule reports an access port without PortFast, unless `spanning-tree portfast default` turns it on for every access port:
+
+```json rule
+{
+  "id": "CUSTOM-STP-001",
+  "selector": "interface",
+  "vendor": "cisco-ios",
+  "metadata": {
+    "level": "warning",
+    "obu": "Network",
+    "owner": "NetOps",
+    "description": "Access ports should have PortFast enabled",
+    "remediation": "Add 'spanning-tree portfast' to the port, or 'spanning-tree portfast default' globally"
+  },
+  "check": {
+    "type": "and",
+    "conditions": [
+      { "type": "child_matches", "selector": "switchport mode", "pattern": "^switchport\\s+mode\\s+access\\s*$", "flags": "i" },
+      { "type": "child_not_exists", "selector": "spanning-tree portfast" },
+      { "type": "top_level_not_exists", "selector": "spanning-tree portfast default" }
+    ]
+  }
+}
+```
+
+Top-level checks need the parsed configuration, which the engine passes to every rule it runs. A check function called on its own, without it, cannot answer, so its result is reported as aborted (see [Limits and errors](#limits-and-errors)).
 
 ### Helper checks
 

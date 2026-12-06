@@ -43,6 +43,15 @@ export type JsonCheck =
     | { type: 'child_matches'; selector: string; pattern: string; flags?: string }
     | { type: 'child_contains'; selector: string; text: string }
 
+    // Top-level statements of the configuration (the AST roots, with the
+    // content of virtual roots flattened; the matched node is one of them when
+    // it is top level). Same selector matching as the child checks. These need
+    // the AST from the engine's context; without it the evaluation is aborted.
+    | { type: 'top_level_exists'; selector: string }
+    | { type: 'top_level_not_exists'; selector: string }
+    | { type: 'top_level_matches'; selector: string; pattern: string; flags?: string }
+    | { type: 'top_level_contains'; selector: string; text: string }
+
     // Helper function invocation (NEW)
     | {
           type: 'helper';
@@ -189,8 +198,13 @@ export function isJsonArgValue(obj: unknown): obj is JsonArgValue {
     return false;
 }
 
+/** Whether every key of `obj` is one of `keys`. */
+const hasOnlyKeys = (obj: Record<string, unknown>, keys: readonly string[]): boolean =>
+    Object.keys(obj).every((key) => keys.includes(key));
+
 /**
  * Type guard to check if an object is a valid JsonCheck.
+ * The top-level checks also reject keys they do not define.
  */
 export function isJsonCheck(obj: unknown): obj is JsonCheck {
     if (typeof obj !== 'object' || obj === null) {
@@ -224,6 +238,25 @@ export function isJsonCheck(obj: unknown): obj is JsonCheck {
 
         case 'child_contains':
             return typeof check.selector === 'string' && typeof check.text === 'string';
+
+        case 'top_level_exists':
+        case 'top_level_not_exists':
+            return hasOnlyKeys(check, ['type', 'selector']) && typeof check.selector === 'string';
+
+        case 'top_level_matches':
+            return (
+                hasOnlyKeys(check, ['type', 'selector', 'pattern', 'flags']) &&
+                typeof check.selector === 'string' &&
+                typeof check.pattern === 'string' &&
+                (check.flags === undefined || typeof check.flags === 'string')
+            );
+
+        case 'top_level_contains':
+            return (
+                hasOnlyKeys(check, ['type', 'selector', 'text']) &&
+                typeof check.selector === 'string' &&
+                typeof check.text === 'string'
+            );
 
         case 'helper':
             if (typeof check.helper !== 'string') return false;
