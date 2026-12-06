@@ -60,7 +60,7 @@ jobs:
         timeout-minutes: 20
         run: |
           set +e
-          bun head/scripts/corpus/bench.ts --base base --head head --files head/packages/core/test/fixtures --rounds 15 --max-ratio 1.25 --min-ms 2 > bench.md
+          bun head/scripts/corpus/bench.ts --base base --head head --files head/packages/core/test/fixtures --rounds 15 --max-ratio 1.25 --min-ms 0.5 > bench.md
           status=$?
           cat bench.md
           cat bench.md >> "$GITHUB_STEP_SUMMARY"

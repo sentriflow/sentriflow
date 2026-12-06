@@ -194,7 +194,32 @@ describe('the command', () => {
   test('a step under the floor is shown as not judged', async () => {
     const { out, io } = capture();
     expect(await runCli([...common.slice(0, -2), '--min-ms', '5', '--max-ratio', '1.25'], io)).toBe(0);
-    expect(out.join('')).toContain('| index | 4.0 | 8.0 | 2.000 | not judged (base under 5 ms) |');
+    const text = out.join('');
+    expect(text).toContain('| index | 4.0 | 8.0 | 2.000 | not judged (base under 5 ms) |');
+    // the status ignores it, so the closing line names it
+    expect(text).toContain('OK: no judged step is slower than 1.25x base (not judged: detect, index, base under 5 ms).');
+
+    const failed = capture();
+    expect(await runCli([...common.slice(0, -2), '--min-ms', '5', '--max-ratio', '1.15'], failed.io)).toBe(1);
+    expect(failed.out.join('')).toContain('FAIL: a judged step is slower than 1.15x base (not judged: detect, index, base under 5 ms).');
+  });
+
+  test('a slower step still exits 1 when --json cannot be written', async () => {
+    const { out, err, io } = capture();
+    expect(await runCli([...common, '--max-ratio', '1.15', '--json', join(scratch, 'no-such-dir', 'out.json')], io)).toBe(1);
+    expect(out.join('')).toContain('FAIL: a judged step is slower than 1.15x base.');
+    expect(err.join('')).toContain('could not write');
+  });
+
+  test('a checkout whose engine does not load fails with exit 2, naming it', async () => {
+    const broken = join(FIXTURES, 'broken');
+    await expect(bench({ base: broken, head: HEAD, files: FILES, rounds: 1, clock: () => 0 })).rejects.toThrow(BenchError);
+    const { out, err, io } = capture();
+    expect(await runCli(['--base', BASE, '--head', broken, '--files', FILES], io)).toBe(2);
+    const message = err.join('');
+    expect(message).toContain(`head checkout ${broken}: packages/core/src/index.ts did not load`);
+    expect(message).toContain('stub engine failed to load');
+    expect(out).toEqual([]);
   });
 
   test('a run that cannot measure exits 2 with one line, never 0 or 1', async () => {
@@ -205,7 +230,7 @@ describe('the command', () => {
       [['--base', BASE, '--head', HEAD, '--files', empty], 'nothing was timed'],
       [['--base', join(FIXTURES, 'no-such-checkout'), '--head', HEAD, '--files', FILES], join(FIXTURES, 'no-such-checkout')],
       [['--base', BASE, '--head', HEAD, '--files', join(FIXTURES, 'no-such-dir')], join(FIXTURES, 'no-such-dir')],
-      [[...common, '--json', join(scratch, 'no-such-dir', 'out.json')], 'could not write'],
+      [[...common, '--max-ratio', '2.5', '--json', join(scratch, 'no-such-dir', 'out.json')], 'could not write'],
       [['--base', BASE, '--head', HEAD], '--files is required'],
     ];
     for (const [argv, message] of cases) {

@@ -18,8 +18,8 @@
  * `--min-ms` is reported but not judged: it is too small to time.
  *
  * Exit status: 0 when every judged step is within the limit, 1 when a step is slower, 2 when the
- * benchmark could not run (bad option, missing checkout or directory, no file timed, `--json` not
- * written).
+ * benchmark could not run (bad option, missing checkout or directory, no file timed, or `--json` not
+ * written when no step is slower). The closing line names every step that was not judged.
  *
  * Absolute times depend on the machine and on its load; only the ratios mean anything. Run it alone
  * on the machine, never inside the parallel test run. It prints counts, times and file paths only,
@@ -395,7 +395,10 @@ export function formatReport(args: BenchArgs, files: BenchFiles, result: ReturnT
   lines.push('');
   for (const f of files.failed) lines.push(`- ${f.side} could not read ${f.path}`);
   if (files.failed.length > 0) lines.push('');
-  lines.push(result.ok ? `OK: no judged step is slower than ${args.maxRatio}x base.` : `FAIL: a judged step is slower than ${args.maxRatio}x base.`);
+  // a step under the floor never decides the status, so the closing line names it
+  const unjudged = result.rows.filter((row) => !row.judged).map((row) => row.step);
+  const note = unjudged.length > 0 ? ` (not judged: ${unjudged.join(', ')}, base under ${args.minMs} ms)` : '';
+  lines.push(result.ok ? `OK: no judged step is slower than ${args.maxRatio}x base${note}.` : `FAIL: a judged step is slower than ${args.maxRatio}x base${note}.`);
   lines.push('Only the ratios compare; absolute times depend on the machine and its load.');
   return `${lines.join('\n')}\n`;
 }
@@ -412,7 +415,8 @@ export interface CliIo {
 
 /**
  * Runs the command line and returns its exit status: 0 when every judged step is within the limit,
- * 1 when a step is slower, 2 when the benchmark could not run. A `BenchError` is printed as one line,
+ * 1 when a step is slower (even if `--json` then cannot be written), 2 when the benchmark could not
+ * run. A `BenchError` is printed as one line,
  * without a stack trace; any other error is a bug and propagates.
  */
 export async function runCli(argv: string[], io: CliIo): Promise<number> {
@@ -444,7 +448,8 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       writeFileSync(args.json, `${JSON.stringify(report, null, 2)}\n`);
     } catch (error) {
       io.err(`could not write ${resolve(args.json)}: ${error instanceof Error ? error.message : String(error)}\n`);
-      return 2;
+      // a slower step is the result that matters; the report is already printed
+      return result.ok ? 2 : 1;
     }
   }
   return result.ok ? 0 : 1;
