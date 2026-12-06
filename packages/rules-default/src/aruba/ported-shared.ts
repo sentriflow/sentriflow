@@ -102,11 +102,13 @@ const markerOf = (statement: ConfigNode): ArubaPlatform | undefined => {
 
 /**
  * The platform with the most marker statements, so one line that looks like
- * another platform's does not decide. On a tie, the platform of the first
- * marker.
+ * another platform's does not decide. On a tie, the tied platform whose first
+ * marker comes earliest (with one marker each, the platform of the first
+ * marker).
  */
 const platformOf = (statements: ConfigNode[]): ArubaPlatform | undefined => {
-  // Map keeps insertion order: platforms in the order of their first marker.
+  // Map keeps insertion order: platforms in the order of their first marker,
+  // and only a strictly higher count replaces the best so far.
   const counts = new Map<ArubaPlatform, number>();
   for (const statement of statements) {
     const platform = markerOf(statement);

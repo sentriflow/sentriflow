@@ -41,6 +41,49 @@ describe('Aruba platform recognition', () => {
         expect(platformOf('aosswitch', 'module 1 type j9728a\nssh server vrf mgmt\n')).toBe('aosswitch');
     });
 
+    test('a tie between three platforms goes to the tied platform whose first marker comes first', () => {
+        // One AOS-CX marker first, then two AOS-Switch and two WLC markers.
+        expect(
+            platformOf(
+                'aosswitch',
+                'ssh server vrf mgmt\nmodule 1 type j9728a\nwlan ssid-profile "corp"\nno telnet-server\nap-group "default"\n'
+            )
+        ).toBe('aosswitch');
+        expect(
+            platformOf(
+                'aosswitch',
+                'ssh server vrf mgmt\nwlan ssid-profile "corp"\nmodule 1 type j9728a\nno telnet-server\nap-group "default"\n'
+            )
+        ).toBe('wlc');
+    });
+
+    test('a first marker outnumbered by two lines of another platform loses', () => {
+        // The count decides, not the order: two AOS-CX lines outweigh one AOS-Switch marker before them.
+        expect(platformOf('aosswitch', 'module 1 type j9728a\nssh server vrf mgmt\nhttps-server vrf mgmt\n')).toBe('aoscx');
+    });
+
+    test('each AOS-Switch vlan with member ports counts as one marker', () => {
+        const vlans =
+            'vlan 10\n   untagged 1-4\n   exit\nvlan 20\n   tagged 1-4\n   exit\nvlan 30\n   no untagged 5\n   exit\n';
+        expect(platformOf('aosswitch', `ssh server vrf mgmt\nhttps-server vrf mgmt\n${vlans}`)).toBe('aosswitch');
+        // Member lines are not counted one by one: one vlan with three members is one marker.
+        expect(
+            platformOf(
+                'aosswitch',
+                'ssh server vrf mgmt\nhttps-server vrf mgmt\nvlan 10\n   untagged 1\n   tagged 2\n   untagged 3\n   exit\n'
+            )
+        ).toBe('aoscx');
+    });
+
+    test('an ArubaOS controller with interface mgmt is recognised from its WLC markers', () => {
+        const mgmt = 'interface mgmt\n    ip address 192.0.2.10 255.255.255.0\n!\n';
+        expect(
+            platformOf('arubawlc', `${mgmt}wlan ssid-profile "corp"\n    essid "corp"\n!\nap-group "default"\n    virtual-ap "corp"\n!\n`)
+        ).toBe('wlc');
+        // One WLC marker against interface mgmt is a tie, which the first marker decides.
+        expect(platformOf('arubawlc', `${mgmt}wlan ssid-profile "corp"\n    essid "corp"\n!\n`)).toBe('aoscx');
+    });
+
     test('no marker gives no platform', () => {
         expect(platformOf('aosswitch', 'hostname x\n')).toBeUndefined();
     });
