@@ -43,9 +43,78 @@ const outline = (ast: readonly ConfigNode[]): string => {
   return out.join('\n');
 };
 
+// Bare `ip ssh` and `dhcp-snooping`, each followed by its own option lines.
+const DEVICE_OPTIONS = `; J9850A Configuration Editor; Created on release #KB.16.11.0001
+hostname "SW1"
+module 1 type j9728a
+ip ssh
+ip ssh filetransfer
+ip ssh timeout 60
+dhcp-snooping
+dhcp-snooping authorized-server 192.0.2.5
+dhcp-snooping vlan 1 10
+dhcp-snooping trust 24
+vlan 1
+   name "DEFAULT_VLAN"
+   untagged 1-24
+   ip address dhcp-bootp
+   exit
+no web-management
+`;
+
+// A hash printed on an indented line, then later statements of the same kinds.
+const DEVICE_WRAPPED_HASH = `hostname "SW1"
+module 1 type j9728a
+include-credentials
+password manager user-name "manager" sha1
+ "0000000000000000000000000000000000000000"
+password minimum-length 8
+time timezone -480
+aaa authentication local-user "backup" group "backup" password sha1
+ "0000000000000000000000000000000000000000"
+aaa authorization commands local
+no tftp server
+no telnet-server
+vlan 1
+   name "DEFAULT_VLAN"
+   untagged 1-24
+   exit
+no ip ssh
+`;
+
+// The stacked 2930M listing of the Management and Configuration Guide: only
+// `stacking` and `oobm` have indented bodies.
+const DEVICE_STACKED = `
+; hpStack_WC Configuration Editor; Created on release #WC.16.06.0000x
+; Ver #13:03.f8.1c.9b.3f.bf.bb.ef.7c.59.fc.6b.fb.9f.fc.ff.ff.37.ef:49
+
+stacking
+   member 1 type "JL320A" mac-address 941882-dccf00
+   member 1 flexible-module A type JL081A
+   exit
+hostname "switch"
+fault-finder multicast-storm sensitivity high action warn-and-disable
+fault-finder multicast-storm 1/1 action warn-and-disable 100 percent 20
+fault-finder multicast-storm 1/2 action warn-and-disable 100 percent 20
+fault-finder multicast-storm 1/3 action warn-and-disable 100 percent 20
+fault-finder multicast-storm 1/4 action warn-and-disable 100 percent 20
+fault-finder multicast-storm 1/5 action warn-and-disable 100 percent 20
+fault-finder multicast-storm 1/7 action warn-and-disable 10 pps 100
+fault-finder multicast-storm 1/8 action warn-and-disable 10 percent 20
+fault-finder multicast-storm 1/9 action warn-and-disable 10 percent 20
+snmp-server community "public" unrestricted
+oobm
+   ip address dhcp-bootp
+   member 1
+      ip address dhcp-bootp
+      exit
+
+`;
+
 // Each line as the AOS-S 16.11 Management and Configuration Guide or Access
-// Security Guide documents it (documentation addresses in place of theirs).
-// Bare `spanning-tree` was not a block starter before either.
+// Security Guide documents it (documentation addresses in place of theirs),
+// then `loop-protect`, `qos` and `banner` lines, which the two guides do not
+// document. Bare `spanning-tree` was not a block starter before either.
 const OPENERS = [
   'ip ssh',
   'password manager',
@@ -69,13 +138,69 @@ const OPENERS = [
   'spanning-tree 1 point-to-point-mac false root-guard loop-guard tcn-guard bpdu-filter',
   'sntp server priority 1 192.0.2.30',
   'dhcp-snooping',
+  'loop-protect 1-4',
+  'qos type-of-service diff-services',
+  'banner motd "x"',
+];
+
+// Lines that are neither block starters nor in topLevelStatements: only the
+// opener's own body (BlockStarterDef.body) can keep them out of it.
+const PLAIN = ['time timezone -480', 'no tftp server'];
+
+// One line per word of ArubaAOSSwitchSchema.topLevelStatements, none of them
+// a block starter, so only the word list ends the flat vlan before them.
+const GLOBAL_LINES = [
+  'hostname "SW2"',
+  'module 1 type j9728a',
+  'include-credentials',
+  'encrypt-credentials',
+  'ip ssh filetransfer',
+  'web-management ssl',
+  'no telnet-server',
+  'no password manager',
+  'no console inactivity-timer',
+  'no snmp-server community "public"',
+  'snmpv3 enable',
+  'no radius-server host 192.0.2.10',
+  'no tacacs-server host 192.0.2.11',
+  'no aaa authentication login privilege-mode',
+  'no timesync',
+  'no sntp server priority 1 192.0.2.30',
+  'ntp server 192.0.2.30',
+  'no logging 192.0.2.20',
+  'no ip routing',
+  'ip dns server-address priority 1 192.0.2.53',
+  'ip authorized-managers 192.0.2.0 255.255.255.0 access manager',
+  'crypto key generate ssh rsa bits 2048',
+  'oobm',
+  'trunk-load-balance L4-based',
+  'No Web-Management',
 ];
 
 describe('AOS-Switch flat text', () => {
   test.each(OPENERS)('%s does not take the unindented lines after it', (opener) => {
-    const ast = parse(`hostname "SW1"\n${opener}\nno ip ssh\nno web-management\n`);
-    expect(topIds(ast)).toEqual(['hostname "SW1"', opener, 'no ip ssh', 'no web-management']);
+    const ast = parse(`hostname "SW1"\n${opener}\n${PLAIN.join('\n')}\nno ip ssh\n`);
+    expect(topIds(ast)).toEqual(['hostname "SW1"', opener, ...PLAIN, 'no ip ssh']);
     expect(top(ast, opener).children).toEqual([]);
+  });
+
+  test.each(GLOBAL_LINES)('%s ends a flat vlan', (line) => {
+    const ast = parse(`vlan 10\nname "USERS"\n${line}\n`);
+    expect(topIds(ast)).toEqual(['vlan 10', line]);
+    expect(top(ast, 'vlan 10').children.map((c) => c.id)).toEqual(['name "USERS"']);
+  });
+
+  test('a flat user-role context keeps its body', () => {
+    const ast = parse(
+      'hostname "SW1"\nmodule 1 type j9728a\naaa authorization user-role name "guest"\n' +
+        'captive-portal-profile "cp"\nvlan-id 10\nreauth-period 3600\nexit\nno ip ssh\n'
+    );
+    expect(top(ast, 'aaa authorization user-role name "guest"').children.map((c) => c.id)).toEqual([
+      'captive-portal-profile "cp"',
+      'vlan-id 10',
+      'reauth-period 3600',
+    ]);
+    expect(topIds(ast).at(-1)).toBe('no ip ssh');
   });
 
   test('the review repro keeps the marker and the statements at the top level', () => {
@@ -176,6 +301,82 @@ describe('AOS-Switch flat text', () => {
         'no ip ssh',
         'no web-management',
         'password manager',
+      ].join('\n')
+    );
+  });
+
+  // Device output whose tree changed with this fix: corrections, pinned here.
+  // Rule results on the same texts: test/aosswitch-flat-text.test.ts in
+  // rules-default.
+  test('device: options after a bare ip ssh or dhcp-snooping are siblings', () => {
+    expect(outline(parse(DEVICE_OPTIONS))).toBe(
+      [
+        'hostname "SW1"',
+        'module 1 type j9728a',
+        'ip ssh',
+        'ip ssh filetransfer',
+        'ip ssh timeout 60',
+        'dhcp-snooping',
+        'dhcp-snooping authorized-server 192.0.2.5',
+        'dhcp-snooping vlan 1 10',
+        'dhcp-snooping trust 24',
+        'vlan 1',
+        '  name "DEFAULT_VLAN"',
+        '  untagged 1-24',
+        '  ip address dhcp-bootp',
+        'exit',
+        'no web-management',
+      ].join('\n')
+    );
+  });
+
+  test('device: a wrapped hash does not make later statements of its kind take lines', () => {
+    expect(outline(parse(DEVICE_WRAPPED_HASH))).toBe(
+      [
+        'hostname "SW1"',
+        'module 1 type j9728a',
+        'include-credentials',
+        'password manager user-name "manager" sha1',
+        '  "0000000000000000000000000000000000000000"',
+        'password minimum-length 8',
+        'time timezone -480',
+        'aaa authentication local-user "backup" group "backup" password sha1',
+        '  "0000000000000000000000000000000000000000"',
+        'aaa authorization commands local',
+        'no tftp server',
+        'no telnet-server',
+        'vlan 1',
+        '  name "DEFAULT_VLAN"',
+        '  untagged 1-24',
+        'exit',
+        'no ip ssh',
+      ].join('\n')
+    );
+  });
+
+  test('device: a listing with only stacking and oobm bodies keeps oobm at the top level', () => {
+    expect(outline(parse(DEVICE_STACKED))).toBe(
+      [
+        'stacking',
+        '  member 1 type "JL320A" mac-address 941882-dccf00',
+        '  member 1 flexible-module A type JL081A',
+        'exit',
+        'hostname "switch"',
+        'fault-finder multicast-storm sensitivity high action warn-and-disable',
+        'fault-finder multicast-storm 1/1 action warn-and-disable 100 percent 20',
+        'fault-finder multicast-storm 1/2 action warn-and-disable 100 percent 20',
+        'fault-finder multicast-storm 1/3 action warn-and-disable 100 percent 20',
+        'fault-finder multicast-storm 1/4 action warn-and-disable 100 percent 20',
+        'fault-finder multicast-storm 1/5 action warn-and-disable 100 percent 20',
+        'fault-finder multicast-storm 1/7 action warn-and-disable 10 pps 100',
+        'fault-finder multicast-storm 1/8 action warn-and-disable 10 percent 20',
+        'fault-finder multicast-storm 1/9 action warn-and-disable 10 percent 20',
+        'snmp-server community "public" unrestricted',
+        'oobm',
+        '  ip address dhcp-bootp',
+        '  member 1',
+        '    ip address dhcp-bootp',
+        'exit',
       ].join('\n')
     );
   });

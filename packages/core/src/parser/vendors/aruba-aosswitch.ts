@@ -39,8 +39,12 @@ const ONE_LINE = /(?!)/;
  *   `(config)#`, ASG p. 636.
  * - `crypto`: `(config)#`, ASG p. 126. `oobm` (the command that enters the
  *   OOBM context): `(config)#`, MCG p. 723. `trunk`: `(config)#`, MCG p. 120.
- * Left out: `ip default-gateway` (also an OOBM context command, MCG p. 725),
- * and `time`, `ip route` and `banner`, whose context neither guide gives.
+ * Each word ends at `\b`, so hyphenated global commands that start with it
+ * match too (`trunk-load-balance`, `(config)#`, MCG p. 133).
+ * Left out: `ip default-gateway`, which the OOBM context also has (MCG
+ * p. 725; `oobm` is not a block starter, so nothing would change there, but
+ * the pattern lists only commands that no context has), and `time`,
+ * `ip route` and `banner`, whose context neither guide gives.
  * `spanning-tree`, `lldp`, `loop-protect`, `dhcp-snooping`, `qos` and
  * `ip igmp` are left out too: neither guide shows that they have no VLAN or
  * interface form.
@@ -77,11 +81,12 @@ export const ArubaAOSSwitchSchema: VendorSchema = {
 
   blockStarters: [
     // ============ DEPTH 0: Top-level blocks ============
-    // AOS-Switch prints an indented body, closed by `exit`, only for
-    // contexts such as `vlan`, `interface`, `router` and named ACLs. The other
-    // depth-0 starters are one-line global statements: they end the blocks
-    // before them but hold no unindented lines (ONE_LINE), so in flattened
-    // text the lines after them stay at the top level.
+    // AOS-Switch prints an indented body, closed by `exit`, for contexts
+    // such as `vlan`, `interface`, `router`, named ACLs and
+    // `aaa authorization user-role name`. The other depth-0 starters are
+    // one-line global statements: they end the blocks before them but hold
+    // no unindented lines (ONE_LINE), so in flattened text the lines after
+    // them stay at the top level.
 
     // VLAN definitions (primary configuration unit)
     { pattern: /^vlan\s+\d+/i, depth: 0 },
@@ -106,6 +111,11 @@ export const ArubaAOSSwitchSchema: VendorSchema = {
     // RADIUS/TACACS+ servers
     { pattern: /^radius-server\s+\S+/i, depth: 0, body: ONE_LINE },
     { pattern: /^tacacs-server\s+\S+/i, depth: 0, body: ONE_LINE },
+
+    // User role: a context with a body (`(user-role)#`, ASG p. 422; listed
+    // with `policy` and `vlan-id` lines, ASG p. 440). Before the one-line
+    // `aaa` statements, which also match.
+    { pattern: /^aaa\s+authorization\s+user-role\s+name\s/i, depth: 0 },
 
     // AAA configuration
     { pattern: /^aaa\s+\S+/i, depth: 0, body: ONE_LINE },
