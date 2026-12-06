@@ -916,7 +916,8 @@ export class SchemaAwareParser {
     // text is laid out by indentation and its kind of block never has an
     // indented body here (a one-line `ntp server ...`), so its header alone is
     // all of it, unless the command continues the header (Huawei `snmp-agent`
-    // then `snmp-agent community ...`). A section of any kind ends there too
+    // then `snmp-agent community ...`, however the two words are spaced). A
+    // section of any kind ends there too
     // when a blank or comment line separates it from the command (IOS
     // `interface Vlan10`, `!`, `ip default-gateway ...`). A section whose
     // kind lists the commands of its body ends at any other command, also in
@@ -931,7 +932,7 @@ export class SchemaAwareParser {
       if (body instanceof RegExp && !body.test(line.sanitized)) return true;
       return (
         indentedKinds.size > 0 &&
-        !line.sanitized.toLowerCase().startsWith(`${section.id.toLowerCase()} `) &&
+        !collapseStatementSpacing(line.sanitized).toLowerCase().startsWith(`${section.id.toLowerCase()} `) &&
         (line.afterSeparator === true || !indentedKinds.has(this.blockStarterIndex(section.id)))
       );
     };
