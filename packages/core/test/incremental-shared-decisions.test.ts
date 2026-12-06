@@ -9,7 +9,13 @@ import { describe, expect, test } from 'bun:test';
 import { IncrementalParser } from '../src/parser/IncrementalParser';
 import { SchemaAwareParser, detectInputFormat } from '../src/parser/SchemaAwareParser';
 import { MAX_LINE_LENGTH } from '../src/constants';
-import { CiscoIOSSchema, JuniperJunOSSchema, NokiaSROSSchema, getVendor, isValidVendor } from '../src/parser/vendors';
+import {
+  CiscoIOSSchema,
+  JuniperJunOSSchema,
+  NokiaSROSSchema,
+  getVendor,
+  isValidVendor,
+} from '../src/parser/vendors';
 import { blockKindOf, indentedKindCounts } from '../src/parser/lineClass';
 import { expectEditMatchesFullParse } from './helpers/edit-equals-full-parse';
 
@@ -43,8 +49,8 @@ describe('the incremental parser uses the parser layout decision', () => {
     const before = `system {\n    host-name r1\n}\nservice {\n    ssh\n}\n${blank}`;
     const sets = repeat(8, (i) => `set interfaces ethernet eth${i} description d${i}\n`);
     const after = `${before}${sets}`;
-    expect(detectInputFormat(VyOS, before, before.split('\n'))).toBe('brace');
-    expect(detectInputFormat(VyOS, after, after.split('\n'))).toBe('set');
+    expect(detectInputFormat(VyOS, before)).toBe('brace');
+    expect(detectInputFormat(VyOS, after)).toBe('set');
     const parser = expectEditMatchesFullParse(VyOS, before, after);
     expect(parser.getLastStats()?.fullParse).toBe(true);
     expect(parser.getLastStats()?.fullParseReason).toBe('set_format');
@@ -85,6 +91,45 @@ describe('the incremental parser uses the parser layout decision', () => {
     expectEditMatchesFullParse(CiscoIOSSchema, before, after);
   });
 
+  test('an edit that adds a line holding ^C below a banner closed by ^ equals a full parse', () => {
+    // A banner opened by `^C` ends at the next line that holds `^C`, however far below, and only when
+    // there is none at a `^`: the description added below moves the end of the banner above it.
+    const interfaces = repeat(8, (i) => `interface GigabitEthernet0/${i}\n description p${i}\n no shutdown\n!\n`);
+    const before = `hostname r1\n!\nbanner motd ^CAUTION: authorised use only^\n!\n${interfaces}line vty 0 4\n login local\n!\nend\n`;
+    const after = before.replace(' description p5\n', ' description press ^C to stop\n');
+    expect(after).not.toBe(before);
+    for (const vendor of ['cisco-ios', 'cisco-nxos', 'aruba-wlc', 'aruba-aosswitch'].map(getVendor)) {
+      expectEditMatchesFullParse(vendor, before, after);
+      expectEditMatchesFullParse(vendor, after, before);
+    }
+  });
+
+  test('a closing brace far below an opening line switches the whole SR OS text to the brace display', () => {
+    // Only the whole-text layout test sees this: the re-parsed sections hold the `}` line but not the
+    // line ending in `{` above it, so on their own they read as indentation.
+    const ports = repeat(12, (i) => `port 1/1/${i + 1}\n    shutdown\nexit\n`);
+    const before = `system\n    name "r1"\nexit\ncard 1 {\n    card-type iom\nexit\n${ports}`;
+    const after = `${before}}\n`;
+    expect(detectInputFormat(NokiaSROSSchema, before)).toBe('indent');
+    expect(detectInputFormat(NokiaSROSSchema, after)).toBe('brace');
+    const parser = expectEditMatchesFullParse(NokiaSROSSchema, before, after);
+    expect(parser.getLastStats()?.fullParseReason).toBe('layout_changed');
+  });
+
+  test('a comment line indented by an edit is not an indented configuration line', () => {
+    // SR OS nests by indentation once any configuration line is indented; a comment does not count
+    const before = '   address 192.0.2.1/30\ntime\n# Configuration format version 25.10 revision 0\nfilter\n';
+    expectEditMatchesFullParse(NokiaSROSSchema, before, before.replace('\n# Conf', '\n # Conf'));
+  });
+
+  test('re-parsed sections that read in another layout than the document are parsed in full', () => {
+    // The text is in the brace display because its first line opens a block; the re-parsed sections
+    // alone would read as indentation
+    const before = ['inactive: x {', '}', '    port 1/1/4', '        description "p4"', '    exit', '    router Base'].join('\n');
+    const parser = expectEditMatchesFullParse(NokiaSROSSchema, before, before.replace('        description "p4"\n', ''));
+    expect(parser.getLastStats()?.fullParseReason).toBe('layout_changed');
+  });
+
   test('a set document is parsed in full', () => {
     const sets = repeat(20, (i) => `set interfaces ge-0/0/${i} description d${i}\n`);
     const parser = expectEditMatchesFullParse(
@@ -121,16 +166,75 @@ describe('the incremental parser uses the parser layout decision', () => {
   });
 });
 
+describe('the kinds of block with an indented body after an edit', () => {
+  // Each case is the smallest form of an edit, found by fuzzing, on which a weaker check gives a tree
+  // other than a full parse's.
+  test('the kind of a section is the first block starter its text matches', () => {
+    const before = [
+      'vrf context TENANT-A',
+      ' ip access-list ACL-DENY-ALL',
+      'vrf context management',
+      ' !',
+      'vrf member TENANT-B',
+      ' vrf context TENANT-B',
+      'priority 110',
+    ].join('\n');
+    expectEditMatchesFullParse(getVendor('cisco-nxos'), before, before.replace(' !', ' ! x'));
+  });
+
+  test('kinds that change but stay as many are a change', () => {
+    // `policy-map` loses its indented body and `key` gains one
+    const before = [
+      'policy-map type inspect ftp PM-FTP-INSPECT',
+      'neighbor 192.0.2.3 peer-group IBGP',
+      'policy-map PM-COPP',
+      ' no ip http secure-server',
+    ].join('\n');
+    const after = before.replace('policy-map PM-COPP\n', 'policy-map PM-COPP\nkey 7 Example-Key-1\n');
+    expectEditMatchesFullParse(CiscoIOSSchema, before, after);
+  });
+
+  test('the counts kept after an edit are those of the edited text', () => {
+    // The second edit removes the last indented body of a kind: only counts kept from the first edit
+    // tell that the kind is gone
+    const vendor = getVendor('extreme-exos');
+    const versions = [
+      ['create eaps ring1', 'enable ssh2', 'create eaps ring1', ' create eaps ring1', 'configure stacking alternate-ip-address automatic x', ' create eaps ring1', 'create eaps ring1', ' enable ssh2', 'enable ssh2', 'enable ssh2'],
+      ['create eaps ring1', 'enable ssh2', 'create eaps ring1', 'configure stacking alternate-ip-address automatic x', ' create eaps ring1', 'create eaps ring1', ' enable ssh2', 'enable ssh2', 'enable ssh2'],
+      ['create eaps ring1', 'enable ssh2', 'create eaps ring1', 'configure stacking alternate-ip-address automatic x', ' create eaps ring1', ' enable ssh2', 'enable ssh2', 'enable ssh2'],
+    ].map((lines) => lines.join('\n'));
+    const parser = new IncrementalParser({ vendor });
+    versions.forEach((text, i) => {
+      expect(parser.parse('doc', text, i + 1)).toEqual(new SchemaAwareParser({ vendor }).parse(text));
+    });
+  });
+});
+
 describe('the two parsers share one classification', () => {
   const source = (file: string): string => readFileSync(join(import.meta.dir, '..', 'src', 'parser', file), 'utf8');
 
   test('neither parser keeps its own copy of the line decisions', () => {
     for (const file of ['IncrementalParser.ts', 'SchemaAwareParser.ts']) {
       const text = source(file);
-      expect({ file, comments: text.includes('commentPatterns.some(') }).toEqual({ file, comments: false });
-      expect({ file, kinds: text.includes('blockStarters.findIndex(') }).toEqual({ file, kinds: false });
+      // No comment or block-ender test of its own, however it is written
+      expect({ file, own: /commentPatterns|blockEnders/.test(text) }).toEqual({ file, own: false });
+    }
+    const incremental = source('IncrementalParser.ts');
+    // The incremental parser reads no line through the schema's own patterns and does not sanitise a
+    // line itself, so a configuration-line, comment, block-kind or block-ender test can only come from
+    // lineClass.ts; nor does it test for set commands, XML or full paths: the layout is the parser's.
+    expect(incremental).not.toMatch(
+      /\bsanitizeText\b|blockStarters|\.pattern\b|\bdefs?\[|looksLikeXml|classifySetLine|isSetFormat|\/\^\\s\*set/
+    );
+    expect(incremental).toMatch(
+      /import \{[^}]*\bblockKindOf\b[^}]*\bconfigText\b[^}]*\bindentedKindCounts\b[^}]*\bisBlockEnderLine\b[^}]*\bisConfigLine\b[^}]*\} from '\.\/lineClass'/
+    );
+    expect(incremental).toMatch(/import \{[^}]*\bdetectInputFormat\b[^}]*\} from '\.\/SchemaAwareParser'/);
+    for (const name of ['blockKindOf', 'configText', 'indentedKindCounts', 'isBlockEnderLine', 'isConfigLine', 'detectInputFormat']) {
+      expect({ name, called: new RegExp(`\\b${name}\\(`).test(incremental) }).toEqual({ name, called: true });
     }
     expect(source('lineClass.ts').split('commentPatterns.some(').length).toBe(2);
+    expect(source('lineClass.ts').split('blockEnders.some(').length).toBe(2);
   });
 
   test('indentedKindCounts counts the block starters followed by a deeper configuration line', () => {
@@ -162,7 +266,7 @@ describe('the two parsers share one classification', () => {
         parser.parse(text);
         expect({ file, format: parser.getInputFormat() }).toEqual({
           file,
-          format: detectInputFormat(vendor, text, text.split('\n')),
+          format: detectInputFormat(vendor, text),
         });
         checked++;
       }
@@ -178,7 +282,7 @@ describe('the two parsers share one classification', () => {
     const parser = new SchemaAwareParser({ vendor: NokiaSROSSchema });
     parser.parse(text);
     expect(parser.getInputFormat()).toBe('indent');
-    expect(detectInputFormat(NokiaSROSSchema, text, text.split('\n'))).toBe('indent');
+    expect(detectInputFormat(NokiaSROSSchema, text)).toBe('indent');
   });
 
   test('an edit that turns the brace display on is re-parsed in full', () => {

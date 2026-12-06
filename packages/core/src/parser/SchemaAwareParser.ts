@@ -23,7 +23,7 @@ import {
 import { buildXmlStatements, looksLikeXml, parseXml } from './xmlFormat';
 import { buildFlatPathHierarchy } from './flatPathFormat';
 import { BlockStarterIndex } from './blockDispatch';
-import { blockKindOf, indentedKindCounts, isCommentLine } from './lineClass';
+import { blockKindOf, indentedKindCounts, isBlockEnderLine, isCommentLine } from './lineClass';
 
 /**
  * Options for the SchemaAwareParser.
@@ -1155,7 +1155,7 @@ export class SchemaAwareParser {
    * Checks if a sanitized line matches any of the defined BlockEnders regexes.
    */
   private isSchemaBlockEnder(sanitizedLine: string): boolean {
-    return this.vendor.blockEnders.some((regex) => regex.test(sanitizedLine));
+    return isBlockEnderLine(this.vendor, sanitizedLine);
   }
 
   /**
@@ -1320,14 +1320,11 @@ function layoutOf(
  * The layout SchemaAwareParser.parse() reads `text` in, which getInputFormat()
  * then returns: 'xml', 'set' or 'brace' for a vendor with a brace hierarchy;
  * 'flat', 'brace' (the vendor's brace display) or 'indent' for the others.
- * `lines` are `text.split('\n')`. This is the parser's own decision, made in
- * one place, so the incremental parser can ask it of an edited document.
+ * This is the parser's own decision, made in one place, so the incremental
+ * parser can ask it of an edited document.
  */
-export function detectInputFormat(
-  vendor: VendorSchema,
-  text: string,
-  lines: readonly string[]
-): ParseInputFormat {
+export function detectInputFormat(vendor: VendorSchema, text: string): ParseInputFormat {
+  const lines = text.split('\n');
   const bounded = lines.some((line) => line.length > MAX_LINE_LENGTH)
     ? lines.map((line) => boundLine(line).text)
     : lines;

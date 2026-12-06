@@ -3,8 +3,14 @@
 import type { ConfigNode } from '../types/ConfigNode';
 import { SchemaAwareParser, detectInputFormat } from './SchemaAwareParser';
 import type { ParseInputFormat, ParseWarning, ParserOptions } from './SchemaAwareParser';
-import { sanitizeText } from './Sanitizer';
-import { blockKindOf, indentedKindCounts, isCommentLine, isConfigLine } from './lineClass';
+import {
+  blockKindOf,
+  configText,
+  indentedKindCounts,
+  isBlockEnderLine,
+  isConfigLine,
+  isSetCommandLine,
+} from './lineClass';
 import type { VendorSchema } from './VendorSchema';
 import { defaultVendor, detectVendor } from './vendors';
 import { INCREMENTAL_PARSE_THRESHOLD } from '../constants';
@@ -45,6 +51,12 @@ interface DocumentCache {
    * (see indentedKindCounts), counted when first needed
    */
   indentedKinds?: Map<number, number>;
+  /**
+   * For a brace vendor without an XML format: true when no line is a `set`
+   * command (see isSetCommandLine), so the text cannot be in set format;
+   * worked out when first needed
+   */
+  noSetCommands?: boolean;
 }
 
 /**
@@ -215,10 +227,12 @@ export class IncrementalParser {
     // document), XML (a run of its lines is not well-formed on its own) and
     // full-path lines (Nokia MD-CLI `info full-context`: any line can add to
     // a block that lines elsewhere opened).
-    const format =
-      cached.inputFormat === 'brace' || cached.inputFormat === 'indent'
-        ? detectInputFormat(resolvedVendor, content, lines)
-        : cached.inputFormat;
+    const format = this.formatAfterEdit(cached, resolvedVendor, content, lines, change);
+    // Still no `set` command line after the edit (see formatAfterEdit)
+    const noSetCommands =
+      cached.noSetCommands === true && !lines.slice(change.start, change.newEnd).some((line) => isSetCommandLine(resolvedVendor, line))
+        ? true
+        : undefined;
     for (const whole of ['set', 'xml', 'flat'] as const) {
       if (format === whole || cached.inputFormat === whole) return parseInFull(`${whole}_format`, 1);
     }
@@ -252,6 +266,7 @@ export class IncrementalParser {
       inputFormat: cached.inputFormat,
       indentedLines: update.indentedLines,
       indentedKinds: update.indentedKinds,
+      noSetCommands,
     });
     this.lastStats = {
       fullParse: false,
@@ -379,16 +394,16 @@ export class IncrementalParser {
       return 'structural_changes';
     }
 
-    // Layouts chosen for the whole document: an edit that could change them
-    // changes how every section parses
     const oldChanged = cached.lines.slice(start, oldEnd);
     const newChanged = lines.slice(start, newEnd);
+    // Where a banner opened by `^C` ends can depend on lines far below it: the
+    // next line that holds `^C`, or a `^` when no later line holds one (see
+    // findDelimitedEnd in SchemaAwareParser.ts). A changed line that holds
+    // `^C` (or the Ctrl-C it stands for) can move the end of a banner outside
+    // the re-parsed sections, or open one that ends there.
     if (
-      vendor.braceFormatLine &&
-      [...oldChanged, ...newChanged].some(
-        // A closing `}` line can also switch the layout (see braceFormatLine)
-        (line) => this.isBraceFormatLine(vendor, line) || line.trimStart().startsWith('}')
-      )
+      vendor.opaqueBlocks?.some((def) => def.end === 'delimiter') &&
+      [...oldChanged, ...newChanged].some((line) => line.includes('^C') || line.includes('\x03'))
     ) {
       return 'layout_changed';
     }
@@ -538,15 +553,11 @@ export class IncrementalParser {
       // indented deeper, whatever the kinds
       if (section.indent > 0) return true;
       let next = section.loc.endLine + 1 - sliceStart;
-      while (next < sliceLines.length && !isConfigLine(vendor, sliceLines[next] ?? '')) next++;
-      const nextLine = sliceLines[next];
+      let nextText: string | undefined;
+      while (next < sliceLines.length && (nextText = configText(vendor, sliceLines[next] ?? '')) === undefined) next++;
       // The edit reaches the end of the document
-      if (nextLine === undefined) return true;
-      const sanitized = sanitizeText(nextLine);
-      return (
-        sectionLines.has(sliceStart + next) ||
-        vendor.blockEnders.some((ender) => ender.test(sanitized))
-      );
+      if (nextText === undefined) return true;
+      return sectionLines.has(sliceStart + next) || isBlockEnderLine(vendor, nextText);
     });
   }
 
@@ -649,17 +660,80 @@ export class IncrementalParser {
   }
 
   /**
-   * Whether a line is in the vendor's alternative brace display, which the
-   * parser switches the whole document to (see VendorSchema.braceFormatLine).
+   * The layout the parser chooses for the edited text (detectInputFormat), or
+   * the cached one when the edit cannot change it. A cached `set`, `xml` or
+   * `flat` document keeps its format: it is parsed in full whatever the edit.
+   * The whole text is tested again only when the edit could change the
+   * answer. A brace document of a vendor without an XML format stays in the
+   * brace layout while no line is a `set` command: with none, it is not in set
+   * format. For a vendor laid out by indentation, see indentLayoutMayChange.
    */
-  private isBraceFormatLine(vendor: VendorSchema, line: string): boolean {
-    const sanitized = sanitizeText(line);
-    return (
-      vendor.braceFormatLine !== undefined &&
-      sanitized.length > 0 &&
-      !isCommentLine(vendor, sanitized) &&
-      vendor.braceFormatLine.test(sanitized)
-    );
+  private formatAfterEdit(
+    cached: DocumentCache,
+    vendor: VendorSchema,
+    content: string,
+    lines: readonly string[],
+    change: LineChange
+  ): ParseInputFormat | undefined {
+    const format = cached.inputFormat;
+    if (format !== 'brace' && format !== 'indent') return format;
+    if (vendor.useBraceHierarchy) {
+      if (!vendor.xmlFormat && format === 'brace') {
+        cached.noSetCommands ??= !cached.lines.some((line) => isSetCommandLine(vendor, line));
+        const added = lines.slice(change.start, change.newEnd);
+        if (cached.noSetCommands && !added.some((line) => isSetCommandLine(vendor, line))) return format;
+      }
+    } else if (!this.indentLayoutMayChange(vendor, cached.lines, lines, change)) {
+      return format;
+    }
+    return detectInputFormat(vendor, content);
+  }
+
+  /**
+   * Whether an edit can change the layout the parser chooses for the text of
+   * a vendor laid out by indentation (see layoutOf in SchemaAwareParser.ts).
+   * - Brace display (VendorSchema.braceFormatLine): the text's first
+   *   configuration line opens a block, or a line that opens a block comes
+   *   before one that starts with `}`. The answer can change only when a
+   *   changed line opens a block or starts with `}`, or when the edit reaches
+   *   the first configuration line.
+   * - Full-path lines (VendorSchema.flatFormatLine): every configuration line
+   *   is a full path. That cannot become true while an unchanged
+   *   configuration line is not one, and cannot stop being true for a cached
+   *   indentation document.
+   * Other indentation vendors are always read by indentation.
+   */
+  private indentLayoutMayChange(
+    vendor: VendorSchema,
+    oldLines: readonly string[],
+    newLines: readonly string[],
+    change: LineChange
+  ): boolean {
+    const { braceFormatLine, flatFormatLine } = vendor;
+    const statement = (line: string): string | undefined => configText(vendor, line);
+    if (braceFormatLine) {
+      const changed = [...oldLines.slice(change.start, change.oldEnd), ...newLines.slice(change.start, change.newEnd)];
+      if (
+        changed.some((line) => {
+          const sanitized = statement(line);
+          return sanitized !== undefined && (braceFormatLine.test(sanitized) || sanitized.startsWith('}'));
+        })
+      ) {
+        return true;
+      }
+      let first = 0;
+      while (first < oldLines.length && statement(oldLines[first] ?? '') === undefined) first++;
+      if (change.start <= first) return true;
+    }
+    if (flatFormatLine && vendor.flatFormat) {
+      const outside = (i: number): boolean => i < change.start || i >= change.oldEnd;
+      return !oldLines.some((line, i) => {
+        if (!outside(i)) return false;
+        const sanitized = statement(line);
+        return sanitized !== undefined && !flatFormatLine.test(sanitized);
+      });
+    }
+    return false;
   }
 
   /**

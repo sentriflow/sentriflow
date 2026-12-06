@@ -3,6 +3,7 @@
 
 import { BlockStarterIndex } from './blockDispatch';
 import { sanitizeText } from './Sanitizer';
+import { classifySetLine } from './setFormat';
 import type { VendorSchema } from './VendorSchema';
 
 /** Whether a sanitized line is a comment by the vendor's comment patterns. */
@@ -10,10 +11,29 @@ export function isCommentLine(vendor: VendorSchema, sanitized: string): boolean 
   return vendor.commentPatterns.some((pattern) => pattern.test(sanitized));
 }
 
-/** Whether a line as written is configuration: once sanitized, neither empty nor a comment. */
-export function isConfigLine(vendor: VendorSchema, raw: string): boolean {
+/** A line's sanitized text when the line is configuration: once sanitized, neither empty nor a comment. */
+export function configText(vendor: VendorSchema, raw: string): string | undefined {
   const sanitized = sanitizeText(raw);
-  return sanitized.length > 0 && !isCommentLine(vendor, sanitized);
+  return sanitized.length > 0 && !isCommentLine(vendor, sanitized) ? sanitized : undefined;
+}
+
+/** Whether a line as written is configuration (configText). */
+export function isConfigLine(vendor: VendorSchema, raw: string): boolean {
+  return configText(vendor, raw) !== undefined;
+}
+
+/**
+ * Whether a line as written is a `set` command (classifySetLine of its configText). A brace vendor's text
+ * with no such line is not in set format (see isSetFormat).
+ */
+export function isSetCommandLine(vendor: VendorSchema, raw: string): boolean {
+  const text = configText(vendor, raw);
+  return text !== undefined && classifySetLine(text) === 'set';
+}
+
+/** Whether a sanitized line ends a block by the vendor's block enders. */
+export function isBlockEnderLine(vendor: VendorSchema, sanitized: string): boolean {
+  return vendor.blockEnders.some((ender) => ender.test(sanitized));
 }
 
 /**
