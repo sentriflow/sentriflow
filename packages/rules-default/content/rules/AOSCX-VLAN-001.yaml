@@ -1,1 +1,11 @@
-title: "VLANs should have names"
+title: "VLANs other than VLAN 1 should have a name"
+checks: |
+  Reads each AOS-CX `vlan` statement and takes the first VLAN ID after the keyword. VLAN 1 passes. Any other VLAN whose block has no line starting with `name` gets a `warning` on the `vlan` line; a `description` line does not count.
+
+  HPE's AOS-CX 10.13 CLI guide for the 9300 says a VLAN without a name gets the default name `VLAN <VLAN-ID>`, and that no two VLANs may share a name (p. 2165). A range on one line, such as `vlan 2-8,10`, creates every VLAN in it without changing to a VLAN's own context (pp. 2179-2180). The rule reads only the first ID of such a line: `vlan 10,20` gets one `warning`, for VLAN 10, and `vlan 1,10` passes.
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): vlan name, pp. 2164-2165"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): vlan, pp. 2179-2180"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+topic: vlan-name

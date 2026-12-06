@@ -1,1 +1,11 @@
-title: "AP groups should have regulatory domain configured"
+title: "AP groups should have a line starting with regulatory-domain-profile"
+checks: |
+  Reads each AOS 8 access point (AP) group (`ap-group`) and reports a `warning` on the group when no line in it starts with `regulatory-domain-profile`. Any such line passes, including `regulatory-domain-profile default` and a bare `regulatory-domain-profile`. The named profile is not read, so its country code is not checked.
+
+  In HPE's AOS 8 CLI reference, this line picks the regulatory domain profile of the AP group, and its entry gives no default value (p. 258). That profile sets the country code, which decides the 802.11 spectrum the APs transmit in, and lists of valid channels. Those lists only limit the channels that Adaptive Radio Management (ARM) or the Mobility Conductor may choose when a radio has no channel configured (pp. 340-341).
+sources:
+  - title: "AOS-8 CLI Reference Guide: ap-group regulatory-domain-profile, pp. 255, 258"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "AOS-8 CLI Reference Guide: ap regulatory-domain-profile, pp. 340-341"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+topic: regulatory-domain

@@ -1,2 +1,28 @@
-title: "Telnet should be disabled in favour of SSH"
+title: "Telnet should be turned off, on AOS-Switch with a no telnet-server line"
+checks: |
+  Reads every line, at any depth, on AOS-CX, AOS-Switch and ArubaOS (WLC). Any line that starts with the letters `telnet`, in any case, is a `warning` at that line: AOS-CX `telnet server vrf <vrf>`, AOS-Switch `telnet-server` (with or without a `listen` option) and ArubaOS `telnet cli` and `telnet soe` all count. A line that starts with `no telnet-server` passes. No other line is judged on AOS-CX or ArubaOS, so a configuration there with no Telnet line gets no result, and so does `no telnet server vrf <vrf>`.
+
+  On AOS-CX, HPE's AOS-CX 10.13 CLI guide for the 9300 says `telnet server vrf <vrf>` turns the Telnet server on for that virtual routing and forwarding (VRF) instance, and that the server is off by default (p. 2107). On ArubaOS, the AOS-8 CLI Reference Guide gives `telnet cli` for Telnet to the Mobility Conductor's command line and `telnet soe` for Telnet over Serial over Ethernet (SoE), which reaches an AP connected directly to the Mobility Conductor, and lists both as disabled by default (p. 3753).
+
+  On AOS-Switch, the AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists Telnet access as enabled by default and names `no telnet-server` as the command that blocks inbound Telnet (p. 665). The AOS-S 16.11 Management and Configuration Guide for the 2930M/F gives `telnet-server [listen {oobm | data | both}]`, with `both` as the default, and says the `no` form stops the server on both interfaces (pp. 731-732). So in a recognised AOS-Switch configuration (one with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists), the rule also looks for a top-level line that starts with `telnet-server` or `no telnet-server`. With neither, it reports one `warning` at the first line, marked absent. A `no telnet-server` line followed by a `telnet-server` line gets a pass on the first and a `warning` on the second. A fragment without AOS-Switch statements gets no absent finding.
+
+  The absent finding reads only lines the parser keeps at the top level. When no line that can open a block (a bare `ip ssh`, or a `vlan`, `interface`, `password`, `console`, `snmp-server`, `radius-server` or `tacacs-server` line, among others) has an indented body anywhere in the text, as in a configuration with its indentation removed, the parser puts the unindented lines after each such line under it, up to the next such line or `exit`. A `no telnet-server` there still passes on its own line, but the rule also reports the absent `warning`, or gives no absent finding when the statements that mark the configuration as AOS-Switch are among those lines too. When some opening line does have an indented body, only a body-less line of the same kind takes the lines after it (an `interface 2` line among indented `interface` blocks, for example), and not when a blank or comment line comes next. A configuration laid out like the `show running-config` sample in the Access Security Guide, with indented `oobm` and `vlan` bodies (p. 307), is read correctly.
+why: |
+  The AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists Telnet as on by default, and warns that the switch's default remote management protocols are plain text, so the passwords they carry are easy to capture. It advises using encrypted protocols such as Secure Shell (SSH) for remote access instead, and treats access security as unfinished while Telnet stays on (p. 665). RFC 4251, which describes the SSH protocol architecture, says its transport layer authenticates the server and gives the session confidentiality and integrity, so that passwords and other secret login data stay protected. It also says that SSH, even when the host key goes unchecked on a first connection, is much more secure than older protocols such as Telnet.
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): telnet server, pp. 2106-2107"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): access security defaults, Telnet and web browser access, p. 665"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): TACACS+ key example, show running-config, p. 307"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): application server commands, pp. 731-732"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-8 CLI Reference Guide: telnet, p. 3753"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "RFC 4251: The Secure Shell (SSH) Protocol Architecture"
+    url: https://www.rfc-editor.org/rfc/rfc4251
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  date: 2026-12-06
 topic: telnet

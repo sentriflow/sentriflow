@@ -1,2 +1,24 @@
-title: "NTP must be configured with authentication"
+title: "NTP servers should use a key, with ntp authentication turned on"
+checks: |
+  Reads each AOS-CX `ntp server <address>` statement. One without the word `key` after the address is a `warning`. One with a key is `info` when the configuration has no top-level `ntp authentication` line (`no ntp authentication` does not count), and passes when it has one.
+
+  The rule does not check that the key number is defined with `ntp authentication-key`, or that it is trusted, either with the `trusted` keyword on that line or with `ntp trusted-key` (HPE's AOS-CX 10.13 CLI guide for the 9300, pp. 1246-1247, 1252), although the guide says a server's key must be a trusted key (p. 1251). It does not read `ntp enable` either: the guide says the Network Time Protocol (NTP) client is off until you enable it (pp. 1248-1249), and a keyed server with `ntp authentication` passes without it. The key's algorithm is not judged; the guide offers `md5` and `sha1` (p. 1246), and RFC 8573 deprecates MD5 for authenticating NTP packets because it is not a secure message authentication code (section 2).
+why: |
+  RFC 5905, which specifies the Network Time Protocol (NTP), assumes that an intruder may try to inject false time values, and says the protocol's built-in defences do not securely identify servers to clients (section 15). On AOS-CX, the 9300 CLI guide presents an authentication key as protection against the switch synchronising by mistake with an untrusted time source (p. 1247). `ntp authentication` turns authentication support on (p. 1246). `key <number>` on an `ntp server` line chooses the key for that server, and the guide asks for a trusted key and for authentication to be enabled (p. 1251). With authentication on, servers that do not send a trusted key in their packets are not used for synchronisation (p. 1252).
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): ntp authentication and ntp authentication-key, pp. 1246-1247"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): ntp enable, pp. 1248-1249"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): ntp server, pp. 1250-1252"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): ntp trusted-key, pp. 1252-1253"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
+    url: https://www.rfc-editor.org/rfc/rfc5905
+  - title: "RFC 8573: Message Authentication Code for the Network Time Protocol"
+    url: https://www.rfc-editor.org/rfc/rfc8573
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05
 topic: ntp-authentication

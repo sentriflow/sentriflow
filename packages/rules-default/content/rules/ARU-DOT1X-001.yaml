@@ -1,1 +1,24 @@
-title: "Access ports should have 802.1X enabled"
+title: "Access ports should have an 802.1X or MAC authentication line"
+checks: |
+  Reads each AOS-CX physical port (`interface 1/1/1`) that has a line starting with `vlan access`, no line starting with `vlan trunk` and no `shutdown` (or `disable`) line, and reports an `info` finding on the `interface` line when no line starts with `aaa authentication port-access dot1x` or `aaa authentication port-access mac-auth`. Port security alone does not count; ARU-L2-003 accepts it. Link aggregation group (LAG) interfaces are not judged.
+
+  Only the start of each line is compared, and the `enable` or `disable` that turns the feature on or off is not read. `aaa authentication port-access dot1x authenticator disable` passes, and so does a `mac-auth` block that holds only `disable`, although HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 writes both commands with `{enable | disable}` (pp. 519-520, 538-539). `aaa authentication port-access dot1x supplicant`, which is for a switch that authenticates itself to another one (p. 512), passes too. The guide's entries also turn 802.1X and MAC authentication on or off for the whole switch from the `config` context; the rule does not read those global lines, nor whether a Remote Authentication Dial-In User Service (RADIUS) server is configured.
+
+  A port with no `no shutdown` line is judged, although HPE's AOS-CX 10.13 CLI guide for the 9300 says interfaces are disabled when created (p. 763).
+why: |
+  802.1X and MAC authentication hold back a device's traffic on an access port until the device has been authenticated. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 describes 802.1X as an IEEE standard for authenticating devices port by port. Until the client device, the supplicant, has authenticated, the switch lets only Extensible Authentication Protocol over LAN (EAPOL) frames through its port; other traffic passes once a Remote Authentication Dial-In User Service (RADIUS) server has accepted the credentials.
+
+  MAC authentication needs no supplicant software on the device, and the guide suggests it for clients that cannot log in interactively, such as phones, printers and wireless access points. The switch passes the device's MAC address on for checking, and the RADIUS server uses that address in place of both a user name and a password, then allows or refuses the device as it would any other login.
+sources:
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): Port access, pp. 511-513"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): aaa authentication port-access dot1x authenticator, pp. 519-520"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): aaa authentication port-access mac-auth, pp. 538-539"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  date: 2026-12-05
+topic: port-authentication

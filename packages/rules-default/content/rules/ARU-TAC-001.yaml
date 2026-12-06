@@ -1,3 +1,36 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
+title: "Each TACACS+ server host should have its own key or a global tacacs-server key"
+checks: |
+  Reads every line that starts with `tacacs-server`, at any depth, on AOS-CX, AOS-Switch and ArubaOS (WLC); the configuration does not have to be recognised as any of them. A line whose second word is `host` names a Terminal Access Controller Access-Control System Plus (TACACS+) server, and every other `tacacs-server` line passes. A host passes when a later word on its line is `key` or `encrypted-key`, when a line under it starts with `key`, or when the configuration has a line that starts with `tacacs-server key` or `tacacs-server encrypted-key` and goes on to a value, either at the top level or directly under a top-level line (text without indentation can put it under the host line above). Otherwise the host line is an `error`. The key itself is not read, so a bare `key` with no value passes. A global `radius-server key` does not count, and neither does `no tacacs-server key`.
 
-title: "TACACS+ servers must have a shared secret key"
+  On AOS-CX, HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 gives `tacacs-server host <address> [key {plaintext | ciphertext} <passkey>] ... [vrf <vrf>]`. A server without a key of its own uses the global passkey set with `tacacs-server key`, and with neither the switch does not contact the server (pp. 219-221). The global passkey is empty by default; without it and without per-server keys, the switch cannot authenticate by TACACS+ and relies on what `aaa authentication login` sets (pp. 221-222).
+
+  On AOS-Switch, the AOS-S 16.11 Access Security Guide for the 3810M and 5400R gives `tacacs-server host <address> [key <key-string>]` and a global `tacacs-server key <key-string>`. It calls the key optional, says it must match the key set on the server, and says the switch uses the global key only for servers without a key of their own. It also warns that when a TACACS+ server has no key, configuring a key for it on the switch, global or per server, blocks authentication through that server (pp. 303-304), so the key this rule asks for has to be set on the server as well as on the switch. Its `show running-config` sample, taken with `include-credentials` on, lists `tacacs-server host ... key "..."` (p. 307). The same guide is not consistent on whether server keys appear in a configuration without `include-credentials`: its table of storage states shows RADIUS and TACACS+ keys as not displayed in the configuration by default and displayed once `include-credentials` is on (pp. 29, 31), while its own TACACS+ example without `include-credentials` shows both keys in quotes in `show running-config` (pp. 308-309). The rule does not read `include-credentials` and judges only what is written on the lines: a host printed with its key passes, as in that example, and a host printed without it is reported like a host with no key.
+
+  ArubaOS (WLC) is in the rule's vendor list, but the AOS-8 CLI Reference Guide sets up a TACACS+ server as a profile, `aaa authentication-server tacacs <server>` with `host` and `key` lines (pp. 42-43), and the rule gives no result on such a profile. No other rule reads that profile's `key` line.
+why: |
+  RFC 8907 sets out Terminal Access Controller Access-Control System Plus (TACACS+). The body of each packet is obfuscated by combining it with a pad of MD5 hashes, and the secret key that the client and the server share is one of the inputs to those hashes (section 4.5). A body sent in clear text is a deprecated option, barred from production use, and servers must refuse connections that ask for it (sections 4.5 and 10.5.2). The RFC says a client should not let you configure a server without a shared key, or with one shorter than 16 characters (section 10.5.1). It also warns that the obfuscation gives no real protection of integrity or privacy, or against replay, so TACACS+ should run only over a network that protects both and is kept apart from other traffic (sections 10.1 and 10.5).
+
+  HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says the switch does not contact a TACACS+ server that has neither a key of its own nor a global one (p. 220). The AOS-S 16.11 Access Security Guide for the 3810M and 5400R calls the key optional, but describes it as a way to improve security (p. 303).
+sources:
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): tacacs-server host, pp. 219-221"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): tacacs-server key, pp. 221-222"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): configuring the switch TACACS+ server access, pp. 303-304"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): TACACS+ key example, show running-config, p. 307"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): TACACS+ key configuration without include-credentials, pp. 308-309"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): include-credentials, p. 29"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): switch storage states, p. 31"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-8 CLI Reference Guide: aaa authentication-server tacacs, pp. 42-43"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "RFC 8907: The Terminal Access Controller Access-Control System Plus (TACACS+) Protocol"
+    url: https://www.rfc-editor.org/rfc/rfc8907
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc8907
+  date: 2026-12-06
+topic: tacacs-shared-secret

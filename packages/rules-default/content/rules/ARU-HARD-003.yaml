@@ -1,1 +1,9 @@
-title: "Hostname should be configured"
+title: "A hostname should be set that is not switch, aruba, cx or cx followed by digits"
+checks: |
+  Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line) for the first top-level line starting with `hostname`. It reports a `warning` on that line when the name is `switch`, `aruba`, or `cx` with or without digits after it, in any letter case: `Switch`, `cx` and `CX6300` are all reported. A name that only contains one of these, such as `aruba-6300`, passes. With no `hostname` line, or a `hostname` line with no name, the rule reports a `warning` at the first line, marked absent.
+
+  HPE's AOS-CX 10.13 CLI guide for the 9300 gives `switch` as the default host name, which `no hostname` restores (p. 2054). `aruba` and the `cx` names are the rule's own list, not defaults the guide names.
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): hostname, p. 2054"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+topic: hostname

@@ -1,1 +1,9 @@
-title: "SSID profiles should have max-clients configured"
+title: "SSID profiles without a max-clients line get an info finding"
+checks: |
+  Reads each AOS 8 service set identifier (SSID) profile (`wlan ssid-profile`) and reports an `info` finding on the profile when it has no line starting with `max-clients` followed by a number. Any number passes, including 0 and numbers above 1024.
+
+  HPE's AOS 8 CLI reference says that, unless you set it, the client limit is the highest number of clients the access point (AP) supports, and that the value cannot go beyond 1024 for each radio (p. 3938).
+sources:
+  - title: "AOS-8 CLI Reference Guide: wlan ssid-profile max-clients, p. 3938"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+topic: ssid-client-limit

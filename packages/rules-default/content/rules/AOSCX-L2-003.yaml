@@ -1,2 +1,16 @@
-title: "Native VLAN on trunks should not be VLAN 1"
+title: "Trunk ports should not have an explicit vlan trunk native 1 line"
+checks: |
+  Reads each AOS-CX physical port (`interface 1/1/1`) and link aggregation group (LAG) interface (`interface lag 1`) that is a trunk (a line starting with `vlan trunk`), and reports a `warning` on the `interface` line when it has `vlan trunk native 1`, with or without `tag`. Any other native VLAN passes, and so does a trunk with no `vlan trunk native` line.
+
+  That last pass is a gap. HPE's AOS-CX 10.13 CLI guide for the 9300 says VLAN 1 is the native VLAN of every trunk by default, and that `no vlan trunk native` sets it back to 1 (p. 2186; the LAG entry says the same, p. 920). A trunk without the line therefore uses native VLAN 1 and passes, while the same trunk with the line written out is reported. The guide's own `show running-config interface lag` output prints `vlan trunk native 1` (pp. 918-919).
+
+  With `tag`, the guide says the port accepts only tagged frames on the native VLAN, drops untagged ones except bridge protocol data units (BPDUs), and tags what it sends (p. 2187); the rule reports that form too. Ports with a `shutdown` line are judged, and `interface lag <N> multi-chassis` is not judged.
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): vlan trunk native and vlan trunk native tag, pp. 2186-2187"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): vlan trunk native (LAG), p. 920"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): show running-config interface lag, pp. 918-919"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
 topic: native-vlan
+knownIssue: "A trunk with no vlan trunk native line passes, although HPE's AOS-CX 10.13 CLI guide for the 9300 says VLAN 1 is the native VLAN of every trunk by default (p. 2186)."

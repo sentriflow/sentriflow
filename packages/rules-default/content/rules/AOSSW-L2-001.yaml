@@ -1,1 +1,17 @@
-title: "VLANs should have descriptive names"
+title: "VLANs other than VLAN 1 should have a name line"
+checks: |
+  Reads each Aruba AOS-Switch line that starts with `vlan` and a number, takes that number as the VLAN ID, and passes VLAN 1. Any other VLAN with no line starting with `name` directly under it gets a `warning` on the `vlan` line. A `name` line with nothing after it, with an empty name (`name ""`) or with a name of spaces only counts as none; any other name passes.
+
+  Only lines the parser puts directly under the `vlan` line are read. With the indented body a switch writes, those are the lines of that body. In text where no line that opens a block has an indented body, the parser puts the unindented lines after a `vlan` line under it, up to the next `exit` or the next line that opens a block (a `vlan`, `interface` or `trunk` line, for example). When some line that opens a block has an indented body, a `vlan` line without one keeps those lines only if another `vlan` block has an indented body, and then only up to the next blank or comment line as well; lines it does not keep are not read. Nothing after the VLAN ID on the `vlan` line itself is read, so a VLAN written on one line, such as the `vlan <vid> {<tagged | untagged> <port-list>}` form in HPE's AOS-S 16.11 Management and Configuration Guide for the 2930M/F (p. 220), gets the `warning` unless the parser puts a later `name` line under it.
+
+  Neither that guide nor the AOS-S 16.11 Access Security Guide for the 3810M/5400R says which name the switch gives a VLAN created without one. Their sample configurations show VLAN 1 with `name "DEFAULT_VLAN"` (2930M/F guide, p. 134) and other VLANs with names such as `name "VLAN20"` (2930M/F guide, p. 510) and `name "VLAN10"` (3810M/5400R guide, p. 588). The rule passes these names like any other.
+sources:
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): running config with trunk-load-balance, p. 134"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): LLDP-MED policy elements, p. 220"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): show running-config with pattern matching, p. 510"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): port security running config, p. 588"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+topic: vlan-name

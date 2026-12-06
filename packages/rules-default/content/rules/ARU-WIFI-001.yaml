@@ -1,1 +1,24 @@
-title: "SSID profiles should use WPA3-Enterprise for corporate"
+title: "Encrypted SSID profiles should offer a WPA3 or enhanced-open opmode"
+checks: |
+  Reads each AOS 8 service set identifier (SSID) profile (`wlan ssid-profile`) and the values of its first `opmode` line, split at spaces and commas. It reports an `info` finding on the profile when no value starts with `wpa3` and none is `enhanced-open`. A profile with no `opmode` line, or whose values are all `opensystem` or `open`, passes here and is left to ARUWLC-WLAN-001. Every other mode without Wi-Fi Protected Access 3 (WPA3) gets the same `info` finding, from `wpa2-aes` and `wpa2-psk-aes` to the Temporal Key Integrity Protocol (TKIP) and Wired Equivalent Privacy (WEP) modes.
+
+  A profile that lists `opensystem` together with an encrypted mode, such as `opmode opensystem,wpa2-aes`, is judged as encrypted. The finding's message suggests WPA3-Enterprise, but any WPA3 mode passes, including `wpa3-sae-aes`, which uses a pre-shared key, and so does `enhanced-open`, which ARUWLC-WLAN-001 reports as weak encryption. Only the first `opmode` line is read.
+why: |
+  HPE's AOS 8 user guide lists Simultaneous Authentication of Equals (SAE) among the features of Wi-Fi Protected Access 3 (WPA3): it takes the place of WPA2 authentication with a pre-shared key (PSK), holds up against dictionary attacks on the password, and gives each pair of client and access point (AP) pairwise keys that belong to that pair alone (p. 308). RFC 8110 explains the risk of a PSK that everyone knows: a passive listener who sees a client's 4-way handshake can compute the traffic keys of that client and the access point (section 2).
+
+  In the guide, enhanced open takes the place of unencrypted open networks: a key agreed by Diffie-Hellman while the client associates goes into the 4-way handshake, which limits what a passive sniffer can learn of user data (pp. 304-305). RFC 8110 defines Opportunistic Wireless Encryption (OWE) along the same lines; it encrypts the wireless traffic but authenticates neither the client nor the access point (sections 2 and 7).
+
+  The guide also says virtual APs that use `wpa2-psk-aes` are not upgraded to `wpa3-sae-aes` automatically (p. 309).
+sources:
+  - title: "AOS-8 User Guide: Support for WPA3, pp. 308-309"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
+  - title: "AOS-8 User Guide: Enhanced Open Security, pp. 304-305"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
+  - title: "AOS-8 CLI Reference Guide: wlan ssid-profile opmode, pp. 3940-3941"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "RFC 8110: Opportunistic Wireless Encryption"
+    url: https://www.rfc-editor.org/rfc/rfc8110
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
+  date: 2026-12-05
+topic: wpa3
