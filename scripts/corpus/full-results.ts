@@ -3,7 +3,8 @@
  * Full results of every corpus file, for a byte-for-byte comparison of two engines.
  *
  *   bun scripts/corpus/full-results.ts [--root <engine checkout>] [--cache .corpus-cache] --out <file.jsonl>
- *                                      [--respace double|tab|mixed] [--only id1,id2]
+ *                                      [--respace double|tab|mixed] [--only id1,id2] [--cross-vendor]
+ *   bun scripts/corpus/full-results.ts --files <dir> [--root <engine checkout>] [--out <file.json>]
  *
  * The engine (packages/core and packages/rules-default) is loaded from `--root`, by default this
  * repository, so the same script measures any checkout; the corpus files and their expected vendors come
@@ -13,6 +14,13 @@
  * (code and line numbers), the sha256 of the tree, and every result in engine order (rule id, passed,
  * level, location, node id, message). With `--respace` each file is respaced first (respace.ts).
  * Compare two outputs with diff-results.ts. Prints counts only, never configuration text.
+ *
+ * `--cross-vendor` parses every seventh corpus file (in key order) under the schema of every other vendor
+ * and writes one line per parse, keyed `<file key> as <vendor>`, with its tree hash, warnings and input
+ * format and no rule results; compare two such outputs with `diff-results.ts --fields tree`.
+ *
+ * `--files <dir>` parses every `<dir>/<vendor id>/<file>` with its directory's vendor and writes
+ * `{ "<vendor id>/<file>": "<tree hash>" }` as JSON, sorted by key, to `--out` or to standard output.
  */
 
 import { createHash } from 'crypto';
@@ -154,9 +162,14 @@ export function corpusFiles(cache: string, options: CorpusFileOptions = {}): Cor
   return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
-/** The files of packages/core/test/fixtures/<vendor id>/ of this repository, each with that directory's vendor. */
-export function fixtureFiles(isVendor: (id: string) => boolean): CorpusFile[] {
-  const dir = join(REPO_ROOT, 'packages', 'core', 'test', 'fixtures');
+/**
+ * The files of `dir`/<vendor id>/, by default packages/core/test/fixtures of this repository, each with
+ * that directory's vendor and keyed `fixtures:<vendor id>/<file>`.
+ */
+export function fixtureFiles(
+  isVendor: (id: string) => boolean,
+  dir: string = join(REPO_ROOT, 'packages', 'core', 'test', 'fixtures')
+): CorpusFile[] {
   const out: CorpusFile[] = [];
   for (const rel of [...new Glob('*/*').scanSync({ cwd: dir, onlyFiles: true })].sort()) {
     const vendor = rel.split('/')[0] ?? '';
@@ -205,16 +218,28 @@ export function parseFile(engine: Engine, vendor: string, text: string): Parsed 
   }
 }
 
-/** The full results of one text, parsed as `vendor` (respaced first when `mode` is given). */
-export function fileResults(engine: Engine, key: string, vendor: string, text: string, mode?: RespaceMode): FileResults {
+/** The sha256 of a parse's tree, or `crashed:<error name>`. */
+export const treeHashOf = (parsed: Parsed): string =>
+  parsed.crashed ? `crashed:${parsed.crashed}` : createHash('sha256').update(JSON.stringify(parsed.ast)).digest('hex');
+
+/**
+ * The full results of one text, parsed as `vendor` (respaced first when `mode` is given); with `rules`
+ * false the tree only, and no result.
+ */
+export function fileResults(
+  engine: Engine,
+  key: string,
+  vendor: string,
+  text: string,
+  mode?: RespaceMode,
+  rules = true
+): FileResults {
   const input = mode ? respaceText(text, mode) : text;
   const parsed = parseFile(engine, vendor, input);
-  const treeHash = parsed.crashed
-    ? `crashed:${parsed.crashed}`
-    : createHash('sha256').update(JSON.stringify(parsed.ast)).digest('hex');
+  const treeHash = treeHashOf(parsed);
   const warnings = parsed.warnings.map((w) => `${w.code} ${w.lines.join(',')}`);
   const results: FileResults['results'] = [];
-  if (!parsed.crashed) {
+  if (rules && !parsed.crashed) {
     for (const r of new engine.core.RuleEngine().run(parsed.ast, engine.rulesByVendor.get(vendor) ?? [])) {
       results.push({
         ruleId: r.ruleId,
@@ -232,7 +257,12 @@ export function fileResults(engine: Engine, key: string, vendor: string, text: s
 export interface FullResultsOptions {
   /** Restrict to these source ids. */
   only?: ReadonlySet<string>;
+  /** Every seventh file under every other vendor's schema, trees only (see the header). */
+  crossVendor?: boolean;
 }
+
+/** How often --cross-vendor samples the corpus: every CROSS_VENDOR_STEP-th file in key order. */
+export const CROSS_VENDOR_STEP = 7;
 
 /** The full results of every corpus file (corpusFiles), sorted by key, with the engine at `root`. */
 export async function fullResults(
@@ -242,9 +272,28 @@ export async function fullResults(
   options: FullResultsOptions = {}
 ): Promise<FileResults[]> {
   const engine = await loadEngine(root);
-  return corpusFiles(cache, options.only ? { only: options.only } : {}).map((file) =>
-    fileResults(engine, file.key, file.vendor, file.text, respace)
-  );
+  const files = corpusFiles(cache, options.only ? { only: options.only } : {});
+  if (!options.crossVendor) return files.map((file) => fileResults(engine, file.key, file.vendor, file.text, respace));
+  const vendors = engine.core.getAvailableVendors();
+  const out: FileResults[] = [];
+  files.forEach((file, i) => {
+    if (i % CROSS_VENDOR_STEP !== 0) return;
+    for (const vendor of vendors) {
+      if (vendor !== file.vendor) out.push(fileResults(engine, `${file.key} as ${vendor}`, vendor, file.text, respace, false));
+    }
+  });
+  return out;
+}
+
+/** `{ "<vendor id>/<file>": "<tree hash>" }` of every file of `dir`/<vendor id>/ (fixtureFiles), sorted by key. */
+export async function treeHashes(root: string, dir: string): Promise<Record<string, string>> {
+  const engine = await loadEngine(root);
+  const vendors = new Set(engine.core.getAvailableVendors());
+  const out: Record<string, string> = {};
+  for (const file of fixtureFiles((id) => vendors.has(id), resolve(dir))) {
+    out[file.key.slice('fixtures:'.length)] = treeHashOf(parseFile(engine, file.vendor, file.text));
+  }
+  return out;
 }
 
 /** One JSON line per file. */
@@ -265,6 +314,9 @@ export interface FullResultsArgs {
   out: string;
   respace?: RespaceMode;
   only?: Set<string>;
+  crossVendor?: boolean;
+  /** --files <dir>: tree hashes of the files of <dir>/<vendor id>/ instead of the corpus. */
+  files?: string;
 }
 
 export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
@@ -272,25 +324,57 @@ export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = argv[i + 1];
-    if (flag !== '--root' && flag !== '--cache' && flag !== '--out' && flag !== '--respace' && flag !== '--only') {
+    if (flag === '--cross-vendor') {
+      args.crossVendor = true;
+      continue;
+    }
+    if (
+      flag !== '--root' &&
+      flag !== '--cache' &&
+      flag !== '--out' &&
+      flag !== '--respace' &&
+      flag !== '--only' &&
+      flag !== '--files'
+    ) {
       throw new FullResultsError(`unknown option: ${flag ?? ''}`);
     }
     if (value === undefined) throw new FullResultsError(`${flag} needs a value`);
     i++;
     if (flag === '--root') args.root = value;
+    else if (flag === '--files') args.files = value;
     else if (flag === '--cache') args.cache = value;
     else if (flag === '--out') args.out = value;
     else if (flag === '--only') args.only = new Set(value.split(',').filter(Boolean));
     else if (isRespaceMode(value)) args.respace = value;
     else throw new FullResultsError(`--respace must be double, tab or mixed`);
   }
-  if (args.out === '') throw new FullResultsError('--out <file.jsonl> is required');
+  if (args.files !== undefined && (args.crossVendor || args.respace || args.only)) {
+    throw new FullResultsError('--files takes only --root and --out');
+  }
+  if (args.out === '' && args.files === undefined) throw new FullResultsError('--out <file.jsonl> is required');
   return args;
 }
 
 async function main(): Promise<void> {
   const args = parseFullResultsArgs(process.argv.slice(2));
-  const files = await fullResults(args.root, args.cache, args.respace, args.only ? { only: args.only } : {});
+  if (args.files !== undefined) {
+    const hashes = await treeHashes(args.root, args.files);
+    const json = `${JSON.stringify(hashes, null, 2)}\n`;
+    if (args.out === '') process.stdout.write(json);
+    else {
+      writeFileSync(resolve(args.out), json);
+      console.log(`${Object.keys(hashes).length} files -> ${resolve(args.out)}`);
+    }
+    if (Object.keys(hashes).length === 0) {
+      console.error(`no file under ${args.files}/<vendor id>/ was read`);
+      process.exitCode = 1;
+    }
+    return;
+  }
+  const options: FullResultsOptions = {};
+  if (args.only) options.only = args.only;
+  if (args.crossVendor) options.crossVendor = true;
+  const files = await fullResults(args.root, args.cache, args.respace, options);
   writeFileSync(resolve(args.out), toJsonl(files));
   const results = files.reduce((n, f) => n + f.results.length, 0);
   console.log(`${files.length} files, ${results} results -> ${resolve(args.out)}`);

@@ -22,6 +22,7 @@ import {
 } from './setFormat';
 import { buildXmlStatements, looksLikeXml, parseXml } from './xmlFormat';
 import { buildFlatPathHierarchy } from './flatPathFormat';
+import { BlockStarterIndex } from './blockDispatch';
 
 /**
  * Options for the SchemaAwareParser.
@@ -148,6 +149,8 @@ export class SchemaAwareParser {
   /** Shortened configuration lines seen by the current parse (see boundLine()). */
   private longLines: number[] = [];
   private inputFormat: ParseInputFormat | undefined;
+  /** The vendor's block starters by literal prefix, refreshed by each parse() (BlockStarterIndex.of). */
+  private starters: BlockStarterIndex;
 
   constructor(options?: ParserOptions) {
     this.options = {
@@ -155,6 +158,7 @@ export class SchemaAwareParser {
       source: options?.source ?? 'base',
     };
     this.vendor = options?.vendor ?? defaultVendor;
+    this.starters = BlockStarterIndex.of(this.vendor);
   }
 
   /**
@@ -213,6 +217,7 @@ export class SchemaAwareParser {
 
     this.warnings = [];
     this.longLines = [];
+    this.starters = BlockStarterIndex.of(this.vendor);
     this.reportUnsupportedFormat(configText);
 
     // Over-long lines are shortened, never dropped: dropping them would hide
@@ -1221,23 +1226,23 @@ export class SchemaAwareParser {
    * in parseIndentationHierarchy().
    */
   private getBlockStarterDepth(sanitizedLine: string): number {
-    for (const def of this.vendor.blockStarters) {
-      if (def.pattern.test(sanitizedLine)) {
-        return def.depth;
-      }
-    }
-    return -1;
+    return this.vendor.blockStarters[this.blockStarterIndex(sanitizedLine)]?.depth ?? -1;
   }
 
   /** Index of the first block starter definition matching a line, or -1. */
   private blockStarterIndex(sanitizedLine: string): number {
-    return this.vendor.blockStarters.findIndex((def) => def.pattern.test(sanitizedLine));
+    const defs = this.vendor.blockStarters;
+    for (const i of this.starters.candidates(sanitizedLine)) {
+      if (defs[i]?.pattern.test(sanitizedLine)) return i;
+    }
+    return -1;
   }
 
   /** The body (BlockStarterDef.body) of the first block starter definition matching a line. */
   private blockBody(sanitizedLine: string): RegExp | false | undefined {
-    if (!this.vendor.blockStarters.some((def) => def.body !== undefined)) return undefined;
-    return this.vendor.blockStarters.find((def) => def.pattern.test(sanitizedLine))?.body;
+    const defs = this.vendor.blockStarters;
+    if (!defs.some((def) => def.body !== undefined)) return undefined;
+    return defs[this.blockStarterIndex(sanitizedLine)]?.body;
   }
 
   /**
@@ -1249,8 +1254,10 @@ export class SchemaAwareParser {
    */
   private blockStarterDepthsUnder(sanitizedLine: string, parent: ConfigNode | undefined): number[] {
     const depths: number[] = [];
-    for (const def of this.vendor.blockStarters) {
-      if (!def.pattern.test(sanitizedLine)) continue;
+    const defs = this.vendor.blockStarters;
+    for (const i of this.starters.candidates(sanitizedLine)) {
+      const def = defs[i];
+      if (!def?.pattern.test(sanitizedLine)) continue;
       if (!parent || !def.parents || def.parents.some((re) => re.test(parent.id))) {
         depths.push(def.depth);
       }
@@ -1270,8 +1277,10 @@ export class SchemaAwareParser {
   private getMultiDepthsForSamePattern(sanitizedLine: string): number[] {
     const patternToDepths = new Map<string, number[]>();
 
-    for (const def of this.vendor.blockStarters) {
-      if (def.pattern.test(sanitizedLine)) {
+    const defs = this.vendor.blockStarters;
+    for (const i of this.starters.candidates(sanitizedLine)) {
+      const def = defs[i];
+      if (def?.pattern.test(sanitizedLine)) {
         // Include regex flags in key to properly distinguish patterns
         // e.g., /pattern/i and /pattern/ are different patterns
         const key = `${def.pattern.source}|${def.pattern.flags}`;
