@@ -1,6 +1,6 @@
 title: "A login banner (MOTD) must be configured (NX-OS)"
 checks: |
-  Reads the top-level `banner motd` lines of a Cisco NX-OS configuration; the last `banner motd` or `no banner motd` line decides. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration left with no message of the day (MOTD) banner gets one `info`, marked absent, at its first line. A pasted fragment is not reported. Filtered `show running-config` output that keeps its top-level `version` line, such as `show running-config interface mgmt0`, is judged as a whole configuration too, so it gets the absent `info` even though the filter has left the global lines out. The banner's text is not read here; NXOS-MGMT-008 reads it.
+  Reads the top-level `banner motd` lines of a Cisco NX-OS configuration; the last `banner motd` or `no banner motd` line decides. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration left with no message of the day (MOTD) banner gets one `info`, marked absent, at its first statement (comment lines are skipped). A pasted fragment is not reported. Filtered `show running-config` output that keeps its top-level `version` line, as the Interfaces Configuration Guide's sample `show running-config interface mgmt0` output does (Configure MTU size for interfaces), is judged as a whole configuration too, so it gets the absent `info` even though the filter has left the global lines out. The banner's text is not read here; NXOS-MGMT-008 reads it.
 
   `banner exec` does not count: the NX-OS 10.6(3) command reference lists it as a separate command from `banner motd`. The Hardening Guide's section on warning banners names `banner login`, which that command reference does not list.
 why: |
@@ -18,6 +18,8 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_b_cmds.html
   - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): B Commands, banner exec"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_b_cmds.html
+  - title: "Cisco Nexus 9000 NX-OS Interfaces Configuration Guide, 10.6(x): Configuring Basic Interface Parameters, Configure MTU size for interfaces"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-106x/m_configuring_basic_interface_parameters_93x.html
 checked:
   against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   date: 2026-12-05

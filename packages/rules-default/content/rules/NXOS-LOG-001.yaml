@@ -1,6 +1,6 @@
 title: "System messages must be sent to a remote syslog server (NX-OS)"
 checks: |
-  Reads the top-level `logging server <host> ...` lines of a Cisco NX-OS configuration. A server counts unless a later `no logging server <host>` line names the same host, letter case ignored; `logging server dns-refresh-interval <seconds>` is not a server. The rule passes at the first server line left, in a pasted fragment too, whatever its severity, port, `secure` option or virtual routing and forwarding (VRF) instance. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration left without a server gets one `warning`, marked absent, at its first line. A pasted fragment without one is not reported. Filtered `show running-config` output that keeps its top-level `version` line, such as `show running-config interface mgmt0`, is judged as a whole configuration too, so it gets the absent `warning` even though the filter has left the global lines out.
+  Reads the top-level `logging server <host> ...` lines of a Cisco NX-OS configuration. A server counts unless a later `no logging server <host>` line names the same host, letter case ignored; `logging server dns-refresh-interval <seconds>` is not a server. The rule passes at the first server line left, in a pasted fragment too, whatever its severity, port, `secure` option or virtual routing and forwarding (VRF) instance. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration left without a server gets one `warning`, marked absent, at its first statement (comment lines are skipped). A pasted fragment without one is not reported. Filtered `show running-config` output that keeps its top-level `version` line, as the Interfaces Configuration Guide's sample `show running-config interface mgmt0` output does (Configure MTU size for interfaces), is judged as a whole configuration too, so it gets the absent `warning` even though the filter has left the global lines out.
 
   The rule does not check that the server can be reached, which severities it receives, or the logging source interface; NXOS-LOG-003 reads the last.
 why: |
@@ -14,6 +14,8 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-system-message-logging-10x.html
   - title: "Cisco NX-OS Software Hardening Guide: Send Logs to a Central Location"
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco Nexus 9000 NX-OS Interfaces Configuration Guide, 10.6(x): Configuring Basic Interface Parameters, Configure MTU size for interfaces"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-106x/m_configuring_basic_interface_parameters_93x.html
 checked:
   against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   date: 2026-12-05

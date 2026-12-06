@@ -2,7 +2,7 @@ title: "Repeated failed logins must start a quiet period (NX-OS)"
 checks: |
   Reads the top-level `system login block-for <seconds> attempts <tries> within <seconds>` line of a Cisco NX-OS configuration, and its older spelling `login block-for ...`, which Cisco's Security Configuration Guide says was renamed. Both spellings are one setting: the last line of either, `no` form included, decides. The line passes when it has all three numbers; their values are not judged.
 
-  On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a missing line is a `warning`, marked absent, at the first line of the configuration. A malformed line counts as missing, for example `system login block-for 120 attempts 3` with no `within` part, and so does a last line in the `no` form. A pasted fragment is not reported. Filtered `show running-config` output that keeps its top-level `version` line, such as `show running-config interface mgmt0`, is judged as a whole configuration too, so it gets the absent `warning` even though the filter has left the global lines out.
+  On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a missing line is a `warning`, marked absent, at the first statement of the configuration (comment lines are skipped). A malformed line counts as missing, for example `system login block-for 120 attempts 3` with no `within` part, and so does a last line in the `no` form. A pasted fragment is not reported. Filtered `show running-config` output that keeps its top-level `version` line, as the Interfaces Configuration Guide's sample `show running-config interface mgmt0` output does (Configure MTU size for interfaces), is judged as a whole configuration too, so it gets the absent `warning` even though the filter has left the global lines out.
 
   `system login quiet-mode access-class` is not read, and neither is `aaa authentication rejected <attempts> in <seconds> ban <seconds>`, the guide's separate block for a single user after failed logins. The finding says failed Telnet and Secure Shell (SSH) logins are never blocked, but it takes neither `aaa authentication rejected` nor `ssh login-attempts` into account; the latter caps each SSH session at 3 login attempts by default (NXOS-MGMT-003).
 why: |
@@ -18,6 +18,8 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
   - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): S Commands, system login block-for"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
+  - title: "Cisco Nexus 9000 NX-OS Interfaces Configuration Guide, 10.6(x): Configuring Basic Interface Parameters, Configure MTU size for interfaces"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-106x/m_configuring_basic_interface_parameters_93x.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
   date: 2026-12-05

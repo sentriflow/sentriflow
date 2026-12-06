@@ -8,9 +8,9 @@ why: |
 
   Cisco's NX-OS 10.6(x) Security Configuration Guide applies a VTY access control list (ACL) under `line vty` with `ip access-class` or `ipv6 access-class`, inbound or outbound. A VTY ACL applies to all VTY lines at once; you cannot give different lines different restrictions.
 sources:
-  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring IP ACLs, Create a VTY ACL"
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configure IP ACLs, Create a VTY ACL"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ip-acls.html
-  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring IP ACLs, ACL processing, VTY, and VXLAN guidelines"
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configure IP ACLs, ACL processing, VTY, and VXLAN guidelines"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ip-acls.html
   - title: "Cisco NX-OS Software Hardening Guide: Controlling vty Lines"
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
