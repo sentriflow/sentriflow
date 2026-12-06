@@ -758,9 +758,24 @@ describe('Cloudflare Pages files', () => {
       .map((l) => l.split(/\s+/));
     expect(rules.length).toBeGreaterThan(0);
     const isFile = (p: string): boolean => existsSync(p) && statSync(p).isFile();
+    // Every address the build serves: "/x/index.html" also as "/x/".
+    const served: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else {
+          const url = `/${relative(DIST, full).split(/[\\/]/).join('/')}`;
+          served.push(url, ...(url.endsWith('/index.html') ? [url.slice(0, -'index.html'.length)] : []));
+        }
+      }
+    };
+    walk(DIST);
     for (const [from = '', to = '', status = ''] of rules) {
       expect({ from, status: ['301', '302'].includes(status) }).toEqual({ from, status: true });
-      if (!from.includes('*')) expect({ from, shadows: isFile(join(DIST, pageFile(from))) }).toEqual({ from, shadows: false });
+      // A splat source ("/x/*") shadows every built address under its prefix; an exact one, the page it names.
+      const shadowed = from.endsWith('*') ? served.filter((u) => u.startsWith(from.slice(0, -1))) : served.filter((u) => u === from);
+      expect({ from, shadowed }).toEqual({ from, shadowed: [] });
       if (/^https?:\/\//.test(to)) continue;
       expect({ from, to, built: to.startsWith('/') && isFile(join(DIST, pageFile(to))) }).toEqual({ from, to, built: true });
     }
@@ -769,10 +784,11 @@ describe('Cloudflare Pages files', () => {
   test('the old pricing address lands on a page that says SentriFlow is free and open source', () => {
     const lines = read('_redirects').split(/\r?\n/).map((l) => l.trim());
     expect(lines).toContain('/pricing /about/ 301');
-    const about = decode(read('about/index.html')).replace(/\s+/g, ' ');
-    expect(about).toContain('SentriFlow is free and open source.');
-    expect(about).toContain('Apache-2.0');
-    expect(about).toContain('none of them needs an account or a sign-up');
+    // The paragraph opens the page, so the redirect needs no fragment.
+    const first = decode(read('about/index.html').match(/<h1>About SentriFlow<\/h1>\s*<p>([\s\S]*?)<\/p>/)?.[1] ?? '').replace(/\s+/g, ' ');
+    expect(first).toContain('SentriFlow is free and open source under the Apache-2.0 licence.');
+    expect(first).toContain('Every rule is included');
+    expect(first).toContain('No SentriFlow account or sign-up is needed');
   });
 
   test('_redirects no longer sends rule addresses to the docs', () => {
