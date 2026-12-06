@@ -62,6 +62,7 @@ export async function runScanWorker(init: ScanWorkerInit, port: MessagePort): Pr
       allowedBaseDirs: init.suppressions.allowedBaseDirs,
       now: new Date(init.suppressions.now),
       onWarning: (w) => console.error(`Warning: ${w}`),
+      knownRuleIds: new Set(init.knownRuleIds),
     });
     const engine = new RuleEngine();
     scan = (input) => scanOneFile(input, init.settings, rules, engine, suppressor);

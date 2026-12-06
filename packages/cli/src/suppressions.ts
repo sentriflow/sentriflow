@@ -66,6 +66,11 @@ export interface LoadCliSuppressionsOptions {
   now?: Date;
   /** Receives malformed inline directive warnings (prefixed with the file). */
   onWarning?: (message: string) => void;
+  /**
+   * Upper-case ids of every rule the run can load (see resolveKnownRuleIds):
+   * a directive naming another id is reported through `onWarning`.
+   */
+  knownRuleIds?: ReadonlySet<string>;
 }
 
 /**
@@ -171,7 +176,10 @@ export function loadCliSuppressions(options: LoadCliSuppressionsOptions): {
       apply(results, input) {
         const filePath =
           baseDir && input.filePath ? relativeTo(baseDir, input.filePath) : undefined;
-        const inline = parseInlineDirectives(input.content, input.vendor, { ast: input.ast });
+        const inline = parseInlineDirectives(input.content, input.vendor, {
+          ast: input.ast,
+          knownRuleIds: options.knownRuleIds,
+        });
         for (const w of inline.warnings) {
           options.onWarning?.(`${input.filePath ?? '<stdin>'} ${w}`);
         }

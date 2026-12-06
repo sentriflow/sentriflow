@@ -171,8 +171,15 @@ describe('scanConfig outcome: inline directive warnings', () => {
   });
 
   test('a valid directive gives no warning', () => {
-    const outcome = scanConfig('! sentriflow-disable-next-line NET-1 -- reason\nhostname r1', 'cisco-ios');
+    const outcome = scanConfig('! sentriflow-disable-next-line NET-AAA-003 -- reason\nhostname r1', 'cisco-ios');
     expect(outcome.directiveWarnings).toEqual([]);
+  });
+
+  test('an unknown rule id gives one warning on its 1-based line; a rule of another vendor is known', () => {
+    const outcome = scanConfig('! sentriflow-disable NOPE-001\nhostname r1\n', 'cisco-ios');
+    expect(outcome.directiveWarnings).toEqual([{ message: 'unknown rule ID "NOPE-001" in sentriflow-disable', lines: [1] }]);
+    const other = scanConfig('! sentriflow-disable-next-line JUN-SNMP-001 net-aaa-003:enable\nhostname r1\n', 'cisco-ios');
+    expect(other.directiveWarnings).toEqual([]);
   });
 
   test('no vendor detected: no directive warnings', () => {

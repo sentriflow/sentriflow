@@ -601,6 +601,43 @@ export function describePackError(error: unknown): string {
   return describeLoadError(error, 'Pack load failed');
 }
 
+/** A run's rule sources: its config file, and every pack and rules file it names, as packs. */
+interface LoadedRuleSources {
+  config: SentriflowConfig;
+  packs: RulePack[];
+}
+
+/**
+ * Loaded sources by options object, so resolveRules and resolveKnownRuleIds
+ * called with the same object load each config, pack and rules file once
+ * (and print their notices once).
+ */
+const loadedSources = new WeakMap<ResolveOptions, Promise<LoadedRuleSources>>();
+
+function ruleSourcesFor(options: ResolveOptions): Promise<LoadedRuleSources> {
+  let sources = loadedSources.get(options);
+  if (sources === undefined) {
+    sources = loadRuleSources(options);
+    loadedSources.set(options, sources);
+  }
+  return sources;
+}
+
+/**
+ * Upper-case ids of every rule the run can load: every built-in rule of every
+ * vendor (JSON rules included) and the rules of every pack, rules file and
+ * JSON rules file the options name, before vendor filtering and before any
+ * disable list. An inline directive naming another id suppresses nothing.
+ * Called with the same options object as resolveRules, it loads nothing again.
+ */
+export async function resolveKnownRuleIds(options: ResolveOptions = {}): Promise<Set<string>> {
+  const { packs } = await ruleSourcesFor(options);
+  const ids = new Set<string>();
+  for (const rule of defaultRules) ids.add(rule.id.toUpperCase());
+  for (const pack of packs) for (const rule of pack.rules) ids.add(rule.id.toUpperCase());
+  return ids;
+}
+
 /**
  * Resolve final rule set from config file + CLI options + rule packs.
  *
@@ -621,6 +658,55 @@ export function describePackError(error: unknown): string {
 export async function resolveRules(
   options: ResolveOptions = {}
 ): Promise<IRule[]> {
+  const { disableIds = [], vendorId } = options;
+  const { config, packs: allPacks } = await ruleSourcesFor(options);
+
+  // Collect legacy disabled IDs
+  const legacyDisabledIds = new Set<string>([
+    ...(config.disable ?? []),
+    ...disableIds,
+  ]);
+
+  // Build rule map with priority tracking
+  const ruleMap = new Map<string, { rule: IRule; priority: number }>();
+
+  // 1. Add default rules (priority 0) - filtered by vendor and disables
+  if (config.includeDefaults !== false) {
+    const defaults = vendorId ? getRulesByVendor(vendorId) : defaultRules;
+    for (const rule of defaults) {
+      if (
+        !isDefaultRuleDisabled(rule.id, vendorId, allPacks, legacyDisabledIds)
+      ) {
+        ruleMap.set(rule.id, { rule, priority: 0 });
+      }
+    }
+  }
+
+  // 2. Process rule packs sorted by priority (ascending, so higher priority wins)
+  const sortedPacks = [...allPacks].sort((a, b) => a.priority - b.priority);
+
+  for (const pack of sortedPacks) {
+    for (const rule of pack.rules) {
+      // Filter by vendor if specified
+      if (vendorId && !ruleAppliesToVendor(rule, vendorId)) {
+        continue;
+      }
+
+      const existing = ruleMap.get(rule.id);
+      if (!existing || pack.priority >= existing.priority) {
+        ruleMap.set(rule.id, { rule, priority: pack.priority });
+      }
+    }
+  }
+
+  return Array.from(ruleMap.values()).map((entry) => entry.rule);
+}
+
+/**
+ * Loads the config file and every pack, rules file and JSON rules file the
+ * options name (see resolveRules for their priorities).
+ */
+async function loadRuleSources(options: ResolveOptions): Promise<LoadedRuleSources> {
   const {
     configPath,
     noConfig = false,
@@ -630,8 +716,6 @@ export async function resolveRules(
     pluginOptions = {},
     strictPacks = true, // Explicit packs fail closed (--strict-packs is a deprecated no-op)
     jsonRulesPaths,
-    disableIds = [],
-    vendorId,
     cwd = process.cwd(),
     allowedBaseDirs, // SEC-011: Allowed base directories for file path validation
   } = options;
@@ -805,43 +889,5 @@ export async function resolveRules(
     }
   }
 
-  // Collect legacy disabled IDs
-  const legacyDisabledIds = new Set<string>([
-    ...(config.disable ?? []),
-    ...disableIds,
-  ]);
-
-  // Build rule map with priority tracking
-  const ruleMap = new Map<string, { rule: IRule; priority: number }>();
-
-  // 1. Add default rules (priority 0) - filtered by vendor and disables
-  if (config.includeDefaults !== false) {
-    const defaults = vendorId ? getRulesByVendor(vendorId) : defaultRules;
-    for (const rule of defaults) {
-      if (
-        !isDefaultRuleDisabled(rule.id, vendorId, allPacks, legacyDisabledIds)
-      ) {
-        ruleMap.set(rule.id, { rule, priority: 0 });
-      }
-    }
-  }
-
-  // 2. Process rule packs sorted by priority (ascending, so higher priority wins)
-  const sortedPacks = allPacks.sort((a, b) => a.priority - b.priority);
-
-  for (const pack of sortedPacks) {
-    for (const rule of pack.rules) {
-      // Filter by vendor if specified
-      if (vendorId && !ruleAppliesToVendor(rule, vendorId)) {
-        continue;
-      }
-
-      const existing = ruleMap.get(rule.id);
-      if (!existing || pack.priority >= existing.priority) {
-        ruleMap.set(rule.id, { rule, priority: pack.priority });
-      }
-    }
-  }
-
-  return Array.from(ruleMap.values()).map((entry) => entry.rule);
+  return { config, packs: allPacks };
 }

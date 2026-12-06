@@ -67,7 +67,9 @@ set telnet,api address=10.0.0.0/8
 Here the `api` finding on the same line is still reported. A malformed directive (unknown keyword, no rule
 IDs) suppresses nothing and is reported as a warning on stderr, as are a
 `sentriflow-enable` without a matching `sentriflow-disable` and a
-`sentriflow-disable` that is never closed.
+`sentriflow-disable` that is never closed. The CLI and the playground also
+warn about a rule ID that none of their rules has, such as a typo, which
+suppresses nothing: `line 1: unknown rule ID "NOPE-001" in sentriflow-disable`.
 
 ```text
 # sentriflow-disable JUN-FW-001 -- filters applied on the upstream firewall

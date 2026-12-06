@@ -28,7 +28,10 @@ export interface InlineDirective {
 /** Result of scanning a configuration for inline directives. */
 export interface ParsedInlineDirectives {
   directives: InlineDirective[];
-  /** Malformed directives (e.g. missing rule IDs, unknown keyword), 1-based line numbers. */
+  /**
+   * Malformed, misplaced or unclosed directives (e.g. missing rule IDs, unknown
+   * keyword) and, with `knownRuleIds`, unknown rule IDs; 1-based line numbers.
+   */
   warnings: string[];
   /** Number of lines in the scanned text. */
   lineCount: number;
