@@ -546,12 +546,21 @@ describe('playground page (plan 1b Task 4)', () => {
     expect(existsSync(join(DIST, 'og', 'play.png'))).toBe(true);
   });
 
-  test('every Tier 1 vendor page links its sample; Experimental ones link the platform', () => {
+  test('one playground link per vendor page: a sample from the header, or the platform from "Check a config"', () => {
     for (const v of DATA.vendors) {
       const page = read(`vendors/${v.id}/index.html`);
-      const link = page.match(/<a class="btn btn-quiet" href="\/play\/\?vendor=([^"]+)">([^<]+)<\/a>/);
-      expect(link?.[1]).toBe(v.id);
-      expect(link?.[2]).toBe(v.tier === 'tier1' ? `Open the ${v.shortName} sample in the playground` : `Check a ${v.shortName} config in the playground`);
+      const sample = DATA.playground.samples.find((s) => s.vendorId === v.id);
+      const links = [...page.matchAll(/href="(\/play\/\?[^"]*)"/g)].map((m) => m[1]);
+      if (v.tier === 'tier1') expect({ id: v.id, sample: sample !== undefined }).toEqual({ id: v.id, sample: true });
+      if (!PLAYGROUND) {
+        expect({ id: v.id, links }).toEqual({ id: v.id, links: [] });
+      } else if (sample) {
+        expect({ id: v.id, links }).toEqual({ id: v.id, links: [`/play/?sample=${sample.name}`] });
+      } else {
+        expect({ id: v.id, links }).toEqual({ id: v.id, links: [`/play/?vendor=${v.id}`] });
+        const link = page.match(/<a class="btn btn-quiet" href="\/play\/\?vendor=[^"]+">([^<]+)<\/a>/);
+        expect(link?.[1]).toBe(`Check a ${v.shortName} config in the playground`);
+      }
     }
   });
 
@@ -569,15 +578,25 @@ describe('playground page (plan 1b Task 4)', () => {
     expect(ios).toContain('href="https://docs.sentriflow.com.au/guides/cisco-ios-hardening-checklist/"');
   });
 
-  test('the Cisco IOS sample uses documentation addresses and placeholder secrets only', () => {
-    const text = DATA.playground.samples.find((s) => s.name === 'cisco-ios-edge')?.text ?? '';
-    expect(text).toContain('hostname edge-rtr-01');
-    const addresses = [...text.matchAll(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g)].map((m) => m[0]).filter((a) => !a.startsWith('255.'));
-    expect(addresses.length).toBeGreaterThan(0);
-    for (const a of addresses) expect({ a, doc: /^(?:192\.0\.2|198\.51\.100|203\.0\.113)\./.test(a) }).toEqual({ a, doc: true });
-    const secrets = [...text.matchAll(/\b(?:password|secret)(?: \d)? (\S+)/g)].map((m) => m[1]);
-    expect(secrets.length).toBeGreaterThan(0);
-    for (const s of secrets) expect(['Example-Key-1', 'S3cret-Example']).toContain(s ?? '');
+  test('every playground sample uses documentation addresses and placeholder secrets only', () => {
+    expect(DATA.playground.samples.find((s) => s.name === 'cisco-ios-edge')?.text).toContain('hostname edge-rtr-01');
+    for (const { name, text } of DATA.playground.samples) {
+      // Masks, the default route and the loopback range (Cumulus's management VRF) are not addresses of a network.
+      const addresses = [...text.matchAll(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g)]
+        .map((m) => m[0])
+        .filter((a) => !/^(?:255\.|0\.0\.0\.0$|127\.)/.test(a));
+      expect({ name, some: addresses.length > 0 }).toEqual({ name, some: true });
+      for (const a of addresses) expect({ name, a, doc: /^(?:192\.0\.2|198\.51\.100|203\.0\.113)\./.test(a) }).toEqual({ name, a, doc: true });
+      for (const a of text.match(/\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}\b/gi) ?? []) {
+        expect({ name, a, doc: /^2001:db8:/i.test(a) }).toEqual({ name, a, doc: true });
+      }
+      // Cleartext secrets are the two placeholders; hashed ones are visibly fake.
+      for (const m of text.matchAll(/\b(?:password|secret)(?: \d)? (\S+)/g)) {
+        const value = (m[1] ?? '').replace(/^['"]|['"]$/g, '');
+        expect({ name, value, ok: ['Example-Key-1', 'S3cret-Example'].includes(value) || value.includes('FAKEHASH') }).toEqual({ name, value, ok: true });
+      }
+      expect({ name, winter: text.includes('Winter2024') }).toEqual({ name, winter: false });
+    }
   });
 
   test('"Open in the playground" only on rule pages whose rule has an example (ruling C5a)', () => {
@@ -1734,7 +1753,7 @@ describe('vendor pages', () => {
       const sec = decode(between(html, /<section[^>]*aria-labelledby="check"[^>]*>/, '</section>'));
       for (const c of v.exportCommands) expect(sec).toContain(c);
       expect(sec).toContain(`sentriflow -f human -v ${v.id} router.cfg`);
-      expect(html.includes('/play/?vendor=')).toBe(PLAYGROUND);
+      expect(/href="\/play\/\?(?:vendor|sample)=/.test(html)).toBe(PLAYGROUND);
     }
   });
 
