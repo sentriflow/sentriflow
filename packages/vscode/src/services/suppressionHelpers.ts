@@ -208,21 +208,17 @@ export function suppressionPattern(
 }
 
 /**
- * The workspace folder that owns a path: the innermost one that contains it,
- * comparing real paths (`canonical` holds each path's real path). Returns the
- * root as given, and its real path.
+ * The workspace folder that owns a path: the innermost one that contains it
+ * as written, as VS Code's `getWorkspaceFolder` finds it. A scan reads that
+ * folder's suppression file, and suppressions are written to the same file,
+ * so both pick the folder with this function. Real paths only decide the
+ * entry's `file` value and whether the path really lies inside the folder.
  */
-function owningRoot(
-  absPath: string,
-  roots: readonly string[],
-  canonical: (p: string) => string
-): { root: string; real: string } | undefined {
-  const target = canonical(absPath);
-  let owner: { root: string; real: string } | undefined;
+export function owningWorkspaceFolder(absPath: string, roots: readonly string[]): string | undefined {
+  let owner: string | undefined;
   for (const root of roots) {
-    const real = canonical(root);
-    if (relativeInside(real, target) === undefined) continue;
-    if (owner === undefined || real.length > owner.real.length) owner = { root, real };
+    if (relativeInside(root, absPath) === undefined) continue;
+    if (owner === undefined || nodePath.resolve(root).length > nodePath.resolve(owner).length) owner = root;
   }
   return owner;
 }
@@ -241,11 +237,11 @@ function memoCanonical(): (p: string) => string {
 }
 
 /**
- * Where each target's entries go: the suppression file of the innermost
- * workspace folder that contains it (`locate` gives a folder's file), with
- * the target's `file` value. Targets and folders are compared by their real
- * paths (`canonicalPath`), so the value names where a linked file or folder
- * really is, as a CLI scan matches it; a link that leaves every folder is
+ * Where each target's entries go: the suppression file of the workspace
+ * folder that owns it (`owningWorkspaceFolder`; `locate` gives a folder's
+ * file), with the target's `file` value. The value is computed from real
+ * paths (`canonicalPath`), so it names where a linked file or folder really
+ * is, as a CLI scan matches it; a target whose real path leaves its folder is
  * refused. The same path twice is written once. `refused` lists the paths
  * outside every workspace folder, in input order, as given.
  */
@@ -259,28 +255,29 @@ export function planPathSuppressions(
   const seen = new Set<string>();
   const canonical = memoCanonical();
   for (const target of targets) {
-    const owner = owningRoot(target.absPath, roots, canonical);
+    const root = owningWorkspaceFolder(target.absPath, roots);
     const file =
-      owner === undefined
+      root === undefined
         ? undefined
-        : suppressionPattern(owner.real, { absPath: canonical(target.absPath), isDirectory: target.isDirectory });
-    if (owner === undefined || file === undefined) {
+        : suppressionPattern(canonical(root), { absPath: canonical(target.absPath), isDirectory: target.isDirectory });
+    if (root === undefined || file === undefined) {
       if (!refused.includes(target.absPath)) refused.push(target.absPath);
       continue;
     }
-    const suppressionFile = locate(owner.root);
+    const suppressionFile = locate(root);
     const key = `${suppressionFile}\u0000${file}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    writes.push({ suppressionFile, root: owner.root, file });
+    writes.push({ suppressionFile, root, file });
   }
   return { writes, refused };
 }
 
-/** Whether a file is a file target or lies under a folder target. */
-function isTargeted(absPath: string, targets: readonly SuppressTarget[]): boolean {
+/** Whether a file is a file target or lies under a folder target, comparing real paths. */
+function isTargeted(absPath: string, targets: readonly SuppressTarget[], canonical: (p: string) => string): boolean {
+  const real = canonical(absPath);
   return targets.some((t) => {
-    const rel = relativeInside(t.absPath, absPath);
+    const rel = relativeInside(canonical(t.absPath), real);
     return t.isDirectory ? rel !== undefined : rel === '';
   });
 }
@@ -294,8 +291,9 @@ export function rulesWithFindings(
   targets: readonly SuppressTarget[]
 ): Array<{ ruleId: string; findings: number }> {
   const counts = new Map<string, number>();
+  const canonical = memoCanonical();
   for (const { absPath, ruleIds } of diagnostics) {
-    if (!isTargeted(absPath, targets)) continue;
+    if (!isTargeted(absPath, targets, canonical)) continue;
     for (const id of ruleIds) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return [...counts]
@@ -310,20 +308,19 @@ export function suppressionLabel(ruleId: string, displayPath: string): string {
 
 /**
  * Whether a file's next scan applies one of the written entries: the file's
- * own workspace folder (the innermost) is the one written to, and its real
- * path matches the entry's `file` glob, as core matches it.
+ * own workspace folder (`owningWorkspaceFolder`) is the one written to, and
+ * its real path matches the entry's `file` glob, as core matches it.
  */
 export function coveredByWrites(
   absPath: string,
   writes: readonly SuppressWrite[],
   roots: readonly string[]
 ): boolean {
-  const canonical = memoCanonical();
-  const owner = owningRoot(absPath, roots, canonical);
-  if (owner === undefined) return false;
-  const rel = relativeInside(owner.real, canonical(absPath));
+  const root = owningWorkspaceFolder(absPath, roots);
+  if (root === undefined) return false;
+  const rel = relativeInside(canonicalPath(root), canonicalPath(absPath));
   if (rel === undefined || rel === '') return false;
-  return writes.some((w) => w.root === owner.root && matchSuppressionGlob(w.file, rel));
+  return writes.some((w) => w.root === root && matchSuppressionGlob(w.file, rel));
 }
 
 /**

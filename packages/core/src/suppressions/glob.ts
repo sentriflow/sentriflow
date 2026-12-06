@@ -102,86 +102,171 @@ function tokenize(pattern: string): GlobToken[] {
   return tokens;
 }
 
+// Token kinds of a compiled pattern, as numbers for the matching loop.
+const CHAR = 0;
+const ONE = 1;
+const STAR = 2;
+const ANY = 3;
+const DIRS = 4;
+const KIND: Record<GlobToken['k'], number> = { char: CHAR, one: ONE, star: STAR, any: ANY, dirs: DIRS };
+const SLASH = 0x2f;
+
 /**
- * Whether `path` matches `tokens` as a whole. Every position in the pattern
- * is followed at once (a set of active token indexes per path character), so
- * the time is O(path length x tokens) for any pattern: no backtracking.
- * State `i` waits before token `i`; `inDirs[i]` is inside a segment of the
- * segments token `i`, which only a `/` closes.
+ * A wildcard pattern compiled for matching: the literal characters before its
+ * first wildcard and after its last, compared as strings, and the tokens in
+ * between (which start and end with a wildcard) as kind and character-code
+ * arrays.
  */
-function runGlob(tokens: readonly GlobToken[], path: string): boolean {
-  const n = tokens.length;
-  let at = new Uint8Array(n + 1);
-  let inDirs = new Uint8Array(n + 1);
-  let nextAt = new Uint8Array(n + 1);
-  let nextInDirs = new Uint8Array(n + 1);
-  // `*`, `**` and `**/` can match nothing: their state also waits before the next token
-  const close = (set: Uint8Array): void => {
-    for (let i = 0; i < n; i++) {
-      const k = tokens[i]?.k;
-      if (set[i] && (k === 'star' || k === 'any' || k === 'dirs')) set[i + 1] = 1;
-    }
-  };
-  at[0] = 1;
-  close(at);
-  for (let p = 0; p < path.length; p++) {
-    const c = path[p];
-    const slash = c === '/';
-    nextAt.fill(0);
-    nextInDirs.fill(0);
-    let live = false;
-    for (let i = 0; i < n; i++) {
-      if (inDirs[i]) {
-        if (slash) nextAt[i] = 1;
-        else nextInDirs[i] = 1;
-        live = true;
-      }
-      if (!at[i]) continue;
-      const t = tokens[i];
-      if (t === undefined) continue;
-      switch (t.k) {
-        case 'char':
-          if (t.c === c) {
-            nextAt[i + 1] = 1;
-            live = true;
-          }
-          break;
-        case 'one':
-          if (!slash) {
-            nextAt[i + 1] = 1;
-            live = true;
-          }
-          break;
-        case 'star':
-          if (!slash) {
-            nextAt[i] = 1;
-            live = true;
-          }
-          break;
-        case 'any':
-          nextAt[i] = 1;
-          live = true;
-          break;
-        case 'dirs':
-          if (slash) nextAt[i] = 1;
-          else nextInDirs[i] = 1;
-          live = true;
-          break;
-      }
-    }
-    if (!live) return false;
-    close(nextAt);
-    [at, nextAt] = [nextAt, at];
-    [inDirs, nextInDirs] = [nextInDirs, inDirs];
+interface CompiledGlob {
+  prefix: string;
+  suffix: string;
+  kinds: Uint8Array;
+  /** UTF-16 code unit of each `char` token. */
+  codes: Uint16Array;
+  /** Fewest path characters the tokens need: one per literal and per `?`. */
+  minLength: number;
+}
+
+/** Splits a pattern's tokens into its literal prefix, its literal suffix and the rest. */
+function compile(tokens: readonly GlobToken[]): CompiledGlob {
+  let first = 0;
+  while (first < tokens.length && tokens[first]?.k === 'char') first++;
+  let last = tokens.length;
+  while (last > first && tokens[last - 1]?.k === 'char') last--;
+  const text = (ts: readonly GlobToken[]): string => ts.map((t) => (t.k === 'char' ? t.c : '')).join('');
+  const middle = tokens.slice(first, last);
+  const kinds = new Uint8Array(middle.length);
+  const codes = new Uint16Array(middle.length);
+  let minLength = 0;
+  middle.forEach((t, i) => {
+    kinds[i] = KIND[t.k];
+    if (t.k === 'char') codes[i] = t.c.charCodeAt(0);
+    if (t.k === 'char' || t.k === 'one') minLength++;
+  });
+  return { prefix: text(tokens.slice(0, first)), suffix: text(tokens.slice(last)), kinds, codes, minLength };
+}
+
+// State sets reused by every call (matching never re-enters itself). Between
+// calls every entry is 0.
+let at = new Uint8Array(64);
+let inDirs = new Uint8Array(64);
+let nextAt = new Uint8Array(64);
+let nextInDirs = new Uint8Array(64);
+
+/**
+ * Whether `path` from `start` to `end` matches the compiled tokens as a
+ * whole. Every position in the pattern is followed at once (a set of active
+ * token indexes per path character), so the time is O(path length x tokens)
+ * for any pattern: no backtracking. Only the window of indexes that can be
+ * active is visited. State `i` waits before token `i`; `inDirs[i]` is inside a
+ * segment of the segments token `i`, which only a `/` closes. `*`, `**` and
+ * `**` before a `/` can match nothing, so their state also waits before the
+ * next token.
+ */
+function runGlob(glob: CompiledGlob, path: string, start: number, end: number): boolean {
+  const { kinds, codes } = glob;
+  const n = kinds.length;
+  if (at.length < n + 1) {
+    const size = Math.max(n + 1, at.length * 2);
+    at = new Uint8Array(size);
+    inDirs = new Uint8Array(size);
+    nextAt = new Uint8Array(size);
+    nextInDirs = new Uint8Array(size);
   }
-  return at[n] === 1;
+  // every set entry of `at` and `inDirs` lies in [lo, hi]
+  let lo = 0;
+  let hi = 0;
+  at[0] = 1;
+  while (hi < n && (kinds[hi] ?? CHAR) >= STAR) at[++hi] = 1;
+  for (let p = start; p < end; p++) {
+    const c = path.charCodeAt(p);
+    const slash = c === SLASH;
+    let nlo = n + 1;
+    let nhi = -1;
+    const top = hi < n ? hi : n - 1;
+    for (let i = lo; i <= top; i++) {
+      let stay = false;
+      let advance = false;
+      let segment = false;
+      if (inDirs[i] === 1) {
+        if (slash) stay = true;
+        else segment = true;
+      }
+      if (at[i] === 1) {
+        switch (kinds[i]) {
+          case CHAR:
+            advance = codes[i] === c;
+            break;
+          case ONE:
+            advance = !slash;
+            break;
+          case STAR:
+            if (!slash) stay = true;
+            break;
+          case ANY:
+            stay = true;
+            break;
+          case DIRS:
+            if (slash) stay = true;
+            else segment = true;
+            break;
+        }
+      }
+      if (segment) nextInDirs[i] = 1;
+      if (stay) nextAt[i] = 1;
+      if (segment || stay) {
+        if (i < nlo) nlo = i;
+        if (i > nhi) nhi = i;
+      }
+      if (advance) {
+        nextAt[i + 1] = 1;
+        if (i + 1 < nlo) nlo = i + 1;
+        if (i + 1 > nhi) nhi = i + 1;
+      }
+    }
+    for (let i = lo; i <= hi; i++) {
+      at[i] = 0;
+      inDirs[i] = 0;
+    }
+    const swapAt = at;
+    at = nextAt;
+    nextAt = swapAt;
+    const swapDirs = inDirs;
+    inDirs = nextInDirs;
+    nextInDirs = swapDirs;
+    // nothing is live, and every entry is 0 again
+    if (nhi < 0) return false;
+    for (let i = nlo; i <= nhi && i < n; i++) {
+      if (at[i] === 1 && (kinds[i] ?? CHAR) >= STAR) {
+        at[i + 1] = 1;
+        if (i + 1 > nhi) nhi = i + 1;
+      }
+    }
+    lo = nlo;
+    hi = nhi;
+  }
+  const matched = at[n] === 1;
+  // leave every entry 0 for the next call
+  for (let i = lo; i <= hi; i++) {
+    at[i] = 0;
+    inDirs[i] = 0;
+  }
+  return matched;
+}
+
+/** Whether `path` matches a compiled wildcard pattern. */
+function matchCompiled(glob: CompiledGlob, path: string): boolean {
+  const { prefix, suffix } = glob;
+  if (path.length < prefix.length + suffix.length + glob.minLength) return false;
+  if (!path.startsWith(prefix) || !path.endsWith(suffix)) return false;
+  return runGlob(glob, path, prefix.length, path.length - suffix.length);
 }
 
 /**
  * A pattern as it is matched: the literal path for a pattern without
- * wildcards (compared as a string), otherwise its tokens.
+ * wildcards (compared as a string), otherwise its compiled form.
  */
-type Matcher = string | GlobToken[];
+type Matcher = string | CompiledGlob;
 
 /**
  * Matchers by raw pattern, least recently used first. When full, the least
@@ -199,7 +284,7 @@ function matcherOf(pattern: string): Matcher {
     return cached;
   }
   const normalized = normalizePattern(pattern);
-  const matcher: Matcher = hasWildcard(normalized) ? tokenize(normalized) : unescapeLiteral(normalized);
+  const matcher: Matcher = hasWildcard(normalized) ? compile(tokenize(normalized)) : unescapeLiteral(normalized);
   if (matcherCache.size >= MATCHER_CACHE_LIMIT) {
     const oldest = matcherCache.keys().next().value;
     if (oldest !== undefined) matcherCache.delete(oldest);
@@ -222,5 +307,5 @@ export function matchSuppressionGlob(pattern: string, path: string): boolean {
   // most entries are, and a large suppression file must not churn the cache.
   if (!PLAIN_NEEDS_MATCHER.test(pattern)) return normalizeSuppressionPath(pattern) === target;
   const matcher = matcherOf(pattern);
-  return typeof matcher === 'string' ? matcher === target : runGlob(matcher, target);
+  return typeof matcher === 'string' ? matcher === target : matchCompiled(matcher, target);
 }

@@ -575,6 +575,21 @@ describe('names with glob characters, two-dot names and links', () => {
     expect(entries(w).map((e) => e['file'])).toEqual(['real/**']);
   });
 
+  test('a folder reached through a link: the file is hidden by both paths, at once and after a rescan', async () => {
+    const w = project({ 'real/x.cfg': undefined });
+    symlinkSync(join(w, 'real'), join(w, 'lnk'));
+    folders = [w];
+    const both = [join(w, 'lnk', 'x.cfg'), join(w, 'real', 'x.cfg')];
+    await scan(...both);
+    expect(both.map(findings).map((f) => f.length > 0)).toEqual([true, true]);
+    pick('*');
+    reasons = ['link'];
+    await cmdSuppressInExplorer(uriOf(join(w, 'lnk')));
+    expect(both.map(findings)).toEqual([[], []]);
+    await scan(...both);
+    expect(both.map(findings)).toEqual([[], []]);
+  });
+
   test('a suppression file that is a link is not written, and nothing is created through it', async () => {
     const w = project({ 'a.cfg': undefined });
     const target = join(w, '..', `outside-${caseNo}.json`);
@@ -652,5 +667,110 @@ describe('removing a suppression brings the findings back at once, also in files
       warn['showWarningMessage'] = said;
     }
     expect(files.map(findings)).toEqual(before);
+  });
+});
+
+describe('real paths and reasons at the call sites', () => {
+  test('Suppress Rule in This File on a file opened through a link writes its real path, which scans of both paths apply', async () => {
+    const w = project({ 'real/x.cfg': undefined, 'real/y.cfg': undefined });
+    symlinkSync(join(w, 'real'), join(w, 'lnk'));
+    folders = [w];
+    const manager = getState().suppressionManager;
+    const result = await manager.suppressFile({ uri: uriOf(join(w, 'lnk', 'x.cfg')) } as never, 'NET-AAA-003', 'lab');
+    expect(result.success).toBe(true);
+    expect(entries(w)).toEqual([{ ruleId: 'NET-AAA-003', file: 'real/x.cfg', reason: 'lab' }]);
+    await scan(join(w, 'lnk', 'x.cfg'), join(w, 'real', 'x.cfg'), join(w, 'real', 'y.cfg'));
+    expect(findings(join(w, 'lnk', 'x.cfg'))).not.toContain('NET-AAA-003');
+    expect(findings(join(w, 'real', 'x.cfg'))).not.toContain('NET-AAA-003');
+    expect(findings(join(w, 'real', 'y.cfg'))).toContain('NET-AAA-003');
+  });
+
+  test('removing an entry rescans a file shown by its link path, so its findings come back at once', async () => {
+    const w = project({ 'real/x.cfg': undefined });
+    symlinkSync(join(w, 'real'), join(w, 'lnk'));
+    folders = [w];
+    const shown = join(w, 'lnk', 'x.cfg');
+    await scan(shown);
+    const before = findings(shown);
+    expect(before).toContain('NET-AAA-003');
+    pick('NET-AAA-003');
+    reasons = ['lab'];
+    await cmdSuppressInExplorer(uriOf(join(w, 'lnk')));
+    expect(entries(w)).toEqual([{ ruleId: 'NET-AAA-003', file: 'real/**', reason: 'lab' }]);
+    await scan(shown);
+    expect(findings(shown)).not.toContain('NET-AAA-003');
+    const tree = new SuppressionsTreeProvider();
+    tree.setSuppressionManager(getState().suppressionManager);
+    const entry = tree.getChildren().find((n) => n.filePath === 'real/**')?.children?.[0];
+    if (entry === undefined) throw new Error('no real/** entry');
+    await cmdRemoveSuppression(entry);
+    expect(findings(shown)).toEqual(before);
+  });
+
+  test('two workspace folders, one a link into the other: the entry goes to the file each scan reads', async () => {
+    const top = project({ 'ws/sub/r.cfg': undefined, 'ws/sub/r2.cfg': undefined });
+    const ws = join(top, 'ws');
+    const blink = join(top, 'blink');
+    symlinkSync(join(ws, 'sub'), blink);
+    folders = [ws, blink];
+    const viaWs = join(ws, 'sub', 'r.cfg');
+    const viaLink = join(blink, 'r2.cfg');
+    await scan(viaWs, viaLink);
+    expect(findings(viaWs).length).toBeGreaterThan(0);
+    expect(findings(viaLink).length).toBeGreaterThan(0);
+
+    pick('*');
+    reasons = ['lab'];
+    await cmdSuppressInExplorer(uriOf(viaWs));
+    pick('*');
+    reasons = ['lab'];
+    await cmdSuppressInExplorer(uriOf(viaLink));
+    // ws/sub/r.cfg belongs to the folder ws as written; blink/r2.cfg to blink
+    expect(entries(ws)).toEqual([{ ruleId: '*', file: 'sub/r.cfg', reason: 'lab' }]);
+    expect(entries(blink)).toEqual([{ ruleId: '*', file: 'r2.cfg', reason: 'lab' }]);
+    expect([findings(viaWs), findings(viaLink)]).toEqual([[], []]);
+    await scan(viaWs, viaLink);
+    expect([findings(viaWs), findings(viaLink)]).toEqual([[], []]);
+  });
+
+  test('every reason check refuses a reason without a letter or digit, and takes letters and digits of any script', async () => {
+    const w = project({ 'a.cfg': undefined });
+    folders = [w];
+    const manager = getState().suppressionManager;
+    const doc = { uri: uriOf(join(w, 'a.cfg')), lineCount: 1, lineAt: () => ({ text: 'enable password cisco' }) } as never;
+    const writes = [{ suppressionFile: join(w, SFILE), root: w, file: 'a.cfg' }];
+    const refused = 'A reason needs a letter or digit';
+    for (const reason of ['--', '...', '\u200b', '\u00ad']) {
+      expect({ reason, r: await manager.suppressLine(doc, 0, 'NET-AAA-003', reason) }).toMatchObject({ reason, r: { success: false, error: refused } });
+      expect({ reason, r: await manager.suppressFile(doc, 'NET-AAA-003', reason) }).toMatchObject({ reason, r: { success: false, error: refused } });
+      expect({ reason, r: manager.suppressPaths(writes, ['NET-AAA-003'], reason) }).toMatchObject({ reason, r: { success: false, error: refused } });
+    }
+    for (const reason of ['   ', '\t', '\u3000']) {
+      expect(await manager.suppressFile(doc, 'NET-AAA-003', reason)).toMatchObject({ success: false, error: 'A reason is required' });
+    }
+    expect(existsSync(join(w, SFILE))).toBe(false);
+
+    // the input box says why, as you type
+    pick('NET-AAA-003');
+    reasons = [undefined];
+    await cmdSuppressInExplorer(uriOf(join(w, 'a.cfg')));
+    const validate = (inputBoxes[0] as { validateInput?: (v: string) => string | undefined }).validateInput;
+    if (validate === undefined) throw new Error('no validateInput');
+    expect(['', '  ', '--', '\u200b', 'ok', '\u043e\u043a', '\u5b9e\u9a8c', '\u0663'].map(validate)).toEqual([
+      'A reason is required',
+      'A reason is required',
+      refused,
+      refused,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+
+    // Cyrillic, CJK and Arabic-Indic digits only: written, and the file loads
+    expect(manager.suppressPaths(writes, ['NET-AAA-003'], '\u043e\u043a')).toMatchObject({ success: true, added: 1 });
+    expect(manager.suppressPaths(writes, ['NET-MGMT-001'], '\u5b9e\u9a8c')).toMatchObject({ success: true, added: 1 });
+    expect(await manager.suppressFile(doc, 'NET-SNMP-002', '\u0663')).toMatchObject({ success: true });
+    expect(entries(w).map((e) => e['reason'])).toEqual(['\u043e\u043a', '\u5b9e\u9a8c', '\u0663']);
   });
 });

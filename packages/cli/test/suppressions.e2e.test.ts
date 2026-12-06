@@ -477,7 +477,7 @@ describe('ruleId "*" (every rule)', () => {
   });
 });
 
-describe.skipIf(WINDOWS_REJECTS_NAMES)('names with glob characters (escaped entries)', () => {
+describe('names with glob characters (escaped entries)', () => {
   const MANY = 'hostname r1\nenable password cisco\nsnmp-server community public RO\nip http server\nline vty 0 4\n transport input telnet\n';
   /** Failed results per scanned file, from a -D . -R scan. */
   function failedByFile(dir: string): Record<string, number> {
@@ -490,7 +490,7 @@ describe.skipIf(WINDOWS_REJECTS_NAMES)('names with glob characters (escaped entr
     return counts;
   }
 
-  test('escaped folder and file names hide findings at that path only', () => {
+  test.skipIf(WINDOWS_REJECTS_NAMES)('escaped folder and file names hide findings at that path only', () => {
     const dir = makeProject('globnames', {
       '.sentriflow-suppressions.json': suppressionFile([
         { ruleId: '*', file: 'a\\?/**', reason: 'lab' },
@@ -514,7 +514,7 @@ describe.skipIf(WINDOWS_REJECTS_NAMES)('names with glob characters (escaped entr
     }
   });
 
-  test('an unescaped hand-written entry behaves as before (? and * are wildcards)', () => {
+  test.skipIf(WINDOWS_REJECTS_NAMES)('an unescaped hand-written entry behaves as before (? and * are wildcards)', () => {
     const dir = makeProject('globnames-raw', {
       '.sentriflow-suppressions.json': suppressionFile([{ ruleId: '*', file: 'a?/**', reason: 'lab' }]),
       'a?/y.cfg': MANY,
@@ -527,7 +527,7 @@ describe.skipIf(WINDOWS_REJECTS_NAMES)('names with glob characters (escaped entr
     expect((counts['abc/y.cfg'] ?? 0) > 1).toBe(true);
   });
 
-  test('on POSIX a backslash in a file name is part of the name', () => {
+  test.skipIf(WINDOWS_REJECTS_NAMES)('on POSIX a backslash in a file name is part of the name', () => {
     const files = { 'a\\b.cfg': MANY, 'a/x.cfg': MANY };
     // a folder entry for a/ does not reach the root file named a\b.cfg
     const folder = makeProject('backslash-folder', {

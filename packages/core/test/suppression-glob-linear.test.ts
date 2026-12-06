@@ -22,6 +22,15 @@ const PATHOLOGICAL: ReadonlyArray<{ name: string; pattern: string; path: (n: num
     pattern: 'a*'.repeat(12) + '**' + '*b'.repeat(12),
     path: (n) => 'a'.repeat(n),
   },
+  // The same with a trailing `*`, so the literal end of the pattern cannot
+  // answer early and every path character goes through the token matcher.
+  { name: '*a repeated, then b*', pattern: '*a'.repeat(25) + 'b*', path: (n) => 'a'.repeat(n) },
+  { name: '**/ repeated, then x*', pattern: '**/'.repeat(25) + 'x*', path: (n) => 'a/'.repeat(n) + 'y' },
+  {
+    name: 'a* repeated, **, *b repeated, *',
+    pattern: 'a*'.repeat(12) + '**' + '*b'.repeat(12) + '*',
+    path: (n) => 'a'.repeat(n),
+  },
 ];
 
 describe('suppression globs match in linear time', () => {
@@ -40,9 +49,37 @@ describe('suppression globs match in linear time', () => {
         }, 7, 2);
       const s = timeOf(small);
       const b = timeOf(big);
-      // linear work gives about 4; the regular expression did not finish at n = 64
-      expect({ name, ratio: b / Math.max(s, 1), under: b / Math.max(s, 1) < 8 }).toMatchObject({ name, under: true });
+      // linear work gives about 4; the regular expression did not finish at n = 64.
+      // The floor only keeps timer noise on a run of microseconds from failing
+      // the test; a run that does reach the token matcher takes milliseconds.
+      const ratio = b / Math.max(s, 0.25);
+      expect({ name, ratio, under: ratio < 8 }).toMatchObject({ name, under: true });
     }
+  }, 60_000);
+
+  test('many folder globs sharing a prefix with the path: no slower than 0.15.0 beyond a small factor', () => {
+    // 0.15.0 matched these with a regular expression, fast on ordinary globs;
+    // the first linear matcher was 10 to 20 times slower on them. Same answers,
+    // and the time stays within 5 times the 0.15.0 time (same process, so the
+    // ratio holds on a loaded machine; today it is about 1).
+    const files = Array.from({ length: 300 }, (_, i) => `configs/datacenter-east/site-${i}/core/rtr-${i}.cfg`);
+    const patterns = [
+      ...Array.from({ length: 150 }, (_, i) => `configs/datacenter-east/site-${i}/**`),
+      ...Array.from({ length: 150 }, (_, i) => `configs/datacenter-east/site-${i}/**/*.cfg`),
+      ...Array.from({ length: 150 }, (_, i) => `**/rtr-${i}.cfg`),
+      ...Array.from({ length: 150 }, (_, i) => `configs/*/site-${i}/core/*.cfg`),
+    ];
+    const scan = (match: (pattern: string, path: string) => boolean): number => {
+      let hits = 0;
+      for (const file of files) for (const pattern of patterns) if (match(pattern, file)) hits++;
+      return hits;
+    };
+    expect(scan(matchSuppressionGlob)).toBe(scan(matchSuppressionGlob0150));
+    expect(scan(matchSuppressionGlob)).toBe(4 * 150);
+    const before = medianMs(() => scan(matchSuppressionGlob0150), 7, 2);
+    const now = medianMs(() => scan(matchSuppressionGlob), 7, 2);
+    const ratio = now / Math.max(before, 5);
+    expect({ before, now, under: ratio < 5 }).toMatchObject({ under: true });
   }, 60_000);
 
   test('the same patterns still match where they should', () => {
@@ -50,6 +87,10 @@ describe('suppression globs match in linear time', () => {
     expect(matchSuppressionGlob('**/'.repeat(25) + 'x', 'a/'.repeat(40) + 'x')).toBe(true);
     expect(matchSuppressionGlob('**/'.repeat(25) + 'x', 'x')).toBe(true);
     expect(matchSuppressionGlob('a*'.repeat(12) + '**' + '*b'.repeat(12), 'a'.repeat(12) + '/' + 'b'.repeat(12))).toBe(true);
+    expect(matchSuppressionGlob('*a'.repeat(25) + 'b*', 'a'.repeat(30) + 'b/c')).toBe(false);
+    expect(matchSuppressionGlob('*a'.repeat(25) + 'b*', 'a'.repeat(30) + 'bc')).toBe(true);
+    expect(matchSuppressionGlob('**/'.repeat(25) + 'x*', 'a/'.repeat(40) + 'xy')).toBe(true);
+    expect(matchSuppressionGlob('a*'.repeat(12) + '**' + '*b'.repeat(12) + '*', 'a'.repeat(12) + '/' + 'b'.repeat(12) + 'c')).toBe(true);
   });
 
   test('a line break in a name is an ordinary character, for ** too', () => {

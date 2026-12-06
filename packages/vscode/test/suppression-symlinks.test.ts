@@ -18,6 +18,7 @@ import {
   planPathSuppressions,
   reasonProblem,
   relativeToSuppressionFile,
+  rulesWithFindings,
   suppressionFileValue,
   suppressionPattern,
 } from '../src/services/suppressionHelpers';
@@ -78,6 +79,14 @@ describe.skipIf(process.platform === 'win32')('suppression paths through symboli
     expect(suppressedCount(dir, all('prod/**'), files)).toBe(2);
     expect(suppressedCount(dir, all('lab/**'), files)).toBe(0);
     expect(coveredByWrites(join(dir, 'lab', 'r.cfg'), [{ suppressionFile: sf, root: dir, file: 'lab/**' }], [dir])).toBe(false);
+    // the pick list counts findings of the file shown by either path
+    const shown = [
+      { absPath: join(dir, 'prod', 'r.cfg'), ruleIds: ['NET-AAA-003'] },
+      { absPath: join(dir, 'lab', 'r.cfg'), ruleIds: ['NET-AAA-003'] },
+      { absPath: join(dir, 'other.cfg'), ruleIds: ['NET-AAA-003'] },
+    ];
+    expect(rulesWithFindings(shown, [{ absPath: join(dir, 'lab'), isDirectory: true }])).toEqual([{ ruleId: 'NET-AAA-003', findings: 2 }]);
+    expect(rulesWithFindings(shown, [{ absPath: join(dir, 'lab', 'r.cfg'), isDirectory: false }])).toEqual([{ ruleId: 'NET-AAA-003', findings: 2 }]);
   });
 
   test('(b) a file link keep/link.cfg -> ../arch/x.cfg: an arch/** entry suppresses it, a keep/** entry does not', () => {
