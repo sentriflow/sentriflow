@@ -24,6 +24,7 @@ import {
   lineRange,
   markLabel,
   outcomeDefaults,
+  parserWarningText,
   suppressedNote,
   precheck,
   skippedLines,
@@ -521,7 +522,7 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
   warnBox.hidden = warnings.length === 0;
   warnBox.innerHTML = warnings.length
     ? `<summary>The parser skipped or could not place ${lines(skippedLines(warnings))}</summary><ul>${warnings
-        .map((w) => `<li><code>${esc(w.code)}</code>: ${w.lines.length === 1 ? 'line' : 'lines'} ${w.lines.join(', ')}</li>`)
+        .map((w) => `<li><code>${esc(w.code)}</code>: ${esc(parserWarningText(w))}</li>`)
         .join('')}</ul>`
     : '';
   const dirWarnings = ran && c ? outcomeDefaults(c.o).directiveWarnings : [];

@@ -151,7 +151,32 @@ describe('scanConfig outcome: detection confidence and parser warnings', () => {
   test('parser warning lines are 1-based (getWarnings() is 0-based, preflight M13)', () => {
     // Lines 1 and 3 open blocks that are never closed.
     const outcome = scanConfig('system {\n    host-name r1;\n    services {\n        ssh;\n', 'juniper-junos');
-    expect(outcome.parserWarnings).toEqual([{ code: 'UNBALANCED_BRACES', lines: [1, 3] }]);
+    expect(outcome.parserWarnings).toEqual([
+      { code: 'UNBALANCED_BRACES', message: expect.stringContaining('(lines 1, 3)'), lines: [1, 3] },
+    ]);
+  });
+
+  test('an unterminated banner warning carries core\'s message, which tells a guessed banner apart', () => {
+    // The delimiter alone on the first line: the text after it is guessed.
+    const guessed = scanConfig('hostname r1\nbanner login ^C\nAuthorized access only\n', 'cisco-ios');
+    expect(guessed.parserWarnings).toEqual([
+      {
+        code: 'UNTERMINATED_BLOCK',
+        message: expect.stringContaining('text was guessed'),
+        lines: [2],
+      },
+    ]);
+    expect(guessed.parserWarnings[0]?.message).toContain('(line 2, text line 3)');
+    // Text after the delimiter: not guessed, the lines after it are configuration.
+    const other = scanConfig('hostname r1\nbanner motd ^C Welcome\nhostname r2\n', 'cisco-ios');
+    expect(other.parserWarnings).toEqual([
+      {
+        code: 'UNTERMINATED_BLOCK',
+        message: expect.stringContaining('the lines after them were parsed as configuration (line 2)'),
+        lines: [2],
+      },
+    ]);
+    expect(other.parserWarnings[0]?.message).not.toContain('guessed');
   });
 });
 

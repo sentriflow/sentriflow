@@ -12,7 +12,7 @@
  *     docsUrl?: string;  // https://www.sentriflow.com.au/rules/<RULE-ID>/, built-in rules only
  *     loc?: { startLine: number; endLine: number };  // 0-based, as in CLI `-f json`
  *   };
- *   type ParserWarning = { code: string; lines: number[] };  // lines 1-based
+ *   type ParserWarning = { code: string; message: string; lines: number[] };  // lines 1-based
  *   type DirectiveWarning = { message: string; lines: number[] };  // lines 1-based
  *   type ScanOutcome =
  *     | { vendor: { id: string; name: string }; confidence: 'high' | 'low';
@@ -24,7 +24,10 @@
  * With no vendorId the vendor is auto-detected exactly as the CLI does, and
  * `confidence` is the detection's; a vendor chosen by hand is `'high'`.
  * `parserWarnings` are SchemaAwareParser#getWarnings() with the lines made
- * 1-based (getWarnings() numbers them like ConfigNode.loc, from 0). Only
+ * 1-based (getWarnings() numbers them like ConfigNode.loc, from 0); `message`
+ * is core's text, the one the CLI prints, which names lines from 1 and tells
+ * the cases of one code apart (a guessed banner from another unterminated
+ * block). Only
  * failed results are returned. Rule applicability and parsing mirror the CLI.
  *
  * Inline `sentriflow-disable*` comments are applied as the CLI applies them
@@ -36,9 +39,11 @@
  * "line N: ...", split here into `lines: [N]` and the `message` that follows.
  *
  * Older releases return none of `confidence`, `parserWarnings`,
- * `directiveWarnings` and `suppressed` (the site can build its playground from
- * one); the playground reads a missing `confidence` as 'high', missing
- * `parserWarnings` and `directiveWarnings` as [] and missing `suppressed` as 0.
+ * `directiveWarnings` and `suppressed`, nor a parser warning's `message` (the
+ * site can build its playground from one); the playground reads a missing
+ * `confidence` as 'high', missing `parserWarnings` and `directiveWarnings` as
+ * [] and missing `suppressed` as 0, and lists a warning without `message` by
+ * its lines.
  */
 import {
   RuleEngine,
@@ -63,6 +68,8 @@ export interface BrowserFinding {
 /** A non-fatal parse problem; `lines` are 1-based. */
 export interface ParserWarning {
   code: string;
+  /** Core's text, as the CLI prints it; it names lines from 1. */
+  message: string;
   lines: number[];
 }
 
@@ -110,7 +117,9 @@ export function scanConfig(content: string, vendorId?: string): ScanOutcome {
   const rules = allRules.filter((rule) => ruleAppliesToVendor(rule, vendor.id));
   const parser = new SchemaAwareParser({ vendor });
   const nodes = parser.parse(content);
-  const parserWarnings = parser.getWarnings().map((w) => ({ code: w.code, lines: w.lines.map((line) => line + 1) }));
+  const parserWarnings = parser
+    .getWarnings()
+    .map((w) => ({ code: w.code, message: w.message, lines: w.lines.map((line) => line + 1) }));
   const findings: BrowserFinding[] = [];
   // every built-in rule of every vendor: a directive for another platform's rule is not a typo
   const inline = parseInlineDirectives(content, vendor, { ast: nodes, knownRuleIds: KNOWN_RULE_IDS });
