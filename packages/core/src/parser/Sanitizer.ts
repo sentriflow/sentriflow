@@ -1,6 +1,7 @@
 // packages/core/src/parser/Sanitizer.ts
 
 import { MAX_LINE_LENGTH } from '../constants';
+import { lexLine, paramsOf } from './lexLine';
 
 /**
  * Control characters to remove (M-3 fix: Insufficient Input Sanitization).
@@ -86,8 +87,9 @@ export function collapseStatementSpacing(line: string): string {
 }
 
 /**
- * Parses a line into parameters, handling quoted strings properly.
- * This addresses M-3 where simple split(/\s+/) breaks on quoted passwords/descriptions.
+ * Parses a line into parameters: the words of {@link lexLine}, quotes
+ * removed, empty words (`""`) dropped. Whitespace outside quotes separates
+ * parameters; a `"` or `'` groups words up to the same quote, with no escapes.
  *
  * SEC-006: Added explicit length check to prevent DoS via very long strings.
  * While upstream MAX_LINE_LENGTH provides protection, direct calls could bypass it.
@@ -102,40 +104,5 @@ export function parseParameters(line: string): string[] {
         // Return truncated line as single parameter rather than processing
         return [line.slice(0, MAX_LINE_LENGTH)];
     }
-
-    const params: string[] = [];
-    let current = '';
-    let inQuote = false;
-    let quoteChar = '';
-
-    for (let i = 0; i < line.length; i++) {
-        const char = line[i];
-        if (!char) continue;
-
-        if (!inQuote && (char === '"' || char === "'")) {
-            // Start of quoted string
-            inQuote = true;
-            quoteChar = char;
-        } else if (inQuote && char === quoteChar) {
-            // End of quoted string
-            inQuote = false;
-            quoteChar = '';
-        } else if (!inQuote && /\s/.test(char)) {
-            // Whitespace outside quotes - end of parameter
-            if (current.length > 0) {
-                params.push(current);
-                current = '';
-            }
-        } else {
-            // Regular character - add to current parameter
-            current += char;
-        }
-    }
-
-    // Don't forget the last parameter
-    if (current.length > 0) {
-        params.push(current);
-    }
-
-    return params;
+    return paramsOf(lexLine(line).words);
 }
