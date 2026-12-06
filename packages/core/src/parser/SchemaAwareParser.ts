@@ -793,14 +793,17 @@ export class SchemaAwareParser {
     // line cannot move where a banner ends
     const search = new LineSearch(rawLines);
     const unterminated: number[] = [];
-    const guessed: number[] = [];
-    // Where the text of a banner without an end delimiter stops: a blank
-    // line, a comment line, or an unindented line that opens a block
+    // Unterminated banners whose text was guessed: [first line, last line]
+    const guessed: Array<[number, number]> = [];
+    // Where the guessed text of a banner without an end delimiter stops: a
+    // blank line, a comment line, an unindented line that opens a block, or a
+    // line that starts with a lowercase letter, as configuration statements do
     const endsText = (j: number): boolean => {
       const sanitized = sanitizeText(lines[j] ?? '');
       return (
         sanitized.length === 0 ||
         this.isComment(sanitized) ||
+        /^\s*[a-z]/.test(sanitized) ||
         (!/^\s/.test(rawLines[j] ?? '') && this.getBlockStarterDepth(sanitized) >= 0)
       );
     };
@@ -828,7 +831,7 @@ export class SchemaAwareParser {
       const indent = originalLine.search(/\S|$/);
       const opaque = this.findOpaqueBlock(rawLines, i, indent, search, endsText);
       if (opaque?.guessed) {
-        guessed.push(this.options.startLine + i);
+        guessed.push([this.options.startLine + i, this.options.startLine + opaque.endIndex]);
       } else if (opaque?.terminated === false) {
         unterminated.push(this.options.startLine + i);
       }
@@ -852,8 +855,9 @@ export class SchemaAwareParser {
       });
       afterSeparator = false;
       afterDelimiter = false;
-      // The text of the block is not configuration
-      i = endIndex;
+      // The text of the block is not configuration. Guessed text may be
+      // configuration: its lines are also parsed as statements
+      if (!opaque?.guessed) i = endIndex;
     }
 
     if (unterminated.length > 0) {
@@ -870,8 +874,9 @@ export class SchemaAwareParser {
         code: 'UNTERMINATED_BLOCK',
         message:
           `${guessed.length} banner(s) whose first line holds only the delimiter have no end delimiter; ` +
-          `their text was read up to the next blank line, comment line or block (${formatLineList(guessed)})`,
-        lines: guessed,
+          `their text was guessed to run up to the next blank line, comment line, block or lowercase ` +
+          `statement, and those lines were also parsed as configuration (${formatGuessedBanners(guessed)})`,
+        lines: guessed.map(([first]) => first),
       });
     }
 
@@ -1158,7 +1163,8 @@ export class SchemaAwareParser {
    * `start` and finds where the block ends. Returns undefined when the line
    * does not start one. An unterminated block is reported with
    * `terminated: false` and must be treated as a single line, unless it is
-   * `guessed` (see findDelimitedEnd): then it ends at `endIndex`.
+   * `guessed` (see findDelimitedEnd): then its text ends at `endIndex`, and
+   * the lines of that text are still parsed as configuration.
    */
   private findOpaqueBlock(
     lines: string[],
@@ -1434,6 +1440,21 @@ function formatLineList(lineNumbers: number[]): string {
 }
 
 /**
+ * Formats the guessed banners of an UNTERMINATED_BLOCK warning, each as its
+ * first line and the lines taken as its text (1-based).
+ */
+function formatGuessedBanners(banners: Array<[number, number]>): string {
+  const MAX_LISTED = 5;
+  const shown = banners.slice(0, MAX_LISTED).map(([first, last]) => {
+    if (last === first) return `line ${first + 1}, no text`;
+    const text = last === first + 1 ? `line ${last + 1}` : `lines ${first + 2}-${last + 1}`;
+    return `line ${first + 1}, text ${text}`;
+  });
+  const more = banners.length > MAX_LISTED ? `; +${banners.length - MAX_LISTED} more` : '';
+  return `${shown.join('; ')}${more}`;
+}
+
+/**
  * Replaces raw Ctrl-C characters with `^C`, the way IOS displays them.
  */
 function withCaretC(line: string): string {
@@ -1445,8 +1466,9 @@ function withCaretC(line: string): string {
  * `rest` is the first line's text after the statement keywords.
  *
  * When no line closes the block and the first line holds nothing after its
- * delimiter (`banner login ^C`), the lines after it are the banner's text up
- * to the first line for which `endsText` is true: the block is `guessed`.
+ * delimiter (`banner login ^C`), the lines after it are guessed to be the
+ * banner's text up to the first line for which `endsText` is true: the block
+ * is `guessed`. The caller still parses those lines as configuration.
  */
 function findDelimitedEnd(
   lines: string[],
