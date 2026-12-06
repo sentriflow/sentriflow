@@ -37,7 +37,7 @@ Do not report security vulnerabilities in a public issue. Use **Report a vulnera
 3. Make your changes
 4. Run tests and type checking:
    ```bash
-   bun test
+   bun run test
    bun run type-check
    ```
 5. Commit with a descriptive message and a sign-off (`git commit -s`)
@@ -62,7 +62,7 @@ A real device config helps the parser and the rules more than any test we write.
 bun install
 
 # Run tests
-bun test
+bun run test
 
 # Type check
 bun run type-check
@@ -141,6 +141,23 @@ A page is written in SentriFlow's own words: its `title`, `checks` and `why` sha
 When only the source hash moved, the rule gives the same results on its examples and test configurations as when its page was last read, so no re-read is needed for the behaviour that evidence covers: `bun scripts/site-data/fingerprints.ts` lists the rule under "moved, cleared" and `bun scripts/site-data/fingerprints.ts --write` records it and prints the same list. Behaviour that no example or test configuration reaches can still change under a moved source hash, so two rules apply. A change meant to alter what a rule reports adds an example or a test configuration that shows the new result (or edits one so it does); its page is then flagged. And before a release, run `bun scripts/site-data/fingerprints.ts --since <previous release tag>`, for example `--since cli-v0.17.0` for the release after 0.17.0, to print the "moved, cleared" list since that release (a `--write` in between does not empty it; tags before 0.17.0 hold an older file format and are refused); review the list against the CHANGELOG and re-read every listed page whose rule the release changed on purpose, recording it with `--reread`. When the behaviour hash moved, `tests/site-data/fingerprints.test.ts` fails with "content for <RULE-ID> may be stale": re-read `checks` and `why` against the code, correct them, then record the rule with `bun scripts/site-data/fingerprints.ts --write --reread <RULE-ID>` (several ids separated by commas); `--write` alone keeps the old entry of a stale rule. A rule with no example and no finding on its vendor's test configurations has nothing to compare, so a moved source hash still asks for a re-read; `--evidence` lists these rules, and adding an example for one removes that step. Run `--write` after adding `checks` or `why` to a rule.
 
 To add an example, add the rule's id to `RULE_EXAMPLES` in `packages/rules-default/examples/index.ts` with a failing and a passing config (see "Adding New Rules"). Write it for one of the rule's own platforms, so that `sentriflow -v <platform>` on it prints what the page shows. Examples are published, so they must not name a real network: use IPv4 addresses from RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) or RFC 1918, IPv6 addresses from RFC 3849 (`2001:db8::/32`), and private AS numbers (64512 to 65534, or 4200000000 to 4294967294). A rule that only judges public AS numbers can use one from the IANA-unallocated block 404381 to 4199999999. `packages/rules-default/test/examples-module.test.ts` checks this; its baseline lists the older examples that still break it and may only shrink.
+
+## Engine checks
+
+**Corpus checks.** Five proofs run over the fetched corpus (`bun scripts/corpus/fetch.ts` first). The first three, and the masking differential of the fourth, compare an engine change with its base. Point `--root` (or `--base` and `--head`) at any engine checkout, such as a `git archive` copy of the base with `bun install` run in it, and write outputs outside the repository. The invariants check one engine and need no base.
+
+1. Results as written: `bun scripts/corpus/full-results.ts --root <base> --cache .corpus-cache --out <base.jsonl>`, the same with `--root .` and `<head.jsonl>`, then `bun scripts/corpus/diff-results.ts <base.jsonl> <head.jsonl> --fields results`. It passes when it prints `identical`.
+2. Trees: the same two files with `--fields tree` (tree hash, warnings, input format).
+3. Respacing: `full-results.ts --respace double` (then `tab`, `mixed`) at head, each compared with head as written using `diff-results.ts ... --fields results --respaced`, and with the same respacing at base. Every difference from the text as written must be listed in `scripts/corpus/respace-exceptions.json`.
+4. Masking: `bun scripts/corpus/invariants.ts --cache .corpus-cache --only masking` checks that on every line a node starts on, the three masking outputs agree, apart from the differences their design allows (listed in the script). `bun scripts/corpus/mask-diff.ts --base <base> --head . --cache .corpus-cache` checks that no output shows any part of a line that the base masks.
+5. Size and coverage: `bun scripts/corpus/invariants.ts --cache .corpus-cache --only size,coverage`.
+
+Run `bun scripts/corpus/invariants.ts --cache .corpus-cache` with no `--only` to run all four checks and to catch exceptions that nothing needs any more. The scripts print source ids, paths, rule ids, line numbers and shapes, never configuration text.
+
+Tests in the default run (`bun run test`) measure work, not time. A scaling test counts what the code does at an input size and at four times it, and `expectLinearWork` checks that the larger count is at most 4.5 times the smaller: `countingTree` counts reads of the parsed tree, and `countBuiltinWork` counts the characters and elements that string, regular-expression and array built-ins visit (both in `packages/core/test/helpers/work-counter.ts`). A check that needs a clock goes in a `*.timing.test.ts` file beside its test; CI runs those files in a separate job, one test at a time (`bun run test:timing`). Name test files `*.test.ts`: `tests/scripts/no-stopwatch.test.ts` reports a clock, a time limit on a measured duration or a test timeout under 5 s in any file the default run loads, except the few uses it lists by file and count.
+
+- To compare the speed of two engine checkouts, run `bun install` in each, then `bun scripts/corpus/bench.ts --base <checkout> --head <checkout> --files <dir>`. It loads both engines in one process, times them on each file in turn, and takes each file's best time over several rounds (`--rounds`, default 7). A step fails when the head takes more than `--max-ratio` (default 1.15) times the base; a step whose base time is under `--min-ms` (default 20) is shown but not judged. Exit 1 means a step is slower, exit 2 that it could not measure.
+- Quote only the ratios from that table, never the milliseconds, which depend on the machine and its load. On a busy four-core machine, two identical checkouts gave ratios within about 3% of 1 on the repository's fixtures (8% for the index step, which takes about 2 ms); a quiet machine does better.
 
 ## Questions?
 
