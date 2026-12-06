@@ -1020,19 +1020,28 @@ describe('VYOS-SEC-001 plaintext password', () => {
 });
 
 describe('VYOS-SNMP-001: well-known SNMP community', () => {
-  const MESSAGE =
-    'SNMP community "****" is a well-known default. Use a unique community, or SNMPv3, and restrict which hosts may use it.';
+  // A default community name is shown as written; any other name is masked
+  const message = (name: string): string =>
+    `SNMP community "${name}" is a well-known default. Use a unique community, or SNMPv3, and restrict which hosts may use it.`;
+  const MESSAGE = message('public');
   const run = (config: string) => failuresOf(VyosSnmpDefaultCommunity, config, VyOSSchema);
-  const leaks = (config: string) => JSON.stringify(run(config)).match(/public|private/i);
+  /** The same configuration with a name that is not a default in place of each default name. */
+  const other = (config: string): string => config.replace(/public|private/gi, 'S3cret-Example');
+  /** Whether any result of the rule on `config` carries the name that is not a default. */
+  const leaks = (config: string) =>
+    JSON.stringify(new RuleEngine().run(new SchemaAwareParser({ vendor: VyOSSchema }).parse(config), [VyosSnmpDefaultCommunity])).match(
+      /S3cret-Example/
+    );
 
   test('reports each public and private community in set form, at its line', () => {
     const config = fixture('vyos/snmp-public-set.conf');
     expect(run(config).map((r) => [r.loc?.startLine, r.message])).toEqual([
       [lineOf(config, 'community public'), MESSAGE],
-      [lineOf(config, 'community private'), MESSAGE],
+      [lineOf(config, 'community private'), message('private')],
     ]);
     expect(lineOf(config, 'community public')).toBe(1);
     expect(lineOf(config, 'community private')).toBe(3);
+    expect(leaks(other(config))).toBeNull();
   });
 
   test('reports a community in brace form', () => {
@@ -1040,24 +1049,25 @@ describe('VYOS-SNMP-001: well-known SNMP community', () => {
     expect(run(config).map((r) => [r.loc?.startLine, r.message])).toEqual([
       [lineOf(config, 'community public'), MESSAGE],
     ]);
+    expect(leaks(other(config))).toBeNull();
   });
 
   test('reports a quoted community', () => {
     expect(run(fixture('vyos/snmp-quoted-set.conf')).map((r) => r.message)).toEqual([MESSAGE]);
     const brace = 'service {\n    snmp {\n        community "public" {\n            authorization ro\n        }\n    }\n}\n';
     expect(run(brace).map((r) => r.message)).toEqual([MESSAGE]);
-    expect(leaks(brace)).toBeNull();
+    expect(leaks(other(brace))).toBeNull();
   });
 
-  test('reports any letter case and never echoes the name', () => {
-    for (const config of [
-      "set service snmp community PUBLIC authorization 'ro'\n",
-      "set service snmp community Public authorization 'ro'\r\n",
-      "set service snmp community PRIVATE authorization 'rw'\r\n",
-      'service {\r\n    snmp {\r\n        community "Public" {\r\n            authorization ro\r\n        }\r\n    }\r\n}\r\n',
-    ]) {
-      expect(run(config).map((r) => r.message)).toEqual([MESSAGE]);
-      expect(leaks(config)).toBeNull();
+  test('reports any letter case, naming the default as written; any other name is never echoed', () => {
+    for (const [config, name] of [
+      ["set service snmp community PUBLIC authorization 'ro'\n", 'PUBLIC'],
+      ["set service snmp community Public authorization 'ro'\r\n", 'Public'],
+      ["set service snmp community PRIVATE authorization 'rw'\r\n", 'PRIVATE'],
+      ['service {\r\n    snmp {\r\n        community "Public" {\r\n            authorization ro\r\n        }\r\n    }\r\n}\r\n', 'Public'],
+    ] as const) {
+      expect(run(config).map((r) => r.message)).toEqual([message(name)]);
+      expect(leaks(other(config))).toBeNull();
     }
   });
 
@@ -1065,7 +1075,7 @@ describe('VYOS-SNMP-001: well-known SNMP community', () => {
     for (const rest of ["network '10.0.0.0/8'", "client '10.1.1.1'", "authorization 'ro'"]) {
       const config = `set service snmp community public ${rest}\n`;
       expect(run(config).map((r) => r.message)).toEqual([MESSAGE]);
-      expect(leaks(config)).toBeNull();
+      expect(leaks(other(config))).toBeNull();
     }
   });
 
@@ -1073,7 +1083,7 @@ describe('VYOS-SNMP-001: well-known SNMP community', () => {
     for (const rest of ['network 10.0.0.0/8', 'client 10.1.1.1']) {
       const config = `service {\n    snmp {\n        community public {\n            ${rest}\n        }\n    }\n}\n`;
       expect(run(config).map((r) => r.message)).toEqual([MESSAGE]);
-      expect(leaks(config)).toBeNull();
+      expect(leaks(other(config))).toBeNull();
     }
   });
 

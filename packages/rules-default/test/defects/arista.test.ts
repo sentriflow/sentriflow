@@ -806,8 +806,12 @@ describe('ARISTA-MGMT-009 judges snmp-server host lines', () => {
         expect(outcomes('ARISTA-MGMT-009', 'snmp-server host 192.0.2.5 version 3 noauth NMSUSER\n')).toEqual([bad('error', 0, SNMP.noPriv('192.0.2.5', 'version 3 noauth'))]);
         expect(outcomes('ARISTA-MGMT-009', 'snmp-server host 192.0.2.5 version 3 auth NMSUSER\n')).toEqual([bad('error', 0, SNMP.noPriv('192.0.2.5', 'version 3 auth'))]);
     });
-    test('a default community on a host is reported as a default (the engine masks the name)', () => {
-        expect(outcomes('ARISTA-MGMT-009', 'snmp-server host 192.0.2.5 version 2c public\n')).toEqual([bad('error', 0, SNMP.dflt('192.0.2.5', '****'))]);
+    test('a default community on a host is reported as a default (the name is shown)', () => {
+        expect(outcomes('ARISTA-MGMT-009', 'snmp-server host 192.0.2.5 version 2c public\n')).toEqual([bad('error', 0, SNMP.dflt('192.0.2.5', 'public'))]);
+        // any other name on the host stays masked
+        const results = runExample(ruleOf('ARISTA-MGMT-009'), 'arista', 'snmp-server host 192.0.2.5 version 2c S3cret-Example\n');
+        expect(results.length).toBeGreaterThan(0);
+        expect(JSON.stringify(results)).not.toContain('S3cret-Example');
     });
     test('three host lines: one finding per offending line', () => {
         const config = 'snmp-server host 192.0.2.5 version 2c C1\nsnmp-server host 192.0.2.6 version 3 priv U\nsnmp-server host 192.0.2.7 version 1 C2\n';
