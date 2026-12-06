@@ -346,6 +346,37 @@ describe('Nokia classic CLI administrative state, respaced', () => {
 // A statement written after the `{` of a block on the block's line belongs to
 // that block, not to the block around it.
 describe('Nokia statements inside a block written on one line', () => {
+    // A block opened on its parent's line and continued on later lines keeps
+    // those lines: the group's `admin-state disable` is the group's, not the
+    // instance's. The rows are those of `group "EBGP" {` on its own line.
+    test('a block opened on its parent\'s line keeps its later statements', () => {
+        const text = lines(
+            'configure {',
+            '    router "Base" {',
+            '        bgp { group "EBGP" {',
+            '                type external',
+            '                admin-state disable',
+            '            }',
+            '            neighbor "192.0.2.1" {',
+            '                group "EBGP"',
+            '            }',
+            '        }',
+            '    }',
+            '}'
+        );
+        const only = ['NOKIA-BGP-005', 'NOKIA-BGP-006', 'NOKIA-BGP-007', 'NOKIA-BGP-008', 'NOKIA-BGP-009', 'NOKIA-HA-002'];
+        const expected: Row[] = [
+            ['NOKIA-BGP-005', false, 'info', 2, 'bgp', 'BGP graceful restart is not configured. Consider enabling for high availability.'],
+            ['NOKIA-BGP-006', true, 'info', 2, 'bgp', 'BGP neighbors have authentication configured.'],
+            ['NOKIA-BGP-007', true, 'info', 2, 'bgp', 'External BGP neighbors have TTL security configured.'],
+            ['NOKIA-BGP-008', true, 'info', 2, 'bgp', 'External BGP neighbors have import policies.'],
+            ['NOKIA-BGP-009', true, 'info', 2, 'bgp', 'External BGP neighbors have prefix limits.'],
+            ['NOKIA-HA-002', false, 'info', 2, 'bgp', 'BFD is not configured for BGP. Consider enabling for fast failure detection.'],
+        ];
+        expect(runAll(text, only)).toEqual(expected);
+        for (const mode of MODES) expect({ mode, rows: runAll(respace(text, mode), only) }).toEqual({ mode, rows: expected });
+    });
+
     // 0.16.0 gave the same rows.
     test('a disabled group leaves the BGP instance enabled', () => {
         const text = lines(

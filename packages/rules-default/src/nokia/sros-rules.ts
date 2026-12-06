@@ -1417,12 +1417,14 @@ const buildTree = (roots: ConfigNode[]): IndentTree => {
   // belongs to the block the parser put it in, and it opens no block for the
   // lines that follow. Rebuilt `info full-context` paths also share a line,
   // one level deeper each, so only a statement no deeper than its block counts.
+  // A block opened that way keeps the statements of its later lines too
+  // (`bgp { group "EBGP" {` then `admin-state disable`).
   const inline = new Map<ConfigNode, ConfigNode>();
   const collect = (n: ConfigNode, block?: ConfigNode): void => {
     const counted = n.type !== 'virtual_root' && n.type !== 'comment' && !isCloser(n.id);
     if (counted) {
       lines.push(n);
-      if (block && block.loc.startLine === n.loc.startLine && block.indent >= n.indent) inline.set(n, block);
+      if (block && (inline.has(block) || (block.loc.startLine === n.loc.startLine && block.indent >= n.indent))) inline.set(n, block);
     }
     for (const child of n.children) collect(child, counted ? n : block);
   };
