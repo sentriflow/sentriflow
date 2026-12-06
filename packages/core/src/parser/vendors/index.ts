@@ -673,26 +673,33 @@ const VYOS_BRACE_OPENER =
 /** Comment line in brace text: starts with a slash-star, a star, `#` or `//` */
 const BRACE_COMMENT = /^(\/\*|\*|#|\/\/)/;
 
-/** Statement ending in `;`, alone or before a trailing `#` comment (`...; ## SECRET-DATA`) */
-const SEMICOLON_STATEMENT = /;\s*(#.*)?$/;
+/**
+ * Statement ending in `;`, alone or before a trailing comment: `#` (JunOS
+ * writes `...; ## SECRET-DATA`), slash-star or `//`
+ */
+const SEMICOLON_STATEMENT = /;\s*(#.*|\/\*.*|\/\/.*)?$/;
 
 /**
  * True for VyOS brace text: an unindented VyOS top-level opener, at least one
  * leaf statement (a line ending in neither `{` nor `}`), and no statement
- * ending in `;` (before any trailing `#` comment). JunOS ends every leaf
- * statement with `;`; VyOS never does.
+ * ending in `;` (before any trailing comment). JunOS ends every leaf
+ * statement with `;`; VyOS never does. The last line never counts as the
+ * leaf: it is empty after a final newline, or it may be a statement the
+ * detection sample cut before its `;`.
  * Nokia SR OS MD-CLI brace text has no `;` either, so this runs after
  * looksLikeNokiaMdCli. Line-by-line scan (SEC-002: no `[\s\S]*?`).
  */
 function looksLikeVyosBrace(lines: readonly string[]): boolean {
   let opener = false;
   let leaf = false;
-  for (const line of lines) {
+  const last = lines.length - 1;
+  for (let i = 0; i <= last; i++) {
+    const line = lines[i] ?? '';
     const text = line.trim();
     if (!text || BRACE_COMMENT.test(text)) continue;
     if (SEMICOLON_STATEMENT.test(text)) return false;
     if (VYOS_BRACE_OPENER.test(line)) opener = true;
-    else if (!text.endsWith('{') && !text.endsWith('}')) leaf = true;
+    else if (i < last && !text.endsWith('{') && !text.endsWith('}')) leaf = true;
   }
   return opener && leaf;
 }
@@ -1912,10 +1919,13 @@ const UNSUPPORTED_PLATFORMS: ReadonlyArray<{ name: string; patterns: readonly Re
     ],
   },
   {
-    // Dell Networking OS9 (Force10 FTOS) statements, per Dell's OS9 Command
-    // Line Reference Guide (S4048-ON, 9.14.2.6): `boot system stack-unit`,
-    // `stack-unit provision` and the `fortyGigE` interface type, written with
-    // a space before slot/port. Its other statements read as IOS.
+    // Dell Networking OS9 (Force10 FTOS) statements; its other statements
+    // read as IOS. Sources: `stack-unit <n> provision` is listed in Dell's
+    // Command Line Reference Guide for the S4048-ON System (9.14.2.6);
+    // `boot system stack-unit` follows the syntax in Dell's OS9 manual for
+    // the PowerEdge FX2 I/O modules; `interface fortyGigE <slot>/<port>`
+    // (a space before slot/port) follows Dell's OS9 user guide output and
+    // S4048-ON configurations.
     name: 'Dell EMC Networking OS9',
     patterns: [
       /^boot\s+system\s+stack-unit\s+\d+/m,
