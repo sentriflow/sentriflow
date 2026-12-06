@@ -9,6 +9,7 @@ import { collapseStatementSpacing, sanitizeText } from '../src/parser/Sanitizer'
 import { CiscoIOSSchema, getVendor } from '../src/parser/vendors';
 import { RuleEngine } from '../src/engine/Runner';
 import { applySuppressions, parseInlineDirectives } from '../src/suppressions';
+import { hasAaaAuthentication } from '../src/helpers/huawei/helpers';
 import type { IRule, RuleResult } from '../src/types/IRule';
 import type { ConfigNode } from '../src/types/ConfigNode';
 
@@ -55,6 +56,9 @@ describe('statement ids collapse repeated whitespace', () => {
     // An apostrophe opens a quote, as in parameter parsing: the rest is kept as written.
     expect(collapseStatementSpacing("description  Bob's  link")).toBe("description Bob's  link");
     expect(collapseStatementSpacing('a  "b  c"  d  "e  f"')).toBe('a "b  c" d "e  f"');
+    // Only the quote that opened a string closes it.
+    expect(collapseStatementSpacing(`description  "it's  a  test"  x`)).toBe(`description "it's  a  test" x`);
+    expect(collapseStatementSpacing(`set  name  'say  "hi"  now'  y`)).toBe(`set name 'say  "hi"  now' y`);
     // Not reached from the parser, which trims lines; kept for direct callers.
     expect(collapseStatementSpacing('a \t ')).toBe('a ');
 
@@ -75,6 +79,20 @@ describe('statement ids collapse repeated whitespace', () => {
     const shape = (nodes: readonly ConfigNode[]) => flat(nodes).map((n) => [n.id, n.rawText, n.loc.startLine]);
     expect(shape(updated)).toEqual(shape(full));
     expect(flat(full).map((n) => n.id)).toContain('ip address 192.0.2.1 255.255.255.0');
+  });
+});
+
+describe('helpers that read statement ids', () => {
+  test('the Huawei AAA lookup ignores case and spacing', () => {
+    const vrp = new SchemaAwareParser({ vendor: getVendor('huawei-vrp') });
+    const vty = (body: string): ConfigNode => {
+      const node = vrp.parse(`user-interface vty 0 4\n${body}`).find((n) => n.type === 'section');
+      if (!node) throw new Error('no section');
+      return node;
+    };
+    expect(hasAaaAuthentication(vty(' Authentication-Mode  AAA\n'))).toBe(true);
+    expect(hasAaaAuthentication(vty(' authentication-mode\taaa\n'))).toBe(true);
+    expect(hasAaaAuthentication(vty(' authentication-mode password\n'))).toBe(false);
   });
 });
 

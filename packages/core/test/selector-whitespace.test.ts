@@ -159,6 +159,16 @@ describe('nodes built outside the parser are compared like parsed ones', () => {
     expect(engine.run(ast, [located])[0]?.nodeId).toBe('ip  address 192.0.2.1 255.255.255.0');
   });
 
+  test('notUnder reads the enclosing block id by words', () => {
+    const bgp = [node('router  bgp 65000', [node('neighbor 192.0.2.2 remote-as 65001')])];
+    const neighbor = compileJsonRule(
+      jsonRule({ selector: 'neighbor', notUnder: ['router bgp'], check: { type: 'contains', text: 'remote-as' } })
+    );
+    expect(new RuleEngine().run(bgp, [neighbor])).toHaveLength(0);
+    const ospf = [node('router\tospf 1', [node('neighbor 192.0.2.2 remote-as 65001')])];
+    expect(new RuleEngine().run(ospf, [neighbor])).toHaveLength(1);
+  });
+
   test('declarative child checks', () => {
     const rule = createSandboxedExecutor().compileRule({
       id: 'T-DECL',
