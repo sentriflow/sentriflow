@@ -3,7 +3,7 @@
 import type { ConfigNode, NodeType } from '../types/ConfigNode';
 import type { VendorSchema, BlockStarterDef, FlatPathHints, OpaqueBlockDef } from './VendorSchema';
 import { defaultVendor } from './vendors';
-import { sanitizeText, parseParameters } from './Sanitizer';
+import { sanitizeText, parseParameters, collapseStatementSpacing } from './Sanitizer';
 import {
   MAX_LINE_LENGTH,
   MAX_CONFIG_SIZE,
@@ -1265,7 +1265,9 @@ export class SchemaAwareParser {
    */
   private createConfigNode(parsedLine: ParsedLine, type: NodeType): ConfigNode {
     const params = parseParameters(parsedLine.sanitized);
-    const id = parsedLine.sanitized;
+    // Runs of spaces and tabs outside quotes count as one space; rawText and
+    // loc keep the line as written.
+    const id = collapseStatementSpacing(parsedLine.sanitized);
 
     const node: ConfigNode = {
       id,

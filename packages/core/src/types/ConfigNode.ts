@@ -16,7 +16,9 @@ export type NodeType = 'section' | 'command' | 'comment' | 'virtual_root';
 export interface ConfigNode {
     /**
      * A unique identifier for the node, typically derived from its raw text or path.
-     * Example: "interface GigabitEthernet1"
+     * Example: "interface GigabitEthernet1". The parser gives a statement's
+     * trimmed text with each run of spaces and tabs outside quoted strings
+     * collapsed to one space; `rawText` keeps the line as written.
      */
     id: string;
 

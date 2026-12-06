@@ -8,6 +8,7 @@ import { buildCiscoIosSymbolTable } from '../symbols/cisco-ios';
 import type { SymbolTable } from '../symbols/types';
 import type { ExecutionOptions } from './RuleExecutor';
 import { ResultMasker } from './secretMask';
+import { selectorText } from './selector';
 
 /**
  * Index structure for fast rule lookup.
@@ -22,12 +23,15 @@ interface RuleIndex {
   exact: Map<string, IRule[]>;
 }
 
-/** A rule's `selector` and `selectors`, lower-cased, without empty ones. */
+/**
+ * A rule's `selector` and `selectors` in selector form (lower case, each run
+ * of whitespace as one space; see {@link selectorText}), without empty ones.
+ */
 function selectorsOf(rule: IRule): string[] {
   const all = rule.selectors ? [rule.selector, ...rule.selectors] : [rule.selector];
   return all
     .filter((s): s is string => typeof s === 'string' && s.length > 0)
-    .map((s) => s.toLowerCase());
+    .map(selectorText);
 }
 
 /**
@@ -53,7 +57,7 @@ export interface EngineOptions {
  */
 export class RuleEngine {
   private index: RuleIndex | null = null;
-  /** Lower-cased selectors of each indexed rule (`selector` plus `selectors`). */
+  /** Selectors of each indexed rule (`selector` plus `selectors`), in selector form. */
   private selectorsByRule = new Map<IRule, string[]>();
   private indexedRules: IRule[] = [];
   private indexVersion = 0;
@@ -197,7 +201,8 @@ export class RuleEngine {
       // Only check candidate rules, not all rules
       const candidates = this.getCandidateRules(node);
 
-      const nodeId = node.id.toLowerCase();
+      // Compared in selector form; the node's own id keeps the text as written.
+      const nodeId = selectorText(node.id);
       const maskLine = (text: string): string => masker.maskForNode(node, text);
       for (const rule of candidates) {
         if (this.matchesSelector(nodeId, rule)) {
@@ -250,10 +255,11 @@ export class RuleEngine {
 
   /**
    * Checks if a node matches one of a rule's selectors (`selector` plus
-   * `selectors`). Uses case-insensitive prefix matching; a rule without
-   * selectors matches every node.
+   * `selectors`). Uses case-insensitive prefix matching in which a run of
+   * whitespace counts as one space; a rule without selectors matches every
+   * node.
    *
-   * @param nodeId The node's id, lower-cased
+   * @param nodeId The node's id in selector form ({@link selectorText})
    * @param rule The rule
    * @returns True if the node matches the rule's selectors
    */

@@ -7,7 +7,7 @@
  * - Vendor values (17 RuleVendor types)
  * - Rule properties (id, vendor, selector, metadata, check, etc.)
  * - Metadata properties (level, obu, owner, description, remediation)
- * - Check types (13 JsonCheck types)
+ * - Check types (17 JsonCheck types)
  * - Helper function names with signatures
  */
 
@@ -91,6 +91,10 @@ const CHECK_TYPES = [
   { type: 'child_not_exists', description: 'Child node non-existence check', props: 'selector' },
   { type: 'child_matches', description: 'Child text matching', props: 'selector, pattern, flags?' },
   { type: 'child_contains', description: 'Child text contains', props: 'selector, text' },
+  { type: 'top_level_exists', description: 'Top-level statement existence check', props: 'selector' },
+  { type: 'top_level_not_exists', description: 'Top-level statement non-existence check', props: 'selector' },
+  { type: 'top_level_matches', description: 'Top-level statement text matching', props: 'selector, pattern, flags?' },
+  { type: 'top_level_contains', description: 'Top-level statement text contains', props: 'selector, text' },
   { type: 'helper', description: 'Helper function invocation', props: 'helper, args?, negate?' },
   { type: 'expr', description: 'JavaScript expression evaluation', props: 'expr' },
   { type: 'and', description: 'Logical AND of conditions', props: 'conditions' },
@@ -344,7 +348,7 @@ export class CustomRulesCompletionProvider implements vscode.CompletionItemProvi
       { name: 'pattern', description: 'Regex pattern (for match/not_match)', type: 'string' },
       { name: 'flags', description: 'Regex flags (e.g., "i" for case-insensitive)', type: 'string?' },
       { name: 'text', description: 'Text to find (for contains/not_contains)', type: 'string' },
-      { name: 'selector', description: 'Child node selector', type: 'string' },
+      { name: 'selector', description: 'Child or top-level statement selector', type: 'string' },
       { name: 'helper', description: 'Helper function name', type: 'string' },
       { name: 'args', description: 'Arguments for helper function', type: 'JsonArgValue[]' },
       { name: 'negate', description: 'Negate helper result', type: 'boolean?' },

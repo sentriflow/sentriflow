@@ -306,6 +306,7 @@ function validateCheck(check: JsonCheck, path: string, ctx: ValidationContext): 
             break;
 
         case 'child_matches':
+        case 'top_level_matches':
             validateRegex(check.pattern, check.flags, `${path}/pattern`, ctx);
             break;
 

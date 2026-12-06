@@ -49,6 +49,43 @@ export function sanitizeText(text: string): string {
 }
 
 /**
+ * A statement's id: its sanitized text with each run of spaces and tabs
+ * outside quoted strings replaced by one space, so `snmp-server  community`
+ * and `snmp-server\tcommunity` are the same statement as
+ * `snmp-server community`. Quoted strings are kept as written, and a quote
+ * opens and closes as in {@link parseParameters} (a `"` or `'` anywhere
+ * outside a quoted string opens one, up to the same character; an unclosed
+ * quote runs to the end of the line). Text without a tab or two spaces in a
+ * row is returned unchanged.
+ *
+ * @param line The sanitized line (no leading or trailing whitespace).
+ */
+export function collapseStatementSpacing(line: string): string {
+    if (!line.includes('\t') && !line.includes('  ')) return line;
+    let out = '';
+    let quote = '';
+    let space = false;
+    for (const char of line) {
+        if (quote) {
+            out += char;
+            if (char === quote) quote = '';
+            continue;
+        }
+        if (char === ' ' || char === '\t') {
+            space = true;
+            continue;
+        }
+        if (space) {
+            out += ' ';
+            space = false;
+        }
+        if (char === '"' || char === "'") quote = char;
+        out += char;
+    }
+    return space ? `${out} ` : out;
+}
+
+/**
  * Parses a line into parameters, handling quoted strings properly.
  * This addresses M-3 where simple split(/\s+/) breaks on quoted passwords/descriptions.
  *
