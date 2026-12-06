@@ -226,7 +226,7 @@ describe('content fingerprints', () => {
         expect(new Set(paths(common.id))).toEqual(new Set(placed.map((c) => c.path)));
     });
 
-    // The 0.16.0 release, replayed: its code (af8f142) and REL's run on the
+    // The 0.16.0 release, replayed: the code before it (af8f142) and its own (c8e333c), run on the
     // same test configurations flag as stale exactly the 14 rules whose
     // findings a by-hand comparison found changed, and clear the other 128
     // rules whose source moved. Four of the 14 changed only on test
