@@ -518,6 +518,84 @@ describe('content fingerprints', () => {
         });
     }, 30_000);
 
+    it('keep the moved, cleared list after a --write with --since the previous release', () => {
+        const release = { ...committed };
+        for (const id of CORRECTED_IN_0_16_0) release[id] = { source: `${id} at the release`, behaviour: committed[id]?.behaviour as string };
+        const listed = CORRECTED_IN_0_16_0.map((id) => `  ${id}: source moved, behaviour unchanged`);
+        const asked: string[] = [];
+        const gitShow = (ref: string, path: string): string => {
+            asked.push(`${ref}:${path}`);
+            return `${JSON.stringify(release, null, 2)}\n`;
+        };
+        withCopy(release, (file) => {
+            const out: string[] = [];
+            const env = { engine, content, file, evidence, gitShow, out: (l: string) => out.push(l), err: (l: string) => out.push(l) };
+            expect(cli(['--write'], env)).toBe(0);
+            expect(out.slice(0, 10)).toEqual([CLEARED_HEADING(9), ...listed]);
+            // After the --write, the check alone no longer lists them...
+            out.length = 0;
+            expect(cli([], env)).toBe(0);
+            expect(out).toEqual([`fingerprints: ${Object.keys(current).length} rules match`]);
+            // ...and --since the release still does, on the check and on --write.
+            const heading = `moved, cleared since cli-v9.9.9: 9 rules whose source moved and whose findings did not; review them against the CHANGELOG`;
+            out.length = 0;
+            expect(cli(['--since', 'cli-v9.9.9'], env)).toBe(0);
+            expect(out.slice(0, 10)).toEqual([heading, ...listed]);
+            out.length = 0;
+            expect(cli(['--write', '--since', 'cli-v9.9.9'], env)).toBe(0);
+            expect(out.slice(0, 10)).toEqual([heading, ...listed]);
+            expect(asked).toEqual([`cli-v9.9.9:${FINGERPRINTS_FILE}`, `cli-v9.9.9:${FINGERPRINTS_FILE}`]);
+        });
+    }, 30_000);
+
+    it('--since reads the file at a git ref', () => {
+        const run = Bun.spawnSync(['git', '-C', ROOT, 'show', `HEAD:${FINGERPRINTS_FILE}`]);
+        expect(run.exitCode).toBe(0);
+        const atHead = JSON.parse(run.stdout.toString()) as Record<string, Fingerprint>;
+        const expected = compareFingerprints(atHead, current, empty).moved;
+        const out: string[] = [];
+        expect(cli(['--since', 'HEAD'], { engine, content, file: join(ROOT, FINGERPRINTS_FILE), evidence, out: (l) => out.push(l), err: () => {} })).toBeGreaterThanOrEqual(0);
+        expect(out[0]).toBe(`moved, cleared since HEAD: ${expected.length} rules whose source moved and whose findings did not; review them against the CHANGELOG`);
+        expect(out.slice(1, 1 + expected.length)).toEqual(expected.map((m) => `  ${m}`));
+    }, 30_000);
+
+    it('--since fails on a bad ref, a missing file, a file in the old format and a flag-like ref', () => {
+        const env = { engine, content, file: join(ROOT, FINGERPRINTS_FILE), evidence, out: () => {}, err: () => {} };
+        expect(() => cli(['--since', 'no-such-ref-for-fingerprints'], env)).toThrow(`--since no-such-ref-for-fingerprints: cannot read ${FINGERPRINTS_FILE} at that ref`);
+        // Git's empty tree exists in every repository, shallow clones included, and holds no file.
+        const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+        expect(() => cli(['--since', EMPTY_TREE], env)).toThrow(`--since ${EMPTY_TREE}: cannot read ${FINGERPRINTS_FILE} at that ref`);
+        const old = (): string => JSON.stringify({ 'NET-SEC-001': 'bce2639455044581f24c5e89a6121618d9dd1efceab16d045a5aed5ee5f97cbb' });
+        expect(() => cli(['--since', 'old'], { ...env, gitShow: old })).toThrow('are not {source, behaviour} fingerprints (it predates the format)');
+        expect(() => cli(['--since', 'not-json'], { ...env, gitShow: () => 'not json' })).toThrow('at that ref is not JSON');
+        expect(() => cli(['--since=--help'], { ...env, gitShow: old })).toThrow('--since needs a git ref');
+        expect(() => cli(['--evidence', '--since', 'HEAD'], env)).toThrow('--evidence takes no other flag');
+    }, 30_000);
+
+    it('read a test configuration written as JSON or YAML; skip the manifests, dotfiles and notes', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'fingerprints-'));
+        try {
+            const put = (path: string, text: string): void => {
+                mkdirSync(join(dir, path, '..'), { recursive: true });
+                writeFileSync(join(dir, path), text);
+            };
+            put('packages/core/test/fixtures/cisco-ios/startup.json', '{"hostname": "r1"}\n');
+            put('packages/core/test/fixtures/cumulus-nvue-yaml/startup.yaml', '- set:\n    system:\n      hostname: leaf1\n');
+            put('packages/core/test/fixtures/cisco-ios/notes.yml', 'hostname: r1\n');
+            put('packages/core/test/fixtures/sanitize/planted/planted.json', '{}\n');
+            put('tests/fixtures/site/samples.yaml', '[]\n');
+            put('packages/core/test/fixtures/cisco-ios/.gitkeep', '');
+            put('packages/core/test/fixtures/cisco-ios/README.md', '# notes\n');
+            expect(testConfigurations(dir, engine.core)).toEqual([
+                { path: 'packages/core/test/fixtures/cisco-ios/notes.yml', vendor: 'cisco-ios' },
+                { path: 'packages/core/test/fixtures/cisco-ios/startup.json', vendor: 'cisco-ios' },
+                { path: 'packages/core/test/fixtures/cumulus-nvue-yaml/startup.yaml', vendor: 'cumulus-linux' },
+            ]);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it('keep a no-evidence rule whose source moved stale, on the check and on --write', () => {
         const id = empty[0];
         if (id === undefined) throw new Error('no rule with empty evidence');

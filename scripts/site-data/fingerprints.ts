@@ -5,6 +5,7 @@
 //   bun scripts/site-data/fingerprints.ts --write               # record new and moved entries, keep stale ones
 //   bun scripts/site-data/fingerprints.ts --write --reread A,B  # also record A and B, after re-reading their pages
 //   bun scripts/site-data/fingerprints.ts --evidence            # list the rules with no finding to compare
+//   bun scripts/site-data/fingerprints.ts --since <git ref>     # moved, cleared list against the file at that ref
 //
 // For every rule whose content file has `checks` or `why`, the fingerprint
 // holds two sha256 hashes. `source` is the hash of:
@@ -804,9 +805,9 @@ export function writeFingerprints(
  * not exercise clears silently, so a release reviews this list against its
  * CHANGELOG.
  */
-function printCleared(ids: readonly string[], out: (line: string) => void): void {
-    if (ids.length === 0) return;
-    out(`moved, cleared: ${ids.length} rules whose source moved and whose findings did not; review them against the CHANGELOG`);
+function printCleared(ids: readonly string[], out: (line: string) => void, since?: string): void {
+    if (ids.length === 0 && since === undefined) return;
+    out(`moved, cleared${since === undefined ? '' : ` since ${since}`}: ${ids.length} rules whose source moved and whose findings did not; review them against the CHANGELOG`);
     for (const id of ids) out(`  ${movedMessage(id)}`);
 }
 
@@ -818,6 +819,41 @@ export interface CliEnv {
     evidence?: Evidence;
     out: (line: string) => void;
     err: (line: string) => void;
+    /** Reads a file as it is at a git ref; the default runs `git show <ref>:<path>` in the engine's root. */
+    gitShow?: (ref: string, path: string) => string;
+}
+
+/** `git show <ref>:<path>` in `root`; throws a SiteDataError naming the ref when git cannot read it. */
+function gitShow(root: string): (ref: string, path: string) => string {
+    return (ref, path) => {
+        const run = Bun.spawnSync(['git', '-C', root, 'show', `${ref}:${path}`], { stdout: 'pipe', stderr: 'pipe' });
+        if (run.exitCode !== 0) {
+            const why = run.stderr.toString().trim().split('\n')[0] ?? '';
+            throw new SiteDataError(`--since ${ref}: cannot read ${path} at that ref${why === '' ? '' : ` (${why})`}`);
+        }
+        return run.stdout.toString();
+    };
+}
+
+/**
+ * The fingerprints file as it was at `ref`. Throws when the ref or the file is
+ * missing, or when the file there is not in the {source, behaviour} format
+ * (a release before this format: its list cannot be computed).
+ */
+function fingerprintsAt(ref: string, show: (ref: string, path: string) => string): Record<string, Fingerprint> {
+    if (ref === '' || ref.startsWith('-')) throw new SiteDataError(`--since needs a git ref, not "${ref}"`);
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(show(ref, FINGERPRINTS_FILE));
+    } catch (e) {
+        if (e instanceof SiteDataError) throw e;
+        throw new SiteDataError(`--since ${ref}: ${FINGERPRINTS_FILE} at that ref is not JSON`);
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new SiteDataError(`--since ${ref}: ${FINGERPRINTS_FILE} at that ref is not an object`);
+    const entries = Object.entries(parsed as Record<string, unknown>);
+    const bad = entries.filter(([, value]) => !isFingerprint(value)).map(([id]) => id);
+    if (bad.length > 0) throw new SiteDataError(`--since ${ref}: ${bad.length} entries of ${FINGERPRINTS_FILE} at that ref are not {source, behaviour} fingerprints (it predates the format)`);
+    return Object.fromEntries(entries) as Record<string, Fingerprint>;
 }
 
 /**
@@ -825,32 +861,40 @@ export interface CliEnv {
  *   --write                record new, moved and surplus entries; keep stale ones; exit 1 if any remain
  *   --write --reread A,B   also record the named stale entries, after their pages were re-read
  *   --evidence             list the rules whose evidence is empty
+ *   --since <git ref>      with the check or --write: print the moved, cleared
+ *                          list against the fingerprints file at that ref
+ *                          (the previous release), which a --write since then
+ *                          does not empty
  *
  * Returns the exit code.
  */
 export function cli(argv: string[], env: CliEnv): number {
-    const { values } = parseArgs({ args: argv, options: { write: { type: 'boolean' }, reread: { type: 'string' }, evidence: { type: 'boolean' } } });
+    const { values } = parseArgs({ args: argv, options: { write: { type: 'boolean' }, reread: { type: 'string' }, evidence: { type: 'boolean' }, since: { type: 'string' } } });
     const evidence = env.evidence ?? evidenceOf(env.engine);
     const empty = emptyEvidence(env.engine, env.content, evidence);
-    if (values.evidence && (values.write || values.reread !== undefined)) throw new SiteDataError('--evidence takes no other flag');
+    if (values.evidence && (values.write || values.reread !== undefined || values.since !== undefined)) throw new SiteDataError('--evidence takes no other flag');
     if (values.evidence) {
         for (const id of empty) env.out(`${id}: no example and no finding on its vendor test configurations`);
         env.out(`fingerprints: ${empty.length} rules with empty evidence`);
         return 0;
     }
     if (values.reread !== undefined && !values.write) throw new SiteDataError('--reread needs --write');
+    const since = values.since === undefined ? undefined : fingerprintsAt(values.since, env.gitShow ?? gitShow(env.engine.root));
     const current = computeFingerprints(env.engine, env.content, readSource, evidence);
+    /** The moved, cleared list: against the file at `--since` when given, else `ids` (against the committed file). */
+    const printList = (ids: readonly string[]): void =>
+        since === undefined ? printCleared(ids, env.out) : printCleared(movedCleared(since, current, staleReasons(since, current, empty)), env.out, values.since);
     if (values.write) {
         const reread = (values.reread ?? '').split(',').map((id) => id.trim()).filter((id) => id !== '');
         const { written, stale, cleared } = writeFingerprints(env.file, current, empty, reread);
-        printCleared(cleared, env.out);
+        printList(cleared);
         for (const s of stale) env.err(s);
         env.out(`fingerprints: ${written} rules -> ${relative(env.engine.root, env.file).split(sep).join('/')}${stale.length > 0 ? `, ${stale.length} stale kept` : ''}`);
         return stale.length > 0 ? 1 : 0;
     }
     const committed = JSON.parse(readFileSync(env.file, 'utf8')) as Record<string, unknown>;
     const { stale, moved, problems } = compareFingerprints(committed, current, empty);
-    printCleared(movedCleared(committed, current, staleReasons(committed, current, empty)), env.out);
+    printList(movedCleared(committed, current, staleReasons(committed, current, empty)));
     for (const p of [...problems, ...stale]) env.err(p);
     if (stale.length > 0 || problems.length > 0) return 1;
     const n = Object.keys(current).length;
