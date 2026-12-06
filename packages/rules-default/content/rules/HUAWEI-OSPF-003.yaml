@@ -1,2 +1,19 @@
-title: "OSPF area should have authentication configured"
+title: "Each OSPF area should have area authentication, or authentication on all its interfaces"
+checks: |
+  Reads each `area` line on Huawei VRP (Versatile Routing Platform), under `ospf` and under `ospfv3` alike. The area passes when its first `authentication-mode` line names a mode other than `simple` or `null`, such as `md5`, `hmac-sha256` or `keychain`. Failing that, it passes when at least one interface runs OSPF (Open Shortest Path First) in the area and every such interface has a last `ospf authentication-mode` line with a mode other than `simple` or `null`. An interface runs in the area when it has `ospf enable <process> area <area>` for the area's process, or an IPv4 address that one of the area's `network` lines matches; an interface with `shutdown` is counted too. Any other area gets a `warning` at its `area` line, and the message names plain-text authentication when the area's mode is `simple`.
+
+  Area authentication is read first, so an area with `authentication-mode hmac-sha256` passes even when an interface in it has `ospf authentication-mode null`, although Huawei's Security Hardening Guide says interface authentication takes precedence over area authentication (p. 54). An area whose own mode is `simple` passes when all its interfaces authenticate. A later `undo authentication-mode` line in the area is not read.
+
+  The guide documents `authentication-mode hmac-sha256` in the area view and `ospf authentication-mode hmac-sha256` on an interface (pp. 54-55). The `simple`, `null`, `md5` and `keychain` modes, and `ospf enable`, do not appear in the Huawei guides read for these pages. The messages ask for MD5 (Message Digest 5) or HMAC-SHA256 (Hash-based Message Authentication Code with SHA-256); the guide's examples use HMAC-SHA256.
+
+  An OSPF version 3 area is judged by the same test, and its message still says OSPF. The rule does not read OSPFv3 authentication set for the whole process or with `ospfv3 authentication-mode` on an interface, or IPsec (IP Security) set for an area with `ipsec sa` (p. 55), so an area protected only in those ways gets the warning.
+why: |
+  Huawei's Security Hardening Guide describes attacks in which forged OSPF (Open Shortest Path First) packets keep the switch's CPU (central processing unit) busy, or tamper with fields such as a packet's age, the sequence number of a link state advertisement or the neighbour list in a hello packet (Security Hardening Guide, p. 53). Among its optional level-2 policies it lists OSPF packet authentication as a defence: devices that fail authentication cannot become a device's neighbours. One method and one password then apply to every switch in an area that uses area authentication. Where interface authentication is also set, for the link between two neighbouring switches, it takes priority over the area's. The guide's examples use HMAC-SHA256 (Hash-based Message Authentication Code with SHA-256) for both (pp. 54-55).
+
+  RFC 2328 says simple password authentication stops a router from joining the routing domain by accident, but that the password is open to anyone who can physically reach the network. With cryptographic authentication the key itself never crosses the network in clear text, which protects against passive attacks, and a sequence number in each packet limits replay (Appendix D).
+sources:
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): OSPF/OSPFv3 security, pp. 53-56"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  - title: "RFC 2328: OSPF Version 2"
+    url: https://www.rfc-editor.org/rfc/rfc2328
 topic: ospf-authentication

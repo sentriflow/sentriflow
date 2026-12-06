@@ -1,2 +1,13 @@
-title: "BGP should have graceful restart enabled"
+title: "Each `bgp` process should have a `graceful-restart` line"
+checks: |
+  Reads each `bgp <number>` block on Huawei VRP (Versatile Routing Platform). When no line anywhere below it starts with `graceful-restart`, address family views such as `ipv4-family unicast` or `ipv4-family vpn-instance` included, the `bgp` line gets an `info` finding. Words after it, such as a timer, are not read. `undo graceful-restart` does not count, and nor does a line for one peer, such as `peer <address> graceful-restart`.
+
+  The `graceful-restart` command does not appear in the Huawei guides read for these pages, which have no chapter on BGP (Border Gateway Protocol), so its form here rests on the rule's code. None of those guides says whether BGP graceful restart is on or off by default.
+why: |
+  Without graceful restart, a restart of BGP (Border Gateway Protocol) on one router looks to its peers like the session failing and returning, which RFC 4724 calls a routing flap. A flap can leave brief black holes or loops in forwarding. It also makes routers compute routes again, send updates and rewrite forwarding tables needlessly, which uses control-plane resources and may spread into other routing domains.
+
+  Graceful restart lets a router advertise a capability saying that it can keep forwarding through a BGP restart, and sets out how its peers keep the routes learned from it until the session is back.
+sources:
+  - title: "RFC 4724: Graceful Restart Mechanism for BGP"
+    url: https://www.rfc-editor.org/rfc/rfc4724
 topic: bgp-graceful-restart

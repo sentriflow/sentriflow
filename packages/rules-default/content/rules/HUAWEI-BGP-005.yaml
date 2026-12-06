@@ -1,2 +1,13 @@
-title: "External BGP peers should have maximum prefix limits configured"
+title: "eBGP peers should have a `route-limit` line"
+checks: |
+  Reads every line below each `bgp <number>` line on Huawei VRP (Versatile Routing Platform), address family views included, and judges external BGP (eBGP, Border Gateway Protocol) peers only. A peer is an IPv4 or IPv6 address named in a `peer <address> as-number <number>` or `peer <address> group <name>` line. It counts as external when its group was set up with `group <name> external`, or, unless the group was set up with `internal`, when its AS (autonomous system) number, its own or its group's, differs from the number on the `bgp` line. Internal (iBGP) peers, and peers whose AS number the rule cannot find, are not judged.
+
+  Each external peer that has no `peer ... route-limit <number>` line, its own or its group's, gets a `warning` at its first line. The line can sit in an address family view, such as `ipv4-family unicast`. The limit and any words after it, such as `alert-only`, are not read; `route-limit` with no number does not count.
+
+  The `route-limit` command does not appear in the Huawei guides read for these pages, which have no chapter on BGP, so its form here rests on the rule's code.
+why: |
+  RFC 7454 (BCP 194) recommends capping how many routes a router accepts from each BGP (Border Gateway Protocol) peer. For a peer, the cap should sit below the size of the Internet routing table, so that the session closes if the peer suddenly starts sending all of it; each peer's cap can also follow the routes it is expected to send, plus room to grow. For an upstream that provides full routing, the cap should sit above the size of that table, where it still guards the routers' memory if the upstream sends more routes than they can handle. The RFC asks for the limits to be reviewed regularly, and notes that some vendors offer a lower first threshold that only logs (section 8).
+sources:
+  - title: "RFC 7454: BGP Operations and Security (BCP 194), section 8"
+    url: https://www.rfc-editor.org/rfc/rfc7454#section-8
 topic: bgp-maximum-prefix

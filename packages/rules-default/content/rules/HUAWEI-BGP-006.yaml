@@ -1,2 +1,17 @@
-title: "External BGP peers should have prefix filtering configured"
+title: "eBGP peers should have an import or export prefix filter"
+checks: |
+  Reads every line below each `bgp <number>` line on Huawei VRP (Versatile Routing Platform), address family views included, and judges external BGP (eBGP, Border Gateway Protocol) peers only. A peer is an IPv4 or IPv6 address named in a `peer <address> as-number <number>` or `peer <address> group <name>` line. It counts as external when its group was set up with `group <name> external`, or, unless the group was set up with `internal`, when its AS (autonomous system) number, its own or its group's, differs from the number on the `bgp` line. Internal (iBGP) peers, and peers whose AS number the rule cannot find, are not judged.
+
+  An external peer passes when it, or its group, has a `peer ... ip-prefix <name>`, `peer ... route-policy <name>` or `peer ... filter-policy <name>` line that ends in `import` or `export`; otherwise it gets a `warning` at its first line. One direction is enough, so a peer with only `route-policy <name> export` passes, although RFC 8212 asks for both an import and an export policy on every eBGP session. A filter for the whole address family, such as `filter-policy 2000 import` in `ipv4-family unicast`, does not count, nor does `peer ... as-path-filter`. What the filter permits is not read.
+
+  None of these peer commands appears in the Huawei guides read for these pages, which have no chapter on BGP, so their forms here rest on the rule's code. Those guides do not say what VRP does with routes on an eBGP session that has no policy.
+why: |
+  RFC 7454 (BCP 194) says that deciding which prefixes a router takes from its BGP (Border Gateway Protocol) peers, and which it announces to them, is at the heart of securing BGP, and that this is done with inbound and outbound filters. For networks that carry the full Internet table, it recommends rules for the routes received and the routes announced at every border of the autonomous system, so that a mistake on either side does less harm (sections 6 and 6.2).
+
+  RFC 8212 observes that, out of the box, many deployed BGP speakers put no limit on the routes they exchange with their neighbours. It changes that default for external BGP (eBGP): a speaker that follows it does not use the routes from an eBGP peer unless an import policy has been applied, and sends the peer no routes unless an export policy has been applied.
+sources:
+  - title: "RFC 7454: BGP Operations and Security (BCP 194), section 6"
+    url: https://www.rfc-editor.org/rfc/rfc7454#section-6
+  - title: "RFC 8212: Default External BGP (EBGP) Route Propagation Behavior without Policies"
+    url: https://www.rfc-editor.org/rfc/rfc8212
 topic: bgp-route-filtering

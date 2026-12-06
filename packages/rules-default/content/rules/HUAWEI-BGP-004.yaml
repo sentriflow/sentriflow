@@ -1,2 +1,19 @@
-title: "External BGP peers should have GTSM (TTL security) configured"
+title: "eBGP peers should have a `valid-ttl-hops` line for GTSM"
+checks: |
+  Reads every line below each `bgp <number>` line on Huawei VRP (Versatile Routing Platform), address family views included, and judges external BGP (eBGP, Border Gateway Protocol) peers only. A peer is an IPv4 or IPv6 address named in a `peer <address> as-number <number>` or `peer <address> group <name>` line. It counts as external when its group was set up with `group <name> external`, or, unless the group was set up with `internal`, when its AS (autonomous system) number, its own or its group's, differs from the number on the `bgp` line. Internal (iBGP) peers, and peers whose AS number the rule cannot find, are not judged. Peers in a VPN (virtual private network) instance, such as the customer-facing peers under `ipv4-family vpn-instance`, are judged like any other.
+
+  Each external peer that has no `peer ... valid-ttl-hops` line, its own or its group's, gets a `warning` at its first line. The hop count is not read: the line passes with any count, or with none.
+
+  Huawei's Security Hardening Guide sets GTSM (the Generalized TTL Security Mechanism, where TTL is the time-to-live field) with `peer <address> valid-ttl-hops 1` (p. 53). It also says that `gtsm default-action` decides whether packets that match no GTSM policy are let through or dropped (p. 53), and the rule does not read that line. The Huawei guides read for these pages have no chapter on BGP: peer groups and the `group` line appear in none of them, so those lines rest on the rule's code.
+why: |
+  Huawei's Security Hardening Guide offers the Generalized TTL Security Mechanism (GTSM) against forged BGP (Border Gateway Protocol) packets, among its optional level-2 policies. The switch checks the time-to-live (TTL) value in the IP header of each packet against a range that you set. With the default action set to drop, packets whose TTL falls outside that range are discarded, which keeps an attacker from passing off made-up BGP packets (Security Hardening Guide, p. 52).
+
+  RFC 5082 defines GTSM as a general way of using the TTL to judge whether a packet came from a neighbour on a directly connected link. RFC 7454 (BCP 194) gives the reason it works for BGP: the peers send with a TTL of 255 and accept only 255, and a packet cannot reach a host with that value unless it was sent from the same link, so spoofing by third parties elsewhere is shut out. It says operators should apply TTL security to directly connected BGP sessions. On multi-hop sessions it protects less, because anyone within the allowed hop distance could spoof the TTL (section 5.2).
+sources:
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): BGP/BGP4+ security, pp. 51-53"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  - title: "RFC 5082: The Generalized TTL Security Mechanism (GTSM)"
+    url: https://www.rfc-editor.org/rfc/rfc5082
+  - title: "RFC 7454: BGP Operations and Security (BCP 194), section 5.2"
+    url: https://www.rfc-editor.org/rfc/rfc7454#section-5.2
 topic: bgp-ttl-security
