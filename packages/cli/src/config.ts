@@ -610,7 +610,10 @@ interface LoadedRuleSources {
 /**
  * Loaded sources by options object, so resolveRules and resolveKnownRuleIds
  * called with the same object load each config, pack and rules file once
- * (and print their notices once).
+ * (and print their notices once). The first load of an object is kept for
+ * as long as the object lives, a failed load included: changing its fields
+ * or the files on disk afterwards has no effect. Pass a new object to load
+ * again.
  */
 const loadedSources = new WeakMap<ResolveOptions, Promise<LoadedRuleSources>>();
 

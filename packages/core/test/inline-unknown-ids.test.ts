@@ -46,6 +46,35 @@ describe('unknown rule ids in inline directives', () => {
     expect(parseInlineDirectives(text, ios, { knownRuleIds: KNOWN }).warnings).toHaveLength(4);
   });
 
+  test('a range of an unknown id still closes, by a bare or a named enable: only the unknown-id warning', () => {
+    for (const enable of ['! sentriflow-enable', '! sentriflow-enable NOPE-1']) {
+      const text = ['! sentriflow-disable NOPE-1', 'hostname r1', enable].join('\n');
+      const warnings = parseInlineDirectives(text, ios, { knownRuleIds: KNOWN }).warnings;
+      const named = enable.endsWith('NOPE-1') ? ['line 3: unknown rule ID "NOPE-1" in sentriflow-enable'] : [];
+      expect({ enable, warnings }).toEqual({ enable, warnings: ['line 1: unknown rule ID "NOPE-1" in sentriflow-disable', ...named] });
+      // as without knownRuleIds: no range warning at all
+      expect(parseInlineDirectives(text, ios).warnings).toEqual([]);
+    }
+    // a bare enable closes known and unknown ids alike; one with nothing open is still reported
+    const mixed = [
+      '! sentriflow-disable NOPE-1 NET-AAA-003',
+      'hostname r1',
+      '! sentriflow-enable',
+      '! sentriflow-enable',
+    ].join('\n');
+    expect(parseInlineDirectives(mixed, ios, { knownRuleIds: KNOWN }).warnings).toEqual([
+      'line 1: unknown rule ID "NOPE-1" in sentriflow-disable',
+      'line 4: sentriflow-enable has no matching sentriflow-disable',
+    ]);
+    // an enable naming a known id that is not open is reported; the unknown one beside it only as unknown
+    const stray = '! sentriflow-disable NOPE-1\nhostname r1\n! sentriflow-enable NOPE-2 NET-AAA-003\n';
+    expect(parseInlineDirectives(stray, ios, { knownRuleIds: KNOWN }).warnings).toEqual([
+      'line 1: unknown rule ID "NOPE-1" in sentriflow-disable',
+      'line 3: unknown rule ID "NOPE-2" in sentriflow-enable',
+      'line 3: sentriflow-enable NET-AAA-003 has no matching sentriflow-disable',
+    ]);
+  });
+
   test('a trailing sentriflow-disable-line names its kind too', () => {
     const junos = getVendor('juniper-junos');
     const text = 'system {\n    host-name r1; # sentriflow-disable-line NOPE-005\n}\n';

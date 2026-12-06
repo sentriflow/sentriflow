@@ -6,9 +6,10 @@
 // change the exit code.
 
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
+import { MIN_FILES_FOR_WORKERS } from '../src/parallel/jobs';
 
 const entry = resolve(import.meta.dir, '../index.ts');
 // the CLI names a scanned file by its real path (macOS reaches the temporary folder through a link)
@@ -30,11 +31,17 @@ function project(name: string, files: Record<string, string>): string {
   return dir;
 }
 
-function run(cwd: string, args: string[], stdin?: string): { code: number; stdout: string; stderr: string } {
+function run(
+  cwd: string,
+  args: string[],
+  stdin?: string,
+  env: Record<string, string> = {}
+): { code: number; stdout: string; stderr: string } {
   const p = Bun.spawnSync(['bun', entry, ...args], {
     cwd,
     stdout: 'pipe',
     stderr: 'pipe',
+    env: { ...process.env, ...env },
     ...(stdin !== undefined && { stdin: new TextEncoder().encode(stdin) }),
   });
   return { code: p.exitCode ?? -1, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
@@ -65,21 +72,47 @@ describe('unknown rule ids in inline directives (CLI)', () => {
   });
 
   test('directory scans, serial and in scan workers, warn alike', () => {
-    const scan = project('dir', {
-      'a/r1.cfg': `! sentriflow-disable-next-line NOPE-002\n${CONFIG}`,
-      'b/r2.cfg': `! sentriflow-disable-file NOPE-003\n${CONFIG}`,
-      'c/r3.cfg': CONFIG,
-    });
-    const serial = run(scan, ['-D', '.', '-R', '--jobs', '1']);
-    const workers = run(scan, ['-D', '.', '-R', '--jobs', '2']);
-    const expected = [
-      warningFor(join(scan, 'a', 'r1.cfg'), 'NOPE-002', 'disable-next-line'),
-      warningFor(join(scan, 'b', 'r2.cfg'), 'NOPE-003', 'disable-file'),
-    ];
-    expect(unknownWarnings(serial.stderr)).toEqual(expected);
-    expect(unknownWarnings(workers.stderr)).toEqual(expected);
+    // enough files for scan workers to start (fewer are scanned serially)
+    const count = MIN_FILES_FOR_WORKERS + 2;
+    const files: Record<string, string> = {
+      // records the thread that loads it, so the test sees the workers start
+      'pack.mjs': `import { appendFileSync } from 'node:fs';
+import { threadId } from 'node:worker_threads';
+if (process.env.THREAD_LOG) appendFileSync(process.env.THREAD_LOG, threadId + '\\n');
+export default { name: 'thread-pack', version: '1.0.0', publisher: 'tests', priority: 0, rules: [] };
+`,
+      'sentriflow.config.js': 'export default {};\n',
+    };
+    const expected: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const name = `d${i}/r${i}.cfg`;
+      const kind = i % 2 === 0 ? 'disable-next-line' : 'disable-file';
+      files[name] = `! sentriflow-${kind} NOPE-${100 + i}\n${CONFIG}`;
+    }
+    const scan = project('dir', files);
+    for (let i = 0; i < count; i++) {
+      expected.push(warningFor(join(scan, `d${i}`, `r${i}.cfg`), `NOPE-${100 + i}`, i % 2 === 0 ? 'disable-next-line' : 'disable-file'));
+    }
+    const threadLog = join(root, 'threads.log');
+    const threads = (): Set<string> => {
+      const ids = existsSync(threadLog) ? readFileSync(threadLog, 'utf-8').split('\n').filter((l) => l.length > 0) : [];
+      rmSync(threadLog, { force: true });
+      return new Set(ids);
+    };
+    const args = ['-D', '.', '-R', '--pack', 'pack.mjs'];
+    const serial = run(scan, [...args, '--jobs', '1'], undefined, { THREAD_LOG: threadLog });
+    expect(threads()).toEqual(new Set(['0']));
+    const workers = run(scan, [...args, '--jobs', '4'], undefined, { THREAD_LOG: threadLog });
+    // the main thread and four workers loaded the pack
+    expect(threads().size).toBe(5);
+    // directory order is the same in both runs: compare as sets
+    expect(unknownWarnings(serial.stderr).sort()).toEqual([...expected].sort());
+    expect(unknownWarnings(workers.stderr).sort()).toEqual([...expected].sort());
     expect(workers.stderr).toBe(serial.stderr);
     expect(workers.code).toBe(serial.code);
+    // the config and the pack load once for the rules and the known ids
+    const notices = (stderr: string, start: string): number => stderr.split('\n').filter((l) => l.startsWith(start)).length;
+    expect([notices(serial.stderr, 'Using config:'), notices(serial.stderr, 'Packs:')]).toEqual([1, 1]);
   });
 
   test('no warning for a rule of another vendor, a disabled rule, or a rule from a rules file', () => {

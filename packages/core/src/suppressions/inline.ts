@@ -222,24 +222,26 @@ function unknownIdWarnings(
 
 /**
  * Warns about `sentriflow-disable` without `sentriflow-enable` and vice
- * versa. Ids outside `known` are left out: they have their own warning.
+ * versa. Every id takes part in the matching, as without `known`; ids
+ * outside `known` are only left out of the warnings, which report them as
+ * unknown already.
  */
 function rangeWarnings(directives: readonly InlineDirective[], known: ReadonlySet<string> | undefined): string[] {
   const warnings: string[] = [];
   const open = new Map<string, InlineDirective>();
-  const knownIds = (ids: readonly string[]): string[] =>
+  const reported = (ids: readonly string[]): string[] =>
     known === undefined ? [...ids] : ids.filter((id) => known.has(baseRuleId(id)));
   for (const d of directives) {
     if (d.kind === 'disable') {
-      for (const id of knownIds(d.ruleIds)) if (!open.has(id)) open.set(id, d);
+      for (const id of d.ruleIds) if (!open.has(id)) open.set(id, d);
     } else if (d.kind === 'enable') {
-      const named = knownIds(d.ruleIds);
-      // an enable that names only unknown ids closes nothing and is not "unmatched"
-      if (named.length === 0 && d.ruleIds.length > 0) continue;
-      const ids = idsClosedByEnable(named, open.keys());
-      const unmatched = named.filter((id) => idsClosedByEnable([id], open.keys()).length === 0);
-      if (ids.length === 0 || unmatched.length > 0) {
-        const what = unmatched.length > 0 ? ` ${unmatched.join(', ')}` : '';
+      const ids = idsClosedByEnable(d.ruleIds, open.keys());
+      const unmatched = d.ruleIds.filter((id) => idsClosedByEnable([id], open.keys()).length === 0);
+      const named = reported(unmatched);
+      // a bare enable that closes nothing, or named ids that close nothing
+      const bareAlone = d.ruleIds.length === 0 && ids.length === 0;
+      if (bareAlone || named.length > 0) {
+        const what = named.length > 0 ? ` ${named.join(', ')}` : '';
         warnings.push(`line ${d.line + 1}: sentriflow-enable${what} has no matching sentriflow-disable`);
       }
       for (const id of ids) open.delete(id);
@@ -248,8 +250,10 @@ function rangeWarnings(directives: readonly InlineDirective[], known: ReadonlySe
   const unclosed = new Map<InlineDirective, string[]>();
   for (const [id, d] of open) unclosed.set(d, [...(unclosed.get(d) ?? []), id]);
   for (const [d, ids] of unclosed) {
+    const named = reported(ids);
+    if (named.length === 0) continue;
     warnings.push(
-      `line ${d.line + 1}: sentriflow-disable ${ids.join(', ')} has no matching sentriflow-enable; it applies to the end of the file`
+      `line ${d.line + 1}: sentriflow-disable ${named.join(', ')} has no matching sentriflow-enable; it applies to the end of the file`
     );
   }
   return warnings;
