@@ -153,6 +153,10 @@ jobs:
           NODE_ENV: production
         run: bun run build
 
+      - name: Check page metadata (canonical, og and twitter tags)
+        working-directory: packages/docs
+        run: bun run check:head
+
   site:
     runs-on: ubuntu-latest
     env:

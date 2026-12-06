@@ -547,12 +547,56 @@ describe('playground page (plan 1b Task 4)', () => {
     expect(existsSync(join(DIST, 'og', 'play.png'))).toBe(true);
   });
 
-  test('every Tier 1 vendor page links its sample; Experimental ones link the platform', () => {
+  test('one playground link per vendor page: a sample from the header, or the platform from "Check a config"', () => {
     for (const v of DATA.vendors) {
       const page = read(`vendors/${v.id}/index.html`);
-      const link = page.match(/<a class="btn btn-quiet" href="\/play\/\?vendor=([^"]+)">([^<]+)<\/a>/);
-      expect(link?.[1]).toBe(v.id);
-      expect(link?.[2]).toBe(v.tier === 'tier1' ? `Open the ${v.shortName} sample in the playground` : `Check a ${v.shortName} config in the playground`);
+      const sample = DATA.playground.samples.find((s) => s.vendorId === v.id);
+      const links = [...page.matchAll(/href="(\/play\/\?[^"]*)"/g)].map((m) => m[1]);
+      if (v.tier === 'tier1') expect({ id: v.id, sample: sample !== undefined }).toEqual({ id: v.id, sample: true });
+      if (!PLAYGROUND) {
+        expect({ id: v.id, links }).toEqual({ id: v.id, links: [] });
+      } else if (sample) {
+        expect({ id: v.id, links }).toEqual({ id: v.id, links: [`/play/?sample=${sample.name}`] });
+      } else {
+        expect({ id: v.id, links }).toEqual({ id: v.id, links: [`/play/?vendor=${v.id}`] });
+        const link = page.match(/<a class="btn btn-quiet" href="\/play\/\?vendor=[^"]+">([^<]+)<\/a>/);
+        expect(link?.[1]).toBe(`Check a ${v.shortName} config in the playground`);
+      }
+    }
+  });
+
+  test('a Tier 1 vendor page leads with its synthetic sample; Cisco IOS also links the hardening checklist', () => {
+    for (const v of DATA.vendors) {
+      const header = between(read(`vendors/${v.id}/index.html`), /<header>/, '</header>');
+      const sample = DATA.playground.samples.find((s) => s.vendorId === v.id);
+      expect({ id: v.id, cta: header.includes(`href="/play/?sample=${sample?.name ?? '?'}">Try a synthetic ${v.shortName} config</a>`) }).toEqual({
+        id: v.id,
+        cta: PLAYGROUND && sample !== undefined,
+      });
+    }
+    const ios = read('vendors/cisco-ios/index.html');
+    expect(ios).toContain('href="/play/?sample=cisco-ios-edge"');
+    expect(ios).toContain('href="https://docs.sentriflow.com.au/guides/cisco-ios-hardening-checklist/"');
+  });
+
+  test('every playground sample uses documentation addresses and placeholder secrets only', () => {
+    expect(DATA.playground.samples.find((s) => s.name === 'cisco-ios-edge')?.text).toContain('hostname edge-rtr-01');
+    for (const { name, text } of DATA.playground.samples) {
+      // Masks, the default route and the loopback range (Cumulus's management VRF) are not addresses of a network.
+      const addresses = [...text.matchAll(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g)]
+        .map((m) => m[0])
+        .filter((a) => !/^(?:255\.|0\.0\.0\.0$|127\.)/.test(a));
+      expect({ name, some: addresses.length > 0 }).toEqual({ name, some: true });
+      for (const a of addresses) expect({ name, a, doc: /^(?:192\.0\.2|198\.51\.100|203\.0\.113)\./.test(a) }).toEqual({ name, a, doc: true });
+      for (const a of text.match(/\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}\b/gi) ?? []) {
+        expect({ name, a, doc: /^2001:db8:/i.test(a) }).toEqual({ name, a, doc: true });
+      }
+      // Cleartext secrets are the two placeholders; hashed ones are visibly fake.
+      for (const m of text.matchAll(/\b(?:password|secret)(?: \d)? (\S+)/g)) {
+        const value = (m[1] ?? '').replace(/^['"]|['"]$/g, '');
+        expect({ name, value, ok: ['Example-Key-1', 'S3cret-Example'].includes(value) || value.includes('FAKEHASH') }).toEqual({ name, value, ok: true });
+      }
+      expect({ name, winter: text.includes('Winter2024') }).toEqual({ name, winter: false });
     }
   });
 
@@ -690,6 +734,12 @@ describe('Cloudflare Pages files', () => {
       '/terms /legal/ 301',
       '/cookies /privacy/ 301',
       '/portal/signup / 301',
+      '/portal / 301',
+      '/portal/* / 301',
+      '/customer / 301',
+      '/customer/* / 301',
+      '/pricing /about/ 301',
+      '/pricing/ /about/ 301',
       '/discord https://github.com/sentriflow/sentriflow/discussions 302',
       '/github https://github.com/sentriflow/sentriflow 302',
       '/vscode https://marketplace.visualstudio.com/items?itemName=sentriflow.sentriflow-vscode 302',
@@ -699,6 +749,47 @@ describe('Cloudflare Pages files', () => {
     ]) {
       expect(lines).toContain(want);
     }
+  });
+
+  test('every internal redirect target is a page the build produces, and no source shadows one', () => {
+    const rules = read('_redirects')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('/'))
+      .map((l) => l.split(/\s+/));
+    expect(rules.length).toBeGreaterThan(0);
+    const isFile = (p: string): boolean => existsSync(p) && statSync(p).isFile();
+    // Every address the build serves: "/x/index.html" also as "/x/".
+    const served: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else {
+          const url = `/${relative(DIST, full).split(/[\\/]/).join('/')}`;
+          served.push(url, ...(url.endsWith('/index.html') ? [url.slice(0, -'index.html'.length)] : []));
+        }
+      }
+    };
+    walk(DIST);
+    for (const [from = '', to = '', status = ''] of rules) {
+      expect({ from, status: ['301', '302'].includes(status) }).toEqual({ from, status: true });
+      // A splat source ("/x/*") shadows every built address under its prefix; an exact one, the page it names.
+      const shadowed = from.endsWith('*') ? served.filter((u) => u.startsWith(from.slice(0, -1))) : served.filter((u) => u === from);
+      expect({ from, shadowed }).toEqual({ from, shadowed: [] });
+      if (/^https?:\/\//.test(to)) continue;
+      expect({ from, to, built: to.startsWith('/') && isFile(join(DIST, pageFile(to))) }).toEqual({ from, to, built: true });
+    }
+  });
+
+  test('the old pricing address lands on a page that says SentriFlow is free and open source', () => {
+    const lines = read('_redirects').split(/\r?\n/).map((l) => l.trim());
+    expect(lines).toContain('/pricing /about/ 301');
+    // The paragraph opens the page, so the redirect needs no fragment.
+    const first = decode(read('about/index.html').match(/<h1>About SentriFlow<\/h1>\s*<p>([\s\S]*?)<\/p>/)?.[1] ?? '').replace(/\s+/g, ' ');
+    expect(first).toContain('SentriFlow is free and open source under the Apache-2.0 licence.');
+    expect(first).toContain('Every rule is included');
+    expect(first).toContain('No SentriFlow account or sign-up is needed');
   });
 
   test('_redirects no longer sends rule addresses to the docs', () => {
@@ -1679,7 +1770,7 @@ describe('vendor pages', () => {
       const sec = decode(between(html, /<section[^>]*aria-labelledby="check"[^>]*>/, '</section>'));
       for (const c of v.exportCommands) expect(sec).toContain(c);
       expect(sec).toContain(`sentriflow -f human -v ${v.id} router.cfg`);
-      expect(html.includes('/play/?vendor=')).toBe(PLAYGROUND);
+      expect(/href="\/play\/\?(?:vendor|sample)=/.test(html)).toBe(PLAYGROUND);
     }
   });
 
@@ -2053,8 +2144,8 @@ describe('titles and descriptions of every indexable page (rulings C2, C3)', () 
     const html = read(pageFile(path));
     const title = decode(html.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? '');
     const description = decode(html.match(/<meta name="description" content="([^"]*)">/)?.[1] ?? '');
-    if (path === '/') expect(title).toBe('SentriFlow: a linter for network device configs');
-    else expect(title.endsWith(' | SentriFlow')).toBe(true);
+    if (path === '/') expect(title).toBe('Open-Source Network Configuration Linter | SentriFlow');
+    expect(title.endsWith(' | SentriFlow')).toBe(true);
     expect({ path, n: description.length >= 110 && description.length <= 155 }).toEqual({ path, n: true });
   });
 
