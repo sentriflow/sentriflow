@@ -481,35 +481,88 @@ export interface Evidence {
     configurations: (rule: IRule) => Array<{ path: string; results: RuleResult[] }>;
 }
 
-const FIXTURES = 'packages/core/test/fixtures';
+/** The trees that hold test configurations, relative to the repository root. */
+export const TEST_CONFIGURATION_ROOTS = ['packages/core/test/fixtures', 'packages/rules-default/test/fixtures', 'tests/fixtures/site'] as const;
+/** Files in those trees that are not configurations (manifests, notes). */
+const NOT_A_CONFIGURATION = /\.(?:json|ya?ml|md|mjs|ts)$/i;
+/**
+ * Directories whose name is not a vendor id: the vendor their files belong
+ * to, or null for a platform SentriFlow has no vendor for (those files are
+ * not read).
+ */
+const DIRECTORY_VENDORS: Readonly<Record<string, string | null>> = {
+    'cisco-asa': null,
+    'cisco-iosxr': null,
+    // NVUE startup.yaml: the tests parse it with the Cumulus schema.
+    'cumulus-nvue-yaml': 'cumulus-linux',
+    // packages/rules-default/test/fixtures uses short names.
+    cisco: 'cisco-ios',
+    nxos: 'cisco-nxos',
+    junos: 'juniper-junos',
+    paloalto: 'paloalto-panos',
+    cumulus: 'cumulus-linux',
+};
+/** Files that neither detection nor their directory or name place. */
+const FILE_VENDORS: Readonly<Record<string, string>> = {
+    // AOS-CX statements that are also generic IOS-like ones: detected as Cisco IOS with low confidence.
+    'packages/rules-default/test/fixtures/aruba/aoscx-configured.cfg': 'aruba-aoscx',
+    // One generic IOS-like line, detected as Cisco IOS with low confidence.
+    'packages/core/test/fixtures/test-external.txt': 'cisco-ios',
+};
+
+/**
+ * Every test configuration in the repository, with the vendor it belongs to,
+ * sorted by path: each file under `TEST_CONFIGURATION_ROOTS` except manifests
+ * and notes. Its vendor is the one detection names with high confidence;
+ * otherwise its directory's (a vendor id, or `DIRECTORY_VENDORS`), the vendor
+ * id its file name starts with, or `FILE_VENDORS`. A file of a platform with
+ * no vendor (Cisco ASA, IOS XR) is left out. Throws on a file nothing places,
+ * so a new test configuration is never silently left out of the evidence.
+ */
+export function testConfigurations(root: string, core: Engine['core']): Array<{ path: string; vendor: string }> {
+    const vendors = core.getAvailableVendors();
+    const byLength = [...vendors].sort((a, b) => b.length - a.length);
+    const walk = (dir: string): string[] =>
+        readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) => {
+            const path = `${dir}/${e.name}`;
+            return e.isDirectory() ? walk(path) : e.isFile() && !NOT_A_CONFIGURATION.test(e.name) ? [path] : [];
+        });
+    const out: Array<{ path: string; vendor: string }> = [];
+    for (const path of TEST_CONFIGURATION_ROOTS.filter((dir) => existsSync(join(root, dir))).flatMap(walk).sort(byString)) {
+        const detected = core.detectVendorWithConfidence(readFileSync(join(root, path), 'utf8'));
+        const segments = path.split('/');
+        const dir = segments[segments.length - 2] ?? '';
+        const name = segments[segments.length - 1] ?? '';
+        let vendor: string | null | undefined;
+        if (detected.confidence === 'high' && detected.vendor) vendor = detected.vendor.id;
+        else if (vendors.includes(dir)) vendor = dir;
+        else if (dir in DIRECTORY_VENDORS) vendor = DIRECTORY_VENDORS[dir];
+        else vendor = byLength.find((id) => name.startsWith(id)) ?? FILE_VENDORS[path];
+        if (vendor === undefined) throw new SiteDataError(`test configuration ${path} belongs to no vendor: add it to FILE_VENDORS in scripts/site-data/fingerprints.ts`);
+        if (vendor !== null) out.push({ path, vendor });
+    }
+    return out;
+}
 
 /**
  * The rule's own examples (both texts of its `RULE_EXAMPLES` entry, run with
- * `runExample`) and its vendors' test configurations: the files directly
- * under packages/core/test/fixtures/<vendor id>/ for every vendor the rule
- * applies to (all of them for `common` or no vendor), each parsed once with
- * that vendor's schema and run with the one rule. A directory that is not a
- * vendor id (`sanitize`, `cumulus-nvue-yaml`) is not read. Results are kept
- * per rule, so each rule runs once per configuration.
+ * `runExample`) and its vendors' test configurations: every file
+ * `testConfigurations` places with a vendor the rule applies to (all of them
+ * for `common` or no vendor), each parsed once with that vendor's schema and
+ * run with the one rule. Results are kept per rule, so each rule runs once per
+ * configuration.
  */
 export function loadEvidence(engine: Engine): Evidence {
     const { core } = engine;
-    const vendors = core.getAvailableVendors();
-    const files = new Map<string, string[]>();
+    let placed: Map<string, string[]> | undefined;
     const filesOf = (vendor: string): string[] => {
-        let list = files.get(vendor);
-        if (list === undefined) {
-            const dir = join(engine.root, FIXTURES, vendor);
-            list = existsSync(dir)
-                ? readdirSync(dir, { withFileTypes: true })
-                      .filter((e) => e.isFile())
-                      .map((e) => `${FIXTURES}/${vendor}/${e.name}`)
-                      .sort()
-                : [];
-            files.set(vendor, list);
+        if (placed === undefined) {
+            placed = new Map();
+            for (const { path, vendor: v } of testConfigurations(engine.root, core)) placed.set(v, [...(placed.get(v) ?? []), path]);
         }
-        return list;
+        return placed.get(vendor) ?? [];
     };
+    const vendors = core.getAvailableVendors();
     const trees = new Map<string, ConfigNode[]>();
     const treeOf = (vendor: string, path: string): ConfigNode[] => {
         let nodes = trees.get(path);

@@ -9,7 +9,7 @@
  * results change, this test asks for the text to be re-read.
  */
 import { describe, it, expect, beforeAll } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { loadContent } from '../../scripts/site-data/content';
@@ -28,6 +28,8 @@ import {
     matchBrace,
     resolveModule,
     ruleSourceParts,
+    TEST_CONFIGURATION_ROOTS,
+    testConfigurations,
     unfollowedImports,
     writeFingerprints,
 } from '../../scripts/site-data/fingerprints';
@@ -179,18 +181,88 @@ describe('content fingerprints', () => {
         expect(computeFingerprints(engine, content, undefined, loadEvidence(engine))).toEqual(current);
     });
 
+    it('place every test configuration of the repository with its vendor', () => {
+        const placed = testConfigurations(ROOT, engine.core);
+        const vendorOf = new Map(placed.map((c) => [c.path, c.vendor]));
+        const vendors = new Set(engine.core.getAvailableVendors());
+        for (const { vendor } of placed) expect(vendors.has(vendor)).toBe(true);
+        // By detection, by directory, by file name and by the table of files nothing else places.
+        expect(vendorOf.get('packages/core/test/fixtures/cisco-ios/basic-interface.txt')).toBe('cisco-ios');
+        expect(vendorOf.get('packages/core/test/fixtures/cumulus-nvue-yaml/startup-yaml.txt')).toBe('cumulus-linux');
+        expect(vendorOf.get('packages/core/test/fixtures/sanitize/planted/cisco-nxos.txt')).toBe('cisco-nxos');
+        expect(vendorOf.get('packages/core/test/fixtures/sanitize/planted/paloalto-panos-xml.txt')).toBe('paloalto-panos');
+        expect(vendorOf.get('packages/rules-default/test/fixtures/vyos/snmp-public.conf')).toBe('vyos');
+        expect(vendorOf.get('packages/rules-default/test/fixtures/aruba/aoscx-configured.cfg')).toBe('aruba-aoscx');
+        expect(vendorOf.get('packages/rules-default/test/fixtures/valid-long.txt')).toBe('cisco-ios');
+        expect(vendorOf.get('tests/fixtures/site/edge-rtr-01.cfg')).toBe('cisco-ios');
+        expect(vendorOf.get('tests/fixtures/site/samples/cisco-nxos-core.cfg')).toBe('cisco-nxos');
+        // Every file of the three trees is placed, except manifests and the platforms with no vendor.
+        const walk = (dir: string): string[] =>
+            readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
+        const left = TEST_CONFIGURATION_ROOTS.flatMap(walk).filter((p) => !vendorOf.has(p));
+        expect(left.filter((p) => !/\.(json|ya?ml|md)$/.test(p) && !/\/fixtures\/cisco-(asa|iosxr)\//.test(p))).toEqual([]);
+        expect(left.some((p) => p.includes('/cisco-asa/'))).toBe(true);
+    });
+
+    it('refuse a test configuration that belongs to no vendor', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'fingerprints-'));
+        try {
+            mkdirSync(join(dir, 'tests/fixtures/site'), { recursive: true });
+            writeFileSync(join(dir, 'tests/fixtures/site/mystery.txt'), 'nothing any vendor writes\n');
+            expect(() => testConfigurations(dir, engine.core)).toThrow('tests/fixtures/site/mystery.txt belongs to no vendor');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it('read the test configurations of each vendor the rule names, and every vendor for common', () => {
-        const paths = (id: string): Set<string> => new Set(evidence.configurations(ruleById(id)).map((c) => c.path.split('/').slice(0, -1).join('/')));
+        const placed = testConfigurations(ROOT, engine.core);
+        const paths = (id: string): string[] => evidence.configurations(ruleById(id)).map((c) => c.path);
         // NET-SVC-005 names cisco-ios and cisco-nxos.
-        expect([...paths('NET-SVC-005')].sort()).toEqual(['packages/core/test/fixtures/cisco-ios', 'packages/core/test/fixtures/cisco-nxos']);
+        expect(paths('NET-SVC-005').sort()).toEqual(placed.filter((c) => c.vendor === 'cisco-ios' || c.vendor === 'cisco-nxos').map((c) => c.path));
+        for (const root of TEST_CONFIGURATION_ROOTS) expect(paths('NET-SVC-005').some((p) => p.startsWith(`${root}/`))).toBe(true);
         const common = engine.rules.find((r) => r.vendor === 'common' || r.vendor === undefined);
         if (!common) throw new Error('no common rule');
-        const dirs = paths(common.id);
-        for (const vendor of engine.core.getAvailableVendors()) {
-            const files = readdirSync(join(ROOT, 'packages/core/test/fixtures', vendor), { withFileTypes: true }).filter((e) => e.isFile());
-            if (files.length > 0) expect(dirs.has(`packages/core/test/fixtures/${vendor}`)).toBe(true);
-        }
-        expect(dirs.has('packages/core/test/fixtures/sanitize')).toBe(false);
+        expect(new Set(paths(common.id))).toEqual(new Set(placed.map((c) => c.path)));
+    });
+
+    // The 0.16.0 release, replayed: its code (af8f142) and REL's run on the
+    // same test configurations flag as stale exactly the 14 rules whose
+    // findings a by-hand comparison found changed, and clear the other 128
+    // rules whose source moved. Four of the 14 changed only on test
+    // configurations outside packages/core/test/fixtures/<vendor id>/; these
+    // cases pin that the evidence holds them.
+    const REPLAYED: Array<[string, string]> = [
+        ['NET-SEC-001', 'packages/rules-default/test/fixtures/valid-long.txt'],
+        ['NXOS-SNMP-002', 'tests/fixtures/site/samples/cisco-nxos-core.cfg'],
+        ['NXOS-SNMP-003', 'packages/core/test/fixtures/sanitize/planted/cisco-nxos.txt'],
+    ];
+    for (const [id, path] of REPLAYED) {
+        it(`a changed node id on ${path} makes ${id} stale (0.16.0)`, () => {
+            const results = evidence.configurations(ruleById(id)).find((c) => c.path === path)?.results ?? [];
+            expect(results.length).toBeGreaterThan(0);
+            // 0.16.0 changed the masked node id (`snmp-server community ****` became `snmp-server community public ****`).
+            const changed = changing(id, { configuration: (p, rs) => (p === path ? rs.map((r) => ({ ...r, nodeId: `${r.nodeId} changed` })) : rs) });
+            expect(compareFingerprints(committed, computeFingerprints(engine, content, undefined, changed), empty)).toEqual({ stale: [STALE(id)], moved: [], problems: [] });
+        });
+    }
+
+    it('a VyOS file that detection placed as Junos makes JUN-SEC-002 stale (0.16.0)', () => {
+        // Before 0.16.0, detection read this VyOS file as Junos, so the Junos rules ran on it.
+        const path = 'packages/rules-default/test/fixtures/vyos/snmp-public.conf';
+        const text = readFileSync(join(ROOT, path), 'utf8');
+        const core: Engine['core'] = {
+            ...engine.core,
+            detectVendorWithConfidence: (t: string) =>
+                t === text ? { vendor: engine.core.JuniperJunOSSchema, confidence: 'high', reason: 'test' } : engine.core.detectVendorWithConfidence(t),
+        };
+        const before = { ...engine, core };
+        const old = loadEvidence(before);
+        expect(old.configurations(ruleById('JUN-SEC-002')).find((c) => c.path === path)?.results.length).toBeGreaterThan(0);
+        const then = computeFingerprints(before, content, undefined, old);
+        const { stale } = compareFingerprints(then, current, empty);
+        expect(stale).toContain(STALE('JUN-SEC-002'));
+        expect(stale.every((m) => /content for (JUN|JSON-JUNOS|VYOS)-/.test(m))).toBe(true);
     });
 
     it('leave rules alone when an unrelated helper changes', () => {
