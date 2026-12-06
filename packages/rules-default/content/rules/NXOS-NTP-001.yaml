@@ -1,1 +1,30 @@
-title: "At least two NTP servers must be configured (NX-OS)"
+title: "At least two NTP servers or peers must be configured (NX-OS)"
+checks: |
+  Reads the top-level `ntp server <host> ...` and `ntp peer <host> ...` lines of a Cisco NX-OS configuration; servers and peers both count as Network Time Protocol (NTP) sources. A source counts unless a later `no ntp server <host>` or `no ntp peer <host>` line names the same host; either form removes a server or a peer of that host. Sources are counted by host, letter case ignored, so two lines for one address make one source. Two or more sources pass, at the first source line. Exactly one source is an `info` at its first line, in a pasted fragment too. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration with no source gets one `warning`, marked absent, at its first statement (comment lines are skipped). A pasted fragment without a source is not reported. Filtered `show running-config` output that keeps its top-level `version` line, as the Interfaces Configuration Guide's sample `show running-config interface mgmt0` output does (Configure MTU size for interfaces), is judged as a whole configuration too, so it gets the absent `warning` even though the filter has left the global lines out.
+
+  The number two is SentriFlow's. Cisco's NX-OS 10.6(x) System Management Configuration Guide and the NX-OS Hardening Guide both ask for more than one source and give no number. The guide also recommends a peer association only when your own clock is reliable; the rule counts any peer. The rule does not check that a source can be reached, its virtual routing and forwarding (VRF) instance, `prefer`, or `[no] feature ntp`. NXOS-NTP-002 and NXOS-NTP-003 judge NTP authentication.
+why: |
+  Cisco's NX-OS 10.6(x) System Management Configuration Guide says NTP (Network Time Protocol) keeps the clocks of many devices in step, so that the logs and other timed events they report can be compared. Its best practices ask for several redundant time sources, so that the switch does not depend on one server, and it says NTP peers can keep the time right if a server fails. NTP checks the time of several devices against each other before it synchronises, and ignores one that is far out of line with the rest, a stratum 1 server included. The NX-OS Hardening Guide also asks a switch that is an NTP client to use more than one NTP server, for precision and for redundancy.
+
+  RFC 5905 describes how NTP finds the sources that agree and sets aside those showing misleading time. It notes that a wary operator would raise the minimum number of servers this step needs, so that several redundant ones take part, although the default minimum is one.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Network Time Protocol, chapter introduction"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Network Time Protocol, Overview"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Network Time Protocol, Guidelines and Limitations"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Network Time Protocol, Best Practices for NTP configuration"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Network Time Protocol, Configure Server and Peer"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  - title: "Cisco NX-OS Software Hardening Guide: NTP"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
+    url: https://www.rfc-editor.org/rfc/rfc5905
+  - title: "Cisco Nexus 9000 NX-OS Interfaces Configuration Guide, 10.6(x): Configuring Basic Interface Parameters, Configure MTU size for interfaces"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/interfaces/cisco-nexus-9000-series-nx-os-interfaces-configuration-guide-release-106x/m_configuring_basic_interface_parameters_93x.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  date: 2026-12-06
+topic: ntp-server

@@ -1,1 +1,26 @@
 title: "Commands must be authorised by TACACS+ when TACACS+ handles login (NX-OS)"
+checks: |
+  Judged only when the login group that NXOS-AAA-003 reads is a TACACS+ (Terminal Access Controller Access-Control System Plus) group: the first group on the last `aaa authentication login default group ...` line of a Cisco NX-OS configuration is `tacacs+`, in any letter case, or a top-level `aaa group server tacacs+ <name>` section has exactly that name, letter case included. For any other first group, such as a Remote Authentication Dial-In User Service (RADIUS) group, a Lightweight Directory Access Protocol (LDAP) group or a name no section defines, this rule gives no result; a second group in the list and the `console` login line are not read.
+
+  It then reads `aaa authorization commands default ...`, for EXEC commands, and `aaa authorization config-commands default ...`, for configuration commands. Each is a setting of its own whose last line, `no` form included, decides. The rule passes when either names `group <group>`, any group: `aaa authorization config-commands default group TAC local` alone passes, though no line then sends EXEC commands to a server. Lines with `console` instead of `default` are not read.
+
+  On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a TACACS+ login without either line is an `info`, marked absent, at the login line; `aaa authorization commands default local` counts as missing. A pasted fragment is not reported. The login-line gaps on NXOS-AAA-003's page apply here too: a later `aaa authentication login default fallback error local` line, or its `no` form, hides the login group, and this rule then gives no result. The NX-OS Hardening Guide adds its TACACS+ Command Authorization example to its Authentication Fallback example, which ends with the fallback line. Put together, they get no result from this rule, as printed and on a whole configuration, with or without the authorisation lines.
+
+  Cisco's NX-OS 10.6(x) Security Configuration Guide says four things that bear on the fix. Command authorisation turns off role-based access control (RBAC) for every user, the default roles included. It stays off for console sessions by default even when non-console sessions have it, until you set it with the `console` keyword. Without `local` after the group, authorisation fails when no server group answers. And its guidelines ask you to test command authorisation before you use it for console login.
+why: |
+  Cisco's NX-OS 10.6(x) Security Configuration Guide says the switch authorises an authenticated user's commands against its local database by default, and that you can have a TACACS+ (Terminal Access Controller Access-Control System Plus) server verify them instead. The NX-OS Hardening Guide says that with command authorisation the switch sends every EXEC or configuration command a user enters to the authentication, authorisation and accounting (AAA) server, which then permits or refuses it under the policy it holds for that user.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring TACACS+, Command authorization support for TACACS+ servers"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring TACACS+, Configure command authorization on TACACS+ servers"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring TACACS+, Guidelines and limitations for TACACS+"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
+  - title: "Cisco NX-OS Software Hardening Guide: Authentication Fallback"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco NX-OS Software Hardening Guide: TACACS+ Command Authorization"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
+  date: 2026-12-05
+topic: command-authorization

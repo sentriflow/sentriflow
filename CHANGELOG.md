@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Rule pages:** the check description of ARU-SEC-001 now gives the AOS-CX SSH defaults as HPE's AOS-CX 10.13 Security Guide states them, and ARU-SEC-001 and ARU-LOG-001 cite the current HPE AOS-CX 10.13 guides.
 - **Rule pages:** 72 Aruba rules (AOS-CX, AOS-Switch, AOS 8) described from the AOS-CX 10.13, AOS-S 16.11 and AOS 8 guides, 40 with a checked explanation; 15 rules marked with a known issue.
 - **Rule pages:** 40 Huawei VRP rules described from Huawei's S Series Switches Security Hardening Guide and the S5700 and S6700 V200R024C10 configuration guides, 24 with a checked explanation; 6 rules marked with a known issue.
+- **Rule pages (Cisco NX-OS):** 40 NX-OS rules described from Cisco's Nexus 9000 NX-OS 10.6(x) guides and the NX-OS Hardening Guide, 35 with a checked explanation; 2 marked with a known issue; the NX-OS sentences of seven IOS rules that also run on NX-OS checked against the same guides.
 
 ## [0.15.0] - 2026-12-05
 

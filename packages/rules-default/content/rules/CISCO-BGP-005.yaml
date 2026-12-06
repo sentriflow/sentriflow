@@ -1,6 +1,6 @@
 title: "BGP should log neighbour changes"
 checks: |
-  Reads each `router bgp` section on Cisco IOS and NX-OS. A section without `bgp log-neighbor-changes` (IOS) or `log-neighbor-changes` (NX-OS) directly under it is an `info` finding. A `no bgp log-neighbor-changes` line does not count as the command, and on NX-OS the last of `log-neighbor-changes` and `no log-neighbor-changes` decides; the per-neighbour `log-neighbor-changes disable` and a line under a `vrf` section are not the router setting. The NX-OS finding says to configure `log-neighbor-changes` under `router bgp`.
+  Reads each `router bgp` section on Cisco IOS and NX-OS. A section without `bgp log-neighbor-changes` (IOS) or `log-neighbor-changes` (NX-OS) directly under it is an `info` finding. A `no bgp log-neighbor-changes` line does not count as the command, and on NX-OS the last of `log-neighbor-changes` and `no log-neighbor-changes` decides; the per-neighbour `log-neighbor-changes disable` and a line under a `vrf` section are not the router setting. Cisco's NX-OS 10.6(x) BGP chapter lists the router command, which logs every change of a neighbour's state, and the per-neighbour `disable` form (Tune BGP); its own example writes that form as `disable log-neighbor-changes` (Configuration Examples), which does not count either. The chapter gives no default for the command (Default Settings), so the disagreement on the default in Why it matters concerns IOS. The finding names the NX-OS form, `log-neighbor-changes` under `router bgp`, when the text has a top-level NX-OS line (such as `feature ...`, `switchname ...` or an NX-OS `version` line) or the section has a `[no] log-neighbor-changes` line, a `vrf` or `template peer` section, or a neighbour with lines below it; when NX-OS is not the chosen vendor and the text is parsed as IOS, an `address-family` line is not part of the neighbour above it. Otherwise it names the IOS form, so a bare NX-OS `router bgp` section in a text without such a line is told to add `bgp log-neighbor-changes`.
 why: |
   `bgp log-neighbor-changes` logs each BGP neighbour going up or down, and each reset. Cisco's BGP command reference says the messages help troubleshoot connectivity problems and measure network stability, that unexpected resets can point to high error rates or packet loss, and that the logging has no substantial performance impact.
 
@@ -10,6 +10,12 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
   - title: "IP Routing Configuration Guide, Cisco IOS XE 17.x: Configuring a Basic BGP Network"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-17/irg-xe-17-book/configuring-a-basic-bgp-network.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): BGP, Tune BGP"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): BGP, Configuration Examples"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): BGP, Default Settings"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
   date: 2026-12-03

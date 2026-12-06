@@ -1,1 +1,24 @@
-title: "Minimum password length must be at least 8 characters (NX-OS)"
+title: "A configured minimum password length must be at least 8 characters (NX-OS)"
+checks: |
+  Reads the top-level `userpassphrase` lines of a Cisco NX-OS configuration that set `min-length`, before or after `max-length`, for example `userpassphrase min-length 6 max-length 80`. The last such line, `no` form included, decides: a minimum below 8 is a `warning`, at that line. A later `no userpassphrase min-length` line, with or without a number, clears it. Lines that set only `max-length` are not read, and neither is `no userpassphrase length`, the `no` form that the 10.6(3) command reference lists for the minimum and maximum together, so a minimum below 8 is still reported after it. Every line is read, so a pasted fragment is judged too.
+
+  A configuration with no `min-length` line passes. Neither the role-based access control (RBAC) and user account chapter of Cisco's NX-OS 10.6(x) Security Configuration Guide nor the `userpassphrase` entries of the 10.6(3) command reference give a default minimum length, so the rule does not assume one.
+
+  The 8 is the length that Cisco's Security Configuration Guide gives for a strong password, not a switch default. The NX-OS Hardening Guide gives two figures: its list of strong-password traits says "at least five alphanumeric characters long", while its list of weak-password traits names fewer than eight characters. The rule follows eight. `password strength-check` is not read here; NXOS-AAA-001 judges it.
+why: |
+  Cisco's NX-OS 10.6(x) Security Configuration Guide describes a strong password as one of at least eight characters. The NX-OS Hardening Guide counts a password with fewer than eight characters as weak, and it lists a length of at least eight among the rules of the switch's built-in strength check.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring User Accounts and RBAC, Characteristics of strong passwords"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-user-accounts-and-rbac.html
+  - title: "Cisco NX-OS Software Hardening Guide: Recommendations for Creating Strong Passwords"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco NX-OS Software Hardening Guide: Enforcing Strong Password Selection"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): U Commands, userpassphrase"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_u_cmds.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): U Commands, userpassphrase min"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_u_cmds.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-user-accounts-and-rbac.html
+  date: 2026-12-05
+topic: password-complexity

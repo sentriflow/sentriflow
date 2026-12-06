@@ -1,1 +1,24 @@
 title: "Console sessions must time out within 15 minutes (NX-OS)"
+checks: |
+  Reads each `line console` section of a Cisco NX-OS configuration and the last `exec-timeout` line in it. `exec-timeout 0`, which turns the timeout off, is a `warning`, and so is a value above 15 minutes; both findings are at the `exec-timeout` line. A section with no `exec-timeout` line is a `warning` at the `line console` line, since the console then keeps Cisco's default of 30 minutes.
+
+  The 15-minute limit is SentriFlow's. Cisco's Fundamentals Configuration Guide sets the console default at 30 minutes, accepts values from 0 to 525600, and says 0 disables the timeout.
+
+  Only the `line console` section is read. A configuration without one gets no result, a `no exec-timeout` line is ignored, and an `exec-timeout` line with no number passes. Virtual terminal (VTY) timeouts are checked by NET-MGMT-003.
+why: |
+  The NX-OS Hardening Guide says to use `exec-timeout` so that sessions left idle on a virtual terminal (VTY) or a physical terminal line are logged out, and notes that NX-OS ends them after 30 minutes of inactivity by default. It also notes that the console port allows password recovery, and asks that any way into the console be secured to the same level as privileged access.
+
+  Cisco's NX-OS 10.6(x) Fundamentals Configuration Guide configures the console's idle timeout with `exec-timeout` under `line console`. It gives the default as 30 minutes and says a value of 0 turns the timeout off.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Fundamentals Configuration Guide, 10.6(x): Configuring Terminal Settings and Sessions, Configuring the Console Port"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/fundamentals/cisco-nexus-9000-series-nx-os-fundamentals-configuration-guide-release-106x/m-configuring-terninal-settings.html
+  - title: "Cisco NX-OS Software Hardening Guide: Setting the EXEC Timeout Value"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco NX-OS Software Hardening Guide: Securing the Console Port, Auxiliary Port, and Connectivity Management Processor"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): E Commands, exec-timeout"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_e_cmds.html
+checked:
+  against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  date: 2026-12-05
+topic: session-timeout

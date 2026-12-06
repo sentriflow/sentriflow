@@ -8015,15 +8015,16 @@ crypto isakmp key 6 FLgBaJHXdYY_Vcd address 192.0.2.2
 username admin privilege 15 algorithm-type scrypt secret 9 $9$abc$def
 `,
     },
+    // ---- TS: Cisco NX-OS (CISCO-SEC-002, CISCO-MGMT-009, NXOS-*) ----
     'CISCO-SEC-002': {
         vendor: 'nxos',
         fail: `tacacs-server key 7 "0822455D0A16"
-radius-server host 10.0.0.2 key 0 "plainkey" authentication accounting
+radius-server host 192.0.2.30 key 0 "Example-Key-1" authentication accounting
 `,
         failCount: 2,
         pass: `feature password encryption aes
 tacacs-server key 6 "FLgBaJHXdYY"
-radius-server host 10.0.0.2 key 6 "FLgBaJHXdYZ" authentication accounting
+radius-server host 192.0.2.30 key 6 "FLgBaJHXdYZ" authentication accounting
 `,
     },
     'CISCO-MGMT-009': {
@@ -8504,6 +8505,7 @@ key chain HSRP-KEYS
     key-string 7 example-key
 interface Vlan10
   ip address 198.51.100.2/24
+  hsrp version 2
   hsrp 10
     authentication md5 key-chain HSRP-KEYS
     ip 198.51.100.1

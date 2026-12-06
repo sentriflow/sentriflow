@@ -2,9 +2,9 @@ title: "BGP neighbours should have a maximum-prefix limit"
 checks: |
   Reads each `router bgp` section on Cisco IOS and NX-OS and judges every neighbour that has a remote AS, iBGP and eBGP alike. A neighbour without `neighbor ... maximum-prefix` (its own, its peer-group's or its peer template's, at the top of the section or under an `address-family`) is a `warning`, one finding per neighbour.
 
-  On NX-OS a neighbour is a section and `maximum-prefix` counts under its address family or from a `template peer` or `template peer-policy` it inherits (prefix peers and `vrf` neighbours included); the finding names that form.
+  On NX-OS a neighbour is a section and `maximum-prefix` counts anywhere in it, normally under its address family, and a limit under one address family passes the neighbour for all of them; it also counts from a `template peer`, `template peer-policy` or `template peer-session` it inherits (prefix peers and `vrf` neighbours included); the finding names that form when the neighbour has lines below it, and no form otherwise. These NX-OS readings need the text to be parsed as NX-OS: NX-OS is the chosen vendor, or no vendor is chosen and the linter detects NX-OS from a top-level line such as `feature ...`, `switchname ...` or an NX-OS `version` line. Otherwise the text is parsed as IOS, where an `address-family` line is not part of the neighbour above it: a `maximum-prefix`, or an `inherit peer-policy`, under the neighbour's address family or a `template peer`'s address family is not read, so the neighbour gets a `warning` ("has no maximum-prefix limit") although the limit is there. A template counts only when the neighbour inherits it by its kind and name. In the peer-policy example of Cisco's NX-OS 10.6(x) BGP chapter, `maximum-prefix 20` is entered under `template peer-session BasePolicy` while the neighbour inherits `peer-policy BasePolicy`, and the procedure's own step gives the syntax as `template peer-session` but its example enters `template peer-policy BasePolicy` (Configure BGP Peer-Policy Templates). With NX-OS as the chosen vendor, that example is reported, whether typed flat without its prompts or indented, and passes with `template peer-policy`. Parsed as IOS, the indented example and the one corrected to `template peer-policy` both get the `warning`, and the flat one gets no finding, since no neighbour is found. This page takes no side.
 
-  The rule checks that a limit exists, not its value.
+  The rule checks that a limit exists, not its value or its options. On NX-OS, `maximum-prefix <maximum> [<threshold>] [restart <time> | warning-only | discard]` passes in every form, including `warning-only`, which only warns, and `discard`, added in 10.6(2)F, which makes BGP drop the excess instead (Configure Maximum Prefixes, and the chapter's guidelines and limitations).
 why: |
   Every prefix a peer sends uses router memory. Cisco's IOS hardening guide recommends a maximum-prefix limit for each BGP peer to prevent memory exhaustion: the session is shut down when the limit is reached, and an optional percentage logs a message first.
 
@@ -14,6 +14,12 @@ sources:
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
   - title: "RFC 7454: BGP Operations and Security (BCP 194), section 8"
     url: https://www.rfc-editor.org/rfc/rfc7454#section-8
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): BGP, Configure Maximum Prefixes"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): BGP, Guidelines and limitations for basic and advanced BGP"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): BGP, Configure BGP Peer-Policy Templates"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
 checked:
   against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
   date: 2026-12-03
