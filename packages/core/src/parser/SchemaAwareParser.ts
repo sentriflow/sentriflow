@@ -23,7 +23,17 @@ import {
 import { buildXmlStatements, looksLikeXml, parseXml } from './xmlFormat';
 import { buildFlatPathHierarchy } from './flatPathFormat';
 import { BlockStarterIndex } from './blockDispatch';
-import { blockKindOf, indentedKindCounts, isBlockEnderLine, isCommentLine } from './lineClass';
+import {
+  blockKindOf,
+  closesBraceDisplayBlock,
+  configText,
+  indentedKindCounts,
+  isBlockEnderLine,
+  isCommentLine,
+  isConfigLine,
+  isFullPathLine,
+  opensBraceDisplayBlock,
+} from './lineClass';
 
 /**
  * Options for the SchemaAwareParser.
@@ -150,6 +160,8 @@ export class SchemaAwareParser {
   /** Shortened configuration lines seen by the current parse (see boundLine()). */
   private longLines: number[] = [];
   private inputFormat: ParseInputFormat | undefined;
+  /** Whether the current parse opened a brace block that holds no node (see opensAnonymousBlocks()). */
+  private anonymousBlocks = false;
   /**
    * The vendor's block starters by literal prefix (BlockStarterIndex.of), looked up on the first use in
    * each parse(), so a schema without usable block starters fails where it always did.
@@ -176,6 +188,17 @@ export class SchemaAwareParser {
    */
   public getWarnings(): readonly ParseWarning[] {
     return this.warnings;
+  }
+
+  /**
+   * @internal
+   * Whether the most recent parse() opened a brace block that holds no node:
+   * a `{` with no statement before it on its line, or after a `;` or `}`. The
+   * blocks after it stay at the top level while its brace is open, so the
+   * incremental parser cannot re-parse them on their own.
+   */
+  public opensAnonymousBlocks(): boolean {
+    return this.anonymousBlocks;
   }
 
   /**
@@ -221,6 +244,7 @@ export class SchemaAwareParser {
     this.warnings = [];
     this.longLines = [];
     this.starters = undefined;
+    this.anonymousBlocks = false;
     this.reportUnsupportedFormat(configText);
 
     // Over-long lines are shortened, never dropped: dropping them would hide
@@ -311,13 +335,11 @@ export class SchemaAwareParser {
    * hierarchy (see VendorSchema.flatFormatLine).
    */
   private reportFlatFormatLines(lines: string[]): void {
-    const pattern = this.vendor.flatFormatLine;
-    if (!pattern) return;
+    if (!this.vendor.flatFormatLine) return;
     const lineNumbers: number[] = [];
     for (let i = 0; i < lines.length; i++) {
-      const sanitizedLine = sanitizeText(lines[i] ?? '');
-      if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) continue;
-      if (pattern.test(sanitizedLine)) lineNumbers.push(this.options.startLine + i);
+      const text = configText(this.vendor, lines[i] ?? '');
+      if (text !== undefined && isFullPathLine(this.vendor, text)) lineNumbers.push(this.options.startLine + i);
     }
     if (lineNumbers.length === 0) return;
     this.warnings.push({
@@ -551,6 +573,7 @@ export class SchemaAwareParser {
         if (discard || token.text.length === 0) {
           // Nothing to record; an anonymous `{` still needs its own frame
           if (opensBlock) {
+            this.anonymousBlocks ||= token.text.length === 0;
             frames.push({ container: currentParent, nodeDepth, discard, line: lineNumber });
           }
           continue;
@@ -1396,14 +1419,13 @@ function scanSetCommands(
  * not a full path (those are reported by reportFlatFormatLines instead).
  */
 function flatPathLines(vendor: VendorSchema, lines: readonly string[]): SetSourceLine[] | undefined {
-  const pattern = vendor.flatFormatLine;
-  if (!pattern || !vendor.flatFormat) return undefined;
+  if (!vendor.flatFormatLine || !vendor.flatFormat) return undefined;
   const pathLines: SetSourceLine[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const sanitizedLine = sanitizeText(lines[i] ?? '');
-    if (sanitizedLine.length === 0 || isCommentLine(vendor, sanitizedLine)) continue;
-    if (!pattern.test(sanitizedLine)) return undefined;
-    pathLines.push({ text: sanitizedLine, lineIndex: i });
+    const text = configText(vendor, lines[i] ?? '');
+    if (text === undefined) continue;
+    if (!isFullPathLine(vendor, text)) return undefined;
+    pathLines.push({ text, lineIndex: i });
   }
   return pathLines.length > 0 ? pathLines : undefined;
 }
@@ -1439,20 +1461,73 @@ function flatPathStatements(
  * lone line that happens to end in `{` does not switch the whole text.
  */
 function hasBraceFormatLine(vendor: VendorSchema, lines: readonly string[]): boolean {
-  const pattern = vendor.braceFormatLine;
-  if (!pattern) return false;
+  if (!vendor.braceFormatLine) return false;
   let seenConfigLine = false;
   let seenOpener = false;
   for (const line of lines) {
-    const sanitizedLine = sanitizeText(line);
-    if (sanitizedLine.length === 0 || isCommentLine(vendor, sanitizedLine)) continue;
-    if (pattern.test(sanitizedLine)) {
+    const text = configText(vendor, line);
+    if (text === undefined) continue;
+    if (opensBraceDisplayBlock(vendor, text)) {
       if (!seenConfigLine) return true;
       seenOpener = true;
-    } else if (seenOpener && sanitizedLine.startsWith('}')) {
+    } else if (seenOpener && closesBraceDisplayBlock(text)) {
       return true;
     }
     seenConfigLine = true;
+  }
+  return false;
+}
+
+/**
+ * @internal
+ * Whether an edit can change the layout layoutOf() chooses for a text read
+ * as `format` ('brace' or 'indent'), so the incremental parser asks
+ * detectInputFormat only when it can. The edit replaced lines [start, oldEnd)
+ * of `before` with lines [start, newEnd) of `after`; `text` is the text
+ * after it, and `setCommands` the number of its lines that are `set`
+ * commands (countSetCommandLines). False only when the answer cannot differ:
+ * - a brace vendor's text stays in the brace layout while it does not look
+ *   like XML (looksLikeXml reads only its start) and no line is a `set`
+ *   command (isSetFormat needs one);
+ * - an indentation vendor's brace display (hasBraceFormatLine) can change
+ *   only when a changed line opens or closes a block of it, or the edit
+ *   reaches the first configuration line; its full-path lines (flatPathLines)
+ *   only when every unchanged configuration line is a full path.
+ */
+export function layoutMayChange(
+  vendor: VendorSchema,
+  format: ParseInputFormat,
+  text: string,
+  before: readonly string[],
+  after: readonly string[],
+  start: number,
+  oldEnd: number,
+  newEnd: number,
+  setCommands: number
+): boolean {
+  if (vendor.useBraceHierarchy) {
+    return format !== 'brace' || setCommands > 0 || (vendor.xmlFormat !== undefined && looksLikeXml(text));
+  }
+  if (vendor.braceFormatLine) {
+    const changed = [...before.slice(start, oldEnd), ...after.slice(start, newEnd)];
+    if (
+      changed.some((line) => {
+        const lineText = configText(vendor, line);
+        return lineText !== undefined && (opensBraceDisplayBlock(vendor, lineText) || closesBraceDisplayBlock(lineText));
+      })
+    ) {
+      return true;
+    }
+    let first = 0;
+    while (first < before.length && !isConfigLine(vendor, before[first] ?? '')) first++;
+    if (start <= first) return true;
+  }
+  if (vendor.flatFormatLine && vendor.flatFormat) {
+    return !before.some((line, i) => {
+      if (i >= start && i < oldEnd) return false;
+      const lineText = configText(vendor, line);
+      return lineText !== undefined && !isFullPathLine(vendor, lineText);
+    });
   }
   return false;
 }

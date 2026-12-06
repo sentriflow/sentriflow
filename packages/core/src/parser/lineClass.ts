@@ -1,5 +1,7 @@
 // Line decisions shared by the full and the incremental parser: whether a line is a comment or
-// configuration, which kind of block a line opens, and which kinds of block have an indented body.
+// configuration, which kind of block a line opens, which kinds of block have an indented body, and the
+// per-line tests behind the layout the parser chooses (layoutOf in SchemaAwareParser.ts). This module is
+// not exported from the package.
 
 import { BlockStarterIndex } from './blockDispatch';
 import { sanitizeText } from './Sanitizer';
@@ -29,6 +31,28 @@ export function isConfigLine(vendor: VendorSchema, raw: string): boolean {
 export function isSetCommandLine(vendor: VendorSchema, raw: string): boolean {
   const text = configText(vendor, raw);
   return text !== undefined && classifySetLine(text) === 'set';
+}
+
+/** The number of lines, as written, that are `set` commands (isSetCommandLine). */
+export function countSetCommandLines(vendor: VendorSchema, lines: readonly string[]): number {
+  let count = 0;
+  for (const line of lines) if (isSetCommandLine(vendor, line)) count++;
+  return count;
+}
+
+/** Whether a configuration line (sanitized) opens a block of the vendor's brace display (VendorSchema.braceFormatLine). */
+export function opensBraceDisplayBlock(vendor: VendorSchema, sanitized: string): boolean {
+  return vendor.braceFormatLine?.test(sanitized) === true;
+}
+
+/** Whether a configuration line (sanitized) closes a block of a brace display. */
+export function closesBraceDisplayBlock(sanitized: string): boolean {
+  return sanitized.startsWith('}');
+}
+
+/** Whether a configuration line (sanitized) is a full path (VendorSchema.flatFormatLine). */
+export function isFullPathLine(vendor: VendorSchema, sanitized: string): boolean {
+  return vendor.flatFormatLine?.test(sanitized) === true;
 }
 
 /** Whether a sanitized line ends a block by the vendor's block enders. */

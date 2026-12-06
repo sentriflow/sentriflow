@@ -273,6 +273,7 @@ An edit is applied by re-parsing the top-level sections it touches, plus the sec
 - the edit changes more than 30% of the lines, or the line count by more than ten;
 - the document is, or the edit makes it, a `set` document, an XML export or a document of full-path lines, since each of these is rebuilt from the whole text;
 - the edit changes the layout in any other way, such as switching a Nokia SR OS document to or from the brace display;
+- the document holds, or the edit adds, a `{` that opens a block with no statement (a line holding only `{`, or a `{` after `;` or `}`): the blocks after it stay at the top level while it is open, so its closing brace can be anywhere;
 - a changed line holds `^C` and the vendor has banners closed by a delimiter: a banner opened by `^C` ends at the next line holding `^C`, however far below, or at a `^` when there is none, so such a line can move the end of a banner outside the re-parsed sections;
 - the cached document had parser warnings, the re-parsed sections have any, or the section after them comes out changed;
 - the edit touches more than half of the top-level sections. A classic SR OS configuration is one `configure` block, so every edit to it is parsed in full;

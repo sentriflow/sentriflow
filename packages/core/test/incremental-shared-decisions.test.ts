@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, test } from 'bun:test';
 import { IncrementalParser } from '../src/parser/IncrementalParser';
-import { SchemaAwareParser, detectInputFormat } from '../src/parser/SchemaAwareParser';
+import { SchemaAwareParser, detectInputFormat, layoutMayChange } from '../src/parser/SchemaAwareParser';
 import { MAX_LINE_LENGTH } from '../src/constants';
 import {
   CiscoIOSSchema,
@@ -16,6 +16,7 @@ import {
   getVendor,
   isValidVendor,
 } from '../src/parser/vendors';
+import type { VendorSchema } from '../src/parser/VendorSchema';
 import { blockKindOf, indentedKindCounts } from '../src/parser/lineClass';
 import { expectEditMatchesFullParse } from './helpers/edit-equals-full-parse';
 
@@ -104,6 +105,15 @@ describe('the incremental parser uses the parser layout decision', () => {
     }
   });
 
+  test('so does an edit that adds a line holding a raw Ctrl-C, the character `^C` stands for', () => {
+    const interfaces = repeat(8, (i) => `interface GigabitEthernet0/${i}\n description p${i}\n no shutdown\n!\n`);
+    const before = `hostname r1\n!\nbanner motd ^CAUTION: authorised use only^\n!\n${interfaces}line vty 0 4\n login local\n!\nend\n`;
+    const after = before.replace(' description p5\n', ' description press \x03 to stop\n');
+    expect(after).not.toBe(before);
+    expectEditMatchesFullParse(CiscoIOSSchema, before, after);
+    expectEditMatchesFullParse(CiscoIOSSchema, after, before);
+  });
+
   test('a closing brace far below an opening line switches the whole SR OS text to the brace display', () => {
     // Only the whole-text layout test sees this: the re-parsed sections hold the `}` line but not the
     // line ending in `{` above it, so on their own they read as indentation.
@@ -128,6 +138,73 @@ describe('the incremental parser uses the parser layout decision', () => {
     const before = ['inactive: x {', '}', '    port 1/1/4', '        description "p4"', '    exit', '    router Base'].join('\n');
     const parser = expectEditMatchesFullParse(NokiaSROSSchema, before, before.replace('        description "p4"\n', ''));
     expect(parser.getLastStats()?.fullParseReason).toBe('layout_changed');
+  });
+
+  test('a brace block that holds no node is never re-parsed on its own', () => {
+    // A `{` alone, or after `;` or `}`, opens a block with no node: the blocks after it stay at the top
+    // level while it is open, so their braces can pair with it from anywhere in the document
+    const sections = repeat(8, (i) => `sec${i} {\n    a b;\n}\n`).split('\n').slice(0, -1);
+    for (const vendor of ['vyos', 'juniper-junos', 'paloalto-panos'].map(getVendor)) {
+      const nested = ['sec1 {', '}', 'sec2 {', '}', ' {', ' x', '    }'];
+      expectEditMatchesFullParse(vendor, nested.join('\n'), nested.slice(0, -1).join('\n'));
+      for (const first of ['{', 'x; {', '    delete z; {', 'top {']) {
+        const before = [first, ...sections, '', '}'];
+        const after = [...before];
+        after[after.length - 2] = ' {';
+        expectEditMatchesFullParse(vendor, before.join('\n'), after.join('\n'));
+      }
+    }
+  });
+
+  test('removing the closing brace of a document-wide anonymous block is parsed in full', () => {
+    // Only the cached document knows of the `{` on the first line: the re-parsed sections at the end
+    // are balanced on their own
+    const sections = repeat(8, (i) => `sec${i} {\n    a b;\n}\n`).split('\n').slice(0, -1);
+    const before = ['{', ...sections, '}'].join('\n');
+    const parser = expectEditMatchesFullParse(getVendor('juniper-junos'), before, before.slice(0, -2));
+    expect(parser.getLastStats()?.fullParseReason).toBe('not_self_contained');
+  });
+
+  test('an edit that adds an anonymous block is parsed in full, so the cache knows of it', () => {
+    // The first edit opens an anonymous block after sec2 and closes it after sec6; the second deletes
+    // that closing brace, which only the knowledge of the first can tell
+    const vendor = getVendor('vyos');
+    const lines = repeat(20, (i) => `sec${i} {\n    a b\n}\n`).split('\n').slice(0, -1);
+    const opened = [...lines.slice(0, 9), ' {', ...lines.slice(9, 21), ' }', ...lines.slice(21)];
+    const reopened = opened.filter((line) => line !== ' }');
+    const parser = new IncrementalParser({ vendor });
+    [lines, opened, reopened].forEach((version, i) => {
+      const text = version.join('\n');
+      const full = new SchemaAwareParser({ vendor });
+      expect(parser.parse('doc', text, i + 1)).toEqual(full.parse(text));
+      expect(parser.getWarnings('doc')).toEqual(full.getWarnings());
+    });
+  });
+
+  test('a `set` command added to a brace document counts towards set format', () => {
+    // Six edits each add four nested `set` commands; the seventh removes three statements, and the text
+    // is then in set format. Each version equals a full parse only if every added `set` line was counted.
+    for (const [id, end] of [['juniper-junos', ';'], ['vyos', '']] as const) {
+      const vendor = getVendor(id);
+      const build = (withSets: number, fillers: number): string =>
+        [
+          ...Array.from({ length: 6 }, (_, i) => [
+            `sec${i} {`,
+            ...(i < withSets ? Array.from({ length: 4 }, (_, k) => `    set a${k} b${end}`) : []),
+            '}',
+          ]).flat(),
+          ...Array<string>(80).fill(''),
+          ...Array.from({ length: fillers }, (_, i) => `fill${i} x${end}`),
+        ].join('\n');
+      const versions = [build(0, 14), ...Array.from({ length: 6 }, (_, i) => build(i + 1, 14)), build(6, 11)];
+      expect(detectInputFormat(vendor, versions[0] ?? '')).toBe('brace');
+      expect(detectInputFormat(vendor, versions.at(-1) ?? '')).toBe('set');
+      const parser = new IncrementalParser({ vendor });
+      versions.forEach((text, i) => {
+        expect(parser.parse('doc', text, i + 1)).toEqual(new SchemaAwareParser({ vendor }).parse(text));
+      });
+      expect(parser.getLastStats()?.fullParseReason).toBe('set_format');
+    }
   });
 
   test('a set document is parsed in full', () => {
@@ -233,8 +310,59 @@ describe('the two parsers share one classification', () => {
     for (const name of ['blockKindOf', 'configText', 'indentedKindCounts', 'isBlockEnderLine', 'isConfigLine', 'detectInputFormat']) {
       expect({ name, called: new RegExp(`\\b${name}\\(`).test(incremental) }).toEqual({ name, called: true });
     }
+    // Nor does it read the layout tests of the schema: whether an edit can change the layout is
+    // layoutMayChange's answer, beside the parser's own decision
+    expect(incremental).not.toMatch(/braceFormatLine|flatFormatLine|isSetCommandLine|startsWith\('\}'\)/);
+    expect(incremental).toMatch(/\blayoutMayChange\(/);
     expect(source('lineClass.ts').split('commentPatterns.some(').length).toBe(2);
     expect(source('lineClass.ts').split('blockEnders.some(').length).toBe(2);
+    // The parser reads its layout lines through the same tests
+    for (const name of ['opensBraceDisplayBlock', 'closesBraceDisplayBlock', 'isFullPathLine']) {
+      expect({ name, used: new RegExp(`\\b${name}\\(`).test(source('SchemaAwareParser.ts')) }).toEqual({ name, used: true });
+    }
+    expect(source('SchemaAwareParser.ts')).not.toMatch(/braceFormatLine\.test|flatFormatLine\.test|pattern\.test\(sanitizedLine\)\) \{\s*if \(!seenConfigLine/);
+  });
+
+  test('layoutMayChange: an edit that reaches the first configuration line of an SR OS text', () => {
+    const before = ['# TiMOS', '', 'port 1/1/1', '    shutdown', 'exit', 'port 1/1/2', '    shutdown', 'exit'];
+    const may = (after: string[], start: number, oldEnd: number, newEnd: number): boolean =>
+      layoutMayChange(NokiaSROSSchema, 'indent', after.join('\n'), before, after, start, oldEnd, newEnd, 0);
+    // Changing the comment above the first configuration line, or the line itself
+    expect(may(['# TiMOS x', ...before.slice(1)], 0, 1, 1)).toBe(true);
+    expect(may([...before.slice(0, 2), 'port 1/1/9', ...before.slice(3)], 2, 3, 3)).toBe(true);
+    // Changing a later line that neither opens nor closes a brace-display block
+    expect(may([...before.slice(0, 6), '    no shutdown', ...before.slice(7)], 6, 7, 7)).toBe(false);
+    // A later line that opens a block, or starts with `}`
+    expect(may([...before.slice(0, 6), '    card 1 {', ...before.slice(7)], 6, 7, 7)).toBe(true);
+    expect(may([...before.slice(0, 6), '}', ...before.slice(7)], 6, 7, 7)).toBe(true);
+  });
+
+  test('layoutMayChange: full-path lines can only take over when every unchanged line is one', () => {
+    const paths = ['/configure port 1/1/c1 admin-state enable', '/configure port 1/1/c2 admin-state enable'];
+    const before = [paths[0] ?? '', paths[1] ?? '', 'port 1/1/1', '# end'];
+    const may = (after: string[], start: number, oldEnd: number, newEnd: number): boolean =>
+      layoutMayChange(NokiaSROSSchema, 'indent', after.join('\n'), before, after, start, oldEnd, newEnd, 0);
+    // The one line that is not a full path is the changed one
+    const fixed = [paths[0] ?? '', paths[1] ?? '', '/configure system name "r1"', '# end'];
+    expect(may(fixed, 2, 3, 3)).toBe(true);
+    expect(detectInputFormat(NokiaSROSSchema, fixed.join('\n'))).toBe('flat');
+    // An unchanged line is not a full path
+    const other = [...before];
+    other[3] = '# end x';
+    expect(may(other, 3, 4, 4)).toBe(false);
+  });
+
+  test('layoutMayChange: a brace text stays brace while it has no set command and does not look like XML', () => {
+    const vyos = getVendor('vyos');
+    const panos = getVendor('paloalto-panos');
+    const before = ['system {', '    host-name r1', '}', 'service {', '}'];
+    const after = [...before.slice(0, 1), '    host-name r2', ...before.slice(2)];
+    const may = (vendor: VendorSchema, text: string, setCommands: number): boolean =>
+      layoutMayChange(vendor, 'brace', text, before, after, 1, 2, 2, setCommands);
+    expect(may(vyos, after.join('\n'), 0)).toBe(false);
+    expect(may(vyos, after.join('\n'), 1)).toBe(true);
+    expect(may(panos, after.join('\n'), 0)).toBe(false);
+    expect(may(panos, `<config version="10.1.0">\n<devices/>\n</config>`, 0)).toBe(true);
   });
 
   test('indentedKindCounts counts the block starters followed by a deeper configuration line', () => {
