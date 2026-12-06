@@ -87,18 +87,42 @@ const WLC_MARKERS = [
   /^netservice \S+ (tcp|udp|\d+)\b/,
 ];
 
-const platformOf = (statements: ConfigNode[]): ArubaPlatform | undefined => {
-  for (const statement of statements) {
-    const text = textOf(statement);
-    if (AOSCX_MARKERS.some((m) => m.test(text))) return 'aoscx';
-    if (AOSSWITCH_MARKERS.some((m) => m.test(text))) return 'aosswitch';
-    if (WLC_MARKERS.some((m) => m.test(text))) return 'wlc';
-    // AOS-Switch VLANs list their member ports.
-    if (/^vlan \d+$/.test(text) && statement.children.some((c) => /^(no )?(un)?tagged /.test(textOf(c)))) {
-      return 'aosswitch';
-    }
+/** The platform whose markers a statement matches, if any. */
+const markerOf = (statement: ConfigNode): ArubaPlatform | undefined => {
+  const text = textOf(statement);
+  if (AOSCX_MARKERS.some((m) => m.test(text))) return 'aoscx';
+  if (AOSSWITCH_MARKERS.some((m) => m.test(text))) return 'aosswitch';
+  if (WLC_MARKERS.some((m) => m.test(text))) return 'wlc';
+  // AOS-Switch VLANs list their member ports.
+  if (/^vlan \d+$/.test(text) && statement.children.some((c) => /^(no )?(un)?tagged /.test(textOf(c)))) {
+    return 'aosswitch';
   }
   return undefined;
+};
+
+/**
+ * The platform with the most marker statements, so one line that looks like
+ * another platform's does not decide. On a tie, the tied platform whose first
+ * marker comes earliest (with one marker each, the platform of the first
+ * marker).
+ */
+const platformOf = (statements: ConfigNode[]): ArubaPlatform | undefined => {
+  // Map keeps insertion order: platforms in the order of their first marker,
+  // and only a strictly higher count replaces the best so far.
+  const counts = new Map<ArubaPlatform, number>();
+  for (const statement of statements) {
+    const platform = markerOf(statement);
+    if (platform) counts.set(platform, (counts.get(platform) ?? 0) + 1);
+  }
+  let best: ArubaPlatform | undefined;
+  let bestCount = 0;
+  for (const [platform, count] of counts) {
+    if (count > bestCount) {
+      best = platform;
+      bestCount = count;
+    }
+  }
+  return best;
 };
 
 export const indexOf = (context: Context | undefined): ConfigIndex | undefined => {
