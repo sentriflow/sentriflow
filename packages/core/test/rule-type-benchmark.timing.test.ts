@@ -1,4 +1,5 @@
-// packages/core/test/rule-type-benchmark.test.ts
+// packages/core/test/rule-type-benchmark.timing.test.ts
+// Run only by the serial timing job (`bun run test:timing`).
 
 /**
  * Benchmark comparing execution times of different rule types:

@@ -68,13 +68,6 @@ function raw(expr: string, node: unknown, registry: HelperRegistry = getHelperRe
     return evaluateExpressionAst(parseExpression(expr), { node, registry });
 }
 
-/** Run `fn` and return how long it took in milliseconds. */
-function timed(fn: () => void): number {
-    const start = performance.now();
-    fn();
-    return performance.now() - start;
-}
-
 describe('Expression budget: string and array amplification', () => {
     const node = fakeNode('interface Gi0/1');
     const A = '"aaaaaaaaaaaaaaaaaaaa"'; // 20 characters
@@ -91,11 +84,29 @@ describe('Expression budget: string and array amplification', () => {
         expect(() => raw(expr, node)).toThrow(ExpressionError);
         expect(() => raw(expr, node)).toThrow(/String result exceeds/);
 
+        // The time limit of this evaluation (under 1 s) is checked in the
+        // serial timing job (expression-hardening.timing.test.ts).
         const evaluator = createExpressionEvaluator();
-        const ms = timed(() => {
-            expect(() => evaluator.evaluate(expr, node)).toThrow(ExpressionLimitError);
+        expect(() => evaluator.evaluate(expr, node)).toThrow(ExpressionLimitError);
+    });
+
+    test('an oversized join is refused before it runs', () => {
+        // Deterministic twin of the time limit above (whose run is timed in
+        // the serial timing job): count the items read from the array being
+        // joined. The size check stops at the item that crosses the limit; a
+        // join that ran would read all 10,000.
+        let reads = 0;
+        const items = Array.from({ length: 10_000 }, () => 'a'.repeat(20));
+        const params = new Proxy(items, {
+            get(target, key, receiver) {
+                if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+                return Reflect.get(target, key, receiver);
+            },
         });
-        expect(ms).toBeLessThan(1000);
+        const evaluator = createExpressionEvaluator();
+        expect(() => evaluator.evaluate('node.params.join("").length > 0', fakeNode('x', { params }))).toThrow(ExpressionLimitError);
+        expect(reads).toBeGreaterThan(0);
+        expect(reads).toBeLessThanOrEqual(Math.ceil(MAX_STRING_LENGTH / 20) + 1);
     });
 
     test('string concatenation is capped', () => {

@@ -533,34 +533,87 @@ export const leaks = (run: Run, canary: string): string[] => {
     return out;
 };
 
-const fuzz = (vendor: VendorSchema, templates: readonly string[]): string[] => {
+/** The leaks found, and the number of configurations run (`cases`). */
+const fuzz = (vendor: VendorSchema, templates: readonly string[]): { found: string[]; cases: number } => {
     const found: string[] = [];
+    let cases = 0;
     for (const template of templates) {
         for (const canary of CANARIES) {
             for (const form of FORMS) {
                 const config = `${template.replaceAll('{V}', render(canary, form))}\n`;
+                cases++;
                 for (const leak of leaks(runAll(vendor, config), canary)) {
                     found.push(`[${form}] ${template.split('\n').pop() ?? ''} | ${canary.slice(0, 30)} -> ${leak}`);
                 }
             }
         }
     }
-    return found;
+    return { found, cases };
 };
+
+/**
+ * Configurations each fuzz test runs, pinned: the tests have a 60 s budget
+ * (they took over the 5 s default on a loaded machine), and a pinned count
+ * keeps that budget from hiding a shorter run. A changed table changes these
+ * numbers on purpose.
+ */
+const FUZZ_CASES: Readonly<Record<string, number>> = {
+    'arista-eos': 1326,
+    'aruba-aosswitch': 1122,
+    'cisco-ios': 3264,
+    'cisco-nxos': 714,
+    'huawei-vrp': 1734,
+    'juniper-junos': 1530,
+    'nokia-sros': 918,
+};
+const TEMPLATE_CASES: Readonly<Record<string, number>> = {
+    'arista-eos': 12,
+    'aruba-aosswitch': 11,
+    'cisco-ios': 29,
+    'cisco-nxos': 7,
+    'huawei-vrp': 17,
+    'juniper-junos': 15,
+    'nokia-sros': 9,
+};
+const EXTRA_CASES: Readonly<Record<string, number>> = {
+    'arista-eos': 816,
+    'aruba-aoscx': 714,
+    'aruba-aosswitch': 408,
+    'aruba-wlc': 1020,
+    'cisco-ios': 1836,
+    'cisco-nxos': 1326,
+    'cumulus-linux': 1122,
+    'extreme-exos': 816,
+    'extreme-voss': 510,
+    'fortinet-fortigate': 1632,
+    'huawei-vrp': 918,
+    'juniper-junos': 714,
+    'mikrotik-routeros': 1020,
+    'nokia-sros': 612,
+    'paloalto-panos': 510,
+    'vyos': 510,
+};
+/** The reference configuration and one per weak word. */
+const WEAK_CASES = 8;
 
 describe('secret masking fails closed (fuzz)', () => {
     for (const c of CASES) {
         test(`${c.vendor.id}: no canary piece in any result field or log`, () => {
-            expect(fuzz(c.vendor, [...c.templates, ...(c.accepted ?? [])])).toEqual([]);
-        });
+            const { found, cases } = fuzz(c.vendor, [...c.templates, ...(c.accepted ?? [])]);
+            expect(found).toEqual([]);
+            expect(cases).toBe(FUZZ_CASES[c.vendor.id] ?? -1);
+        }, 60_000);
 
         test(`${c.vendor.id}: every template is reported with a plain canary`, () => {
+            let cases = 0;
             const missing = c.templates.filter((template) => {
                 const config = `${template.replaceAll('{V}', render('ZqXVj8KwJ', 'quoted'))}\n`;
+                cases++;
                 return !runAll(c.vendor, config).results.some((r) => !r.passed && c.rules.includes(r.ruleId));
             });
             expect(missing).toEqual([]);
-        });
+            expect(cases).toBe(TEMPLATE_CASES[c.vendor.id] ?? -1);
+        }, 60_000);
     }
 
     test('every vendor has extra templates', () => {
@@ -569,8 +622,10 @@ describe('secret masking fails closed (fuzz)', () => {
 
     for (const [vendorId, templates] of Object.entries(EXTRA)) {
         test(`${vendorId}: every rule, extra secret lines: no canary piece in any result field or log`, () => {
-            expect(fuzz(getVendor(vendorId), templates)).toEqual([]);
-        });
+            const { found, cases } = fuzz(getVendor(vendorId), templates);
+            expect(found).toEqual([]);
+            expect(cases).toBe(EXTRA_CASES[vendorId] ?? -1);
+        }, 60_000);
     }
 
     describe('no over-masking: weak secrets elsewhere leave other results as they were', () => {
@@ -599,9 +654,11 @@ describe('secret masking fails closed (fuzz)', () => {
                     return out;
                 };
                 const before = keyed(runAll(vendor, reference).results);
+                let cases = 1;
                 const changed: string[] = [];
                 for (const word of WEAK_WORDS) {
                     const config = `${reference}${templates.map((t) => t.replaceAll('{W}', word)).join('\n')}\n`;
+                    cases++;
                     for (const [key, r] of keyed(runAll(vendor, config).results)) {
                         const old = before.get(key);
                         // The virtual root's id names its last line, which the appended lines move
@@ -612,7 +669,8 @@ describe('secret masking fails closed (fuzz)', () => {
                     }
                 }
                 expect(changed).toEqual([]);
-            });
+                expect(cases).toBe(WEAK_CASES);
+            }, 60_000);
         }
     });
 

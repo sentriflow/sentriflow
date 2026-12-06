@@ -629,23 +629,15 @@ describe('unknown secret tokens (D3 rule 7)', () => {
   });
 });
 
+// The time checks are in sanitize-statements.timing.test.ts; these run the
+// same inputs once.
 describe('linear time (fix round 1)', () => {
   const N = 16 * 1024;
-  /** The best of three runs: the first one may pay for compilation, and one slow run on a busy machine is not the algorithm. */
-  const timed = (f: () => void): number => {
-    let best = Infinity;
-    for (let k = 0; k < 3; k++) {
-      const t = performance.now();
-      f();
-      best = Math.min(best, performance.now() - t);
-    }
-    return best;
-  };
 
   test('the tokenizer trims a long run of `;` or `{` in linear time', () => {
     // a run of `;` that is not at the end, in a token that ends in `;`, backtracks at every start
     for (const run of [';'.repeat(N), `${';'.repeat(N)}x;`, `${'{'.repeat(N)}x{`, `"a"${';{'.repeat(N / 2)}x;`]) {
-      expect(timed(() => tokenize(run))).toBeLessThan(50);
+      tokenize(run);
     }
     expect(tokenize(`host-name r1${';'.repeat(5)}`)[1]?.word).toBe('r1');
   });
@@ -661,7 +653,7 @@ describe('linear time (fix round 1)', () => {
       ` base-dn dc=a${',x'.repeat(N / 2)}`,
     ];
     for (const line of lines) {
-      expect(timed(() => identityValues(line, undefined, { keepText: false, comment: commentish(line) }))).toBeLessThan(100);
+      identityValues(line, undefined, { keepText: false, comment: commentish(line) });
     }
   });
 });

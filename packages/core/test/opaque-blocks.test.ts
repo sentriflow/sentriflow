@@ -334,15 +334,12 @@ line vty 0 4
     // one of them would run to the end of the text if guessed
     const n = 8000;
     const text = Array.from({ length: n }, (_, i) => ` BANNER MOTD ${String.fromCodePoint(0x4e00 + i)}`).join('\n');
-    const started = performance.now();
     const ast = parse(text);
-    const elapsed = performance.now() - started;
     const rawChars = all(ast).reduce((sum, node) => sum + node.rawText.length, 0);
     expect(all(ast).filter((node) => node.id.startsWith('BANNER'))).toHaveLength(n);
     // Linear: the one guessed text plus each line once (quadratic is about n / 2 times the text)
     expect(rawChars).toBeLessThan(3 * text.length);
-    // Generous: about 4 s at the base commit on a loaded machine
-    expect(elapsed).toBeLessThan(60_000);
+    // The time check is in opaque-blocks.timing.test.ts.
   }, 120_000);
 
   test('CRLF text gives the same nodes', () => {

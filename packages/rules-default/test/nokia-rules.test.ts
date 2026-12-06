@@ -4,6 +4,7 @@ import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { SchemaAwareParser, NokiaSROSSchema, RuleEngine, MAX_LINE_LENGTH } from '@sentriflow/core';
+import type { RuleResult } from '@sentriflow/core';
 import {
   allNokiaRules,
   SystemNameRequired,
@@ -55,10 +56,25 @@ import {
   AccountingRequired,
   LagLacpRequired,
 } from '../src/nokia/sros-rules';
+import { countingTree, expectLinearWork } from '../../core/test/helpers/work-counter';
 
 const parseNokia = (config: string) => {
   const parser = new SchemaAwareParser({ vendor: NokiaSROSSchema });
   return parser.parse(config);
+};
+
+/**
+ * Runs `rule` on `build(n)` and `build(4 * n)` behind a counting tree, asserts
+ * the tree reads grow linearly, and returns the results at `4 * n`.
+ */
+const linearRun = (rule: typeof SystemNameRequired, build: (n: number) => string, n: number): RuleResult[] => {
+  let results: RuleResult[] = [];
+  expectLinearWork((size) => {
+    const counted = countingTree(parseNokia(build(size)));
+    results = new RuleEngine().run(counted.nodes, [rule]);
+    return counted.reads();
+  }, n);
+  return results;
 };
 
 const runRule = (rule: typeof SystemNameRequired, config: string) => {
@@ -1900,17 +1916,8 @@ describe('Nokia rules on lines of MAX_LINE_LENGTH', () => {
   ].join('\n');
   const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
 
-  test('every Nokia rule stays linear in a whitespace run', () => {
-    const slow: string[] = [];
-    for (const rule of allNokiaRules) {
-      const start = performance.now();
-      new RuleEngine().run(ast, [rule]);
-      const ms = performance.now() - start;
-      // Linear: a few ms per rule. Quadratic: hundreds of ms.
-      if (ms > 150) slow.push(`${rule.id} ${Math.round(ms)} ms`);
-    }
-    expect(slow).toEqual([]);
-  });
+  // The time each rule takes in a whitespace run is checked in
+  // nokia-rules.timing.test.ts (the serial timing job).
 
   test('the four rules that read every child line still judge the padded configuration', () => {
     const ids = new RuleEngine()
@@ -1925,48 +1932,45 @@ describe('Nokia rules on lines of MAX_LINE_LENGTH', () => {
 // every child it added: quadratic in the number of siblings, about 1.8 s for
 // 40,000 lines under one section and minutes for a 10 MB file.
 describe('Nokia rules on a section with many lines', () => {
+  // Those copies are of the rules' own arrays, which a count of tree reads
+  // does not see: nokia-rules.timing.test.ts times this case too.
   test('the indentation tree is built in linear time', () => {
-    const routes = Array.from(
-      { length: 40_000 },
-      (_, i) => `        static-route 10.${(i >> 8) & 255}.${i & 255}.0/24 next-hop 192.0.2.1`
-    );
-    const config = ['configure', '    router', ...routes, '        interface "to-pe2"', '        exit', '    exit', 'exit'].join('\n');
-    const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
-    const start = performance.now();
-    const results = new RuleEngine().run(ast, [UrpfRequired]);
-    const ms = performance.now() - start;
+    const build = (n: number) => {
+      const routes = Array.from(
+        { length: n },
+        (_, i) => `        static-route 10.${(i >> 8) & 255}.${i & 255}.0/24 next-hop 192.0.2.1`
+      );
+      return ['configure', '    router', ...routes, '        interface "to-pe2"', '        exit', '    exit', 'exit'].join('\n');
+    };
+    // Tree reads at 10,000 and 40,000 lines; results at 40,000.
+    const results = linearRun(UrpfRequired, build, 10_000);
     expect(results.filter((r) => !r.passed).map((r) => r.ruleId)).toEqual(['NOKIA-URPF-001']);
-    expect(ms).toBeLessThan(500);
-  });
+  }, 30_000);
 
   // NOKIA-MGMT-003 scanned every line twice for each SNMP community: 48 s for
   // 10,000 communities.
   test('NOKIA-MGMT-003 is linear in the number of SNMP communities', () => {
-    const communities = Array.from({ length: 10_000 }, (_, i) => `                community "c${i}" r version both`);
-    const config = ['configure', '    system', '        security', '            snmp', ...communities, '            exit', '        exit', '    exit', 'exit'].join('\n');
-    const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
-    const start = performance.now();
-    const results = new RuleEngine().run(ast, [SnmpV3Required]);
-    const ms = performance.now() - start;
+    const build = (n: number) => {
+      const communities = Array.from({ length: n }, (_, i) => `                community "c${i}" r version both`);
+      return ['configure', '    system', '        security', '            snmp', ...communities, '            exit', '        exit', '    exit', 'exit'].join('\n');
+    };
+    // Tree reads at 2,500 and 10,000 communities; results at 10,000.
+    const results = linearRun(SnmpV3Required, build, 2_500);
     expect(results.filter((r) => !r.passed && r.level === 'warning')).toHaveLength(10_000);
-    expect(ms).toBeLessThan(500);
-  });
+  }, 30_000);
 
   // NOKIA-SEC-001 collected every security block of the system context again
   // for each of them: 3 s for 10,000 blocks.
   test('NOKIA-SEC-001 is linear in the number of security blocks', () => {
-    const blocks = Array.from({ length: 10_000 }, (_, i) => `        security\n            ftp-server ${i % 2 === 0 ? 'true' : 'false'}\n        exit`);
+    const blocks = (n: number) => Array.from({ length: n }, (_, i) => `        security\n            ftp-server ${i % 2 === 0 ? 'true' : 'false'}\n        exit`);
     for (const [ssh, failed] of [['', 0], ['        security\n            ssh\n                server-shutdown\n            exit\n        exit', 1]] as const) {
-      const config = ['configure', '    system', ...blocks, ssh, '    exit', 'exit'].join('\n');
-      const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(config);
-      const start = performance.now();
-      const results = new RuleEngine().run(ast, [SshEnabled]);
-      const ms = performance.now() - start;
+      const build = (n: number) => ['configure', '    system', ...blocks(n), ssh, '    exit', 'exit'].join('\n');
+      // Tree reads at 2,500 and 10,000 blocks; results at 10,000.
+      const results = linearRun(SshEnabled, build, 2_500);
       expect(results).toHaveLength(ssh ? 10_001 : 10_000);
       expect(results.filter((r) => !r.passed)).toHaveLength(failed);
-      expect(ms).toBeLessThan(500);
     }
-  });
+  }, 30_000);
 });
 
 describe('Nokia Rules Export', () => {

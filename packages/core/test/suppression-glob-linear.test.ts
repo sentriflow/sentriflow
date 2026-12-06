@@ -5,14 +5,11 @@
 // scan hang. The answers are those of the 0.15.0 matcher
 // (test/helpers/glob-0.15.0.ts), which compiled each pattern to a regular
 // expression and backtracked exponentially on patterns with many wildcards.
+// The time checks are in suppression-glob-linear.timing.test.ts.
 
 import { describe, expect, test } from 'bun:test';
 import { matchSuppressionGlob } from '../src';
 import { matchSuppressionGlob as matchSuppressionGlob0150 } from './helpers/glob-0.15.0';
-import { medianMs } from './helpers/timing';
-
-/** Calls per timed run, so one run takes milliseconds rather than microseconds. */
-const CALLS = 200;
 
 const PATHOLOGICAL: ReadonlyArray<{ name: string; pattern: string; path: (n: number) => string }> = [
   { name: '*a repeated, then b', pattern: '*a'.repeat(25) + 'b', path: (n) => 'a'.repeat(n) },
@@ -43,25 +40,13 @@ describe('suppression globs match in linear time', () => {
         small: false,
         big: false,
       });
-      const timeOf = (p: string) =>
-        medianMs(() => {
-          for (let i = 0; i < CALLS; i++) matchSuppressionGlob(pattern, p);
-        }, 7, 2);
-      const s = timeOf(small);
-      const b = timeOf(big);
-      // linear work gives about 4; the regular expression did not finish at n = 64.
-      // The floor only keeps timer noise on a run of microseconds from failing
-      // the test; a run that does reach the token matcher takes milliseconds.
-      const ratio = b / Math.max(s, 0.25);
-      expect({ name, ratio, under: ratio < 8 }).toMatchObject({ name, under: true });
     }
   }, 60_000);
 
   test('many folder globs sharing a prefix with the path: no slower than 0.15.0 beyond a small factor', () => {
     // 0.15.0 matched these with a regular expression, fast on ordinary globs;
-    // the first linear matcher was 10 to 20 times slower on them. Same answers,
-    // and the time stays within 5 times the 0.15.0 time (same process, so the
-    // ratio holds on a loaded machine; today it is about 1).
+    // the first linear matcher was 10 to 20 times slower on them. Same answers
+    // here; the time comparison is in the timing file.
     const files = Array.from({ length: 300 }, (_, i) => `configs/datacenter-east/site-${i}/core/rtr-${i}.cfg`);
     const patterns = [
       ...Array.from({ length: 150 }, (_, i) => `configs/datacenter-east/site-${i}/**`),
@@ -76,10 +61,6 @@ describe('suppression globs match in linear time', () => {
     };
     expect(scan(matchSuppressionGlob)).toBe(scan(matchSuppressionGlob0150));
     expect(scan(matchSuppressionGlob)).toBe(4 * 150);
-    const before = medianMs(() => scan(matchSuppressionGlob0150), 7, 2);
-    const now = medianMs(() => scan(matchSuppressionGlob), 7, 2);
-    const ratio = now / Math.max(before, 5);
-    expect({ before, now, under: ratio < 5 }).toMatchObject({ under: true });
   }, 60_000);
 
   test('the same patterns still match where they should', () => {

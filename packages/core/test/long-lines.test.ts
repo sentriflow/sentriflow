@@ -143,12 +143,11 @@ describe('Line length limit fits real configurations', () => {
 
   test('brace statements at the limit are tokenized in linear time', () => {
     // Whitespace inside a statement was the worst case: the tokenizer trimmed
-    // the statement so far at every character
+    // the statement so far at every character. The time check is in
+    // long-lines.timing.test.ts.
     const statement = `    description a${' '.repeat(MAX_LINE_LENGTH - 40)}b;`;
     const text = Array.from({ length: 40 }, () => `system {\n${statement}\n}`).join('\n');
-    const start = performance.now();
     const { parser } = parse(text, 'juniper-junos');
-    expect(performance.now() - start).toBeLessThan(1000);
     expect(parser.getWarnings()).toEqual([]);
   });
 });

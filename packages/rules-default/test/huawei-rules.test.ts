@@ -2,6 +2,7 @@
 
 import { describe, test, expect } from 'bun:test';
 import { SchemaAwareParser, HuaweiVRPSchema, RuleEngine } from '@sentriflow/core';
+import type { RuleResult } from '@sentriflow/core';
 import {
   allHuaweiRules,
   SysnameRequired,
@@ -44,10 +45,25 @@ import {
   LoginBannerRequired,
   SnmpV3StrongAuth,
 } from '../src/huawei/vrp-rules';
+import { countingTree, expectLinearWork } from '../../core/test/helpers/work-counter';
 
 const parseHuawei = (config: string) => {
   const parser = new SchemaAwareParser({ vendor: HuaweiVRPSchema });
   return parser.parse(config);
+};
+
+/**
+ * Runs `rule` on `build(n)` and `build(4 * n)` behind a counting tree, asserts
+ * the tree reads grow linearly, and returns the results at `4 * n`.
+ */
+const linearRun = (rule: typeof NtpRequired, build: (n: number) => string, n: number): RuleResult[] => {
+  let results: RuleResult[] = [];
+  expectLinearWork((size) => {
+    const counted = countingTree(parseHuawei(build(size)));
+    results = new RuleEngine().run(counted.nodes, [rule]);
+    return counted.reads();
+  }, n);
+  return results;
 };
 
 const runRule = (rule: typeof SysnameRequired, config: string) => {
@@ -99,16 +115,13 @@ ntp-service
     // Each ntp-service line scanned the whole configuration: 4.4 s for
     // 10,000 lines.
     test('is linear in the number of ntp-service lines', () => {
-      const lines = ['sysname R1', ...Array.from({ length: 10_000 }, (_, i) => `ntp-service unicast-peer 198.51.100.${(i % 250) + 1}`)];
+      const lines = (n: number) => ['sysname R1', ...Array.from({ length: n }, (_, i) => `ntp-service unicast-peer 198.51.100.${(i % 250) + 1}`)];
       for (const [last, failed] of [['ntp-service unicast-server 10.0.0.10', 0], ['ntp-service source-interface LoopBack0', 1]] as const) {
-        const ast = parseHuawei([...lines, last].join('\n'));
-        const start = performance.now();
-        const results = new RuleEngine().run(ast, [NtpRequired]);
-        const ms = performance.now() - start;
+        // Tree reads at 2,500 and 10,000 lines; results at 10,000.
+        const results = linearRun(NtpRequired, (n) => [...lines(n), last].join('\n'), 2_500);
         expect(results.filter((r) => !r.passed)).toHaveLength(failed);
-        expect(ms).toBeLessThan(500);
       }
-    });
+    }, 30_000);
   });
 
   describe('HUAWEI-SYS-003: SNMP Community Not Default', () => {
@@ -845,29 +858,26 @@ describe('Huawei Rules Export', () => {
 // Rules that searched the whole configuration again for each matched line
 // were quadratic: 1.3 s to 55 s for 10,000 lines.
 describe('Huawei rules on many matching lines', () => {
-  const many = (line: (i: number) => string): string[] => Array.from({ length: 10_000 }, (_, i) => line(i));
-  const cases: [string, typeof NtpRequired, string[], string, number, number][] = [
+  const many = (line: (i: number) => string, n = 10_000): string[] => Array.from({ length: n }, (_, i) => line(i));
+  const cases: [string, typeof NtpRequired, (i: number) => string, string, number, number][] = [
     [
       'HUAWEI-IF-009',
       InterfaceLldpDisabled,
-      many((i) => `interface GigabitEthernet0/${i >> 6}/${i & 63}\n description uplink to ISP`),
+      (i) => `interface GigabitEthernet0/${i >> 6}/${i & 63}\n description uplink to ISP`,
       'undo lldp enable',
       10_000,
       0,
     ],
-    ['HUAWEI-NTP-001', NtpAuthenticationRequired, many((i) => `ntp-service unicast-server 10.0.${i >> 8}.${i & 255}`), 'ntp-service authentication enable\nntp-service authentication-keyid 1 authentication-mode hmac-sha256 cipher %^%#x%^%#', 1, 10_000],
-    ['HUAWEI-SYS-005', LoginBannerRequired, many((i) => `sysname R${i}`), 'header login information "Authorized access only"', 10_000, 0],
+    ['HUAWEI-NTP-001', NtpAuthenticationRequired, (i) => `ntp-service unicast-server 10.0.${i >> 8}.${i & 255}`, 'ntp-service authentication enable\nntp-service authentication-keyid 1 authentication-mode hmac-sha256 cipher %^%#x%^%#', 1, 10_000],
+    ['HUAWEI-SYS-005', LoginBannerRequired, (i) => `sysname R${i}`, 'header login information "Authorized access only"', 10_000, 0],
   ];
-  for (const [id, rule, lines, extra, without, withExtra] of cases) {
+  for (const [id, rule, line, extra, without, withExtra] of cases) {
     test(`${id} is linear in the number of matching lines`, () => {
-      for (const [config, failed] of [[lines, without], [[extra, ...lines], withExtra]] as const) {
-        const ast = parseHuawei(config.join('\n'));
-        const start = performance.now();
-        const results = new RuleEngine().run(ast, [rule]);
-        const ms = performance.now() - start;
+      for (const [prefix, failed] of [[[], without], [[extra], withExtra]] as const) {
+        // Tree reads at 2,500 and 10,000 matching lines; results at 10,000.
+        const results = linearRun(rule, (n) => [...prefix, ...many(line, n)].join('\n'), 2_500);
         expect(results.filter((r) => !r.passed)).toHaveLength(failed);
-        expect(ms).toBeLessThan(500);
       }
-    });
+    }, 30_000);
   }
 });

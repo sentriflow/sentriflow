@@ -2,7 +2,8 @@
 
 import { describe, test, expect } from 'bun:test';
 import { SchemaAwareParser, AristaEOSSchema, RuleEngine } from '@sentriflow/core';
-import { medianMs, scalingRatio } from '../../core/test/helpers/timing';
+import type { IRule, RuleResult } from '@sentriflow/core';
+import { countingTree, expectLinearWork } from '../../core/test/helpers/work-counter';
 import {
   allAristaRules,
   MlagConfigComplete,
@@ -21,6 +22,20 @@ import {
 const parseArista = (config: string) => {
   const parser = new SchemaAwareParser({ vendor: AristaEOSSchema });
   return parser.parse(config);
+};
+
+/**
+ * Runs `rule` on `build(n)` and `build(4 * n)` behind a counting tree, asserts
+ * the tree reads grow linearly, and returns the results at `4 * n`.
+ */
+const linearRun = (rule: IRule, build: (n: number) => string, n: number): RuleResult[] => {
+  let results: RuleResult[] = [];
+  expectLinearWork((size) => {
+    const counted = countingTree(parseArista(build(size)));
+    results = new RuleEngine().run(counted.nodes, [rule]);
+    return counted.reads();
+  }, n);
+  return results;
 };
 
 const runRule = (rule: typeof MlagConfigComplete, config: string) => {
@@ -474,39 +489,39 @@ describe('Arista EOS rules: verified EOS defaults', () => {
 // were quadratic: 2 s to 28 s for 10,000 lines, and minutes for 10,000
 // "router bgp" blocks.
 describe('Arista rules on many matching lines', () => {
-  const many = (line: (i: number) => string): string => Array.from({ length: 10_000 }, (_, i) => line(i)).join('\n');
-  const cases: [string, string, string, number, number][] = [
-    ['ARI-STP-001', many((i) => `spanning-tree mst ${i} priority 4096`), 'spanning-tree mode mstp', 1, 0],
-    ['ARISTA-MGMT-008', many((i) => `aaa authentication login L${i} group tacacs+ local`), 'aaa accounting commands all default start-stop group tacacs+', 1, 0],
-    ['ARISTA-LOG-003', many((i) => `logging host 10.0.${i >> 8}.${i & 255}`), 'logging source-interface Loopback0', 1, 0],
+  const many = (line: (i: number) => string, n: number): string => Array.from({ length: n }, (_, i) => line(i)).join('\n');
+  const cases: [string, (n: number) => string, string, number, number][] = [
+    ['ARI-STP-001', (n) => many((i) => `spanning-tree mst ${i} priority 4096`, n), 'spanning-tree mode mstp', 1, 0],
+    ['ARISTA-MGMT-008', (n) => many((i) => `aaa authentication login L${i} group tacacs+ local`, n), 'aaa accounting commands all default start-stop group tacacs+', 1, 0],
+    ['ARISTA-LOG-003', (n) => many((i) => `logging host 10.0.${i >> 8}.${i & 255}`, n), 'logging source-interface Loopback0', 1, 0],
     // One finding per interface of the process: the interfaces are the many lines.
-    ['ARISTA-CTRL-003', many((i) => `interface Ethernet${i}\n   ip ospf area 0.0.0.0`), 'router ospf 1', 0, 10_000],
-    ['ARISTA-CTRL-004', many((i) => `interface Ethernet${i}\n   isis enable CORE`), 'router isis CORE', 0, 10_000],
+    ['ARISTA-CTRL-003', (n) => many((i) => `interface Ethernet${i}\n   ip ospf area 0.0.0.0`, n), 'router ospf 1', 0, 10_000],
+    ['ARISTA-CTRL-004', (n) => many((i) => `interface Ethernet${i}\n   isis enable CORE`, n), 'router isis CORE', 0, 10_000],
     // Many processes, one unauthenticated interface that each of them judges.
     [
       'ARISTA-CTRL-003',
-      `interface Ethernet1\n   ip ospf area 0.0.0.0\n${many((i) => `router ospf ${i + 1}`)}`,
+      (n) => `interface Ethernet1\n   ip ospf area 0.0.0.0\n${many((i) => `router ospf ${i + 1}`, n)}`,
       'hostname sw1',
       10_000,
       10_000,
     ],
     [
       'ARISTA-CTRL-004',
-      `interface Ethernet1\n   isis enable CORE\n${many(() => 'router isis CORE')}`,
+      (n) => `interface Ethernet1\n   isis enable CORE\n${many(() => 'router isis CORE', n)}`,
       'hostname sw1',
       10_000,
       10_000,
     ],
     [
       'ARISTA-BGP-003',
-      many(() => 'router bgp 65000\n   neighbor 10.0.0.1 remote-as 65001\n   neighbor 10.0.0.1 maximum-routes 0'),
+      (n) => many(() => 'router bgp 65000\n   neighbor 10.0.0.1 remote-as 65001\n   neighbor 10.0.0.1 maximum-routes 0', n),
       'router bgp 65000\n   address-family evpn\n      neighbor 10.0.0.1 activate',
       10_000,
       0,
     ],
     [
       'ARISTA-VXLAN-002',
-      many(() => 'router bgp 65000\n   neighbor 10.0.0.1 remote-as 65000'),
+      (n) => many(() => 'router bgp 65000\n   neighbor 10.0.0.1 remote-as 65000', n),
       'router bgp 65000\n   address-family evpn\n      neighbor 10.0.0.1 activate',
       0,
       10_001,
@@ -516,14 +531,12 @@ describe('Arista rules on many matching lines', () => {
     test(`${id} is linear in the number of matching lines`, () => {
       const rule = allAristaRules.find((r) => r.id === id);
       if (!rule) throw new Error(`${id} not found`);
-      for (const [config, failed] of [[lines, without], [`${extra}\n${lines}`, withExtra]] as const) {
-        const ast = parseArista(config);
-        const results = new RuleEngine().run(ast, [rule]);
+      for (const [build, failed] of [[lines, without], [(n: number) => `${extra}\n${lines(n)}`, withExtra]] as const) {
+        // Tree reads at 2,500 and 10,000 matching lines; results at 10,000.
+        const results = linearRun(rule, build, 2_500);
         expect(results.filter((r) => !r.passed)).toHaveLength(failed);
-        // Median of 5 runs, so one descheduled run cannot fail the limit
-        expect(medianMs(() => new RuleEngine().run(ast, [rule]), 5)).toBeLessThan(500);
       }
-    });
+    }, 30_000);
   }
 });
 
@@ -531,7 +544,7 @@ describe('Arista rules on many matching lines', () => {
 // time grew with interfaces times process lines.
 describe('ARISTA-CTRL-003 and ARISTA-CTRL-004 scale with interfaces and process lines together', () => {
   // 4,000 distinct /24 networks do not fit in the documentation ranges, so this
-  // timing input numbers them from 10.0.0.0/8.
+  // input numbers them from 10.0.0.0/8.
   const build = (n: number, kind: 'ospf' | 'isis'): string => {
     const lines: string[] = [];
     for (let i = 0; i < n; i++) {
@@ -548,10 +561,8 @@ describe('ARISTA-CTRL-003 and ARISTA-CTRL-004 scale with interfaces and process 
     test(`${id}: 4N interfaces and lines take about 4x the time of N`, () => {
       const rule = allAristaRules.find((r) => r.id === id);
       if (!rule) throw new Error(`${id} not found`);
-      const small = parseArista(build(1000, kind));
-      const big = parseArista(build(4000, kind));
-      const { ratio } = scalingRatio(() => new RuleEngine().run(small, [rule]), () => new RuleEngine().run(big, [rule]), 3);
-      expect(ratio).toBeLessThan(10);
-    });
+      // Tree reads at 1,000 and 4,000 interfaces and process lines.
+      linearRun(rule, (n) => build(n, kind), 1000);
+    }, 30_000);
   }
 });

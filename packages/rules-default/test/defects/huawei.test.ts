@@ -5,10 +5,10 @@
 // the full message, level and line of every outcome.
 
 import { describe, expect, test } from 'bun:test';
-import { HuaweiVRPSchema, applySuppressions, parseInlineDirectives } from '@sentriflow/core';
+import { HuaweiVRPSchema, RuleEngine, applySuppressions, parseInlineDirectives } from '@sentriflow/core';
 import { allRules } from '../../src/index';
-import { runExample } from '../../examples';
-import { scalingRatio } from '../../../core/test/helpers/timing';
+import { parseExample, runExample } from '../../examples';
+import { countingTree, expectLinearWork } from '../../../core/test/helpers/work-counter';
 import { defectSuite, type DefectCase } from './cases';
 
 const ruleOf = (id: string) => {
@@ -560,15 +560,13 @@ describe('Huawei defect rules scale linearly', () => {
     });
     for (const id of Object.keys(build(1))) {
         test(`${id}: 4x the lines takes well under 10x as long`, () => {
-            const small = build(1000)[id] ?? '';
-            const large = build(4000)[id] ?? '';
             const rule = ruleOf(id);
-            const { ratio } = scalingRatio(
-                () => runExample(rule, 'huawei', small),
-                () => runExample(rule, 'huawei', large),
-                7
-            );
-            expect(ratio).toBeLessThan(12);
-        });
+            // Tree reads at 1,000 and 4,000 repetitions.
+            expectLinearWork((n) => {
+                const counted = countingTree(parseExample('huawei', build(n)[id] ?? ''));
+                new RuleEngine().run(counted.nodes, [rule]);
+                return counted.reads();
+            }, 1000);
+        }, 30_000);
     }
 });

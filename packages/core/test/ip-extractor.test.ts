@@ -20,15 +20,11 @@ describe('extractIPSummary', () => {
       expect(() => extractIPSummary(hugeContent)).toThrow(InputValidationError);
     });
 
-    // T029: Test ReDoS protection
+    // T029: Test ReDoS protection. The time check is in ip-extractor.timing.test.ts.
     test('should not hang on ReDoS-triggering IPv6 input', () => {
       // Create potentially malicious input that could trigger ReDoS
       const malicious = 'aaaa:'.repeat(100) + 'aaaa';
-      const start = Date.now();
-      extractIPSummary(malicious);
-      const elapsed = Date.now() - start;
-      // Should complete in less than 1 second
-      expect(elapsed).toBeLessThan(1000);
+      expect(() => extractIPSummary(malicious)).not.toThrow();
     });
 
     // T038: Test content at exactly 50MB limit (should succeed)

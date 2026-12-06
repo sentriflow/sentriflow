@@ -713,11 +713,9 @@ describe('Set-format values quoted over several lines', () => {
   it('many unclosed quotes stay linear', () => {
     // Each line opens a value (`\"` is not an escape outside quotes) and none
     // closes one or stops a continuation (upper case), so scanning ahead from
-    // every line would be quadratic.
+    // every line would be quadratic. The time check is in set-format.timing.test.ts.
     const lines = Array.from({ length: 20000 }, (_, i) => `SET a${i} b \\"`);
     const parser = new SchemaAwareParser({ vendor: getVendor('juniper-junos') });
-    const start = performance.now();
-    parser.parse(lines.join('\n'));
-    expect(performance.now() - start).toBeLessThan(2000);
+    expect(parser.parse(lines.join('\n'))).toHaveLength(20000);
   });
 });
