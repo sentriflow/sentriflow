@@ -280,6 +280,13 @@ describe('result messages', () => {
     expect(out).toContain('params=[username|ladmin|secret|0|****|x]');
   });
 
+  test('part of a secret XML element printed apart from its tags', () => {
+    const each = (n: ConfigNode): string => n.params.map((p, i) => `word ${i} is '${p}' / ${p}`).join('; ');
+    const out = messages('cisco-nxos', `secret {\nx6n't0Zx <phash>$1$abcde "fgh$ijklmnopqrstuv</phash>\nend\n`, each);
+    expect(out.some((m) => m.includes('<phash>'))).toBe(true);
+    for (const m of out) expect(m).not.toMatch(/ijklmnopqrstuv/);
+  });
+
   test('a blob printed apart from its storage word', () => {
     const each = (n: ConfigNode): string => n.params.map((p, i) => `word ${i} is '${p}'`).join('; ');
     for (const [vendor, text, blob] of [

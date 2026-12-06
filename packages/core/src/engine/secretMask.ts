@@ -1457,11 +1457,13 @@ const readingSpans = (line: string, context: SecretLineContext, everyQuote: bool
 /** Spans of the blobs of a line (`BLOBS`), wherever they stand, without a storage word they start with. */
 /**
  * Adds the blobs of `line` (`BLOBS`, without the storage word they start
- * with) to `into`: a message may print a blob apart from its `7` or `ENC`,
- * where the patterns no longer see it.
+ * with) and the text of its secret XML elements to `into`: a message may
+ * print a blob apart from its `7` or `ENC`, or part of an element apart from
+ * its tags, where the patterns no longer see it.
  */
 const blobPieces = (line: string, into: Set<string>): void => {
   for (const span of blobSpans(line)) addPieces(line.slice(span.start, span.end), into, true);
+  for (const span of xmlSpans(line)) addPieces(line.slice(span.start, span.end), into, true);
 };
 
 const blobSpans = (line: string): SecretSpan[] => {
