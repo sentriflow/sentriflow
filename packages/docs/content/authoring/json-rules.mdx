@@ -68,7 +68,7 @@ A JSON rule gives one result for each node it checks, located at that node's lin
 | Property | Type | Required | Description |
 |----------|------|----------|-------------|
 | `id` | string | Yes | Unique rule identifier (e.g., `ORG-SEC-001`) |
-| `selector` | string | No | Case-insensitive prefix of the node to check (e.g., `interface`, `router bgp`). Omit to check every node. JSON rules take one selector; the `selectors` list is for TypeScript rules |
+| `selector` | string | No | Case-insensitive prefix of the node to check (e.g., `interface`, `router bgp`); a run of spaces or tabs counts as one space. Omit to check every node. JSON rules take one selector; the `selectors` list is for TypeScript rules |
 | `vendor` | string \| string[] | No | Target vendor id(s) such as `cisco-ios`. Omit or use `common` for all vendors |
 | `category` | string \| string[] | No | Category used for grouping |
 | `metadata` | object | Yes | Rule metadata (below) |
@@ -127,7 +127,7 @@ Patterns are checked when the rule is loaded. A pattern longer than 500 characte
 
 ### Child checks
 
-Child checks look at the node's direct children. `selector` is a case-insensitive prefix.
+Child checks look at the node's direct children. `selector` is a case-insensitive prefix, compared like the rule `selector`: a run of spaces or tabs, in the child or in the selector, counts as one space, so `ip address` matches `ip  address 192.0.2.1 255.255.255.0`.
 
 | Type | True when |
 |------|-----------|
@@ -222,7 +222,7 @@ JSON rules cannot run arbitrary code; the limits on time and memory are best-eff
 
 A failing rule is reported at the header line of the node it matched (`system`, `interface Gi0/1`). That is right when a statement is missing. When a child statement is present but wrong, `locate` points the finding at that child instead.
 
-`locate` is a selector: a case-insensitive prefix of a descendant's id, matched like the rule `selector`. The matched node's descendants (children, their children, and so on) are searched depth-first in document order, and the first one whose id starts with the selector is reported. If none matches, the finding stays on the matched node. `locate` only moves a failure; passes, and aborted evaluations, stay on the matched node.
+`locate` is a selector: a case-insensitive prefix of a descendant's id, matched like the rule `selector` (a run of spaces or tabs counts as one space). The matched node's descendants (children, their children, and so on) are searched depth-first in document order, and the first one whose id starts with the selector is reported. If none matches, the finding stays on the matched node. `locate` only moves a failure; passes, and aborted evaluations, stay on the matched node.
 
 ```json rule
 {
@@ -306,7 +306,7 @@ A `selector` matches a node at any depth. A rule on `system` therefore also runs
 }
 ```
 
-A name matches an enclosing block whose id is the name or begins with the name and a space, without regard to case: `"groups"` matches `groups` and `groups g1`, not `group-a`; `"router bgp"` matches `router bgp 65000`. The matched node itself is not one of its enclosing blocks. A name matches any enclosing block, whatever its role: a routing instance or a group that is itself named `groups` (`routing-instances groups …`) is skipped as well, so list names that are not likely to be used for instances. Both fields are checked when the rule is loaded: `topLevelOnly` must be `true` or `false`, and `notUnder` a list of one or more names without leading or trailing whitespace.
+A name matches an enclosing block whose id is the name or begins with the name and a space, without regard to case, a run of spaces or tabs counting as one space: `"groups"` matches `groups` and `groups g1`, not `group-a`; `"router bgp"` matches `router bgp 65000` and `router  bgp 65000`. The matched node itself is not one of its enclosing blocks. A name matches any enclosing block, whatever its role: a routing instance or a group that is itself named `groups` (`routing-instances groups …`) is skipped as well, so list names that are not likely to be used for instances. Both fields are checked when the rule is loaded: `topLevelOnly` must be `true` or `false`, and `notUnder` a list of one or more names without leading or trailing whitespace.
 
 Neither field reads the skipped content. A statement that a Junos group supplies through `apply-groups` is not seen as present on the top-level stanza.
 

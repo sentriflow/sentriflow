@@ -16,6 +16,7 @@ import type { DeclarativeRule, DeclarativeCheck } from '../types/DeclarativeRule
 import { type ExpressionEvaluator, createExpressionEvaluator } from '../json-rules/ExpressionEvaluator';
 import { compileRulePattern, testRulePattern } from '../json-rules/SafeRegex';
 import { RuleCompileError, abortedRuleResult } from '../json-rules/RuleErrors';
+import { idMatchesSelector } from './selector';
 
 /**
  * Compiles a DeclarativeRule into an IRule with a safe check function.
@@ -167,25 +168,25 @@ export class SandboxedExecutor {
 
             case 'child_exists':
                 return node.children.some(c =>
-                    c.id.toLowerCase().startsWith(check.selector.toLowerCase())
+                    idMatchesSelector(c.id, check.selector)
                 );
 
             case 'child_not_exists':
                 return !node.children.some(c =>
-                    c.id.toLowerCase().startsWith(check.selector.toLowerCase())
+                    idMatchesSelector(c.id, check.selector)
                 );
 
             case 'child_matches': {
                 const regex = this.getRegex(check.pattern, check.flags);
                 const matchingChildren = node.children.filter(c =>
-                    c.id.toLowerCase().startsWith(check.selector.toLowerCase())
+                    idMatchesSelector(c.id, check.selector)
                 );
                 return matchingChildren.some(c => testRulePattern(regex, c.id));
             }
 
             case 'child_contains': {
                 const containsChildren = node.children.filter(c =>
-                    c.id.toLowerCase().startsWith(check.selector.toLowerCase())
+                    idMatchesSelector(c.id, check.selector)
                 );
                 return containsChildren.some(c => c.id.includes(check.text));
             }

@@ -89,7 +89,7 @@ Returns an array of `RuleResult` objects. A rule's `check` may return one result
 
 #### Which rules run on which nodes
 
-The engine visits every node of the tree, at any depth. A rule runs on a node when the node's `id` starts, case-insensitively, with the rule's `selector` or with one of its `selectors`. A rule with neither runs on every node. Rules are indexed by the first word of each selector, so selectors keep large rule sets fast.
+The engine visits every node of the tree, at any depth. A rule runs on a node when the node's `id` starts, case-insensitively, with the rule's `selector` or with one of its `selectors`. The comparison is by words: a run of spaces or tabs, in the statement or in the selector, counts as one space, so `snmp-server community` matches `snmp-server  community public RO`. It is still a prefix: `ip address` also matches `ip address-pool`. The node's `id` keeps the text as written. A rule with neither runs on every node. Rules are indexed by the first word of each selector, so selectors keep large rule sets fast.
 
 #### Example
 

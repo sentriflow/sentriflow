@@ -19,6 +19,7 @@ import {
 import { ExpressionEvaluator, createExpressionEvaluator } from './ExpressionEvaluator';
 import { locOf } from '../helpers/common/locations';
 import { ancestorsOf } from '../engine/ancestors';
+import { selectorText } from '../engine/selector';
 import { compileRulePattern, testRulePattern } from './SafeRegex';
 import { RuleCompileError, abortedRuleResult } from './RuleErrors';
 
@@ -38,16 +39,17 @@ export interface JsonRuleCompilerOptions {
 
 /** A rule's `locate`, normalised at compile time. */
 interface CompiledLocate {
-    /** Lower-cased selector prefix */
+    /** Selector prefix in selector form ({@link selectorText}) */
     selector: string;
     where?: JsonCheck;
 }
 
 /**
- * Whether one of the lower-cased `names` matches a lower-cased, trimmed block
- * id: the id equals the name, or begins with the name and whitespace
- * (`router bgp` matches `router bgp 65000`, `groups` matches `groups g1` but
- * not `groups-x`). Plain string operations; no pattern is built from a name.
+ * Whether one of the `names` matches a trimmed block id, both in selector form
+ * ({@link selectorText}: lower case, each run of whitespace as one space): the
+ * id equals the name, or begins with the name and a space (`router bgp`
+ * matches `router  bgp 65000`, `groups` matches `groups g1` but not
+ * `groups-x`). Plain string operations; no pattern is built from a name.
  */
 function nameMatchesBlock(names: Set<string>, id: string): boolean {
     for (const name of names) {
@@ -59,7 +61,7 @@ function nameMatchesBlock(names: Set<string>, id: string): boolean {
 /** A rule's `topLevelOnly` and `notUnder`, normalised at compile time. */
 interface CompiledScope {
     topLevelOnly: boolean;
-    /** Lower-cased names of the blocks whose content is not judged (see {@link nameMatchesBlock}) */
+    /** Names of the blocks whose content is not judged, in selector form (see {@link nameMatchesBlock}) */
     notUnder: Set<string>;
 }
 
@@ -108,13 +110,12 @@ export class JsonRuleCompiler {
     }
 
     /**
-     * Get children matching a selector (case-insensitive prefix match).
+     * Get children matching a selector (case-insensitive prefix match; a run
+     * of whitespace counts as one space).
      */
     private getMatchingChildren(node: ConfigNode, selector: string): ConfigNode[] {
-        const selectorLower = selector.toLowerCase();
-        return node.children.filter((child) =>
-            child.id.toLowerCase().startsWith(selectorLower)
-        );
+        const prefix = selectorText(selector);
+        return node.children.filter((child) => selectorText(child.id).startsWith(prefix));
     }
 
     /**
@@ -199,12 +200,12 @@ export class JsonRuleCompiler {
             );
         }
         if (typeof locate === 'string') {
-            return { selector: locate.toLowerCase() };
+            return { selector: selectorText(locate) };
         }
         if (locate.where !== undefined) {
             this.prepareCheck(locate.where, jsonRule.id, '/locate/where');
         }
-        return { selector: locate.selector.toLowerCase(), where: locate.where };
+        return { selector: selectorText(locate.selector), where: locate.where };
     }
 
     /**
@@ -228,7 +229,7 @@ export class JsonRuleCompiler {
         if (!topLevelOnly && notUnder === undefined) return undefined;
         return {
             topLevelOnly: topLevelOnly === true,
-            notUnder: new Set((notUnder ?? []).map((name) => name.toLowerCase())),
+            notUnder: new Set((notUnder ?? []).map(selectorText)),
         };
     }
 
@@ -242,19 +243,20 @@ export class JsonRuleCompiler {
         if (!ast) return true;
         if (scope.topLevelOnly) return ast.includes(node);
         const enclosing = ancestorsOf(ast, node) ?? [];
-        return !enclosing.some((block) => nameMatchesBlock(scope.notUnder, block.id.trim().toLowerCase()));
+        return !enclosing.some((block) => nameMatchesBlock(scope.notUnder, selectorText(block.id.trim())));
     }
 
     /**
      * Find the first descendant of `node` (depth-first, document order) whose
-     * id starts with the locate selector and, with `where`, satisfies it.
+     * id starts with the locate selector (compared as in {@link getMatchingChildren})
+     * and, with `where`, satisfies it.
      */
     private locateNode(node: ConfigNode, locate: CompiledLocate): ConfigNode | undefined {
         const stack: ConfigNode[] = [...node.children].reverse();
         let candidate = stack.pop();
         while (candidate) {
             if (
-                candidate.id.toLowerCase().startsWith(locate.selector) &&
+                selectorText(candidate.id).startsWith(locate.selector) &&
                 (locate.where === undefined || this.evaluateCheck(locate.where, candidate))
             ) {
                 return candidate;
