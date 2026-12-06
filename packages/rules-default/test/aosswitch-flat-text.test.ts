@@ -57,7 +57,7 @@ const DEVICE_STACKED = `
 ; Ver #13:03.f8.1c.9b.3f.bf.bb.ef.7c.59.fc.6b.fb.9f.fc.ff.ff.37.ef:49
 
 stacking
-   member 1 type "JL320A" mac-address 941882-dccf00
+   member 1 type "JL320A" mac-address 00005e-005300
    member 1 flexible-module A type JL081A
    exit
 hostname "switch"
