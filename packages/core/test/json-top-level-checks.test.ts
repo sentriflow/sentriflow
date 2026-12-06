@@ -165,3 +165,86 @@ describe('JSON top-level checks', () => {
     expect(() => compileJsonRule(rule({ type: 'top_level_matches', selector: 'x', pattern: '(a+)+$' }) as JsonRule)).toThrow();
   });
 });
+
+describe('JSON top-level checks in combination', () => {
+  /** Whether each rule's check holds on the one interface (`aborted` when the evaluation failed). */
+  const outcomes = (checks: Record<string, JsonCheck>, text: string): Record<string, boolean | 'aborted'> => {
+    const rules = Object.entries(checks).map(([id, check]) => compileJsonRule({ id, selector: 'interface', check, metadata }));
+    const results = new RuleEngine().run(ios.parse(text), rules);
+    expect(results).toHaveLength(rules.length);
+    return Object.fromEntries(results.map((r) => [r.ruleId, isAbortedRuleResult(r) ? 'aborted' : !r.passed]));
+  };
+  const port = 'interface Gi1\n description Uplink\n';
+
+  test('two selectors on one configuration, in one rule', () => {
+    const both: JsonCheck = {
+      type: 'and',
+      conditions: [
+        { type: 'top_level_exists', selector: 'aaa new-model' },
+        { type: 'top_level_not_exists', selector: 'ntp server' },
+      ],
+    };
+    expect(outcomes({ 'T-BOTH': both }, `aaa new-model\n${port}`)).toEqual({ 'T-BOTH': true });
+    expect(outcomes({ 'T-BOTH': both }, `aaa new-model\nntp server 192.0.2.1\n${port}`)).toEqual({ 'T-BOTH': false });
+    expect(outcomes({ 'T-BOTH': both }, `ntp server 192.0.2.1\n${port}`)).toEqual({ 'T-BOTH': false });
+  });
+
+  test('two selectors on one configuration, across two rules', () => {
+    const checks: Record<string, JsonCheck> = {
+      'T-AAA': { type: 'top_level_exists', selector: 'aaa new-model' },
+      'T-NTP': { type: 'top_level_exists', selector: 'ntp server' },
+    };
+    expect(outcomes(checks, `aaa new-model\n${port}`)).toEqual({ 'T-AAA': true, 'T-NTP': false });
+    expect(outcomes(checks, `ntp server 192.0.2.1\n${port}`)).toEqual({ 'T-AAA': false, 'T-NTP': true });
+  });
+
+  test('two contains and two matches checks with one selector', () => {
+    const checks: Record<string, JsonCheck> = {
+      'T-C1': { type: 'top_level_contains', selector: 'logging host', text: '192.0.2.10' },
+      'T-C2': { type: 'top_level_contains', selector: 'logging host', text: '198.51.100.7' },
+      'T-M1': { type: 'top_level_matches', selector: 'logging host', pattern: '192\\.0\\.2\\.10$' },
+      'T-M2': { type: 'top_level_matches', selector: 'logging host', pattern: '198\\.51\\.100\\.7$' },
+    };
+    expect(outcomes(checks, `logging host 192.0.2.10\n${port}`)).toEqual({ 'T-C1': true, 'T-C2': false, 'T-M1': true, 'T-M2': false });
+  });
+
+  test('a top-level check inside or and inside not', () => {
+    const checks: Record<string, JsonCheck> = {
+      'T-OR': {
+        type: 'or',
+        conditions: [
+          { type: 'child_exists', selector: 'shutdown' },
+          { type: 'top_level_exists', selector: 'aaa new-model' },
+        ],
+      },
+      'T-NOT': { type: 'not', condition: { type: 'top_level_exists', selector: 'ntp server' } },
+    };
+    expect(outcomes(checks, `aaa new-model\n${port}`)).toEqual({ 'T-OR': true, 'T-NOT': true });
+    expect(outcomes(checks, `ntp server 192.0.2.1\n${port}`)).toEqual({ 'T-OR': false, 'T-NOT': false });
+  });
+
+  test('top_level_matches applies flags and reads the statement as written', () => {
+    const text = `Logging Host 192.0.2.10\n${port}`;
+    const checks: Record<string, JsonCheck> = {
+      'T-FLAGS': { type: 'top_level_matches', selector: 'logging host', pattern: '^logging host 192', flags: 'i' },
+      'T-CASE': { type: 'top_level_matches', selector: 'logging host', pattern: '^logging host 192' },
+      'T-AS-WRITTEN': { type: 'top_level_matches', selector: 'logging host', pattern: '^Logging Host 192' },
+    };
+    expect(outcomes(checks, text)).toEqual({ 'T-FLAGS': true, 'T-CASE': false, 'T-AS-WRITTEN': true });
+    // Repeated spaces stay in the text the pattern reads.
+    expect(
+      outcomes({ 'T-SPACES': { type: 'top_level_matches', selector: 'logging host', pattern: 'host {2}192' } }, `logging host  192.0.2.10\n${port}`)
+    ).toEqual({ 'T-SPACES': true });
+  });
+
+  test('a rule without top-level checks does not read the AST', () => {
+    const node = ios.parse(port).find((n) => n.id.startsWith('interface'));
+    if (!node) throw new Error('no interface node');
+    let reads = 0;
+    const ctx = { getAst: () => (reads++, [node]) } as unknown as Context;
+    compileJsonRule({ id: 'T-CHILD', selector: 'interface', check: { type: 'child_exists', selector: 'shutdown' }, metadata }).check(node, ctx);
+    expect(reads).toBe(0);
+    compileJsonRule({ id: 'T-TOP', selector: 'interface', check: { type: 'top_level_exists', selector: 'x' }, metadata }).check(node, ctx);
+    expect(reads).toBe(1);
+  });
+});

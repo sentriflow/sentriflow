@@ -68,14 +68,17 @@ interface CompiledScope {
 /**
  * The top-level statements of a configuration: the AST roots, with the
  * content of virtual roots (statements the parser grouped without a block
- * header) in their place. The statements a selector picks do not depend on
- * the node being checked, so each selector's answer is kept for the AST.
+ * header) in their place. The statements a selector picks, and the answer of
+ * each top-level check, do not depend on the node being checked, so both are
+ * kept for the AST.
  */
 class TopLevelStatements {
     private readonly nodes: ConfigNode[] = [];
     /** Each node's id in selector form (same index as `nodes`). */
     private readonly texts: string[] = [];
     private readonly bySelector = new Map<string, readonly ConfigNode[]>();
+    /** Answers of top-level checks, by a key naming the check. */
+    private readonly answers = new Map<string, boolean>();
 
     constructor(ast: readonly ConfigNode[]) {
         const add = (nodes: readonly ConfigNode[]): void => {
@@ -106,9 +109,25 @@ class TopLevelStatements {
         }
         return found;
     }
+
+    /** The answer of the check named by `key`, computed on the first call. */
+    answer(key: string, compute: () => boolean): boolean {
+        let found = this.answers.get(key);
+        if (found === undefined) {
+            found = compute();
+            this.answers.set(key, found);
+        }
+        return found;
+    }
 }
 
-/** The top-level statements of each AST, computed once per AST. */
+/**
+ * The top-level statements of each AST, computed once per AST and keyed by
+ * the root array. Contract: a configuration's root array, and the nodes in
+ * it, must not be changed in place between runs; a changed configuration is
+ * a new array (as every parse, full or incremental, returns), or its
+ * statements and answers are stale.
+ */
 const topLevelCache = new WeakMap<readonly ConfigNode[], TopLevelStatements>();
 
 function topLevelStatements(ast: readonly ConfigNode[]): TopLevelStatements {
@@ -447,19 +466,27 @@ export class JsonRuleCompiler {
                 return this.childContains(node, check.selector, check.text);
 
             case 'top_level_exists':
-                return this.topLevelMatching(check, statements).length > 0;
+                return this.topLevel(check, statements).matching(check.selector).length > 0;
 
             case 'top_level_not_exists':
-                return this.topLevelMatching(check, statements).length === 0;
+                return this.topLevel(check, statements).matching(check.selector).length === 0;
 
             case 'top_level_matches': {
-                const regex = this.getRegex(check.pattern, check.flags);
-                return this.topLevelMatching(check, statements).some((s) => testRulePattern(regex, s.id));
+                const top = this.topLevel(check, statements);
+                const key = JSON.stringify([check.type, check.selector, check.pattern, check.flags ?? '']);
+                return top.answer(key, () => {
+                    const regex = this.getRegex(check.pattern, check.flags);
+                    return top.matching(check.selector).some((s) => testRulePattern(regex, s.id));
+                });
             }
 
             case 'top_level_contains': {
-                const textLower = check.text.toLowerCase();
-                return this.topLevelMatching(check, statements).some((s) => s.id.toLowerCase().includes(textLower));
+                const top = this.topLevel(check, statements);
+                const key = JSON.stringify([check.type, check.selector, check.text]);
+                return top.answer(key, () => {
+                    const textLower = check.text.toLowerCase();
+                    return top.matching(check.selector).some((s) => s.id.toLowerCase().includes(textLower));
+                });
             }
 
             case 'helper':
@@ -491,18 +518,14 @@ export class JsonRuleCompiler {
     }
 
     /**
-     * Top-level statements whose id starts with the check's selector (compared
-     * as for child checks).
-     * @throws when the top-level statements are not known (no AST in the context)
+     * The top-level statements a top-level check reads.
+     * @throws when they are not known (no AST in the context)
      */
-    private topLevelMatching(
-        check: { type: string; selector: string },
-        statements: TopLevelStatements | undefined
-    ): readonly ConfigNode[] {
+    private topLevel(check: { type: string }, statements: TopLevelStatements | undefined): TopLevelStatements {
         if (!statements) {
             throw new Error(`'${check.type}' needs the configuration's top-level statements, which only the engine provides`);
         }
-        return statements.matching(check.selector);
+        return statements;
     }
 
     /**

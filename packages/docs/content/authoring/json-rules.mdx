@@ -134,7 +134,7 @@ Child checks look at the node's direct children. `selector` is a case-insensitiv
 | `child_exists` | A child starts with `selector` |
 | `child_not_exists` | No child starts with `selector` |
 | `child_matches` | A child starting with `selector` matches `pattern` (optional `flags`) |
-| `child_contains` | A child starting with `selector` contains `text` |
+| `child_contains` | A child starting with `selector` contains `text`, ignoring case |
 
 ```json check
 {
@@ -154,7 +154,7 @@ Top-level checks look at the statements at the top of the configuration, outside
 | `top_level_exists` | A top-level statement starts with `selector` |
 | `top_level_not_exists` | No top-level statement starts with `selector` |
 | `top_level_matches` | A top-level statement starting with `selector` matches `pattern` (optional `flags`) |
-| `top_level_contains` | A top-level statement starting with `selector` contains `text` |
+| `top_level_contains` | A top-level statement starting with `selector` contains `text`, ignoring case |
 
 This rule reports an access port without PortFast, unless `spanning-tree portfast default` turns it on for every access port:
 
@@ -181,7 +181,9 @@ This rule reports an access port without PortFast, unless `spanning-tree portfas
 }
 ```
 
-Top-level checks need the parsed configuration, which the engine passes to every rule it runs. A check function called on its own, without it, cannot answer, so its result is reported as aborted (see [Limits and errors](#limits-and-errors)).
+What counts as a top-level statement follows the parsed tree. In a block-structured configuration, such as a Junos or PAN-OS file in brace or `set` form, the top-level statements are the roots of the hierarchy (`system`, `deviceconfig`), not the lines inside them or the `set` lines as written. Comments and banner text are not statements. Print the tree (see [Troubleshooting](#troubleshooting)) to see which lines are top level.
+
+Top-level checks need the parsed configuration, which the engine passes to every rule it runs. They see only the text being scanned: when the editor scans a selection, a global statement outside the selection does not count. A check function called on its own, without it, cannot answer, so its result is reported as aborted (see [Limits and errors](#limits-and-errors)).
 
 ### Helper checks
 

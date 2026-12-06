@@ -7,7 +7,7 @@
  * - Vendor values (17 RuleVendor types)
  * - Rule properties (id, vendor, selector, metadata, check, etc.)
  * - Metadata properties (level, obu, owner, description, remediation)
- * - Check types (13 JsonCheck types)
+ * - Check types (17 JsonCheck types)
  * - Helper function names with signatures
  */
 
@@ -348,7 +348,7 @@ export class CustomRulesCompletionProvider implements vscode.CompletionItemProvi
       { name: 'pattern', description: 'Regex pattern (for match/not_match)', type: 'string' },
       { name: 'flags', description: 'Regex flags (e.g., "i" for case-insensitive)', type: 'string?' },
       { name: 'text', description: 'Text to find (for contains/not_contains)', type: 'string' },
-      { name: 'selector', description: 'Child node selector', type: 'string' },
+      { name: 'selector', description: 'Child or top-level statement selector', type: 'string' },
       { name: 'helper', description: 'Helper function name', type: 'string' },
       { name: 'args', description: 'Arguments for helper function', type: 'JsonArgValue[]' },
       { name: 'negate', description: 'Negate helper result', type: 'boolean?' },
