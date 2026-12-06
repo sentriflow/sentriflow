@@ -52,11 +52,15 @@ export const readStructure = (nodes: readonly ConfigNode[], schema: VendorSchema
     else if (end === 'delimiter-line' || (end instanceof RegExp && end.test((texts[to] ?? '').trim()))) structure.opaque.set(to, KEEP);
     else structure.opaque.set(to, { kind: hex ? 'hex' : 'text' });
   };
+  // Lines where a node starts. A guessed banner (no end delimiter) spans lines the parser also reads
+  // as statements: those lines are statements here too, never banner text
+  const starts = new Set<number>();
   const walk = (list: readonly ConfigNode[], parents: readonly string[]): void => {
     for (const node of list) {
       const real = node.type !== 'virtual_root';
       if (real && node.loc) {
         const line = node.loc.startLine;
+        starts.add(line);
         if (!pathInLine && !structure.parents.has(line)) structure.parents.set(line, parents);
         const last = Math.min(node.loc.endLine, texts.length - 1);
         if (blocks && node.children.length === 0 && last > line) markOpaque(line, last);
@@ -65,5 +69,6 @@ export const readStructure = (nodes: readonly ConfigNode[], schema: VendorSchema
     }
   };
   walk(nodes, NO_PARENTS);
+  for (const line of starts) structure.opaque.delete(line);
   return structure;
 };
