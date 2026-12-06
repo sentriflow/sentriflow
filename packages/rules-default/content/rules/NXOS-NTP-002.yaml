@@ -4,9 +4,9 @@ checks: |
 
   The keys are not read here; NXOS-NTP-003 judges whether each source names a trusted, defined key. Nor does the rule read `ntp access-group`, the access list scheme that Cisco's NX-OS 10.6(x) System Management Configuration Guide offers beside authentication. It does not read `ntp passive`, `ntp broadcast client` or `ntp multicast client` either, and the `warning` is the same with or without them.
 
-  The finding says any source can set the clock, which is wider than what the guide says. Its guidelines tie `ntp authenticate` to the ephemeral associations the switch can set up after `ntp passive`, `ntp broadcast client` or `ntp multicast client`, and say the command does not authenticate associations made with `ntp server` or `ntp peer`: those need the `key` keyword. The step that turns the command on names the same three modes. The introduction to Configure Authentication says that, with authentication on, the switch synchronises only to a source that carries a trusted key and drops packets that fail the check.
+  The finding says any source can set the clock, which is wider than the guide's Guidelines and Limitations. They tie `ntp authenticate` to the ephemeral associations the switch can set up after `ntp passive`, `ntp broadcast client` or `ntp multicast client`, and say the command does not authenticate associations made with `ntp server` or `ntp peer`: those need the `key` keyword. The step of Configure Authentication that turns the command on names the same three modes. The introduction to Configure Authentication puts it more widely: with authentication on, the switch synchronises only to a source that carries a trusted key and drops packets that fail the check. This page takes no side between the two passages.
 why: |
-  Cisco's NX-OS 10.6(x) System Management Configuration Guide calls the time kept on the switch a critical resource. It strongly recommends turning on NTP (Network Time Protocol) security, an access list scheme and authentication, so that a wrong time is not set by mistake or by an attacker. NTP authentication is off by default. The guide asks for `ntp authenticate` before `ntp passive`, `ntp broadcast client` or `ntp multicast client`: otherwise the switch can take its time from any device that sends it those packets, an attacker's device included.
+  Cisco's NX-OS 10.6(x) System Management Configuration Guide calls the time kept on the switch a critical resource. It strongly recommends using the security features of NTP (Network Time Protocol), so that a wrong time is not set by mistake or by an attacker, and names two of them: an access list scheme and authentication. NTP authentication is off by default. The guide asks for `ntp authenticate` before `ntp passive`, `ntp broadcast client` or `ntp multicast client`: otherwise the switch can take its time from any device that sends it those packets, an attacker's device included.
 
   The NX-OS Hardening Guide asks you to turn NTP authentication on wherever you can, as it gives assurance that NTP messages travel between trusted peers. RFC 5905 notes that NTP's built-in defences do not prove a server's identity to its clients, which leaves an intruder room to inject false time.
 sources:
@@ -24,4 +24,7 @@ sources:
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
     url: https://www.rfc-editor.org/rfc/rfc5905
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-ntp-10x.html
+  date: 2026-12-06
 topic: ntp-authentication
