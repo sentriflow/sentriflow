@@ -6584,6 +6584,131 @@ nv set interface swp2 storm-control broadcast 400
 nv set interface swp1-2 storm-control broadcast 400
 `,
     },
+    // ---- Aruba AOS-CX
+    'AOSCX-IF-001': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    vlan access 10
+`,
+        pass: `interface 1/1/1
+    description uplink-to-r1
+    no shutdown
+    vlan access 10
+`,
+    },
+    'AOSCX-L2-001': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/49
+    no shutdown
+    no routing
+    vlan trunk native 99
+`,
+        pass: `interface 1/1/49
+    no shutdown
+    no routing
+    vlan trunk native 99
+    vlan trunk allowed 10,20,99
+`,
+    },
+    'AOSCX-L2-002': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/2
+    no shutdown
+    no routing
+    vlan access 1
+`,
+        pass: `interface 1/1/2
+    no shutdown
+    no routing
+    vlan access 10
+`,
+    },
+    'AOSCX-L2-003': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/49
+    no shutdown
+    no routing
+    vlan trunk native 1
+    vlan trunk allowed 1,10
+`,
+        pass: `interface 1/1/49
+    no shutdown
+    no routing
+    vlan trunk native 99
+    vlan trunk allowed 10,99
+`,
+    },
+    'AOSCX-VLAN-001': {
+        vendor: 'aoscx',
+        fail: `vlan 10
+`,
+        pass: `vlan 10
+    name USERS
+`,
+    },
+    'AOSCX-LAG-001': {
+        vendor: 'aoscx',
+        fail: `interface lag 1
+    no shutdown
+`,
+        pass: `interface lag 1
+    no shutdown
+    lacp mode active
+`,
+    },
+    'AOSCX-STP-001': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    no routing
+    vlan access 10
+    spanning-tree port-type admin-edge
+`,
+        pass: `interface 1/1/1
+    no shutdown
+    no routing
+    vlan access 10
+    spanning-tree bpdu-guard
+    spanning-tree port-type admin-edge
+`,
+    },
+    'AOSCX-STP-002': {
+        vendor: 'aoscx',
+        fail: `interface 1/1/1
+    no shutdown
+    no routing
+    vlan access 10
+`,
+        pass: `interface 1/1/1
+    no shutdown
+    no routing
+    vlan access 10
+    spanning-tree port-type admin-edge
+`,
+    },
+    'AOSCX-ROUTE-001': {
+        vendor: 'aoscx',
+        fail: `router ospf 1
+    area 0.0.0.0
+`,
+        pass: `router ospf 1
+    router-id 192.0.2.1
+    area 0.0.0.0
+`,
+    },
+    'AOSCX-ROUTE-002': {
+        vendor: 'aoscx',
+        fail: `router bgp 64512
+    neighbor 198.51.100.2 remote-as 64513
+    neighbor 198.51.100.2 password ciphertext AQBapQ==
+`,
+        pass: `router bgp 64512
+    bgp router-id 192.0.2.1
+    neighbor 198.51.100.2 remote-as 64513
+    neighbor 198.51.100.2 password ciphertext AQBapQ==
+`,
+    },
     // ---- Aruba AOS-CX: ported rules
     'ARU-HARD-001': {
         vendor: 'aoscx',
@@ -6629,8 +6754,8 @@ interface 1/1/1
     },
     'ARU-HARD-004': {
         vendor: 'aoscx',
-        fail: `ntp server 10.0.0.1 iburst
-ntp server 10.0.0.2
+        fail: `ntp server 192.0.2.1 iburst
+ntp server 192.0.2.2
 ntp enable
 interface 1/1/1
     no shutdown
@@ -6639,7 +6764,7 @@ interface 1/1/1
         pass: `ntp authentication
 ntp authentication-key 1 sha1 ciphertext AQBapQ==
 ntp trusted-key 1
-ntp server 10.0.0.1 key 1 iburst
+ntp server 192.0.2.1 key 1 iburst
 ntp enable
 interface 1/1/1
     no shutdown
@@ -6836,11 +6961,11 @@ interface 1/1/1
     'ARU-RTG-001': {
         vendor: 'aoscx',
         fail: `interface vlan 20
-    ip address 10.2.0.1/24
+    ip address 192.0.2.1/24
     ip ospf 1 area 0.0.0.0
 interface 1/1/49
     no shutdown
-    ip address 10.9.0.1/31
+    ip address 198.51.100.1/31
     ip ospf 1 area 0
     ip ospf authentication simple-text
 `,
@@ -6848,38 +6973,38 @@ interface 1/1/49
         pass: `router ospf 1
     area 0.0.0.0 authentication message-digest
 interface vlan 20
-    ip address 10.2.0.1/24
+    ip address 192.0.2.1/24
     ip ospf 1 area 0
 interface 1/1/49
     no shutdown
-    ip address 10.9.0.1/31
+    ip address 198.51.100.1/31
     ip ospf 1 area 0.0.0.1
     ip ospf authentication message-digest
     ip ospf message-digest-key 1 md5 ciphertext AQBapQ==
 interface loopback 0
-    ip address 10.255.0.1/32
+    ip address 198.51.100.254/32
     ip ospf 1 area 0.0.0.0
 `,
     },
     'ARU-RTG-002': {
         vendor: 'aoscx',
         fail: `router bgp 65000
-    bgp router-id 10.255.0.1
+    bgp router-id 192.0.2.1
     neighbor PG peer-group
     neighbor PG password ciphertext AQBapQ==
-    neighbor 10.0.0.1 remote-as 65001
-    neighbor 10.0.0.1 peer-group PG
-    neighbor 10.0.0.2 remote-as 65002
+    neighbor 198.51.100.1 remote-as 65001
+    neighbor 198.51.100.1 peer-group PG
+    neighbor 198.51.100.2 remote-as 65002
     vrf RED
-        neighbor 10.1.0.1 remote-as 65003
+        neighbor 198.51.100.3 remote-as 65003
 `,
         failCount: 2,
         pass: `router bgp 65000
-    bgp router-id 10.255.0.1
-    neighbor 10.0.0.2 remote-as 65002
-    neighbor 10.0.0.2 password ciphertext AQBapQ==
+    bgp router-id 192.0.2.1
+    neighbor 198.51.100.2 remote-as 65002
+    neighbor 198.51.100.2 password ciphertext AQBapQ==
     address-family ipv4 unicast
-        neighbor 10.0.0.2 activate
+        neighbor 198.51.100.2 activate
     exit-address-family
 `,
     },
@@ -6888,12 +7013,12 @@ interface loopback 0
         fail: `vsx
     inter-switch-link lag 256
     role primary
-    keepalive peer 10.0.0.2 source 10.0.0.1
+    keepalive peer 192.0.2.2 source 192.0.2.1
 `,
         pass: `vsx
     inter-switch-link lag 256
     role primary
-    keepalive peer 10.0.0.2 source 10.0.0.1 vrf KA
+    keepalive peer 192.0.2.2 source 192.0.2.1 vrf KA
 `,
     },
     'ARU-MACSEC-001': {
@@ -6957,6 +7082,145 @@ no web-management plaintext
 `,
     },
     // ---- Aruba WLC (ArubaOS): ported rules
+    'ARUWLC-WLAN-001': {
+        vendor: 'arubawlc',
+        fail: `wlan ssid-profile "guest"
+   essid "Guest"
+   opmode opensystem
+!
+`,
+        pass: `wlan ssid-profile "guest"
+   essid "Guest"
+   opmode wpa2-aes
+!
+`,
+    },
+    'ARUWLC-WLAN-003': {
+        vendor: 'arubawlc',
+        fail: `wlan ssid-profile "corp"
+   opmode wpa2-aes
+!
+`,
+        pass: `wlan ssid-profile "corp"
+   essid "Corp"
+   opmode wpa2-aes
+!
+`,
+    },
+    'ARUWLC-VAP-001': {
+        vendor: 'arubawlc',
+        fail: `wlan virtual-ap "corp"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+        pass: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+    },
+    'ARUWLC-VAP-002': {
+        vendor: 'arubawlc',
+        fail: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   vlan 10
+!
+`,
+        pass: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+    },
+    'ARUWLC-VAP-003': {
+        vendor: 'arubawlc',
+        fail: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+!
+`,
+        pass: `wlan virtual-ap "corp"
+   aaa-profile "corp-aaa"
+   ssid-profile "corp"
+   vlan 10
+!
+`,
+    },
+    'ARUWLC-AAA-001': {
+        vendor: 'arubawlc',
+        fail: `aaa authentication-server radius "rad1"
+   key ********
+!
+`,
+        pass: `aaa authentication-server radius "rad1"
+   host 192.0.2.20
+   key ********
+!
+`,
+    },
+    'ARUWLC-AAA-002': {
+        vendor: 'arubawlc',
+        fail: `aaa authentication-server radius "rad1"
+   host 192.0.2.20
+!
+`,
+        pass: `aaa authentication-server radius "rad1"
+   host 192.0.2.20
+   key ********
+!
+`,
+    },
+    'ARUWLC-AAA-003': {
+        vendor: 'arubawlc',
+        fail: `aaa server-group "corp-sg"
+   allow-fail-through
+!
+`,
+        pass: `aaa server-group "corp-sg"
+   auth-server rad1
+   allow-fail-through
+!
+`,
+    },
+    'ARUWLC-AP-001': {
+        vendor: 'arubawlc',
+        fail: `ap-group "campus"
+   regulatory-domain-profile "AU"
+!
+`,
+        pass: `ap-group "campus"
+   virtual-ap "corp"
+   regulatory-domain-profile "AU"
+!
+`,
+    },
+    'ARUWLC-AP-002': {
+        vendor: 'arubawlc',
+        fail: `ap-group "campus"
+   virtual-ap "corp"
+!
+`,
+        pass: `ap-group "campus"
+   virtual-ap "corp"
+   regulatory-domain-profile "AU"
+!
+`,
+    },
+    'ARUWLC-RF-002': {
+        vendor: 'arubawlc',
+        fail: `rf dot11a-radio-profile "a-radio"
+   beacon-period 100
+!
+`,
+        pass: `rf dot11a-radio-profile "a-radio"
+   arm-profile "arm-default"
+   beacon-period 100
+!
+`,
+    },
     'ARU-WLC-001': {
         vendor: 'arubawlc',
         fail: `control-plane-security
@@ -8312,13 +8576,13 @@ exit`,
     'AOSSW-SEC-004': {
         vendor: 'aosswitch',
         fail: `include-credentials
-radius-server host 10.0.0.20 key "radhost"
+radius-server host 192.0.2.20 key "radhost"
 tacacs-server key "tacglobal"
 `,
         failCount: 2,
         pass: `include-credentials
 encrypt-credentials
-radius-server host 10.0.0.20 encrypted-key "U2FsdGVkX1RADhostkey000000="
+radius-server host 192.0.2.20 encrypted-key "U2FsdGVkX1RADhostkey000000="
 tacacs-server encrypted-key "U2FsdGVkX1TACglobalkey0000="
 `,
     },
@@ -8375,6 +8639,7 @@ interface 1/1/1
 `,
         pass: `hostname core-sw-01
 ntp server 192.0.2.1
+ntp enable
 interface 1/1/1
     no shutdown
 `,
@@ -8416,6 +8681,46 @@ interface 1/1/1
 aaa authentication login default group tacacs local
 interface 1/1/1
     no shutdown
+`,
+    },
+    // ---- Aruba: shared SNMP community, Telnet and server key checks
+    'ARU-SEC-002': {
+        vendor: 'aoscx',
+        fail: `hostname core-sw-01
+snmp-server vrf mgmt
+snmp-server community public
+interface 1/1/1
+    no shutdown
+`,
+        pass: `hostname core-sw-01
+snmp-server vrf mgmt
+snmp-server community ops-ro
+interface 1/1/1
+    no shutdown
+`,
+    },
+    'ARU-SEC-003': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+no telnet-server
+`,
+    },
+    'ARU-RAD-001': {
+        vendor: 'aoscx',
+        fail: `radius-server host 192.0.2.30 vrf mgmt
+`,
+        pass: `radius-server host 192.0.2.30 key ciphertext AQBapQ== vrf mgmt
+`,
+    },
+    'ARU-TAC-001': {
+        vendor: 'aoscx',
+        fail: `tacacs-server host 192.0.2.30 vrf mgmt
+`,
+        pass: `tacacs-server host 192.0.2.30 key ciphertext AQBapQ== vrf mgmt
 `,
     },
     'AOSSW-SEC-003': {
@@ -8474,6 +8779,49 @@ module 1 type j9728a
 timesync sntp
 sntp unicast
 sntp server priority 1 192.0.2.1
+`,
+    },
+    'AOSSW-L2-001': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+vlan 10
+   untagged 1-4
+   exit
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+vlan 10
+   name "USERS"
+   untagged 1-4
+   exit
+`,
+    },
+    'AOSSW-L2-002': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+vlan 20
+   name "SPARE"
+   exit
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+vlan 20
+   name "SPARE"
+   tagged 24
+   exit
+`,
+    },
+    'AOSSW-TRUNK-001': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+module 1 type j9728a
+trunk 23-24 trk1 trunk
+`,
+        pass: `hostname "SW1"
+module 1 type j9728a
+trunk 23-24 trk1 lacp
 `,
     },
 };

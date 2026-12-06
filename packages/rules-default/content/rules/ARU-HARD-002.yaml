@@ -1,2 +1,18 @@
-title: "Password complexity must be enabled"
+title: "Password complexity should be enabled, with length 12 or more and no class count of 0"
+checks: |
+  Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line) for a top-level `password complexity` block. Without one, including when the line is `no password complexity`, the rule reports an `error` at the first line, marked absent. A block with no `enable` line gets an `error` on the block.
+
+  With `enable`, it reports a `warning` on the `minimum-length` line when the value is below 12 or not a number, or on the block when there is no `minimum-length` line (the default is 8). It also reports a `warning` on each `lowercase-count`, `uppercase-count`, `numeric-count` or `special-char-count` line set to 0. A `disable` line in the block is not read when `enable` is there too, and neither are `history-count`, `position-changes` or `adjacent-char-type-count`.
+
+  The 12-character threshold is SentriFlow's own. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 gives 8 as the default and recommends only that you keep every value at or above its default (pp. 31-32). Only `minimum-length` is compared, not the larger effective minimum that the guide works out from `position-changes` and the four class counts (pp. 32-33). The guide also says password complexity applies only to local accounts; for logins through Terminal Access Controller Access-Control System Plus (TACACS+) or Remote Authentication Dial-In User Service (RADIUS), it suggests setting up matching rules on the server, as far as the server supports them (p. 31).
+why: |
+  Password complexity makes the switch refuse a new local password that does not meet the rules you set. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says the feature is off until you add `enable` in the `password complexity` context, and that it judges only passwords set after that: passwords already in place keep working until they are changed.
+
+  Once enabled with its default values, it asks for at least 8 characters, with at least one lowercase letter, one uppercase letter, one digit and one special character, and it rejects a password that matches one of the previous 5. While it is on, passwords must be typed in plain text, and the switch refuses a password given in ciphertext form.
+sources:
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): password complexity, pp. 31-34"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  date: 2026-12-05
 topic: password-complexity

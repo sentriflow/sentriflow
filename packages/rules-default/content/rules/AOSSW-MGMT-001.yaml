@@ -1,1 +1,4 @@
-title: "Management VLAN should have IP address"
+title: "Management VLAN IP address check that never reports a finding"
+checks: |
+  Reads each `vlan <n>` block on Aruba AOS-Switch and looks for a line starting with `ip address`. Every branch passes: a VLAN with an address passes as having a management address, and a VLAN without one passes too. The rule does not read which VLAN is meant for management, so it never reports a finding.
+knownIssue: "This rule currently never reports a finding: it always passes. A fix is planned."

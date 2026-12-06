@@ -1,2 +1,14 @@
-title: "Login lockout must be configured"
+title: "Login attempts should be limited to 5 or fewer with limit-login-attempts"
+checks: |
+  Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line) for the first top-level line starting with `aaa authentication limit-login-attempts`. Without one, including when the line is `no aaa authentication limit-login-attempts ...`, the rule reports a `warning` at the first line, marked absent. With one, it reports a `warning` on that line when the number of attempts is above 5, missing or not a number; 5 or fewer passes. The guide accepts 1 to 10 attempts (p. 959), so the limit of 5 is SentriFlow's own. `lockout-time` is not read, and neither is `aaa authentication console-login-attempts`, the separate limit for the console (p. 958).
+
+  HPE's AOS-CX 10.13 guides say this command limits failed local logins over SSH, REST and Telnet, and that it can be used only while no interface authenticates through Terminal Access Controller Access-Control System Plus (TACACS+) or Remote Authentication Dial-In User Service (RADIUS) servers: once the limit is set, those servers cannot be used for authentication (CLI guide for the 9300, p. 959; Security Guide for the 6200, 6300 and 6400, p. 88). The rule does not read login authentication. A switch that sends logins to such a server, as ARU-AAA-001 asks, therefore gets this `warning`, and a configuration with both lines passes both rules, although the guides say the two cannot work together.
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): aaa authentication limit-login-attempts, p. 959"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): aaa authentication console-login-attempts, p. 958"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): aaa authentication limit-login-attempts, p. 88"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
 topic: login-lockout
+knownIssue: "This rule asks every AOS-CX switch for login attempt limiting, although HPE's AOS-CX 10.13 guides say the limit can be used only while no TACACS+ or RADIUS server authenticates logins (CLI guide p. 959, Security Guide p. 88)."
