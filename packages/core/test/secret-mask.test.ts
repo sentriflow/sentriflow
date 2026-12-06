@@ -736,3 +736,145 @@ describe('the default SNMP communities public and private are shown', () => {
     expect(text).not.toContain('S3cretComm');
   });
 });
+
+describe('every masking path agrees on nested passwords and VRP option names', () => {
+  const HASH = '0123456789abcdef0123456789abcdef01234567';
+  const paths = (line: string, context?: { snmp?: boolean; nested?: boolean }) => ({
+    text: maskSecretText(line, context),
+    words: maskSecretWords(line, context),
+    spans: secretSpans(line, context).map((s) => line.slice(s.start, s.end)),
+  });
+
+  test('N1: a line password that is not indented, sanitiser (both keepText values) and engine', () => {
+    const cases: Array<[string, string]> = [
+      ['cisco-ios', 'hostname r1\nline vty 0 4\npassword all\nlogin\n'],
+      ['cisco-ios', 'hostname r1\nline con 0\npassword complexity\n'],
+      ['arista-eos', 'hostname r1\nmanagement console\npassword all\n'],
+      ['cisco-nxos', 'hostname r1\nline vty\npassword all\n'],
+      ['cisco-nxos', 'hostname r1\nline console\nexec-timeout 5\npassword complexity\n'],
+    ];
+    for (const [vendor, config] of cases) {
+      const word = /password (\w+)/.exec(config)?.[1] ?? '';
+      for (const keepText of [false, true]) {
+        const out = sanitizeConfig(config, { vendorId: vendor, keepText }).text;
+        expect(out, `${vendor} keepText=${keepText}`).not.toMatch(new RegExp(`password ${word}\\b`));
+      }
+      const results = new RuleEngine().run(parse(vendor, config), [echo]).filter((r) => r.nodeId.startsWith('password'));
+      expect(results.length, vendor).toBeGreaterThan(0);
+      for (const r of results) {
+        expect(r.nodeId).toBe(`password ${M}`);
+        expect(r.message).not.toMatch(new RegExp(`\\b${word}\\b`));
+      }
+    }
+  });
+
+  test('N1: nested context in every path; top level and an NX-OS file without line sections keep the word', () => {
+    for (const line of ['password all', 'password complexity', 'password encryption aes']) {
+      const p = paths(line, { nested: true });
+      expect(p.text).toBe(`password ${M}`);
+      expect(p.words).not.toBe(line);
+      expect(p.spans.length).toBeGreaterThan(0);
+    }
+    expect(sanitizeConfig('hostname r1\npassword strength-check\n', { vendorId: 'cisco-nxos' }).text).toContain('password strength-check');
+    expect(sanitizeConfig('password complexity\n    minimum-length 8\n', { vendorId: 'aruba-aoscx' }).text).toContain('password complexity');
+    expect(sanitizeConfig('password all\n', { vendorId: 'aruba-aosswitch' }).text).toBe('password all\n');
+  });
+
+  test('N2: a plain VRP line with an option word after read|write masks both words in every path', () => {
+    for (const option of ['version', 'clients', 'authorization', 'acl', 'read-only', 'view']) {
+      const line = `snmp-agent community read ${option}`;
+      const p = paths(line);
+      expect(p.text, option).toBe(`snmp-agent community ${M}`);
+      expect(p.words, option).toBe(`snmp-agent community ${M} ${M}`);
+      expect(p.spans, option).toContain(option);
+      const inSection = paths(` community write ${option}`, { snmp: true });
+      expect(inSection.words, option).toBe(` community ${M} ${M}`);
+      expect(inSection.spans, option).toContain(option);
+      const out = sanitizeConfig(`${line}\n`, { vendorId: 'huawei-vrp' }).text;
+      expect(out, option).not.toMatch(new RegExp(`community \\S+ ${option}\\b`));
+      const echoed = JSON.stringify(new RuleEngine().run(parse('huawei-vrp', `${line}\n`), [echo]));
+      expect(echoed, option).not.toMatch(new RegExp(`\\b${option}\\b`));
+    }
+  });
+
+  test('N3: nested output masks at least what top-level output masks', () => {
+    const hashLine = ` password operator sha1 ${HASH}`;
+    for (const context of [undefined, { nested: true }]) {
+      const p = paths(hashLine, context);
+      expect(p.text).not.toContain(HASH);
+      expect(p.words).not.toContain(HASH);
+      expect(p.spans).toContain(HASH);
+    }
+    const plain = paths(' password manager hunter2pass');
+    expect(plain.text).not.toContain('hunter2pass');
+    expect(plain.words).not.toContain('hunter2pass');
+    expect(plain.spans).toContain('hunter2pass');
+    const results = new RuleEngine().run(parse('cisco-ios', 'line vty 0 4\n password manager hunter2pass\n'), [echo]);
+    expect(JSON.stringify(results)).not.toContain('hunter2pass');
+    for (const keepText of [false, true]) {
+      expect(sanitizeConfig(' password operator hunter2pass\n', { vendorId: 'aruba-aosswitch', keepText }).text).not.toContain('hunter2pass');
+      expect(sanitizeConfig('line vty 0 4\n password manager hunter2pass\n', { vendorId: 'cisco-ios', keepText }).text).not.toContain('hunter2pass');
+    }
+  });
+
+  test('N2: a quoted access word as the name, then a word that is not an option: both masked', () => {
+    for (const line of [` community "read" ${HASH}`, `community "write" ${HASH}`]) {
+      const p = paths(line, { snmp: true });
+      expect(p.text).not.toContain(HASH);
+      expect(p.words).not.toContain(HASH);
+      expect(p.spans).toContain(HASH);
+    }
+    // before an option word the quoted name stands alone (SR OS `community "read" rwa version both`)
+    expect(maskSecretWords('community "read" rwa version both', { snmp: true })).toBe(`community "${M}" rwa version both`);
+  });
+
+  test('survivors: negated VRP form only right after snmp-agent or first in its section', () => {
+    expect(maskSecretText('no snmp-server community write network', { snmp: true })).toBe(`no snmp-server community ${M}`);
+  });
+
+  test('survivors: nested is kept for a line password in an SNMP section', () => {
+    const ids = new RuleEngine()
+      .run(parse('cisco-nxos', 'snmp-server x\n  password all\n'), [echo])
+      .map((r) => r.nodeId)
+      .filter((id) => id.startsWith('password'));
+    expect(ids).toEqual([`password ${M}`]);
+  });
+
+  test('survivors: a quoted chained keyword or mode word is a value', () => {
+    expect(maskSecretText('pre-shared-key "key" Example-Key-1')).toBe(`pre-shared-key ${M}`);
+    expect(maskSecretText('authentication-mode sha "privacy-mode" des56')).toBe(`authentication-mode sha ${M}`);
+  });
+});
+
+describe('nested reaches every child the result masker walks', () => {
+  // Hand-built trees: the shapes no shipped parser writes for a line password, but the walk must still pass position down
+  const node = (id: string, line: number, type: ConfigNode['type'], children: ConfigNode[] = []): ConfigNode => ({
+    id,
+    type,
+    rawText: id,
+    params: id.split(' '),
+    children,
+    source: 'base',
+    loc: { startLine: line, endLine: line },
+    indent: 0,
+  });
+  const idsOf = (tree: ConfigNode[]): string[] =>
+    new RuleEngine()
+      .run(tree, [echo])
+      .map((r) => r.nodeId)
+      .filter((id) => id.startsWith('password'));
+
+  test('below a comment', () => {
+    expect(idsOf([node('! line vty 0 4', 0, 'comment', [node('password all', 1, 'command')])])).toEqual([`password ${M}`]);
+  });
+
+  test('below a section whose own line holds a value', () => {
+    expect(idsOf([node('username admin password 0 Example-Key-1 {', 0, 'section', [node('password all', 1, 'command')])])).toEqual([
+      `password ${M}`,
+    ]);
+  });
+
+  test('below a bare secret keyword', () => {
+    expect(idsOf([node('secret', 0, 'section', [node('password all', 1, 'command')])])).toEqual([`password ${M}`]);
+  });
+});

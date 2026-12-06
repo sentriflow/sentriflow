@@ -356,6 +356,11 @@ interface LineScan {
   nested: boolean;
   /** The line has an `snmp...` word (worked out on first use). */
   snmpLine?: boolean;
+  /**
+   * Set by `valueAfter` when a plain VRP line reads `read|write` as the name because an option word
+   * follows it (`snmp-agent community read view`): the reading is unsure, so that word is a value too.
+   */
+  alsoValue?: number;
 }
 
 const hasSnmpWord = (scan: LineScan): boolean => (scan.snmpLine ??= scan.tokens.some((t) => isSnmpWord(t.word)));
@@ -444,7 +449,12 @@ const valueAfter = (scan: LineScan, i: number): number => {
         : word === 'community' && ((i === 1 && snmp === true) || (i === 2 && tokens[1]?.word === 'snmp-agent'));
     // `read|write` is the name when quoted, before an option (`community read acl 2001`, `community read ro`),
     // or alone after `undo`/`no` (`undo snmp-agent community read`)
-    const name = next.quoted || COMMUNITY_OPTIONS.has(tokens[i + 2]?.word ?? '') || (lead === 1 && i + 2 >= tokens.length);
+    const option = COMMUNITY_OPTIONS.has(tokens[i + 2]?.word ?? '');
+    const name = next.quoted || option || (lead === 1 && i + 2 >= tokens.length);
+    // On a plain VRP line the access word is required, so a `read|write` read as the name may be the access
+    // word, and the word after it the name: mask both (`community read view`, `community "read" <v>`)
+    const access = nextWord === 'read' || nextWord === 'write';
+    if (vrp && lead === 0 && access && tokens[i + 2] && (next.quoted ? !option : option)) scan.alsoValue = i + 2;
     if (vrp && !name) skip = SKIP_VRP_COMMUNITY;
     else {
       skip = SKIP_NONE;
@@ -648,13 +658,22 @@ const findValues = (line: string, context: SecretLineContext, firstOnly = false)
       continue;
     }
     if (!mayStartSecret(token.word)) continue;
+    scan.alsoValue = undefined;
     const v = valueAfter(scan, i);
     if (v >= 0 && v < tokens.length) {
       // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
       const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
       const at = tokens[v]?.start ?? 0;
       if (!isDefault(isCommunityKeyword, v, at)) values.push({ at, token: v, setting: false, community: isCommunityKeyword });
-      i = v;
+      let last = v;
+      // A nested `password <level> ... <v>` masks at least what the top-level reading masks
+      const top = scan.nested && token.word === 'password' && i === 0 ? valueAfter({ ...scan, nested: false }, i) : -1;
+      const more = [scan.alsoValue ?? -1, top].filter((m) => m > v && m < tokens.length);
+      for (const m of more) {
+        values.push({ at: tokens[m]?.start ?? 0, token: m, setting: false, community: isCommunityKeyword });
+        last = Math.max(last, m);
+      }
+      i = last;
     }
   }
   values.sort((a, b) => a.at - b.at);
@@ -1236,6 +1255,14 @@ interface NodeScope {
 
 const SNMP_SECTION = /(?:^|[\s/])snmp/i;
 
+/**
+ * Sections whose body holds a line password (`line vty 0 4` > `password <v>`). In a file that is not
+ * indented a parser that nests by indentation (NX-OS) may leave the password at top level, so every
+ * top-level statement after one is taken as nested: a password policy or user-level word after it
+ * is masked (fail closed).
+ */
+const LINE_SECTION = /^(?:line\s|management\s+console\b)/i;
+
 const contextOf = (scope: NodeScope | undefined): SecretLineContext => {
   if (!scope) return {};
   return scope.snmp ? { snmp: true, nested: scope.nested } : { nested: scope.nested };
@@ -1251,18 +1278,22 @@ const isXmlText = (raw: string): boolean => raw.trimStart().startsWith('<');
  */
 const walkSecretScopes = (nodes: readonly ConfigNode[], visit: (node: ConfigNode, scope: NodeScope) => void): void => {
   const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean, nested: boolean): void => {
+    /** A top-level `line vty` was seen: the statements after it may be its body. */
+    let afterLine = false;
     for (const node of list) {
       const inSnmp = snmp || (node.type !== 'comment' && SNMP_SECTION.test(node.id));
-      visit(node, { snmp: inSnmp, whole, nested });
+      const here = nested || afterLine;
+      visit(node, { snmp: inSnmp, whole, nested: here });
+      if (!nested && node.type !== 'comment' && LINE_SECTION.test(node.id)) afterLine = true;
       if (node.children.length === 0) continue;
       // Children of a real node sit inside a section; the virtual root's are top level
-      const below = nested || node.type !== 'virtual_root';
+      const below = here || node.type !== 'virtual_root';
       if (node.type === 'comment') {
         walk(node.children, inSnmp, false, below);
       } else if (whole || isBareKeyword(node.id, inSnmp)) {
         // `secret {` > `<value>`
         walk(node.children, inSnmp, true, below);
-      } else if (node.loc && secretValueOffset(node.id, contextOf({ snmp: inSnmp, whole, nested })) >= 0) {
+      } else if (node.loc && secretValueOffset(node.id, contextOf({ snmp: inSnmp, whole, nested: here })) >= 0) {
         // Children cut from the section's own source line belong to its value (SR OS `secret "a" {` > `b"`)
         const line = node.loc.startLine;
         for (const child of node.children) walk([child], inSnmp, child.loc?.startLine === line, below);
@@ -1292,6 +1323,18 @@ export const lineSecretContexts = (nodes: readonly ConfigNode[]): Map<number, { 
     } else {
       lines.set(node.loc.startLine, { snmp: scope.snmp, whole: scope.whole });
     }
+  });
+  return lines;
+};
+
+/**
+ * The 0-based source lines that sit inside a section (`SecretLineContext.nested`), as the result masker
+ * reads them: a line is nested when any node that starts on it is.
+ */
+export const nestedSecretLines = (nodes: readonly ConfigNode[]): Set<number> => {
+  const lines = new Set<number>();
+  walkSecretScopes(nodes, (node, scope) => {
+    if (node.type !== 'virtual_root' && node.loc && scope.nested) lines.add(node.loc.startLine);
   });
   return lines;
 };

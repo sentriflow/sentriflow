@@ -229,6 +229,8 @@ export class Analyser {
   #policy: readonly Span[] = NO_POLICY;
   /** The line just analysed is a statement of its own, not a comment or the body of a block. */
   #statementLine = false;
+  /** The line being analysed sits inside a section, as the result masker reads it (`nestedSecretLines`). */
+  #nested = false;
 
   constructor(texts: readonly string[], structure: Structure, vendorId: string | undefined, quotesRunOn: boolean, keepText: boolean) {
     this.#texts = texts;
@@ -346,6 +348,7 @@ export class Analyser {
     const head = to < text.length ? text.slice(0, to) : text;
     const parents = this.#structure.parents.get(i) ?? NO_PARENTS;
     const scope = this.#structure.contexts.get(i);
+    this.#nested = this.#structure.nested.has(i);
     if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope?.snmp === true)) return claims;
     if (isHexDump(text)) {
       claims.add(0, text.length, 'secret', 'hex');
@@ -455,11 +458,14 @@ export class Analyser {
   /** Rule 2: the secret spans of a statement; on a `whole` line every token is one (ruling A2). */
   #secrets(claims: LineClaims, text: string, snmp: boolean, whole: boolean, policy: readonly Span[]): void {
     this.#policy = policy;
+    // Inside a section (`line vty 0 4` > `password all`) the word after `password` is the password; unknown, an
+    // indented line counts as nested (`SecretLineContext.nested`)
+    const nested = this.#nested ? true : undefined;
     if (whole) {
       // A line below a bare keyword is a value, every word of it (ruling A2). The one exception is a
       // keyword that names a value of the line itself (`pre-shared-key {` > `ckn <v>; cak "<v>";`):
       // the tables know the word and find its value after it, so the word is configuration.
-      const context = snmp ? { snmp: true } : {};
+      const context = { ...(snmp ? { snmp: true } : {}), ...(nested ? { nested } : {}) };
       const own = secretSpans(text, context);
       const tokens = tokenize(text);
       // `key {` > `file <name>`: the word names what follows it
@@ -481,7 +487,7 @@ export class Analyser {
     // `name="..."` is the attribute of an element, not the `name=` setting of an SNMP statement: the
     // one span the tables read from it is dropped. Every other span stands.
     const markup = text.trimStart().startsWith('<');
-    const spans = markup ? markupSpans(text, snmp) : secretSpans(text, snmp ? { snmp: true } : {});
+    const spans = markup ? markupSpans(text, snmp) : secretSpans(text, { ...(snmp ? { snmp: true } : {}), ...(nested ? { nested } : {}) });
     for (let k = 0; k < spans.length; k++) {
       const span = spans[k];
       if (!span) continue;
