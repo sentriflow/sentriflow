@@ -689,6 +689,12 @@ describe('Cloudflare Pages files', () => {
       '/terms /legal/ 301',
       '/cookies /privacy/ 301',
       '/portal/signup / 301',
+      '/portal / 301',
+      '/portal/* / 301',
+      '/customer / 301',
+      '/customer/* / 301',
+      '/pricing /about/ 301',
+      '/pricing/ /about/ 301',
       '/discord https://github.com/sentriflow/sentriflow/discussions 302',
       '/github https://github.com/sentriflow/sentriflow 302',
       '/vscode https://marketplace.visualstudio.com/items?itemName=sentriflow.sentriflow-vscode 302',
@@ -698,6 +704,31 @@ describe('Cloudflare Pages files', () => {
     ]) {
       expect(lines).toContain(want);
     }
+  });
+
+  test('every internal redirect target is a page the build produces, and no source shadows one', () => {
+    const rules = read('_redirects')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('/'))
+      .map((l) => l.split(/\s+/));
+    expect(rules.length).toBeGreaterThan(0);
+    const isFile = (p: string): boolean => existsSync(p) && statSync(p).isFile();
+    for (const [from = '', to = '', status = ''] of rules) {
+      expect({ from, status: ['301', '302'].includes(status) }).toEqual({ from, status: true });
+      if (!from.includes('*')) expect({ from, shadows: isFile(join(DIST, pageFile(from))) }).toEqual({ from, shadows: false });
+      if (/^https?:\/\//.test(to)) continue;
+      expect({ from, to, built: to.startsWith('/') && isFile(join(DIST, pageFile(to))) }).toEqual({ from, to, built: true });
+    }
+  });
+
+  test('the old pricing address lands on a page that says SentriFlow is free and open source', () => {
+    const lines = read('_redirects').split(/\r?\n/).map((l) => l.trim());
+    expect(lines).toContain('/pricing /about/ 301');
+    const about = decode(read('about/index.html')).replace(/\s+/g, ' ');
+    expect(about).toContain('SentriFlow is free and open source.');
+    expect(about).toContain('Apache-2.0');
+    expect(about).toContain('none of them needs an account or a sign-up');
   });
 
   test('_redirects no longer sends rule addresses to the docs', () => {
