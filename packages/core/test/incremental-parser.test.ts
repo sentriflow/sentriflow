@@ -307,11 +307,12 @@ interface GigabitEthernet0/1
   });
 });
 
+// The work of an edit is counted, not timed: a small change reparses at most
+// the two sections around it, never the whole document. The time check is in
+// incremental-parser.timing.test.ts.
 describe('IncrementalParser Performance', () => {
-  test('incremental parse should be faster than full parse for small changes', () => {
-    const parser = new IncrementalParser();
-
-    // Generate a large config
+  /** 50 interface blocks of 4 lines. */
+  const interfaceLines = (): string[] => {
     const lines: string[] = [];
     for (let i = 0; i < 50; i++) {
       lines.push(`interface GigabitEthernet0/${i}`);
@@ -319,61 +320,47 @@ describe('IncrementalParser Performance', () => {
       lines.push(` ip address 10.${Math.floor(i / 256)}.${i % 256}.1 255.255.255.0`);
       lines.push('!');
     }
-    const content1 = lines.join('\n');
+    return lines;
+  };
 
-    // Make a small change in the middle
-    lines[50] = ' description Modified Link 12';
-    const content2 = lines.join('\n');
+  test('incremental parse should be faster than full parse for small changes', () => {
+    const parser = new IncrementalParser();
+    const lines = interfaceLines();
 
     // Full parse (first time)
-    const fullStart = performance.now();
-    parser.parse('doc1', content1, 1);
-    const fullTime = performance.now() - fullStart;
+    parser.parse('doc1', lines.join('\n'), 1);
+    expect(parser.getLastStats()?.fullParse).toBe(true);
 
-    // Incremental parse (small change)
-    const incStart = performance.now();
-    parser.parse('doc1', content2, 2);
-    const incTime = performance.now() - incStart;
-
+    // Make a small change in the middle: an incremental parse
+    lines[50] = ' description Modified Link 12';
+    parser.parse('doc1', lines.join('\n'), 2);
     const stats = parser.getLastStats();
-    console.log(
-      `Full parse: ${fullTime.toFixed(2)}ms, ` +
-        `Incremental: ${incTime.toFixed(2)}ms, ` +
-        `Speedup: ${(fullTime / incTime).toFixed(1)}x, ` +
-        `Full reparse: ${stats?.fullParse}, ` +
-        `Sections reparsed: ${stats?.sectionsReparsed ?? 'N/A'}`
-    );
-
-    // Verify the parser completed successfully
     expect(stats).not.toBeNull();
     expect(stats?.parseTimeMs).toBeGreaterThanOrEqual(0);
+    expect(stats?.fullParse).toBe(false);
+    expect(stats?.sectionsReparsed).toBeLessThanOrEqual(2);
   });
 
   test('should handle rapid sequential edits efficiently', () => {
     const parser = new IncrementalParser();
+    const lines = interfaceLines();
+    parser.parse('doc1', lines.join('\n'), 1);
 
-    let content = `
-interface GigabitEthernet0/0
- description Original
- ip address 10.0.0.1 255.255.255.0
-`;
-
-    // Simulate typing - many rapid small edits
-    const editCount = 20;
-    const times: number[] = [];
-
+    // Simulate typing: 50 small edits, one in each interface
+    const editCount = 50;
+    const stats: Array<{ edit: number; fullParse?: boolean; sectionsReparsed?: number }> = [];
     for (let i = 0; i < editCount; i++) {
-      const start = performance.now();
-      content = content.replace('Original', `Edit ${i}`);
-      parser.parse('doc1', content, i + 1);
-      times.push(performance.now() - start);
+      lines[4 * i + 1] = ` description Edit ${i}`;
+      parser.parse('doc1', lines.join('\n'), i + 2);
+      const last = parser.getLastStats();
+      stats.push({ edit: i, fullParse: last?.fullParse, sectionsReparsed: last?.sectionsReparsed });
     }
 
-    const avgTime = times.reduce((a, b) => a + b, 0) / times.length;
-    console.log(`Average parse time over ${editCount} edits: ${avgTime.toFixed(2)}ms`);
-
-    // Each parse should be fast (under 50ms for small content)
-    expect(avgTime).toBeLessThan(50);
+    expect(stats).toHaveLength(editCount);
+    for (const s of stats) {
+      expect(s).toMatchObject({ edit: s.edit, fullParse: false });
+      expect(s.sectionsReparsed).toBeLessThanOrEqual(2);
+    }
   });
 });
 

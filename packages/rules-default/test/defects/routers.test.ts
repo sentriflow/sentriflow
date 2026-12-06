@@ -5,10 +5,10 @@
 // behaviour around it, with the full message, level and line of every outcome.
 
 import { describe, expect, test } from 'bun:test';
-import { NokiaSROSSchema, applySuppressions, parseInlineDirectives } from '@sentriflow/core';
+import { NokiaSROSSchema, RuleEngine, applySuppressions, parseInlineDirectives } from '@sentriflow/core';
 import { allRules } from '../../src/index';
-import { runExample, type ExampleVendor } from '../../examples';
-import { scalingRatio } from '../../../core/test/helpers/timing';
+import { parseExample, runExample, type ExampleVendor } from '../../examples';
+import { countingTree, expectLinearWork } from '../../../core/test/helpers/work-counter';
 import { defectSuite, type DefectCase } from './cases';
 
 const ruleOf = (id: string) => {
@@ -515,26 +515,25 @@ exit`;
 // ---- Linear time ------------------------------------------------------------
 
 describe('Nokia rules are linear in the configuration', () => {
-    const ratio = (id: string, build: (n: number) => string): number => {
+    /** Tree reads at 1,000 and 4,000 repetitions. */
+    const expectLinear = (id: string, build: (n: number) => string): void => {
         const rule = ruleOf(id);
-        const small = build(1000);
-        const large = build(4000);
-        return scalingRatio(
-            () => runExample(rule, 'nokia', small),
-            () => runExample(rule, 'nokia', large),
-            7
-        ).ratio;
+        expectLinearWork((n) => {
+            const counted = countingTree(parseExample('nokia', build(n)));
+            new RuleEngine().run(counted.nodes, [rule]);
+            return counted.reads();
+        }, 1000);
     };
     test('NOKIA-MGMT-002 with many system sections', () => {
         const build = (n: number) =>
             `configure\n${Array.from({ length: n }, () => '    system\n        security\n            telnet-server\n        exit\n    exit\n').join('')}exit`;
-        expect(ratio('NOKIA-MGMT-002', build)).toBeLessThan(12);
-    });
+        expectLinear('NOKIA-MGMT-002', build);
+    }, 30_000);
     test('NOKIA-SYS-003 with many ntp blocks', () => {
         const build = (n: number) =>
             `configure\n    system\n        name "PE1"\n${Array.from({ length: n }, () => '        time\n            ntp\n                shutdown\n            exit\n        exit\n').join('')}    exit\nexit`;
-        expect(ratio('NOKIA-SYS-003', build)).toBeLessThan(12);
-    });
+        expectLinear('NOKIA-SYS-003', build);
+    }, 30_000);
 });
 
 // ---- MIK-SEC-010 ------------------------------------------------------------

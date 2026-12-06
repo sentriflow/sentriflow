@@ -447,26 +447,22 @@ describe('PAN-OS XML: parser safety', () => {
         `<application><member>ssl</member><member>web-browsing</member></application><action>allow</action></entry>`
     ).join('\n');
     const xml = `<config><devices><entry name="localhost.localdomain"><vsys><entry name="vsys1"><rulebase><security><rules>\n${rules}\n</rules></security></rulebase></entry></vsys></entry></devices></config>`;
-    const start = performance.now();
+    // The time check is in xml-format.timing.test.ts.
     const ast = parse(xml);
-    expect(performance.now() - start).toBeLessThan(2000);
     expect(find(ast, 'r4999')?.loc.startLine).toBe(5000);
   });
 });
 
 describe('PAN-OS XML: hostile input is read in linear time', () => {
   // Each input took seconds or minutes when some step of the reader was
-  // quadratic in its length; linear reading takes a few milliseconds.
-  const timed = (text: string): { ms: number; parser: SchemaAwareParser; ast: ConfigNode[] } => {
+  // quadratic in its length. The time checks are in xml-format.timing.test.ts.
+  const read = (text: string): { parser: SchemaAwareParser; ast: ConfigNode[] } => {
     const p = parser();
-    const start = performance.now();
-    const ast = p.parse(text);
-    return { ms: performance.now() - start, parser: p, ast };
+    return { parser: p, ast: p.parse(text) };
   };
 
   it('a run of `<` characters', () => {
-    const { ms, parser: p } = timed('<config>' + '<'.repeat(200_000));
-    expect(ms).toBeLessThan(1000);
+    const { parser: p } = read('<config>' + '<'.repeat(200_000));
     expect(p.getWarnings().map((w) => w.code)).toContain('XML_MALFORMED');
   });
 
@@ -482,8 +478,7 @@ describe('PAN-OS XML: hostile input is read in linear time', () => {
 
   it('end tags that match no open element, over a deep stack', () => {
     const n = 50_000;
-    const { ms, parser: p } = timed('<config>' + '<a>'.repeat(n) + '</x>'.repeat(n));
-    expect(ms).toBeLessThan(1000);
+    const { parser: p } = read('<config>' + '<a>'.repeat(n) + '</x>'.repeat(n));
     expect(p.getWarnings().map((w) => w.code)).toEqual(['XML_MALFORMED']);
   });
 
@@ -495,8 +490,7 @@ describe('PAN-OS XML: hostile input is read in linear time', () => {
   });
 
   it('a long whitespace run in a value', () => {
-    const { ms, ast } = timed('<config><a>' + ' '.repeat(200_000) + 'x</a></config>');
-    expect(ms).toBeLessThan(1000);
+    const { ast } = read('<config><a>' + ' '.repeat(200_000) + 'x</a></config>');
     expect(find(ast, 'a x')).toBeDefined();
   });
 

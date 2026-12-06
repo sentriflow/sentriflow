@@ -91,12 +91,11 @@ describe('quoted values hide the text inside them', () => {
         expect(parseProperty(text, 'remote.y')).toBeUndefined();
     });
 
+    // The time check is in mikrotik-helpers.timing.test.ts.
     test('long runs of quotes and backslashes stay fast', () => {
-        const start = Date.now();
-        parseProperty('add .a=1 ' + '"'.repeat(40000) + ' x=1', 'x');
+        expect(parseProperty('add .a=1 ' + '"'.repeat(40000) + ' x=1', 'x')).toBe('1');
         parseProperty('add comment="' + '\\'.repeat(50001), 'comment');
         hasProperty('add comment="' + 'a disabled=yes '.repeat(5000), 'disabled');
-        expect(Date.now() - start).toBeLessThan(500);
     });
 });
 

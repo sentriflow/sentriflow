@@ -8,7 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { ArubaAOSSwitchSchema, RuleEngine, applySuppressions, parseInlineDirectives, ruleAppliesToVendor } from '@sentriflow/core';
 import { allRules } from '../../src/index';
 import { parseExample, runExample, type ExampleVendor } from '../../examples';
-import { scalingRatio } from '../../../core/test/helpers/timing';
+import { countingTree, expectLinearWork } from '../../../core/test/helpers/work-counter';
 import { defectSuite, type DefectCase } from './cases';
 
 const ruleOf = (id: string) => {
@@ -756,13 +756,11 @@ describe('NET-IP-001: vendors it runs on', () => {
                 (_, i) => `interface Ethernet${i}\n ip address 198.51.100.${(i % 250) + 1} 255.255.255.0\n`
             ).join('');
         const rule = ruleOf('NET-IP-001');
-        const small = build(1000);
-        const large = build(4000);
-        const { ratio } = scalingRatio(
-            () => runExample(rule, 'cisco', small),
-            () => runExample(rule, 'cisco', large),
-            7
-        );
-        expect(ratio).toBeLessThan(12);
-    });
+        // Tree reads at 1,000 and 4,000 interfaces.
+        expectLinearWork((n) => {
+            const counted = countingTree(parseExample('cisco', build(n)));
+            new RuleEngine().run(counted.nodes, [rule]);
+            return counted.reads();
+        }, 1000);
+    }, 30_000);
 });

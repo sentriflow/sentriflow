@@ -3,7 +3,7 @@
 import { describe, expect, test } from 'bun:test';
 import { SchemaAwareParser, RuleEngine, CiscoIOSSchema } from '@sentriflow/core';
 import type { ConfigNode, IRule, RuleResult } from '@sentriflow/core';
-import { scalingRatio } from '../../core/test/helpers/timing';
+import { countBuiltinWork, countingTree, expectLinearWork } from '../../core/test/helpers/work-counter';
 import {
     CiscoUndefinedFilterAcl,
     CiscoUndefinedAclReference,
@@ -185,8 +185,12 @@ router bgp 65000
 
     test('stay linear on many definitions and many undefined references', () => {
         // N lines of prefix lists (4 per list) and N/4 undefined references, half of
-        // them differing from a defined list only in case. Time N against 4N: linear
-        // work gives a ratio near 4, quadratic work near 16.
+        // them differing from a defined list only in case. Work at N against 4N:
+        // linear work gives a ratio near 4, quadratic work near 16. The work is
+        // the tree reads plus the elements and characters the built-ins visit,
+        // which sees the symbol table's own lists (a copy or a scan of the
+        // definitions per reference). cisco-reference-rules.timing.test.ts
+        // times it too.
         const build = (n: number): ConfigNode[] => {
             const lines = ['hostname big'];
             for (let i = 0; i < n; i++) {
@@ -197,24 +201,20 @@ router bgp 65000
             return new SchemaAwareParser({ vendor: CiscoIOSSchema }).parse(lines.join('\n'));
         };
         const N = 5000;
-        const small = build(N);
-        const big = build(4 * N);
         const engine = new RuleEngine({ enableTimeoutProtection: false });
         let results: RuleResult[] = [];
-        const { small: smallMs, big: bigMs, ratio } = scalingRatio(
-            () => engine.run(small, REFERENCE_RULES),
-            () => {
-                results = engine.run(big, REFERENCE_RULES);
-            },
-            3
-        );
+        // Results at 4N
+        expectLinearWork((n) => {
+            const counted = countingTree(build(n));
+            const run = countBuiltinWork(() => engine.run(counted.nodes, REFERENCE_RULES));
+            results = run.result;
+            return counted.reads() + run.work;
+        }, N);
         const failed = results.filter((r) => !r.passed);
         expect(failed.filter((r) => r.ruleId === 'CISCO-REF-004')).toHaveLength(N);
         expect(failed.filter((r) => r.ruleId === 'CISCO-REF-005')).toHaveLength(N);
         expect(failed.find((r) => r.nodeId.includes(' pl-0 '))?.message).toContain('prefix-list "PL-0" differs only in case');
-        expect(ratio, `N=${smallMs.toFixed(0)}ms 4N=${bigMs.toFixed(0)}ms`).toBeLessThan(10);
-        expect(bigMs).toBeLessThan(10000); // loose safety cap
-    }, 30_000); // many timed runs; slow under load
+    }, 30_000); // large configurations; slow under load
 
     test('an empty configuration gives no results', () => {
         expect(run(REFERENCE_RULES, '')).toEqual([]);

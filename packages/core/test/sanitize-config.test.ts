@@ -5,7 +5,6 @@ import * as core from '../src/index';
 import { MAX_LINE_COUNT, SANITIZE_CATEGORIES, SanitizeError, detectVendorWithConfidence, isValidVendor, sanitizeConfig } from '../src/index';
 import type { SanitizeResult } from '../src/index';
 import * as sanitizeIndex from '../src/sanitize';
-import { scalingRatio } from './helpers/timing';
 
 const IOS = [
   'hostname edge-syd-01',
@@ -309,24 +308,10 @@ describe('sanitizeConfig: the brief', () => {
   test(
     'linear on a large config',
     () => {
-      // 50,000 lines with 12,000 distinct public /24s, and half of it (ruling B8: a ratio, not a wall-clock limit)
+      // 50,000 lines with 12,000 distinct public /24s. The time check is in
+      // sanitize-config.timing.test.ts.
       const full = large(10_000, 12_000);
-      const half = large(5_000, 6_000);
       expect(full.split('\n').length).toBe(50_001);
-      const time = (text: string): number => {
-        let best = Infinity;
-        for (let run = 0; run < 3; run++) {
-          const start = performance.now();
-          sanitizeConfig(text, { vendorId: 'cisco-ios' });
-          best = Math.min(best, performance.now() - start);
-        }
-        return best;
-      };
-      sanitizeConfig(half, { vendorId: 'cisco-ios' }); // warm up
-      const tHalf = time(half);
-      const tFull = time(full);
-      expect(tFull).toBeLessThan(3 * tHalf);
-      expect(tFull).toBeLessThan(10_000);
 
       const r = sanitizeConfig(full, { vendorId: 'cisco-ios' });
       expect(r.report.notices).toContain('ipv4-slots-exhausted');
@@ -1195,15 +1180,10 @@ describe('sanitizeConfig: Task 5 review round 1', () => {
     both('juniper-junos', 'system {\n    secret {\n        Bare9Value77 key Other8Value66;\n    }\n}\n', ['Bare9Value77', 'Other8Value66'], [' key ']);
   });
 
+  // The time check is in sanitize-config.timing.test.ts.
   test('a deep one-line brace document is read in time linear in its depth', () => {
-    const run = (depth: number): (() => unknown) => {
-      const text = `system { host-name r1; }\n${`${'a { '.repeat(depth)}${'}'.repeat(10)}\n`.repeat(40)}`;
-      return () => sanitizeConfig(text, { vendorId: 'juniper-junos' });
-    };
-    // twice the depth in twice the time, not four times (a copy of the block stack per statement);
-    // the median of 5 runs per size keeps one descheduled run from moving the ratio
-    const { ratio } = scalingRatio(run(1800), run(3600), 5);
-    expect(ratio).toBeLessThan(3);
+    const text = `system { host-name r1; }\n${`${'a { '.repeat(3600)}${'}'.repeat(10)}\n`.repeat(40)}`;
+    expect(sanitizeConfig(text, { vendorId: 'juniper-junos' }).report.lines).toBe(41);
   }, 60_000);
 });
 

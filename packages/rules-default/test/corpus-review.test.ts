@@ -23,6 +23,7 @@ import {
 } from '../src/arista/eos-rules';
 import { JunosInterfaceDescription, JunosPolicyAction } from '../src/juniper/junos-rules';
 import { VyosInterfaceAddress, VyosNtpRequired } from '../src/vyos/vyos-rules';
+import { countingTree, expectLinearWork } from '../../core/test/helpers/work-counter';
 
 const run = (rule: IRule, config: string, vendor?: VendorSchema): RuleResult[] => {
     const nodes = (vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser()).parse(config);
@@ -79,19 +80,21 @@ describe('Arista EOS', () => {
             [LoggingRequired, 'logging level', 'logging host 10.0.0.9', 'logging buffered 10000'],
         ];
         for (const [rule, line, present, other] of cases) {
-            const lines = Array.from({ length: 10_000 }, (_, i) => `${line} ${i}`);
             for (const [last, failed] of [[present, 0], [other, 1]] as const) {
-                const nodes = new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(['hostname sw1', ...lines, last].join('\n'));
-                const start = performance.now();
-                const results = new RuleEngine().run(nodes, [rule]);
-                const ms = performance.now() - start;
+                // Tree reads at 2,500 and 10,000 lines; results at 10,000.
+                let results: RuleResult[] = [];
+                expectLinearWork((n) => {
+                    const config = ['hostname sw1', ...Array.from({ length: n }, (_, i) => `${line} ${i}`), last].join('\n');
+                    const counted = countingTree(new SchemaAwareParser({ vendor: AristaEOSSchema }).parse(config));
+                    results = new RuleEngine().run(counted.nodes, [rule]);
+                    return counted.reads();
+                }, 2_500);
                 expect(results.filter((r) => !r.passed)).toHaveLength(failed);
                 // Judged once for the whole configuration.
                 expect(results).toHaveLength(1);
-                expect(ms).toBeLessThan(500);
             }
         }
-    });
+    }, 30_000);
 
     test('ARI-BGP-002: BGP without VXLAN does not need EVPN', () => {
         expect(failures(EvpnConfigured, 'router bgp 65001\n   neighbor 10.0.0.1 remote-as 65000\n', AristaEOSSchema)).toEqual([]);

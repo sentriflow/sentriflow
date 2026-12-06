@@ -105,20 +105,34 @@ describe('Security: ReDoS Protection (M-2)', () => {
         expect(parser.getWarnings().map((w) => w.code)).toEqual(['LINE_TOO_LONG']);
     });
 
+    // The time limit of this test runs in the serial timing job
+    // (security.timing.test.ts); the test beside it bounds the work.
     test('parser handles many lines efficiently', () => {
         const parser = new SchemaAwareParser();
         // Use block starters so they don't get wrapped in virtual_root
         const lines = Array(1000).fill(0).map((_, i) => `interface GigabitEthernet${i}`);
         const config = lines.join('\n');
 
-        const start = Date.now();
         const nodes = parser.parse(config);
-        const elapsed = Date.now() - start;
 
-        // Should complete quickly (under 1 second)
-        expect(elapsed).toBeLessThan(1000);
         // Each interface block becomes a separate top-level node
         expect(nodes.length).toBe(1000);
+    });
+
+    test('parser output on many lines is one node per line, each holding its line once', () => {
+        const parse = (n: number) => {
+            const config = Array.from({ length: n }, (_, i) => `interface GigabitEthernet${i}`).join('\n');
+            const nodes = new SchemaAwareParser().parse(config);
+            const all = (list: typeof nodes): typeof nodes => list.flatMap((node) => [node, ...all(node.children)]);
+            const rawText = all(nodes).reduce((sum, node) => sum + node.rawText.length, 0);
+            return { config, nodes: all(nodes).length, rawText };
+        };
+        for (const n of [1000, 4000]) {
+            const { config, nodes, rawText } = parse(n);
+            // One node per line, and no line's text copied into other nodes
+            expect(nodes).toBe(n);
+            expect(rawText).toBeLessThanOrEqual(config.length);
+        }
     });
 });
 

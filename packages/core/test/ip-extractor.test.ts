@@ -10,6 +10,7 @@ import {
   InputValidationError,
   DEFAULT_MAX_CONTENT_SIZE,
 } from '../src/ip';
+import { countBuiltinWork, expectLinearWork } from './helpers/work-counter';
 
 describe('extractIPSummary', () => {
   describe('security', () => {
@@ -20,15 +21,24 @@ describe('extractIPSummary', () => {
       expect(() => extractIPSummary(hugeContent)).toThrow(InputValidationError);
     });
 
-    // T029: Test ReDoS protection
+    // T029: Test ReDoS protection. The time limit (1 s) runs in the serial
+    // timing job (ip-extractor.timing.test.ts); the test beside this one
+    // counts the work.
     test('should not hang on ReDoS-triggering IPv6 input', () => {
       // Create potentially malicious input that could trigger ReDoS
       const malicious = 'aaaa:'.repeat(100) + 'aaaa';
-      const start = Date.now();
-      extractIPSummary(malicious);
-      const elapsed = Date.now() - start;
-      // Should complete in less than 1 second
-      expect(elapsed).toBeLessThan(1000);
+      expect(() => extractIPSummary(malicious)).not.toThrow();
+    });
+
+    test('ReDoS-triggering IPv6 input: the work is linear and bounded', () => {
+      // Characters and elements the built-ins visit (string, regular
+      // expression and array methods, iterators): about 25 per input
+      // character today. A scan inside a scan, or a search from every
+      // position, counts quadratically.
+      const work = (groups: number): number => countBuiltinWork(() => extractIPSummary('aaaa:'.repeat(groups) + 'aaaa')).work;
+      const input = 'aaaa:'.repeat(100) + 'aaaa';
+      expect(work(100)).toBeLessThanOrEqual(30 * input.length);
+      expectLinearWork(work, 100);
     });
 
     // T038: Test content at exactly 50MB limit (should succeed)

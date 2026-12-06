@@ -1,7 +1,7 @@
 // packages/cli/test/loaders/pack-detector.test.ts
 
 import { describe, expect, test, beforeAll, afterAll } from 'bun:test';
-import { writeFile, mkdir, rm } from 'node:fs/promises';
+import { writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SentriflowConfigError } from '@sentriflow/core';
@@ -16,8 +16,7 @@ describe('Pack format checks', () => {
   let testDir: string;
 
   beforeAll(async () => {
-    testDir = join(tmpdir(), `pack-detector-test-${Date.now()}`);
-    await mkdir(testDir, { recursive: true });
+    testDir = await mkdtemp(join(tmpdir(), 'pack-detector-test-'));
   });
 
   afterAll(async () => {
