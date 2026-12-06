@@ -8080,6 +8080,7 @@ key chain HSRP-KEYS
     key-string 7 example-key
 interface Vlan10
   ip address 198.51.100.2/24
+  hsrp version 2
   hsrp 10
     authentication md5 key-chain HSRP-KEYS
     ip 198.51.100.1
