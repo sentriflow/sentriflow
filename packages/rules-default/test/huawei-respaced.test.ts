@@ -6,18 +6,54 @@
 import { describe, expect, test } from 'bun:test';
 import type { IRule, RuleResult } from '@sentriflow/core';
 import { RULE_EXAMPLES, parseExample, runExample } from '../examples';
-import { allHuaweiRules } from '../src/huawei/vrp-rules';
+import { allHuaweiRules, SysnameRequired } from '../src/huawei/vrp-rules';
 import { RuleEngine } from '@sentriflow/core';
-import { respace } from '../../../scripts/corpus/respace';
+
+type Mode = 'double' | 'tab' | 'mixed';
 
 /**
- * What a result says, without the text it quotes: the rule, whether it
- * passed, its level, its line, and its message with each run of whitespace
- * read as one space (a message may quote a value from the respaced line).
+ * `text` with each single space between two words of a line, outside quoted
+ * strings and after the indentation, replaced by two spaces (`double`), a tab
+ * (`tab`), or the two in turn (`mixed`), as scripts/corpus/respace.ts does.
+ */
+const respace = (text: string, mode: Mode): string => {
+  let turn = 0;
+  const sep = (): string => (mode === 'double' ? '  ' : mode === 'tab' ? '\t' : turn++ % 2 === 0 ? '  ' : '\t');
+  const isSpace = (c: string | undefined): boolean => c !== undefined && /\s/.test(c);
+  return text
+    .split('\n')
+    .map((line) => {
+      let i = 0;
+      while (i < line.length && isSpace(line[i])) i++;
+      let out = line.slice(0, i);
+      let quote = '';
+      for (; i < line.length; i++) {
+        const c = line[i] ?? '';
+        if (quote) {
+          out += c;
+          if (c === quote) quote = '';
+        } else if (c === '"' || c === "'") {
+          quote = c;
+          out += c;
+        } else if (c === ' ' && !isSpace(line[i - 1]) && !isSpace(line[i + 1]) && i + 1 < line.length) {
+          out += sep();
+        } else {
+          out += c;
+        }
+      }
+      return out;
+    })
+    .join('\n');
+};
+
+/**
+ * Everything a result says: the rule, whether it passed, its level, its
+ * lines, its node id and its message, compared as they are (the node id and
+ * the message are built from the statement, so they read the same respaced).
  */
 const said = (results: RuleResult[]): string[] =>
-  results.map(
-    (r) => `${r.ruleId} ${r.passed} ${r.level} ${r.loc?.startLine ?? '-'} ${r.message.replace(/\s+/g, ' ')}`
+  results.map((r) =>
+    JSON.stringify([r.ruleId, r.passed, r.level, r.loc?.startLine, r.loc?.endLine, r.nodeId, r.message])
   );
 
 const huaweiExamples = Object.entries(RULE_EXAMPLES).filter(([, ex]) => ex.vendor === 'huawei');
@@ -31,7 +67,7 @@ describe('Huawei rule examples, respaced', () => {
 
   for (const [id, ex] of huaweiExamples) {
     for (const kind of ['fail', 'pass'] as const) {
-      for (const mode of ['double', 'tab'] as const) {
+      for (const mode of ['double', 'tab', 'mixed'] as const) {
         test(`${id} ${kind} example, ${mode}`, () => {
           const rule = ruleById.get(id);
           if (!rule) throw new Error(`no rule ${id}`);
@@ -64,7 +100,7 @@ user-interface vty 0 4
 
   test('a quoted login banner with two spaces gives the findings of the banner with one', () => {
     const one = runAll(config('header login information "Authorized access only"'));
-    expect(one.some((r) => r.startsWith('HUAWEI-SYS-005 true'))).toBe(true);
+    expect(one.some((r) => r.startsWith('["HUAWEI-SYS-005",true'))).toBe(true);
     expect(runAll(config('header login information "Authorized  access  only"'))).toEqual(one);
     expect(runAll(config('header login information "Authorized\taccess only"'))).toEqual(one);
   });
@@ -84,10 +120,31 @@ user-interface vty 0 4
     );
     expect(controlled).toEqual(clean);
     // Not vacuous: the three lines decide HUAWEI-IF-002, HUAWEI-IF-004 and HUAWEI-VTY-002 (lines count from 0)
-    expect(clean.filter((r) => /^HUAWEI-(IF-002|IF-004|VTY-002) /.test(r))).toEqual([
-      'HUAWEI-IF-002 false warning 4 Access port GigabitEthernet0/0/1 should have "stp edged-port enable" for faster convergence.',
-      'HUAWEI-IF-004 false info 4 Access port GigabitEthernet0/0/1 does not have port security enabled.',
-      'HUAWEI-VTY-002 true info 8 VTY lines are configured for SSH-only access.',
+    expect(clean.filter((r) => /^\["HUAWEI-(IF-002|IF-004|VTY-002)"/.test(r)).map((r) => JSON.parse(r).slice(0, 4))).toEqual([
+      ['HUAWEI-IF-002', false, 'warning', 4],
+      ['HUAWEI-IF-004', false, 'info', 4],
+      ['HUAWEI-VTY-002', true, 'info', 8],
     ]);
+  });
+});
+
+describe('HUAWEI-SYS-001 names an indented sysname by its statement', () => {
+  // `display current-configuration` indents global lines: the keyword stays in the name.
+  const text = '#\n sysname R1\n#\n';
+  const messages = (config: string): string[] =>
+    new RuleEngine().run(parseExample('huawei', config), [SysnameRequired]).map((r) => r.message);
+
+  test('as written', () => {
+    expect(messages(text)).toEqual(['System name is configured: sysname R1']);
+  });
+  for (const mode of ['double', 'tab', 'mixed'] as const) {
+    test(mode, () => {
+      expect(respace(text, mode)).not.toBe(text);
+      expect(messages(respace(text, mode))).toEqual(['System name is configured: sysname R1']);
+    });
+  }
+  test('an unindented sysname, and one with a trailing space and no name, read as before', () => {
+    expect(messages('sysname  R1\n')).toEqual(['System name is configured: R1']);
+    expect(messages('sysname \n')).toEqual(['System name is empty.']);
   });
 });

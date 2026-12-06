@@ -69,8 +69,13 @@ export const SysnameRequired: IRule = {
     remediation: 'Configure system name using "sysname <hostname>" command.',
   },
   check: (node: ConfigNode): RuleResult => {
-    // If we found a sysname node, it's configured
-    const name = node.rawText.replace(/^sysname\s+/i, '').trim();
+    // If we found a sysname node, it's configured. Value: the name is cut from
+    // the line as written (`rawText`), which keeps the trailing space of a
+    // `sysname ` line with no name, the one line this rule reports. An
+    // indented line keeps its keyword there, so the name is the statement
+    // (`id`), which reads the same with two spaces or a tab between the words.
+    const written = node.rawText.replace(/^sysname\s+/i, '').trim();
+    const name = written === node.rawText.trim() ? node.id : written;
     if (!name || name.length === 0) {
       return {
         passed: false,
