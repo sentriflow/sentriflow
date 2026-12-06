@@ -16,6 +16,8 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring TACACS+, Guidelines and limitations for TACACS+"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-tacacs.html
+  - title: "Cisco NX-OS Software Hardening Guide: Authentication Fallback"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
   - title: "Cisco NX-OS Software Hardening Guide: TACACS+ Command Authorization"
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
 checked:
