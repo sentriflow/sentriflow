@@ -256,6 +256,12 @@ describe('result messages', () => {
     expect(out).toEqual(['port "19"" uses community "****"']);
   });
 
+  test('a foot mark in a parameter does not unpair the single quotes of a section message', () => {
+    const text = "interface Gi0/1\n description cable 5'\n snmp-server community S3cretComm RO\n";
+    const out = messages('cisco-ios', text, (n) => `length '${n.children[0]?.params[2] ?? ''}' uses community '${n.children[1]?.params[2] ?? ''}'`, 'interface');
+    expect(out).toEqual(["length '5'' uses community '****'"]);
+  });
+
   test('a secret of a line below is masked inside a longer quoted string of a section message', () => {
     const text = `line vty 0 4\n password ${SECRET}\n`;
     const out = messages('cisco-ios', text, () => `children: "${SECRET} (vty)" 'x'`, 'line vty');
@@ -326,7 +332,35 @@ describe('sanitizeConfig reads a quote inside a word both ways', () => {
   });
 
   test('a user name claim still covers what the reading with every quote opening a string took for it', () => {
-    for (const out of both('cisco-ios', `username l'admin "x secret 0 ${SECRET}\n`)) expect(out).not.toContain(SECRET);
+    for (const out of both('cisco-ios', `username l'admin "x secret 0 ${SECRET}\n`)) expect(out).toBe('username sfuser-1\n');
+  });
+
+  test('a claim both readings make is one placeholder, as with every quote opening a string', () => {
+    // read as a character the quote gives a user and a secret; read as a string start, one user name to the end
+    for (const [vendor, text, expected] of [
+      ['cisco-ios', `username l'admin secret 0 ${SECRET}\n`, 'username sfuser-1\n'],
+      ['cisco-nxos', `username rack19" password 0 "${SECRET}" role network-admin\n`, 'username sfuser-1\n'],
+      ['mikrotik-routeros', `/user add name=l'admin password=${SECRET} group=full\n`, '/user add name=sfuser-1\n'],
+    ] as const) {
+      for (const out of both(vendor, text)) {
+        expect(out).toBe(expected);
+        // a second run changes nothing
+        expect(sanitizeConfig(out, { vendorId: vendor }).text).toBe(out);
+      }
+    }
+  });
+
+  test('a secret claim of the reading with every quote opening a string is kept in the join', () => {
+    // the quoted value after `sha` is a secret only in that reading
+    const text = `snmp-server u\\'ser x]' network-admin auth sha '${SECRET} ${SECOND}' priv aes-128 Example-Key-3\n`;
+    for (const out of both('paloalto-panos', text)) {
+      expect(out).not.toContain(SECRET);
+      expect(out).not.toContain(SECOND);
+    }
+  });
+
+  test('a secret only the reading with every quote opening a string finds is replaced', () => {
+    for (const out of both('cisco-ios', `user a'b 'c secret ${SECRET}\n`)) expect(out).not.toContain(SECRET);
   });
 
   test('a value only the reading with every quote opening a string finds is replaced on other lines too', () => {

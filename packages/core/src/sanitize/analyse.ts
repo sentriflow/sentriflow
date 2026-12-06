@@ -208,11 +208,14 @@ interface OpenValue {
 }
 
 /**
- * The analysis of two readings of the same lines joined: every range either claims is claimed. The
- * first reading's claims stand as they are; the second's are added where they reach further, its
- * secrets first. A value collected by either is collected; a word is a configuration word only when
- * both readings say so. Used for a quote inside a word (`l'admin`), read both as a character and as
- * the start of a quoted string, so the sanitiser never replaces less than either reading would.
+ * The analysis of two readings of the same lines joined: every range either claims is claimed. A claim
+ * of the second reading that meets none of the first's is added. One that meets some of them replaces
+ * them, as one claim over all of their ranges and its own, with its category: the line is replaced as
+ * the second reading would replace it, so the gaps between the first reading's claims are not filled
+ * with claims of their own and the output keeps one placeholder per value. A value collected by either
+ * is collected; a word is a configuration word only when both readings say so. Used for a quote inside
+ * a word (`l'admin`), read both as a character and as the start of a quoted string, so the sanitiser
+ * never replaces less than either reading would.
  */
 export const joinAnalyses = (texts: readonly string[], first: Analysis, second: Analysis): Analysis => {
   // an index loop: a line without claims is a hole in the array, which `map` would pass over
@@ -224,10 +227,29 @@ export const joinAnalyses = (texts: readonly string[], first: Analysis, second: 
       claims[i] = list;
       continue;
     }
-    const line = new LineClaims(texts[i] ?? '', list ?? []);
-    for (const c of other) if (SECRET_CATEGORIES.includes(c.category)) line.add(c.start, c.end, c.category, c.how);
-    for (const c of other) if (!SECRET_CATEGORIES.includes(c.category)) line.add(c.start, c.end, c.category, c.how);
-    claims[i] = line.list;
+    let joined: Claim[] = [...(list ?? [])];
+    // the second reading's secrets first, so a range both read keeps a secret's category where one says so
+    const ordered = [...other.filter((c) => SECRET_CATEGORIES.includes(c.category)), ...other.filter((c) => !SECRET_CATEGORIES.includes(c.category))];
+    for (const c of ordered) {
+      let start = c.start;
+      let end = c.end;
+      // the claims it meets, and the claims those reach, until the range stops growing
+      for (let grown = true; grown; ) {
+        grown = false;
+        for (const d of joined) {
+          if (d.start < end && start < d.end && (d.start < start || d.end > end)) {
+            start = Math.min(start, d.start);
+            end = Math.max(end, d.end);
+            grown = true;
+          }
+        }
+      }
+      const met = joined.filter((d) => d.start < end && start < d.end);
+      joined = joined.filter((d) => !(d.start < end && start < d.end));
+      const whole = start === c.start && end === c.end;
+      joined.push({ start, end, category: c.category, how: met.length === 0 || whole ? c.how : 'plain' });
+    }
+    claims[i] = new LineClaims(texts[i] ?? '', joined.sort((a, b) => a.start - b.start)).list;
   }
   const canon = new Map(first.canon);
   for (const [value, known] of second.canon) if (!canon.has(value)) canon.set(value, known);
