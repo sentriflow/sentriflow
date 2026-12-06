@@ -171,12 +171,12 @@ export const SnmpCommunityNotDefault: IRule = {
     // flat "snmp-agent community ..." line. Names are compared whole.
     const communityName = (text: string): string | undefined =>
       /\bcommunity\s+(?:read|write)\s+(?:cipher\s+)?(\S+)/i.exec(text)?.[1];
-    const communityCommands = [node, ...node.children].filter((cmd) => communityName(cmd.rawText) !== undefined);
+    const communityCommands = [node, ...node.children].filter((cmd) => communityName(cmd.id) !== undefined);
 
     // One finding per community command.
     const findings: RuleResult[] = [];
     for (const cmd of communityCommands) {
-      const name = communityName(cmd.rawText)?.toLowerCase();
+      const name = communityName(cmd.id)?.toLowerCase();
       const defaultComm = defaultCommunities.find((c) => c === name);
       if (defaultComm) {
         findings.push({
@@ -602,16 +602,12 @@ export const VtySshRequired: IRule = {
   },
   check: (node: ConfigNode): RuleResult => {
     // Check for explicit SSH configuration
-    const hasSsh = node.children.some((child) => {
-      const rawText = child.rawText.trim();
-      return equalsIgnoreCase(rawText, 'protocol inbound ssh');
-    });
+    const hasSsh = node.children.some((child) => equalsIgnoreCase(child.id, 'protocol inbound ssh'));
 
     // Check for Telnet (either explicit or protocol inbound all)
-    const telnetLine = node.children.find((child) => {
-      const rawText = child.rawText.trim();
-      return includesIgnoreCase(rawText, 'protocol inbound telnet') || equalsIgnoreCase(rawText, 'protocol inbound all');
-    });
+    const telnetLine = node.children.find(
+      (child) => includesIgnoreCase(child.id, 'protocol inbound telnet') || equalsIgnoreCase(child.id, 'protocol inbound all')
+    );
 
     if (telnetLine) {
       return {
@@ -871,19 +867,19 @@ export const BgpPeerDescriptionRequired: IRule = {
   check: (node: ConfigNode): RuleCheckResult => {
     // Find peer commands without descriptions
     const peers = node.children.filter((child) =>
-      startsWithIgnoreCase(child.rawText.trim(), 'peer') &&
-      includesIgnoreCase(child.rawText, 'as-number')
+      startsWithIgnoreCase(child.id, 'peer') &&
+      includesIgnoreCase(child.id, 'as-number')
     );
 
     // One finding per peer.
     const findings: RuleResult[] = [];
     for (const peer of peers) {
       // Check if there's a corresponding description command
-      const peerIp = peer.rawText.match(/peer\s+([\d.]+)/)?.[1];
+      const peerIp = peer.id.match(/peer\s+([\d.]+)/)?.[1];
       if (peerIp) {
         const hasDesc = node.children.some((child) =>
-          includesIgnoreCase(child.rawText, `peer ${peerIp}`) &&
-          includesIgnoreCase(child.rawText, 'description')
+          includesIgnoreCase(child.id, `peer ${peerIp}`) &&
+          includesIgnoreCase(child.id, 'description')
         );
 
         if (!hasDesc) {
@@ -931,7 +927,7 @@ export const OspfRouterIdRequired: IRule = {
     if (!/^ospf(?:\s+\d+(?:\s|$)|$)/i.test(node.id.trim())) return [];
 
     // Check if router-id is in the ospf command line itself
-    const hasRouterId = node.rawText.toLowerCase().includes('router-id');
+    const hasRouterId = includesIgnoreCase(node.id, 'router-id');
 
     if (!hasRouterId) {
       return {
@@ -1104,8 +1100,13 @@ export const TelnetDisabled: IRule = {
 // requests), so a setting whose default would decide a failure is reported
 // as an `info` hint when it is absent (docs/vendor-defaults.md, Huawei VRP).
 
-/** Trimmed line text. */
-const lineOf = (node: ConfigNode): string => node.rawText.trim();
+/**
+ * The statement: its id, where each run of spaces and tabs outside quoted
+ * strings is one space and control characters are removed, so a line written
+ * with two spaces or a tab reads as the line written with one (`rawText`
+ * keeps the line as written).
+ */
+const lineOf = (node: ConfigNode): string => node.id;
 
 /** The node and everything below it, in configuration order. */
 const subtreeOf = (node: ConfigNode): ConfigNode[] => {

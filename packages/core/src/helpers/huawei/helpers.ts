@@ -8,22 +8,25 @@ import { hasChildCommand, getChildCommand, getChildCommands } from '../common/he
 export { hasChildCommand, getChildCommand, getChildCommands } from '../common/helpers';
 
 /**
+ * The statement's text for matching: its id, lower-cased. Each run of spaces
+ * and tabs outside quoted strings is one space there, control characters are
+ * removed and the line is trimmed, so `undo  shutdown` and `undo\tshutdown`
+ * read as `undo shutdown`. The helpers match on it (or on `params`), never on
+ * `rawText`, which keeps the line as written.
+ */
+const textOf = (node: ConfigNode): string => node.id.toLowerCase();
+
+/**
  * Check if interface is shutdown (using Huawei's 'undo shutdown' pattern)
  * In Huawei, interfaces are shutdown by default; 'undo shutdown' enables them
  */
 export const isShutdown = (node: ConfigNode): boolean => {
   if (!node?.children) return true; // Default to shutdown if no children
   // Check if there's a 'shutdown' command
-  const hasShutdown = node.children.some((child) => {
-    const id = child?.id?.toLowerCase().trim();
-    return id === 'shutdown';
-  });
+  const hasShutdown = node.children.some((child) => textOf(child) === 'shutdown');
 
   // Check if there's an 'undo shutdown' command
-  const hasUndoShutdown = node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'undo shutdown';
-  });
+  const hasUndoShutdown = node.children.some((child) => textOf(child) === 'undo shutdown');
 
   // Shutdown if explicitly shutdown OR no undo shutdown (Huawei default is shutdown)
   return hasShutdown || !hasUndoShutdown;
@@ -34,10 +37,7 @@ export const isShutdown = (node: ConfigNode): boolean => {
  */
 export const isEnabled = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'undo shutdown';
-  });
+  return node.children.some((child) => textOf(child) === 'undo shutdown');
 };
 
 /**
@@ -82,10 +82,7 @@ export const isEthTrunk = (interfaceName: string): boolean => {
  */
 export const isTrunkPort = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.includes('port link-type trunk') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('port link-type trunk'));
 };
 
 /**
@@ -93,10 +90,7 @@ export const isTrunkPort = (node: ConfigNode): boolean => {
  */
 export const isAccessPort = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.includes('port link-type access') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('port link-type access'));
 };
 
 /**
@@ -104,10 +98,7 @@ export const isAccessPort = (node: ConfigNode): boolean => {
  */
 export const isHybridPort = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.includes('port link-type hybrid') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('port link-type hybrid'));
 };
 
 /**
@@ -115,13 +106,10 @@ export const isHybridPort = (node: ConfigNode): boolean => {
  */
 export const getDefaultVlan = (node: ConfigNode): string | undefined => {
   if (!node?.children) return undefined;
-  const vlanCmd = node.children.find((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('port default vlan') ?? false;
-  });
+  const vlanCmd = node.children.find((child) => textOf(child).startsWith('port default vlan'));
 
-  if (vlanCmd?.rawText) {
-    const match = vlanCmd.rawText.match(/port\s+default\s+vlan\s+(\d+)/i);
+  if (vlanCmd) {
+    const match = vlanCmd.id.match(/port\s+default\s+vlan\s+(\d+)/i);
     const vlan = match?.[1];
     if (vlan) {
       return vlan;
@@ -135,13 +123,10 @@ export const getDefaultVlan = (node: ConfigNode): string | undefined => {
  */
 export const getTrunkAllowedVlans = (node: ConfigNode): string | undefined => {
   if (!node?.children) return undefined;
-  const vlanCmd = node.children.find((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('port trunk allow-pass vlan') ?? false;
-  });
+  const vlanCmd = node.children.find((child) => textOf(child).startsWith('port trunk allow-pass vlan'));
 
-  if (vlanCmd?.rawText) {
-    const match = vlanCmd.rawText.match(/port\s+trunk\s+allow-pass\s+vlan\s+(.+)/i);
+  if (vlanCmd) {
+    const match = vlanCmd.id.match(/port\s+trunk\s+allow-pass\s+vlan\s+(.+)/i);
     const vlans = match?.[1];
     if (vlans) {
       return vlans.trim();
@@ -158,7 +143,8 @@ export const hasDescription = (node: ConfigNode): boolean => {
 };
 
 /**
- * Get interface description
+ * Get interface description, as written: the line is found by its id, and the
+ * text is cut from `rawText` so that spacing inside the description is kept.
  */
 export const getDescription = (node: ConfigNode): string | undefined => {
   const descCmd = getChildCommand(node, 'description');
@@ -177,10 +163,7 @@ export const getDescription = (node: ConfigNode): string | undefined => {
  */
 export const hasStpEdgedPort = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.includes('stp edged-port enable') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('stp edged-port enable'));
 };
 
 /**
@@ -188,10 +171,7 @@ export const hasStpEdgedPort = (node: ConfigNode): boolean => {
  */
 export const hasPortSecurity = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.includes('port-security enable') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('port-security enable'));
 };
 
 /**
@@ -200,26 +180,22 @@ export const hasPortSecurity = (node: ConfigNode): boolean => {
 export const hasBpduProtection = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    if (!rawText) {
-      return false;
-    }
-    return rawText.includes('stp bpdu-protection') || rawText.includes('bpdu-protection enable');
+    const text = textOf(child);
+    return text.includes('stp bpdu-protection') || text.includes('bpdu-protection enable');
   });
 };
 
 /**
- * Get child command value for 'set <key> <value>' style commands
+ * Get child command value for 'set <key> <value>' style commands: the rest of
+ * the first child statement whose id starts with `command` (any case).
  */
 export const getCommandValue = (node: ConfigNode, command: string): string | undefined => {
   if (!node?.children) return undefined;
-  const cmd = node.children.find((child) => {
-    const text = child?.rawText?.toLowerCase().trim();
-    return text?.startsWith(command.toLowerCase()) ?? false;
-  });
+  const prefix = command.toLowerCase();
+  const cmd = node.children.find((child) => textOf(child).startsWith(prefix));
 
-  if (cmd?.rawText) {
-    const rest = cmd.rawText.substring(command.length).trim();
+  if (cmd) {
+    const rest = cmd.id.substring(command.length).trim();
     return rest || undefined;
   }
   return undefined;
@@ -232,8 +208,8 @@ export const isSshEnabled = (node: ConfigNode): boolean => {
   if (!node?.id || !node?.children) return false;
   if (node.id.toLowerCase().includes('user-interface')) {
     return node.children.some((child) => {
-      const rawText = child?.rawText?.toLowerCase().trim();
-      return rawText?.includes('protocol inbound ssh') || rawText === 'protocol inbound all';
+      const text = textOf(child);
+      return text.includes('protocol inbound ssh') || text === 'protocol inbound all';
     });
   }
   return false;
@@ -246,13 +222,12 @@ export const isTelnetEnabled = (node: ConfigNode): boolean => {
   if (!node?.id || !node?.children) return false;
   if (node.id.toLowerCase().includes('user-interface')) {
     return node.children.some((child) => {
-      const rawText = child?.rawText?.toLowerCase().trim();
-      if (!rawText) return false;
+      const text = textOf(child);
       return (
-        rawText.includes('protocol inbound telnet') ||
-        rawText === 'protocol inbound all' ||
+        text.includes('protocol inbound telnet') ||
+        text === 'protocol inbound all' ||
         // Default for VTY is often telnet
-        (!rawText.includes('protocol inbound'))
+        (!text.includes('protocol inbound'))
       );
     });
   }
@@ -264,11 +239,7 @@ export const isTelnetEnabled = (node: ConfigNode): boolean => {
  */
 export const hasAaaAuthentication = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    // The id: a run of spaces or tabs in the line is one space there.
-    const id = child?.id?.toLowerCase();
-    return id?.includes('authentication-mode aaa') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('authentication-mode aaa'));
 };
 
 /**
@@ -276,10 +247,7 @@ export const hasAaaAuthentication = (node: ConfigNode): boolean => {
  */
 export const hasPasswordAuthentication = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.includes('authentication-mode password') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('authentication-mode password'));
 };
 
 /**
@@ -294,8 +262,8 @@ export const hasIdleTimeout = (node: ConfigNode): boolean => {
  */
 export const getIdleTimeout = (node: ConfigNode): number | undefined => {
   const timeoutCmd = getChildCommand(node, 'idle-timeout');
-  if (timeoutCmd?.rawText) {
-    const match = timeoutCmd.rawText.match(/idle-timeout\s+(\d+)/i);
+  if (timeoutCmd) {
+    const match = timeoutCmd.id.match(/idle-timeout\s+(\d+)/i);
     const timeout = match?.[1];
     if (timeout) {
       return parseInt(timeout, 10);
@@ -316,7 +284,7 @@ export const getIdleTimeoutParts = (
 ): { minutes: number; seconds: number } | undefined => {
   const lines = getChildCommands(node, 'idle-timeout');
   const last = lines[lines.length - 1];
-  const match = last?.rawText?.match(/^\s*idle-timeout\s+(\d+)(?:\s+(\d+))?(?:\s|$)/i);
+  const match = last?.id.match(/^idle-timeout\s+(\d+)(?:\s+(\d+))?(?:\s|$)/i);
   if (!match?.[1]) return undefined;
   return { minutes: parseInt(match[1], 10), seconds: match[2] ? parseInt(match[2], 10) : 0 };
 };
@@ -326,10 +294,7 @@ export const getIdleTimeoutParts = (
  */
 export const hasAclInbound = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.match(/acl\s+\d+\s+inbound/) ?? false;
-  });
+  return node.children.some((child) => /acl\s+\d+\s+inbound/.test(textOf(child)));
 };
 
 /**
@@ -337,7 +302,7 @@ export const hasAclInbound = (node: ConfigNode): boolean => {
  */
 export const findStanza = (node: ConfigNode, stanzaName: string): ConfigNode | undefined => {
   if (!node?.id) return undefined;
-  if (node.id.toLowerCase().startsWith(stanzaName.toLowerCase())) {
+  if (textOf(node).startsWith(stanzaName.toLowerCase())) {
     return node;
   }
   if (!node?.children) return undefined;
@@ -354,7 +319,7 @@ export const findStanza = (node: ConfigNode, stanzaName: string): ConfigNode | u
 export const findStanzas = (node: ConfigNode, stanzaName: string): ConfigNode[] => {
   const results: ConfigNode[] = [];
   if (!node?.id) return results;
-  if (node.id.toLowerCase().startsWith(stanzaName.toLowerCase())) {
+  if (textOf(node).startsWith(stanzaName.toLowerCase())) {
     results.push(node);
   }
   if (!node?.children) return results;
@@ -370,12 +335,8 @@ export const findStanzas = (node: ConfigNode, stanzaName: string): ConfigNode[] 
 export const hasEncryptedPassword = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    if (!rawText) return false;
-    return (
-      rawText.includes('password cipher') ||
-      rawText.includes('password irreversible-cipher')
-    );
+    const text = textOf(child);
+    return text.includes('password cipher') || text.includes('password irreversible-cipher');
   });
 };
 
@@ -384,10 +345,7 @@ export const hasEncryptedPassword = (node: ConfigNode): boolean => {
  */
 export const hasPlaintextPassword = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.includes('password simple') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('password simple'));
 };
 
 /**
@@ -395,13 +353,10 @@ export const hasPlaintextPassword = (node: ConfigNode): boolean => {
  */
 export const getPrivilegeLevel = (node: ConfigNode): number | undefined => {
   if (!node?.children) return undefined;
-  const privCmd = node.children.find((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('privilege level') ?? false;
-  });
+  const privCmd = node.children.find((child) => textOf(child).includes('privilege level'));
 
-  if (privCmd?.rawText) {
-    const match = privCmd.rawText.match(/privilege\s+level\s+(\d+)/i);
+  if (privCmd) {
+    const match = privCmd.id.match(/privilege\s+level\s+(\d+)/i);
     const level = match?.[1];
     if (level) {
       return parseInt(level, 10);
@@ -420,8 +375,8 @@ export const getPrivilegeLevel = (node: ConfigNode): number | undefined => {
 export const hasBgpPeerPassword = (node: ConfigNode, peerIp: string): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes(`peer ${peerIp.toLowerCase()}`) && rawText?.includes('password');
+    const text = textOf(child);
+    return text.includes(`peer ${peerIp.toLowerCase()}`) && text.includes('password');
   });
 };
 
@@ -431,8 +386,8 @@ export const hasBgpPeerPassword = (node: ConfigNode, peerIp: string): boolean =>
 export const hasBgpPeerKeychain = (node: ConfigNode, peerIp: string): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes(`peer ${peerIp.toLowerCase()}`) && rawText?.includes('keychain');
+    const text = textOf(child);
+    return text.includes(`peer ${peerIp.toLowerCase()}`) && text.includes('keychain');
   });
 };
 
@@ -442,8 +397,8 @@ export const hasBgpPeerKeychain = (node: ConfigNode, peerIp: string): boolean =>
 export const hasBgpPeerGtsm = (node: ConfigNode, peerIp: string): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes(`peer ${peerIp.toLowerCase()}`) && rawText?.includes('valid-ttl-hops');
+    const text = textOf(child);
+    return text.includes(`peer ${peerIp.toLowerCase()}`) && text.includes('valid-ttl-hops');
   });
 };
 
@@ -453,8 +408,8 @@ export const hasBgpPeerGtsm = (node: ConfigNode, peerIp: string): boolean => {
 export const hasBgpPeerRouteLimit = (node: ConfigNode, peerIp: string): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes(`peer ${peerIp.toLowerCase()}`) && rawText?.includes('route-limit');
+    const text = textOf(child);
+    return text.includes(`peer ${peerIp.toLowerCase()}`) && text.includes('route-limit');
   });
 };
 
@@ -464,10 +419,10 @@ export const hasBgpPeerRouteLimit = (node: ConfigNode, peerIp: string): boolean 
 export const hasBgpPeerPrefixFilter = (node: ConfigNode, peerIp: string): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
+    const text = textOf(child);
     return (
-      rawText?.includes(`peer ${peerIp.toLowerCase()}`) &&
-      (rawText?.includes('ip-prefix') || rawText?.includes('route-policy') || rawText?.includes('filter-policy'))
+      text.includes(`peer ${peerIp.toLowerCase()}`) &&
+      (text.includes('ip-prefix') || text.includes('route-policy') || text.includes('filter-policy'))
     );
   });
 };
@@ -479,11 +434,9 @@ export const getBgpPeers = (node: ConfigNode): string[] => {
   const peers: string[] = [];
   if (!node?.children) return peers;
   for (const child of node.children) {
-    if (child?.rawText) {
-      const match = child.rawText.match(/peer\s+([\d.]+)\s+as-number/i);
-      if (match?.[1]) {
-        peers.push(match[1]);
-      }
+    const match = child.id.match(/peer\s+([\d.]+)\s+as-number/i);
+    if (match?.[1]) {
+      peers.push(match[1]);
     }
   }
   return peers;
@@ -495,8 +448,8 @@ export const getBgpPeers = (node: ConfigNode): string[] => {
 export const hasBgpGracefulRestart = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'graceful-restart' || rawText?.startsWith('graceful-restart ');
+    const text = textOf(child);
+    return text === 'graceful-restart' || text.startsWith('graceful-restart ');
   });
 };
 
@@ -509,10 +462,7 @@ export const hasBgpGracefulRestart = (node: ConfigNode): boolean => {
  */
 export const hasOspfAreaAuthentication = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('authentication-mode') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('authentication-mode'));
 };
 
 /**
@@ -520,10 +470,7 @@ export const hasOspfAreaAuthentication = (node: ConfigNode): boolean => {
  */
 export const hasInterfaceOspfAuth = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('ospf authentication-mode') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('ospf authentication-mode'));
 };
 
 /**
@@ -531,10 +478,7 @@ export const hasInterfaceOspfAuth = (node: ConfigNode): boolean => {
  */
 export const hasIsisAreaAuth = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('area-authentication-mode') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('area-authentication-mode'));
 };
 
 /**
@@ -542,10 +486,7 @@ export const hasIsisAreaAuth = (node: ConfigNode): boolean => {
  */
 export const hasIsisDomainAuth = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('domain-authentication-mode') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('domain-authentication-mode'));
 };
 
 /**
@@ -553,10 +494,7 @@ export const hasIsisDomainAuth = (node: ConfigNode): boolean => {
  */
 export const hasInterfaceIsisAuth = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('isis authentication-mode') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('isis authentication-mode'));
 };
 
 // ============================================================================
@@ -568,10 +506,7 @@ export const hasInterfaceIsisAuth = (node: ConfigNode): boolean => {
  */
 export const hasVrrp = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('vrrp vrid') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('vrrp vrid'));
 };
 
 /**
@@ -581,9 +516,9 @@ export const hasVrrp = (node: ConfigNode): boolean => {
 export const hasVrrpAuthentication = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
+    const text = textOf(child);
     // Check if line contains both vrrp vrid and authentication-mode
-    return rawText?.includes('vrrp vrid') && rawText?.includes('authentication-mode');
+    return text.includes('vrrp vrid') && text.includes('authentication-mode');
   });
 };
 
@@ -592,12 +527,10 @@ export const hasVrrpAuthentication = (node: ConfigNode): boolean => {
  */
 export const getVrrpVrid = (node: ConfigNode): string | undefined => {
   if (!node?.children) return undefined;
-  const vrrpCmd = node.children.find((child) => {
-    return child?.rawText?.toLowerCase().includes('vrrp vrid') ?? false;
-  });
+  const vrrpCmd = node.children.find((child) => textOf(child).includes('vrrp vrid'));
 
-  if (vrrpCmd?.rawText) {
-    const match = vrrpCmd.rawText.match(/vrrp\s+vrid\s+(\d+)/i);
+  if (vrrpCmd) {
+    const match = vrrpCmd.id.match(/vrrp\s+vrid\s+(\d+)/i);
     if (match?.[1]) {
       return match[1];
     }
@@ -614,10 +547,7 @@ export const getVrrpVrid = (node: ConfigNode): string | undefined => {
  */
 export const hasIcmpRedirectDisabled = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'undo icmp redirect send';
-  });
+  return node.children.some((child) => textOf(child) === 'undo icmp redirect send');
 };
 
 /**
@@ -626,8 +556,8 @@ export const hasIcmpRedirectDisabled = (node: ConfigNode): boolean => {
 export const hasDirectedBroadcastDisabled = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'undo ip directed-broadcast enable' || rawText === 'undo ip directed-broadcast';
+    const text = textOf(child);
+    return text === 'undo ip directed-broadcast enable' || text === 'undo ip directed-broadcast';
   });
 };
 
@@ -637,8 +567,8 @@ export const hasDirectedBroadcastDisabled = (node: ConfigNode): boolean => {
 export const hasArpProxyDisabled = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'undo arp proxy enable' || rawText === 'undo proxy-arp';
+    const text = textOf(child);
+    return text === 'undo arp proxy enable' || text === 'undo proxy-arp';
   });
 };
 
@@ -648,8 +578,8 @@ export const hasArpProxyDisabled = (node: ConfigNode): boolean => {
 export const hasUrpf = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('urpf strict') || rawText?.includes('urpf loose');
+    const text = textOf(child);
+    return text.includes('urpf strict') || text.includes('urpf loose');
   });
 };
 
@@ -658,15 +588,12 @@ export const hasUrpf = (node: ConfigNode): boolean => {
  */
 export const getUrpfMode = (node: ConfigNode): 'strict' | 'loose' | undefined => {
   if (!node?.children) return undefined;
-  const urpfCmd = node.children.find((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('urpf') ?? false;
-  });
+  const urpfCmd = node.children.find((child) => textOf(child).includes('urpf'));
 
-  if (urpfCmd?.rawText) {
-    const rawText = urpfCmd.rawText.toLowerCase();
-    if (rawText.includes('urpf strict')) return 'strict';
-    if (rawText.includes('urpf loose')) return 'loose';
+  if (urpfCmd) {
+    const text = textOf(urpfCmd);
+    if (text.includes('urpf strict')) return 'strict';
+    if (text.includes('urpf loose')) return 'loose';
   }
   return undefined;
 };
@@ -676,10 +603,7 @@ export const getUrpfMode = (node: ConfigNode): 'strict' | 'loose' | undefined =>
  */
 export const hasLldpDisabled = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'undo lldp enable';
-  });
+  return node.children.some((child) => textOf(child) === 'undo lldp enable');
 };
 
 // ============================================================================
@@ -691,10 +615,7 @@ export const hasLldpDisabled = (node: ConfigNode): boolean => {
  */
 export const hasNtpAuthentication = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'authentication enable';
-  });
+  return node.children.some((child) => textOf(child) === 'authentication enable');
 };
 
 /**
@@ -702,10 +623,7 @@ export const hasNtpAuthentication = (node: ConfigNode): boolean => {
  */
 export const hasNtpAuthKey = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('authentication-keyid') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('authentication-keyid'));
 };
 
 // ============================================================================
@@ -717,10 +635,10 @@ export const hasNtpAuthKey = (node: ConfigNode): boolean => {
  */
 export const hasSshStrongCiphers = (node: ConfigNode): boolean => {
   // Check global config for ssh server cipher settings
-  const rawText = node.rawText?.toLowerCase();
-  if (rawText?.includes('ssh server cipher')) {
+  const text = textOf(node);
+  if (text.includes('ssh server cipher')) {
     // Check for strong ciphers (aes256, aes128)
-    return rawText.includes('aes256') || rawText.includes('aes128');
+    return text.includes('aes256') || text.includes('aes128');
   }
   return false;
 };
@@ -729,22 +647,22 @@ export const hasSshStrongCiphers = (node: ConfigNode): boolean => {
  * Check for weak SSH algorithms
  */
 export const hasWeakSshAlgorithms = (node: ConfigNode): boolean => {
-  const rawText = node.rawText?.toLowerCase();
+  const text = textOf(node);
   // Check for weak algorithms like 3des, des, arcfour
   return (
-    rawText?.includes('3des') ||
-    rawText?.includes('arcfour') ||
-    (rawText?.includes('des') && !rawText.includes('aes') && !rawText.includes('3des'))
-  ) ?? false;
+    text.includes('3des') ||
+    text.includes('arcfour') ||
+    (text.includes('des') && !text.includes('aes') && !text.includes('3des'))
+  );
 };
 
 /**
  * Check if SSH uses strong HMAC algorithms
  */
 export const hasSshStrongHmac = (node: ConfigNode): boolean => {
-  const rawText = node.rawText?.toLowerCase();
-  if (rawText?.includes('ssh server hmac')) {
-    return rawText.includes('sha2-256') || rawText.includes('sha2-512');
+  const text = textOf(node);
+  if (text.includes('ssh server hmac')) {
+    return text.includes('sha2-256') || text.includes('sha2-512');
   }
   return false;
 };
@@ -753,9 +671,9 @@ export const hasSshStrongHmac = (node: ConfigNode): boolean => {
  * Check if SSH uses strong key exchange
  */
 export const hasSshStrongKeyExchange = (node: ConfigNode): boolean => {
-  const rawText = node.rawText?.toLowerCase();
-  if (rawText?.includes('ssh server key-exchange')) {
-    return rawText.includes('dh-group14') || rawText.includes('dh-group16') || rawText.includes('dh-group18');
+  const text = textOf(node);
+  if (text.includes('ssh server key-exchange')) {
+    return text.includes('dh-group14') || text.includes('dh-group16') || text.includes('dh-group18');
   }
   return false;
 };
@@ -768,7 +686,7 @@ export const hasSshStrongKeyExchange = (node: ConfigNode): boolean => {
  * Check if CPU-defend policy is configured
  */
 export const hasCpuDefendPolicy = (node: ConfigNode): boolean => {
-  return node.id.toLowerCase().startsWith('cpu-defend policy');
+  return textOf(node).startsWith('cpu-defend policy');
 };
 
 /**
@@ -776,17 +694,14 @@ export const hasCpuDefendPolicy = (node: ConfigNode): boolean => {
  */
 export const hasCpuDefendAutoDefend = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'auto-defend enable';
-  });
+  return node.children.some((child) => textOf(child) === 'auto-defend enable');
 };
 
 /**
- * Check if CPU-defend policy is applied
+ * Check if CPU-defend policy is applied (the statement is `cpu-defend-policy ...`)
  */
-export const isCpuDefendPolicyApplied = (rawText: string): boolean => {
-  return rawText.toLowerCase().startsWith('cpu-defend-policy');
+export const isCpuDefendPolicyApplied = (node: ConfigNode): boolean => {
+  return textOf(node).startsWith('cpu-defend-policy');
 };
 
 // ============================================================================
@@ -797,7 +712,7 @@ export const isCpuDefendPolicyApplied = (rawText: string): boolean => {
  * Check if login banner is configured
  */
 export const hasLoginBanner = (node: ConfigNode): boolean => {
-  return node.id.toLowerCase().startsWith('header login');
+  return textOf(node).startsWith('header login');
 };
 
 // ============================================================================
@@ -805,31 +720,31 @@ export const hasLoginBanner = (node: ConfigNode): boolean => {
 // ============================================================================
 
 /**
- * Check if FTP server is disabled
+ * Check if FTP server is disabled (the statement is `undo ftp server enable`)
  */
-export const isFtpDisabled = (rawText: string): boolean => {
-  return rawText.toLowerCase().trim() === 'undo ftp server enable';
+export const isFtpDisabled = (node: ConfigNode): boolean => {
+  return textOf(node) === 'undo ftp server enable';
 };
 
 /**
- * Check if HTTP server is disabled
+ * Check if HTTP server is disabled (the statement is `undo http server enable`)
  */
-export const isHttpDisabled = (rawText: string): boolean => {
-  return rawText.toLowerCase().trim() === 'undo http server enable';
+export const isHttpDisabled = (node: ConfigNode): boolean => {
+  return textOf(node) === 'undo http server enable';
 };
 
 /**
- * Check if TFTP server is disabled
+ * Check if TFTP server is disabled (the statement is `undo tftp-server enable`)
  */
-export const isTftpDisabled = (rawText: string): boolean => {
-  return rawText.toLowerCase().trim() === 'undo tftp-server enable';
+export const isTftpDisabled = (node: ConfigNode): boolean => {
+  return textOf(node) === 'undo tftp-server enable';
 };
 
 /**
- * Check if IP source route is disabled
+ * Check if IP source route is disabled (the statement is `undo ip source-route`)
  */
-export const isIpSourceRouteDisabled = (rawText: string): boolean => {
-  return rawText.toLowerCase().trim() === 'undo ip source-route';
+export const isIpSourceRouteDisabled = (node: ConfigNode): boolean => {
+  return textOf(node) === 'undo ip source-route';
 };
 
 // ============================================================================
@@ -841,10 +756,7 @@ export const isIpSourceRouteDisabled = (rawText: string): boolean => {
  */
 export const hasHwtacacsSharedKey = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('shared-key cipher') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('shared-key cipher'));
 };
 
 /**
@@ -852,8 +764,5 @@ export const hasHwtacacsSharedKey = (node: ConfigNode): boolean => {
  */
 export const hasHwtacacsSecondary = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase();
-    return rawText?.includes('secondary') ?? false;
-  });
+  return node.children.some((child) => textOf(child).includes('secondary'));
 };
