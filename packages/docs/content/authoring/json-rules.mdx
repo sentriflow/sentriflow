@@ -183,7 +183,7 @@ This rule reports an access port without PortFast, unless `spanning-tree portfas
 
 What counts as a top-level statement follows the parsed tree. In a block-structured configuration, such as a Junos or PAN-OS file in brace or `set` form, the top-level statements are the roots of the hierarchy (`system`, `deviceconfig`), not the lines inside them or the `set` lines as written. Comments and banner text are not statements. Print the tree (see [Troubleshooting](#troubleshooting)) to see which lines are top level.
 
-Top-level checks need the parsed configuration, which the engine passes to every rule it runs. They see only the text being scanned: when the editor scans a selection, a global statement outside the selection does not count. A check function called on its own, without it, cannot answer, so its result is reported as aborted (see [Limits and errors](#limits-and-errors)).
+Top-level checks need the parsed configuration, which the engine passes to every rule it runs. A check function called on its own, without the parsed configuration, cannot answer, so its result is reported as aborted (see [Limits and errors](#limits-and-errors)). Top-level checks see only the text being scanned: when the editor scans a selection, a global statement outside the selection does not count.
 
 ### Helper checks
 

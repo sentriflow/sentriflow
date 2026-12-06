@@ -198,14 +198,32 @@ describe('JSON top-level checks in combination', () => {
     expect(outcomes(checks, `ntp server 192.0.2.1\n${port}`)).toEqual({ 'T-AAA': false, 'T-NTP': true });
   });
 
-  test('two contains and two matches checks with one selector', () => {
+  test('contains and matches checks that share a selector, a text or a pattern', () => {
     const checks: Record<string, JsonCheck> = {
       'T-C1': { type: 'top_level_contains', selector: 'logging host', text: '192.0.2.10' },
       'T-C2': { type: 'top_level_contains', selector: 'logging host', text: '198.51.100.7' },
+      'T-C3': { type: 'top_level_contains', selector: 'ntp server', text: '192.0.2.10' },
       'T-M1': { type: 'top_level_matches', selector: 'logging host', pattern: '192\\.0\\.2\\.10$' },
       'T-M2': { type: 'top_level_matches', selector: 'logging host', pattern: '198\\.51\\.100\\.7$' },
+      'T-M3': { type: 'top_level_matches', selector: 'ntp server', pattern: '192\\.0\\.2\\.10$' },
     };
-    expect(outcomes(checks, `logging host 192.0.2.10\n${port}`)).toEqual({ 'T-C1': true, 'T-C2': false, 'T-M1': true, 'T-M2': false });
+    // Same text or pattern under another selector: only the selector present answers true.
+    expect(outcomes(checks, `logging host 192.0.2.10\n${port}`)).toEqual({
+      'T-C1': true,
+      'T-C2': false,
+      'T-C3': false,
+      'T-M1': true,
+      'T-M2': false,
+      'T-M3': false,
+    });
+    expect(outcomes(checks, `ntp server 192.0.2.10\n${port}`)).toEqual({
+      'T-C1': false,
+      'T-C2': false,
+      'T-C3': true,
+      'T-M1': false,
+      'T-M2': false,
+      'T-M3': true,
+    });
   });
 
   test('a top-level check inside or and inside not', () => {
