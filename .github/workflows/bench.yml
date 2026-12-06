@@ -1,0 +1,59 @@
+name: Bench
+
+# Relative benchmark: the engine at the merge base against the engine at the head, timed in one
+# process on the same runner, alternating, best round of each step. Only the ratios are judged;
+# absolute times depend on the runner. Its own workflow and job, so nothing else runs beside it.
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: bench-${{ github.ref }}
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out the head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: head
+          fetch-depth: 0
+
+      - name: Find the merge base
+        id: merge-base
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: echo "sha=$(git -C head merge-base "origin/$BASE_REF" HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the merge base
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.merge-base.outputs.sha }}
+          path: base
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: |
+          (cd base && bun install --frozen-lockfile)
+          (cd head && bun install --frozen-lockfile)
+
+      - name: Benchmark
+        run: |
+          set +e
+          bun head/scripts/corpus/bench.ts --base base --head head --files head/packages/core/test/fixtures --rounds 15 --max-ratio 1.25 > bench.md
+          status=$?
+          cat bench.md
+          cat bench.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status

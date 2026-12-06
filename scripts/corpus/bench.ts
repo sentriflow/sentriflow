@@ -1,0 +1,404 @@
+#!/usr/bin/env bun
+/**
+ * Relative benchmark of two engine checkouts.
+ *
+ *   bun scripts/corpus/bench.ts --base <checkout> --head <checkout> --files <dir>
+ *     [--rounds 7] [--max-ratio 1.15] [--min-ms 20] [--json <file>]
+ *
+ * Both engines are loaded in this one process, by dynamic import of
+ * `<checkout>/packages/core/src/index.ts` and `<checkout>/packages/rules-default/src/index.ts`, so each
+ * checkout needs `bun install` run in it. Every file under `--files` is read once. A first, untimed
+ * pass runs both engines over every file; a file with no detected vendor, or one that either engine
+ * cannot read, is skipped. Then each round times base over every file, then head over every file,
+ * step by step: vendor detection, parse, building the rule index, running the rules (masking
+ * included). The best round of each step is compared, and a step fails when head takes more than
+ * `--max-ratio` times what base takes. A step whose best base time is under `--min-ms` is reported
+ * but not judged: it is too small to time. Exits 1 when a step fails.
+ *
+ * Absolute times depend on the machine and on its load; only the ratios mean anything. Run it alone
+ * on the machine, never inside the parallel test run. It prints counts, times and file paths only,
+ * never configuration text.
+ */
+
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { join, relative, resolve } from 'path';
+
+export type Step = 'detect' | 'parse' | 'index' | 'rules';
+export const STEPS: readonly Step[] = ['detect', 'parse', 'index', 'rules'];
+
+export class BenchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BenchError';
+  }
+}
+
+/** The best (lowest) time of several rounds. */
+export function bestOf(rounds: number[]): number {
+  if (rounds.length === 0) throw new BenchError('no rounds to take the best of');
+  return Math.min(...rounds);
+}
+
+export interface VerdictRow {
+  step: Step;
+  baseMs: number;
+  headMs: number;
+  /** head / base. */
+  ratio: number;
+  /** False when the base time is under the floor: reported, not judged. */
+  judged: boolean;
+}
+
+/**
+ * Judges head against base step by step: a judged step fails when `head / base > maxRatio`. A step
+ * whose base time is under `minMs` is reported and not judged.
+ */
+export function verdict(
+  base: Record<Step, number>,
+  head: Record<Step, number>,
+  maxRatio: number,
+  minMs: number
+): { rows: Array<{ step: Step; baseMs: number; headMs: number; ratio: number; judged: boolean }>; ok: boolean } {
+  const rows: VerdictRow[] = STEPS.map((step) => {
+    const baseMs = base[step];
+    const headMs = head[step];
+    const ratio = baseMs > 0 ? headMs / baseMs : headMs > 0 ? Number.POSITIVE_INFINITY : 1;
+    return { step, baseMs, headMs, ratio, judged: baseMs >= minMs };
+  });
+  return { rows, ok: rows.every((row) => !row.judged || row.ratio <= maxRatio) };
+}
+
+// ---------------------------------------------------------------------------
+// Loading a checkout
+
+interface Detection {
+  vendor: object | null;
+}
+interface Parser {
+  parse(text: string): unknown[];
+}
+interface Engine {
+  buildIndex(rules: unknown[]): void;
+  run(nodes: unknown[]): unknown[];
+}
+
+/** The parts of one checkout the benchmark calls. */
+interface Checkout {
+  side: 'base' | 'head';
+  detect(text: string): Detection;
+  parser(vendor: object): Parser;
+  engine(): Engine;
+  rulesFor(vendorId: string): unknown[];
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+
+const isDetection = (v: unknown): v is Detection => isRecord(v) && (v['vendor'] === null || isRecord(v['vendor']));
+
+const vendorIdOf = (vendor: object): string => {
+  const id = (vendor as { id?: unknown }).id;
+  if (typeof id !== 'string') throw new BenchError('a detected vendor has no string id');
+  return id;
+};
+
+const member = (mod: Record<string, unknown>, name: string, file: string): (...args: unknown[]) => unknown => {
+  const value = mod[name];
+  if (typeof value !== 'function') throw new BenchError(`${file} does not export ${name}`);
+  return value as (...args: unknown[]) => unknown;
+};
+
+async function loadCheckout(path: string, side: 'base' | 'head'): Promise<Checkout> {
+  const root = resolve(path);
+  const coreFile = join(root, 'packages', 'core', 'src', 'index.ts');
+  const rulesFile = join(root, 'packages', 'rules-default', 'src', 'index.ts');
+  for (const file of [coreFile, rulesFile]) {
+    if (!existsSync(file)) throw new BenchError(`${side} checkout ${root}: ${relative(root, file)} not found`);
+  }
+  const core: unknown = await import(coreFile);
+  const rules: unknown = await import(rulesFile);
+  if (!isRecord(core) || !isRecord(rules)) throw new BenchError(`${side} checkout ${root}: not an engine checkout`);
+  const detect = member(core, 'detectVendorWithConfidence', coreFile);
+  const Parser = member(core, 'SchemaAwareParser', coreFile) as unknown as new (options: { vendor: object }) => Parser;
+  const RuleEngine = member(core, 'RuleEngine', coreFile) as unknown as new () => Engine;
+  const rulesByVendor = member(rules, 'getRulesByVendor', rulesFile);
+  return {
+    side,
+    detect: (text) => {
+      const detection = detect(text);
+      if (!isDetection(detection)) throw new BenchError(`${side}: detectVendorWithConfidence returned no detection`);
+      return detection;
+    },
+    parser: (vendor) => new Parser({ vendor }),
+    engine: () => new RuleEngine(),
+    rulesFor: (vendorId) => {
+      const list = rulesByVendor(vendorId);
+      if (!Array.isArray(list)) throw new BenchError(`${side}: getRulesByVendor(${vendorId}) is not a list`);
+      return list;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Files
+
+/** Larger files are skipped, as in the measurements the benchmark is modelled on. */
+const MAX_FILE_BYTES = 5_000_000;
+
+interface Doc {
+  /** Relative to the files directory. */
+  path: string;
+  text: string;
+}
+
+function readFiles(dir: string): { docs: Doc[]; notText: number } {
+  const root = resolve(dir);
+  if (!existsSync(root) || !statSync(root).isDirectory()) throw new BenchError(`files directory ${root} not found`);
+  const paths: string[] = [];
+  const walk = (d: string): void => {
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      if (entry.name === '.git' || entry.name === 'node_modules') continue;
+      const full = join(d, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) paths.push(full);
+    }
+  };
+  walk(root);
+  paths.sort();
+  const docs: Doc[] = [];
+  let notText = 0;
+  for (const full of paths) {
+    const size = statSync(full).size;
+    if (size === 0 || size > MAX_FILE_BYTES) {
+      notText++;
+      continue;
+    }
+    const buf = readFileSync(full);
+    if (buf.includes(0)) {
+      notText++;
+      continue;
+    }
+    docs.push({ path: relative(root, full), text: buf.toString('utf8') });
+  }
+  return { docs, notText };
+}
+
+// ---------------------------------------------------------------------------
+// Timing
+
+/** Per checkout and file: the rules its detected vendor runs. */
+type RuleSets = Map<string, unknown[]>;
+
+const zero = (): Record<Step, number> => ({ detect: 0, parse: 0, index: 0, rules: 0 });
+
+/** One untimed run of the whole pipeline; null when the text has no vendor. Throws when the engine fails. */
+function checkFile(checkout: Checkout, doc: Doc, ruleSets: RuleSets): string | null {
+  const detection = checkout.detect(doc.text);
+  if (!detection.vendor) return null;
+  const vendorId = vendorIdOf(detection.vendor);
+  let rules = ruleSets.get(vendorId);
+  if (!rules) {
+    rules = checkout.rulesFor(vendorId);
+    ruleSets.set(vendorId, rules);
+  }
+  const nodes = checkout.parser(detection.vendor).parse(doc.text);
+  const engine = checkout.engine();
+  engine.buildIndex(rules);
+  engine.run(nodes);
+  return vendorId;
+}
+
+/** Times one checkout over every file and adds each step's time to `totals`. Returns the result count. */
+function timeRound(checkout: Checkout, docs: readonly Doc[], ruleSets: RuleSets, clock: () => number, totals: Record<Step, number>): number {
+  let results = 0;
+  for (const doc of docs) {
+    let start = clock();
+    const detection = checkout.detect(doc.text);
+    totals.detect += clock() - start;
+    const vendor = detection.vendor;
+    if (!vendor) throw new BenchError(`${checkout.side}: ${doc.path} lost its vendor between rounds`);
+    const rules = ruleSets.get(vendorIdOf(vendor));
+    if (!rules) throw new BenchError(`${checkout.side}: ${doc.path} changed vendor between rounds`);
+    start = clock();
+    const nodes = checkout.parser(vendor).parse(doc.text);
+    totals.parse += clock() - start;
+    const engine = checkout.engine();
+    start = clock();
+    engine.buildIndex(rules);
+    totals.index += clock() - start;
+    start = clock();
+    results += engine.run(nodes).length;
+    totals.rules += clock() - start;
+  }
+  return results;
+}
+
+/** A full collection before each timed pass, so one engine does not pay for the other's garbage. */
+const collect = (): void => {
+  if (typeof Bun !== 'undefined') Bun.gc(true);
+};
+
+export interface BenchFiles {
+  /** Files timed. */
+  benched: number;
+  /** Files base or head detects no vendor for. */
+  noVendor: number;
+  /** Empty, binary, or over 5 MB. */
+  notText: number;
+  /** Files a checkout could not read (it threw); skipped, and listed by path. */
+  failed: Array<{ path: string; side: 'base' | 'head' }>;
+}
+
+export async function bench(options: {
+  base: string;
+  head: string;
+  files: string;
+  rounds: number;
+  clock?: () => number;
+}): Promise<{ base: Record<Step, number>; head: Record<Step, number>; files: BenchFiles }> {
+  if (!Number.isInteger(options.rounds) || options.rounds < 1) throw new BenchError('rounds must be a whole number of at least 1');
+  const clock = options.clock ?? (() => performance.now());
+  const base = await loadCheckout(options.base, 'base');
+  const head = await loadCheckout(options.head, 'head');
+  const { docs: all, notText } = readFiles(options.files);
+
+  // the untimed pass: base over every file, then head; keep the files both read with a vendor
+  const sides = [base, head] as const;
+  const ruleSets = new Map<Checkout, RuleSets>(sides.map((side) => [side, new Map()]));
+  const keep = new Set(all);
+  let noVendor = 0;
+  const failed: BenchFiles['failed'] = [];
+  for (const checkout of sides) {
+    const sets = ruleSets.get(checkout) ?? new Map();
+    for (const doc of all) {
+      if (!keep.has(doc)) continue;
+      let vendorId: string | null;
+      try {
+        vendorId = checkFile(checkout, doc, sets);
+      } catch (error) {
+        if (error instanceof BenchError) throw error;
+        failed.push({ path: doc.path, side: checkout.side });
+        keep.delete(doc);
+        continue;
+      }
+      if (vendorId === null) {
+        noVendor++;
+        keep.delete(doc);
+      }
+    }
+  }
+  const docs = all.filter((doc) => keep.has(doc));
+
+  const rounds: Record<'base' | 'head', Array<Record<Step, number>>> = { base: [], head: [] };
+  for (let round = 0; round < options.rounds; round++) {
+    for (const checkout of sides) {
+      const totals = zero();
+      collect();
+      timeRound(checkout, docs, ruleSets.get(checkout) ?? new Map(), clock, totals);
+      rounds[checkout.side].push(totals);
+    }
+  }
+  const best = (side: 'base' | 'head'): Record<Step, number> => {
+    const out = zero();
+    for (const step of STEPS) out[step] = bestOf(rounds[side].map((r) => r[step]));
+    return out;
+  };
+  return { base: best('base'), head: best('head'), files: { benched: docs.length, noVendor, notText, failed } };
+}
+
+// ---------------------------------------------------------------------------
+// Command line
+
+export interface BenchArgs {
+  base: string;
+  head: string;
+  files: string;
+  rounds: number;
+  maxRatio: number;
+  minMs: number;
+  json?: string;
+}
+
+const OPTIONS = new Set(['--base', '--head', '--files', '--rounds', '--max-ratio', '--min-ms', '--json']);
+
+const numberOption = (flag: string, value: string, valid: (n: number) => boolean): number => {
+  const n = Number(value);
+  if (value.trim() === '' || !Number.isFinite(n) || !valid(n)) throw new BenchError(`${flag}: invalid value ${value}`);
+  return n;
+};
+
+export function parseBenchArgs(argv: string[]): BenchArgs {
+  const values = new Map<string, string>();
+  for (let i = 0; i < argv.length; i += 2) {
+    const flag = argv[i] ?? '';
+    const value = argv[i + 1];
+    if (!OPTIONS.has(flag)) throw new BenchError(`unknown option: ${flag}`);
+    if (value === undefined) throw new BenchError(`${flag} needs a value`);
+    values.set(flag, value);
+  }
+  const required = (flag: string): string => {
+    const value = values.get(flag);
+    if (value === undefined) throw new BenchError(`${flag} is required`);
+    return value;
+  };
+  const rounds = values.get('--rounds');
+  const maxRatio = values.get('--max-ratio');
+  const minMs = values.get('--min-ms');
+  const json = values.get('--json');
+  return {
+    base: required('--base'),
+    head: required('--head'),
+    files: required('--files'),
+    rounds: rounds === undefined ? 7 : numberOption('--rounds', rounds, (n) => Number.isInteger(n) && n >= 1),
+    maxRatio: maxRatio === undefined ? 1.15 : numberOption('--max-ratio', maxRatio, (n) => n > 0),
+    minMs: minMs === undefined ? 20 : numberOption('--min-ms', minMs, (n) => n >= 0),
+    ...(json === undefined ? {} : { json }),
+  };
+}
+
+/** The report, in Markdown so it reads the same in a terminal and in a CI job summary. */
+export function formatReport(args: BenchArgs, files: BenchFiles, result: ReturnType<typeof verdict>): string {
+  const lines = [
+    `Benchmark: ${files.benched} files timed, best of ${args.rounds} rounds. ` +
+      `Skipped: ${files.noVendor} with no vendor, ${files.notText} empty, binary or over 5 MB, ${files.failed.length} that a checkout could not read.`,
+    '',
+    '| step | base ms | head ms | ratio | verdict |',
+    '|---|---:|---:|---:|---|',
+  ];
+  for (const row of result.rows) {
+    const judged = row.judged ? (row.ratio <= args.maxRatio ? 'ok' : `slower than ${args.maxRatio}x`) : `not judged (base under ${args.minMs} ms)`;
+    lines.push(`| ${row.step} | ${row.baseMs.toFixed(1)} | ${row.headMs.toFixed(1)} | ${row.ratio.toFixed(3)} | ${judged} |`);
+  }
+  lines.push('');
+  for (const f of files.failed) lines.push(`- ${f.side} could not read ${f.path}`);
+  if (files.failed.length > 0) lines.push('');
+  lines.push(result.ok ? `OK: no judged step is slower than ${args.maxRatio}x base.` : `FAIL: a judged step is slower than ${args.maxRatio}x base.`);
+  lines.push('Only the ratios compare; absolute times depend on the machine and its load.');
+  return `${lines.join('\n')}\n`;
+}
+
+async function main(): Promise<void> {
+  let args: BenchArgs;
+  try {
+    args = parseBenchArgs(process.argv.slice(2));
+  } catch (error) {
+    if (!(error instanceof BenchError)) throw error;
+    console.error(`${error.message}\nusage: bun scripts/corpus/bench.ts --base <checkout> --head <checkout> --files <dir> [--rounds 7] [--max-ratio 1.15] [--min-ms 20] [--json <file>]`);
+    process.exitCode = 2;
+    return;
+  }
+  const measured = await bench({ base: args.base, head: args.head, files: args.files, rounds: args.rounds });
+  if (measured.files.benched === 0) {
+    console.error(`no file under ${resolve(args.files)} has a vendor both checkouts detect`);
+    process.exitCode = 1;
+    return;
+  }
+  const result = verdict(measured.base, measured.head, args.maxRatio, args.minMs);
+  process.stdout.write(formatReport(args, measured.files, result));
+  if (args.json) {
+    const report = { rounds: args.rounds, maxRatio: args.maxRatio, minMs: args.minMs, files: measured.files, rows: result.rows, ok: result.ok };
+    writeFileSync(args.json, `${JSON.stringify(report, null, 2)}\n`);
+  }
+  if (!result.ok) process.exitCode = 1;
+}
+
+if (import.meta.main) await main();
