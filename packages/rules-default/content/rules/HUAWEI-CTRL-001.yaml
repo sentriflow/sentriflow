@@ -1,1 +1,12 @@
-title: "CPU-defend policy should have auto-defend enabled"
+title: "A CPU defence policy should enable attack source tracing with auto-defend enable"
+checks: |
+  Reads each `cpu-defend policy <name>` block on Huawei VRP (Versatile Routing Platform), an attack defence policy that protects the switch's CPU (central processing unit). A block with an `undo auto-defend enable` line is a `warning` at its first line, wherever that line stands in the block, even before an `auto-defend enable` line. Otherwise a block with `auto-defend enable` passes, and a block with neither line gets an `info` finding at its first line, marked absent, whose message asks for `auto-defend enable` and says that the default is not verified. Other `auto-defend` lines, such as `auto-defend threshold`, are not read, and neither is whether the policy is applied with `cpu-defend-policy <name>`.
+
+  That `info` finding goes against Huawei's documentation. The Security Hardening Guide for S series switches (Issue 24) describes attack source tracing as the switch analysing the packets sent to its CPU, finding the source of an attack and reporting it in a log or an alarm (p. 25), and says that in V200R009 and later versions it is enabled by default (p. 26). The message's remark that the default is not verified no longer holds for V200R009 and later on the S series switches that guide is written for. The troubleshooting steps for SSH (Secure Shell) login in Huawei's V200R024C10 Basic Configuration guide for the S5700 and S6700 also give attack source tracing as enabled by default on an SSH server (p. 235). The rule gives the `info` finding to every policy without the line, including the Security Hardening Guide's own CP-CAR (control plane committed access rate) example, which sets `car packet-type icmp cir 64` (p. 25).
+sources:
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): local attack defense, pp. 24-26"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): STelnet login failure, p. 235"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+topic: cpu-attack-defence
+knownIssue: "A CPU defence policy without auto-defend enable gets an info finding, but attack source tracing is enabled by default in V200R009 and later (Huawei's Security Hardening Guide for S series switches, Issue 24, p. 26)."

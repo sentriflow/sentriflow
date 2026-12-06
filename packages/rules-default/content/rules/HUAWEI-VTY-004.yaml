@@ -1,2 +1,18 @@
-title: "VTY lines should have ACL applied"
+title: "VTY user interfaces should have an inbound ACL"
+checks: |
+  Reads each virtual type terminal (VTY) user interface on Huawei VRP (Versatile Routing Platform), `user-interface vty <first> [<last>]`, and looks for a line that applies a numbered access control list (ACL) inbound, such as `acl 2001 inbound`. A block without one gets a `warning` at its first line. An `outbound` ACL does not count. The text is matched anywhere in the line, so `undo acl 2001 inbound` passes as well.
+
+  The guide's syntax is `acl [ ipv6 ] { acl-number | acl-name } inbound` (Basic Configuration, p. 216), and the rule reads only the numbered IPv4 form: `acl ipv6 2001 inbound` and a named ACL such as `acl MGMT inbound` are reported as no ACL. The rule does not read the global `telnet server acl` and `ssh server acl` commands, which the same section gives as another way to choose who may log in (p. 215), and it does not check that the ACL exists or what it permits.
+why: |
+  Huawei's Security Hardening Guide lists an access control list (ACL) on the virtual type terminal (VTY) user interfaces among its defences for SSH (Secure Shell) login, against password guessing and against logins that use up the limited number of sessions. The ACL restricts which client addresses may log in (Security Hardening Guide, p. 17).
+
+  The configuration guide builds the list as a basic ACL, numbered 2000 to 2999, whose `rule permit source` lines name the hosts allowed, and applies it in the VTY user interface view with `acl <number> inbound` (Basic Configuration, pp. 215-216). `inbound` limits logins to the switch, and `outbound` limits logins from the switch to other devices (Security Hardening Guide, p. 18).
+sources:
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): login through SSH, pp. 17-18"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): configuring an ACL to control Telnet or STelnet access, pp. 215-216"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  date: 2026-12-05
 topic: management-access-acl

@@ -1,2 +1,22 @@
-title: "Telnet should be disabled"
+title: "The Telnet server should not be enabled"
+checks: |
+  Reads the global `telnet server enable` line on Huawei VRP (Versatile Routing Platform), and `telnet ipv6 server enable` for IPv6, judging each on its own. For each, the last `telnet [ipv6] server enable` or `undo telnet [ipv6] server enable` line decides: when it is the enable line, that line gets a `warning`, and when a later `undo` line turns the server off, the enable line passes. An enable line inside an `interface` block is compared with the last such line outside interface blocks: it gets a `warning` when there is none, passes when that line is an `undo` line, even an earlier one, and gets no result when that line is an enable line. An `undo` line inside an `interface` block is never counted.
+
+  A configuration without an enable line gets no result: the configuration guide says the Telnet server is disabled by default (Basic Configuration, p. 200). The rule does not read the virtual type terminal (VTY) `protocol inbound` setting, which HUAWEI-VTY-002 judges, or whether STelnet, Huawei's name for login over SSH (Secure Shell), is enabled. Despite its id, this rule judges the Telnet server, not SSH.
+why: |
+  Huawei's configuration guide warns that Telnet is a security risk and recommends STelnet version 2, Huawei's login over the Secure Shell (SSH) protocol, in its place (Basic Configuration, pp. 187-188 and 199). The guide calls STelnet more secure than Telnet (p. 203).
+
+  RFC 4251 defines SSH for secure remote login across an insecure network; its transport layer gives server authentication, confidentiality and integrity. Even when a client accepts a server's host key unchecked on its first connection to that server, the RFC says an SSH connection still protects against passive listening, though not against an active man-in-the-middle, and is far more secure than older protocols such as Telnet (section 4.1).
+sources:
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): CLI login methods, pp. 187-188"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): Telnet login and its commands, pp. 199-200"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): STelnet login, p. 203"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "RFC 4251: The Secure Shell (SSH) Protocol Architecture"
+    url: https://www.rfc-editor.org/rfc/rfc4251
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  date: 2026-12-06
 topic: telnet

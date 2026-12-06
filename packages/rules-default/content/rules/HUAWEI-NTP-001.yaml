@@ -1,2 +1,22 @@
-title: "NTP should have authentication enabled"
+title: "NTP should be authenticated, with a key named on each server and peer line"
+checks: |
+  Judges a Huawei VRP (Versatile Routing Platform) configuration once, at its first `ntp-service` line, and reads every `ntp-service` line, flat or under a bare `ntp-service` line, inside interface blocks too. It works in two stages. Without an `ntp-service unicast-server` or `ntp-service unicast-peer` line, it passes. With one, it first needs both `ntp-service authentication enable` and a key, an `ntp-service authentication-keyid <id> authentication-mode <mode> ...` line. When either is missing, it reports one `warning` at the first `ntp-service` line, marked absent, naming what is missing. When both are present, each server or peer line without `authentication-keyid <id>` is a `warning` at that line. The findings are reported in a text without a `sysname` line too.
+
+  The rule does not require `ntp-service reliable authentication-keyid <id>`, which marks a key as trusted and which the Security Hardening Guide's example sets (p. 67). It does not check that the key a server line names exists, and does not read the key's algorithm: a key with `authentication-mode md5` passes, though RFC 8573 deprecates authentication with MD5 (Message Digest 5) for NTP (Network Time Protocol). It does not read `undo` lines, so a server removed by `undo ntp-service unicast-server` still counts, and `undo ntp-service authentication enable` does not cancel the enable line. An `ntp-service ipv6 unicast-server` line is not read as a server.
+
+  The key on each server line is SentriFlow's own requirement: the guide's example enables authentication and sets a trusted key, and shows no server line (p. 67). HUAWEI-SYS-002 judges whether a server is configured at all.
+why: |
+  For networks with high security needs, the Security Hardening Guide advises turning on authentication for the Network Time Protocol (NTP), so that attackers cannot alter the time data in clock packets, and so that clients take their time only from switches that pass authentication. Its example enables authentication, sets a key in cipher text for HMAC-SHA256 authentication (HMAC: hash-based message authentication code), and marks the key as trusted. The guide lists this among its level-2 hardening policies, which it marks optional (p. 67).
+
+  RFC 5905, which specifies version 4 of NTP, says that the protocol's own defences do not securely identify a server to its clients. A client can call its time authentic only when every server between it and the primary servers is authenticated (Section 15).
+sources:
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): NTP security, p. 67"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
+    url: https://www.rfc-editor.org/rfc/rfc5905
+  - title: "RFC 8573: Message Authentication Code for the Network Time Protocol"
+    url: https://www.rfc-editor.org/rfc/rfc8573
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  date: 2026-12-05
 topic: ntp-authentication
