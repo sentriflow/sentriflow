@@ -249,10 +249,17 @@ describe('JSON top-level checks in combination', () => {
       'T-AS-WRITTEN': { type: 'top_level_matches', selector: 'logging host', pattern: '^Logging Host 192' },
     };
     expect(outcomes(checks, text)).toEqual({ 'T-FLAGS': true, 'T-CASE': false, 'T-AS-WRITTEN': true });
-    // Repeated spaces stay in the text the pattern reads.
+    // The pattern reads the statement id, where a run of spaces is one space.
+    const spaced = `logging host  192.0.2.10\n${port}`;
     expect(
-      outcomes({ 'T-SPACES': { type: 'top_level_matches', selector: 'logging host', pattern: 'host {2}192' } }, `logging host  192.0.2.10\n${port}`)
-    ).toEqual({ 'T-SPACES': true });
+      outcomes(
+        {
+          'T-ONE': { type: 'top_level_matches', selector: 'logging host', pattern: 'host 192' },
+          'T-TWO': { type: 'top_level_matches', selector: 'logging host', pattern: 'host {2}192' },
+        },
+        spaced
+      )
+    ).toEqual({ 'T-ONE': true, 'T-TWO': false });
   });
 
   test('a rule without top-level checks does not read the AST', () => {

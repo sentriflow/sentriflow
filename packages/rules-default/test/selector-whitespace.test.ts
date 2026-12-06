@@ -3,14 +3,20 @@
 // their selector.
 
 import { describe, expect, test } from 'bun:test';
-import { CiscoIOSSchema } from '@sentriflow/core';
+import { CiscoIOSSchema, RuleEngine, SchemaAwareParser, getVendor } from '@sentriflow/core';
+import type { IRule, VendorSchema } from '@sentriflow/core';
 import {
   SnmpNoDefaultCommunity,
   CiscoSnmpv3AuthPriv,
   BgpRouterId,
   CiscoBgpLogNeighborChanges,
   VtyNoTelnet,
+  NoHttpServer,
+  EnableSecretStrong,
+  CiscoSecretStorage,
 } from '../src/cisco/ios-rules';
+import { CumulusBgpRouterId, CumulusBgpNeighbors } from '../src/cumulus/cumulus-rules';
+import { AntivirusProfileRequired } from '../src/fortinet/fortigate-rules';
 import { InterfaceDescriptionRequired } from '../src/common/network-rules';
 import { failures } from './helpers/rule-test';
 
@@ -51,4 +57,33 @@ describe('rules read respaced child statements', () => {
     expect(failures(InterfaceDescriptionRequired, 'interface\tGi1\n ip address 192.0.2.1 255.255.255.0\n', CiscoIOSSchema)).toHaveLength(1);
     expect(failures(InterfaceDescriptionRequired, 'interface\tGi1\n description Uplink\n', CiscoIOSSchema)).toHaveLength(0);
   });
+});
+
+describe('respaced text gets the results of the text as written', () => {
+  /** Every inner space of each line replaced by `sep`; indentation is kept. */
+  const respace = (text: string, sep: string): string =>
+    text
+      .split('\n')
+      .map((line) => {
+        const indent = /^\s*/.exec(line)?.[0] ?? '';
+        return indent + line.slice(indent.length).replace(/ /g, sep);
+      })
+      .join('\n');
+  const results = (rule: IRule, text: string, vendor: VendorSchema): string =>
+    JSON.stringify(new RuleEngine().run(new SchemaAwareParser({ vendor }).parse(text), [rule]));
+  const cases: Array<[string, IRule, string, VendorSchema]> = [
+    ['NET-MGMT-005', NoHttpServer, 'ip http server\nip http secure-server\n', CiscoIOSSchema],
+    ['NET-AAA-003', EnableSecretStrong, 'enable password 0 S3cret-Example\n', CiscoIOSSchema],
+    ['CISCO-SEC-001', CiscoSecretStorage, 'crypto keyring KR1\n pre-shared-key address 192.0.2.9 key S3cret-Example\n', CiscoIOSSchema],
+    ['CUM-BGP-001', CumulusBgpRouterId, 'router bgp 65000 vrf VRF1\n bgp router-id 192.0.2.1\n neighbor 192.0.2.2 remote-as 65001\n', getVendor('cumulus-linux')],
+    ['CUM-BGP-002', CumulusBgpNeighbors, 'router bgp 65000\n bgp router-id 192.0.2.1\n neighbor 192.0.2.2 remote-as 65001\n', getVendor('cumulus-linux')],
+    ['FGT-PROF-001', AntivirusProfileRequired, 'config antivirus profile\n    edit "default"\n        set comment "Scan files"\n    next\nend\n', getVendor('fortinet-fortigate')],
+  ];
+  for (const [id, rule, text, vendor] of cases) {
+    test(`${id} on ${JSON.stringify(text.split('\n')[1] ?? text)}`, () => {
+      const asWritten = results(rule, text, vendor);
+      expect(JSON.parse(asWritten)).not.toEqual([]);
+      for (const sep of ['  ', '\t', ' \t ']) expect(results(rule, respace(text, sep), vendor)).toBe(asWritten);
+    });
+  }
 });

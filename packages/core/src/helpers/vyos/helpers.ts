@@ -2,7 +2,6 @@
 // VyOS/EdgeOS-specific helper functions
 
 import type { ConfigNode } from '../../types/ConfigNode';
-import { selectorText } from '../../engine/selector';
 import { hasChildCommand, getChildCommand, parseIp, prefixToMask } from '../common/helpers';
 
 // Re-export common helpers for convenience
@@ -134,7 +133,7 @@ export const findStanzaByPrefix = (
 ): ConfigNode | undefined => {
   if (!node?.children) return undefined;
   return node.children.find((child) =>
-    child?.id !== undefined && selectorText(child.id).startsWith(selectorText(prefix))
+    child?.id?.toLowerCase().startsWith(prefix.toLowerCase())
   );
 };
 
@@ -158,7 +157,7 @@ export const findStanzas = (node: ConfigNode, pattern: RegExp): ConfigNode[] => 
 export const findStanzasByPrefix = (node: ConfigNode, prefix: string): ConfigNode[] => {
   if (!node?.children) return [];
   return node.children.filter((child) =>
-    child?.id !== undefined && selectorText(child.id).startsWith(selectorText(prefix))
+    child?.id?.toLowerCase().startsWith(prefix.toLowerCase())
   );
 };
 
