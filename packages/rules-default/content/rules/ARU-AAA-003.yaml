@@ -1,1 +1,41 @@
-title: "AAA accounting should be enabled"
+title: "Remote login authentication should come with accounting sent to a server"
+checks: |
+  Runs on AOS-CX and AOS-Switch. In a recognised configuration, it finds the first top-level line that sets login authentication by a remote server, read the same way as ARU-AAA-001 reads it on these two systems: a line that starts with `aaa authentication` and either has `login` as its third word and `group` among its words (the AOS-CX form), or has some other third word and `radius` or `tacacs` among the words after it (the AOS-Switch form). Either form counts on either system. With no such line, the rule gives no result. Otherwise it passes when any top-level line starts with `aaa accounting` and has `group`, `tacacs`, `radius` or `syslog` among its later words, and reports a `warning` at that authentication line when no line does. Lines indented under another statement are not read. A fragment that is not recognised gets no result.
+
+  On AOS-CX (a configuration with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line), `aaa authentication login default group local`, which names no server (p. 89), triggers the rule as well. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says local accounting always runs and cannot be turned off, and that `aaa accounting all-mgmt <connection-type> start-stop {local | group <group-list>}` also sends the records to the listed server groups, with local accounting still there when no server can be reached (pp. 84-86, 147-148). The rule counts any `group` word, so `aaa accounting all-mgmt default start-stop group local` passes, and so does `aaa accounting port-access ... group <name>`, which records clients admitted by 802.1X or MAC authentication rather than management sessions (p. 150).
+
+  On AOS-Switch (a configuration with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists), `aaa authentication ssh login radius local` triggers the rule, and so does an `enable` line such as `aaa authentication ssh enable tacacs local`. The AOS-S 16.11 Access Security Guide for the 3810M and 5400R gives `aaa accounting <exec | network | system | commands> <start-stop | stop-only | interim-update> <radius | syslog | tacacs>` (p. 314). It describes exec accounting as covering login sessions over the console, Telnet or Secure Shell (SSH), and network accounting as covering 802.1X access through the switch's ports (p. 362). Any of these lines passes, `network` included; `aaa accounting session-id` does not count.
+
+  The rule does not run on ArubaOS (WLC).
+why: |
+  RFC 8907 describes accounting in Terminal Access Controller Access-Control System Plus (TACACS+) as keeping a record of what a user does or has done, with records sent when a service starts, while it runs and when it stops (section 7). RFC 2866 extends Remote Authentication Dial-In User Service (RADIUS) so that a device can hand such records to a RADIUS accounting server (section 1).
+
+  On AOS-CX, HPE's 10.13 Security Guide for the 6200, 6300 and 6400 says the switch keeps a local accounting log of logins and logouts, the commands users run, remote accounting being turned on or off, and use of the REST and web interfaces, and can also send these records to remote servers (p. 84). They go to the first reachable server in the list (p. 85). On AOS-Switch, the AOS-S 16.11 Access Security Guide for the 3810M and 5400R says the switch sends RADIUS accounting data to the server when, for instance, a user logs off or the switch restarts, and that the data records user activity as well as system events (p. 396). Where Telnet and web access stay on, the guide suggests RADIUS accounting, so that logins made with a password leave a record (p. 665).
+sources:
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): local accounting, p. 84"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): aaa accounting all-mgmt, pp. 85-86"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): aaa authentication login, p. 89"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): aaa accounting all-mgmt (remote AAA), pp. 147-148"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): aaa accounting port-access, p. 150"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): aaa accounting, p. 314"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): accounting types and controls, pp. 361-362"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): accounting services, p. 396"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): access security defaults, Telnet and web browser access, p. 665"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "RFC 8907: The Terminal Access Controller Access-Control System Plus (TACACS+) Protocol"
+    url: https://www.rfc-editor.org/rfc/rfc8907
+  - title: "RFC 2866: RADIUS Accounting"
+    url: https://www.rfc-editor.org/rfc/rfc2866
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+  date: 2026-12-06
+topic: aaa-accounting
+knownIssue: "On AOS-CX, the rule treats aaa authentication login ... group local as login by a remote server and aaa accounting ... group local as accounting sent to one, although HPE's AOS-CX 10.13 Security Guide says local is not a server group name (pp. 86, 89)."

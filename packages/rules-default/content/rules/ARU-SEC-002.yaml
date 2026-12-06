@@ -1,2 +1,34 @@
 title: "SNMP communities must not be named public or private"
+checks: |
+  Reads every line that starts with `snmp-server`, at any depth, on AOS-CX, AOS-Switch and ArubaOS (WLC); the configuration does not have to be recognised as any of them. On a line that contains `community`, the rule takes the name after the first `community`: an opening quote is skipped, and the name ends at the first character that is not a letter, digit or underscore. When that name is `public` or `private`, in any case, the line is an `error`. So `"public"`, `PUBLIC` and `public-ro` are reported, while `public_ro` and `publicity` are not. A trap receiver line such as `snmp-server host <address> community "public"` is judged the same way. Every other `snmp-server` line passes. When the community on the line is exactly `public` or `private`, in any case, the finding's message shows the name as `****`; for a longer name such as `public-ro`, the message prints `public`.
+
+  On AOS-CX, HPE's AOS-CX 10.13 CLI guide for the 9300 says that `snmp-server community <string>` adds a Simple Network Management Protocol (SNMP) version 1 or 2c community, that the community `public` is defined automatically while no other exists, and that adding one of your own removes it (p. 1944). The rule does not read that default: a configuration with no community line gets no finding here, and ARU-LOG-003 reports it once `snmp-server vrf` turns the agent on. Lines that start with `snmpv3`, such as `snmpv3 context ... community <string>`, whose community defaults to `public` (p. 1966), are not read.
+
+  On AOS-Switch, the AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists the community `public` with unrestricted access as the factory SNMP setting (p. 667), and a `show running-config` sample in the AOS-S 16.11 Management and Configuration Guide for the 2930M/F shows it as `snmp-server community "public" unrestricted` (p. 134). The rule reports that line.
+
+  On ArubaOS, the AOS-8 CLI Reference Guide says `snmp-server community <string>` sets the community used for read-only access, and gives no default for it (p. 3734). A name given after `version` on an `snmp-server host` line is not read.
+why: |
+  HPE's AOS-CX 10.13 CLI guide for the 9300 likens a Simple Network Management Protocol (SNMP) community string to a password: a management program has to present it to read from or write to the switch's agent, and `public` is the name the switch sets up when you configure none (p. 1944). The AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists `public`, with unrestricted access, as the factory SNMP setting. In that state, it says, management stations running SNMP software can both view and change the switch's settings and status, so control over SNMP access should be central to how you secure the network (p. 667). In the AOS-S 16.11 Management and Configuration Guide for the 2930M/F, an unrestricted community may read and also set values in the management information base (MIB) (p. 175).
+
+  Community-based SNMPv2 (SNMPv2c) places the community name in the outer wrapper of every message, beside the version number and the data (RFC 1901, section 3). RFC 3410 says SNMPv1 and SNMPv2c authenticate a request only by these community strings, sent as plain text, and calls the two versions "fundamentally insecure" for that reason (section 8.2).
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): snmp-server community, pp. 1944-1945"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): snmpv3 context, p. 1966"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): access security defaults, SNMP, p. 667"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): show running-config sample, p. 134"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): SNMP community features, pp. 174-175"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "AOS-8 CLI Reference Guide: snmp-server, p. 3734"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "RFC 1901: Introduction to Community-based SNMPv2"
+    url: https://www.rfc-editor.org/rfc/rfc1901
+  - title: "RFC 3410: Introduction and Applicability Statements for Internet-Standard Management Framework"
+    url: https://www.rfc-editor.org/rfc/rfc3410
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-06
 topic: snmp-community

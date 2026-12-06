@@ -1,1 +1,7 @@
-title: "ARM profiles should be referenced by radio profiles"
+title: "ARM profile reference check that never reports a finding"
+checks: |
+  Reads each AOS 8 Adaptive Radio Management (ARM) profile (`rf arm-profile`) and returns a pass for it, whatever it contains. The rule does not read the radio profiles, so it cannot tell whether any of them uses the ARM profile, and it never reports a finding. In HPE's AOS 8 CLI reference, an ARM profile is meant to be applied to a 5 GHz or 2.4 GHz radio profile (p. 1111). ARUWLC-RF-002 reports radio profiles that have no `arm-profile` line.
+sources:
+  - title: "AOS-8 CLI Reference Guide: rf arm-profile, pp. 1110-1111"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+knownIssue: "This rule currently never reports a finding: it always passes. A fix is planned."

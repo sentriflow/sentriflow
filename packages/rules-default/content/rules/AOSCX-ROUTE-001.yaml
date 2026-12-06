@@ -1,2 +1,18 @@
-title: "OSPF must have router-id configured"
+title: "Each OSPF process should set its router ID with router-id"
+checks: |
+  Reads every AOS-CX statement that starts with `router ospf`, so an Open Shortest Path First (OSPF) version 3 process (`router ospfv3 <id>`) is judged as well as an OSPFv2 one, and a process in a virtual routing and forwarding (VRF) instance (`router ospf <id> vrf <name>`) is judged on its own. When no line directly inside the block starts with `router-id`, the rule reports a `warning` on the `router ospf` line. Any `router-id` line passes; the rule does not check the address it gives.
+
+  HPE's AOS-CX 10.13 CLI guide for the 9300 documents `router-id` in both contexts (OSPFv2 p. 1307, OSPFv3 pp. 1378-1379).
+why: |
+  In Open Shortest Path First version 2 (OSPFv2), each router has a 32-bit router ID, which no other router in the autonomous system may share (RFC 2328, section 1.2). With no `router-id` in an AOS-CX OSPFv2 process, the 9300 CLI guide says the switch picks the ID itself: it takes the highest loopback address, or the highest address of an active interface when there is no loopback. If no interface has an address, OSPF forms no adjacency (p. 1307). For OSPFv3 the guide describes the same kind of automatic choice, from the highest loopback address or else the highest interface address (p. 1379). RFC 2328 asks an OSPFv2 router whose ID changes to restart its OSPF software, and to flush the link-state advertisements it originated before doing so; otherwise they can remain in the routing domain until they reach their maximum age (section 5).
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): router-id (OSPFv2), p. 1307"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): router-id (OSPFv3), pp. 1378-1379"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "RFC 2328: OSPF Version 2"
+    url: https://www.rfc-editor.org/rfc/rfc2328
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05
 topic: ospf-router-id

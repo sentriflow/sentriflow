@@ -1,1 +1,9 @@
-title: "AAA RADIUS server must have host configured"
+title: "RADIUS server profiles should have a host line with a value"
+checks: |
+  Reads each AOS 8 Remote Authentication Dial-In User Service (RADIUS) server profile (`aaa authentication-server radius`) and reports an `error` on the profile when it has no line starting with `host`, or when the first such line has nothing after the word. An address and a name both pass; the value is not checked further. The finding's message shows `undefined` where the profile name belongs.
+
+  HPE's AOS 8 CLI reference uses `host` to say where the server is, as an IPv4 or IPv6 address or as a fully qualified domain name (FQDN) of up to 63 characters (p. 39). The rule does not read `enable`, the line that the same entry lists for turning the server on (p. 39).
+sources:
+  - title: "AOS-8 CLI Reference Guide: aaa authentication-server radius host, pp. 38-39"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+topic: radius-server-host

@@ -1,1 +1,22 @@
-title: "Storm control should be configured"
+title: "Access and trunk ports should set a broadcast, multicast or unknown-unicast rate-limit"
+checks: |
+  Reads each AOS-CX physical port (`interface 1/1/1`) that has a line starting with `vlan access` or `vlan trunk` and no `shutdown` (or `disable`) line, and reports a `warning` on the `interface` line when no line starts with `rate-limit broadcast`, `rate-limit multicast`, `rate-limit unknown-unicast` or `storm-control`. One of them is enough. Link aggregation group (LAG) interfaces are not judged, although HPE's AOS-CX 10.13 CLI guide for the 9300 applies `rate-limit` to a LAG, enforced on each member port (p. 1707). Whether the port is routed is not read.
+
+  The 9300 guide gives the rate in `percent` or `pps` only (p. 1707). The fix text and the passing example on this page use `kbps`, a unit that guide does not list; the rule accepts any unit, or none. The 9300 guide has no `storm-control` command. A port with no `no shutdown` line is judged, although the guide says interfaces are disabled when created (p. 763).
+why: |
+  A rate limit caps how much broadcast, multicast or unknown-unicast traffic may enter an Ethernet port. In HPE's AOS-CX 10.13 CLI guide for the 9300, packets above the limit are dropped (p. 628), the multicast limit also applies to broadcast traffic and to layer 2 bridge protocol data units (BPDUs) such as spanning tree's, and when both limits are set, broadcast packets are held to the lower of the two (p. 1708). If a later change makes a port's rate-limit configuration invalid, the switch leaves the earlier settings in place in hardware until you delete them; the 9300 guide gives this as protection against unexpected excess traffic (p. 1707).
+
+  The fault monitor is a separate feature with a threshold of its own, which the 9300 guide sets apart from the rate limit (p. 628). HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says the fault monitor reports a broadcast or multicast storm when the average ingress rate of that traffic over a 20-second interval passes that threshold (p. 727).
+sources:
+  - title: "AOS-CX 10.13 CLI Guide (9300): rate-limit, pp. 1707-1709"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): fault monitor threshold, pp. 627-628"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): Fault Monitor, p. 727"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05
+topic: storm-control
