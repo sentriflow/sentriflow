@@ -666,6 +666,44 @@ function looksLikeNokiaMdCli(lines: string[]): boolean {
   return nokia > junos;
 }
 
+/** Unindented top-level VyOS block opener (`interfaces {`, `system {`, ...) */
+const VYOS_BRACE_OPENER =
+  /^(interfaces|system|service|protocols|firewall|nat|policy|vpn|high-availability|vrf|qos|container|load-balancing|pki)\s*\{\s*$/;
+
+/** Comment line in brace text: starts with a slash-star, a star, `#` or `//` */
+const BRACE_COMMENT = /^(\/\*|\*|#|\/\/)/;
+
+/**
+ * Statement ending in `;`, alone or before a trailing comment: `#` (JunOS
+ * writes `...; ## SECRET-DATA`), slash-star or `//`
+ */
+const SEMICOLON_STATEMENT = /;\s*(#.*|\/\*.*|\/\/.*)?$/;
+
+/**
+ * True for VyOS brace text: an unindented VyOS top-level opener, at least one
+ * leaf statement (a line ending in neither `{` nor `}`), and no statement
+ * ending in `;` (before any trailing comment). JunOS ends every leaf
+ * statement with `;`; VyOS never does. The last line never counts as the
+ * leaf: it is empty after a final newline, or it may be a statement the
+ * detection sample cut before its `;`.
+ * Nokia SR OS MD-CLI brace text has no `;` either, so this runs after
+ * looksLikeNokiaMdCli. Line-by-line scan (SEC-002: no `[\s\S]*?`).
+ */
+function looksLikeVyosBrace(lines: readonly string[]): boolean {
+  let opener = false;
+  let leaf = false;
+  const last = lines.length - 1;
+  for (let i = 0; i <= last; i++) {
+    const line = lines[i] ?? '';
+    const text = line.trim();
+    if (!text || BRACE_COMMENT.test(text)) continue;
+    if (SEMICOLON_STATEMENT.test(text)) return false;
+    if (VYOS_BRACE_OPENER.test(line)) opener = true;
+    else if (i < last && !text.endsWith('{') && !text.endsWith('}')) leaf = true;
+  }
+  return opener && leaf;
+}
+
 /**
  * PAN-OS XML (running-config.xml, `show config running` in XML, XML API
  * output): the `<config ... urldb=...>` root, the firewall's own device entry,
@@ -1191,6 +1229,13 @@ function matchVendorPatterns(
     return VyOSSchema;
   }
 
+  // VyOS brace text with no `;`-terminated statement (JunOS ends each
+  // leaf statement with `;`), whatever its top-level blocks
+  // SEC-002: Use safe line-by-line helper instead of dangerous [\s\S]*? regex
+  if (looksLikeVyosBrace(lines)) {
+    return VyOSSchema;
+  }
+
   // ============ Juniper JunOS Detection ============
   // JunOS uses brace-based hierarchy and has distinctive top-level stanzas
 
@@ -1261,6 +1306,12 @@ function matchVendorPatterns(
     return ArubaWLCSchema;
   }
 
+  // ArubaOS 6.x and 8.x controllers open with a bare `version 6.5` or
+  // `version 8.10` line; IOS versions start at 10, NX-OS adds `(n)`
+  if (/^version\s+[68]\.\d{1,2}\s*$/m.test(sampleText)) {
+    return ArubaWLCSchema;
+  }
+
   // ============ Aruba AOS-CX Detection ============
   // AOS-CX uses Cisco-like syntax but with distinctive patterns
 
@@ -1292,8 +1343,9 @@ function matchVendorPatterns(
   // ============ Aruba AOS-Switch Detection ============
   // AOS-Switch (ProVision) uses VLAN-centric configuration
 
-  // ProCurve/ProVision configuration editor header
-  if (/^;\s*[A-Z]\d+\w+\s+Configuration\s+Editor/m.test(sampleText)) {
+  // ProCurve/ProVision configuration editor header, with a one- or
+  // two-letter part number (`; J9729A Configuration Editor`, `; JL322A ...`)
+  if (/^;\s*[A-Z]{1,2}\d+[A-Z0-9]*\s+Configuration\s+Editor/m.test(sampleText)) {
     return ArubaAOSSwitchSchema;
   }
 
@@ -1864,6 +1916,21 @@ const UNSUPPORTED_PLATFORMS: ReadonlyArray<{ name: string; patterns: readonly Re
       /^\s+group\s+(root-lr|root-system|cisco-support)\s*$/m,
       // `import route-target` with the values on the following lines (IOS: `route-target import 1:1`)
       /^\s+(import|export)\s+route-target\s*$/m,
+    ],
+  },
+  {
+    // Dell Networking OS9 (Force10 FTOS) statements; its other statements
+    // read as IOS. Source: Dell Command Line Reference Guide for the S4048-ON
+    // System, release 9.14.2.6 (June 2020): `boot system stack-unit
+    // {stack-unit-number | all}` (p. 58, and the `show running-config`
+    // example on p. 78), `stack-unit [stack-number] provision
+    // {model-identifier}` (p. 1548) and `interface fortyGigE 1/49`, with a
+    // space before slot/port (p. 692).
+    name: 'Dell EMC Networking OS9',
+    patterns: [
+      /^boot\s+system\s+stack-unit\s+(?:\d+|all)\b/m,
+      /^stack-unit\s+\d+\s+provision\b/m,
+      /^interface\s+fortyGigE\s+\d+\/\d+/m,
     ],
   },
   {

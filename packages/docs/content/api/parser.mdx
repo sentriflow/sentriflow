@@ -214,7 +214,7 @@ interface VendorDetectionResult {
 }
 ```
 
-Recognised but unsupported platforms (Cisco ASA, IOS-XR, JunOS XML, Cumulus Linux NVUE `startup.yaml`) give `vendor: null`, so they are never parsed as Cisco IOS by mistake. XML is only detected as PAN-OS; other XML gives `vendor: null`.
+Recognised but unsupported platforms (Cisco ASA, IOS-XR, JunOS XML, Dell EMC Networking OS9, Cumulus Linux NVUE `startup.yaml`) give `vendor: null`, so they are never parsed as Cisco IOS by mistake. Dell EMC Networking OS9 is recognised only by a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line; other OS9 text still reads as Cisco IOS. XML is only detected as PAN-OS; other XML gives `vendor: null`.
 
 Detection reads the first 2,000 characters of configuration. Leading comment and blank lines (`!`, `#`, `;`, `//`), such as the `show version` output an Oxidized backup puts before the configuration, are skipped first, up to 256 KB.
 
