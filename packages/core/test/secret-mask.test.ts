@@ -1082,3 +1082,452 @@ describe('split statements and shared tokens keep base masking', () => {
     expect(secretSpans(line, { snmp: true }).map((s) => line.slice(s.start, s.end))).toContain('public');
   });
 });
+
+describe('a keyword behind a value that moved is still read', () => {
+  const C = 'zqcanary';
+  type Context = { snmp?: boolean; nested?: boolean };
+  const spans = (line: string, context?: Context): string[] => secretSpans(line, context).map((s) => line.slice(s.start, s.end));
+
+  // Before `all` was a user level and before `undo`/`no` lines were read as the VRP form, the word after the
+  // keyword was the value and the keyword behind it was read next, so its value was masked. Each row gives the
+  // line, then `maskSecretText`, `maskSecretWords` and the span texts: the earlier masking of the last word,
+  // with the value moved to where it now is.
+  const rows: Array<[string, string, string, string[], Context?]> = [
+    ['password all authentication-mode zqcanary', `password all ${M}`, `password all ${M} ${M}`, ['authentication-mode', C]],
+    ['password all auth sha zqcanary', `password all ${M}`, `password all auth sha ${M}`, ['auth', C]],
+    ['password all trap-community zqcanary', `password all ${M}`, `password all ${M} ${M}`, ['trap-community', C]],
+    [
+      'password all user-name admin authentication-mode zqcanary',
+      `password all user-name ${M}`,
+      `password all user-name ${M} ${M} ${M}`,
+      ['admin', 'authentication-mode', C],
+    ],
+    ['undo snmp-agent community read auth sha zqcanary', `undo snmp-agent community read ${M}`, `undo snmp-agent community read auth sha ${M}`, ['auth', C]],
+    [' no community read privacy aes zqcanary', ` no community read ${M}`, ` no community read ${M} aes ${M}`, ['privacy', C], { snmp: true }],
+    [
+      ' password manager authentication-mode authentication-mode zqcanary',
+      ` password ${M}`,
+      ` password ${M} ${M} ${M} ${M}`,
+      ['manager', 'authentication-mode', 'authentication-mode', C],
+    ],
+    [
+      ' password operator trap-community trap-community zqcanary',
+      ` password ${M}`,
+      ` password ${M} ${M} ${M} ${M}`,
+      ['operator', 'trap-community', 'trap-community', C],
+    ],
+    [
+      ' password port-access authentication-mode authentication-mode zqcanary',
+      ` password ${M}`,
+      ` password ${M} ${M} ${M} ${M}`,
+      ['port-access', 'authentication-mode', 'authentication-mode', C],
+    ],
+  ];
+
+  test('maskSecretText, maskSecretWords and secretSpans mask the value of that keyword', () => {
+    for (const [line, text, words, parts, context] of rows) {
+      expect(maskSecretText(line, context), line).toBe(text);
+      expect(maskSecretWords(line, context), line).toBe(words);
+      expect(spans(line, context), line).toEqual(parts);
+      // in a section of its own (`password all`, `password manager`) or at top level (`undo`, `no`): never shown
+      for (const nested of [true, false]) {
+        const other = { ...context, nested };
+        expect(maskSecretText(line, other), line).not.toContain(C);
+        expect(maskSecretWords(line, other), line).not.toContain(C);
+        expect(spans(line, other), line).toContain(C);
+      }
+    }
+  });
+
+  test('a keyword that only the earlier scan read keeps that scan going', () => {
+    // `authentication-mode sha privacy-mode aes` has no value now; before, its value was `privacy-mode` and `auth sha <v>` was read
+    const line = `password all authentication-mode sha privacy-mode aes auth sha ${C}`;
+    expect(maskSecretWords(line)).toBe(`password all ${M} sha privacy-mode aes auth sha ${M}`);
+    expect(spans(line)).toEqual(['authentication-mode', 'auth', C]);
+    expect(maskSecretText(line)).toBe(`password all ${M}`);
+  });
+
+  test('the engine and the sanitiser (both keepText values)', () => {
+    const cases: Array<[string, string, string, string, string]> = [
+      [
+        'aruba-aosswitch',
+        `password all authentication-mode ${C}\n`,
+        `password all ${M}`,
+        `Line "password all ${M} ${M}" (raw password all ${M} ${M}) has value all ${M} ${M}`,
+        'password all sfsecret-1 sfsecret-2\n',
+      ],
+      [
+        'cisco-ios',
+        `password all auth sha ${C}\n`,
+        `password all ${M}`,
+        `Line "password all auth sha ${M}" (raw password all auth sha ${M}) has value all auth sha ${M}`,
+        'password all sfsecret-1 sha sfsecret-2\n',
+      ],
+      [
+        'huawei-vrp',
+        `undo snmp-agent community read auth sha ${C}\n`,
+        `undo snmp-agent community read ${M}`,
+        `Line "undo snmp-agent community read auth sha ${M}" (raw undo snmp-agent community read auth sha ${M}) has value snmp-agent community read auth sha ${M}`,
+        'undo snmp-agent community read sfcommunity-1 sha sfsecret-1\n',
+      ],
+      [
+        'huawei-vrp',
+        `snmp-agent\n undo community read privacy aes ${C}\n`,
+        `undo community read ${M}`,
+        `Line "undo community read ${M} aes ${M}" (raw undo community read ${M} aes ${M}) has value community read ${M} aes ${M}`,
+        'snmp-agent\n undo community read sfcommunity-1 aes sfsecret-1\n',
+      ],
+      [
+        'cisco-ios',
+        `snmp-server\n no community read privacy aes ${C}\n`,
+        `no community read ${M}`,
+        `Line "no community read ${M} aes ${M}" (raw no community read ${M} aes ${M}) has value community read ${M} aes ${M}`,
+        'snmp-server\n no community read sfcommunity-1 aes sfsecret-1\n',
+      ],
+      [
+        'cisco-ios',
+        `line vty 0 4\n password manager authentication-mode authentication-mode ${C}\n`,
+        `password ${M}`,
+        `Line "password ${M} ${M} ${M} ${M}" (raw password ${M} ${M} ${M} ${M}) has value ${M} ${M} ${M} ${M}`,
+        'line vty 0 4\n password sfsecret-1 sfsecret-2 sfsecret-2 sfsecret-3\n',
+      ],
+      [
+        'cisco-ios',
+        `line vty 0 4\n password operator trap-community trap-community ${C}\n`,
+        `password ${M}`,
+        `Line "password ${M} ${M} ${M} ${M}" (raw password ${M} ${M} ${M} ${M}) has value ${M} ${M} ${M} ${M}`,
+        'line vty 0 4\n password sfsecret-1 sfsecret-2 sfsecret-2 sfcommunity-1\n',
+      ],
+    ];
+    for (const [vendor, config, id, message, sanitised] of cases) {
+      const results = new RuleEngine().run(parse(vendor, config), [echo]).filter((r) => !r.nodeId.startsWith('virtual_root'));
+      const last = results[results.length - 1];
+      expect(last?.nodeId, config).toBe(id);
+      expect(last?.message, config).toBe(message);
+      expect(JSON.stringify(results), config).not.toContain(C);
+      for (const keepText of [false, true]) {
+        expect(sanitizeConfig(config, { vendorId: vendor, keepText }).text, `${config} keepText=${keepText}`).toBe(sanitised);
+      }
+    }
+  });
+
+  test('after undo or no, a word that is not the access word is the name, and the word the VRP form names is masked too', () => {
+    // as before: the word after `community` is masked; the lower-case word behind it was shown and is now masked as well
+    expect(maskSecretText(`undo snmp-agent community cipher ${C}`)).toBe(`undo snmp-agent community ${M}`);
+    expect(maskSecretWords(`undo snmp-agent community cipher ${C}`)).toBe(`undo snmp-agent community ${M} ${M}`);
+    expect(spans(`undo snmp-agent community cipher ${C}`)).toEqual(['cipher', C]);
+    expect(maskSecretWords(` undo community cipher ${C}`, { snmp: true })).toBe(` undo community ${M} ${M}`);
+    // a default name there is not in the place of the name: masked, as before
+    expect(maskSecretText('undo snmp-agent community password 0 public')).toBe(`undo snmp-agent community ${M}`);
+    expect(spans('undo snmp-agent community password 0 public')).toEqual(['password', 'public']);
+    expect(maskSecretWords(' no community encrypted "Private" system', { snmp: true })).toBe(` no community ${M} "${M}" system`);
+    // the access word still leads to the name, and a default name after it is shown
+    expect(maskSecretWords('undo snmp-agent community read cipher S3cret-Example')).toBe(`undo snmp-agent community read cipher ${M}`);
+    expect(maskSecretText(' undo community read public', { snmp: true })).toBe(' undo community read public');
+    const results = new RuleEngine().run(parse('huawei-vrp', `undo snmp-agent community cipher ${C}\n`), [echo]);
+    expect(JSON.stringify(results)).not.toContain(C);
+    for (const keepText of [false, true]) {
+      expect(sanitizeConfig(`undo snmp-agent community cipher ${C}\n`, { vendorId: 'huawei-vrp', keepText }).text).toBe(
+        'undo snmp-agent community sfcommunity-1 sfcommunity-2\n'
+      );
+    }
+  });
+
+  test('a value found only by the earlier scan is masked, never shown as a default name', () => {
+    // the second `community` is the name by the VRP form; before, it was a keyword and the word behind it its value
+    for (const [line, words, parts] of [
+      ['undo snmp-agent community read community public', `undo snmp-agent community read community ${M}`, ['community', 'public']],
+      ['undo snmp-agent community read community "Private"', `undo snmp-agent community read community "${M}"`, ['community', 'Private']],
+      ['password all trap-community public', `password all ${M} ${M}`, ['trap-community', 'public']],
+    ] as Array<[string, string, string[]]>) {
+      expect(maskSecretText(line), line).toBe(line.replace(/(all|read) .*$/, `$1 ${M}`));
+      expect(maskSecretWords(line), line).toBe(words);
+      expect(spans(line), line).toEqual(parts);
+    }
+  });
+
+  test('the argument of user-name, type, address, hostname or level behind the word that was the value stays masked', () => {
+    // before, `all` (or the access word after `undo`/`no`) was the value and everything behind it was masked with it
+    const cases: Array<[string, string, string, string[]]> = [
+      ['password all plaintext user-name zqcanary password', `password all plaintext user-name ${M}`, `password all plaintext user-name ${M} password`, [C, 'password']],
+      ['password all user-name Zq-Canary1 plaintext S3cret-Example', `password all user-name ${M}`, `password all user-name ${M} plaintext ${M}`, ['Zq-Canary1', 'S3cret-Example']],
+      ['password all type zqcanary plaintext S3cret-Example', `password all type ${M}`, `password all type ${M} plaintext ${M}`, [C, 'S3cret-Example']],
+      [
+        'undo snmp-agent community read user-name zqcanary cipher S3cret-Example',
+        `undo snmp-agent community read user-name ${M}`,
+        `undo snmp-agent community read user-name ${M} cipher ${M}`,
+        [C, 'S3cret-Example'],
+      ],
+    ];
+    for (const [line, text, words, parts] of cases) {
+      expect(maskSecretText(line), line).toBe(text);
+      expect(maskSecretWords(line), line).toBe(words);
+      expect(spans(line), line).toEqual(parts);
+    }
+    // such an argument is never a community: a default name there is masked like any other word
+    expect(maskSecretWords('undo snmp-agent community read user-name public cipher S3cret-Example')).toBe(
+      `undo snmp-agent community read user-name ${M} cipher ${M}`
+    );
+    // behind a user level that was one before, and on the VRP form itself, the argument is shown as before
+    const manager = 'password manager user-name admin plaintext S3cret-Example';
+    expect(maskSecretText(manager)).toBe(`password manager user-name admin plaintext ${M}`);
+    const vrp = 'snmp-agent community read user-name admin cipher S3cret-Example';
+    expect(maskSecretText(vrp)).toBe(`snmp-agent community read user-name admin cipher ${M}`);
+    // through the engine and the sanitiser
+    const config = `password all user-name ${C} plaintext S3cret-Example\n`;
+    const results = new RuleEngine().run(parse('aruba-aosswitch', config), [echo]);
+    expect(JSON.stringify(results)).not.toContain(C);
+    for (const keepText of [false, true]) expect(sanitizeConfig(config, { vendorId: 'aruba-aosswitch', keepText }).text).not.toContain(C);
+  });
+
+  test('a default name read only by the earlier scan: a name= setting and a FortiGate name', () => {
+    // the argument of `user-name` is masked whole, and the name= reading of it never shows a default name
+    const setting = 'password all user-name community=public zqword';
+    expect(maskSecretWords(setting, { snmp: true })).toBe(`password all user-name community=${M} ${M}`);
+    expect(spans(setting, { snmp: true })).toEqual(['community=public', 'zqword']);
+    // `set name <v>` behind the value now: before, it was read, and the name was masked
+    const fortigate = 'password all user-name set name public';
+    expect(maskSecretWords(fortigate, { snmp: true })).toBe(`password all user-name ${M} ${M} ${M}`);
+    expect(spans(fortigate, { snmp: true })).toEqual(['set', 'name', 'public']);
+  });
+
+  test('a word with a whole-word reading and a name= reading is masked whole, as before', () => {
+    const line = ' snmp-community "read" community community name=public';
+    expect(maskSecretWords(line, { snmp: true, nested: false })).toBe(` snmp-community "${M}" community community ${M}=${M}`);
+    expect(spans(line, { snmp: true, nested: false })).toEqual(['read', 'community', 'community', 'name=public']);
+  });
+
+  test('after undo or no, the word the VRP form names is read strictly: an access word behind a storage word is that name', () => {
+    expect(maskSecretWords('undo snmp-agent community cipher read zqword')).toBe(`undo snmp-agent community ${M} ${M} zqword`);
+    expect(spans('undo snmp-agent community cipher read zqword')).toEqual(['cipher', 'read']);
+    // scanning goes on behind that name too: the keyword there was read when the form's name was the only value
+    const line = 'no community secret community password zqcanary';
+    expect(maskSecretWords(line, { snmp: true })).toBe(`no community secret community password ${M}`);
+    expect(spans(line, { snmp: true })).toEqual(['secret', 'community', 'password', 'zqcanary']);
+    expect(maskSecretText(line, { snmp: true })).toBe(`no community ${M}`);
+  });
+
+  test('the word that was the password before stays masked where it is now a word behind the value', () => {
+    // before, every user level was passed over and `all` was the password; now the second `manager` is
+    const cases: Array<[string, string, string[]]> = [
+      ['password manager manager all "zqhcnry"', `password ${M} ${M} ${M} "${M}"`, ['manager', 'all', 'zqhcnry']],
+      [' password manager all zqhcnry', ` password ${M} ${M} ${M}`, ['manager', 'all', 'zqhcnry']],
+      ['password operator all', `password operator ${M}`, ['all']],
+    ];
+    for (const [line, words, parts] of cases) {
+      expect(maskSecretWords(line), line).toBe(words);
+      expect(spans(line), line).toEqual(parts);
+    }
+    // right after `password` at top level it is the user level: shown
+    expect(maskSecretWords('password all plaintext S3cret-Example')).toBe(`password all plaintext ${M}`);
+  });
+
+  test('a FortiGate community name is passed over by both scans, as before', () => {
+    // `set name <v>`: the name is the value and is not read as a keyword, so the word behind it is an option
+    expect(maskSecretWords('set name encrypted zqword', { snmp: true })).toBe(`set name ${M} zqword`);
+    expect(spans('set name encrypted zqword', { snmp: true })).toEqual(['encrypted']);
+    expect(maskSecretText('set name encrypted zqword', { snmp: true })).toBe(`set name ${M}`);
+  });
+
+  test('the words this masking shows on purpose stay shown', () => {
+    // password policy, user level and algorithm words
+    for (const line of [
+      'password all',
+      'password complexity',
+      'no password complexity',
+      'password encryption aes',
+      'snmp-agent usm-user v3 admin authentication-mode sha',
+      'snmp-agent usm-user v3 admin authentication-mode md5',
+      'snmp-agent usm-user v3 admin authentication-mode md5 privacy-mode des56',
+    ]) {
+      expect(maskSecretText(line), line).toBe(line);
+      expect(maskSecretWords(line), line).toBe(line);
+      expect(spans(line), line).toEqual([]);
+    }
+    expect(maskSecretText('password all plaintext S3cret-Example')).toBe(`password all plaintext ${M}`);
+    expect(maskSecretWords('password all plaintext S3cret-Example')).toBe(`password all plaintext ${M}`);
+    expect(spans('password all plaintext S3cret-Example')).toEqual(['S3cret-Example']);
+    // the default community names, in the place of the community
+    for (const [line, context] of [
+      ['snmp-server community public', undefined],
+      ['snmp-server host 10.1.1.1 version 2c public', undefined],
+      ['snmp-agent community read private', undefined],
+      [' community "public";', { snmp: true }],
+    ] as Array<[string, Context | undefined]>) {
+      expect(maskSecretText(line, context), line).toBe(line);
+      expect(maskSecretWords(line, context), line).toBe(line);
+      expect(spans(line, context), line).toEqual([]);
+    }
+    expect(maskSecretText('snmp-server community public RO 99')).toBe(`snmp-server community public ${M}`);
+    expect(maskSecretWords('snmp-server community public RO 99')).toBe('snmp-server community public RO 99');
+  });
+});
+
+describe('default community names: split statements and shared words', () => {
+  const ids = (vendor: string, config: string): string[] =>
+    new RuleEngine()
+      .run(parse(vendor, config), [echo])
+      .filter((r) => !r.nodeId.startsWith('virtual_root'))
+      .map((r) => r.nodeId);
+  const messages = (vendor: string, config: string): string[] =>
+    new RuleEngine()
+      .run(parse(vendor, config), [echo])
+      .filter((r) => !r.nodeId.startsWith('virtual_root'))
+      .map((r) => r.message);
+
+  test('C1: the nodes cut from a community line, as literal ids and messages', () => {
+    // The ids and the tail message are those given before default names were shown, with only the name in
+    // place of its mask (`community ****` > `community public`); the tail was `**** ****` then and still is.
+    const cases: Array<[string, string, string[], string]> = [
+      [
+        'juniper-junos',
+        'set snmp community public authorization read-only\n',
+        ['snmp', 'community public', `${M} ${M}`],
+        `Line "${M} ${M}" (raw set snmp community public ${M} ${M}) has value ${M}`,
+      ],
+      [
+        'juniper-junos',
+        'set snmp community public clients 10.0.0.0/8\n',
+        ['snmp', 'community public', `${M} ${M}`],
+        `Line "${M} ${M}" (raw set snmp community public ${M} ${M}) has value ${M}`,
+      ],
+      [
+        'juniper-junos',
+        'set snmp community public view zqview\n',
+        ['snmp', 'community public', `${M} ${M}`],
+        `Line "${M} ${M}" (raw set snmp community public ${M} ${M}) has value ${M}`,
+      ],
+      [
+        'juniper-junos',
+        'set snmp community private client-list-name mgmt-hosts\n',
+        ['snmp', 'community private', `${M} ${M}`],
+        `Line "${M} ${M}" (raw set snmp community private ${M} ${M}) has value ${M}`,
+      ],
+      // a community that is not a default name: the same ids, the name masked
+      [
+        'juniper-junos',
+        'set snmp community S3cretComm view zqview\n',
+        ['snmp', `community ${M}`, `${M} ${M}`],
+        `Line "${M} ${M}" (raw set snmp community ${M} ${M} ${M}) has value ${M}`,
+      ],
+      [
+        'juniper-junos',
+        'set snmp community S3cretComm authorization read-only\n',
+        ['snmp', `community ${M}`, `${M} ${M}`],
+        `Line "${M} ${M}" (raw set snmp community ${M} ${M} ${M}) has value ${M}`,
+      ],
+      [
+        'vyos',
+        'set service snmp community public authorization ro\n',
+        ['service', 'snmp', 'community public', `${M} ro`],
+        `Line "${M} ro" (raw set service snmp community public ${M} ro) has value ro`,
+      ],
+      [
+        'vyos',
+        'set service snmp community public client 10.1.1.1\n',
+        ['service', 'snmp', 'community public', `${M} ${M}`],
+        `Line "${M} ${M}" (raw set service snmp community public ${M} ${M}) has value ${M}`,
+      ],
+      [
+        'vyos',
+        'set service snmp community private network 10.0.0.0/8\n',
+        ['service', 'snmp', 'community private', `${M} ${M}`],
+        `Line "${M} ${M}" (raw set service snmp community private ${M} ${M}) has value ${M}`,
+      ],
+      [
+        'nokia-sros',
+        '/configure system security snmp community "public" access-permissions r\n',
+        ['configure', 'system', 'security', 'snmp', 'community "public"', `${M} r`],
+        `Line "${M} r" (raw ${M} r) has value r`,
+      ],
+      [
+        'nokia-sros',
+        '/configure system security snmp community "public" version v2c\n',
+        ['configure', 'system', 'security', 'snmp', 'community "public"', `${M} ${M}`],
+        `Line "${M} ${M}" (raw ${M} ${M}) has value ${M}`,
+      ],
+    ];
+    for (const [vendor, config, expected, tail] of cases) {
+      expect(ids(vendor, config), config).toEqual(expected);
+      expect(messages(vendor, config).at(-1), config).toBe(tail);
+    }
+  });
+
+  test('a node cut from the tail of a value that is itself `community <default name>` is masked, as before', () => {
+    // Decision: a node that is all part of another secret's value is masked whatever it reads as. The cut text
+    // `community private` has no place of its own: it is the tail of the first community here, and the tail of a
+    // password in the last case. So its id is `community ****`, as before default names were shown, and that
+    // word is masked in the node's own message. The first community of the line keeps its name. Read as one
+    // line, each `community` keyword has its own value, so `maskSecretWords` shows both names, and
+    // `maskSecretText` masks everything behind the first.
+    const cases: Array<[string, string, string[], string]> = [
+      [
+        'juniper-junos',
+        'set snmp community public community private\n',
+        ['snmp', 'community public', `community ${M}`],
+        `Line "community ${M}" (raw set snmp community public community ${M}) has value ${M}`,
+      ],
+      [
+        'juniper-junos',
+        'set snmp community private community public\n',
+        ['snmp', 'community private', `community ${M}`],
+        `Line "community ${M}" (raw set snmp community private community ${M}) has value ${M}`,
+      ],
+      [
+        'juniper-junos',
+        'set snmp community S3cretComm community private\n',
+        ['snmp', `community ${M}`, `community ${M}`],
+        `Line "community ${M}" (raw set snmp community ${M} community ${M}) has value ${M}`,
+      ],
+      [
+        'juniper-junos',
+        'set snmp community public community S3cretComm\n',
+        ['snmp', 'community public', `community ${M}`],
+        `Line "community ${M}" (raw set snmp community public community ${M}) has value ${M}`,
+      ],
+      [
+        'vyos',
+        'set service snmp community public community private\n',
+        ['service', 'snmp', 'community public', `community ${M}`],
+        `Line "community ${M}" (raw set service snmp community public community ${M}) has value ${M}`,
+      ],
+      [
+        'nokia-sros',
+        '/configure system security snmp community "public" community "private"\n',
+        ['configure', 'system', 'security', 'snmp', 'community "public"', `community ${M}`],
+        `Line "community "${M}"" (raw community "${M}") has value ${M}`,
+      ],
+    ];
+    for (const [vendor, config, expected, tail] of cases) {
+      expect(ids(vendor, config), config).toEqual(expected);
+      expect(messages(vendor, config).at(-1), config).toBe(tail);
+    }
+    // the tail of a password
+    const usm = 'set snmp v3 usm local-engine user u authentication-sha authentication-password hunter2 community public\n';
+    expect(ids('juniper-junos', usm).slice(-2)).toEqual([M, `community ${M}`]);
+    expect(messages('juniper-junos', usm).at(-1)).toBe(
+      `Line "community ${M}" (raw set snmp v3 usm local-engine user u authentication-sha authentication-password ${M} community ${M}) has value ${M}`
+    );
+    // the line read as one line
+    expect(maskSecretText('set snmp community public community private')).toBe(`set snmp community public ${M}`);
+    expect(maskSecretWords('set snmp community public community private')).toBe('set snmp community public community private');
+    // statements of their own keep their names
+    const brace = 'snmp {\n    community public;\n    community private {\n        authorization read-only;\n    }\n}\n';
+    expect(ids('juniper-junos', brace)).toEqual(['snmp', 'community public', 'community private', 'authorization read-only']);
+  });
+
+  test('a word with two community readings is shown only when both show it: every path agrees', () => {
+    // `snmp-community` is the host here and also a keyword whose value is an index: masked, as before
+    const line = 'snmp-server host snmp-community public';
+    expect(maskSecretText(line)).toBe(`snmp-server host snmp-community ${M}`);
+    expect(maskSecretWords(line)).toBe(`snmp-server host snmp-community ${M}`);
+    expect(secretSpans(line).map((s) => [line.slice(s.start, s.end), s.kind])).toEqual([['public', 'community']]);
+    expect(ids('cisco-ios', `${line}\n`)).toEqual([`snmp-server host snmp-community ${M}`]);
+    // one reading: shown in every path
+    const host = 'snmp-server host 10.1.1.1 version 2c public';
+    expect(maskSecretText(host)).toBe(host);
+    expect(maskSecretWords(host)).toBe(host);
+    expect(secretSpans(host)).toEqual([]);
+    expect(ids('cisco-ios', `${host}\n`)).toEqual([host]);
+  });
+});
