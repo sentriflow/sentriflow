@@ -10,6 +10,7 @@
 import { describe, expect, test } from 'bun:test';
 import { matchSuppressionGlob } from '../src';
 import { matchSuppressionGlob as matchSuppressionGlob0140 } from './helpers/glob-0.14.0';
+import { matchersBuiltForTests } from '../src/suppressions/glob';
 
 const FILES = Array.from({ length: 300 }, (_, i) => `r${i}.cfg`);
 
@@ -43,4 +44,17 @@ describe('suppression matching is no slower than 0.14.0', () => {
     patterns.push('r1*.cfg');
     expect(sameAnswers(patterns)).toBe(111);
   }, 60_000);
+
+  test('600 folder globs over 300 files: each glob is compiled once', () => {
+    // The work 0.14.0 repeated: a pattern turned into a matcher again for
+    // every file. New patterns, so no earlier test has compiled them.
+    const patterns = Array.from({ length: 600 }, (_, i) => `once${i}/**`);
+    patterns.push('once1*.cfg');
+    const built = matchersBuiltForTests();
+    scan(matchSuppressionGlob, patterns);
+    expect(matchersBuiltForTests() - built).toBe(601);
+    // A second scan compiles nothing
+    scan(matchSuppressionGlob, patterns);
+    expect(matchersBuiltForTests() - built).toBe(601);
+  });
 });

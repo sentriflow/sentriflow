@@ -19,7 +19,7 @@ import type { ConfigNode, IRule, RuleResult } from '../src';
 import { maskError } from '../src/engine/secretMask';
 import { sanitizeConfig } from '../src';
 import { secretSpans } from '../src/engine/secretMask';
-import { expectLinearWork } from './helpers/work-counter';
+import { countBuiltinWork, expectLinearWork } from './helpers/work-counter';
 
 const M = SECRET_MASK;
 
@@ -411,8 +411,8 @@ describe('messages are masked by the secrets of their own lines only', () => {
 describe('masking stays fast on long lines', () => {
   // Each case is a line built from `reps` copies of its unit. The time of 1x
   // against 4x is checked in the serial timing job (secret-mask.timing.test.ts);
-  // here each case runs once at both sizes, and its twin checks that the
-  // masked output grows linearly with the line.
+  // here each case runs once at both sizes, and its twin counts the scanning
+  // work at 1x and 4x.
   const BASE = 4_000;
   const cases: Array<[string, (reps: number) => string]> = [
     ['long keyword-like words', (r) => `${'a'.repeat(r - 10)}-key x`],
@@ -442,15 +442,19 @@ describe('masking stays fast on long lines', () => {
       expect(count).toBeGreaterThan(0);
     });
 
-    test(`${name}: masked output grows linearly with the line`, () => {
-      // Characters of the masked results and masked lines, at 1x and 4x
+    test(`${name}: the scanning work is linear in the line`, () => {
+      // Characters and elements the built-ins visit while the engine masks
+      // its results and maskSecretText masks the line (string, regular
+      // expression and array methods, iterators), at 1x and 4x: a scan from
+      // every position of the line counts quadratically.
       expectLinearWork((reps) => {
         const line = make(reps);
         const text = Array.from({ length: 40 }, () => line).join('\n') + '\n';
-        const results = new RuleEngine().run(parse('cisco-ios', text), [echoAll]);
-        let size = JSON.stringify(results).length;
-        for (let i = 0; i < 40; i++) size += maskSecretText(line).length;
-        return size;
+        const nodes = parse('cisco-ios', text);
+        return countBuiltinWork(() => {
+          new RuleEngine().run(nodes, [echoAll]);
+          for (let i = 0; i < 40; i++) maskSecretText(line);
+        }).work;
       }, BASE);
     });
   }

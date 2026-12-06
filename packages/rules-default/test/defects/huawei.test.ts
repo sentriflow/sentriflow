@@ -559,7 +559,7 @@ describe('Huawei defect rules scale linearly', () => {
         'HUAWEI-VTY-003': Array.from({ length: n }, (_, i) => `user-interface vty ${i} ${i}\n idle-timeout 10 0\n`).join(''),
     });
     for (const id of Object.keys(build(1))) {
-        test(`${id}: 4x the lines takes well under 10x as long`, () => {
+        test(`${id}: 4x the lines take at most 4.5x the work`, () => {
             const rule = ruleOf(id);
             // Tree reads at 1,000 and 4,000 repetitions.
             expectLinearWork((n) => {

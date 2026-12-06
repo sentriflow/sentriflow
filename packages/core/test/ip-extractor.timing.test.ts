@@ -1,8 +1,10 @@
 // packages/core/test/ip-extractor.timing.test.ts
 //
-// Time check of ip-extractor.test.ts, run only by the serial timing job
-// (`bun run test:timing`): four times the input within ten times the time,
-// no absolute limit.
+// Time checks of ip-extractor.test.ts, run in the serial timing job
+// (`bun run test:timing`) on every push and pull request. The first is the
+// default run's original check, moved unchanged; the second compares four
+// times the input with the input. ip-extractor.test.ts counts the work of the
+// same calls in the default run.
 
 import { describe, expect, test } from 'bun:test';
 import { extractIPSummary } from '../src/ip';
@@ -10,8 +12,18 @@ import { scalingRatio } from './helpers/timing';
 
 describe('extractIPSummary', () => {
   describe('security', () => {
-    // T029: ReDoS protection
+    // T029: Test ReDoS protection
     test('should not hang on ReDoS-triggering IPv6 input', () => {
+      // Create potentially malicious input that could trigger ReDoS
+      const malicious = 'aaaa:'.repeat(100) + 'aaaa';
+      const start = Date.now();
+      extractIPSummary(malicious);
+      const elapsed = Date.now() - start;
+      // Should complete in less than 1 second
+      expect(elapsed).toBeLessThan(1000);
+    });
+
+    test('ReDoS-triggering IPv6 input: four times the input within ten times the time', () => {
       // Input that could trigger ReDoS, at 4,000 and 16,000 groups
       const run = (groups: number) => {
         const malicious = 'aaaa:'.repeat(groups) + 'aaaa';

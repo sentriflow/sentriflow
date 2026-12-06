@@ -336,6 +336,7 @@ describe('IncrementalParser Performance', () => {
     parser.parse('doc1', lines.join('\n'), 2);
     const stats = parser.getLastStats();
     expect(stats).not.toBeNull();
+    expect(stats?.parseTimeMs).toBeGreaterThanOrEqual(0);
     expect(stats?.fullParse).toBe(false);
     expect(stats?.sectionsReparsed).toBeLessThanOrEqual(2);
   });

@@ -918,7 +918,7 @@ describe('Junos routing-options rules scale linearly', () => {
         // (JUN-BGP-002) times those at N, because the ancestor lookup tests
         // membership in each parent's child list and JUN-BGP-002 reads the
         // top-level routing-options again for each instance.
-        test(`${id}: 4N instances and routes take about 4 times N`, () => {
+        test(`${id}: one result for each of the 501 routing-options stanzas`, () => {
             expect(runExample(ruleOf(id), 'junos', big(500)).length).toBe(501);
         });
     }

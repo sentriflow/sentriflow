@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import type { ConfigNode } from '../src';
-import { countingTree, expectLinearWork } from './helpers/work-counter';
+import { countBuiltinWork, countingTree, expectLinearWork } from './helpers/work-counter';
 
 function node(id: string, children: ConfigNode[] = []): ConfigNode {
   const params = id.split(' ');
@@ -122,5 +122,70 @@ describe('work counter', () => {
     void n.indent;
     void n.source;
     expect(counted.reads() - start).toBe(5);
+  });
+
+  test('the bound is 4.5 times: exactly 4.5 passes', () => {
+    expect(() => expectLinearWork((n) => (n === 100 ? 1000 : 4500), 100)).not.toThrow();
+  });
+
+  test('the bound is 4.5 times: one read more fails', () => {
+    expect(() => expectLinearWork((n) => (n === 100 ? 1000 : 4501), 100)).toThrow();
+  });
+
+  test('the sizes are n and 4n', () => {
+    const sizes: number[] = [];
+    expectLinearWork((n) => {
+      sizes.push(n);
+      return n;
+    }, 25);
+    expect(sizes).toEqual([25, 100]);
+  });
+});
+
+describe('built-in work counter', () => {
+  const text = (n: number): string => 'ab '.repeat(n);
+
+  test('a search from every position counts quadratically', () => {
+    const quadratic = (n: number) =>
+      countBuiltinWork(() => {
+        const s = text(n);
+        for (let i = 0; i < s.length; i++) s.indexOf('z', i);
+      }).work;
+    expect(() => expectLinearWork(quadratic, 100)).toThrow();
+  });
+
+  test('a copy of a list for each item counts quadratically', () => {
+    const quadratic = (n: number) =>
+      countBuiltinWork(() => {
+        let list: number[] = [];
+        for (let i = 0; i < n; i++) list = [...list, i];
+        return list;
+      }).work;
+    expect(() => expectLinearWork(quadratic, 100)).toThrow();
+  });
+
+  test('one pass with string, regular-expression and array built-ins counts linearly', () => {
+    const linear = (n: number) =>
+      countBuiltinWork(() => {
+        const s = text(n);
+        const words = s.trim().split(/\s+/);
+        const seen = new Set(words.map((w) => w.toUpperCase()));
+        for (const m of s.matchAll(/b/g)) seen.add(String(m.index));
+        return [...seen].join(',').length;
+      }).work;
+    expect(() => expectLinearWork(linear, 100)).not.toThrow();
+  });
+
+  test('returns the result and restores the built-ins, also after a throw', () => {
+    const indexOf = String.prototype.indexOf;
+    const next = Object.getPrototypeOf([][Symbol.iterator]()).next;
+    expect(countBuiltinWork(() => 'abc'.indexOf('c')).result).toBe(2);
+    expect(() =>
+      countBuiltinWork(() => {
+        throw new Error('stop');
+      })
+    ).toThrow('stop');
+    expect(String.prototype.indexOf).toBe(indexOf);
+    expect(Object.getPrototypeOf([][Symbol.iterator]()).next).toBe(next);
   });
 });

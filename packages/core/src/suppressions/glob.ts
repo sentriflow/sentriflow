@@ -276,6 +276,17 @@ type Matcher = string | CompiledGlob;
 const matcherCache = new Map<string, Matcher>();
 const MATCHER_CACHE_LIMIT = 4096;
 
+/** Patterns turned into matchers so far: the misses of the matcher cache. */
+let matchersBuilt = 0;
+
+/**
+ * Test hook, not part of the package API: how many patterns have been turned
+ * into matchers in this process. Tests count work with it, not time.
+ */
+export function matchersBuiltForTests(): number {
+  return matchersBuilt;
+}
+
 function matcherOf(pattern: string): Matcher {
   const cached = matcherCache.get(pattern);
   if (cached !== undefined) {
@@ -283,6 +294,7 @@ function matcherOf(pattern: string): Matcher {
     matcherCache.set(pattern, cached);
     return cached;
   }
+  matchersBuilt++;
   const normalized = normalizePattern(pattern);
   const matcher: Matcher = hasWildcard(normalized) ? compile(tokenize(normalized)) : unescapeLiteral(normalized);
   if (matcherCache.size >= MATCHER_CACHE_LIMIT) {

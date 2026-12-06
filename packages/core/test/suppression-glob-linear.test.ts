@@ -10,6 +10,7 @@
 import { describe, expect, test } from 'bun:test';
 import { matchSuppressionGlob } from '../src';
 import { matchSuppressionGlob as matchSuppressionGlob0150 } from './helpers/glob-0.15.0';
+import { matchersBuiltForTests } from '../src/suppressions/glob';
 
 const PATHOLOGICAL: ReadonlyArray<{ name: string; pattern: string; path: (n: number) => string }> = [
   { name: '*a repeated, then b', pattern: '*a'.repeat(25) + 'b', path: (n) => 'a'.repeat(n) },
@@ -60,7 +61,10 @@ describe('suppression globs match in linear time', () => {
       return hits;
     };
     expect(scan(matchSuppressionGlob)).toBe(scan(matchSuppressionGlob0150));
+    // Every pattern is compiled at most once: a scan after the first compiles nothing
+    const built = matchersBuiltForTests();
     expect(scan(matchSuppressionGlob)).toBe(4 * 150);
+    expect(matchersBuiltForTests() - built).toBe(0);
   }, 60_000);
 
   test('the same patterns still match where they should', () => {

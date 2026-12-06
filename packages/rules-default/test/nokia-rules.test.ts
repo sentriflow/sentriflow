@@ -56,7 +56,7 @@ import {
   AccountingRequired,
   LagLacpRequired,
 } from '../src/nokia/sros-rules';
-import { countingTree, expectLinearWork } from '../../core/test/helpers/work-counter';
+import { countBuiltinWork, countingTree, expectLinearWork } from '../../core/test/helpers/work-counter';
 
 const parseNokia = (config: string) => {
   const parser = new SchemaAwareParser({ vendor: NokiaSROSSchema });
@@ -1932,8 +1932,9 @@ describe('Nokia rules on lines of MAX_LINE_LENGTH', () => {
 // every child it added: quadratic in the number of siblings, about 1.8 s for
 // 40,000 lines under one section and minutes for a 10 MB file.
 describe('Nokia rules on a section with many lines', () => {
-  // Those copies are of the rules' own arrays, which a count of tree reads
-  // does not see: nokia-rules.timing.test.ts times this case too.
+  // Those copies are of the rules' own arrays, not tree reads: the count adds
+  // the elements the array built-ins and iterators visit (a spread copy is
+  // one iterator step per element). nokia-rules.timing.test.ts times it too.
   test('the indentation tree is built in linear time', () => {
     const build = (n: number) => {
       const routes = Array.from(
@@ -1942,8 +1943,14 @@ describe('Nokia rules on a section with many lines', () => {
       );
       return ['configure', '    router', ...routes, '        interface "to-pe2"', '        exit', '    exit', 'exit'].join('\n');
     };
-    // Tree reads at 10,000 and 40,000 lines; results at 40,000.
-    const results = linearRun(UrpfRequired, build, 10_000);
+    // Tree reads and built-in work at 5,000 and 20,000 lines; results at 20,000.
+    let results: RuleResult[] = [];
+    expectLinearWork((size) => {
+      const counted = countingTree(parseNokia(build(size)));
+      const run = countBuiltinWork(() => new RuleEngine().run(counted.nodes, [UrpfRequired]));
+      results = run.result;
+      return counted.reads() + run.work;
+    }, 5_000);
     expect(results.filter((r) => !r.passed).map((r) => r.ruleId)).toEqual(['NOKIA-URPF-001']);
   }, 30_000);
 

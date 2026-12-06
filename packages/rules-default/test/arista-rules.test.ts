@@ -558,7 +558,7 @@ describe('ARISTA-CTRL-003 and ARISTA-CTRL-004 scale with interfaces and process 
     return lines.join('\n');
   };
   for (const [id, kind] of [['ARISTA-CTRL-003', 'ospf'], ['ARISTA-CTRL-004', 'isis']] as const) {
-    test(`${id}: 4N interfaces and lines take about 4x the time of N`, () => {
+    test(`${id}: 4N interfaces and lines take about 4x the work of N`, () => {
       const rule = allAristaRules.find((r) => r.id === id);
       if (!rule) throw new Error(`${id} not found`);
       // Tree reads at 1,000 and 4,000 interfaces and process lines.
