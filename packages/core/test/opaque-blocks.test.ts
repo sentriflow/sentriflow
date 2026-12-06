@@ -17,6 +17,7 @@ import { ArubaAOSSwitchSchema } from '../src/parser/vendors/aruba-aosswitch';
 import { ArubaWLCSchema } from '../src/parser/vendors/aruba-wlc';
 import type { ConfigNode } from '../src/types/ConfigNode';
 import type { VendorSchema } from '../src/parser/VendorSchema';
+import { countBuiltinWork, expectLinearWork } from './helpers/work-counter';
 
 const parse = (config: string, vendor: VendorSchema = CiscoIOSSchema): ConfigNode[] =>
   new SchemaAwareParser({ vendor }).parse(config);
@@ -341,6 +342,84 @@ line vty 0 4
     expect(rawChars).toBeLessThan(3 * text.length);
     // The time check is in opaque-blocks.timing.test.ts.
   }, 120_000);
+
+  // Each line opens a banner with a delimiter no other line holds, so a
+  // search for its end delimiter reads every line after it
+  const nested: Array<[string, VendorSchema, string]> = [
+    ['IOS, indented', CiscoIOSSchema, ' BANNER MOTD'],
+    ['IOS', CiscoIOSSchema, 'BANNER LOGIN'],
+    ['NX-OS', CiscoNXOSSchema, ' BANNER MOTD'],
+    ['WLC', ArubaWLCSchema, ' BANNER MOTD'],
+    ['AOS-Switch', ArubaAOSSwitchSchema, ' BANNER MOTD'],
+    // a line holding only the delimiter ends the banner
+    ['AOS-CX', ArubaAOSCXSchema, 'banner motd'],
+  ];
+  for (const [name, vendor, opener] of nested) {
+    test(`${name}: nested unterminated banners are parsed in linear work`, () => {
+      const text = (n: number): string =>
+        Array.from({ length: n }, (_, i) => `${opener} ${String.fromCodePoint(0x4e00 + i)}`).join('\n');
+      expectLinearWork((n) => countBuiltinWork(() => parse(text(n), vendor)).work, 300);
+    });
+  }
+
+  // Two unterminated banners read every line after them, so the searches
+  // after them read only the lines holding their delimiter, from an index
+  const afterLongSearches: Array<[string, VendorSchema, string[][]]> = [
+    [
+      'IOS',
+      CiscoIOSSchema,
+      [
+        ['banner motd #', 'Welcome', '#'],
+        ['banner motd % text', 'banner exec & text'],
+        // the same delimiter as before the index
+        ['banner exec #', 'Second', '#'],
+        // a raw Ctrl-C is the delimiter ^C, which a lone caret does not close
+        ['banner login ^C', 'Authorized ^ only', '\x03'],
+        ['banner incoming C', 'ring \x03 now'],
+        ['banner slip-ppp ^', 'up ^ down'],
+        ['hostname r1'],
+      ],
+    ],
+    [
+      'AOS-Switch',
+      ArubaAOSSwitchSchema,
+      [
+        ['banner motd "', 'Welcome', '"'],
+        ['banner motd % text', 'banner exec & text'],
+        // an escaped quote does not end the banner
+        ['banner exec "', 'Say \\"hi\\"', 'done"'],
+        ['hostname r1'],
+      ],
+    ],
+    [
+      'AOS-CX',
+      ArubaAOSCXSchema,
+      [
+        ['banner motd ^', 'Welcome', '^'],
+        ['banner motd %', 'banner exec &'],
+        ['banner exec ^', 'up ^ down', ' ^ '],
+        ['banner motd C', 'ring \x03 now', 'C'],
+        ['hostname r1'],
+      ],
+    ],
+  ];
+  for (const [name, vendor, groups] of afterLongSearches) {
+    test(`${name}: a banner found after long searches ends where it ends alone`, () => {
+      // The nodes that start on lines `from` to `to`, numbered from `from`
+      const nodes = (ast: ConfigNode[], from: number, to: number): unknown[] =>
+        all(ast)
+          .filter((n) => n.type !== 'virtual_root' && n.loc.startLine >= from && n.loc.startLine <= to)
+          .map((n) => [n.rawText, n.loc.startLine - from, n.loc.endLine - from]);
+      const ast = parse(groups.flat().join('\n'), vendor);
+      let start = 0;
+      for (const group of groups) {
+        const alone = nodes(parse(group.join('\n'), vendor), 0, group.length);
+        expect(alone.length).toBeGreaterThan(0);
+        expect(nodes(ast, start, start + group.length - 1)).toEqual(alone);
+        start += group.length;
+      }
+    });
+  }
 
   test('CRLF text gives the same nodes', () => {
     const lf = 'banner login ^C\nIOS-XE router\nAuthorized access only\nip http server\n!\nline vty 0 4\n login\n';
