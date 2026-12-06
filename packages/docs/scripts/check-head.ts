@@ -9,6 +9,8 @@
  * - og:title and twitter:title are the page's own title, with the site name
  *   as a suffix; og:description and twitter:description equal the meta description.
  * - No two indexable pages share an og:title or an og:description.
+ * - Each of these tags appears exactly once, and none keeps a site-wide
+ *   default ("SentriFlow Documentation", "A network configuration linter", ...).
  * - The home page and two articles must be among the pages checked.
  *
  * Usage (after `NODE_ENV=production bun run build`):
@@ -22,6 +24,15 @@ const ORIGIN = 'https://docs.sentriflow.com.au';
 const SUFFIX = ' – SentriFlow Docs';
 const OUT = process.argv[2] ?? join(dirname(import.meta.path), '..', 'out');
 const REQUIRED = ['/', '/guides/cisco-ios-hardening-checklist/', '/getting-started/installation/'];
+/** Tags a page must have exactly once. */
+const ONCE = ['title', 'description', 'canonical', 'og:title', 'og:description', 'og:url', 'twitter:title', 'twitter:description'];
+/** Site-wide values a page must not show as its own: the old shared share tags and the layout's defaults. */
+const DEFAULTS = new Set([
+  'SentriFlow Documentation',
+  'A network configuration linter',
+  'SentriFlow Docs',
+  'A network configuration linter. Check Cisco, Juniper, Aruba, and more against security best practices.',
+]);
 
 function pages(dir: string): string[] {
   const found: string[] = [];
@@ -56,29 +67,42 @@ interface Head {
   robots?: string;
   canonical?: string;
   meta: Map<string, string>;
+  /** Every value of each tag, in order: "title", "canonical" and meta names or properties. */
+  all: Map<string, string[]>;
 }
 
 function readHead(html: string): Head {
-  const head = html.slice(0, html.indexOf('</head>'));
-  const titleMatch = /<title>([^<]*)<\/title>/.exec(head);
-  const meta = new Map<string, string>();
-  let canonical: string | undefined;
+  const end = html.indexOf('</head>');
+  const head = end < 0 ? html : html.slice(0, end);
+  const all = new Map<string, string[]>();
+  const add = (key: string, value: string): void => {
+    all.set(key, [...(all.get(key) ?? []), value]);
+  };
+  for (const m of head.matchAll(/<title>([^<]*)<\/title>/g)) add('title', decode(m[1] ?? ''));
   for (const m of head.matchAll(/<(meta|link)\b[^>]*>/g)) {
     const tag = m[0];
     if (m[1] === 'link') {
-      if (attr(tag, 'rel') === 'canonical') canonical = attr(tag, 'href');
+      const href = attr(tag, 'href');
+      if (attr(tag, 'rel') === 'canonical' && href !== undefined) add('canonical', href);
       continue;
     }
     const key = attr(tag, 'property') ?? attr(tag, 'name');
     const content = attr(tag, 'content');
-    if (key !== undefined && content !== undefined && !meta.has(key)) meta.set(key, content);
+    if (key !== undefined && content !== undefined) add(key, content);
   }
+  const meta = new Map<string, string>();
+  for (const [key, values] of all) if (values[0] !== undefined) meta.set(key, values[0]);
+  const title = meta.get('title');
+  const description = meta.get('description');
+  const robots = meta.get('robots');
+  const canonical = meta.get('canonical');
   return {
-    ...(titleMatch?.[1] !== undefined ? { title: decode(titleMatch[1]) } : {}),
-    ...(meta.has('description') ? { description: meta.get('description') } : {}),
-    ...(meta.has('robots') ? { robots: meta.get('robots') } : {}),
+    ...(title !== undefined ? { title } : {}),
+    ...(description !== undefined ? { description } : {}),
+    ...(robots !== undefined ? { robots } : {}),
     ...(canonical !== undefined ? { canonical } : {}),
     meta,
+    all,
   };
 }
 
@@ -102,6 +126,15 @@ for (const file of pages(OUT).sort()) {
     errors.push(`${path}: ${msg}`);
   };
   checked.push(path);
+
+  for (const key of ONCE) {
+    const n = head.all.get(key)?.length ?? 0;
+    if (n > 1) fail(`${n} ${key} tags, expected exactly one`);
+  }
+  for (const [key, values] of head.all) {
+    if (key === 'og:site_name') continue;
+    for (const value of values) if (DEFAULTS.has(value)) fail(`${key} keeps the site-wide default "${value}"`);
+  }
 
   const ogTitle = head.meta.get('og:title');
   const ogDescription = head.meta.get('og:description');

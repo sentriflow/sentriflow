@@ -41,6 +41,45 @@ describe('docs page metadata', () => {
         expect(firstParagraph('# Only a heading\n')).toBeUndefined();
     });
 
+    test.each([
+        ['a paragraph inside a JSX block', "<Callout>\n\nInside callout paragraph.\n\n</Callout>\n\nThe page's own text.", "The page's own text."],
+        ['a tab with a command', "<Tabs items={['npm']}>\n  <Tabs.Tab>\n\nnpm i x\n\n  </Tabs.Tab>\n</Tabs>\n\nAfter the tabs.", 'After the tabs.'],
+        ['expressions and comments', 'Version {props.version} is out.{/* a note */}', 'Version is out.'],
+        ['entities', 'Fish &amp; chips: a &lt; b and x &gt; y.', 'Fish & chips: a < b and x > y.'],
+        ['emphasis markers', '***Bold italic*** and __bold__ and _em_ and snake_case_name.', 'Bold italic and bold and em and snake_case_name.'],
+        ['a thematic break', '***\n\nAfter the rule.', 'After the rule.'],
+        ['a setext heading', 'Heading\n=======\n\nBody text.', 'Body text.'],
+        ['a link reference definition', '[ref]: https://example.org\n\nSee [the docs][ref].', 'See the docs.'],
+        ['a multi-line import', "import {\n  Callout,\n  Tabs,\n} from 'nextra/components'\n\nProse.", 'Prose.'],
+        ['a paragraph that introduces a list', 'SentriFlow can be configured via:\n\n- a file\n- flags\n\nThe real description.', 'The real description.'],
+        ['inline JSX keeps its text', 'Press <kbd>Ctrl</kbd> twice.', 'Press Ctrl twice.'],
+    ])('the first paragraph skips %s', (_name, mdx, want) => {
+        expect(firstParagraph(mdx)).toBe(want);
+    });
+
+    test('a long run without spaces is cut hard, not to one character', () => {
+        const text = firstParagraph('x'.repeat(400));
+        expect(text).toBe(`${'x'.repeat(199)}…`);
+    });
+
+    test('a source that does not parse as MDX gives no description', () => {
+        expect(firstParagraph('a < b and {unclosed')).toBeUndefined();
+    });
+
+    test('a "$&" in a title stays literal', () => {
+        const meta = pageMetadata(['x'], { title: 'Cost $& $1', description: 'D.' });
+        expect(meta.openGraph?.title).toBe('Cost $& $1 – SentriFlow Docs');
+        expect(meta.twitter?.title).toBe('Cost $& $1 – SentriFlow Docs');
+    });
+
+    test('a whitespace-only description falls back, and with nothing to fall back to there is none', () => {
+        expect(pageMetadata(['x'], { title: 'X', description: '  \n ' }, 'The paragraph.').description).toBe('The paragraph.');
+        const none = pageMetadata(['x'], { title: 'X', description: '   ' }, '# X\n');
+        expect(none.description).toBeNull();
+        expect(none.openGraph?.description).toBeUndefined();
+        expect(none.twitter?.description).toBeUndefined();
+    });
+
     test('a long first paragraph is cut at a word', () => {
         const text = firstParagraph(`${'word '.repeat(80)}end`);
         expect(text?.endsWith('…')).toBe(true);
