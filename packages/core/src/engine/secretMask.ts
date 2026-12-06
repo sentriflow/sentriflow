@@ -180,6 +180,19 @@ const isCommunityWord = (w: string): boolean =>
   COMMUNITY_SUFFIX.test(w) &&
   !/^(?:send|ext|extended|large|remove|add|delete|match|set|additive)-/.test(w);
 
+/**
+ * The well-known default SNMP communities: not secrets, so a finding names
+ * them. The whole value only (`public-ro`, `public1` stay secret), in any
+ * case, inside one pair of quotes or before a trailing `;` or `{`.
+ */
+const DEFAULT_COMMUNITIES: ReadonlySet<string> = new Set(['public', 'private']);
+const isDefaultCommunity = (value: string): boolean => {
+  let v = value;
+  while (v.endsWith(';') || v.endsWith('{')) v = v.slice(0, -1);
+  if (v.length >= 2 && (v[0] === '"' || v[0] === "'") && v.endsWith(v[0])) v = v.slice(1, -1);
+  return v.length <= 7 && DEFAULT_COMMUNITIES.has(v.toLowerCase());
+};
+
 /** Modes named by `authentication-mode`/`privacy-mode` that are not followed by a secret. */
 const MODES_WITHOUT_SECRET: ReadonlySet<string> = new Set([
   'aaa',
@@ -601,9 +614,14 @@ const findValues = (line: string, context: SecretLineContext, firstOnly = false)
   const tokens = tokenize(line);
   if (tokens.length === 0) return none;
   const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line) };
+  /** A community whose value (from `at` to the end of its token) is a default one: shown, not a value. */
+  const isDefault = (community: boolean | undefined, token: number, at: number): boolean =>
+    community === true && isDefaultCommunity(line.slice(at, tokens[token]?.end ?? at));
   const host = snmpHostValue(tokens);
   const fixed = [host, positionalValue(tokens)].filter((v) => v >= 0);
-  const values: ValueStart[] = fixed.map((v) => ({ at: tokens[v]?.start ?? 0, token: v, setting: false, community: v === host }));
+  const values: ValueStart[] = fixed
+    .map((v) => ({ at: tokens[v]?.start ?? 0, token: v, setting: false, community: v === host }))
+    .filter((v) => !isDefault(v.community, v.token, v.at));
   let community: boolean | undefined;
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
@@ -618,14 +636,14 @@ const findValues = (line: string, context: SecretLineContext, firstOnly = false)
       const isCommunity = name === 'community' || name === 'name' ? (community ??= snmpCommunity(tokens, scan.snmp)) : isCommunityWord(name);
       if (isCommunity || isSecretSetting(name)) {
         const at = line.indexOf('=', token.start) + 1;
-        if (at > 0 && at < token.end) values.push({ at, token: i, setting: true, community: isCommunity });
+        if (at > 0 && at < token.end && !isDefault(isCommunity, i, at)) values.push({ at, token: i, setting: true, community: isCommunity });
       }
       continue;
     }
     if (scan.snmp === true && token.word === 'name' && tokens[i - 1]?.word === 'set' && tokens[i + 1]) {
       // FortiGate `config system snmp community` > `edit 1` > `set name "public"`
       const at = tokens[i + 1]?.start ?? 0;
-      values.push({ at, token: i + 1, setting: false, community: true });
+      if (!isDefault(true, i + 1, at)) values.push({ at, token: i + 1, setting: false, community: true });
       i += 1;
       continue;
     }
@@ -634,7 +652,8 @@ const findValues = (line: string, context: SecretLineContext, firstOnly = false)
     if (v >= 0 && v < tokens.length) {
       // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
       const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
-      values.push({ at: tokens[v]?.start ?? 0, token: v, setting: false, community: isCommunityKeyword });
+      const at = tokens[v]?.start ?? 0;
+      if (!isDefault(isCommunityKeyword, v, at)) values.push({ at, token: v, setting: false, community: isCommunityKeyword });
       i = v;
     }
   }
@@ -679,6 +698,12 @@ const isXmlSecretName = (name: string): boolean => {
   const w = asciiLower(name);
   return isKeyword(w) || w === 'key' || w === 'passphrase' || w === 'community' || isCommunityWord(w);
 };
+/** An XML element whose text is a secret: not a community element holding a default community (`<snmp-community-string>public</...>`). */
+const isXmlSecret = (name: string, text: string): boolean => {
+  if (!isXmlSecretName(name)) return false;
+  const w = asciiLower(name);
+  return !((w === 'community' || isCommunityWord(w)) && isDefaultCommunity(text.trim()));
+};
 
 /** `text` with URL passwords masked. Done before anything else, which could cut a URL at its password. */
 const maskUrls = (text: string): string =>
@@ -697,8 +722,8 @@ const maskAnywhere = (text: string): string => {
   }
   out = maskUrls(out);
   if (out.includes('</')) {
-    out = out.replace(XML_SECRET, (m, name: string, attrs: string | undefined) =>
-      isXmlSecretName(name) ? `<${name}${attrs ?? ''}>${SECRET_MASK}</${name}>` : m
+    out = out.replace(XML_SECRET, (m, name: string, attrs: string | undefined, text: string) =>
+      isXmlSecret(name, text) ? `<${name}${attrs ?? ''}>${SECRET_MASK}</${name}>` : m
     );
   }
   return out;
@@ -1120,7 +1145,7 @@ const xmlSpans = (line: string): SecretSpan[] => {
   for (const m of line.matchAll(XML_SECRET)) {
     const name = m[1] ?? '';
     const inner = m[3] ?? '';
-    if (!isXmlSecretName(name)) continue;
+    if (!isXmlSecret(name, inner)) continue;
     let start = m.index + 1 + name.length + (m[2] ?? '').length + 1;
     let end = start + inner.length;
     if (inner.startsWith(CDATA_OPEN) && inner.endsWith(CDATA_CLOSE)) {

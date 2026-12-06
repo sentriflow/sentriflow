@@ -134,12 +134,20 @@ describe('SARIF Code Scanning readiness', () => {
         generateSarif(nodeIds.map((n, i) => finding(i, n)), 'cfg.txt', [ruleA], { sourceText: text })
       ).runs[0].results.map((r: { partialFingerprints: { primaryLocationLineHash: string } }) => r.partialFingerprints.primaryLocationLineHash);
     const ids = ['snmp-server community **** RO', 'snmp-server community **** RW'];
-    const [ro, rw] = run('snmp-server community public RO\nsnmp-server community private RW\n', ids);
+    const [ro, rw] = run('snmp-server community S3cret-Example RO\nsnmp-server community Example-Key-1 RW\n', ids);
     expect(ro).toMatch(/:1$/);
     expect(rw).toMatch(/:1$/);
     expect(ro).not.toBe(rw);
     // Rotating the communities keeps both alerts
     expect(run('snmp-server community Zq9xx RO\nsnmp-server community Yy8ww RW\n', ids)).toEqual([ro, rw]);
+    // The default names public and private are shown, not secrets: their lines stay apart, and replacing
+    // a default with a real community is a different line
+    const shownIds = ['snmp-server community public RO', 'snmp-server community private RW'];
+    const [pub, priv] = run('snmp-server community public RO\nsnmp-server community private RW\n', shownIds);
+    expect(pub).toMatch(/:1$/);
+    expect(priv).toMatch(/:1$/);
+    expect(pub).not.toBe(priv);
+    expect(pub).not.toBe(ro);
     // A Junos community is a secret only below "snmp": the line is masked as the node id was
     const junos = (name: string) => run(`    community ${name} {\n`, ['community ****'])[0];
     expect(junos('S3cretComm')).toBe(junos('Other99zz'));

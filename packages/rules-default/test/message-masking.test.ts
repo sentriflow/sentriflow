@@ -55,8 +55,14 @@ describe('messages show words that are not secret values', () => {
 
 describe('messages mask the secrets beside those words', () => {
     test('HUAWEI-SYS-003 masks the community of an undo line', () => {
+        const found = results('HUAWEI-SYS-003', 'huawei', 'snmp-agent\n undo community read Example-Key-1\n');
+        expect(found.length).toBeGreaterThan(0);
+        for (const r of found) expect(JSON.stringify(r)).not.toContain('Example-Key-1');
+    });
+
+    test('HUAWEI-SYS-003 names the default community public', () => {
         const message = messageOf('HUAWEI-SYS-003', 'huawei', 'snmp-agent\n undo community read public\n');
-        expect(message).not.toContain('public');
+        expect(message).toContain('public');
     });
 
     test('HUAWEI-SYS-006 masks a key that follows the algorithm', () => {

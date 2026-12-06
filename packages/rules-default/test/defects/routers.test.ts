@@ -281,8 +281,9 @@ describe('NOKIA-MGMT-003: a hashed community has no readable name', () => {
     const id = 'NOKIA-MGMT-003';
     const noPrivacy =
         'SNMPv1/v2c community is configured without SNMPv3 privacy. Configure security-level privacy for auth+encryption.';
-    // The engine masks the community string in the message
-    const dflt = (_name: string) => 'Default SNMP community string "****" is configured. Remove it and use SNMPv3.';
+    // A default community name is shown; any other name is masked
+    const dflt = (name: string) => `Default SNMP community string "${name}" is configured. Remove it and use SNMPv3.`;
+    const leaks = (config: string) => JSON.stringify(runExample(ruleOf(id), 'nokia', config)).includes('S3cret-Example');
     const classic = (line: string, extra = '') =>
         `configure\n    system\n        security\n            snmp\n                ${line}\n${extra}            exit\n        exit\n    exit\nexit`;
 
@@ -291,6 +292,10 @@ describe('NOKIA-MGMT-003: a hashed community has no readable name', () => {
     });
     test('cleartext public stays an error', () => {
         expect(outcomes(id, 'nokia', CLEARTEXT_PUBLIC)).toEqual([bad(4, dflt('public'), false, 'error')]);
+        // any other name in the same place is not a default and is never echoed
+        const other = CLEARTEXT_PUBLIC.replace('"public"', '"S3cret-Example"');
+        expect(outcomes(id, 'nokia', other)).toEqual([bad(4, noPrivacy)]);
+        expect(leaks(other)).toBe(false);
     });
     test('hash, hash2 and custom keywords make the string a hash, not a name', () => {
         for (const kw of ['hash', 'hash2', 'custom']) {
@@ -305,10 +310,13 @@ describe('NOKIA-MGMT-003: a hashed community has no readable name', () => {
         expect(outcomes(id, 'nokia', classic('community hash2 r version both'))).toEqual([bad(4, noPrivacy)]);
         expect(outcomes(id, 'nokia', classic('community public r version both'))).toEqual([bad(4, dflt('public'), false, 'error')]);
         expect(outcomes(id, 'nokia', classic('community "Private" rw version both'))).toEqual([bad(4, dflt('Private'), false, 'error')]);
+        expect(leaks(classic('community S3cret-Example r version both'))).toBe(false);
+        expect(leaks(classic('community "S3cret-Example" rw version both'))).toBe(false);
     });
     test('MD-CLI: community "public" without a hash keyword is the default name', () => {
         const config = HASHED.replace('"zK8tA0d1fG3+hashedvalue" hash2', '"public"');
         expect(outcomes(id, 'nokia', config)).toEqual([bad(4, dflt('public'), false, 'error')]);
+        expect(leaks(HASHED.replace('"zK8tA0d1fG3+hashedvalue" hash2', '"S3cret-Example"'))).toBe(false);
     });
     test('with SNMPv3 privacy configured a hashed community passes', () => {
         const priv = '            access group "NMS" security-model usm security-level privacy read "iso" write "no-security"\n';

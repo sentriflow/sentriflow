@@ -315,7 +315,8 @@ describe('RuleEngine masks every result', () => {
 
 describe('maskSecretWords keeps the words around a secret', () => {
   test('the secret words of a value, not its options', () => {
-    expect(maskSecretWords('snmp-server community public RO 99')).toBe(`snmp-server community ${M} RO 99`);
+    expect(maskSecretWords('snmp-server community public RO 99')).toBe('snmp-server community public RO 99');
+    expect(maskSecretWords('snmp-server community S3cret-Example RO 99')).toBe(`snmp-server community ${M} RO 99`);
     expect(maskSecretWords('tacacs-server host 10.1.1.2 key Hunter2x port 49 timeout 5')).toBe(`tacacs-server host 10.1.1.2 key ${M} port 49 timeout 5`);
     expect(maskSecretWords('snmp-server user U G v3 auth sha AuthPw111 priv aes 128 PrivPw222 access NOACL')).toBe(
       `snmp-server user U G v3 auth sha ${M} priv aes 128 ${M} access NOACL`
@@ -484,8 +485,8 @@ describe('words that are not secret values', () => {
       'snmp-agent usm-user v3 admin authentication-mode sha S3cret-Example privacy-mode aes128 Example-Key-1',
       `snmp-agent usm-user v3 admin authentication-mode sha ${M}`,
     ],
-    [' undo community read public', ` undo community read ${M}`, { snmp: true }],
-    [' no community read public', ` no community read ${M}`, { snmp: true }],
+    [' undo community read Example-Key-1', ` undo community read ${M}`, { snmp: true }],
+    [' no community read Example-Key-1', ` no community read ${M}`, { snmp: true }],
     ['undo snmp-agent community read cipher %^%#a%^%#', `undo snmp-agent community read cipher ${M}`],
     ['undo snmp-agent community write S3cret-Example', `undo snmp-agent community write ${M}`],
   ];
@@ -511,7 +512,7 @@ describe('words that are not secret values', () => {
     [' undo community read', ` undo community ${M}`, { snmp: true }],
     [' no community write', ` no community ${M}`, { snmp: true }],
     ['undo snmp-agent community read', `undo snmp-agent community ${M}`],
-    ['undo snmp-agent community public', `undo snmp-agent community ${M}`],
+    ['undo snmp-agent community Example-Key-1', `undo snmp-agent community ${M}`],
   ];
   for (const [line, want, context] of sameWord) {
     test(`masks: ${line}`, () => {
@@ -666,5 +667,72 @@ describe('access words are skipped once, before the community name', () => {
       new RuleEngine().run(parse('huawei-vrp', 'snmp-agent community read read acl 2001\nsnmp-agent community "read" acl 2001\n'), [echo])
     );
     expect(text).not.toMatch(/read read|"read" acl|\\"read\\"/);
+  });
+});
+
+describe('the default SNMP communities public and private are shown', () => {
+  // Well-known defaults, not secrets: a finding names them. Exact value only, in any case
+  const shown: Array<[string, { snmp?: boolean }?]> = [
+    ['snmp-server community public RO 99'],
+    ['snmp-server community private RW'],
+    ['snmp-server community PUBLIC ro'],
+    ['snmp-server community "Private" rw'],
+    ['snmp-server host 192.0.2.1 version 2c public'],
+    ['snmp-agent community read public'],
+    ['snmp-agent community write Private acl 2001'],
+    ['undo snmp-agent community read public'],
+    [' undo community read public', { snmp: true }],
+    [' no community read public', { snmp: true }],
+    ['undo snmp-agent community public'],
+    ['set snmp community public authorization read-only'],
+    ['community "public" r version both', { snmp: true }],
+    ['community public {', { snmp: true }],
+    ['set name "public"', { snmp: true }],
+    ['/snmp community add addresses=::/0 name=public'],
+    ['nv set service snmp-server readonly-community public access any'],
+    ['<snmp-community-string>public</snmp-community-string>'],
+  ];
+  for (const [line, context] of shown) {
+    test(`shows: ${line}`, () => {
+      expect(maskSecretText(line, context)).toBe(line);
+      expect(maskSecretWords(line, context)).toBe(line);
+      expect(secretSpans(line, context)).toEqual([]);
+    });
+  }
+
+  const masked: Array<[string, string, { snmp?: boolean }?]> = [
+    ['snmp-server community public-ro RO', `snmp-server community ${M}`],
+    ['snmp-server community public1 RO', `snmp-server community ${M}`],
+    ['snmp-server community privateX RW', `snmp-server community ${M}`],
+    ['snmp-server community publ1c RO', `snmp-server community ${M}`],
+    ['snmp-server community "public " RO', `snmp-server community ${M}`],
+    ['snmp-agent community read public-ro', `snmp-agent community read ${M}`],
+    ['snmp-server host 192.0.2.1 version 2c Example-Key-1', `snmp-server host 192.0.2.1 version 2c ${M}`],
+    ['set name "public-ro"', `set name ${M}`, { snmp: true }],
+    ['/snmp community add name=private1', `/snmp community add name=${M}`],
+    ['<snmp-community-string>public-ro</snmp-community-string>', `<snmp-community-string>${M}</snmp-community-string>`],
+    // only a community: a password or key spelled like a default is a secret
+    ['username admin password public', `username admin password ${M}`],
+    ['tacacs-server key private', `tacacs-server key ${M}`],
+    ['<phash>public</phash>', `<phash>${M}</phash>`],
+  ];
+  for (const [line, want, context] of masked) {
+    test(`masks: ${line}`, () => {
+      expect(maskSecretText(line, context)).toBe(want);
+    });
+  }
+
+  test('a secret after a default community on the same line stays masked', () => {
+    const line = '/snmp community add name=public authentication-password=Example-Key-1';
+    expect(maskSecretText(line)).not.toContain('Example-Key-1');
+    expect(maskSecretWords(line)).toBe(`/snmp community add name=public authentication-password=${M}`);
+  });
+
+  test('the engine shows a default community and masks any other', () => {
+    const text = JSON.stringify(
+      new RuleEngine().run(parse('cisco-ios', 'snmp-server community public RO\nsnmp-server community S3cretComm RW\n'), [echo])
+    );
+    expect(text).toContain('snmp-server community public RO');
+    expect(text).not.toContain('S3cretComm');
   });
 });
