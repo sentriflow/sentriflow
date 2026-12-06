@@ -1,1 +1,24 @@
-title: "AAA accounting must be sent to a server group (NX-OS)"
+title: "AAA accounting must go to a server group when login uses one (NX-OS)"
+checks: |
+  Judged only when NXOS-AAA-003 finds a login server group: the last `aaa authentication login default` line of a Cisco NX-OS configuration is `aaa authentication login default group <group> ...`. Otherwise this rule gives no result. It then reads the top-level `aaa accounting default ...` lines, which set where the switch's accounting records go; the last of them, `no` form included, decides. The rule passes when that line is `aaa accounting default group <group>`, whatever the group: it need not match the login group or be defined.
+
+  On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, anything else is a `warning`, marked absent, at the login line: no accounting line, `aaa accounting default local`, or a last line in the `no` form. A pasted fragment is not reported.
+
+  Because the login line decides whether this rule runs, the gaps on NXOS-AAA-003's page apply here too: a later `aaa authentication login default fallback error local` line, or its `no` form, hides the login group, and this rule then gives no result. The NX-OS Hardening Guide's Accounting example, `aaa accounting default group <server group>`, builds on its earlier examples, among them the Authentication Fallback example, which ends with the fallback line. Put together, they get no result from this rule, as printed and on a whole configuration, with or without the accounting line. A Lightweight Directory Access Protocol (LDAP) login group is judged like any other, although Cisco's NX-OS 10.6(x) Security Configuration Guide names only Remote Authentication Dial-In User Service (RADIUS) and TACACS+ (Terminal Access Controller Access-Control System Plus) groups for accounting. The guide gives local as the default accounting method.
+why: |
+  Cisco's NX-OS 10.6(x) Security Configuration Guide says accounting tracks each management session on the switch, and that its logs can stay on the switch or go to remote authentication, authorisation and accounting (AAA) servers; local is the default method. With a TACACS+ (Terminal Access Controller Access-Control System Plus) or Remote Authentication Dial-In User Service (RADIUS) group, the switch sends records of user activity to the servers, where they are stored. The NX-OS Hardening Guide says command accounting reports each EXEC or configuration command to the servers, and that a TACACS+ server receives the command, when it ran and who entered it. It strongly advises turning it on, so that configuration changes and the commands behind them leave a trail you can review.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, AAA security services"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, Configure AAA accounting default methods"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  - title: "Cisco NX-OS Software Hardening Guide: Authentication Fallback"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco NX-OS Software Hardening Guide: Accounting"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco NX-OS Software Hardening Guide: Configuration Change Notification and Logging"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html
+  date: 2026-12-05
+topic: aaa-accounting

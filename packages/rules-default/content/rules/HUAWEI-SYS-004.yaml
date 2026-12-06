@@ -1,2 +1,22 @@
-title: "SNMPv3 should be preferred over v1/v2c"
+title: "SNMPv3 should be used instead of SNMPv1 and v2c communities"
+checks: |
+  Judges a Huawei VRP (Versatile Routing Platform) configuration once, at its first line, and reads the `snmp-agent` lines outside interface blocks, flat or under a bare `snmp-agent` line. Each SNMP (Simple Network Management Protocol) community that is still configured gets a finding at its line: a `community read` or `community write` line, with or without `cipher` or `irreversible-cipher`. A later `undo snmp-agent community` line that names the same community takes it away; with `read` or `write` it removes only that access. The community is never shown. A configuration without a community passes. A text without a `sysname` line is judged the same way, because no finding of this rule is marked absent.
+
+  The level comes from the last lines that switch the agent and set its versions. When the last of the bare `snmp-agent` and `undo snmp-agent` lines is `undo snmp-agent`, each community is `info`. When the last `snmp-agent sys-info version` line names only `v3`, each community is `info` too. Otherwise each community is a `warning`: with no `sys-info version` line, after `undo snmp-agent sys-info version`, or with a version line that names `v1`, `v2c` or `all`. When the version line names `v1`, `v2c` or `all` and SNMPv3 is also set, by `v3` on that line or by an `snmp-agent usm-user v3` line, the warning's message says that SNMPv3 is also configured; without a version line, a `usm-user` line does not change the message.
+
+  The `info` messages say that the community is not served, because the agent is off or only SNMPv3 is enabled. Neither Huawei's Security Hardening Guide for S series switches (Issue 24) nor Huawei's V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) document `snmp-agent community`, `undo snmp-agent` or `snmp-agent sys-info version`, and none of them gives the SNMP version a switch uses when no version is set. The web-based guide offers SNMPv1, SNMPv2c and SNMPv3, and has you choose a version that matches the management station (Web-based Configuration Guide, p. 531). HUAWEI-SYS-003 reports communities named `public` or `private`.
+why: |
+  The Security Hardening Guide's SNMP (Simple Network Management Protocol) section is one of its level-1 policies, which it marks mandatory. Among the attacks it lists is an attacker who listens to the traffic between the management station and the switch and learns from it the user names and passwords in use, and the names of communities. It rates SNMPv1 and SNMPv2 as low in security; tying an access control list (ACL) and a management information base (MIB) view to a community name helps only to some extent. SNMPv3 adds the user-based security model (USM), which authenticates and encrypts the traffic, and the guide advises managing the switch through an SNMPv3 user that requires both (p. 21).
+
+  RFC 3410 explains that SNMPv1 and SNMPv2c messages carry only a trivial form of authentication, a community string in plain text, and calls the two versions fundamentally insecure (Section 8.2).
+sources:
+  - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): SNMP device management security, pp. 21-22"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  - title: "Huawei S5700 and S6700 Web-based Configuration Guide (V200R024C10): SNMP global configuration, p. 531"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100457606
+  - title: "RFC 3410: Introduction and Applicability Statements for Internet-Standard Management Framework"
+    url: https://www.rfc-editor.org/rfc/rfc3410
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  date: 2026-12-06
 topic: snmpv3

@@ -2,7 +2,7 @@ title: "SNMP communities should not give read-write access"
 checks: |
   Reads every `snmp-server community` line on Cisco IOS and NX-OS. A line is read-write, a `warning` with one finding per line, when the access keyword after the community name is `rw`, in any letter case. Other lines pass, such as `snmp-server community EXAMPLE RO`, `... RO 99` or, on NX-OS, `snmp-server community example-ro group network-operator`.
 
-  The match is on whole words. The access keyword is the first `ro` or `rw` word after the name; the values of `view`, `group`, `ipv6` and the NX-OS `use-acl`, `use-ipv4acl` and `use-ipv6acl` keywords are names, so a community, view or ACL named `rwexample` or `rw` is not read as the access. NX-OS `group network-admin` is not judged: the pages checked do not say it is read-write. Well-known community names are checked by NET-SNMP-002 and CISCO-SNMP-001, and SNMPv3 users by CISCO-SNMP-003 on IOS and NXOS-SNMP-001 on NX-OS.
+  The match is on whole words. The access keyword is the first `ro` or `rw` word after the name; the values of `view`, `group` and `ipv6`, of the NX-OS `use-ipv4acl` and `use-ipv6acl` keywords and of the `use-acl` in the NX-OS Hardening Guide's example are names, so a community, view, group or ACL named `rwexample` or `rw` is not read as the access. NX-OS `group network-admin` passes, as the rule reads only the `rw` keyword. Cisco's NX-OS 10.6(x) System Management Configuration Guide says each SNMP group is like a command-line role and has read or read-write access (Groups), and the Security Configuration Guide gives the network-admin role read-write access to the whole device (User roles); no cited section states the access of a community in that group, and this page takes no side. Well-known community names are checked by NET-SNMP-002 and CISCO-SNMP-001, and SNMPv3 users by CISCO-SNMP-003 on IOS and NXOS-SNMP-001 on NX-OS.
 why: |
   SNMPv1 and SNMPv2c communities are sent in clear text. Cisco's SNMP guide spells out what a leaked community string gives away: an unauthorised user who obtains it, whether through reuse, a configuration file or traffic captured on the network, can poll the device for information or, if the community is read-write, change its settings.
 
@@ -10,8 +10,14 @@ why: |
 sources:
   - title: "Cisco: Secure Simple Network Management Protocol"
     url: https://www.cisco.com/c/en/us/support/docs/ip/simple-network-management-protocol-snmp/20370-snmpsecurity-20370.html
-  - title: "Cisco Nexus 9000 NX-OS command reference: snmp-server community"
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): S Commands, snmp-server community"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Simple Network Management Protocol, Groups"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-simple_network_management_protocol.html
+  - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring User Accounts and RBAC, User roles"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-user-accounts-and-rbac.html
+  - title: "Cisco NX-OS Software Hardening Guide: SNMP Community Strings with ACLs"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
 checked:
   against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
   date: 2026-12-05

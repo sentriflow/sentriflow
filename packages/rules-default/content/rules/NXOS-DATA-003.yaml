@@ -1,1 +1,36 @@
 title: "Proxy ARP must not be enabled on interfaces (NX-OS)"
+checks: |
+  Reads each enabled `interface` of a Cisco NX-OS configuration. Enabled means that an interface whose name starts with `Ethernet` or `Vlan`, in any letter case, has `no shutdown` and no `shutdown` line, and that any other interface, an abbreviated `Eth2/3` among them, has no `shutdown` line; loopback, management and Layer 2 interfaces, and interfaces without an address, are judged as well. Two commands are read, each in any letter case, and for each the last of its positive and `no` lines decides: `ip proxy-arp`, and `ip local-proxy-arp` with or without `reachable`, `no-hw-flooding` or `hw-flooding`. Each one left on gets a `warning` at its line, so an interface with both gets two; one with neither passes. The rule needs no whole configuration, so a pasted fragment is judged too.
+
+  Cisco's documents spell the proxy Address Resolution Protocol (ARP) command two ways. The 10.6(x) Unicast Routing Configuration Guide's Configure proxy ARP procedure enables it with `ip proxy arp`, without a hyphen. The same guide's Guidelines and Limitations for IPv4 write `ip proxy-arp`, the 10.6(3) command reference lists `ip proxy-arp | no ip proxy-arp`, and the NX-OS Hardening Guide turns it off with `no ip proxy-arp`. The rule reads only the hyphenated form, so an enabled interface with `ip proxy arp` passes with the message "Proxy ARP is not enabled on this interface." This page does not say which spelling a switch accepts. As printed, that procedure's example (`interface ethernet 2/3` with `ip proxy arp`) has no `no shutdown` line, so the rule does not judge it.
+
+  The Unicast Routing Configuration Guide treats local proxy ARP as a feature of its own, with a stated use (Local proxy ARP), and the rule reports it in the same way as proxy ARP. Its message says the `ip local-proxy-arp` line enables proxy ARP and that proxy ARP is off by default; the guide's Default settings list proxy ARP as disabled and give no default for local proxy ARP. NXOS-DATA-002 leaves interfaces with `ip local-proxy-arp` out, because the guide says ICMP (Internet Control Message Protocol) redirects are off where local proxy ARP is on.
+why: |
+  Cisco's NX-OS 10.6(x) Unicast Routing Configuration Guide describes proxy ARP (Address Resolution Protocol) as the switch replying to ARP requests meant for another device, so that a host can talk to other subnets with no route or gateway set. It lists proxy ARP as disabled by default. Local proxy ARP makes the switch reply to every ARP request for an address inside the subnet and relay all traffic between the subnet's hosts; the guide says to keep it for subnets where the configuration of the hosts' switch deliberately stops them from reaching each other directly.
+
+  RFC 1027 describes the technique: the gateway answers an ARP request for a host on another physical network with its own hardware address, and then forwards the traffic that arrives for that host. The RFC adds that a gateway should not answer when the two hosts are on different IP networks, so that it cannot be used to slip past the security checks of IP gateways. The NX-OS Hardening Guide lists general drawbacks of proxy ARP: more ARP traffic on the segment; memory exhaustion, since each proxied request uses a little memory and an attacker can send a great many; and man-in-the-middle attacks, in which a host claims the router's media access control (MAC) address and other hosts send it their traffic.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): IPv4 Addresses, Proxy ARP"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-ipv4-93x.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): IPv4 Addresses, Local proxy ARP"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-ipv4-93x.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): IPv4 Addresses, ICMP"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-ipv4-93x.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): IPv4 Addresses, Guidelines and Limitations for IPv4"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-ipv4-93x.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): IPv4 Addresses, Default settings"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-ipv4-93x.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): IPv4 Addresses, Configure proxy ARP"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-ipv4-93x.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): I Commands, ip proxy-arp"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_i_cmds.html
+  - title: "Cisco Nexus 9000 NX-OS Command Reference, 10.6(3): I Commands, ip local-proxy-arp"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_i_cmds.html
+  - title: "Cisco NX-OS Software Hardening Guide: Proxy Address Resolution Protocol"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "RFC 1027: Using ARP to Implement Transparent Subnet Gateways"
+    url: https://www.rfc-editor.org/rfc/rfc1027
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-ipv4-93x.html
+  date: 2026-12-06
+topic: proxy-arp

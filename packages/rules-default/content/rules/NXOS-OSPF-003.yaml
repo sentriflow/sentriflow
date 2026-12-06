@@ -1,1 +1,13 @@
-title: "OSPF must log adjacency changes (NX-OS)"
+title: "Each OSPF instance must set log-adjacency-changes (NX-OS)"
+checks: |
+  Reads each top-level `router ospf <tag>` section, an Open Shortest Path First version 2 (OSPFv2) instance, of a Cisco NX-OS configuration; `router ospfv3` sections are not read. Of the section's own `log-adjacency-changes` lines, with or without `detail`, and their `no` forms, the last decides: a positive line passes, while no line or a final `no` line gives an `info` at the `router ospf` line. Lines inside the section's `vrf <name>` sections are not read, so a `log-adjacency-changes` line that sits only in a virtual routing and forwarding (VRF) section does not count, and a VRF section without one gets no result of its own: each instance gets one result. The rule needs no whole configuration, so a pasted fragment is judged too.
+
+  The OSPFv2 chapter of Cisco's NX-OS 10.6(x) Unicast Routing Configuration Guide gives `log-adjacency-changes [detail]` in Configure Optional Parameters on an OSPFv2 Instance as the router command that makes the switch send a system message when a neighbour changes state. Its Default settings for OSPFv2 table does not list the command, and no cited section says what a switch without the line logs. The finding says that adjacency changes are not logged, which assumes a default that no cited section states. The guide's EIGRP chapter, in Create an EIGRP Instance, says the Enhanced Interior Gateway Routing Protocol (EIGRP) command of the same name is enabled by default; that statement is about EIGRP only.
+sources:
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): OSPFv2, Configure Optional Parameters on an OSPFv2 Instance"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): OSPFv2, Default settings for OSPFv2"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m_configuring_ospfv2.html
+  - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): EIGRP, Create an EIGRP Instance"
+    url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/m-n9k-configuring-eigrp-93x.html
+topic: routing-adjacency-logging

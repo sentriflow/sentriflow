@@ -1,1 +1,18 @@
 title: "Remote logging must use a fixed source interface (NX-OS)"
+checks: |
+  Judged only when the configuration has a syslog server, found as NXOS-LOG-001 finds one: a top-level `logging server <host>` line that no later `no logging server <host>` removes, `dns-refresh-interval` aside. Otherwise this rule gives no result. It then reads the top-level `[no] logging source-interface` lines; the last of them decides. When it is `logging source-interface ...`, the rule passes at that line, whatever follows the command. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration without the line, or whose last line is a `no` form, gets one `info`, marked absent, at the first server line left. A pasted fragment is not reported.
+
+  Cisco's NX-OS 10.6(x) System Management Configuration Guide writes the command as `logging source-interface loopback <number>` in its syslog server procedure and as `logging source-interface <interface>` in its secure syslog procedure. The rule accepts either, and an interface that is not a loopback passes too. The finding says that without the command the source address follows the outgoing interface; neither cited Cisco page says which address the switch uses then.
+why: |
+  The NX-OS Hardening Guide asks you to set a logging source interface, so that every message a switch sends carries the same IP address and the logs you collect stay consistent. It recommends a loopback interface for stability. Cisco's NX-OS 10.6(x) System Management Configuration Guide sets one with `logging source-interface` in the procedure that adds syslog servers.
+sources:
+  - title: "Cisco NX-OS Software Hardening Guide: Configure Logging Source Interface"
+    url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): System Message Logging, Configure Syslog Servers"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-system-message-logging-10x.html
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): System Message Logging, Configure Secure Syslog Server"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-system-message-logging-10x.html
+checked:
+  against: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+  date: 2026-12-05
+topic: syslog-source-interface

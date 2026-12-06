@@ -105,8 +105,18 @@ describe('content files in the repository', () => {
         for (const id of ids) expect({ id, knownIssue: content.rules.get(id)?.knownIssue }).toEqual({ id, knownIssue: text });
         // JUN-MGMT-008 reports the console form a device prints on one line.
         expect(content.rules.get('JUN-MGMT-008')?.knownIssue).toContain('ports { console log-out-on-disconnect; }');
+        // HUAWEI-VTY-002 reports a VTY block without `protocol inbound`, though SSH is the default.
+        expect(content.rules.get('HUAWEI-VTY-002')?.knownIssue).toContain('support SSH by default');
+        // HUAWEI-SYS-001 reports only an empty `sysname` line; HUAWEI-CTRL-001 reports a default that is on.
+        expect(content.rules.get('HUAWEI-SYS-001')?.knownIssue).toContain('only a sysname line with a trailing space and no name fails');
+        expect(content.rules.get('HUAWEI-CTRL-001')?.knownIssue).toContain('enabled by default in V200R009 and later');
+        // HUAWEI-IF-006 reads a command the S5700/S6700 guide does not have; HUAWEI-IF-007 reports a default that is off.
+        expect(content.rules.get('HUAWEI-IF-006')?.knownIssue).toContain('that guide turns forwarding on with ip forward-broadcast');
+        expect(content.rules.get('HUAWEI-IF-007')?.knownIssue).toContain('gives routed proxy ARP as off on an interface');
+        // HUAWEI-OSPF-003 reports an OSPFv3 area that is authenticated in a way the rule does not read.
+        expect(content.rules.get('HUAWEI-OSPF-003')?.knownIssue).toContain('is reported as having no authentication');
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
-        expect(marked.sort()).toEqual([...ids, 'AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'JUN-MGMT-008'].sort());
+        expect(marked.sort()).toEqual([...ids, 'AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'NXOS-AAA-007'].sort());
     });
 
     it('lists every vendor, Tier 1 first', () => {
