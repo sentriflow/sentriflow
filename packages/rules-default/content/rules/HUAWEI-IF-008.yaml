@@ -10,7 +10,7 @@ why: |
 sources:
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): trusted path-based forwarding, p. 40"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
-  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): configuring routed proxy ARP, p. 59"
+  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10; the link opens the V200R025C00 edition): configuring routed proxy ARP, p. 59"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
 checked:
   against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362

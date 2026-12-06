@@ -4,6 +4,6 @@ checks: |
 
   The configuration guide shows a `header login information` message that appears before login authentication, and `undo header login` removing it (Basic Configuration, p. 8).
 sources:
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): using the undo command, p. 8"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): using the undo command, p. 8"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
 topic: login-banner

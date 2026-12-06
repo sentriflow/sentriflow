@@ -8,7 +8,7 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of connecting Dot1q sub-interfaces to a VLL network, p. 324"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
-  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): example of configuring 6PE, pp. 523-526"
+  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10; the link opens the V200R025C00 edition): example of configuring 6PE, pp. 523-526"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
   - title: "Huawei S5700 and S6700 Web-based Configuration Guide (V200R024C10): OSPF, pp. 239-241"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100457606

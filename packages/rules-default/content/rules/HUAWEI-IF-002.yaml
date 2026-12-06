@@ -30,7 +30,7 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of VLANIF interfaces for intra-VLAN communication, p. 234"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): example of basic switch configuration, p. 185"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): example of basic switch configuration, p. 185"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
 checked:
   against: https://support.huawei.com/enterprise/en/doc/EDOC1100459445

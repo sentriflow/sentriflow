@@ -8,9 +8,9 @@ checks: |
 why: |
   The configuration guide's security conventions say to configure passwords in cipher text. For the administrator password they require an irreversible encryption algorithm, and recommend SHA2 (Secure Hash Algorithm 2) for it (Basic Configuration, pp. iii-iv). Those conventions name passwords only, not SNMP communities or shared keys.
 sources:
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): About This Document, security conventions, pp. iii-iv"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): About This Document, security conventions, pp. iii-iv"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): console and Telnet login commands, pp. 197 and 201"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): console and Telnet login commands, pp. 197 and 201"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): configuring an E-Trunk password, p. 140"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445

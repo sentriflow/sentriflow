@@ -8,7 +8,7 @@ why: |
 sources:
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): HWTACACS user management security, p. 42"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): About This Document, security conventions, p. iii"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): About This Document, security conventions, p. iii"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
 checked:
   against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362

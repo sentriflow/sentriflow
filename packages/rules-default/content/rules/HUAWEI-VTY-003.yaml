@@ -4,10 +4,10 @@ checks: |
 
   A block without an `idle-timeout` line passes, and so does one whose last such line is `undo idle-timeout`. The configuration guide gives a default timeout of 10 minutes for the console user interface (Basic Configuration, p. 198) and for VTY user interfaces (pp. 202 and 209). The 30-minute limit is the rule's own choice.
 sources:
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): console user interface commands, p. 198"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): console user interface commands, p. 198"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): Telnet login commands, p. 202"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): Telnet login commands, p. 202"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): STelnet login commands, p. 209"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): STelnet login commands, p. 209"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
 topic: session-timeout

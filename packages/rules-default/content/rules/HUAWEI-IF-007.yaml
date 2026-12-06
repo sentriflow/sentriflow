@@ -6,7 +6,7 @@ checks: |
 
   On a physical port the rule needs only the address line; it does not read `undo portswitch`, which only the models listed on p. 59 support for moving an Ethernet interface from Layer 2 to Layer 3.
 sources:
-  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): configuring proxy ARP, pp. 58-61"
+  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10; the link opens the V200R025C00 edition): configuring proxy ARP, pp. 58-61"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of VLANIF interfaces for intra-VLAN communication, p. 233"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445

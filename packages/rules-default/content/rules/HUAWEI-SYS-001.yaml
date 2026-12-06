@@ -4,11 +4,11 @@ checks: |
 
   The configuration guide gives `HUAWEI` as the default host name, the one the command prompt shows (Basic Configuration, p. 2). `undo sysname` brings that name back (p. 7), and the guide's example of `display current-configuration` output prints the line `sysname HUAWEI` (p. 17). The rule passes that line. None of the configurations printed in that guide has a `sysname` line without a name, so the rule reports none of the forms shown there.
 sources:
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): common command views, p. 2"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): common command views, p. 2"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): using the undo command, p. 7"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): using the undo command, p. 7"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): filtering command output, p. 17"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): filtering command output, p. 17"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
 topic: system-name
 knownIssue: "A configuration without a sysname line gives no result, and only a sysname line with a trailing space and no name fails, so the default name HUAWEI (Basic Configuration, p. 2) is never reported."

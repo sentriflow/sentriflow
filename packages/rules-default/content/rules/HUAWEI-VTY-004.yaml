@@ -10,7 +10,7 @@ why: |
 sources:
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): login through SSH, pp. 17-18"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): configuring an ACL to control Telnet or STelnet access, pp. 215-216"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): configuring an ACL to control Telnet or STelnet access, pp. 215-216"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
 checked:
   against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362

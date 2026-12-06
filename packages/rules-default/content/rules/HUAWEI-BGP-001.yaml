@@ -8,6 +8,6 @@ checks: |
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of connecting Dot1q termination sub-interfaces to an L3VPN, pp. 362-375"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
-  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): example of configuring 6PE, pp. 523-526"
+  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10; the link opens the V200R025C00 edition): example of configuring 6PE, pp. 523-526"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
 topic: bgp-router-id

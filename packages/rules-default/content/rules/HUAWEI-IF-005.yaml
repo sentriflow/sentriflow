@@ -6,12 +6,12 @@ checks: |
 
   The IP Service guide documents `undo icmp redirect send` only among the ICMP settings of the interface view, and gives sending ICMP Redirect packets as on by default (p. 324; table of defaults, p. 309). The rule also accepts the line outside an interface, where the guide does not document it. The message's remark that the default is not verified does not match these pages. The same guide also says that a switch cannot send ICMP Redirect packets while it packetizes ARP (Address Resolution Protocol) Miss messages, which it does by default, and gives `arp-miss message-cache disable` to turn the packetizing off; a note in that section says that only nine models support the function, without saying what the other models do (pp. 69-70).
 sources:
-  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): configuring routed proxy ARP, p. 59"
+  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10; the link opens the V200R025C00 edition): configuring routed proxy ARP, p. 59"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
-  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): disabling a device from packetizing ARP Miss messages, pp. 69-70"
+  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10; the link opens the V200R025C00 edition): disabling a device from packetizing ARP Miss messages, pp. 69-70"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
-  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): default settings for IP performance optimization, p. 309"
+  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10; the link opens the V200R025C00 edition): default settings for IP performance optimization, p. 309"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
-  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): configuring ICMP properties, pp. 323-324"
+  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10; the link opens the V200R025C00 edition): configuring ICMP properties, pp. 323-324"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
 topic: icmp-redirects

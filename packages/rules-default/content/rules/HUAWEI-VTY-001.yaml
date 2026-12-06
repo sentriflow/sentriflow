@@ -8,15 +8,15 @@ why: |
 
   STelnet, Huawei's name for login over SSH (Secure Shell), needs the VTY user interfaces to use AAA authentication (p. 192). Huawei's configuration guide recommends AAA authentication in its console and Telnet login procedures, calls it more secure in the console procedure, and calls it more secure than password authentication in an STelnet example (pp. 196, 200 and 224).
 sources:
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): CLI login methods, user interfaces and authentication modes, pp. 188-192"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): CLI login methods, user interfaces and authentication modes, pp. 188-192"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): login through the console port, p. 196"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): login through the console port, p. 196"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): Telnet login and its commands, pp. 199-202"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): Telnet login and its commands, pp. 199-202"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): STelnet login commands, p. 207"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): STelnet login commands, p. 207"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): example of STelnet login with password authentication, p. 224"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): example of STelnet login with password authentication, p. 224"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): login through the console port, p. 14"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362

@@ -6,9 +6,9 @@ checks: |
 why: |
   In the guide's login procedures, a local user is the account that AAA (authentication, authorisation and accounting) checks when someone logs in through a user interface set to `authentication-mode aaa`, and the configuration guide creates it with `local-user <name> password { cipher | irreversible-cipher } <password>` (Basic Configuration, pp. 196-197). The guide's security conventions say to configure passwords in cipher text. For the administrator password they require an irreversible encryption algorithm, and recommend SHA2 (Secure Hash Algorithm 2) for it (pp. iii-iv). Huawei's examples set local user passwords with `irreversible-cipher` (p. 196; Security Hardening Guide, p. 16).
 sources:
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): About This Document, security conventions, pp. iii-iv"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): About This Document, security conventions, pp. iii-iv"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
-  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): login through the console port and its commands, pp. 196-197"
+  - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): login through the console port and its commands, pp. 196-197"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): login through the console port, p. 16"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362

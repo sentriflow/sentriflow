@@ -12,7 +12,7 @@ why: |
 sources:
   - title: "Huawei S5700 and S6700 Web-based Configuration Guide (V200R024C10): log settings, pp. 510-511"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100457606
-  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): logging the IP addresses a DHCP server allocates, p. 160"
+  - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10; the link opens the V200R025C00 edition): logging the IP addresses a DHCP server allocates, p. 160"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
 checked:
   against: https://support.huawei.com/enterprise/en/doc/EDOC1100457606
