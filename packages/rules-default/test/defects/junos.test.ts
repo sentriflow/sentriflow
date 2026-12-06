@@ -11,8 +11,10 @@
 // instances and logical systems, repeated statements and `deactivate`.
 
 import { describe, expect, test } from 'bun:test';
+import { RuleEngine } from '@sentriflow/core';
 import { allRules } from '../../src/index';
 import { parseExample, runExample } from '../../examples';
+import { countingTree, expectLinearWork } from '../../../core/test/helpers/work-counter';
 import { braceAstToSet } from '../../../core/test/helpers/brace-to-set';
 import { defectSuite, type DefectCase } from './cases';
 
@@ -913,13 +915,19 @@ describe('Junos routing-options rules scale linearly', () => {
         return conf(...rows);
     };
     for (const id of ['JUN-BGP-001', 'JUN-BGP-002']) {
-        // The time check is in junos.timing.test.ts. A count of tree reads does
-        // not hold here yet: reads at 4N are about 13 (JUN-BGP-001) and 15
-        // (JUN-BGP-002) times those at N, because the ancestor lookup tests
-        // membership in each parent's child list and JUN-BGP-002 reads the
-        // top-level routing-options again for each instance.
+        // The time check is in junos.timing.test.ts.
         test(`${id}: one result for each of the 501 routing-options stanzas`, () => {
             expect(runExample(ruleOf(id), 'junos', big(500)).length).toBe(501);
         });
+        // Each ancestor lookup costs the depth of the node, and the top-level
+        // routing-options is read once per run, not once per instance.
+        test(`${id}: 4N instances and routes take at most 4.5 times the reads of N`, () => {
+            const rule = ruleOf(id);
+            expectLinearWork((n) => {
+                const counted = countingTree(parseExample('junos', big(n)));
+                new RuleEngine().run(counted.nodes, [rule]);
+                return counted.reads();
+            }, 500);
+        }, 30_000);
     }
 });

@@ -657,6 +657,28 @@ export const JunosBgpRouterId: IRule = {
 };
 
 /**
+ * Per run, whether each outer `routing-options` stanza (the device's or a
+ * logical system's) sets autonomous-system. Every routing instance without a
+ * number of its own asks this of the same stanza, which can hold thousands of
+ * routes, so it is read once per run instead of once per instance.
+ */
+const outerAsByRun = new WeakMap<Context, Map<ConfigNode, boolean>>();
+
+const outerSetsAs = (context: Context, stanza: ConfigNode, read: (stanza: ConfigNode) => boolean): boolean => {
+  let known = outerAsByRun.get(context);
+  if (!known) {
+    known = new Map();
+    outerAsByRun.set(context, known);
+  }
+  let sets = known.get(stanza);
+  if (sets === undefined) {
+    sets = read(stanza);
+    known.set(stanza, sets);
+  }
+  return sets;
+};
+
+/**
  * JUN-BGP-002: BGP must have autonomous-system configured
  */
 export const JunosBgpAsNumber: IRule = {
@@ -691,7 +713,8 @@ export const JunosBgpAsNumber: IRule = {
       // A routing instance without its own number uses the main instance's
       // ("the global AS number defined in the master instance", Juniper,
       // Autonomous Systems for BGP Sessions).
-      if (place.outer && statementsNamed(place.outer, 'routing-options').some((stanza) => hasAs(stanza) || /^routing-options autonomous-system \S+/i.test(bareId(stanza)))) {
+      const outerAs = (stanza: ConfigNode): boolean => hasAs(stanza) || /^routing-options autonomous-system \S+/i.test(bareId(stanza));
+      if (place.outer && statementsNamed(place.outer, 'routing-options').some((stanza) => outerSetsAs(context, stanza, outerAs))) {
         return passResult('JUN-BGP-002', node, `Routing instance ${place.name} sets no autonomous-system; the one in ${place.outerLabel} applies.`);
       }
       // Sessions that all take their AS from local-as run (Junos commits it),
