@@ -1,0 +1,14 @@
+[
+  {
+    "invariant": "masking",
+    "vendor": "juniper-junos",
+    "shape": "words-hide-secret-data-marker",
+    "reason": "maskSecretWords reads `\"value\"; ## SECRET-DATA` as one ambiguous value and masks the marker too; secretSpans leaves the marker out. Masks more, never less."
+  },
+  {
+    "invariant": "masking",
+    "vendor": "paloalto-panos",
+    "shape": "words-hide-closing-tag",
+    "reason": "On a one-line `<phash>$1$...</phash>` element the MD5-crypt blob pattern runs over the closing tag, so maskSecretWords and maskSecretText mask `</phash>` too. Masks more, never less."
+  }
+]
