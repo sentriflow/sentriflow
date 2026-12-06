@@ -140,6 +140,8 @@ describe('the two parsers share one classification', () => {
     // `hostname` opens no block; the comment line between a header and its body is skipped
     expect([...indentedKindCounts(CiscoIOSSchema, lines, 0, lines.length - 1)]).toEqual([[kind, 1]]);
     expect([...indentedKindCounts(CiscoIOSSchema, lines, 1, lines.length - 1)]).toEqual([]);
+    // A caller whose lines are all configuration skips the test: then `!` is the line after the header
+    expect([...indentedKindCounts(CiscoIOSSchema, lines, 0, lines.length - 1, () => true)]).toEqual([]);
     // A definition of negative depth opens no block in the parser, so it has no indented kind either
     const negative = {
       ...CiscoIOSSchema,

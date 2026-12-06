@@ -36,19 +36,22 @@ export function blockKindOf(
 /**
  * Counts, by kind of block (blockKindOf), the configuration lines in [from, to] that open a block with
  * an indented body: a block starter (a definition of depth 0 or more) whose next configuration line is
- * indented deeper. The indentation parser reads these kinds over the whole text it parses.
+ * indented deeper. The indentation parser reads these kinds over the whole text it parses. `configLine`
+ * tells which lines are configuration (isConfigLine); a caller whose lines all are, such as the parser
+ * with the lines its statements start on, passes a test that does not sanitise each line again.
  */
 export function indentedKindCounts(
   vendor: VendorSchema,
   lines: readonly string[],
   from: number,
-  to: number
+  to: number,
+  configLine: (vendor: VendorSchema, raw: string) => boolean = isConfigLine
 ): Map<number, number> {
   const index = BlockStarterIndex.of(vendor);
   const counts = new Map<number, number>();
   let previous: string | undefined;
   for (const line of lines.slice(from, to + 1)) {
-    if (!isConfigLine(vendor, line)) continue;
+    if (!configLine(vendor, line)) continue;
     // The kind is only asked of a line followed by a deeper one
     if (previous !== undefined && line.search(/\S|$/) > previous.search(/\S|$/)) {
       const kind = blockKindOf(vendor, sanitizeText(previous), index);

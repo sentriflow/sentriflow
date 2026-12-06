@@ -747,13 +747,14 @@ export class SchemaAwareParser {
     const parentStack: ConfigNode[] = [];
     // Block starter definitions with an indented body somewhere in this text,
     // read over the lines that start a statement (the text of a free-text
-    // block is not configuration)
+    // block is not configuration), each of which is a configuration line
     const indentedKinds = new Set(
       indentedKindCounts(
         this.vendor,
         lineContexts.map((line) => lines[line.lineNumber - this.options.startLine] ?? ''),
         0,
-        lineContexts.length - 1
+        lineContexts.length - 1,
+        () => true
       ).keys()
     );
     // A section without children ends at the next unindented command when the
