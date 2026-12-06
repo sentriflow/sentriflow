@@ -3,7 +3,7 @@
 // words and by string scanning. No pattern here is built from config text, every scan is linear in
 // the line length, and nothing thrown or returned holds an input value except as offsets.
 
-import { tokenize } from '../engine/secretMask';
+import { tokenize, type Tokenizer } from '../engine/secretMask';
 import type { Token } from '../engine/secretMask';
 import { isHexCode } from './chars';
 import { commentValues } from './comments';
@@ -28,6 +28,8 @@ export interface IdentityOptions {
    * those rows find nothing and the flat forms still apply.
    */
   parents?: readonly string[];
+  /** Splits a line into words: one reading of a quote inside a word (`tokenize` by default). */
+  words?: Tokenizer;
 }
 
 // ---------------------------------------------------------------------------
@@ -119,15 +121,15 @@ const NO_SPANS: readonly Span[] = [];
  * statement unless it is a one-line brace document, where each statement is judged on its own, so a
  * policy statement never hides the secrets of the statements beside it.
  */
-export const notASecretSpans = (line: string, parents: readonly string[]): readonly Span[] => {
+export const notASecretSpans = (line: string, parents: readonly string[], words: Tokenizer = tokenize): readonly Span[] => {
   // most lines match no pattern and stand in no such section: nothing to split
   let section = false;
   for (const parent of parents) if (parent.includes('policy-options') || parent.includes('password')) section = true;
   const brace = line.includes('{');
   if (!section && !NOT_A_SECRET.some((re) => re.test(line)) && !(brace && (line.includes('policy-options') || line.includes('password')))) return NO_SPANS;
   const out: Span[] = [];
-  const above = parents.map((p) => tokenize(p).map((t) => t.word));
-  for (const part of statementsOf(line, tokenize(line), above)) {
+  const above = parents.map((p) => words(p).map((t) => t.word));
+  for (const part of statementsOf(line, words(line), above)) {
     const first = part.all[0];
     const last = part.all[part.all.length - 1];
     if (!first || !last) continue;
@@ -868,8 +870,9 @@ export const identityValues = (line: string, vendorId: string | undefined, optio
     if (values) return settleAll(values);
   }
 
-  const all = tokenize(line);
-  const parents = (options.parents ?? []).map((p) => tokenize(p).map((t) => t.word));
+  const words = options.words ?? tokenize;
+  const all = words(line);
+  const parents = (options.parents ?? []).map((p) => words(p).map((t) => t.word));
   const found: FoundValue[] = [];
   for (const part of statementsOf(line, all, parents)) {
     // the first free-text word that has a value after it: what follows it is text, not statements

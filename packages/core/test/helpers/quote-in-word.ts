@@ -31,12 +31,23 @@ export interface HiddenQuotes {
   restore: (text: string) => string;
 }
 
-/** Hides the quotes of `line` that the lexer reads as characters of a word. */
-export const hideQuotesInWords = (line: string): HiddenQuotes => {
+/** Separators of `scanWords` (space, tab, line feed, vertical tab, form feed, carriage return). */
+const PLAIN_SEPARATOR = /[ \t\n\v\f\r]/;
+/** Separators of `parseParameters`: JavaScript whitespace but U+1680, U+2028, U+2029 and U+FEFF. */
+const PARAMS_SEPARATOR = /[^\S\u1680\u2028\u2029\uFEFF]/;
+
+/**
+ * Hides the quotes of `line` that the lexer reads as characters of a word: a quote right after a
+ * letter, combining mark, digit, backslash or such a quote, and every later quote of a word that holds
+ * one. `separator` ends a word.
+ */
+export const hideQuotesInWords = (line: string, separator: RegExp = PLAIN_SEPARATOR): HiddenQuotes => {
   const [double, single] = marksFor(line);
   let out = '';
   let quote = '';
   let hidden = false;
+  /** The current word holds a hidden quote. */
+  let wordHides = false;
   /** What the character before this one was, outside a quoted string. */
   let before: 'closing' | 'in-word' | 'other' = 'other';
   for (let i = 0; i < line.length; i++) {
@@ -50,11 +61,17 @@ export const hideQuotesInWords = (line: string): HiddenQuotes => {
       continue;
     }
     if (ch === '"' || ch === "'") {
-      const prev = line[i - 1] ?? '';
-      const inWord = i > 0 && before !== 'closing' && (before === 'in-word' || prev === '\\' || NAME_CHAR.test(prev));
+      // the code point before the quote: a surrogate pair is one letter
+      const low = line.charCodeAt(i - 1);
+      const high = line.charCodeAt(i - 2);
+      const pair = low >= 0xdc00 && low <= 0xdfff && high >= 0xd800 && high <= 0xdbff;
+      const prev = pair ? line.slice(i - 2, i) : (line[i - 1] ?? '');
+      const inWord =
+        i > 0 && !separator.test(prev) && before !== 'closing' && (wordHides || before === 'in-word' || prev === '\\' || NAME_CHAR.test(prev));
       if (inWord) {
         out += ch === '"' ? double : single;
         hidden = true;
+        wordHides = true;
         before = 'in-word';
         continue;
       }
@@ -63,6 +80,7 @@ export const hideQuotesInWords = (line: string): HiddenQuotes => {
       before = 'other';
       continue;
     }
+    if (separator.test(ch)) wordHides = false;
     out += ch;
     before = 'other';
   }
@@ -75,7 +93,7 @@ export const hideQuotesInWords = (line: string): HiddenQuotes => {
 
 /** `parseParameters` of 0.16.0 with the lexer's quote rule. */
 export const parseParameters = (line: string): string[] => {
-  const h = hideQuotesInWords(line);
+  const h = hideQuotesInWords(line, PARAMS_SEPARATOR);
   return old.parseParameters(h.line).map(h.restore);
 };
 
@@ -86,7 +104,7 @@ export const collapseStatementSpacing = (line: string): string => {
 };
 
 /** `quotedParams` of 0.16.0 with the lexer's quote rule. */
-export const quotedParams = (text: string): boolean[] => old.quotedParams(hideQuotesInWords(text).line);
+export const quotedParams = (text: string): boolean[] => old.quotedParams(hideQuotesInWords(text, PARAMS_SEPARATOR).line);
 
 /**
  * `tokenize` of 0.16.0 with the lexer's quote rule: its word boundaries and

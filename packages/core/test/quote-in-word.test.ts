@@ -207,3 +207,118 @@ describe('masking reads a quote inside a word both ways', () => {
     expect(result?.message).toBe(`l'admin set "****" it's`);
   });
 });
+
+describe('each reading counts on its own', () => {
+  test('W and S: a keyword only the reading with every quote opening a string finds', () => {
+    // read as characters, the `'` before `c` opens a string that hides `secret`
+    const line = `user a'b 'c secret ${SECRET}`;
+    expect(maskSecretWords(line)).toBe(`user a'b 'c secret ****`);
+    expect(secretSpans(line).map((s) => line.slice(s.start, s.end))).toEqual([SECRET]);
+  });
+
+  test('T: when both readings find a value, masking starts at the earlier one', () => {
+    // as characters: the first value is the last word; with every quote opening a string: the word after `password`
+    expect(maskSecretText(`user a'b 'c password ${SECRET} secret ${SECOND}' secret Example-Key-3`)).toBe(`user a'b 'c password ****`);
+    expect(secretValueOffset(`user a'b 'c password ${SECRET} secret ${SECOND}' secret Example-Key-3`)).toBe(21);
+  });
+
+  test('a later quote of a word that holds a quote inside it is a character too', () => {
+    const flat = (ns: readonly ConfigNode[]): ConfigNode[] => ns.flatMap((n) => [n, ...flat(n.children)]);
+    const gateway = flat(nodesOf('juniper-junos', `set security ike gateway a'=gw='p pre-shared-key ascii-text ${SECRET}\n`)).find((n) => n.id.startsWith('gateway'));
+    // `'` after `=` would open a string after punctuation; in a word that already holds a quote it does not
+    expect(gateway?.params).toEqual(['gateway', "a'=gw='p"]);
+    const rule = allRules.find((r) => r.id === 'JUN-SEC-002');
+    if (!rule) throw new Error('missing rule JUN-SEC-002');
+    const results = new RuleEngine().run(nodesOf('juniper-junos', `set security ike gateway a'=gw='p pre-shared-key ascii-text ${SECRET}\n`), [rule]);
+    expect(results.map((r) => r.passed)).toEqual([false]);
+    expect(JSON.stringify(results)).not.toContain(SECRET);
+  });
+
+  test('a letter outside the Basic Multilingual Plane glues a quote to its word', () => {
+    expect(maskSecretText(`username \u{20BB7}'neil secret 0 ${SECRET}`)).toBe(`username \u{20BB7}'neil secret 0 ****`);
+  });
+});
+
+describe('result messages', () => {
+  const messages = (vendor: string, text: string, message: (node: ConfigNode) => string, selector?: string): string[] => {
+    const rule: IRule = {
+      id: 'T-MSG-001',
+      ...(selector ? { selector } : {}),
+      metadata: { level: 'warning', obu: 'test', owner: 'test' },
+      check: (node) => ({ passed: false, message: message(node), ruleId: 'T-MSG-001', nodeId: node.id, level: 'warning', loc: node.loc }),
+    };
+    return new RuleEngine().run(nodesOf(vendor, text), [rule]).map((r) => r.message);
+  };
+
+  test('an inch mark in a parameter does not unpair the quotes of a section message', () => {
+    const text = 'interface Gi0/1\n description rack 19"\n snmp-server community S3cretComm RO\n';
+    const out = messages('cisco-ios', text, (n) => `port "${n.children[0]?.params[2] ?? ''}" uses community "${n.children[1]?.params[2] ?? ''}"`, 'interface');
+    expect(out).toEqual(['port "19"" uses community "****"']);
+  });
+
+  test('a secret of a line below is masked inside a longer quoted string of a section message', () => {
+    const text = `line vty 0 4\n password ${SECRET}\n`;
+    const out = messages('cisco-ios', text, () => `children: "${SECRET} (vty)" 'x'`, 'line vty');
+    expect(out).toEqual(['children: "**** (vty)" \'x\'']);
+  });
+
+  test('a quoted string over two lines of a section message', () => {
+    const text = `line vty 0 4\n password ${SECRET}\n`;
+    const out = messages('cisco-ios', text, () => `a "${SECRET}\n" b`, 'line vty');
+    expect(out).toEqual(['a "****" b']);
+  });
+
+  test('a blob printed apart from its storage word', () => {
+    const each = (n: ConfigNode): string => n.params.map((p, i) => `word ${i} is '${p}'`).join('; ');
+    for (const [vendor, text, blob] of [
+      ['cisco-ios', "neighbor l'admin remote 7 0822455D0A16\n", '0822455D0A16'],
+      ['cisco-ios', "interface Gi1\n description l'admin's old key was 7 0822455D0A16\n", '0822455D0A16'],
+      ['fortinet-fortigate', "config system admin\n edit 1\n  set l'admin ENC SH2abcdefghijklmnop==\n next\nend\n", 'SH2abcdefghijklmnop'],
+    ] as const) {
+      const out = messages(vendor, text, each);
+      expect(out.some((m) => m.includes('****'))).toBe(true);
+      for (const m of out) expect(m).not.toContain(blob);
+    }
+  });
+});
+
+describe('W leaves a blob or XML secret to its own pattern', () => {
+  test('a piece inside an element does not break the element', () => {
+    expect(maskSecretWords(`<entry x'Kp name="admin"><phash>Hunter="2x</phash></entry>'`, { snmp: true })).not.toMatch(/2x/);
+    expect(maskSecretWords("\tw'pa-psk ascii 0 $9$SEC26{Ue'Uq")).not.toMatch(/Ue/);
+  });
+});
+
+describe('sanitizeConfig reads a quote inside a word both ways', () => {
+  const both = (vendor: string, text: string): string[] => [false, true].map((keepText) => sanitizeConfig(text, { vendorId: vendor, keepText }).text);
+
+  test('a line that is all secret: a word holding a keyword and its value is replaced', () => {
+    for (const vendor of ['juniper-junos', 'vyos']) {
+      for (const out of both(vendor, `secret {\n 19"-" auth sha "${SECRET}" Fw\n}\n`)) expect(out).not.toContain(SECRET);
+    }
+    // the same without a quote: `password=<v>` names nothing, it holds the secret
+    for (const out of both('juniper-junos', `secret {\n/user add name=x password=${SECRET} group=fu\\"ll\n}\n`)) expect(out).not.toContain(SECRET);
+  });
+
+  test('the rest of a line after a value quoted over two lines keeps its secret', () => {
+    const fortigate = `config vpn ipsec phase1-interface\n edit "x"\n  set psksecret e'.' "abc\ndef" ${SECOND}\n next\nend\n`;
+    for (const out of both('fortinet-fortigate', fortigate)) expect(out).not.toContain(SECOND);
+    for (const out of both('juniper-junos', `set psk e'.' "\n"${SECOND}\n`)) expect(out).not.toContain(SECOND);
+  });
+
+  test('a user name claim still covers what the reading with every quote opening a string took for it', () => {
+    for (const out of both('cisco-ios', `username l'admin "x secret 0 ${SECRET}\n`)) expect(out).not.toContain(SECRET);
+  });
+
+  test('a value only the reading with every quote opening a string finds is replaced on other lines too', () => {
+    const text = `user a'b 'c secret ${SECRET}\ninterface Gi1\n description see ${SECRET}\n`;
+    const out = sanitizeConfig(text, { vendorId: 'cisco-ios', keepText: true }).text;
+    expect(out).not.toContain(SECRET);
+    expect(out).toContain('description see sfsecret-1');
+  });
+
+  test('a secret in one reading is spread to the other lines', () => {
+    const text = `glbp 1 authentication md5 key-string9"g x9'yN/"'z Hunter2x\nend\nset authpwd Hunter2x\n`;
+    for (const out of both('cisco-ios', text)) expect(out).not.toContain('Hunter2x');
+  });
+});
