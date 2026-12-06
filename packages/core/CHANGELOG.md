@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-06
+
 ### Breaking
 
 - A suppression `reason` must contain at least one letter or digit, in any script. A file whose reason is only punctuation or invisible characters (for example `"reason": "-"`) is now invalid, and the CLI exits 2 where 0.15.0 exited 0. `isUsableReason` is exported.

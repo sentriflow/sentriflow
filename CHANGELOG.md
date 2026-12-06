@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-06
+
 ### Breaking
 
 - AOS-Switch: a global statement such as `ip ssh`, `password` or `snmp-server` no longer takes the unindented lines after it, and option lines such as `ip ssh filetransfer` are no longer children of the bare statement. A global-only statement such as `no ip ssh` or `hostname` also ends an open `vlan`, `interface`, `router`, ACL or `area` block that has no indented body. Rules now read these lines in flat, mixed and device text, so findings can be added or removed.
