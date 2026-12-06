@@ -635,3 +635,47 @@ describe('the differential compares every field', () => {
     }
   });
 });
+
+describe('three more faults', () => {
+  const mask = secretMask.SECRET_MASK;
+  const file = (text: string): CorpusFile => ({ key: 'test:t', source: 'test', vendor: 'cisco-ios', text });
+
+  test('a text masker that shows the rest of a line whose value is a hash disagrees', () => {
+    const text = 'username admin secret 5 $1$mERr$hx5rVt7rPNoS4wqbXKX7m0 privilege 15\n';
+    const ast = parseFile(engine, 'cisco-ios', text).ast;
+    const lines = textLines(text);
+    expect(secretMask.secretSpans(lines[0] ?? '', {}).map((s) => s.kind)).toEqual(['blob']);
+    expect(maskingAgreement(ast, lines)).toEqual([]);
+    const firstWordOnly = {
+      ...secretMask,
+      maskSecretText: (line: string, context: secretMask.SecretLineContext = {}): string => {
+        const at = secretMask.secretValueOffset(line, context);
+        return at < 0 ? line : `${line.slice(0, at)}${mask}${line.slice(at).replace(/^\S+/, '')}`;
+      },
+    };
+    expect(maskingAgreement(ast, lines, firstWordOnly)).toEqual(['1 text-not-to-end']);
+  });
+
+  test('the dump keeps the line numbers of each warning', () => {
+    const text = 'system {\n    host-name r1;\n';
+    const parsed = parseFile(engine, 'juniper-junos', text);
+    const dumped = fileResults(engine, 'k', 'juniper-junos', text).warnings;
+    expect(parsed.warnings.some((w) => w.lines.length > 0)).toBe(true);
+    expect(dumped).toEqual(parsed.warnings.map((w) => `${w.code} ${w.lines.join(',')}`));
+  });
+
+  test('mask-diff compares the spans too', () => {
+    const noSpans: Engine = { ...engine, secretMask: { ...secretMask, secretSpans: () => [] } };
+    const f = file('username admin secret Example-Key-1\n');
+    expect(fileMaskDiff(engine, noSpans, f).differences).toEqual([{ key: 'test:t', line: 1, output: 'S', kind: 'MASKS-LESS' }]);
+  });
+
+  test('mask-diff gives each engine the contexts of its own tree', () => {
+    // the head's tree puts nothing inside a section, so `password all` reads as the top-level policy word
+    const flat: Engine = { ...engine, secretMask: { ...secretMask, nestedSecretLines: () => new Set<number>() } };
+    const f = file('line vty 0 4\n password all\n');
+    expect(fileMaskDiff(engine, flat, f).differences).toEqual(
+      (['T', 'W', 'S'] as const).map((output) => ({ key: 'test:t', line: 2, output, kind: 'MASKS-LESS' }))
+    );
+  });
+});

@@ -13,7 +13,7 @@
  * - masking: on every line a node starts on, with that line's context from the tree, the three masking
  *   outputs agree: `maskSecretWords` shows nothing of a span beyond the documented allowances
  *   (`wordsMayShow`) and hides nothing outside the spans, and `maskSecretText` masks from the first span's
- *   start, to the end of the line when a span is a keyword's value; the differences the outputs have by design are listed at
+ *   start, to the end of the line when the line holds a keyword's value; the differences the outputs have by design are listed at
  *   `maskingDisagreements`.
  * - respace: the results on the text respaced in each mode (respace.ts) equal the results as written
  *   (location, rule id, passed, level).
@@ -278,7 +278,7 @@ export type MaskingShape =
   | 'text-before-span'
   /** `maskSecretText` does not mask from the first span's start. */
   | 'text-after-span'
-  /** `maskSecretText` does not mask to the end of a line that holds a keyword's value. */
+  /** `maskSecretText` does not mask to the end of a line that holds a keyword's value (`secretValueOffset` finds one). */
   | 'text-not-to-end'
   /** `maskSecretText` changed a line that has no span, other than by masking it from some point to its end. */
   | 'text-without-span';
@@ -362,8 +362,8 @@ const expectedWords = (line: string, spans: ReadonlyArray<{ start: number; end: 
  *
  * `maskSecretWords` (W) must show no piece, or part of a piece, that the spans of `secretSpans` (S) hide,
  * and hide no piece that is not a piece of some span. `maskSecretText` (T) must keep the line before the
- * first span and mask from there, to the end of the line when a span is a keyword's value (`value` or
- * `community`); with no span it must leave the line unchanged. Allowed by design, and not reported:
+ * first span and mask from there, to the end of the line when the line holds a keyword's value
+ * (`secretValueOffset`, whatever the value is: a word, a hash, a blob); with no span it must leave the line unchanged. Allowed by design, and not reported:
  * - W works piece by piece: it keeps the separators inside a value (`****=`, `"****{x}"`), shows the
  *   pieces `wordsMayShow` allows, and masks a secret piece wherever it occurs on the line, also outside
  *   the span it was found in.
@@ -423,7 +423,7 @@ export function maskingDisagreements(
     const from = (quote === '"' || quote === "'") && !masked.startsWith(line.slice(0, first.start)) ? first.start - 1 : first.start;
     if (!masked.startsWith(line.slice(0, from))) report('text-before-span');
     else if (!masked.slice(from).startsWith(mask)) report('text-after-span');
-    if (spans.some((s) => s.kind === 'value' || s.kind === 'community') && !masked.endsWith(mask)) report('text-not-to-end');
+    if (masker.secretValueOffset(line, context) >= 0 && !masked.endsWith(mask)) report('text-not-to-end');
   }
   return out;
 }
