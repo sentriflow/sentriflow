@@ -7,15 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-06
+
+Built with the SentriFlow engine and built-in rules 0.16.0, the same as `@sentriflow/cli` 0.16.0.
+
 ### Added
 - The custom-rules completion and the bundled rules schema know the four top-level check types.
 
 ### Changed
 - A Dell EMC Networking OS9 file that holds a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>` line is no longer scanned with the Cisco IOS rules: it gets the notice that its vendor could not be detected, because OS9 is not supported. Choose `cisco-ios` for the file to scan it as before.
 - The suppression reason prompt asks for at least one letter or digit, as the suppression file requires.
+- Findings now show the default SNMP community names `public` and `private` where they are the community value, and only there. Any other community name, and every other secret on the line, stays masked, and a password or key that happens to be spelled `public` or `private` is still masked.
+- Findings now show words that are not secret values instead of masking them: password policy words such as the AOS-CX `password complexity` context and IOS `password encryption aes`, the AOS-Switch user level `all` in `password all`, and an SNMPv3 algorithm name with no key after it (VRP `authentication-mode sha`). A secret after any of these words stays masked.
+- AOS-Switch statements written without indentation are read at the top level: a global statement such as `ip ssh`, `password` or `snmp-server` no longer takes the unindented lines after it, and a global-only statement ends an open `vlan`, `interface`, `router`, ACL or `area` block that has no indented body. Rules see these lines in flat and device text alike, so findings can be added or removed.
+- An Aruba configuration is recognised as AOS-CX, AOS-Switch or ArubaOS from the platform with the most marker lines, not from the first marker, so one line that looks like another platform's no longer turns off the real platform's whole-configuration checks; on a tie, the platform whose first marker comes earlier wins.
+- Banner rules now read the text of an unterminated banner whose first line holds only its delimiter (`banner login ^C` with no closing `^C`), up to the next blank line, comment line, block or line that starts with a lowercase letter. Every line after the banner is still checked as configuration, so an unterminated banner never hides the configuration that follows it.
 
 ### Fixed
 - Suppression-file paths are resolved through symbolic links before they are written or matched, as the CLI does. An entry names a file's real location, and a scan through a linked file or folder applies the same entries as CI. Entries the extension wrote earlier under a link path no longer apply, so their findings show again.
+- Extra spaces and tabs between the words of a statement, outside quoted text, no longer stop rules from matching it: a line written with repeated spaces or tabs is checked as if written with single spaces, so it can gain findings. The line text, line numbers and positions of findings are unchanged. Some Huawei VRP and Nokia SR OS checks still read the line as written.
+- Vendor detection recognises brace-form VyOS configurations with no `;`-terminated statements (detected as Junos before), ArubaOS configurations whose only marker is a `version 6.x` or `version 8.x` line, and AOS-Switch exports whose header names a part number with two leading letters (`; JL322A Configuration Editor`); the last two were detected as Cisco IOS.
+- **SentriFlow: Suppress...** in the Explorer now finds a path's workspace folder regardless of letter case on macOS and Windows, as scans do, so a path whose case differs from its folder's is no longer refused, and its entries go to the suppression file its scans read.
 
 ## [0.8.0] - 2026-12-05
 
