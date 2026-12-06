@@ -17,6 +17,8 @@ import {
 } from '../src';
 import type { ConfigNode, IRule, RuleResult } from '../src';
 import { maskError } from '../src/engine/secretMask';
+import { sanitizeConfig } from '../src';
+import { secretSpans } from '../src/engine/secretMask';
 import { scalingRatio } from './helpers/timing';
 
 const M = SECRET_MASK;
@@ -520,5 +522,149 @@ describe('words that are not secret values', () => {
   test('a lone user level or access word is not a value', () => {
     expect(maskSecretText('password manager')).toBe('password manager');
     expect(maskSecretText('snmp-agent community read')).toBe('snmp-agent community read');
+  });
+});
+
+describe('password words are plain only in top-level statements', () => {
+  // `line vty 0 4` > `password all`: inside a section the word after `password` is the password
+  const nestedPasswords = ['all', 'complexity', 'manager', 'operator', 'port-access', 'strength-check', 'secure-mode'];
+  const nodeIds = (vendor: string, text: string): string[] =>
+    new RuleEngine()
+      .run(parse(vendor, text), [echo])
+      .filter((r) => !r.nodeId.startsWith('virtual_root'))
+      .map((r) => r.nodeId);
+
+  for (const word of nestedPasswords) {
+    test(`cisco-ios line vty: password ${word} is masked`, () => {
+      const results = new RuleEngine().run(parse('cisco-ios', `line vty 0 4\n password ${word}\n login\n`), [echo]);
+      const line = results.find((r) => r.loc?.startLine === 1);
+      expect(line?.nodeId).toBe(`password ${M}`);
+      expect(line?.message).not.toMatch(new RegExp(`\\b${word}\\b`));
+    });
+  }
+
+  test('cisco-ios line con: password complexity is masked, mixed case too', () => {
+    expect(nodeIds('cisco-ios', 'line con 0\n password complexity\n')).toContain(`password ${M}`);
+    expect(nodeIds('cisco-ios', 'line vty 0 4\n password All\n')).toContain(`password ${M}`);
+  });
+
+  test('cisco-nxos line vty: password complexity and operator are masked', () => {
+    expect(nodeIds('cisco-nxos', 'line vty\n  password complexity\n')).toContain(`password ${M}`);
+    expect(nodeIds('cisco-nxos', 'line vty\n  password operator\n')).toContain(`password ${M}`);
+  });
+
+  test('arista-eos management console: password all is masked', () => {
+    expect(nodeIds('arista-eos', 'management console\n   password all\n')).toContain(`password ${M}`);
+  });
+
+  test('top-level statements keep their words', () => {
+    expect(nodeIds('cisco-ios', 'password encryption aes\nhostname R1\n')).toContain('password encryption aes');
+    expect(nodeIds('aruba-aoscx', 'password complexity\n    minimum-length 8\n')).toContain('password complexity');
+    expect(nodeIds('aruba-aosswitch', 'password all\n')).toContain('password all');
+    expect(nodeIds('aruba-aosswitch', 'password manager\n')).toContain('password manager');
+    expect(nodeIds('aruba-aosswitch', 'password all plaintext S3cret-Example\n')).toContain(`password all plaintext ${M}`);
+    expect(nodeIds('cisco-nxos', 'password strength-check\n')).toContain('password strength-check');
+  });
+
+  test('nested context: maskSecretText and maskSecretWords', () => {
+    for (const word of nestedPasswords) {
+      expect(maskSecretText(`password ${word}`, { nested: true })).toBe(`password ${M}`);
+      expect(maskSecretWords(`password ${word}`, { nested: true })).toBe(`password ${M}`);
+      expect(maskSecretText(`password ${word}`, { nested: false })).toBe(`password ${word}`);
+    }
+    expect(maskSecretText('password encryption aes', { nested: true })).toBe(`password ${M}`);
+    expect(maskSecretText('no password complexity', { nested: true })).toBe(`no password ${M}`);
+  });
+
+  test('unknown context: an indented line is nested', () => {
+    expect(maskSecretText(' password all')).toBe(` password ${M}`);
+    expect(maskSecretText('\tpassword complexity')).toBe(`\tpassword ${M}`);
+    expect(maskSecretWords('  password manager')).toBe(`  password ${M}`);
+    expect(maskSecretText('password all')).toBe('password all');
+  });
+
+  test('the sanitiser replaces a line password named like a policy word', () => {
+    for (const word of ['all', 'complexity']) {
+      const out = sanitizeConfig(`hostname R1\nline vty 0 4\n password ${word}\n login\n`, { vendorId: 'cisco-ios' }).text;
+      expect(out).not.toMatch(new RegExp(`password ${word}\\b`));
+    }
+    expect(sanitizeConfig('password complexity\n', { vendorId: 'aruba-aoscx' }).text).toBe('password complexity\n');
+  });
+
+  test('a policy or user-level word is the secret behind any other keyword', () => {
+    const cases: Array<[string, string]> = [
+      ['username admin password complexity', `username admin password ${M}`],
+      ['enable password all', `enable password ${M}`],
+      ['username admin password all', `username admin password ${M}`],
+      ['neighbor 192.0.2.1 password all', `neighbor 192.0.2.1 password ${M}`],
+      ['user admin password plaintext complexity', `user admin password plaintext ${M}`],
+      ['enable password encryption aes', `enable password ${M}`],
+      ['snmp-server community all ro', `snmp-server community ${M}`],
+      ['snmp-server community read', `snmp-server community ${M}`],
+    ];
+    for (const [line, want] of cases) expect(maskSecretText(line)).toBe(want);
+  });
+
+  test('the VRP community form applies only right after snmp-agent, or first in its section', () => {
+    expect(maskSecretText('set snmp community read authorization read-only', { snmp: true })).toBe(`set snmp community ${M}`);
+    expect(maskSecretText('set service snmp community write authorization rw', { snmp: true })).toBe(`set service snmp community ${M}`);
+    expect(maskSecretText('no snmp-agent trap-community write Example-Key-1')).toBe(`no snmp-agent trap-community ${M}`);
+    expect(maskSecretText('set service snmp community write network 192.0.2.0/24', { snmp: true })).toBe(`set service snmp community ${M}`);
+  });
+
+  test('quoted words are values', () => {
+    expect(maskSecretText('password "all"')).toBe(`password ${M}`);
+    expect(maskSecretText("password 'complexity'")).toBe(`password ${M}`);
+    expect(maskSecretText('password "encryption aes"')).toBe(`password ${M}`);
+    expect(maskSecretText('authentication-mode "sha"')).toBe(`authentication-mode ${M}`);
+  });
+
+  test('a mode word is plain only before a second well-formed mode', () => {
+    expect(maskSecretText('snmp-agent usm-user v3 a authentication-mode sha privacy-mode none Example-Key-1')).toBe(
+      `snmp-agent usm-user v3 a authentication-mode sha ${M}`
+    );
+    expect(maskSecretText('authentication-mode md5 privacy-mode password')).toBe(`authentication-mode md5 ${M}`);
+  });
+});
+
+describe('access words are skipped once, before the community name', () => {
+  // The name sits after `read|write` once; the same word after that, or before an option, is the name
+  const cases: Array<[string, string, { snmp?: boolean }?]> = [
+    ['snmp-agent community read read acl 2001', `snmp-agent community read ${M}`],
+    ['snmp-agent community write write acl 2001', `snmp-agent community write ${M}`],
+    ['snmp-agent community read cipher read acl 2001', `snmp-agent community read cipher ${M}`],
+    ['snmp-agent community "read" acl 2001', `snmp-agent community ${M}`],
+    [' community read read acl 2001', ` community read ${M}`, { snmp: true }],
+    ['community "read" rwa version both', `community ${M}`, { snmp: true }],
+    ['community read ro', `community ${M}`, { snmp: true }],
+    // negated lines with a trailing word, masked from the name as before
+    ['undo snmp-agent community read acl 2001', `undo snmp-agent community ${M}`],
+    ['no community "read" r version both', `no community ${M}`, { snmp: true }],
+    ['no community read ro', `no community ${M}`, { snmp: true }],
+    [' undo community write mib-view x', ` undo community ${M}`, { snmp: true }],
+  ];
+  for (const [line, want, context] of cases) {
+    test(`masks: ${line}`, () => {
+      expect(maskSecretText(line, context)).toBe(want);
+      expect(maskSecretWords(line, context)).not.toMatch(/(?:community|read|write|cipher) "?read"? (?:acl|rwa|r |ro)/);
+    });
+  }
+
+  test('maskSecretWords and secretSpans name the same value', () => {
+    // the secret word is masked wherever it stands, the access word spelled like it too
+    expect(maskSecretWords('snmp-agent community read read acl 2001')).toBe(`snmp-agent community ${M} ${M} acl 2001`);
+    expect(secretSpans('snmp-agent community read read acl 2001').map((s) => s.kind)).toEqual(['community']);
+    expect(maskSecretWords('community "read" rwa version both', { snmp: true })).toBe(`community "${M}" rwa version both`);
+    expect(maskSecretWords('password all plaintext S3cret-Example')).toBe(`password all plaintext ${M}`);
+    expect(maskSecretWords('snmp-agent usm-user v3 admin authentication-mode sha')).toBe('snmp-agent usm-user v3 admin authentication-mode sha');
+    expect(secretSpans('password complexity')).toEqual([]);
+    expect(secretSpans('password all').length).toBe(0);
+  });
+
+  test('the engine masks a VRP community named like its access word', () => {
+    const text = JSON.stringify(
+      new RuleEngine().run(parse('huawei-vrp', 'snmp-agent community read read acl 2001\nsnmp-agent community "read" acl 2001\n'), [echo])
+    );
+    expect(text).not.toMatch(/read read|"read" acl|\\"read\\"/);
   });
 });
