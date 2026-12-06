@@ -696,6 +696,15 @@ const findValues = (line: string, context: SecretLineContext, firstOnly = false)
       i = v;
     }
   }
+  // Where another reading takes the same word as a password or key (`mgmt-user admin trap-community public`,
+  // ` password manager user-name community "public"`), that reading wins: the word is not a community, so it
+  // is never shown as a default name
+  const secretTokens = new Set(values.filter((v) => !v.community).map((v) => v.token));
+  if (secretTokens.size > 0 && values.some((v) => v.community && secretTokens.has(v.token))) {
+    const kept = values.filter((v) => !(v.community && secretTokens.has(v.token)));
+    values.length = 0;
+    values.push(...kept);
+  }
   values.sort((a, b) => a.at - b.at);
   return { tokens, values };
 };
@@ -710,18 +719,16 @@ export const secretValueOffset = (line: string, context: SecretLineContext = {})
 };
 
 /**
- * Where masking to the end of the line starts: the first value, or after it when it is a default
- * community name (`snmp-server community public ****`); -1 when nothing follows a default name.
+ * Where masking to the end of the line starts: the first value, or right after it when it is a default
+ * community name (`snmp-server community public ****`); -1 when only punctuation (`{`, `;`) or nothing
+ * follows a default name.
  */
 const maskStart = (tokens: readonly Token[], values: readonly ValueStart[]): number => {
   const first = values[0];
   if (!first) return -1;
   if (!first.shown) return first.at;
-  for (let k = first.token + 1; k < tokens.length; k++) {
-    const token = tokens[k];
-    if (token && token.word !== '') return token.start;
-  }
-  return -1;
+  const rest = tokens.slice(first.token + 1);
+  return rest.some((t) => t.word !== '') ? (rest[0]?.start ?? -1) : -1;
 };
 
 // ---------------------------------------------------------------------------
@@ -1332,8 +1339,9 @@ const walkSecretScopes = (nodes: readonly ConfigNode[], visit: (node: ConfigNode
       } else if (whole || isBareKeyword(node.id, inSnmp)) {
         // `secret {` > `<value>`
         walk(node.children, inSnmp, true, below);
-      } else if (node.loc && secretValueOffset(node.id, contextOf({ snmp: inSnmp, whole, nested: here })) >= 0) {
-        // Children cut from the section's own source line belong to its value (SR OS `secret "a" {` > `b"`)
+      } else if (node.loc && findValues(node.id, contextOf({ snmp: inSnmp, whole, nested: here }), true).values.length > 0) {
+        // Children cut from the section's own source line belong to its value (SR OS `secret "a" {` > `b"`),
+        // also after a default community name (Junos `set snmp community public` > `authorization read-only`)
         const line = node.loc.startLine;
         for (const child of node.children) walk([child], inSnmp, child.loc?.startLine === line, below);
       } else {

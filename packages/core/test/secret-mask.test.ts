@@ -733,6 +733,9 @@ describe('the default SNMP communities public and private are shown', () => {
       ['set snmp v3 snmp-community public community-name S3cret-Example security-name u', `set snmp v3 snmp-community ${M}`],
       ['set snmp v3 snmp-community public security-name u', `set snmp v3 snmp-community ${M}`],
       ['snmp-server community "public\' RO', `snmp-server community ${M}`],
+      ['snmp-server community "public\'', `snmp-server community ${M}`],
+      ['snmp-server community public{ RO', `snmp-server community ${M}`],
+      ['snmp-server community public{', `snmp-server community ${M}`],
       ['snmp-server community ""public"" RO', `snmp-server community ${M}`],
     ];
     for (const [line, want] of cases) {
@@ -1010,5 +1013,72 @@ describe('no path masks less than before', () => {
     expect(idsOf([node('line vty', 0), node('hostname r1', 1), node('password complexity', 2)])).toEqual([`password ${M}`]);
     expect(idsOf([node('line vty', 0), node('interface x', 1, [node('description d', 2)]), node('password all', 3)])).toEqual([`password ${M}`]);
     expect(idsOf([node('hostname r1', 0), node('password all', 1)])).toEqual(['password all']);
+  });
+});
+
+describe('split statements and shared tokens keep base masking', () => {
+  const echoed = (vendor: string, config: string) => {
+    const results = new RuleEngine().run(parse(vendor, config), [echo]);
+    return { ids: results.map((r) => r.nodeId), text: JSON.stringify(results) };
+  };
+
+  test('C1: the nodes cut from a default community line mask as for any other community', () => {
+    const cases: Array<[string, string, string[]]> = [
+      ['juniper-junos', 'set snmp community public authorization read-only\n', ['read-only']],
+      ['juniper-junos', 'set snmp community public clients 10.0.0.0/8\n', ['10.0.0.0/8']],
+      ['juniper-junos', 'set snmp community public view zqview\n', ['zqview']],
+      ['juniper-junos', 'set snmp community private client-list-name mgmt-hosts\n', ['mgmt-hosts', 'client-list-name']],
+      ['vyos', 'set service snmp community public authorization ro\n', ['authorization']],
+      ['vyos', 'set service snmp community public client 10.1.1.1\n', ['10.1.1.1']],
+      ['vyos', 'set service snmp community private network 10.0.0.0/8\n', ['10.0.0.0/8']],
+      ['nokia-sros', '/configure system security snmp community "public" access-permissions r\n', ['access-permissions']],
+      ['nokia-sros', '/configure system security snmp community "public" version v2c\n', ['v2c']],
+    ];
+    for (const [vendor, config, hidden] of cases) {
+      const head = echoed(vendor, config);
+      const other = echoed(vendor, config.replace(/public|private/, 'S3cretComm'));
+      // every node id as for a community that is not a default: only the name itself is shown
+      expect(head.ids.map((id) => id.replace(/"?(?:public|private)"?/, M)), config).toEqual(other.ids);
+      // messages show the words after the name no more often than for any other community
+      const count = (text: string, word: string): number => text.split(word).length - 1;
+      for (const word of hidden) expect(count(head.text, word), `${config} ${word}`).toBeLessThanOrEqual(count(other.text, word));
+    }
+  });
+
+  test('C2: a default word on a token another reading takes as a password stays masked', () => {
+    const lines: Array<[string, string]> = [
+      ['aruba-wlc', 'mgmt-user admin trap-community public\n'],
+      ['extreme-exos', 'create account admin trap-community public\n'],
+      ['cisco-ios', 'line vty 0 4\n password manager user-name community "public"\n'],
+      ['cisco-ios', 'line vty 0 4\n password operator trap-community=public\n'],
+    ];
+    for (const [vendor, config] of lines) {
+      expect(echoed(vendor, config).text, config).not.toMatch(/\bpublic\b/);
+      for (const keepText of [false, true]) {
+        // the password reading wins over the community reading, in the sanitiser too
+        expect(sanitizeConfig(config, { vendorId: vendor, keepText }).text, `${config} ${keepText}`).not.toMatch(/\bpublic\b/);
+      }
+    }
+    for (const line of ['mgmt-user admin trap-community public', ' password operator trap-community=public']) {
+      expect(maskSecretWords(line)).not.toContain('public');
+      const at = line.indexOf('public');
+      expect(secretSpans(line).some((s) => s.start <= at && s.end >= at + 'public'.length), line).toBe(true);
+    }
+  });
+
+  test('punctuation after a default name is masked with the tail, as before', () => {
+    expect(maskSecretText('community=private { S3cret-Example', { snmp: true })).toBe(`community=private ${M}`);
+    expect(maskSecretText('community=private { zqcanary', { snmp: true })).toBe(`community=private ${M}`);
+    expect(maskSecretText('community public {', { snmp: true })).toBe('community public {');
+  });
+
+  test('the engine node id shows the name and masks the tail', () => {
+    expect(echoed('cisco-ios', 'snmp-server community public RO 99\n').ids).toContain(`snmp-server community public ${M}`);
+  });
+
+  test('an extra value keeps its keyword: an index is never shown', () => {
+    const line = 'snmp-community cipher read public';
+    expect(maskSecretWords(line, { snmp: true })).not.toContain('public');
+    expect(secretSpans(line, { snmp: true }).map((s) => line.slice(s.start, s.end))).toContain('public');
   });
 });
