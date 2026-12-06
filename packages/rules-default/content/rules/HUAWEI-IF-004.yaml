@@ -4,7 +4,7 @@ checks: |
 
   Only an explicit `port link-type access` line makes a port an access port to the rule. By default an Ethernet interface's link type is `negotiation-desirable`, or `negotiation-auto` on the S5736-S (Ethernet Switching, pp. 195-196), so a port left at that default is not judged, nor is a trunk or hybrid port. A port without `undo shutdown` passes as "Not an active access port." The Huawei guides read for these pages do not say whether a port starts out shut down, and Huawei's own configuration files show access ports in use without that line (Ethernet Switching, p. 234; Basic Configuration, p. 185).
 why: |
-  Huawei's Security Hardening Guide lists port security among its optional level-2 policies, for a network that needs high access security. On an interface with port security, the MAC (media access control) addresses it learns are turned into secure entries, and once their number reaches the configured limit the interface stops learning new ones. Hosts whose MAC addresses are not trusted then cannot get onto the network through that interface (Security Hardening Guide, p. 79).
+  Huawei's Security Hardening Guide lists port security among its optional level-2 policies, for a network that needs high access security. On an interface with port security, the MAC (media access control) addresses it learns become secure or sticky MAC address entries, and once their number reaches the configured limit the interface stops learning new ones. Hosts whose MAC addresses are not trusted then cannot gain access through that interface (Security Hardening Guide, p. 79).
 
   The guide's examples run `port-security enable` on the interface and set the limit with `port-security max-mac-num`, for instance two addresses for a port that serves two PCs (p. 79).
 sources:
@@ -16,4 +16,7 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10): example of basic switch configuration, p. 185"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  date: 2026-12-05
 topic: port-security

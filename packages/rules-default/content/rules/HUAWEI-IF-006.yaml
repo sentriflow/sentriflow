@@ -11,4 +11,4 @@ sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of VLANIF interfaces for intra-VLAN communication, p. 233"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
 topic: directed-broadcast
-knownIssue: "The rule reads ip directed-broadcast enable, which the S5700 and S6700 guide does not document: the command there is ip forward-broadcast, and an interface does not forward directed broadcasts by default (IP Service, p. 317)."
+knownIssue: "The rule looks for ip directed-broadcast enable, a command the S5700 and S6700 IP Service guide never uses: that guide turns forwarding on with ip forward-broadcast and leaves it off unless configured (IP Service, p. 317)."

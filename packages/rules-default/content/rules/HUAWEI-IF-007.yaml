@@ -11,4 +11,4 @@ sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of VLANIF interfaces for intra-VLAN communication, p. 233"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
 topic: proxy-arp
-knownIssue: "An interface without an ARP proxy line gets an info finding, but routed proxy ARP is disabled on an interface by default (IP Service, p. 59)."
+knownIssue: "An interface with no ARP proxy line still gets an info finding, though the IP Service guide gives routed proxy ARP as off on an interface until arp-proxy enable is configured (IP Service, p. 59)."

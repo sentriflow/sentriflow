@@ -110,11 +110,13 @@ describe('content files in the repository', () => {
         // HUAWEI-SYS-001 reports only an empty `sysname` line; HUAWEI-CTRL-001 reports a default that is on.
         expect(content.rules.get('HUAWEI-SYS-001')?.knownIssue).toContain('only a sysname line with a trailing space and no name fails');
         expect(content.rules.get('HUAWEI-CTRL-001')?.knownIssue).toContain('enabled by default in V200R009 and later');
-        // HUAWEI-IF-006 reads a command the S5700/S6700 guide does not have; HUAWEI-IF-007 reports a default that is off.
-        expect(content.rules.get('HUAWEI-IF-006')?.knownIssue).toContain('the command there is ip forward-broadcast');
-        expect(content.rules.get('HUAWEI-IF-007')?.knownIssue).toContain('routed proxy ARP is disabled on an interface by default');
+        // HUAWEI-IF-003 passes a trunk port at the all-VLAN default; HUAWEI-IF-006 reads a command the S5700/S6700 guide does not have;
+        // HUAWEI-IF-007 reports a default that is off.
+        expect(content.rules.get('HUAWEI-IF-003')?.knownIssue).toContain('has a trunk interface join VLANs 1 to 4094');
+        expect(content.rules.get('HUAWEI-IF-006')?.knownIssue).toContain('that guide turns forwarding on with ip forward-broadcast');
+        expect(content.rules.get('HUAWEI-IF-007')?.knownIssue).toContain('gives routed proxy ARP as off on an interface');
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
-        expect(marked.sort()).toEqual([...ids, 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008'].sort());
+        expect(marked.sort()).toEqual([...ids, 'HUAWEI-CTRL-001', 'HUAWEI-IF-003', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008'].sort());
     });
 
     it('lists every vendor, Tier 1 first', () => {

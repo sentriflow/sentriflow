@@ -4697,6 +4697,8 @@ header login information "Authorized access only"
  undo shutdown
  port link-type access
  port default vlan 10
+ stp edged-port enable
+ port-security enable
 `,
     },
     'HUAWEI-IF-002': {
@@ -4707,10 +4709,12 @@ header login information "Authorized access only"
  port default vlan 10
 `,
         pass: `interface GigabitEthernet0/0/1
+ description to-floor-2
  undo shutdown
  port link-type access
  port default vlan 10
  stp edged-port enable
+ port-security enable
 `,
     },
     'HUAWEI-IF-003': {
@@ -4721,6 +4725,7 @@ header login information "Authorized access only"
  port trunk allow-pass vlan all
 `,
         pass: `interface GigabitEthernet0/0/24
+ description to-SW2
  undo shutdown
  port link-type trunk
  port trunk allow-pass vlan 10 20
@@ -4734,9 +4739,11 @@ header login information "Authorized access only"
  port default vlan 10
 `,
         pass: `interface GigabitEthernet0/0/1
+ description to-floor-2
  undo shutdown
  port link-type access
  port default vlan 10
+ stp edged-port enable
  port-security enable
 `,
     },

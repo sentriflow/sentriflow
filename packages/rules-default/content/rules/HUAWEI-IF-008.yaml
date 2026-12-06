@@ -12,4 +12,7 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
   - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10): configuring routed proxy ARP, p. 59"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
+checked:
+  against: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  date: 2026-12-05
 topic: urpf
