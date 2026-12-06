@@ -64,7 +64,7 @@ sentriflow --ast router.conf
 
 ### "Could not auto-detect vendor"
 
-A file whose vendor cannot be detected is skipped with a warning, and the run exits with code 2. SentriFlow does not fall back to Cisco IOS. Cisco ASA and IOS-XR are not yet supported, nor is Cumulus Linux NVUE `startup.yaml`: export the configuration with `nv config show -o commands` and scan that output.
+A file whose vendor cannot be detected is skipped with a warning, and the run exits with code 2. SentriFlow does not fall back to Cisco IOS. Cisco ASA, IOS-XR and Dell EMC Networking OS9 are not yet supported, nor is Cumulus Linux NVUE `startup.yaml`: export the configuration with `nv config show -o commands` and scan that output.
 
 ```bash
 # Explicitly specify the vendor
