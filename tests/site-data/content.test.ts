@@ -115,11 +115,8 @@ describe('content files in the repository', () => {
         expect(content.rules.get('HUAWEI-IF-003')?.knownIssue).toContain('has a trunk interface join VLANs 1 to 4094');
         expect(content.rules.get('HUAWEI-IF-006')?.knownIssue).toContain('that guide turns forwarding on with ip forward-broadcast');
         expect(content.rules.get('HUAWEI-IF-007')?.knownIssue).toContain('gives routed proxy ARP as off on an interface');
-        // HUAWEI-BGP-001 and HUAWEI-OSPF-001 do not read the global `router id` line that Huawei's own examples use.
-        expect(content.rules.get('HUAWEI-BGP-001')?.knownIssue).toContain('even when a global router id line sets the router ID');
-        expect(content.rules.get('HUAWEI-OSPF-001')?.knownIssue).toContain('even when a global router id line sets the router ID');
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
-        expect(marked.sort()).toEqual([...ids, 'HUAWEI-BGP-001', 'HUAWEI-CTRL-001', 'HUAWEI-IF-003', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-001', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008'].sort());
+        expect(marked.sort()).toEqual([...ids, 'HUAWEI-CTRL-001', 'HUAWEI-IF-003', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008'].sort());
     });
 
     it('lists every vendor, Tier 1 first', () => {

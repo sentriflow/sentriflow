@@ -1193,7 +1193,7 @@ describe('known issues (review I7)', () => {
   const catalogue = read('rules/index.html');
 
   test('the data marks the rules with a known issue, and they keep their pages and rows', () => {
-    expect(known.map((r) => r.id).sort()).toEqual(['CUM-CMD-001', 'CUM-CMD-002', 'HUAWEI-BGP-001', 'HUAWEI-CTRL-001', 'HUAWEI-IF-003', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-001', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008']);
+    expect(known.map((r) => r.id).sort()).toEqual(['CUM-CMD-001', 'CUM-CMD-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-003', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008']);
     for (const r of known) expect(existsSync(join(DIST, pageFile(`/rules/${r.id}/`)))).toBe(true);
   });
 

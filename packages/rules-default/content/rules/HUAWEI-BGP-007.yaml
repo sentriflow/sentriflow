@@ -4,7 +4,7 @@ checks: |
 
   The `graceful-restart` command, which the rule's fix text gives, does not appear in the Huawei guides read for these pages, whose configuration guides have no chapter on BGP (Border Gateway Protocol), so its form here rests on the rule's code. None of those guides says whether BGP graceful restart is on or off by default.
 why: |
-  Without graceful restart, a restart of BGP (Border Gateway Protocol) on one router looks to its peers like the session failing and returning, which RFC 4724 calls a routing flap. A flap can leave brief black holes or loops in forwarding. It also makes routers compute routes again, send updates and rewrite forwarding tables needlessly, which uses control-plane resources and may spread into other routing domains.
+  RFC 4724 explains that when BGP (Border Gateway Protocol) restarts on a router without graceful restart, its peers see the session drop and come back, a "routing flap". The flap makes routers recompute routes, exchange updates and change their forwarding tables for no lasting gain, and it can spread to other routing domains. While it lasts, traffic can be dropped or loop for a short time, and the control planes of the routers involved spend resources on it.
 
   Graceful restart lets a router advertise a capability saying that it can keep forwarding through a BGP restart, and sets out how its peers keep the routes learned from it for a limited time while the session is set up again.
 sources:
