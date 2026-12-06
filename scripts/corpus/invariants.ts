@@ -5,15 +5,16 @@
  *   bun scripts/corpus/invariants.ts [--cache .corpus-cache] [--root <engine checkout>]
  *                                    [--only size,coverage,masking,respace]
  *
- * - size: the text a file's nodes hold (`rawText`, a statement cut from its parent's line counted once) is
- *   at most three times the file's length (`rawTextRatio`).
- * - coverage: every statement line (not blank, not a comment, not a block ender) lies inside some node's
- *   lines, in the layouts read line by line where they stand (`indent`, `brace`); a line the parser
- *   shortened (`LINE_TOO_LONG`) is left out (`lineCoverage`).
+ * - size: the text a file's nodes hold (`rawText`; a node that holds its parent's text and starts on its
+ *   parent's line counted once) is at most three times the file's length (`rawTextRatio`).
+ * - coverage: every statement line (not blank, not a comment, not a block ender) has a node that starts on
+ *   it or a childless node over several lines around it, in the layouts read line by line where they stand
+ *   (`indent`, `brace`); a line the parser shortened (`LINE_TOO_LONG`) is left out (`lineCoverage`).
  * - masking: on every line a node starts on, with that line's context from the tree, the three masking
- *   outputs agree: `maskSecretWords` is the line with each span of `secretSpans` masked, and
- *   `maskSecretText` differs from the line exactly when there is a span, from the first span's start; the
- *   differences the outputs have by design are listed at `maskingDisagreements`.
+ *   outputs agree: `maskSecretWords` shows nothing of a span beyond the documented allowances
+ *   (`wordsMayShow`) and hides nothing outside the spans, and `maskSecretText` masks from the first span's
+ *   start, to the end of the line when a span is a keyword's value; the differences the outputs have by design are listed at
+ *   `maskingDisagreements`.
  * - respace: the results on the text respaced in each mode (respace.ts) equal the results as written
  *   (location, rule id, passed, level).
  *
@@ -146,11 +147,14 @@ const braceBalance = (line: string): number => {
   return depth;
 };
 
+/** A deactivated Junos statement or block (`inactive: name {`), as the parser reads it. */
+const INACTIVE = /^inactive:\s/i;
+
 /**
  * Which lines of a brace-layout text are comments beyond the vendor's one-line patterns: the lines of a
- * `/* ... *\/` comment that spans lines, and the body of a block opened on a comment line (Junos
- * `inactive: name {`, whose whole block is deactivated). `line` is the sanitised line; returns what is left
- * of it once comments are removed (empty for a comment line).
+ * `/* ... *\/` comment that spans lines, and the body of a deactivated block (`inactive: name {`), which the
+ * parser drops whole. Any other comment line that holds a brace (`# see note {`) opens nothing. `line` is
+ * the sanitised line; returns what is left of it once comments are removed (empty for a comment line).
  */
 const braceComments = (vendor: Pick<VendorSchema, 'commentPatterns'>): ((line: string) => string) => {
   let inComment = false;
@@ -175,7 +179,7 @@ const braceComments = (vendor: Pick<VendorSchema, 'commentPatterns'>): ((line: s
       return '';
     }
     if (rest !== '' && vendor.commentPatterns.some((re) => re.test(rest))) {
-      commentDepth = Math.max(0, braceBalance(rest));
+      if (INACTIVE.test(rest)) commentDepth = Math.max(0, braceBalance(rest));
       return '';
     }
     return rest;
@@ -183,14 +187,19 @@ const braceComments = (vendor: Pick<VendorSchema, 'commentPatterns'>): ((line: s
 };
 
 /**
- * The statement lines of `text` (0-based) that lie inside no node's lines (`loc.startLine` to
- * `loc.endLine`; the virtual root is not a node of the text). A statement line is one that, as the parser
+ * The statement lines of `text` (0-based) that have no node: no node starts on the line, and it lies inside
+ * no childless node over several lines (a free-text block, a value quoted over lines). A section whose
+ * location spans its block therefore covers only its own first line; the virtual root is not a node of the
+ * text. A statement line is one that, as the parser
  * reads it (`sanitizeText`), is not blank and matches none of the vendor's comment patterns or block
  * enders; in the brace layout a line that is only braces and semicolons, a `/* *\/` comment over several
  * lines and the body of a block opened on a comment line (`inactive: name {`) are not statements either.
  * Lines in `skip` are left out. Only the `indent` and `brace` layouts are checked: a `set` text applies
  * `delete` and `deactivate` lines and merges repeated statements, an `xml` or `flat` text is rebuilt, so
  * there a line need not have a node of its own.
+ *
+ * Block enders are exempt as the brief for this check says, and some vendors' enders are broad: every
+ * RouterOS line that starts with `/` and the FortiGate `next` and `end` lines are never checked.
  */
 export function lineCoverage(
   text: string,
@@ -204,7 +213,8 @@ export function lineCoverage(
   const covered = new Set<number>();
   eachNode(ast, (node) => {
     if (node.type === 'virtual_root' || !node.loc) return;
-    for (let line = node.loc.startLine; line <= node.loc.endLine; line++) covered.add(line);
+    covered.add(node.loc.startLine);
+    if (node.children.length === 0) for (let line = node.loc.startLine + 1; line <= node.loc.endLine; line++) covered.add(line);
   });
   const uncommented = braceComments(vendor);
   const out: number[] = [];
@@ -226,18 +236,20 @@ export const longLines = (warnings: ReadonlyArray<{ code: string; lines: readonl
   new Set(warnings.filter((w) => w.code === 'LINE_TOO_LONG').flatMap((w) => w.lines));
 
 /**
- * The text the nodes hold (`rawText`), over the text's length. A node whose `rawText` is its parent's (a
- * statement cut from its parent's line: a `set` path, a one-line brace block, a one-line XML document) adds
- * nothing, since it holds the same line, not a copy of more text; the virtual root's placeholder text is not
- * counted. A node holding text of lines that are not its own (a sibling's, the rest of a block) adds it.
+ * The text the nodes hold (`rawText`), over the text's length. A node that holds its parent's text and
+ * starts on its parent's line (a statement cut from that line: a `set` path, a one-line brace block, a
+ * one-line XML document) adds nothing, since it holds the same line, not a copy of more text. Every other
+ * node adds its text, also a node on a line of its own that holds its parent's text or its block's. The
+ * virtual root's placeholder text is not counted.
  */
 export function rawTextRatio(text: string, ast: readonly ConfigNode[]): number {
   let total = 0;
-  const walk = (nodes: readonly ConfigNode[], parent: string | undefined): void => {
+  const walk = (nodes: readonly ConfigNode[], parent: ConfigNode | undefined): void => {
     for (const node of nodes) {
-      const own = node.type === 'virtual_root' ? undefined : node.rawText;
-      if (own !== undefined && own !== parent) total += own.length;
-      walk(node.children, own);
+      const real = node.type !== 'virtual_root';
+      const cut = parent !== undefined && node.rawText === parent.rawText && node.loc?.startLine === parent.loc?.startLine;
+      if (real && !cut) total += node.rawText.length;
+      walk(node.children, real ? node : undefined);
     }
   };
   walk(ast, undefined);
@@ -252,13 +264,13 @@ export function rawTextRatio(text: string, ast: readonly ConfigNode[]): number {
  * are not reported (see `maskingDisagreements`); these are the rest.
  */
 export type MaskingShape =
-  /** `maskSecretWords` shows a piece of a span that it masks as the value of a secret keyword. */
+  /** `maskSecretWords` shows a piece, or part of one, of a span that no allowance lets it show (`wordsMayShow`). */
   | 'words-show-span'
   /** `maskSecretWords` masks a piece that is no piece of any span on the line. */
   | 'words-hide-outside-spans'
   /** As `words-hide-outside-spans`, the pieces being the Junos `## SECRET-DATA` marker after a value. */
   | 'words-hide-secret-data-marker'
-  /** As `words-hide-outside-spans`, the pieces being the closing tag of an XML element (`</name>`). */
+  /** As `words-hide-outside-spans`, the pieces being the closing tag of an XML element on the line (`</name>`). */
   | 'words-hide-closing-tag'
   /** `maskSecretText` left the line unchanged although it has a span. */
   | 'span-without-text'
@@ -266,6 +278,8 @@ export type MaskingShape =
   | 'text-before-span'
   /** `maskSecretText` does not mask from the first span's start. */
   | 'text-after-span'
+  /** `maskSecretText` does not mask to the end of a line that holds a keyword's value. */
+  | 'text-not-to-end'
   /** `maskSecretText` changed a line that has no span, other than by masking it from some point to its end. */
   | 'text-without-span';
 
@@ -276,53 +290,65 @@ export interface MaskingDisagreement {
 }
 
 /**
- * The separators between the pieces `maskSecretWords` masks one by one (whitespace, quotes, `;`, `,`,
- * brackets, `<`, `>`, `=`): a value's piece is masked, the separators around it are kept.
+ * The characters between the pieces the word masker masks one by one (whitespace, quotes, `\`, `;`, `,`,
+ * brackets, `<`, `>`, `=`): a value's piece is masked, the separators around it are kept. A copy of the
+ * class of `PIECE_SPLIT` in packages/core/src/engine/secretMask.ts, which a test compares with it; one
+ * constant for every corpus script.
  */
-const PIECE_SEPARATORS = /[\s"'`\\;,{}[\]()<>=]+/;
+export const PIECE_SEPARATOR_CLASS = String.raw`\s"'` + '`' + String.raw`\\;,{}[\]()<>=`;
+export const PIECE_SEPARATORS = new RegExp(`[${PIECE_SEPARATOR_CLASS}]+`);
+const PIECE = new RegExp(`[^${PIECE_SEPARATOR_CLASS}]+`, 'g');
 
 const piecesOf = (text: string): string[] => text.split(PIECE_SEPARATORS).filter((p) => p !== '');
 
-/** How often each piece occurs, counting pieces that are a mask (`****`) apart. */
-const pieceCounts = (text: string, mask: string): Map<string, number> => {
+/**
+ * How often each piece of `text` is shown. The mask is a separator too: what is left of a piece around it
+ * is shown (`Exa****` shows `Exa`), so a masker that keeps part of a secret shows that part.
+ */
+export const shownPieces = (text: string, mask: string): Map<string, number> => {
   const counts = new Map<string, number>();
   for (const piece of piecesOf(text)) {
-    if (piece.includes(mask)) continue;
-    counts.set(piece, (counts.get(piece) ?? 0) + 1);
+    for (const part of piece.split(mask)) if (part !== '') counts.set(part, (counts.get(part) ?? 0) + 1);
   }
   return counts;
 };
 
 type Context = { snmp: boolean; nested: boolean };
 
-/** A plain secret: every word masker masks it as the value of `key-string`. */
-const CANARY = 'Example-Key-1';
+/** Pieces the word masker never takes for a secret: words that are not values, and placeholders a sanitiser leaves. */
+const NEVER_SECRET: ReadonlySet<string> = new Set(['key', 'community', 'passphrase', 'auth', 'priv', 'redacted', 'removed', 'hidden', 'sanitized', 'sanitised']);
+/** A word that names a secret: the word masker reads it as a keyword, not as a value. */
+const SECRET_NAME = /^(?:password|passwd|secret)$|-(?:secret|password|passwd|passphrase|key)$/;
 
-/** The shape of pieces `maskSecretWords` hides outside every span (lower case). */
-const hiddenShape = (pieces: readonly string[]): MaskingShape => {
+/**
+ * Whether the word masker may show a piece of a secret value, by the allowances its design documents
+ * (engine/secretMask.ts, `addPieces` and `isNotSecretPiece`), stated here and not asked of the masker:
+ * a piece shorter than three characters; a number shorter than four digits; a placeholder (`xxx`, `***`);
+ * a word that is never a value (`community`, `passphrase`, `removed`, ...); a word that names a secret
+ * (`password`, `secret`, a word ending in `-secret`, `-password` or `-key`).
+ */
+export const wordsMayShow = (piece: string): boolean => {
+  const p = piece.toLowerCase();
+  return (
+    p.length < 3 || /^\d{1,3}$/.test(p) || /^(?:x{3,}|\*+)$/.test(p) || NEVER_SECRET.has(p) || SECRET_NAME.test(p)
+  );
+};
+
+/** The shape of pieces `maskSecretWords` hides outside every span (lower case), on `line`. */
+export const hiddenShape = (pieces: readonly string[], line: string): MaskingShape => {
   if (pieces.every((p) => p === 'secret-data' || p === '##')) return 'words-hide-secret-data-marker';
-  if (pieces.every((p) => /^\/[a-z][\w.:-]*$/.test(p))) return 'words-hide-closing-tag';
+  const lower = line.toLowerCase();
+  if (pieces.every((p) => /^\/[a-z][\w.:-]*$/.test(p) && lower.includes(`<${p}>`))) return 'words-hide-closing-tag';
   return 'words-hide-outside-spans';
 };
 
-/**
- * The line as `maskSecretWords` would print it if it masked exactly the spans: each piece of each span
- * masked, except a piece the word masker shows as the value of a secret keyword (`key-string <piece>`: a
- * placeholder such as `xxxx` or `<removed>`, a keyword such as `password`, a piece shorter than three
- * characters, a number shorter than four digits). That judgement is the word masker's own; nothing here
- * decides what a secret looks like, except that a masker which shows a plain secret (`Example-Key-1`)
- * there is not asked.
- */
-const expectedWords = (line: string, spans: ReadonlyArray<{ start: number; end: number }>, masker: SecretMaskModule): string => {
-  // a word masker that shows even a plain secret is asked nothing: every piece of a span is then expected masked
-  const judges = masker.maskSecretWords(`key-string ${CANARY}`, { nested: true }) !== `key-string ${CANARY}`;
-  const shown = (piece: string): boolean => judges && masker.maskSecretWords(`key-string ${piece}`, { nested: true }) === `key-string ${piece}`;
+/** The line as the word masker should print it given the spans: each piece of a span masked unless `wordsMayShow`. */
+const expectedWords = (line: string, spans: ReadonlyArray<{ start: number; end: number }>, mask: string): string => {
   let out = '';
   let at = 0;
   for (const span of spans) {
     out += line.slice(at, span.start);
-    const text = line.slice(span.start, span.end);
-    out += text.replace(/[^\s"'`\\;,{}[\]()<>=]+/g, (piece) => (shown(piece) ? piece : masker.SECRET_MASK));
+    out += line.slice(span.start, span.end).replace(PIECE, (piece) => (wordsMayShow(piece) ? piece : mask));
     at = span.end;
   }
   return out + line.slice(at);
@@ -334,12 +360,15 @@ const expectedWords = (line: string, spans: ReadonlyArray<{ start: number; end: 
  * `lines` are the source lines (`textLines`); `masker` is the secret masker checked, by default this
  * repository's.
  *
- * `maskSecretWords` (W) must show no piece that the spans of `secretSpans` (S) hide, and hide no piece
- * that is not a piece of some span. `maskSecretText` (T) must keep the line before the first span and
- * mask from there; with no span it must leave the line unchanged. Allowed by design, and not reported:
- * - W works piece by piece: it keeps the separators inside a value (`****=`, `"****{x}"`), shows a piece
- *   it never takes for a secret (see `expectedWords`), and masks a secret piece wherever it occurs on the
- *   line, also outside the span it was found in.
+ * `maskSecretWords` (W) must show no piece, or part of a piece, that the spans of `secretSpans` (S) hide,
+ * and hide no piece that is not a piece of some span. `maskSecretText` (T) must keep the line before the
+ * first span and mask from there, to the end of the line when a span is a keyword's value (`value` or
+ * `community`); with no span it must leave the line unchanged. Allowed by design, and not reported:
+ * - W works piece by piece: it keeps the separators inside a value (`****=`, `"****{x}"`), shows the
+ *   pieces `wordsMayShow` allows, and masks a secret piece wherever it occurs on the line, also outside
+ *   the span it was found in.
+ * - A blob, URL password or XML element found outside a keyword's value is masked where it stands, so T
+ *   goes on after it.
  * - T masks a quoted value whole, from its opening quote; S leaves the quotes outside the span.
  * - T fails closed: with no span it may still mask the line from some point to its end (an empty quoted
  *   value, a block opened after a bare secret keyword, armored key text, the options after a default
@@ -365,8 +394,8 @@ export function maskingDisagreements(
     };
 
     // W against S, piece by piece
-    const words = pieceCounts(masker.maskSecretWords(line, context), mask);
-    const expected = pieceCounts(expectedWords(line, spans, masker), mask);
+    const words = shownPieces(masker.maskSecretWords(line, context), mask);
+    const expected = shownPieces(expectedWords(line, spans, mask), mask);
     const secret = new Set(spans.flatMap((s) => piecesOf(line.slice(s.start, s.end)).map((p) => p.toLowerCase())));
     let shows = false;
     const hidden: string[] = [];
@@ -375,7 +404,7 @@ export function maskingDisagreements(
       if (n > (words.get(piece) ?? 0) && !secret.has(piece.toLowerCase())) hidden.push(piece.toLowerCase());
     }
     if (shows) report('words-show-span');
-    if (hidden.length > 0) report(hiddenShape(hidden));
+    if (hidden.length > 0) report(hiddenShape(hidden, line));
 
     // T against S
     const masked = masker.maskSecretText(line, context);
@@ -394,6 +423,7 @@ export function maskingDisagreements(
     const from = (quote === '"' || quote === "'") && !masked.startsWith(line.slice(0, first.start)) ? first.start - 1 : first.start;
     if (!masked.startsWith(line.slice(0, from))) report('text-before-span');
     else if (!masked.slice(from).startsWith(mask)) report('text-after-span');
+    if (spans.some((s) => s.kind === 'value' || s.kind === 'community') && !masked.endsWith(mask)) report('text-not-to-end');
   }
   return out;
 }
@@ -560,6 +590,10 @@ export function staleExceptions(exceptions: ExceptionLists, run: InvariantRun, c
 
 export const formatFinding = (f: Finding): string => `${f.key} ${f.check} ${f.line} ${f.detail}`;
 
+/** The command's exit code: 1 when no corpus file was read, a difference is not listed, or an exception is stale. */
+export const invariantsExitCode = (corpusFiles: number, failures: number, stale: number): number =>
+  corpusFiles === 0 || failures > 0 || stale > 0 ? 1 : 0;
+
 // ---------------------------------------------------------------------------
 // Command line
 
@@ -620,7 +654,7 @@ async function main(): Promise<void> {
       `${run.findings.length} failures, ${[...run.used.values()].reduce((n, v) => n + v, 0)} excepted, ${stale.length} stale exceptions`
   );
   if (corpus.length === 0) console.error('no corpus files were read: run scripts/corpus/fetch.ts first');
-  if (corpus.length === 0 || run.findings.length > 0 || stale.length > 0) process.exitCode = 1;
+  process.exitCode = invariantsExitCode(corpus.length, run.findings.length, stale.length);
 }
 
 if (import.meta.main) await main();

@@ -124,6 +124,14 @@ export function diffResults(a: FileResults[], b: FileResults[], fields: 'results
   return diffEntries(a, b, fields, respaced ?? false).map(formatEntry);
 }
 
+/** What the command prints last, and its exit code: 1 on a difference, and when neither side holds a file. */
+export function diffVerdict(a: readonly FileResults[], b: readonly FileResults[], differences: number): { line: string; code: number } {
+  const results = a.reduce((n, f) => n + f.results.length, 0);
+  if (a.length === 0 && b.length === 0) return { line: 'no files on either side: nothing was compared', code: 1 };
+  if (differences === 0) return { line: `identical: ${a.length} files, ${results} results`, code: 0 };
+  return { line: `${differences} differences: ${a.length} files, ${results} results`, code: 1 };
+}
+
 export class DiffArgsError extends Error {
   constructor(message: string) {
     super(message);
@@ -156,12 +164,9 @@ function main(): void {
   const b = fromJsonl(readFileSync(args.b, 'utf8'));
   const lines = diffResults(a, b, args.fields, args.respaced);
   for (const line of lines) console.log(line);
-  const results = a.reduce((n, f) => n + f.results.length, 0);
-  if (lines.length === 0) console.log(`identical: ${a.length} files, ${results} results`);
-  else {
-    console.log(`${lines.length} differences: ${a.length} files, ${results} results`);
-    process.exitCode = 1;
-  }
+  const verdict = diffVerdict(a, b, lines.length);
+  console.log(verdict.line);
+  process.exitCode = verdict.code;
 }
 
 if (import.meta.main) main();

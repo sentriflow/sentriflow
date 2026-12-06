@@ -8,16 +8,17 @@
  * and every corpus file, each engine parses the file and gives the line its context from its own tree
  * (`lineSecretContexts` and `nestedSecretLines`); then `maskSecretText` (T), `maskSecretWords` (W) and the
  * line with the spans of `secretSpans` masked (S) are compared between the two. A difference is
- * `MASKS-LESS` when the head shows some piece of the line more often than the base does, `masks-more`
- * when the base shows a piece the head masks and nothing the other way, and `equal` when both show the
- * same pieces in a different text. Prints key, 1-based line, output and class for each difference, then the
+ * `MASKS-LESS` when the head shows some piece of the line, or part of one (`Exa****` shows `Exa`), more
+ * often than the base does, `masks-more` when the base shows a piece the head masks and nothing the other
+ * way, and `equal` when both show the same pieces in a different text (pieces split as `shownPieces` in
+ * invariants.ts does). Prints key, 1-based line, output and class for each difference, then the
  * counts; exits 1 on any `MASKS-LESS`. Never prints configuration text.
  */
 
 import { resolve } from 'path';
 import type { ConfigNode } from '@sentriflow/core';
 import { REPO_ROOT, corpusFiles, fixtureFiles, loadEngine, parseFile, type CorpusFile, type Engine, type SecretMaskModule } from './full-results';
-import { textLines } from './invariants';
+import { shownPieces, textLines } from './invariants';
 
 export type MaskClass = 'equal' | 'masks-more' | 'MASKS-LESS';
 export type MaskOutput = 'T' | 'W' | 'S';
@@ -36,19 +37,6 @@ export class MaskDiffError extends Error {
     this.name = 'MaskDiffError';
   }
 }
-
-/** The separators between the pieces of a line (as maskSecretWords splits a value). */
-const PIECE_SEPARATORS = /[\s"'`\\;,{}[\]()<>=]+/;
-
-/** How often each piece of `text` is shown, pieces holding the mask left out. */
-export const shownPieces = (text: string, mask: string): Map<string, number> => {
-  const counts = new Map<string, number>();
-  for (const piece of text.split(PIECE_SEPARATORS)) {
-    if (piece === '' || piece.includes(mask)) continue;
-    counts.set(piece, (counts.get(piece) ?? 0) + 1);
-  }
-  return counts;
-};
 
 /** How `head` masks compared with `base`, two masked forms of the same line. */
 export function classify(base: string, head: string, mask: string): MaskClass {
@@ -113,6 +101,9 @@ export function fileMaskDiff(base: Engine, head: Engine, file: CorpusFile): { li
   return { lines: indices.length, differences };
 }
 
+/** The command's exit code: 1 when no corpus file was read or some output masks less at head. */
+export const maskDiffExitCode = (corpusFiles: number, masksLess: number): number => (corpusFiles === 0 || masksLess > 0 ? 1 : 0);
+
 export function parseMaskDiffArgs(argv: string[], env: Record<string, string | undefined> = process.env): { base: string; head: string; cache: string } {
   let base = '';
   let head = REPO_ROOT;
@@ -153,7 +144,7 @@ async function main(): Promise<void> {
       `(${totals.equal} equal, ${totals['masks-more']} masks-more, ${totals['MASKS-LESS']} MASKS-LESS)`
   );
   if (corpus.length === 0) console.error('no corpus files were read: run scripts/corpus/fetch.ts first');
-  if (corpus.length === 0 || totals['MASKS-LESS'] > 0) process.exitCode = 1;
+  process.exitCode = maskDiffExitCode(corpus.length, totals['MASKS-LESS']);
 }
 
 if (import.meta.main) await main();
