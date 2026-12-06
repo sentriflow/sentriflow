@@ -20,8 +20,11 @@ import type {
 
 import {
   ALL_RULES,
+  canonicalPath,
   fileSuppressionEntry,
   lineSuppressionEntry,
+  owningWorkspaceFolder,
+  reasonProblem,
   suppressionFileValue,
   sameSuppressionEntry,
 } from './suppressionHelpers';
@@ -114,10 +117,16 @@ export class SuppressionManager implements vscode.Disposable {
   // Suppression files
   // -------------------------------------------------------------------------
 
-  /** Suppression file for a document, or undefined outside any workspace folder. */
+  /**
+   * Suppression file for a document, or undefined outside any workspace
+   * folder. The folder is chosen as Suppress... in the Explorer chooses it
+   * (`owningWorkspaceFolder`), so both use the same file.
+   */
   getSuppressionFileFor(uri: vscode.Uri): string | undefined {
-    const folder = vscode.workspace.getWorkspaceFolder(uri);
-    return folder ? this._store.locate(folder.uri.fsPath) : undefined;
+    if (uri.scheme !== 'file') return undefined;
+    const roots = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
+    const root = owningWorkspaceFolder(uri.fsPath, roots);
+    return root === undefined ? undefined : this._store.locate(root);
   }
 
   /** Suppression file of a workspace folder, given its path. */
@@ -209,12 +218,12 @@ export class SuppressionManager implements vscode.Disposable {
     reason: string,
     build: (file: string) => SuppressionFileEntry
   ): SuppressionResult {
-    if (reason.trim() === '') {
-      return { success: false, error: 'A reason is required' };
-    }
+    const invalid = reasonProblem(reason);
+    if (invalid) return { success: false, error: invalid };
     const suppressionFile = this.getSuppressionFileFor(uri);
+    // real paths, as the CLI matches them
     const file = suppressionFile
-      ? suppressionFileValue(suppressionFile, uri.fsPath)
+      ? suppressionFileValue(canonicalPath(suppressionFile), canonicalPath(uri.fsPath))
       : undefined;
     if (!suppressionFile || file === undefined) {
       return {
@@ -241,9 +250,8 @@ export class SuppressionManager implements vscode.Disposable {
     ruleIds: readonly string[],
     reason: string
   ): SuppressionResult & { added: number; existing: number; failed: string[] } {
-    if (reason.trim() === '') {
-      return { success: false, error: 'A reason is required', added: 0, existing: 0, failed: [] };
-    }
+    const invalid = reasonProblem(reason);
+    if (invalid) return { success: false, error: invalid, added: 0, existing: 0, failed: [] };
     const ids = ruleIds.some((id) => id.trim() === ALL_RULES)
       ? [ALL_RULES]
       : ruleIds.filter((id, i) => ruleIds.findIndex((o) => o.toUpperCase() === id.toUpperCase()) === i);

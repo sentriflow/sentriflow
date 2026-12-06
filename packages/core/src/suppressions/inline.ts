@@ -98,6 +98,14 @@ export interface ParseInlineDirectivesOptions {
    * already have to avoid parsing twice (it is parsed here otherwise).
    */
   ast?: readonly ConfigNode[];
+  /**
+   * Upper-case ids of every rule the caller can run. When given, each rule id
+   * of a directive whose base id (before `:word`) is not in the set gets the
+   * warning `line N: unknown rule ID "<id>" in sentriflow-<kind>`: the
+   * directive is still returned, but that id matches nothing, so it is most
+   * likely a typo or a rule that is not loaded.
+   */
+  knownRuleIds?: ReadonlySet<string>;
 }
 
 /**
@@ -192,18 +200,48 @@ export function idsClosedByEnable(enableIds: readonly string[], openIds: Iterabl
   return [...closed];
 }
 
-/** Warns about `sentriflow-disable` without `sentriflow-enable` and vice versa. */
-function rangeWarnings(directives: readonly InlineDirective[]): string[] {
+/** The rule id of a directive id: `RULE` of `RULE:word`. */
+function baseRuleId(id: string): string {
+  const colon = id.indexOf(':');
+  return colon === -1 ? id : id.slice(0, colon);
+}
+
+/** `line N: unknown rule ID ...` for each rule id of `d` outside `known`, once per id. */
+function unknownIdWarnings(
+  d: Pick<InlineDirective, 'kind' | 'ruleIds' | 'line'>,
+  known: ReadonlySet<string> | undefined
+): string[] {
+  if (known === undefined) return [];
+  const unknown = new Set<string>();
+  for (const id of d.ruleIds) {
+    const base = baseRuleId(id);
+    if (!known.has(base)) unknown.add(base);
+  }
+  return [...unknown].map((id) => `line ${d.line + 1}: unknown rule ID "${id}" in sentriflow-${d.kind}`);
+}
+
+/**
+ * Warns about `sentriflow-disable` without `sentriflow-enable` and vice
+ * versa. Every id takes part in the matching, as without `known`; ids
+ * outside `known` are only left out of the warnings, which report them as
+ * unknown already.
+ */
+function rangeWarnings(directives: readonly InlineDirective[], known: ReadonlySet<string> | undefined): string[] {
   const warnings: string[] = [];
   const open = new Map<string, InlineDirective>();
+  const reported = (ids: readonly string[]): string[] =>
+    known === undefined ? [...ids] : ids.filter((id) => known.has(baseRuleId(id)));
   for (const d of directives) {
     if (d.kind === 'disable') {
       for (const id of d.ruleIds) if (!open.has(id)) open.set(id, d);
     } else if (d.kind === 'enable') {
       const ids = idsClosedByEnable(d.ruleIds, open.keys());
       const unmatched = d.ruleIds.filter((id) => idsClosedByEnable([id], open.keys()).length === 0);
-      if (ids.length === 0 || unmatched.length > 0) {
-        const what = unmatched.length > 0 ? ` ${unmatched.join(', ')}` : '';
+      const named = reported(unmatched);
+      // a bare enable that closes nothing, or named ids that close nothing
+      const bareAlone = d.ruleIds.length === 0 && ids.length === 0;
+      if (bareAlone || named.length > 0) {
+        const what = named.length > 0 ? ` ${named.join(', ')}` : '';
         warnings.push(`line ${d.line + 1}: sentriflow-enable${what} has no matching sentriflow-disable`);
       }
       for (const id of ids) open.delete(id);
@@ -212,8 +250,10 @@ function rangeWarnings(directives: readonly InlineDirective[]): string[] {
   const unclosed = new Map<InlineDirective, string[]>();
   for (const [id, d] of open) unclosed.set(d, [...(unclosed.get(d) ?? []), id]);
   for (const [d, ids] of unclosed) {
+    const named = reported(ids);
+    if (named.length === 0) continue;
     warnings.push(
-      `line ${d.line + 1}: sentriflow-disable ${ids.join(', ')} has no matching sentriflow-enable; it applies to the end of the file`
+      `line ${d.line + 1}: sentriflow-disable ${named.join(', ')} has no matching sentriflow-enable; it applies to the end of the file`
     );
   }
   return warnings;
@@ -298,7 +338,9 @@ export function parseInlineDirectives(
         );
         continue;
       }
-      directives.push({ kind: parsed.kind, ruleIds: parsed.ruleIds, reason: parsed.reason, line: i });
+      const directive: InlineDirective = { kind: parsed.kind, ruleIds: parsed.ruleIds, reason: parsed.reason, line: i };
+      directives.push(directive);
+      warnings.push(...unknownIdWarnings(directive, options.knownRuleIds));
       continue;
     }
 
@@ -319,13 +361,15 @@ export function parseInlineDirectives(
           `line ${i + 1}: only sentriflow-disable-line may trail a configuration line (found sentriflow-${parsed.kind})`
         );
       } else {
-        directives.push({ kind: 'disable-line', ruleIds: parsed.ruleIds, reason: parsed.reason, line: i });
+        const directive: InlineDirective = { kind: 'disable-line', ruleIds: parsed.ruleIds, reason: parsed.reason, line: i };
+        directives.push(directive);
+        warnings.push(...unknownIdWarnings(directive, options.knownRuleIds));
       }
       break;
     }
   }
 
-  warnings.push(...rangeWarnings(directives));
+  warnings.push(...rangeWarnings(directives, options.knownRuleIds));
 
   const nextLineTargets = new Map<number, number>();
   for (const d of directives) {

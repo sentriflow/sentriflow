@@ -8,6 +8,7 @@ import { tmpdir } from 'os';
 import { join, resolve, sep } from 'path';
 
 const entry = resolve(import.meta.dir, '../index.ts');
+const WINDOWS_REJECTS_NAMES = process.platform === 'win32'; // Windows file names cannot hold * ? \
 const root = mkdtempSync(join(tmpdir(), 'suppress-'));
 
 // r1.cfg fails NET-AAA-003 (error) on line 2 ("enable password cisco"), and no other error rule
@@ -489,7 +490,7 @@ describe('names with glob characters (escaped entries)', () => {
     return counts;
   }
 
-  test('escaped folder and file names hide findings at that path only', () => {
+  test.skipIf(WINDOWS_REJECTS_NAMES)('escaped folder and file names hide findings at that path only', () => {
     const dir = makeProject('globnames', {
       '.sentriflow-suppressions.json': suppressionFile([
         { ruleId: '*', file: 'a\\?/**', reason: 'lab' },
@@ -513,7 +514,7 @@ describe('names with glob characters (escaped entries)', () => {
     }
   });
 
-  test('an unescaped hand-written entry behaves as before (? and * are wildcards)', () => {
+  test.skipIf(WINDOWS_REJECTS_NAMES)('an unescaped hand-written entry behaves as before (? and * are wildcards)', () => {
     const dir = makeProject('globnames-raw', {
       '.sentriflow-suppressions.json': suppressionFile([{ ruleId: '*', file: 'a?/**', reason: 'lab' }]),
       'a?/y.cfg': MANY,
@@ -526,7 +527,7 @@ describe('names with glob characters (escaped entries)', () => {
     expect((counts['abc/y.cfg'] ?? 0) > 1).toBe(true);
   });
 
-  test('on POSIX a backslash in a file name is part of the name', () => {
+  test.skipIf(WINDOWS_REJECTS_NAMES)('on POSIX a backslash in a file name is part of the name', () => {
     const files = { 'a\\b.cfg': MANY, 'a/x.cfg': MANY };
     // a folder entry for a/ does not reach the root file named a\b.cfg
     const folder = makeProject('backslash-folder', {

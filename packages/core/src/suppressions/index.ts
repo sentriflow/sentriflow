@@ -12,6 +12,7 @@ export {
 export {
   loadSuppressionFile,
   formatSuppressionFile,
+  isUsableReason,
   updateSuppressionFileText,
   SuppressionFileError,
   SUPPRESSION_FILE_NAME,

@@ -27,6 +27,7 @@ import type {
   VendorSchema,
 } from '@sentriflow/core';
 import {
+  canonicalPath,
   matchLineEndings,
   relativeToSuppressionFile,
   sameSuppressionEntry,
@@ -179,7 +180,8 @@ export class SuppressionFileStore {
   /**
    * Applies inline directives (always) and the suppression file's active
    * entries (when the document lies under the file's directory), exactly as
-   * the CLI does for the same file.
+   * the CLI does for the same file: both paths are compared after symbolic
+   * links are resolved, so entries name and match real paths.
    */
   apply(
     results: RuleResult[],
@@ -198,7 +200,7 @@ export class SuppressionFileStore {
     let file: SuppressionFileEntry[] | undefined;
     let filePath: string | undefined;
     if (doc.suppressionFile && doc.absPath) {
-      filePath = relativeToSuppressionFile(doc.suppressionFile, doc.absPath);
+      filePath = relativeToSuppressionFile(canonicalPath(doc.suppressionFile), canonicalPath(doc.absPath));
       if (filePath !== undefined) file = this.load(doc.suppressionFile).active;
     }
     return applySuppressions(results, { inline, file, filePath, sourceText: doc.text });

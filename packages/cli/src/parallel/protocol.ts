@@ -28,6 +28,8 @@ export interface ScanWorkerInit {
     /** Run start time (ms), so suppression expiry is judged at the same instant. */
     now: number;
   };
+  /** Upper-case ids of every rule the run can load, for unknown ids in inline directives. */
+  knownRuleIds: string[];
   settings: ScanSettings;
   /**
    * False when the output shows no passed results (human, SARIF without

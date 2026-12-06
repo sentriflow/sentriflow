@@ -31,9 +31,9 @@
  * (core's parseInlineDirectives and applySuppressions); there is no suppression
  * file in the browser. `suppressed` counts the findings they hid; those are
  * not listed. `directiveWarnings` are the warnings parseInlineDirectives
- * returns for malformed or misplaced directives, the ones the CLI prints: core
- * words each as "line N: ...", split here into `lines: [N]` and the `message`
- * that follows.
+ * returns for malformed or misplaced directives and for rule ids that no
+ * built-in rule has, the ones the CLI prints: core words each as
+ * "line N: ...", split here into `lines: [N]` and the `message` that follows.
  *
  * Older releases return none of `confidence`, `parserWarnings`,
  * `directiveWarnings` and `suppressed` (the site can build its playground from
@@ -85,6 +85,9 @@ export type ScanOutcome =
     }
   | { vendor: null; confidence: 'none'; parserWarnings: []; directiveWarnings: []; findings: []; suppressed?: undefined; reason: string };
 
+/** Upper-case ids of the built-in rules, for unknown ids in inline directives. */
+const KNOWN_RULE_IDS: ReadonlySet<string> = new Set(allRules.map((r) => r.id.toUpperCase()));
+
 /** Core words every inline-directive warning "line N: message" (N 1-based). */
 function directiveWarning(text: string): DirectiveWarning {
   const m = /^line (\d+): ([\s\S]*)$/.exec(text);
@@ -109,7 +112,8 @@ export function scanConfig(content: string, vendorId?: string): ScanOutcome {
   const nodes = parser.parse(content);
   const parserWarnings = parser.getWarnings().map((w) => ({ code: w.code, lines: w.lines.map((line) => line + 1) }));
   const findings: BrowserFinding[] = [];
-  const inline = parseInlineDirectives(content, vendor, { ast: nodes });
+  // every built-in rule of every vendor: a directive for another platform's rule is not a typo
+  const inline = parseInlineDirectives(content, vendor, { ast: nodes, knownRuleIds: KNOWN_RULE_IDS });
   const directiveWarnings = inline.warnings.map(directiveWarning);
   const { kept, suppressed } = applySuppressions(new RuleEngine().run(nodes, rules), { inline });
   for (const r of kept) {

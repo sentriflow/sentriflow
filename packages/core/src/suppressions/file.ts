@@ -93,6 +93,15 @@ function nonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+/**
+ * Whether a suppression reason says something: it holds at least one letter or
+ * digit. A reason of punctuation or invisible characters (zero-width space,
+ * soft hyphen, word joiner) explains nothing to a reviewer.
+ */
+export function isUsableReason(reason: string): boolean {
+  return /[\p{L}\p{N}]/u.test(reason);
+}
+
 function validateEntry(
   raw: unknown,
   index: number,
@@ -111,6 +120,8 @@ function validateEntry(
   if (!nonEmptyString(raw.file)) problems.push(`${at}.file must be a non-empty string`);
   if (!nonEmptyString(raw.reason)) {
     problems.push(`${at}.reason is required and must be a non-empty string`);
+  } else if (!isUsableReason(raw.reason)) {
+    problems.push(`${at}.reason must contain a letter or digit`);
   }
   if (
     raw.line !== undefined &&
