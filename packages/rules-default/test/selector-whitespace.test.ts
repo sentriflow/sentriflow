@@ -17,6 +17,7 @@ import {
 } from '../src/cisco/ios-rules';
 import { CumulusBgpRouterId, CumulusBgpNeighbors } from '../src/cumulus/cumulus-rules';
 import { AntivirusProfileRequired } from '../src/fortinet/fortigate-rules';
+import { VtyAaaRequired } from '../src/huawei/vrp-rules';
 import { InterfaceDescriptionRequired } from '../src/common/network-rules';
 import { failures } from './helpers/rule-test';
 
@@ -77,6 +78,7 @@ describe('respaced text gets the results of the text as written', () => {
     ['CISCO-SEC-001', CiscoSecretStorage, 'crypto keyring KR1\n pre-shared-key address 192.0.2.9 key S3cret-Example\n', CiscoIOSSchema],
     ['CUM-BGP-001', CumulusBgpRouterId, 'router bgp 65000 vrf VRF1\n bgp router-id 192.0.2.1\n neighbor 192.0.2.2 remote-as 65001\n', getVendor('cumulus-linux')],
     ['CUM-BGP-002', CumulusBgpNeighbors, 'router bgp 65000\n bgp router-id 192.0.2.1\n neighbor 192.0.2.2 remote-as 65001\n', getVendor('cumulus-linux')],
+    ['HUAWEI-VTY-001', VtyAaaRequired, 'user-interface vty 0 4\n authentication-mode aaa\n protocol inbound ssh\n', getVendor('huawei-vrp')],
     ['FGT-PROF-001', AntivirusProfileRequired, 'config antivirus profile\n    edit "default"\n        set comment "Scan files"\n    next\nend\n', getVendor('fortinet-fortigate')],
   ];
   for (const [id, rule, text, vendor] of cases) {
