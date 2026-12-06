@@ -1,8 +1,8 @@
-title: "Each `bgp` process should have a `graceful-restart` line"
+title: "Each bgp process should have a graceful-restart line"
 checks: |
-  Reads each `bgp <number>` block on Huawei VRP (Versatile Routing Platform). When no line anywhere below it starts with `graceful-restart`, address family views such as `ipv4-family unicast` or `ipv4-family vpn-instance` included, the `bgp` line gets an `info` finding. Words after it, such as a timer, are not read. `undo graceful-restart` does not count, and nor does a line for one peer, such as `peer <address> graceful-restart`.
+  Reads each `bgp <number>` block on Huawei VRP (Versatile Routing Platform). When no line anywhere below it starts with `graceful-restart`, address family views such as `ipv4-family unicast` or `ipv4-family vpn-instance` included, the `bgp` line gets an `info` finding, marked absent. Words after it, such as a timer, are not read. `undo graceful-restart` does not count, and nor does a line for one peer, such as `peer <address> graceful-restart`.
 
-  The `graceful-restart` command, which the rule's fix text gives, does not appear in the Huawei guides read for these pages, whose configuration guides have no chapter on BGP (Border Gateway Protocol), so its form here rests on the rule's code. None of those guides says whether BGP graceful restart is on or off by default.
+  The `graceful-restart` command, which the rule's fix text gives, appears neither in Huawei's Security Hardening Guide for S series switches (Issue 24) nor in Huawei's V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide), which have no chapter on BGP (Border Gateway Protocol), so its form here rests on the rule's code. None of those guides says whether BGP graceful restart is on or off by default.
 why: |
   RFC 4724 explains that when BGP (Border Gateway Protocol) restarts on a router without graceful restart, its peers see the session drop and come back, a "routing flap". The flap makes routers recompute routes, exchange updates and change their forwarding tables for no lasting gain, and it can spread to other routing domains. While it lasts, traffic can be dropped or loop for a short time, and the control planes of the routers involved spend resources on it.
 

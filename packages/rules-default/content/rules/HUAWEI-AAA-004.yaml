@@ -3,7 +3,11 @@ checks: |
   Reads each `hwtacacs-server template` block on Huawei VRP (Versatile Routing Platform), the settings of an HWTACACS (Huawei Terminal Access Controller Access Control System) server, and passes it when one of its `hwtacacs-server authentication`, `authorization` or `accounting` server lines carries the `secondary` keyword. Otherwise the template gets a `warning` at its first line, and so does a template with no server lines.
 
   One secondary server of any of the three kinds is enough: a template whose only `secondary` is on an authorisation line passes, though it has no secondary authentication server. The rule does not check that the secondary server differs from the primary one.
+
+  The HWTACACS example in Huawei's Security Hardening Guide for S series switches (Issue 24) creates template `test1` and sets only its shared key, with `hwtacacs-server shared-key cipher <key>` and no server line, and the rule gives that template the `warning` (p. 42). Huawei's V200R024C10 Web-based Configuration Guide for the S5700 and S6700 has fields for a primary, a secondary, a third and a fourth server for each HWTACACS authentication, authorisation or accounting server it creates (pp. 323-325). Neither guide gives a reason to configure a secondary server.
 sources:
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): HWTACACS user management security, p. 42"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
+  - title: "Huawei S5700 and S6700 Web-based Configuration Guide (V200R024C10): HWTACACS, pp. 320-325"
+    url: https://support.huawei.com/enterprise/en/doc/EDOC1100457606
 topic: aaa-server-redundancy

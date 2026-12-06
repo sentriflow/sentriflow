@@ -1,4 +1,4 @@
-title: "HWTACACS server templates should have a shared key stored with `cipher`"
+title: "HWTACACS server templates should have a shared key stored with cipher"
 checks: |
   Reads each `hwtacacs-server template` block on Huawei VRP (Versatile Routing Platform), the settings of an HWTACACS (Huawei Terminal Access Controller Access Control System) server. Any line of the block where `shared-key` is followed by a word other than `cipher`, such as `hwtacacs-server authentication 192.0.2.10 shared-key Example-Key-1`, is an `error` at that line.
 

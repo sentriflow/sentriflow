@@ -1,4 +1,4 @@
-title: "A CPU defence policy should enable attack source tracing with `auto-defend enable`"
+title: "A CPU defence policy should enable attack source tracing with auto-defend enable"
 checks: |
   Reads each `cpu-defend policy <name>` block on Huawei VRP (Versatile Routing Platform), an attack defence policy that protects the switch's CPU (central processing unit). A block with an `undo auto-defend enable` line is a `warning` at its first line, wherever that line stands in the block, even before an `auto-defend enable` line. Otherwise a block with `auto-defend enable` passes, and a block with neither line gets an `info` finding at its first line, marked absent, whose message asks for `auto-defend enable` and says that the default is not verified. Other `auto-defend` lines, such as `auto-defend threshold`, are not read, and neither is whether the policy is applied with `cpu-defend-policy <name>`.
 

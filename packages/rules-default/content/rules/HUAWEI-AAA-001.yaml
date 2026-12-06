@@ -1,4 +1,4 @@
-title: "Each local user should have a password that is not set with `password simple`"
+title: "Each local user should have a password that is not set with password simple"
 checks: |
   Reads the `local-user` lines on Huawei VRP (Versatile Routing Platform), which give each attribute of a local user on a line of its own, such as `local-user admin1 password irreversible-cipher <password>` and `local-user admin1 privilege level 15`. A `password simple` line is an `error` at that line. A user none of whose lines sets a password gets one `warning`, at its first line: "Local user does not have a password configured." A `password` line followed by none of `simple`, `cipher` and `irreversible-cipher` gets the same `warning` at that line. User names are compared with their case kept.
 

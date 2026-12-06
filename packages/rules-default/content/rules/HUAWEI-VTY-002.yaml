@@ -1,4 +1,4 @@
-title: "VTY user interfaces should not allow Telnet and should set `protocol inbound ssh`"
+title: "VTY user interfaces should not allow Telnet and should set protocol inbound ssh"
 checks: |
   Reads each virtual type terminal (VTY) user interface on Huawei VRP (Versatile Routing Platform), `user-interface vty <first> [<last>]`. The first line that contains `protocol inbound telnet`, or reads exactly `protocol inbound all`, is an `error` at that line: with either value, Telnet users can log in (Huawei's V200R024C10 Basic Configuration guide for the S5700 and S6700, p. 233). Otherwise a block without a line that reads exactly `protocol inbound ssh` gets a `warning` at its first line: "VTY lines do not have explicit SSH protocol configured."
 
