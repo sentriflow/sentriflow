@@ -1,6 +1,6 @@
 title: "SNMP communities must not be named public or private"
 checks: |
-  Reads the `snmp` stanza on Juniper Junos. Each `community` named `public` or `private`, in any letter case, is an `error`, one finding per community. The message masks the name.
+  Reads the `snmp` stanza on Juniper Junos. Each `community` named `public` or `private`, in any letter case, is an `error`, one finding per community. The message names the community in lower case.
 
   SNMPv1 and v2c communities in general are reported by JUN-MGMT-005.
 why: |
