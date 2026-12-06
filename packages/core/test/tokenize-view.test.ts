@@ -2,12 +2,16 @@
 // The masker's tokenizer is a view of the line lexer: its words are the words
 // of `scanWords`, in the masker's comparison form. Its answers are checked
 // against the 0.16.0 tokenizer (test/helpers/scanners-0.16.0.ts) on every
-// fixture line and on generated lines, so masking is unchanged (decision 0014).
+// fixture line, on generated lines, on every UTF-16 code unit and on every
+// surrogate pair split by a quote. Masking is security behaviour: these tests
+// only add cases, and a word that compares differently can change what is
+// masked, as the last cases show.
 
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { tokenize } from '../src/engine/secretMask';
+import { maskSecretText, secretSpans, secretValueOffset, tokenize } from '../src/engine/secretMask';
+import { RuleEngine, SchemaAwareParser, getVendor, sanitizeConfig, type IRule } from '../src/index';
 import * as old from './helpers/scanners-0.16.0';
 
 const FIXTURES = join(import.meta.dir, 'fixtures');
@@ -38,7 +42,7 @@ const random = (seed: number): (() => number) => {
 const ALPHABET = [
   ' ', '\t', '\n', '\r', '\v', '\f', '\u00A0', '\u3000', '\u1680', '\u2028', '\uFEFF',
   '"', "'", ';', '{', 'a', 'B', '-', '1', '\u0001', '\u0130',
-  '\u03A3', '\u03A3', '\u03C3', '\u0391', '\u0301', '.', ':',
+  '\u03A3', '\u03A3', '\u03C3', '\u0391', '\u0301', '.', ':', '\uD801', '\uDC00', '\uDC28',
 ];
 
 const generatedLines = (count: number, seed: number): string[] => {
@@ -61,24 +65,26 @@ const differences = (lines: readonly string[]): string[] => {
   return out;
 };
 
-/** The source of `tokenize` and of the functions it calls in the module. */
+/** The source of `tokenize` and of `tokenWord`, the function it calls in the module. */
 const tokenizeSource = (): { module: string; body: string } => {
   const module = readFileSync(SECRET_MASK_SOURCE, 'utf8');
-  const from = module.indexOf('export const tokenize = ');
+  const from = module.indexOf('const tokenWord = ');
   const to = module.indexOf('\n// ----', from);
   return { module, body: from < 0 || to < 0 ? '' : module.slice(from, to) };
 };
 
 describe('tokenize is the lexer\'s scan', () => {
-  test('secretMask.ts calls scanWords and holds no scanning loop of its own in tokenize', () => {
+  test('secretMask.ts calls scanWords and holds no scanning loop of its own in tokenize or tokenWord', () => {
     const { module, body } = tokenizeSource();
     expect(/import \{[^}]*\bscanWords\b[^}]*\} from '\.\.\/parser\/lexLine'/.test(module)).toBe(true);
     expect(body).not.toBe('');
+    expect(body).toContain('export const tokenize = ');
     expect(body).toContain('scanWords(line)');
-    // the words are found by the lexer: no loop over the line's characters
-    expect(body).not.toMatch(/for \(let i = 0; i < line\.length/);
+    // the words are found by the lexer: no loop over the line's characters, no separator test, no quote state
+    expect(body).not.toMatch(/for \(let i\b/);
     expect(body).not.toMatch(/line\.charCodeAt/);
     expect(body).not.toMatch(/\bquote = /);
+    expect(body).not.toMatch(/=== 32\b|>= 9\b|<= 13\b|=== 34\b|=== 39\b/);
   });
 });
 
@@ -133,6 +139,72 @@ describe('tokenize equals the 0.16.0 tokenizer', () => {
     const run = ';'.repeat(16 * 1024);
     for (const line of [run, `${run}x;`, `hostname ${run}x;`, `"${run}`, `key ${run}`]) {
       expect(tokenize(line)).toEqual(old.tokenize(line));
+    }
+  });
+});
+
+describe('a surrogate pair split by a quote stays apart, as in 0.16.0', () => {
+  test('the smallest case', () => {
+    const line = '\uD801"\uDC00"';
+    expect(tokenize(line)).toEqual(old.tokenize(line));
+    // U+10400 as written: two lone surrogates in the line, which have no lower case
+    expect(tokenize(line)[0]?.word).toBe('\uD801\uDC00');
+  });
+
+  test('every high surrogate before every low surrogate, a quote between them', () => {
+    const lines: string[] = [];
+    for (let h = 0xd800; h <= 0xdbff; h++) {
+      const high = String.fromCharCode(h);
+      for (let l = 0xdc00; l <= 0xdfff; l++) {
+        const low = String.fromCharCode(l);
+        lines.push(`${high}"${low}"`);
+        // the astral letters with a lower case are in plane 1 (high surrogates U+D800 to U+D83F)
+        if (h <= 0xd83f) lines.push(`"${high}"${low}`, `${high}''${low}`, `${high}'${low}'`);
+      }
+    }
+    expect(differences(lines).slice(0, 10)).toEqual([]);
+  });
+});
+
+describe('a word whose surrogates a quote splits masks as in 0.16.0', () => {
+  // the nested line password compares its words with each other: the two first words read equal here
+  const line = 'password user-name \uD801"\uDC00"\u03A3 Hunter2x \uD801"\uDC00"\u03C3';
+  const context = { nested: true };
+  const MASKED = 'password user-name ****';
+
+  test('maskSecretText, secretSpans and secretValueOffset', () => {
+    expect(maskSecretText(line, context)).toBe(MASKED);
+    expect(secretSpans(line, context).map((s) => [s.start, s.end])).toEqual([
+      [19, 24],
+      [25, 33],
+      [34, 39],
+    ]);
+    expect(secretValueOffset(line, context)).toBe(19);
+  });
+
+  test('a lower-case astral letter is not the same word as a split capital', () => {
+    const shown = 'password user-name \uD801\uDC28 Hunter2x \uD801"\uDC00"';
+    expect(maskSecretText(shown, context)).toBe('password user-name \uD801\uDC28 ****');
+    expect(secretValueOffset(shown, context)).toBe(22);
+  });
+
+  test('a result node id and the sanitiser, keepText false and true', () => {
+    const text = `line vty 0 4\n ${line}\n`;
+    const nodes = new SchemaAwareParser({ vendor: getVendor('cisco-ios') }).parse(text);
+    const echo: IRule = {
+      id: 'T-ECHO-001',
+      selector: 'password',
+      metadata: { level: 'warning', obu: 'test', owner: 'test' },
+      check: (node) => ({ passed: false, message: node.id, ruleId: 'T-ECHO-001', nodeId: node.id, level: 'warning', loc: node.loc }),
+    };
+    const results = new RuleEngine().run(nodes, [echo]);
+    expect(results.map((r) => r.nodeId)).toEqual([MASKED]);
+    // the message masks the line's secret pieces wherever they stand
+    expect(results.map((r) => r.message)).toEqual(['password user-name ****"****"**** **** ****"****"****']);
+    for (const keepText of [false, true]) {
+      expect(sanitizeConfig(text, { vendorId: 'cisco-ios', keepText }).text).toBe(
+        'line vty 0 4\n password user-name sfsecret-1 sfsecret-2 sfsecret-3\n'
+      );
     }
   });
 });

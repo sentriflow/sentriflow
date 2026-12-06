@@ -51,13 +51,14 @@ const asciiLower = (s: string): string => (s.includes('\u0130') ? s.replace(/[A-
 
 /**
  * A word's comparison form: lower case, no quote character, no trailing run
- * of `;` and `{`. A word holding a capital sigma is lowered as written, its
- * quotes included: `toLowerCase` lowers that letter by its neighbours (final
- * sigma), and a quote is one.
+ * of `;` and `{`. A word the lexer removed quotes from is lowered as written,
+ * quotes included, and the quotes removed after: a quote changes how
+ * `toLowerCase` reads its neighbours (a capital sigma before it is final; lone
+ * surrogates on its two sides are not one character).
  */
 const tokenWord = (line: string, w: Word): string => {
-  let word = (w.text.includes('\u03A3') ? line.slice(w.start, w.end) : w.text).toLowerCase();
-  // a quote of the other kind inside a quoted word is in `text`
+  // `text` is shorter than the word's span exactly when quotes were removed
+  let word = (w.text.length === w.end - w.start ? w.text : line.slice(w.start, w.end)).toLowerCase();
   if (word.includes('"') || word.includes("'")) word = word.replace(/["']/g, '');
   // cut by index: a `[;{]+$` pattern backtracks on a long run (quadratic)
   let cut = word.length;
