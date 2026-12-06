@@ -793,6 +793,17 @@ export class SchemaAwareParser {
     // line cannot move where a banner ends
     const search = new LineSearch(rawLines);
     const unterminated: number[] = [];
+    const guessed: number[] = [];
+    // Where the text of a banner without an end delimiter stops: a blank
+    // line, a comment line, or an unindented line that opens a block
+    const endsText = (j: number): boolean => {
+      const sanitized = sanitizeText(lines[j] ?? '');
+      return (
+        sanitized.length === 0 ||
+        this.isComment(sanitized) ||
+        (!/^\s/.test(rawLines[j] ?? '') && this.getBlockStarterDepth(sanitized) >= 0)
+      );
+    };
     let afterSeparator = false;
     let afterDelimiter = false;
     const delimiter = this.vendor.delimiterEndsBlocks ? this.vendor.sectionDelimiter : undefined;
@@ -815,11 +826,13 @@ export class SchemaAwareParser {
 
       if (shortened.has(i)) this.longLines.push(this.options.startLine + i);
       const indent = originalLine.search(/\S|$/);
-      const opaque = this.findOpaqueBlock(rawLines, i, indent, search);
-      if (opaque?.terminated === false) {
+      const opaque = this.findOpaqueBlock(rawLines, i, indent, search, endsText);
+      if (opaque?.guessed) {
+        guessed.push(this.options.startLine + i);
+      } else if (opaque?.terminated === false) {
         unterminated.push(this.options.startLine + i);
       }
-      const endIndex = opaque?.terminated ? opaque.endIndex : i;
+      const endIndex = opaque?.terminated || opaque?.guessed ? opaque.endIndex : i;
 
       const blockStarterDepth = this.getBlockStarterDepth(sanitizedLine);
       lineContexts.push({
@@ -850,6 +863,15 @@ export class SchemaAwareParser {
           `${unterminated.length} banner or other free-text block(s) have no end delimiter; ` +
           `the lines after them were parsed as configuration (${formatLineList(unterminated)})`,
         lines: unterminated,
+      });
+    }
+    if (guessed.length > 0) {
+      this.warnings.push({
+        code: 'UNTERMINATED_BLOCK',
+        message:
+          `${guessed.length} banner(s) whose first line holds only the delimiter have no end delimiter; ` +
+          `their text was read up to the next blank line, comment line or block (${formatLineList(guessed)})`,
+        lines: guessed,
       });
     }
 
@@ -1135,14 +1157,16 @@ export class SchemaAwareParser {
    * Matches the vendor's free-text blocks (banners, certificates) at line
    * `start` and finds where the block ends. Returns undefined when the line
    * does not start one. An unterminated block is reported with
-   * `terminated: false` and must be treated as a single line.
+   * `terminated: false` and must be treated as a single line, unless it is
+   * `guessed` (see findDelimitedEnd): then it ends at `endIndex`.
    */
   private findOpaqueBlock(
     lines: string[],
     start: number,
     indent: number,
-    search: LineSearch
-  ): { endIndex: number; terminated: boolean } | undefined {
+    search: LineSearch,
+    endsText: (index: number) => boolean
+  ): { endIndex: number; terminated: boolean; guessed?: boolean } | undefined {
     const defs = this.vendor.opaqueBlocks;
     if (!defs) return undefined;
 
@@ -1154,7 +1178,7 @@ export class SchemaAwareParser {
       if (def.end === 'delimiter' || def.end === 'delimiter-line') {
         const rest = firstLine.slice(match.index + match[0].length);
         return def.end === 'delimiter'
-          ? findDelimitedEnd(lines, start, rest, search, def.escape)
+          ? findDelimitedEnd(lines, start, rest, search, def.escape, endsText)
           : findDelimiterLineEnd(start, rest, search);
       }
       return findTerminatedEnd(lines, start, def, indent, search);
@@ -1419,14 +1443,19 @@ function withCaretC(line: string): string {
 /**
  * Finds the line that closes a delimited block (IOS `banner motd ^C ... ^C`).
  * `rest` is the first line's text after the statement keywords.
+ *
+ * When no line closes the block and the first line holds nothing after its
+ * delimiter (`banner login ^C`), the lines after it are the banner's text up
+ * to the first line for which `endsText` is true: the block is `guessed`.
  */
 function findDelimitedEnd(
   lines: string[],
   start: number,
   rest: string,
   search: LineSearch,
-  escape?: string
-): { endIndex: number; terminated: boolean } {
+  escape: string | undefined,
+  endsText: (index: number) => boolean
+): { endIndex: number; terminated: boolean; guessed?: boolean } {
   const text = rest.trimStart();
   const first = text[0];
   const single = { endIndex: start, terminated: true };
@@ -1446,6 +1475,12 @@ function findDelimitedEnd(
       holdsDelimiter(withCaretC(line), delimiter, escape)
     );
     if (endIndex >= 0) return { endIndex, terminated: true };
+  }
+  const opener = candidates[0] ?? first;
+  if (text.slice(opener.length).trim() === '') {
+    let end = start + 1;
+    while (end < lines.length && !endsText(end)) end++;
+    return { endIndex: end - 1, terminated: false, guessed: true };
   }
   return { endIndex: start, terminated: false };
 }
