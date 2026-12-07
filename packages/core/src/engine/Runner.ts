@@ -211,31 +211,46 @@ export class RuleEngine {
       getSymbols: () => doc.memo(symbolsFact),
     };
 
-    const failed = (rule: IRule, node: ConfigNode, error: unknown): void => {
-      results.push({
-        passed: false,
-        message: `Rule execution error: ${error instanceof Error ? error.message : String(error)}`,
-        ruleId: rule.id,
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      });
-      checked.push(node);
-    };
+    const failed = (rule: IRule, node: ConfigNode, error: unknown): RuleResult => ({
+      passed: false,
+      message: `Rule execution error: ${error instanceof Error ? error.message : String(error)}`,
+      ruleId: rule.id,
+      nodeId: node.id,
+      level: 'error',
+      loc: node.loc,
+    });
 
-    // Config-scope rules, resolved to their anchors once per run: a rule
-    // whose anchor gives no node of this document is not called, and one
-    // whose anchor throws fails at the first statement.
+    // Config-scope rules, resolved to their anchors once per run. A rule is
+    // called only if the walk reaches its anchor, so an anchor that is not a
+    // node of this document gives no call. An anchor runs like a check (through
+    // the executor when timeout protection is on), and one that throws fails
+    // at the first statement.
+    const first = doc.firstStatement();
     const anchored = new Map<ConfigNode, IRule[]>();
-    const anchorErrors = new Map<IRule, unknown>();
+    const anchorErrors = new Map<IRule, RuleResult[]>();
     for (const rule of this.index?.config ?? []) {
-      let at: ConfigNode | undefined;
-      try {
-        at = rule.anchor ? rule.anchor(doc) : doc.firstStatement();
-        if (at && doc.parentOf(at) === undefined) at = undefined;
-      } catch (error) {
-        at = doc.firstStatement();
-        anchorErrors.set(rule, error);
+      const { anchor } = rule;
+      let at = anchor ? undefined : first;
+      if (anchor && first) {
+        const find = (): RuleResult[] => {
+          at = anchor(doc);
+          return [];
+        };
+        let failure: RuleResult[] = [];
+        if (this.executor) {
+          const maskLine = (text: string): string => masker.maskForNode(first, text);
+          failure = this.executor.execute({ ...rule, check: find }, first, ruleContext, maskLine);
+        } else {
+          try {
+            find();
+          } catch (error) {
+            failure = [failed(rule, first, error)];
+          }
+        }
+        if (failure.length > 0) {
+          at = first;
+          anchorErrors.set(rule, failure);
+        }
       }
       if (at) anchored.set(at, [...(anchored.get(at) ?? []), rule]);
     }
@@ -249,8 +264,12 @@ export class RuleEngine {
       const maskLine = (text: string): string => masker.maskForNode(node, text);
       for (const rule of candidates) {
         if (rule.scope === 'config') {
-          if (anchorErrors.has(rule)) {
-            failed(rule, node, anchorErrors.get(rule));
+          const failure = anchorErrors.get(rule);
+          if (failure) {
+            for (const result of failure) {
+              results.push(result);
+              checked.push(node);
+            }
             continue;
           }
         } else if (!this.matchesSelector(nodeId, rule) || (rule.at === 'top' && !doc.isTopLevel(node))) {
@@ -271,7 +290,8 @@ export class RuleEngine {
               checked.push(node);
             }
           } catch (error) {
-            failed(rule, node, error);
+            results.push(failed(rule, node, error));
+            checked.push(node);
           }
         }
       }

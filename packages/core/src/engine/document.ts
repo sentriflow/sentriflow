@@ -91,6 +91,8 @@ const firstWordsFact = defineFact('document/first-words', (doc) => {
   return groups;
 });
 
+const NO_WARNINGS: readonly ParseWarning[] = Object.freeze([]);
+
 /** What computing a fact gave: its value, or the error it threw. */
 type Outcome = { value: unknown } | { error: unknown };
 
@@ -144,7 +146,7 @@ export class ConfigDocument {
     info.text ??= init.text;
     info.vendor ??= init.vendor;
     info.inputFormat ??= init.inputFormat;
-    info.warnings ??= init.warnings;
+    info.warnings ??= init.warnings && Object.freeze([...init.warnings]);
     return doc;
   }
 
@@ -158,7 +160,7 @@ export class ConfigDocument {
     return this.info.inputFormat;
   }
   get warnings(): readonly ParseWarning[] {
-    return this.info.warnings ?? [];
+    return this.info.warnings ?? NO_WARNINGS;
   }
 
   /** The text split at line ends (`[]` without text). */

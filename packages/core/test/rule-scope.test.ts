@@ -103,6 +103,21 @@ describe('rule scope', () => {
     expect(scoped.slice(1, 5).map((r) => r.ruleId)).toEqual(['TEST-A', 'TEST-B', 'TEST-D', 'TEST-C']);
   });
 
+  test('config-scope rules merge into the selector-less rules in rule order', () => {
+    const roots = parse(CONFIG);
+    const first = ConfigDocument.of(roots).firstStatement();
+    const guarded = (id: string) => (node: ConfigNode): RuleCheckResult => (node === first ? result(id, node) : []);
+    const make = (scoped: boolean): IRule[] => [
+      counting('TEST-B', scoped ? { scope: 'config' } : {}, guarded('TEST-B')),
+      counting('TEST-A'),
+      counting('TEST-D', scoped ? { scope: 'config' } : {}, guarded('TEST-D')),
+      counting('TEST-E'),
+    ];
+    const scoped = new RuleEngine().run(roots, make(true));
+    expect(scoped).toEqual(new RuleEngine().run(roots, make(false)));
+    expect(scoped.filter((r) => r.nodeId === 'hostname r1').map((r) => r.ruleId)).toEqual(['TEST-B', 'TEST-A', 'TEST-D', 'TEST-E']);
+  });
+
   test("at: 'top' skips nested matches", () => {
     const roots = parse('hostname r1\nservice password-encryption\ninterface Gi0/1\n service-policy input P\n');
     const rule = counting('TEST-TOP', { selector: 'service', at: 'top' });
@@ -144,6 +159,36 @@ describe('rule scope', () => {
       },
     ]);
     expect(new RuleEngine().run(parse(''), [rule])).toEqual([]);
+  });
+
+  test('with timeout protection a throwing anchor goes through the executor', () => {
+    const errors: string[] = [];
+    const engine = new RuleEngine({ enableTimeoutProtection: true, executionOptions: { onError: (id) => errors.push(id) } });
+    const rule = counting('TEST-ANCHOR-TIMED', {
+      scope: 'config',
+      anchor: () => {
+        throw new Error('secret /home/user/path');
+      },
+    });
+    const results = engine.run(parse(CONFIG), [rule]);
+    expect(rule.calls).toEqual([]);
+    expect(results.map((r) => [r.message, r.nodeId, r.level])).toEqual([
+      ['Rule TEST-ANCHOR-TIMED failed to execute. Check rule implementation.', 'hostname r1', 'error'],
+    ]);
+    expect(errors).toEqual(['TEST-ANCHOR-TIMED']);
+    expect(engine.getExecutor()?.getStats().rulesExecuted).toBe(1);
+  });
+
+  test('with timeout protection a config-scope check goes through the executor', () => {
+    const errors: string[] = [];
+    const engine = new RuleEngine({ enableTimeoutProtection: true, executionOptions: { onError: (id) => errors.push(id) } });
+    const rule = counting('TEST-CHECK-TIMED', { scope: 'config' }, () => {
+      throw new Error('broken check');
+    });
+    const results = engine.run(parse(CONFIG), [rule]);
+    expect(rule.calls.length).toBe(1);
+    expect(results.map((r) => r.message)).toEqual(['Rule TEST-CHECK-TIMED failed to execute. Check rule implementation.']);
+    expect(errors).toEqual(['TEST-CHECK-TIMED']);
   });
 
   test('timeout protection calls a config-scope rule once', () => {

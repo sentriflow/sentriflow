@@ -269,6 +269,9 @@ describe('ConfigDocument', () => {
       (doc.topLevel() as ConfigNode[]).length = 0;
     }).toThrow();
     expect(doc.firstStatement()?.id).toBe('hostname r1');
+    const parsed = new IncrementalParser().parseDocument('file:///frozen', 'hostname r1', 1, CiscoIOSSchema);
+    expect(Object.isFrozen(parsed.warnings)).toBe(true);
+    expect(Object.isFrozen(ConfigDocument.from({ roots: parseIos('x'), warnings: [] }).warnings)).toBe(true);
     (doc.computedFacts() as Map<string, number>).clear();
     expect(doc.computedFacts().size).toBeGreaterThan(0);
   });
