@@ -152,10 +152,12 @@ export function analyzeFile(meta: FileMeta, text: string, rules: IRule[]): FileR
   const warnings: Record<string, number> = {};
   let nodes: ConfigNode[] = [];
   let crashed: string | null = null;
+  let parseWarnings: ReturnType<typeof parser.getWarnings> = [];
   const t0 = performance.now();
   try {
     nodes = parser.parse(text);
-    for (const w of parser.getWarnings()) bump(warnings, w.code);
+    parseWarnings = parser.getWarnings();
+    for (const w of parseWarnings) bump(warnings, w.code);
   } catch (err) {
     crashed = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   }
@@ -176,7 +178,7 @@ export function analyzeFile(meta: FileMeta, text: string, rules: IRule[]): FileR
     text,
     vendor,
     inputFormat: parser.getInputFormat(),
-    warnings: parser.getWarnings(),
+    warnings: parseWarnings,
   });
   for (const result of scanDocument(doc, { rules: { forVendor: () => rules }, suppressions: false }).results) {
     if (result.passed) continue;

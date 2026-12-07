@@ -27,15 +27,16 @@
  * 1-based (getWarnings() numbers them like ConfigNode.loc, from 0); `message`
  * is core's text, the one the CLI prints, which names lines from 1 and tells
  * the cases of one code apart (a guessed banner from another unterminated
- * block). Only
- * failed results are returned. Rule applicability and parsing mirror the CLI.
+ * block). Only failed results are returned. Rule applicability and parsing
+ * mirror the CLI.
  *
  * Inline `sentriflow-disable*` comments are applied as the CLI applies them
- * (core's scan(), the CLI's pipeline); there is no suppression
- * file in the browser. `suppressed` counts the findings they hid; those are
- * not listed. `directiveWarnings` are the warnings scan() returns for malformed or misplaced directives and for rule ids that no
- * built-in rule has, the ones the CLI prints: core words each as
- * "line N: ...", split here into `lines: [N]` and the `message` that follows.
+ * (core's scan(), the CLI's pipeline); there is no suppression file in the
+ * browser. `suppressed` counts the findings they hid; those are not listed.
+ * `directiveWarnings` are the warnings scan() returns for malformed or
+ * misplaced directives and for rule ids that no built-in rule has, the ones
+ * the CLI prints: core words each as "line N: ...", split here into
+ * `lines: [N]` and the `message` that follows.
  *
  * Older releases return none of `confidence`, `parserWarnings`,
  * `directiveWarnings` and `suppressed`, nor a parser warning's `message` (the
