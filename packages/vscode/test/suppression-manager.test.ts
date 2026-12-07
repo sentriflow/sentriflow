@@ -10,14 +10,13 @@ import {
   isoDate,
 } from '../src/services/suppressionHelpers';
 import {
-  applySuppressions,
   loadSuppressionFile,
   formatSuppressionFile,
   getVendor,
-  parseInlineDirectives,
+  scan,
   SuppressionFileError,
 } from '@sentriflow/core';
-import type { RuleResult, VendorSchema } from '@sentriflow/core';
+import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { readFileSync } from 'fs';
 import {
   SuppressionFileStore,
@@ -147,16 +146,28 @@ function fail(ruleId: string, line: number): RuleResult {
 }
 
 /**
- * What a scan of `doc` keeps and suppresses: inline directives (when a vendor
- * is given) and the entries the store gives a scan, applied as scan() does.
+ * What a scan of `doc` keeps and suppresses, through the call the editor
+ * makes: scan() with the store's options as its suppressions, here with one
+ * whole-configuration rule that reports `results` (Cisco IOS when no vendor
+ * is given).
  */
 function applyStore(
   store: SuppressionFileStore,
   results: RuleResult[],
   doc: { text: string; vendor?: VendorSchema; absPath?: string; suppressionFile?: string }
 ) {
-  const inline = doc.vendor ? parseInlineDirectives(doc.text, doc.vendor) : undefined;
-  return applySuppressions(results, { ...store.scanOptions(doc), inline, sourceText: doc.text });
+  const reporter: IRule = {
+    id: 'TEST-REPORTER',
+    scope: 'config',
+    metadata: { level: 'warning', obu: 'test', owner: 'test' },
+    check: () => results,
+  };
+  const out = scan(doc.text, {
+    vendor: doc.vendor ?? getVendor('cisco-ios'),
+    rules: { forVendor: () => [reporter] },
+    suppressions: store.scanOptions(doc),
+  });
+  return { kept: out.results, suppressed: out.suppressed };
 }
 
 describe('SuppressionFileStore', () => {

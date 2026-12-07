@@ -7,7 +7,8 @@
  * real parser, rule engine, built-in rules and suppression handling.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { editors, env, fake, resetFake } from './fake-vscode';
 import type { ExtensionState } from '../src/state/context';
@@ -319,5 +320,107 @@ describe('scan parity', () => {
       expect(text).toContain('scan(text, {');
     }
     expect(source('tests', 'scripts', 'one-pipeline.test.ts')).not.toContain("'packages/vscode/src/");
+  });
+
+  it('with no vendor chosen, an edit keeps the vendor the editor detected', () => {
+    const ios = FIXTURE_LIST.find((f) => f.name === 'cisco-ios/basic-router.txt') ?? FIXTURE_LIST.find((f) => f.vendorId === 'cisco-ios');
+    const junos = FIXTURE_LIST.find((f) => f.vendorId === 'juniper-junos');
+    if (!ios || !junos) throw new Error('fixtures missing');
+    const parser = getState().incrementalParser;
+    const doc = makeDoc(`/work/${++docNo}-auto.cfg`, ios.text);
+    runScan(doc as never, true);
+    expect(parser.getCachedVendor(doc.uri.toString())?.id).toBe('cisco-ios');
+
+    // The text becomes JunOS: the document keeps Cisco IOS, as the parser keeps it for 'auto'
+    doc.setText(junos.text);
+    diagnostics.clear();
+    runScan(doc as never, true);
+    expect(parser.getCachedVendor(doc.uri.toString())?.id).toBe('cisco-ios');
+    const asIos = scanFindings(junos.text, 'cisco-ios', doc.lineCount);
+    expect(editorFindings(doc)).toEqual(asIos);
+    expect(asIos).not.toEqual(scanFindings(junos.text, 'juniper-junos', doc.lineCount));
+
+    // Once the parser forgets the document, the vendor is detected again
+    parser.clearAll();
+    diagnostics.clear();
+    runScan(doc as never, true);
+    expect(parser.getCachedVendor(doc.uri.toString())?.id).toBe('juniper-junos');
+    expect(editorFindings(doc)).toEqual(scanFindings(junos.text, 'juniper-junos', doc.lineCount));
+  });
+
+  it('the editor scan applies suppressions added through the suppression file', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sf-scan-parity-'));
+    const workspace = fake.workspace as Record<string, unknown>;
+    const original = Object.getOwnPropertyDescriptor(workspace, 'workspaceFolders');
+    Object.defineProperty(workspace, 'workspaceFolders', {
+      configurable: true,
+      get: () => [{ uri: { scheme: 'file', fsPath: root, path: root, toString: () => `file:${root}` }, name: 'w', index: 0 }],
+    });
+    try {
+      env.folderOpen = true;
+      const ios = FIXTURE_LIST.find((f) => f.vendorId === 'cisco-ios' && scanFindings(f.text, 'cisco-ios', 1e9).length >= 3);
+      if (!ios) throw new Error('no Cisco IOS fixture with findings');
+      mkdirSync(join(root, 'cfg'));
+      const doc = makeDoc(join(root, 'cfg', 'r1.cfg'), ios.text);
+      writeFileSync(doc.uri.fsPath, ios.text);
+      getState().documentVendorOverrides.set(doc.uri.toString(), 'cisco-ios');
+      runScan(doc as never, true);
+      const before = editorFindings(doc);
+      const [first] = before;
+      const last = before[before.length - 1];
+      if (!first || !last || first[0] === last[0]) throw new Error('need findings of two rules');
+      const manager = getState().suppressionManager;
+
+      expect((await manager.suppressLine(doc as never, first[1], first[0], 'reviewed in the lab')).success).toBe(true);
+      runScan(doc as never, true);
+      const afterLine = before.filter((f) => !(f[0] === first[0] && f[1] === first[1]));
+      expect(editorFindings(doc)).toEqual(afterLine);
+
+      expect((await manager.suppressFile(doc as never, last[0], 'reviewed in the lab')).success).toBe(true);
+      runScan(doc as never, true);
+      expect(editorFindings(doc)).toEqual(afterLine.filter((f) => f[0] !== last[0]));
+    } finally {
+      if (original) Object.defineProperty(workspace, 'workspaceFolders', original);
+      else delete workspace['workspaceFolders'];
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('after a switch to another vendor and back, diagnostics keep their categories', () => {
+    const state = getState();
+    state.rulesVersion++;
+    const ios = fixtureDoc(FIXTURE_LIST.find((f) => f.vendorId === 'cisco-ios') as Fixture);
+    const junos = fixtureDoc(FIXTURE_LIST.find((f) => f.vendorId === 'juniper-junos') as Fixture);
+    const messages = (doc: FakeDoc): string[] =>
+      (diagnostics.get(doc.uri.toString()) ?? []).map((d) => (d as { message: string }).message);
+    runScan(ios as never, true);
+    const first = messages(ios);
+    expect(first.some((m) => /^\[[^\]]+\] \((?!general\))/.test(m))).toBe(true);
+    runScan(junos as never, true);
+    runScan(ios as never, true);
+    expect(messages(ios)).toEqual(first);
+    for (const [id] of editorFindings(ios)) expect(state.currentRuleMap.get(id)?.id).toBe(id);
+  });
+
+  it('a selection scan applies no suppressions, inline directives included', async () => {
+    const ios = FIXTURE_LIST.find((f) => f.vendorId === 'cisco-ios' && scanFindings(f.text, 'cisco-ios', 1e9).length > 0);
+    if (!ios) throw new Error('no Cisco IOS fixture with findings');
+    const lines = ios.text.split('\n');
+    const [target] = scanFindings(ios.text, 'cisco-ios', lines.length);
+    if (!target) throw new Error('no finding');
+    lines.splice(target[1], 0, `! sentriflow-disable-next-line ${target[0]} -- lab`);
+    const doc = fixtureDoc({ ...ios, text: lines.join('\n') });
+    const moved: Finding = [target[0], target[1] + 1, target[2]];
+
+    // The editor scan honours the directive
+    runScan(doc as never, true);
+    expect(editorFindings(doc)).not.toContainEqual(moved);
+
+    // A selection over the directive and the finding still shows it
+    const selection: Sel = { isEmpty: false, start: { line: 0 }, end: { line: doc.lineCount - 1 } };
+    editors.active = { document: doc, selection };
+    diagnostics.clear();
+    await scanning.cmdScanSelection();
+    expect(editorFindings(doc)).toContainEqual(moved);
   });
 });
