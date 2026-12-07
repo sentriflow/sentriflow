@@ -18,7 +18,8 @@ const ROOT = resolve(import.meta.dir, '../..');
 const SCRIPT = join(ROOT, 'scripts/site-data.ts');
 const PICK = join(ROOT, 'scripts/site-engine-root.sh');
 const EXAMPLES = 'packages/rules-default/examples/index.ts';
-const WARNING = 'predates the site data inputs (packages/rules-default/examples); building from the checked-out main until a release carries them';
+const SCAN = 'packages/core/src/scan.ts';
+const WARNING = 'predates the site data inputs (packages/rules-default/examples, packages/core/src/scan.ts); building from the checked-out main until a release carries them';
 
 /** The environment without an engine root, so a default run reads this repo. */
 function baseEnv(extra: Record<string, string> = {}): Record<string, string> {
@@ -176,10 +177,12 @@ describe('scripts/site-engine-root.sh', () => {
         return { code: p.exitCode, stdout: p.stdout.toString(), output: readFileSync(output, 'utf8'), summary: readFileSync(summary, 'utf8') };
     }
 
-    it('picks tag mode when the release tree has the examples module', () => {
+    it('picks tag mode when the release tree has the examples module and the scan pipeline', () => {
         const release = join(dir, 'with-examples');
         mkdirSync(join(release, 'packages/rules-default/examples'), { recursive: true });
+        mkdirSync(join(release, 'packages/core/src'), { recursive: true });
         writeFileSync(join(release, EXAMPLES), 'export {};\n');
+        writeFileSync(join(release, SCAN), 'export {};\n');
         const r = pick('cli-v9.9.9', release, ROOT);
         expect(r.code).toBe(0);
         expect(r.output).toBe(`mode=tag\nroot=${release}\ntag=cli-v9.9.9\n`);
@@ -197,6 +200,17 @@ describe('scripts/site-engine-root.sh', () => {
         expect(r.stdout).toContain(`::warning::cli-v0.10.0 ${WARNING}\n`);
         expect(r.summary).toContain('checkout mode');
         expect(r.summary).toContain('cli-v0.10.0');
+    });
+
+    it('falls back to the checkout, with the warning, when the release tree has the examples module but no scan pipeline', () => {
+        const release = join(dir, 'without-scan');
+        mkdirSync(join(release, 'packages/rules-default/examples'), { recursive: true });
+        writeFileSync(join(release, EXAMPLES), 'export {};\n');
+        const r = pick('cli-v0.17.0', release, ROOT);
+        expect(r.code).toBe(0);
+        expect(r.output).toBe(`mode=checkout\nroot=${ROOT}\ntag=cli-v0.17.0\n`);
+        expect(r.stdout).toContain(`::warning::cli-v0.17.0 ${WARNING}\n`);
+        expect(r.summary).toContain(SCAN);
     });
 
     it('falls back to the checkout, with a warning, when there is no final tag', () => {

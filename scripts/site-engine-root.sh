@@ -5,9 +5,10 @@
 #
 # <tag> is the latest final cli-v* tag (empty when there is none) and
 # <release-dir> a worktree of it. Tag mode: the release has the site data
-# inputs (the examples module), so the site is built from the released engine.
-# Checkout mode: the tag predates them, or there is no tag, so the site is
-# built from <checkout-dir> (main) with a warning, until a release carries them.
+# inputs (the examples module) and the scan pipeline (core's scan.ts the site
+# scripts call), so the site is built from the released engine. Checkout mode:
+# the tag predates them, or there is no tag, so the site is built from
+# <checkout-dir> (main) with a warning, until a release carries them.
 #
 # Appends mode, root and tag to $GITHUB_OUTPUT and the mode to
 # $GITHUB_STEP_SUMMARY when those are set; prints the decision on stdout.
@@ -22,16 +23,19 @@ tag=$1
 release=$2
 checkout=$3
 examples=packages/rules-default/examples/index.ts
+scan=packages/core/src/scan.ts
 
-if [ -n "$tag" ] && [ -f "$release/$examples" ]; then
+if [ -n "$tag" ] && [ -f "$release/$examples" ] && [ -f "$release/$scan" ]; then
   mode=tag
   root=$release
   summary="Site engine: **tag mode**, built from \`$tag\`."
 elif [ -n "$tag" ]; then
   mode=checkout
   root=$checkout
-  echo "::warning::$tag predates the site data inputs (packages/rules-default/examples); building from the checked-out main until a release carries them"
-  summary="Site engine: **checkout mode**, built from the checked-out main: \`$tag\` has no \`$examples\`."
+  missing=$examples
+  [ -f "$release/$examples" ] && missing=$scan
+  echo "::warning::$tag predates the site data inputs (packages/rules-default/examples, packages/core/src/scan.ts); building from the checked-out main until a release carries them"
+  summary="Site engine: **checkout mode**, built from the checked-out main: \`$tag\` has no \`$missing\`."
 else
   mode=checkout
   root=$checkout
