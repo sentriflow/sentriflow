@@ -240,8 +240,9 @@ export const joinAnalyses = (texts: readonly string[], first: Analysis, second: 
       }
       joined = joined.filter((d) => !met.includes(d));
       const whole = start === c.start && end === c.end;
-      // a range that holds a secret claim of either reading is a secret, replaced as plain text; otherwise,
-      // and between two secrets of different categories, the claim joined last names the range
+      // a range that holds a secret claim of either reading is a secret, replaced as plain text. When one
+      // non-secret claim takes in two secrets of different categories, the leftmost secret names the range;
+      // otherwise the claim joined last does
       const secret = SECRET_CATEGORIES.includes(c.category) ? undefined : met.find((d) => SECRET_CATEGORIES.includes(d.category));
       if (secret) joined.push({ start, end, category: secret.category, how: 'plain' });
       else joined.push({ start, end, category: c.category, how: met.length === 0 || whole ? c.how : 'plain' });
