@@ -84,7 +84,15 @@ const fill = (node: PrefixNode, above: readonly number[]): void => {
   for (const child of node.next.values()) fill(child, node.list);
 };
 
-/** The block starters of a vendor, indexed by literal prefix (literalPrefixesOf) in a prefix tree. */
+/**
+ * The block starters of a vendor, indexed by literal prefix (literalPrefixesOf) in a prefix tree.
+ *
+ * Size: each node holding a prefix keeps its list merged with every list above it, so an index holds up
+ * to (prefix nodes) × (unindexable definitions + prefixes) indexes, built once per `blockStarters`
+ * array; lines then add nothing. Shipped vendors stay near a few thousand nodes. Adversarial custom
+ * schemas of about 2,000 definitions (many unindexable patterns beside one with thousands of
+ * alternatives) measured 100 to 170 ms and about 85 MB to build.
+ */
 export class BlockStarterIndex {
   /** The tree root; its own definitions are those with no prefix (`['']`), candidates for every line. */
   private readonly root = prefixNode();

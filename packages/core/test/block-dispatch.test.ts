@@ -394,6 +394,45 @@ describe('block-starter dispatch', () => {
     for (const line of lines) {
       if (index.candidates(line) !== list) throw new Error(`another list for ${line}`);
     }
+    // and the index stores nothing per line: no Map, Set, WeakMap or array grows while lines are looked up
+    const grows = (fn: () => void): number => {
+      let calls = 0;
+      const targets: Array<[object, string]> = [
+        [Map.prototype, 'set'],
+        [Set.prototype, 'add'],
+        [WeakMap.prototype, 'set'],
+        [Array.prototype, 'push'],
+      ];
+      const restores: Array<() => void> = [];
+      for (const [target, key] of targets) {
+        const descriptor = Object.getOwnPropertyDescriptor(target, key);
+        const original: unknown = descriptor?.value;
+        if (!descriptor || typeof original !== 'function') throw new Error(`no ${key} to wrap`);
+        Object.defineProperty(target, key, {
+          ...descriptor,
+          value(this: unknown, ...args: unknown[]): unknown {
+            calls++;
+            return Reflect.apply(original, this, args);
+          },
+        });
+        restores.push(() => Object.defineProperty(target, key, descriptor));
+      }
+      try {
+        calls = 0; // the wrapping above pushed to `restores`
+        fn();
+      } finally {
+        for (const restore of restores.reverse()) restore();
+      }
+      return calls;
+    };
+    const unseen = vlans(60_000); // heads no earlier lookup has met
+    expect(
+      grows(() => {
+        for (const line of unseen) index.candidates(line);
+      })
+    ).toBe(0);
+    // the same probe sees an index being built
+    expect(grows(() => BlockStarterIndex.of({ ...ios, blockStarters: [...ios.blockStarters] }))).toBeGreaterThan(0);
   });
 
   test('a parse that changes no block starter reads none of their patterns', () => {
