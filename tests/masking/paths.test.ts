@@ -36,7 +36,7 @@ const ECHO: IRule = {
 const runsOf = (secrets: readonly string[]): string[] =>
   secrets.flatMap((s) => Array.from({ length: s.length - 8 }, (_, i) => s.slice(i, i + 9)));
 
-const spansMasked = (line: string, context: { snmp: boolean; nested: boolean }): string => {
+const spansMasked = (line: string, context: { snmp: boolean; nested: boolean; whole?: boolean }): string => {
   let out = '';
   let at = 0;
   for (const span of secretSpans(line, context)) {
@@ -56,7 +56,7 @@ function outputs(c: PlantedCase): Record<string, string> {
   for (const [index, scope] of scopes) {
     const line = lines[index];
     if (line === undefined) continue;
-    const context = { snmp: scope.snmp, nested: nested.has(index) };
+    const context = { snmp: scope.snmp, nested: nested.has(index), ...(scope.whole ? { whole: true } : {}) };
     const offset = secretValueOffset(line, context);
     masked.T.push(maskSecretText(line, context));
     masked.W.push(maskSecretWords(line, context));

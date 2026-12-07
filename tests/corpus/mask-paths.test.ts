@@ -177,7 +177,8 @@ describe('planted secrets', () => {
     // a W that shows every line: the Junos shapes of nested-password are excepted on W, the others are not
     const blind = await blindEngine();
     const nested = [...plantedCases(19, MIN_CASES_FOR_EVERY_SHAPE)].filter((c) => c.family === 'nested-password');
-    const outcome = await plantedReveals(blind, nested, ['W']);
+    const junos = { family: 'nested-password' as const, shapes: ['juniper-junos#1', 'juniper-junos#2', 'juniper-junos#3'], paths: ['W' as const], why: 'a test', until: 'a test' };
+    const outcome = await plantedReveals(blind, nested, ['W'], [junos]);
     const shown = new Set(outcome.reveals.map((r) => r.shape));
     expect(shown.has('cisco-ios#1')).toBe(true);
     expect(shown.has('cisco-nxos#1')).toBe(true);

@@ -7,7 +7,8 @@
  *   bun scripts/corpus/mask-paths.ts [--root <checkout>] --planted <n> [--seed <n>] [--paths ...] [--json <file>]
  *
  * The paths, each one way a secret leaves the engine:
- *   T   `maskSecretText` of each line a node starts on, in the context the engine's tree gives it (as mask-diff.ts)
+ *   T   `maskSecretText` of each line a node starts on, in the context the engine's tree gives it (SNMP section,
+ *       nested, all part of another secret's value)
  *   W   `maskSecretWords` of the same lines
  *   S   the same lines with the spans of `secretSpans` masked
  *   O   the same lines masked from `secretValueOffset` to their end
@@ -220,7 +221,7 @@ const spansMasked = (line: string, spans: ReadonlyArray<{ start: number; end: nu
   return out + line.slice(at);
 };
 
-const lineOutputs = (engine: Engine, line: string, context: { snmp?: boolean; nested?: boolean }): LineOutputs => {
+const lineOutputs = (engine: Engine, line: string, context: { snmp?: boolean; nested?: boolean; whole?: boolean }): LineOutputs => {
   const m = engine.secretMask;
   const offset = m.secretValueOffset(line, context);
   return {
@@ -295,7 +296,8 @@ async function fileOutputs(
     const nested = engine.secretMask.nestedSecretLines(parsed.ast);
     for (const [index, scope] of contexts) {
       const line = lines[index];
-      if (line !== undefined) out.lines.set(index, lineOutputs(engine, line, { snmp: scope.snmp, nested: nested.has(index) }));
+      // a line that is all part of another secret's value (below a bare secret keyword) is read as one
+      if (line !== undefined) out.lines.set(index, lineOutputs(engine, line, { snmp: scope.snmp, nested: nested.has(index), ...(scope.whole ? { whole: true } : {}) }));
     }
   }
   if ((paths.has('M') || paths.has('N') || paths.has('F')) && !parsed.crashed) {

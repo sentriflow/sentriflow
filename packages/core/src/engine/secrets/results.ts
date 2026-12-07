@@ -4,9 +4,9 @@
 
 import type { RuleResult } from '../../types/IRule';
 import type { ConfigNode } from '../../types/ConfigNode';
-import { blobPieces } from './spans';
+import { lineSecrets } from './spans';
 import { type NodeScope, contextOf, idContextOf, isXmlText, walkSecretScopes } from './contexts';
-import { maskAnywhere, maskPieces, maskQuotedPieces, maskSecretText, maskUrls, maskedFrom, secretPiecesOf } from './project';
+import { maskAnywhere, maskPieces, maskQuotedPieces, maskSecretText, maskTextOf, maskUrls, spanPieces } from './project';
 
 /** Unmasked messages of masked results, for suppression matching only (never printed). */
 const unmaskedMessages = new WeakMap<RuleResult, string>();
@@ -69,18 +69,15 @@ export class ResultMasker {
     const pieces = new Set<string>();
     const scope = this.scopeOf(node);
     if (node.type !== 'virtual_root') {
-      const context = contextOf(scope);
-      const idContext = idContextOf(scope);
-      const whole = scope?.whole ?? false;
-      const at = secretPiecesOf(node.id, idContext, whole, pieces);
-      this.maskedIds.set(node, maskedFrom(node.id, at, idContext));
-      blobPieces(node.id, pieces);
+      const id = lineSecrets(node.id, idContextOf(scope));
+      for (const p of spanPieces(node.id, id.spans)) pieces.add(p);
+      this.maskedIds.set(node, maskTextOf(node.id, id));
       const raw = node.rawText;
       if (raw.trim() !== node.id && !isXmlText(raw)) {
-        for (const line of raw.split('\n')) {
-          secretPiecesOf(line, context, whole, pieces);
-          blobPieces(line, pieces);
-        }
+        // the node's source lines in their own context: a default community name on them stays shown
+        const context = contextOf(scope);
+        const whole = scope?.whole === true;
+        for (const line of raw.split('\n')) for (const p of spanPieces(line, lineSecrets(line, context, false, whole).spans)) pieces.add(p);
       }
     }
     this.piecesByNode.set(node, pieces);
@@ -134,11 +131,9 @@ export class ResultMasker {
     }
     let ownId: string | undefined;
     if (!idNode && typeof result.nodeId === 'string') {
-      const own = new Set<string>();
-      const context = contextOf(this.scopeOf(node));
-      const at = secretPiecesOf(result.nodeId, context, false, own);
-      ownId = maskedFrom(result.nodeId, at, context);
-      add(own);
+      const own = lineSecrets(result.nodeId, contextOf(this.scopeOf(node)));
+      ownId = maskTextOf(result.nodeId, own);
+      add(new Set(spanPieces(result.nodeId, own.spans)));
     }
     const all: ReadonlySet<string> = pieces ?? new Set();
     // A rule that judges a section may quote a value from a line below it ("community "public" is a default")

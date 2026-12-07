@@ -3,8 +3,7 @@
 // Secret scopes: which lines sit in an SNMP section, hold a line password or sit nested.
 
 import type { ConfigNode } from '../../types/ConfigNode';
-import { type NodeLineContext, type SecretLineContext, isBareKeyword } from './spans';
-import { hasValue } from './project';
+import { type SecretLineContext, hasValue, isBareKeyword } from './spans';
 
 /** Whether a node sits in an SNMP section and whether all of it is a secret value. */
 export interface NodeScope {
@@ -33,7 +32,7 @@ export const contextOf = (scope: NodeScope | undefined): SecretLineContext => {
  * The context of a node's id: as `contextOf`, and whether the node is all part of another secret's value.
  * The node's source line is read with `contextOf`: there the first community stands in its own place.
  */
-export const idContextOf = (scope: NodeScope | undefined): NodeLineContext => (scope?.whole ? { ...contextOf(scope), whole: true } : contextOf(scope));
+export const idContextOf = (scope: NodeScope | undefined): SecretLineContext => (scope?.whole ? { ...contextOf(scope), whole: true } : contextOf(scope));
 
 /** XML (PAN-OS): a node's raw text may be a whole one-line document, so only its id is its line. */
 export const isXmlText = (raw: string): boolean => raw.trimStart().startsWith('<');
