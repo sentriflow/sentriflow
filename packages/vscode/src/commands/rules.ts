@@ -23,7 +23,7 @@ import {
   filterAppliedMessage,
   frameworkFilterOptions,
 } from '../frameworks/frameworkText';
-import { CUSTOM_RULES_PACK, packRuleVendors, ruleVendors } from '../services/ruleState';
+import { CUSTOM_RULES_PACK, packRuleVendors } from '../services/ruleState';
 import type { RuleState } from '../services/ruleState';
 import { disableNode, enableNode, packNodeState } from './ruleToggles';
 import { scheduleScan } from '../services/scanner';
@@ -101,10 +101,7 @@ export async function cmdViewRuleDetails(item: RuleTreeItem): Promise<void> {
 
   switch (item.itemType) {
     case 'pack': {
-      const pack =
-        item.packName === DEFAULT_PACK_NAME
-          ? state.defaultPack
-          : state.registeredPacks.get(item.packName!);
+      const pack = item.packName === DEFAULT_PACK_NAME ? state.defaultPack : undefined;
       if (pack) {
         state.outputChannel.appendLine(`Pack: ${pack.name}`);
         state.outputChannel.appendLine(`${'='.repeat(60)}`);
@@ -216,17 +213,16 @@ export async function cmdTogglePack(): Promise<void> {
   };
 
   // The same packs and states as the Rules view's pack nodes
-  const packNames = [DEFAULT_PACK_NAME, ...state.registeredPacks.keys()];
+  const packNames = [DEFAULT_PACK_NAME];
   if (state.rulesTreeProvider.getPackRules(CUSTOM_RULES_PACK).length > 0) {
     packNames.push(CUSTOM_RULES_PACK);
   }
   const items: PackPickItem[] = packNames.map((name) => {
     const packState = packNodeState(name);
-    const pack = state.registeredPacks.get(name);
     return {
       label: `${ICONS[packState]} ${name}`,
       description: DESCRIPTIONS[packState],
-      detail: `${state.rulesTreeProvider.getPackRules(name).length} rules${pack ? ` | ${pack.publisher}` : ''}`,
+      detail: `${state.rulesTreeProvider.getPackRules(name).length} rules`,
       packName: name,
       packState,
     };
@@ -252,8 +248,6 @@ export async function cmdTogglePack(): Promise<void> {
  * Toggle a vendor via command palette
  */
 export async function cmdToggleVendor(): Promise<void> {
-  const state = getState();
-
   interface VendorPickItem extends vscode.QuickPickItem {
     packName: string;
     vendorId: string;
@@ -283,26 +277,6 @@ export async function cmdToggleVendor(): Promise<void> {
       vendorId: vendor,
       isEnabled,
     });
-  }
-
-  // Collect vendors from external packs
-  for (const [packName, pack] of state.registeredPacks) {
-    const packVendors = new Set<string>();
-    for (const rule of pack.rules) {
-      ruleVendors(rule).forEach((v) => packVendors.add(v));
-    }
-
-    const packDisabled = new Set(overrides[packName]?.disabledVendors ?? []);
-    for (const vendor of Array.from(packVendors).sort()) {
-      const isEnabled = !packDisabled.has(vendor);
-      items.push({
-        label: `${isEnabled ? '$(check)' : '$(circle-slash)'} ${vendor}`,
-        description: packName,
-        packName,
-        vendorId: vendor,
-        isEnabled,
-      });
-    }
   }
 
   const selected = await vscode.window.showQuickPick(items, {

@@ -147,8 +147,6 @@ const { initState, disposeState, getState, isStateInitialized } = await import('
 function makeState(): ExtensionState {
   return {
     defaultPack: { name: 'sf-default', version: '0', publisher: '', priority: 0, rules: [] },
-    registeredPacks: new Map(),
-    disabledRuleIds: new Set<string>(),
     customRulesLoader: { getRules: () => [], getRulesForDisplay: () => [] },
     rulesTreeProvider: { refresh() {}, getPackRules: () => [] },
   } as unknown as ExtensionState;

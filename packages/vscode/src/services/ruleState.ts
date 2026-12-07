@@ -11,7 +11,7 @@
  */
 
 import { ruleAppliesToVendor } from '@sentriflow/core';
-import type { IRule, RulePack } from '@sentriflow/core';
+import type { IRule } from '@sentriflow/core';
 import { parseCommaSeparated } from '../utils/helpers';
 
 /** Vendor id of rules that name no vendor (or name `common`): they run on every vendor's files. */
@@ -23,7 +23,7 @@ export const UNCATEGORIZED = 'Uncategorized';
 /** Pack name of the user's custom JSON rules. */
 export const CUSTOM_RULES_PACK = 'Custom Rules';
 
-/** Priority of the built-in pack and of custom rules (registered packs sit in between). */
+/** Priority of the built-in pack and of custom rules. */
 const DEFAULT_PACK_PRIORITY = 0;
 const CUSTOM_RULES_PRIORITY = 1000;
 
@@ -34,25 +34,12 @@ export interface PackOverride {
 }
 
 export interface DisableSources {
-  /** sentriflow.disabledRules ∪ sentriflow.customRules.disabledRules ∪ ids disabled through the extension API (state.disabledRuleIds) */
+  /** sentriflow.disabledRules ∪ sentriflow.customRules.disabledRules */
   readonly disabledRules: ReadonlySet<string>;
   /** sentriflow.packOverrides */
   readonly packOverrides: Readonly<Record<string, PackOverride>>;
   /** 'sf-default' when enableDefaultRules is false, 'Custom Rules' when customRules.enabled is false, every blockedPacks name */
   readonly packsOff: ReadonlySet<string>;
-  /** `disables` requested by registered packs; applied to the built-in pack only */
-  readonly defaultRequests: {
-    readonly all: boolean;
-    readonly rules: ReadonlySet<string>;
-    readonly vendors: ReadonlySet<string>;
-    /**
-     * For each vendor in `vendors`, the ids of the built-in rules a scan of
-     * that vendor's files runs (getRulesByVendor). Some vendors' scans run no
-     * common rules (Aruba), so a request for them does not touch common rules.
-     * Without it, every common rule counts as run by every requested vendor.
-     */
-    readonly vendorRuleIds?: ReadonlyMap<string, ReadonlySet<string>>;
-  };
   /**
    * For each built-in rule object, the vendors whose scans run it
    * (getRulesByVendor). A built-in rule counts under a vendor only when that
@@ -136,11 +123,6 @@ function activeOn(rule: IRule, pack: string, defaultPack: string, sources: Disab
     if (vendorSwitchOff(packRuleVendors(rule, pack, defaultPack, sources), override.disabledVendors, target)) return false;
   }
 
-  if (pack === defaultPack) {
-    const requests = sources.defaultRequests;
-    if (requests.all || requests.rules.has(rule.id)) return false;
-    if ('vendorId' in target && requests.vendors.has(target.vendorId)) return false;
-  }
   return true;
 }
 
@@ -176,24 +158,13 @@ function combine(states: Iterable<RuleState>): RuleState {
 /**
  * How `rule` from `pack` shows: evaluated for each vendor it runs on. A rule
  * that runs on every vendor (`common`) is evaluated for a vendor it does not
- * name and, in the built-in pack, for each vendor a registered pack asks to
- * turn off whose scans run that rule (those requests stop common rules on
- * that vendor's files).
+ * name.
  */
 export function ruleState(rule: IRule, pack: string, defaultPack: string, sources: DisableSources): RuleState {
   const vendors = packRuleVendors(rule, pack, defaultPack, sources);
   const targets: Target[] = [];
   for (const vendor of vendors) {
     targets.push(vendor === COMMON_VENDOR ? { other: true } : { vendorId: vendor });
-  }
-  if (pack === defaultPack && vendors.includes(COMMON_VENDOR)) {
-    const { vendors: requested, vendorRuleIds } = sources.defaultRequests;
-    for (const vendorId of requested) {
-      if (vendors.includes(vendorId)) continue;
-      const scanned = vendorRuleIds?.get(vendorId);
-      if (vendorRuleIds && !scanned?.has(rule.id)) continue;
-      targets.push({ vendorId });
-    }
   }
   return combine(targets.map((t) => (activeOn(rule, pack, defaultPack, sources, t) ? 'enabled' : 'disabled')));
 }
@@ -261,8 +232,6 @@ export interface ActiveRuleInput {
   readonly defaultPack: string;
   /** Already narrowed with getRulesByVendor(vendorId) by the caller */
   readonly defaultRules: readonly IRule[];
-  /** Registered packs */
-  readonly packs: readonly RulePack[];
   /** Compiled custom rules */
   readonly customRules: readonly IRule[];
   readonly sources: DisableSources;
@@ -271,7 +240,7 @@ export interface ActiveRuleInput {
 
 /**
  * The rules a scan runs. Resolution order: the built-in pack (priority 0),
- * registered packs ascending by priority (equal or higher wins), custom rules
+ * custom rules
  * (1000). Only active rules take part, so a pack's version that is switched
  * off leaves the next active version of that id in place.
  */
@@ -282,18 +251,6 @@ export function selectActiveRules(input: ActiveRuleInput): IRule[] {
   for (const rule of input.defaultRules) {
     if (isRuleActive(rule, defaultPack, defaultPack, sources, vendorId)) {
       selected.set(rule.id, { rule, priority: DEFAULT_PACK_PRIORITY });
-    }
-  }
-
-  const packs = [...input.packs].sort((a, b) => a.priority - b.priority);
-  for (const pack of packs) {
-    for (const rule of pack.rules) {
-      if (vendorId !== undefined && !ruleAppliesToVendor(rule, vendorId)) continue;
-      if (!isRuleActive(rule, pack.name, defaultPack, sources, vendorId)) continue;
-      const existing = selected.get(rule.id);
-      if (!existing || pack.priority >= existing.priority) {
-        selected.set(rule.id, { rule, priority: pack.priority });
-      }
     }
   }
 

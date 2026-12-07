@@ -91,7 +91,6 @@ export function readDisableSources(): DisableSources {
 
   const disabledRules = new Set([
     ...getDisabledRulesSet(),
-    ...state.disabledRuleIds,
   ]);
 
   const packsOff = new Set(config.get<string[]>('blockedPacks', []));
@@ -102,29 +101,10 @@ export function readDisableSources(): DisableSources {
     packsOff.add(CUSTOM_RULES_PACK);
   }
 
-  let all = false;
-  const requestedRules = new Set<string>();
-  const requestedVendors = new Set<string>();
-  for (const pack of state.registeredPacks.values()) {
-    // A pack that is turned off (blockedPacks) makes no requests: they stop
-    // at once when it is blocked and come back when it is unblocked
-    if (!pack.disables || packsOff.has(pack.name)) continue;
-    if (pack.disables.all) all = true;
-    for (const id of pack.disables.rules ?? []) requestedRules.add(id);
-    for (const vendor of pack.disables.vendors ?? []) requestedVendors.add(vendor);
-  }
-
-  // The built-in rules each requested vendor's scans run (some run no common rules)
-  const vendorRuleIds = new Map<string, ReadonlySet<string>>();
-  for (const vendor of requestedVendors) {
-    vendorRuleIds.set(vendor, new Set(getRulesByVendor(vendor).map((rule) => rule.id)));
-  }
-
   return {
     disabledRules,
     packOverrides: normalizePackOverrides(config.get<unknown>('packOverrides', {})),
     packsOff,
-    defaultRequests: { all, rules: requestedRules, vendors: requestedVendors, vendorRuleIds },
     builtInVendors: builtInVendors(),
   };
 }
@@ -184,7 +164,7 @@ export async function updatePackOverride(
  * Change the disabled-rules settings: ids in `change.disable` are added to
  * `customRules.disabledRules` for the Custom Rules pack and to
  * `disabledRules` otherwise; ids in `change.enable` are removed from both
- * lists and from the extension API's list, so an enabled rule really runs.
+ * lists so an enabled rule really runs.
  * Each setting is written at most once. Returns whether anything changed.
  */
 export async function updateRuleIds(
@@ -204,23 +184,15 @@ export async function updateRuleIds(
     changed = (await writeListSetting(key, next)) || changed;
   }
 
-  const state = getState();
-  let apiChanged = false;
-  for (const id of enable) apiChanged = state.disabledRuleIds.delete(id) || apiChanged;
-  if (apiChanged) state.rulesVersion++;
-  return changed || apiChanged;
+  return changed;
 }
 
-/** Ids that packs other than `packName` provide (built-in, registered, custom). */
+/** Ids that packs other than `packName` provide (built-in, custom). */
 function idsOfOtherPacks(packName: string): Set<string> {
   const state = getState();
   const ids = new Set<string>();
   if (packName !== state.defaultPack.name) {
     for (const rule of allRules) ids.add(rule.id);
-  }
-  for (const [name, pack] of state.registeredPacks) {
-    if (name === packName) continue;
-    for (const rule of pack.rules) ids.add(rule.id);
   }
   if (packName !== CUSTOM_RULES_PACK && state.customRulesLoader) {
     for (const rule of state.customRulesLoader.getRulesForDisplay()) ids.add(rule.id);
@@ -304,8 +276,7 @@ export async function setPackSwitch(packName: string, on: boolean): Promise<stri
  *
  * Rule resolution order:
  * 1. Default pack rules (priority 0) - filtered by vendor, can be disabled
- * 2. Registered packs sorted by priority (higher wins)
- * 3. Same rule ID: higher priority pack wins
+ * 2. Custom rules (win on a shared rule ID)
  *
  * @param vendorId Optional vendor ID to filter rules. If not provided, returns all rules.
  */
@@ -329,7 +300,6 @@ export function getAllRules(vendorId?: string): IRule[] {
   const rules = selectActiveRules({
     defaultPack: state.defaultPack.name,
     defaultRules: vendorId ? getRulesByVendor(vendorId) : allRules,
-    packs: Array.from(state.registeredPacks.values()),
     customRules,
     sources: readDisableSources(),
     vendorId,

@@ -124,8 +124,7 @@ function stateFor(rule: IRule, packName: string, sources: DisableSources, vendor
 
 /**
  * Say why `rules` that are still off cannot be turned on from here: they
- * name no vendor, their pack is switched off, or a registered pack's
- * `disables` request names them. Returns whether a reason was given.
+ * name no vendor or their pack is switched off. Returns whether a reason was given.
  */
 function explainStillOff(
   rules: readonly IRule[],
@@ -133,7 +132,6 @@ function explainStillOff(
   sources: DisableSources,
   vendorId: string | undefined
 ): boolean {
-  const state = getState();
   const off = rules.filter((rule) => stateFor(rule, packName, sources, vendorId) !== 'enabled');
   let explained = false;
 
@@ -151,38 +149,7 @@ function explainStillOff(
     );
     return true;
   }
-  if (packName !== state.defaultPack.name) return explained;
-
-  const withoutRequests: DisableSources = {
-    ...sources,
-    defaultRequests: { all: false, rules: new Set(), vendors: new Set() },
-  };
-  const requested = off.filter((rule) => stateFor(rule, packName, withoutRequests, vendorId) === 'enabled');
-  if (requested.length === 0) return explained;
-
-  // Name the packs whose own request keeps one of these rules off; a pack
-  // that is turned off (blockedPacks) makes no requests
-  const askers = Array.from(state.registeredPacks.values())
-    .filter((pack) => {
-      const d = pack.disables;
-      if (!d || sources.packsOff.has(pack.name)) return false;
-      const only: DisableSources = {
-        ...withoutRequests,
-        defaultRequests: {
-          all: d.all === true,
-          rules: new Set(d.rules ?? []),
-          vendors: new Set<string>(d.vendors ?? []),
-          vendorRuleIds: sources.defaultRequests.vendorRuleIds,
-        },
-      };
-      return requested.some((rule) => stateFor(rule, packName, only, vendorId) !== 'enabled');
-    })
-    .map((pack) => pack.name);
-  const one = requested.length === 1;
-  vscode.window.showWarningMessage(
-    `SentriFlow: ${rulesCount(requested.length, 'built-in')} ${one ? 'stays' : 'stay'} off because the rule pack ${quotedList(askers)} ${askers.length > 1 ? 'ask' : 'asks'} to disable ${one ? 'it' : 'them'}. Disable that pack to run ${one ? 'it' : 'them'}.`
-  );
-  return true;
+  return explained;
 }
 
 /**
@@ -207,8 +174,7 @@ export function packNodeState(packName: string): RuleState {
  *   category switches they need come back on, their ids leave the disabled
  *   list, and other rules that were fully off and would come on through
  *   those switches are added to the disabled list, so they stay off.
- * - When nothing can come on (a registered pack's request, a switched-off
- *   pack, an empty vendor list), nothing is written and the message says why.
+ * - When nothing can come on (a switched-off pack, an empty vendor list), nothing is written and the message says why.
  */
 export async function enableNode(target: ToggleTarget): Promise<void> {
   const packName = target.packName;
@@ -267,13 +233,9 @@ export async function enableNode(target: ToggleTarget): Promise<void> {
       );
     } else {
       // Count the rules the pack's own switches keep off; rules kept off by
-      // another pack's request or an empty vendor list are explained apart
-      const withoutRequests: DisableSources = {
-        ...after,
-        defaultRequests: { all: false, rules: new Set(), vendors: new Set() },
-      };
+      // an empty vendor list are explained apart
       const ownState = (rule: IRule): RuleState =>
-        namesNoVendor(rule) ? 'enabled' : ruleState(rule, packName, state.defaultPack.name, withoutRequests);
+        namesNoVendor(rule) ? 'enabled' : ruleState(rule, packName, state.defaultPack.name, after);
       const ownOff = rules.filter((rule) => ownState(rule) === 'disabled').length;
       const ownPartly = rules.filter((rule) => ownState(rule) === 'partial').length;
       const unblocked =
@@ -396,18 +358,18 @@ export async function togglePack(packName: string): Promise<void> {
 
 /**
  * The Settings view's "Blocked packs" field. A known pack (the built-in pack,
- * a registered pack, or custom rules while there are some) added to the list
+ * or custom rules while there are some) added to the list
  * is turned off and one taken off it is turned on, with the Rules view's
  * Disable and Enable on that pack. Any other name is written to
- * `sentriflow.blockedPacks` by the same pack switch, so a pack can be blocked
- * before its extension registers it.
+ * `sentriflow.blockedPacks` by the same pack switch, so a name that is not
+ * a pack here is kept as written.
  */
 export async function setBlockedPacks(names: readonly string[]): Promise<void> {
   const state = getState();
   const config = vscode.workspace.getConfiguration('sentriflow');
   const current = updateDisabledRules(config.get<string[]>('blockedPacks', []), [], true);
   const wanted = updateDisabledRules(names, [], true);
-  const known = new Set<string>([state.defaultPack.name, ...state.registeredPacks.keys()]);
+  const known = new Set<string>([state.defaultPack.name]);
   if (state.rulesTreeProvider.getPackRules(CUSTOM_RULES_PACK).length > 0) known.add(CUSTOM_RULES_PACK);
 
   for (const name of wanted.filter((n) => !current.includes(n))) {
