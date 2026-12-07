@@ -76,6 +76,15 @@ describe('one free-text reader', () => {
     expect(lines && freeTextOf(lines)).toBe('  Line one\n\n  Line two');
     const eof = opener('banner login\nLine one\nEOF\n', AristaEOSSchema);
     expect(eof && freeTextOf(eof)).toBe('Line one');
+    expect(eof?.block?.head).toEqual({ start: 12, end: 12 });
+    // a certificate's serial is part of its statement, not of the hex text
+    const chain = 'crypto pki certificate chain TP\n certificate ca 01\n  30820122 30820122 30820122 30820122\n  quit\n';
+    for (const opening of [' certificate ca 01', ' certificate self-signed 01', ' certificate 02']) {
+      const cert = opener(chain.replace(' certificate ca 01', opening));
+      expect(cert?.id).toBe(opening.trim());
+      expect(cert?.block).toMatchObject({ end: 'terminator', content: 'hex', delimiter: 'quit', head: { start: opening.length, end: opening.length } });
+      expect(cert && freeTextOf(cert)).toBe('  30820122 30820122 30820122 30820122');
+    }
     // the escape rule of the vendor holds: an escaped delimiter is text
     const escaped = opener('banner motd "say \\"hi\\""\n', ArubaAOSSwitchSchema);
     expect(escaped && freeTextOf(escaped)).toBe('say \\"hi\\"');

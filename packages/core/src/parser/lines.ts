@@ -10,7 +10,9 @@ import type { VendorSchema } from './VendorSchema';
 /**
  * What a line is:
  * - `statement`: a node other than a comment starts on it (also a line of a guessed banner's text,
- *   which the parser reads as a statement too);
+ *   which the parser reads as a statement too), or it continues a statement whose quoted value runs
+ *   over several lines (a set-format value the parser joins into one statement whose `id` holds the
+ *   line breaks and whose `loc` is its first line);
  * - `free-text`: a line of a free-text block after the statement that opens it (the end delimiter's
  *   line and a terminator line included);
  * - `blank`: nothing but whitespace and control characters;
@@ -28,7 +30,10 @@ export interface LineTable {
   readonly count: number;
   /** The kind of `line`; a `RangeError` for a line outside `first` to `first + count - 1`. */
   kind(line: number): LineKind;
-  /** The first node, in document order, that starts on `line` and is not a comment. */
+  /**
+   * The first node, in document order, that starts on `line` and is not a comment; on a line that
+   * continues a statement's quoted value, that statement.
+   */
   statementAt(line: number): ConfigNode | undefined;
   /** The node whose free-text block (`ConfigNode.block`) covers `line`, its first line included. */
   blockAt(line: number): ConfigNode | undefined;
@@ -49,6 +54,7 @@ export function buildLineTable(roots: readonly ConfigNode[], lines: readonly str
   const statements = new Map<number, ConfigNode>();
   const blocks = new Map<number, ConfigNode>();
   const comments: number[] = [];
+  const continued = new Map<number, ConfigNode>();
   const inside = (line: number): boolean => line >= first && line < first + count;
   lines.forEach((line, i) => {
     const text = sanitizeText(line);
@@ -61,6 +67,10 @@ export function buildLineTable(roots: readonly ConfigNode[], lines: readonly str
       if (inside(start)) comments.push(start - first);
     } else if (node.type !== 'virtual_root') {
       if (inside(start) && !statements.has(start - first)) statements.set(start - first, node);
+      // a value quoted over several lines, joined into the statement: one line break per line
+      for (let line = start + 1, at = node.id.indexOf('\n'); at >= 0 && inside(line); line++, at = node.id.indexOf('\n', at + 1)) {
+        if (!continued.has(line - first)) continued.set(line - first, node);
+      }
       for (let line = Math.max(start, first); node.block && line <= node.loc.endLine && inside(line); line++) {
         if (!blocks.has(line - first)) blocks.set(line - first, node);
         if (line > start) kinds[line - first] = 3;
@@ -72,6 +82,10 @@ export function buildLineTable(roots: readonly ConfigNode[], lines: readonly str
     }
   }
   for (const i of comments) kinds[i] = 1;
+  for (const [i, node] of continued) {
+    kinds[i] = 2;
+    if (!statements.has(i)) statements.set(i, node);
+  }
   for (const i of statements.keys()) kinds[i] = 2;
 
   const index = (line: number): number => {

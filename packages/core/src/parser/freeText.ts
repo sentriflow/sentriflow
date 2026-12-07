@@ -20,11 +20,11 @@ export interface FreeTextBlock {
   /**
    * How the block ends, from the vendor's definition: `delimiter` (the next occurrence of the
    * delimiter, IOS `banner motd ^C ... ^C`), `delimiter-line` (a line holding only the delimiter,
-   * AOS-CX), `terminator` (a line of its own, Arista `EOF`, certificate `quit`). `quoted` is kept for
-   * a statement whose value is quoted over several lines in the set, XML or full-path layouts: those
-   * readers give every statement one line today, so no statement carries it yet.
+   * AOS-CX), `terminator` (a line of its own, Arista `EOF`, certificate `quit`). A value quoted over
+   * several lines in the set or XML layouts is not a block: its reader joins it into one statement,
+   * whose `loc` is its first line.
    */
-  end: 'delimiter' | 'delimiter-line' | 'terminator' | 'quoted';
+  end: 'delimiter' | 'delimiter-line' | 'terminator';
   /** `hex` for a certificate body, `text` for anything else. */
   content: 'text' | 'hex';
   /**
@@ -40,7 +40,10 @@ export interface FreeTextBlock {
    * `loc.endLine`, and the lines it covers are also parsed as statements.
    */
   guessed: boolean;
-  /** The free text on the first line: offsets in that line (as `rawText` holds it). */
+  /**
+   * The free text on the first line: offsets in that line (as `rawText` holds it). Empty for a block
+   * closed by a terminator line: its first line is all statement (a certificate's serial is not text).
+   */
   head: { start: number; end: number };
   /** Where the text stops on the last line, before the delimiter or the terminator line (0); absent when the block has one line or its last line is all text. */
   tailEnd?: number;
@@ -193,7 +196,7 @@ export function readFreeTextBlock(
       guessed: false,
       head: { start: 0, end: 0 },
     };
-    const at = skipSpace(text, match.index + match[0].length);
+    const at = end instanceof RegExp ? text.length : skipSpace(text, match.index + match[0].length);
     let from = at;
     let to = text.length;
     let endIndex = start;
@@ -257,6 +260,7 @@ export function readFreeTextBlock(
         }
       }
     } else if (!def.indentedBody) {
+      // a terminator line ends the text; the first line holds none
       endIndex = search.next(`terminator:${end.source}/${end.flags}`, start + 1, (line) => end.test(sanitizeText(line)));
       if (endIndex >= 0) {
         block.delimiter = sanitizeText(lines[endIndex] ?? '');

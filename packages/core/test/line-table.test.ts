@@ -57,6 +57,12 @@ describe('line table', () => {
       for (const node of nodes(doc.roots)) {
         if (node.type !== 'virtual_root' && node.type !== 'comment' && !starts.has(node.loc.startLine)) starts.set(node.loc.startLine, node);
       }
+      // a value quoted over several lines continues its statement on the lines after its first
+      for (const node of nodes(doc.roots)) {
+        if (node.type === 'virtual_root' || node.type === 'comment') continue;
+        const breaks = node.id.split('\n').length - 1;
+        for (let l = node.loc.startLine + 1; l <= node.loc.startLine + breaks; l++) if (!starts.has(l)) starts.set(l, node);
+      }
       const seen = new Set<number>();
       for (const kind of ['blank', 'comment', 'statement', 'free-text', 'other'] as const) {
         for (const line of table.linesOf(kind)) {
@@ -128,6 +134,28 @@ describe('line table', () => {
     // a closing brace starts no node
     const junos = documentOf('system {\n    host-name r1;\n}\n', getVendor('juniper-junos'));
     expect(kinds(junos)).toEqual(['statement', 'statement', 'other', 'blank']);
+  });
+
+  test('a value quoted over several lines is one statement, its lines too, whatever they start with', () => {
+    const cases: Array<[string, string]> = [
+      ['paloalto-panos', 'set deviceconfig system hostname fw1\nset deviceconfig system login-banner "Line one\n# sentriflow-disable PAN-X\nLine three"\nset deviceconfig system timezone UTC\n'],
+      ['juniper-junos', 'set system host-name r1\nset system login message "Line one\n# sentriflow-disable JUN-X\nLine three"\nset system time-zone UTC\n'],
+    ];
+    for (const [id, text] of cases) {
+      const doc = documentOf(text, getVendor(id));
+      expect(doc.inputFormat).toBe('set');
+      const table = doc.lineTable();
+      // the line after the first belongs to the statement the value is joined into
+      const banner = table?.statementAt(2);
+      // the parser joins the value: one statement, numbered by its first line, with no block
+      expect(banner?.id).toContain('Line one\n# sentriflow-disable');
+      expect(banner?.loc).toEqual({ startLine: 1, endLine: 1 });
+      expect(banner?.block).toBeUndefined();
+      expect(table?.statementAt(1)).toBeDefined();
+      expect(table?.statementAt(3)).toBe(banner);
+      expect(kinds(doc)).toEqual(['statement', 'statement', 'statement', 'statement', 'statement', 'blank']);
+      expect(table?.statementAt(4)?.id).toContain('UTC');
+    }
   });
 
   test('a document without text has no line table', () => {

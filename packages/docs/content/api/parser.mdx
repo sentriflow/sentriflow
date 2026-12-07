@@ -207,7 +207,7 @@ every open view, so the unindented command after it is top level.
 
 | Kind | Lines |
 |---|---|
-| `statement` | a node other than a comment starts there, including the lines of a guessed banner |
+| `statement` | a node other than a comment starts there, including the lines of a guessed banner; also a line that continues a value quoted over several lines in `set` input, which belongs to the statement the value is joined into (`statementAt` gives it) |
 | `free-text` | the lines of a free-text block after the one that opens it, the closing delimiter or terminator line included |
 | `blank` | nothing but whitespace |
 | `comment` | a comment line of the vendor |
