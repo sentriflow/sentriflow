@@ -4,7 +4,7 @@
 // secret depends on its section, default SNMP communities beside look-alikes), every vendor each names,
 // on every path: the line maskers (text, words, spans, value offset), result messages and node ids, the
 // sanitiser in both modes, the CLI's SARIF document, and the playground's scan and sanitiser. A secret,
-// or any nine-character run of it, is never shown (outside a family and path that
+// or any nine-character run of it, is never shown (outside a family, shape and path that
 // scripts/corpus/mask-exceptions.json lists as known at 0.18.0); a default community (`public`, `PRIVATE`) stays shown
 // wherever the maskers show it.
 
@@ -20,11 +20,11 @@ import {
   secretValueOffset,
 } from '../../packages/core/src/engine/secretMask';
 import { getRulesByVendor } from '../../packages/rules-default/src/index';
-import { buildMultiFileSarif } from '../../packages/cli/src/sarif';
+import { buildMultiFileSarif, sarifHashInput } from '../../packages/cli/src/sarif';
 import { scanConfig } from '../../scripts/browser-entry';
 import { sanitizeForShare } from '../../scripts/browser-sanitize-entry';
 import { MASK_FAMILIES, hasWord, plantedCases, type MaskFamily, type PlantedCase } from '../../scripts/corpus/mask-cases';
-import { loadExceptions, type MaskPath } from '../../scripts/corpus/mask-paths';
+import { exceptionKey, exceptionKeys, loadExceptions, type MaskPath } from '../../scripts/corpus/mask-paths';
 
 const FAMILIES: ReadonlySet<MaskFamily> = new Set<MaskFamily>(['in-word-quote', 'storage-marker', 'surrogate', 'nested-password', 'snmp-default']);
 
@@ -82,19 +82,21 @@ function outputs(c: PlantedCase): Record<string, string> {
     Z0: sanitizeConfig(c.text, { vendorId: c.parseAs, keepText: false }).text,
     Z1: sanitizeConfig(c.text, { vendorId: c.parseAs, keepText: true }).text,
     sarif: JSON.stringify(sarif),
+    // the text each result's SARIF fingerprint is the hash of
+    fingerprint: failed.map((r) => sarifHashInput(r, c.text.split(/\r\n|\r|\n/), '<case>')).join('\n'),
     scanConfig: JSON.stringify(scanConfig(c.text, c.parseAs)),
     sanitizeForShare: `${sanitizeForShare(c.text, c.parseAs, false).text}\n${sanitizeForShare(c.text, c.parseAs, true).text}`,
   };
 }
 
 /** The masking path each output belongs to. */
-const PATH_OF: Readonly<Record<string, MaskPath>> = { sarif: 'F', scanConfig: 'P', sanitizeForShare: 'P' };
+const PATH_OF: Readonly<Record<string, MaskPath>> = { sarif: 'F', fingerprint: 'F', scanConfig: 'P', sanitizeForShare: 'P' };
 
 /**
- * Reveals known at 0.18.0, listed in scripts/corpus/mask-exceptions.json by family and path. An entry
- * leaves the file when the task that closes it lands, and its cases are then checked here again.
+ * Reveals known at 0.18.0, listed in scripts/corpus/mask-exceptions.json by family, shape and path. An
+ * entry leaves the file when the change that closes it lands, and its cases are then checked here again.
  */
-const KNOWN: ReadonlySet<string> = new Set(loadExceptions().flatMap((e) => e.paths.map((p) => `${e.family}:${p}`)));
+const KNOWN: ReadonlySet<string> = exceptionKeys(loadExceptions());
 
 /** The paths where the maskers show a default community (the text and offset forms mask to the end of the line). */
 const SHOWS_DEFAULTS = ['W', 'S', 'M', 'N', 'Z0', 'Z1', 'sarif', 'sanitizeForShare'];
@@ -114,7 +116,7 @@ describe('a planted secret is shown on no masking path', () => {
       const runs = runsOf(c.secrets);
       for (const [path, text] of Object.entries(outputs(c))) {
         const shown = runs.filter((run) => text.includes(run));
-        if (!KNOWN.has(`${c.family}:${PATH_OF[path] ?? path}`)) expect([path, shown.length]).toEqual([path, 0]);
+        if (!KNOWN.has(exceptionKey(c.family, c.shape, PATH_OF[path] ?? (path as MaskPath)))) expect([path, shown.length]).toEqual([path, 0]);
         if (SHOWS_DEFAULTS.includes(path)) for (const word of c.shown) expect([path, word, hasWord(text, word)]).toEqual([path, word, true]);
       }
     });

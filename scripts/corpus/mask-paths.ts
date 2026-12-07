@@ -15,9 +15,11 @@
  *       that echo a node's id and words, its last word, and its children's ids)
  *   N   the node id of every result
  *   Z0  `sanitizeConfig` with `keepText` false, line by line; Z1 the same with `keepText` true
- *   F   the SARIF fingerprint input of every failed result: the CLI's exported `fingerprintInput` when it
- *       has one, else the 0.18.0 rule (the line's words masked, then the SNMP retry against the node id);
- *       for planted secrets, also the SARIF document of `buildMultiFileSarif`
+ *   F   the text the SARIF builder hashes into each failed result's `primaryLocationLineHash`, from the
+ *       CLI's own `sarifHashInput` (a checkout without it, such as 0.18.0, gets the 0.18.0 builder's text:
+ *       the line's words masked, then the SNMP retry against the node id). Each file's SARIF document is
+ *       built too, and its hashes must be the sha256 of those texts, so F is what the builder hashes;
+ *       for planted secrets the SARIF document is searched as well
  *   P   the playground: each checkout's bundles built with its scripts/browser-bundle.ts and run in an
  *       empty `vm` context; the `scanConfig` messages and the `sanitizeForShare` text (both modes)
  *
@@ -25,20 +27,25 @@
  * plus `--generated <n>` planted cases (mask-cases.ts) from `--seed`. Results pair by rule id, start
  * line and occurrence; sanitised lines and masked lines pair by line. Each pair is classified as in
  * mask-diff.ts (`classify`): MASKS-LESS when head shows some piece more often than base. A sanitised
- * line shows the pieces of the input line it still holds (placeholders are not input). Prints one line
- * per difference (key, 1-based line, path, class) and one count line per path; exits 1 on MASKS-LESS.
+ * line shows the pieces of the input line it still holds (placeholders are not input). A path whose head
+ * output on a file is empty or failed (it threw; for F, the SARIF hashes are not those of the hash
+ * inputs) where base gave output counts as an error. Prints one line per difference (key, 1-based line,
+ * path, class) and one count line per path; exits 1 on MASKS-LESS, an unpaired item or an error.
  * P runs on `--files` only.
  *
  * Planted (`--planted <n>`): the engine at `--root` runs every path over `n` planted cases. A reveal is a
- * planted secret, or any nine-character run of it, in a path's output; reveals in a family and path that
- * scripts/corpus/mask-exceptions.json lists are excepted. An exception that no reveal matched is stale.
- * The default communities of a case must stay shown on W, S, M, N, Z0, Z1 and F, where 0.18.0 shows
- * them. Exits 1 on an unexcepted reveal, a stale exception or a hidden default.
+ * planted secret, or any nine-character run of it, in a path's output. scripts/corpus/mask-exceptions.json
+ * lists the reveals known at 0.18.0 by family, shape (mask-cases.ts `shape`) and path; those are
+ * excepted, and a listed shape and path that no reveal matched is stale. Every path must give output on
+ * every case (none empty or failed). The default communities of a case must stay shown on W, S, M, N,
+ * Z0, Z1 and F, where 0.18.0 shows them. Exits 1 on an unexcepted reveal, a stale exception, an empty
+ * or failed path, or a hidden default.
  *
  * Prints keys, families, vendors, paths, counts and line numbers only; never configuration text or a
  * planted value.
  */
 
+import { createHash } from 'crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
@@ -62,19 +69,26 @@ export interface PathCount {
   masksMore: number;
   masksLess: number;
   unpaired: number;
+  /** Files where head's output on this path is empty or failed and base's is not. */
+  errors: number;
 }
 
 /** A difference on one path (`line` 1-based; for a result, its start line). */
 export interface PathDifference extends Omit<MaskDifference, 'output' | 'kind'> {
   output: MaskPath;
-  kind: MaskClass | 'unpaired';
+  kind: MaskClass | 'unpaired' | 'error';
 }
 
+/** Reveals known at 0.18.0: every listed shape of the family on every listed path. */
 export interface MaskException {
   family: MaskFamily;
+  /** `PlantedCase.shape` values. */
+  shapes: string[];
   paths: MaskPath[];
-  register: string;
-  closedBy: string;
+  /** Why the value shows. */
+  why: string;
+  /** What change closes it. */
+  until: string;
 }
 
 export class MaskPathsError extends Error {
@@ -178,15 +192,22 @@ interface LineOutputs {
   O: string;
 }
 
+type Finding = { ruleId: string; message: string; loc?: { startLine: number } };
+
 interface FileOutputs {
   /** Per 0-based line a node starts on. */
   lines: Map<number, LineOutputs>;
   results: RuleResult[];
-  /** Per sanitiser mode, the output lines (or the thrown error's name). */
-  Z0: string[];
-  Z1: string[];
-  /** Fingerprint input per result index (failed, not absent, on a line with text). */
+  /** Per sanitiser mode, the output lines; null when it threw. */
+  Z0: string[] | null;
+  Z1: string[] | null;
+  /** The SARIF hash input per failed result's index. */
   F: Map<number, string>;
+  /** The SARIF document (planted runs), and whether its hashes are not those of the hash inputs. */
+  sarif: string;
+  sarifFailed: boolean;
+  /** The playground: findings (null when it threw) and the sanitised text of each mode (null when it threw). */
+  P?: { findings: Finding[] | null; shared: Array<string[] | null> };
 }
 
 const spansMasked = (line: string, spans: ReadonlyArray<{ start: number; end: number }>, mask: string): string => {
@@ -210,43 +231,64 @@ const lineOutputs = (engine: Engine, line: string, context: { snmp?: boolean; ne
   };
 };
 
+/** The file path every SARIF document here names: a `<...>` path is fingerprinted as written. */
+const SARIF_PATH = '<case>';
+
 const normalise = (text: string): string => text.trim().replace(/\s+/g, ' ');
 
-/** The 0.18.0 fingerprint input of a reported line: its words masked, then the SNMP retry against the node id. */
-const relFingerprint = (engine: Engine, lineText: string, nodeId: string): string => {
+/** The 0.18.0 SARIF builder's hash input, for a checkout whose CLI does not export `sarifHashInput`. */
+const relHashInput = (engine: Engine, result: RuleResult, lines: readonly string[], fpPath: string): string => {
   const { maskSecretWords, SECRET_MASK } = engine.secretMask;
-  const line = normalise(maskSecretWords(lineText));
-  const at = nodeId.indexOf(SECRET_MASK);
-  if (at < 0 || line.includes(SECRET_MASK)) return line;
-  const shown = normalise(nodeId.slice(0, at));
-  if (shown === '' || !line.startsWith(shown)) return line;
-  const snmp = normalise(maskSecretWords(lineText, { snmp: true }));
-  return snmp.includes(SECRET_MASK) ? snmp : `${shown} ${SECRET_MASK}`;
+  const fingerprintLine = (lineText: string, nodeId: string): string => {
+    const line = normalise(maskSecretWords(lineText));
+    const at = nodeId.indexOf(SECRET_MASK);
+    if (at < 0 || line.includes(SECRET_MASK)) return line;
+    const shown = normalise(nodeId.slice(0, at));
+    if (shown === '' || !line.startsWith(shown)) return line;
+    const snmp = normalise(maskSecretWords(lineText, { snmp: true }));
+    return snmp.includes(SECRET_MASK) ? snmp : `${shown} ${SECRET_MASK}`;
+  };
+  const lineText = result.loc ? lines[result.loc.startLine] : undefined;
+  const where = result.absent
+    ? ''
+    : lineText !== undefined && lineText.trim() !== ''
+      ? fingerprintLine(lineText, result.nodeId)
+      : normalise(result.nodeId);
+  return `${result.ruleId}\n${normalise(result.message).replace(/\d+/g, '#')}\n${where}\n${fpPath}`;
 };
 
-type FingerprintInput = (maskedLine: string | undefined, result: RuleResult) => string | undefined;
+type HashInput = (result: RuleResult, lines: readonly string[] | undefined, fpPath: string) => string;
 
-/** The fingerprint input of one result as the engine's CLI builds it; undefined when it builds none. */
-const fingerprintOf = (engine: PathEngine, sourceLines: readonly string[], result: RuleResult): string | undefined => {
-  if (result.passed || result.absent || !result.loc) return undefined;
-  const lineText = sourceLines[result.loc.startLine];
-  if (lineText === undefined || lineText.trim() === '') return undefined;
-  const own = (engine.sarif as unknown as { fingerprintInput?: FingerprintInput }).fingerprintInput;
-  if (typeof own === 'function') return own(relFingerprint(engine, lineText, result.nodeId), result);
-  return relFingerprint(engine, lineText, result.nodeId);
+/** The hash input of one failed result, from the checkout's own CLI when it exports the builder's function. */
+const hashInputOf = (engine: PathEngine): ((result: RuleResult, lines: readonly string[]) => string) => {
+  const own = (engine.sarif as unknown as { sarifHashInput?: HashInput }).sarifHashInput;
+  return typeof own === 'function' ? (r, lines) => own(r, lines, SARIF_PATH) : (r, lines) => relHashInput(engine, r, lines, SARIF_PATH);
 };
 
-const sanitised = (engine: Engine, file: PathFile, keepText: boolean): string[] => {
+const sha = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 32);
+
+/** The partial fingerprints of a SARIF document, without their occurrence suffix. */
+const sarifHashes = (sarif: unknown): string[] => {
+  const runs = (sarif as { runs?: Array<{ results?: Array<{ partialFingerprints?: { primaryLocationLineHash?: string } }> }> }).runs ?? [];
+  return runs.flatMap((run) => (run.results ?? []).map((r) => (r.partialFingerprints?.primaryLocationLineHash ?? '').replace(/:\d+$/, '')));
+};
+
+const sanitised = (engine: Engine, file: PathFile, keepText: boolean): string[] | null => {
   try {
     return textLines(engine.core.sanitizeConfig(file.text, { vendorId: file.vendor, keepText }).text);
-  } catch (error) {
-    return [`<${error instanceof Error ? error.name : 'thrown'}>`];
+  } catch {
+    return null;
   }
 };
 
-function fileOutputs(engine: PathEngine, file: PathFile, paths: ReadonlySet<MaskPath>, probes: readonly IRule[] = PROBE_RULES): FileOutputs {
+async function fileOutputs(
+  engine: PathEngine,
+  file: PathFile,
+  paths: ReadonlySet<MaskPath>,
+  probes: readonly IRule[] = PROBE_RULES
+): Promise<FileOutputs> {
   const parsed = parseFile(engine, file.vendor, file.text);
-  const out: FileOutputs = { lines: new Map(), results: [], Z0: [], Z1: [], F: new Map() };
+  const out: FileOutputs = { lines: new Map(), results: [], Z0: null, Z1: null, F: new Map(), sarif: '', sarifFailed: false };
   if (paths.has('T') || paths.has('W') || paths.has('S') || paths.has('O')) {
     const lines = textLines(file.text);
     const contexts = engine.secretMask.lineSecretContexts(parsed.ast);
@@ -267,16 +309,69 @@ function fileOutputs(engine: PathEngine, file: PathFile, paths: ReadonlySet<Mask
     }).results;
     if (paths.has('F')) {
       const sourceLines = file.text.split(/\r\n|\r|\n/);
+      const input = hashInputOf(engine);
+      const failed: RuleResult[] = [];
       out.results.forEach((r, i) => {
-        const input = fingerprintOf(engine, sourceLines, r);
-        if (input !== undefined) out.F.set(i, input);
+        if (r.passed) return;
+        failed.push(r);
+        out.F.set(i, input(r, sourceLines));
       });
+      try {
+        const document = engine.sarif.buildMultiFileSarif([{ filePath: SARIF_PATH, results: failed, content: file.text }]);
+        out.sarif = JSON.stringify(document);
+        const emitted = sarifHashes(document).sort();
+        const expected = [...out.F.values()].map(sha).sort();
+        out.sarifFailed = emitted.length !== expected.length || emitted.some((h, i) => h !== expected[i]);
+      } catch {
+        out.sarifFailed = true;
+      }
     }
   }
   if (paths.has('Z0')) out.Z0 = sanitised(engine, file, false);
   if (paths.has('Z1')) out.Z1 = sanitised(engine, file, true);
+  if (paths.has('P')) {
+    const pg = await playgroundOf(engine);
+    let findings: Finding[] | null;
+    try {
+      findings = pg.scanConfig(file.text, file.vendor).findings ?? [];
+    } catch {
+      findings = null;
+    }
+    const shared = [false, true].map((keepText) => {
+      try {
+        return textLines(pg.sanitizeForShare(file.text, file.vendor, keepText).text);
+      } catch {
+        return null;
+      }
+    });
+    out.P = { findings, shared };
+  }
   return out;
 }
+
+const emptyText = (lines: readonly string[] | null): boolean => lines === null || lines.every((l) => l === '');
+
+/** Whether a path gave no output, or failed, on a file. */
+const failedOn = (out: FileOutputs, path: MaskPath): boolean => {
+  switch (path) {
+    case 'T':
+    case 'W':
+    case 'S':
+    case 'O':
+      return out.lines.size === 0;
+    case 'M':
+    case 'N':
+      return out.results.length === 0;
+    case 'F':
+      return out.sarifFailed || out.F.size === 0;
+    case 'Z0':
+      return emptyText(out.Z0);
+    case 'Z1':
+      return emptyText(out.Z1);
+    case 'P':
+      return !out.P || out.P.findings === null || out.P.shared.some(emptyText);
+  }
+};
 
 /** `<rule id>|<start line>|<occurrence>` of each result, in order. */
 const resultKeys = (results: ReadonlyArray<{ ruleId: string; loc?: { startLine: number } | undefined }>): string[] => {
@@ -299,13 +394,13 @@ const inputPieces = (text: string, input: ReadonlySet<string>): string =>
     .filter((p) => p !== '' && input.has(p))
     .join(' ');
 
-const emptyCount = (): PathCount => ({ items: 0, equal: 0, masksMore: 0, masksLess: 0, unpaired: 0 });
+const emptyCount = (): PathCount => ({ items: 0, equal: 0, masksMore: 0, masksLess: 0, unpaired: 0, errors: 0 });
 
 class Tally {
   readonly counts = Object.fromEntries(MASK_PATHS.map((p) => [p, emptyCount()])) as Record<MaskPath, PathCount>;
   readonly differences: PathDifference[] = [];
 
-  /** Compares one pair; `mask` is the engine's mask (masked forms) or null (sanitised forms, read against `input`). */
+  /** Compares one pair: masked forms with the mask as a separator, or sanitised forms read against `input`. */
   pair(key: string, line: number, path: MaskPath, base: string, head: string, mask: string, input?: ReadonlySet<string>): void {
     const count = this.counts[path];
     count.items++;
@@ -325,17 +420,17 @@ class Tally {
     this.counts[path].unpaired++;
     this.differences.push({ key, line, output: path, kind: 'unpaired' });
   }
+
+  error(key: string, path: MaskPath): void {
+    this.counts[path].errors++;
+    this.differences.push({ key, line: 0, output: path, kind: 'error' });
+  }
 }
 
+type Keyed = ReadonlyArray<{ k: string; line: number; text: string }>;
+
 /** Pairs results by key and compares one field of each pair. */
-const compareKeyed = (
-  tally: Tally,
-  key: string,
-  path: MaskPath,
-  base: ReadonlyArray<{ k: string; line: number; text: string }>,
-  head: ReadonlyArray<{ k: string; line: number; text: string }>,
-  mask: string
-): void => {
+const compareKeyed = (tally: Tally, key: string, path: MaskPath, base: Keyed, head: Keyed, mask: string): void => {
   const heads = new Map(head.map((h) => [h.k, h]));
   for (const b of base) {
     const h = heads.get(b.k);
@@ -359,9 +454,15 @@ const compareLines = (tally: Tally, file: PathFile, path: MaskPath, base: readon
   }
 };
 
-function compareFile(tally: Tally, base: PathEngine, head: PathEngine, file: PathFile, paths: ReadonlySet<MaskPath>): void {
-  const b = fileOutputs(base, file, paths);
-  const h = fileOutputs(head, file, paths);
+const keyedFindings = (list: readonly Finding[]): Keyed => {
+  const keys = resultKeys(list);
+  return list.map((f, i) => ({ k: keys[i] ?? '', line: f.loc?.startLine ?? -1, text: f.message }));
+};
+
+async function compareFile(tally: Tally, base: PathEngine, head: PathEngine, file: PathFile, paths: ReadonlySet<MaskPath>): Promise<void> {
+  const b = await fileOutputs(base, file, paths);
+  const h = await fileOutputs(head, file, paths);
+  for (const path of paths) if (failedOn(h, path) && !failedOn(b, path)) tally.error(file.key, path);
   const mask = head.secretMask.SECRET_MASK;
   const lines = textLines(file.text);
   for (const index of [...new Set([...b.lines.keys(), ...h.lines.keys()])].sort((x, y) => x - y)) {
@@ -372,46 +473,24 @@ function compareFile(tally: Tally, base: PathEngine, head: PathEngine, file: Pat
     const ho = h.lines.get(index) ?? lineOutputs(head, line, {});
     for (const path of ['T', 'W', 'S', 'O'] as const) if (paths.has(path)) tally.pair(file.key, index + 1, path, bo[path], ho[path], mask);
   }
-  const keyed = (out: FileOutputs, field: 'message' | 'nodeId') => {
+  const keyed = (out: FileOutputs, field: 'message' | 'nodeId'): Keyed => {
     const keys = resultKeys(out.results);
     return out.results.map((r, i) => ({ k: keys[i] ?? '', line: r.loc?.startLine ?? -1, text: String(r[field]) }));
   };
   if (paths.has('M')) compareKeyed(tally, file.key, 'M', keyed(b, 'message'), keyed(h, 'message'), mask);
   if (paths.has('N')) compareKeyed(tally, file.key, 'N', keyed(b, 'nodeId'), keyed(h, 'nodeId'), mask);
   if (paths.has('F')) {
-    const fingerprints = (out: FileOutputs) => {
+    const inputs = (out: FileOutputs): Keyed => {
       const keys = resultKeys(out.results);
       return [...out.F].map(([i, text]) => ({ k: keys[i] ?? '', line: out.results[i]?.loc?.startLine ?? -1, text }));
     };
-    compareKeyed(tally, file.key, 'F', fingerprints(b), fingerprints(h), mask);
+    compareKeyed(tally, file.key, 'F', inputs(b), inputs(h), mask);
   }
-  if (paths.has('Z0')) compareLines(tally, file, 'Z0', b.Z0, h.Z0, mask);
-  if (paths.has('Z1')) compareLines(tally, file, 'Z1', b.Z1, h.Z1, mask);
-}
-
-async function comparePlayground(tally: Tally, base: PathEngine, head: PathEngine, file: PathFile): Promise<void> {
-  const [pb, ph] = await Promise.all([playgroundOf(base), playgroundOf(head)]);
-  const mask = head.secretMask.SECRET_MASK;
-  const findings = (scan: Scan) => {
-    let list: Array<{ ruleId: string; message: string; loc?: { startLine: number } }>;
-    try {
-      list = scan(file.text, file.vendor).findings ?? [];
-    } catch {
-      list = [];
-    }
-    const keys = resultKeys(list);
-    return list.map((f, i) => ({ k: keys[i] ?? '', line: f.loc?.startLine ?? -1, text: f.message }));
-  };
-  compareKeyed(tally, file.key, 'P', findings(pb.scanConfig), findings(ph.scanConfig), mask);
-  for (const keepText of [false, true]) {
-    const text = (share: Share): string[] => {
-      try {
-        return textLines(share(file.text, file.vendor, keepText).text);
-      } catch (error) {
-        return [`<${error instanceof Error ? error.name : 'thrown'}>`];
-      }
-    };
-    compareLines(tally, file, 'P', text(pb.sanitizeForShare), text(ph.sanitizeForShare), mask);
+  if (paths.has('Z0')) compareLines(tally, file, 'Z0', b.Z0 ?? [], h.Z0 ?? [], mask);
+  if (paths.has('Z1')) compareLines(tally, file, 'Z1', b.Z1 ?? [], h.Z1 ?? [], mask);
+  if (paths.has('P') && b.P && h.P) {
+    compareKeyed(tally, file.key, 'P', keyedFindings(b.P.findings ?? []), keyedFindings(h.P.findings ?? []), mask);
+    for (const mode of [0, 1]) compareLines(tally, file, 'P', b.P.shared[mode] ?? [], h.P.shared[mode] ?? [], mask);
   }
 }
 
@@ -443,12 +522,13 @@ export async function maskPaths(
           ...(source.generated ? generatedFiles(source.generated.count, source.generated.seed) : []),
         ];
   const tally = new Tally();
-  for (const file of files) {
-    compareFile(tally, b, h, file, wanted);
-    if (wanted.has('P')) await comparePlayground(tally, b, h, file);
-  }
+  for (const file of files) await compareFile(tally, b, h, file, wanted);
   return { counts: tally.counts, differences: tally.differences, files: files.length };
 }
+
+/** Whether a differential run fails: some path masks less, has an unpaired item or an error, or no file was read. */
+export const maskPathsFails = (counts: Record<MaskPath, PathCount>, paths: readonly MaskPath[], files: number): boolean =>
+  files === 0 || paths.some((p) => counts[p].masksLess > 0 || counts[p].unpaired > 0 || counts[p].errors > 0);
 
 // ---------------------------------------------------------------------------
 // Planted secrets
@@ -457,25 +537,36 @@ export const EXCEPTIONS_FILE = join(import.meta.dir, 'mask-exceptions.json');
 
 const isFamily = (v: unknown): v is MaskFamily => typeof v === 'string' && (MASK_FAMILIES as readonly string[]).includes(v);
 const isPath = (v: unknown): v is MaskPath => typeof v === 'string' && (MASK_PATHS as readonly string[]).includes(v);
+const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 
 export function parseExceptions(json: unknown): MaskException[] {
   if (!Array.isArray(json)) throw new MaskPathsError('mask-exceptions.json: not a list');
   return json.map((entry: unknown, i) => {
     const e = entry as Partial<Record<keyof MaskException, unknown>>;
-    if (typeof entry !== 'object' || entry === null || !isFamily(e.family) || !Array.isArray(e.paths) || !e.paths.every(isPath)) {
-      throw new MaskPathsError(`mask-exceptions.json: entry ${i} needs a family and a list of paths`);
+    if (typeof entry !== 'object' || entry === null || !isFamily(e.family)) throw new MaskPathsError(`mask-exceptions.json: entry ${i} needs a family`);
+    if (!Array.isArray(e.shapes) || e.shapes.length === 0 || !e.shapes.every(isText)) {
+      throw new MaskPathsError(`mask-exceptions.json: entry ${i} needs a list of shapes`);
     }
-    if (typeof e.register !== 'string' || typeof e.closedBy !== 'string') {
-      throw new MaskPathsError(`mask-exceptions.json: entry ${i} needs register and closedBy`);
+    if (!Array.isArray(e.paths) || e.paths.length === 0 || !e.paths.every(isPath)) {
+      throw new MaskPathsError(`mask-exceptions.json: entry ${i} needs a list of paths`);
     }
-    return { family: e.family, paths: e.paths, register: e.register, closedBy: e.closedBy };
+    if (!isText(e.why) || !isText(e.until)) throw new MaskPathsError(`mask-exceptions.json: entry ${i} needs why and until`);
+    return { family: e.family, shapes: e.shapes, paths: e.paths, why: e.why, until: e.until };
   });
 }
 
 export const loadExceptions = (file: string = EXCEPTIONS_FILE): MaskException[] => parseExceptions(JSON.parse(readFileSync(file, 'utf8')));
 
+/** `<family> <shape> <path>`: what an exception covers, one key per listed shape and path. */
+export const exceptionKey = (family: MaskFamily, shape: string, path: MaskPath): string => `${family} ${shape} ${path}`;
+
+/** Every key the exceptions cover. */
+export const exceptionKeys = (exceptions: readonly MaskException[]): Set<string> =>
+  new Set(exceptions.flatMap((e) => e.shapes.flatMap((s) => e.paths.map((p) => exceptionKey(e.family, s, p)))));
+
 export interface Reveal {
   family: MaskFamily;
+  shape: string;
   path: MaskPath;
   vendor: string;
   /** The case's index in the run. */
@@ -487,8 +578,10 @@ export interface PlantedOutcome {
   reveals: Reveal[];
   /** Reveals an exception covers. */
   excepted: Reveal[];
-  /** `<family>:<path>` of every exception path that no reveal matched. */
+  /** `<family> <shape> <path>` of every listed shape and path that no reveal matched. */
   stale: string[];
+  /** Paths that gave no output, or failed, on a case. */
+  empty: Array<{ family: MaskFamily; shape: string; path: MaskPath; index: number }>;
   /** Default communities checked on the default paths, and how many of them were hidden. */
   defaults: number;
   defaultsHidden: number;
@@ -503,43 +596,25 @@ const runsOf = (secret: string): string[] => {
   return out.length > 0 ? out : [secret];
 };
 
-/** Every output of one engine on one planted case, per path. */
-async function plantedOutputs(engine: PathEngine, c: PlantedCase, paths: ReadonlySet<MaskPath>): Promise<Map<MaskPath, string>> {
+/** Every output of one engine on one planted case, per path, and the paths that gave none. */
+async function plantedOutputs(engine: PathEngine, c: PlantedCase, paths: ReadonlySet<MaskPath>): Promise<{ text: Map<MaskPath, string>; failed: MaskPath[] }> {
   const file: PathFile = { key: 'planted', vendor: c.parseAs, text: c.text };
-  // the children probe shows every section's children (EA-10 d): it runs on that family's cases only
+  // the children probe shows every section's children, a known gap of section messages: it runs on that family's cases only
   const probes = c.family === 'section-lists-children' ? PROBE_RULES : PROBE_RULES.filter((r) => r.id !== 'MASK-PROBE-CHILDREN');
-  const out = fileOutputs(engine, file, paths, probes);
-  const joined = new Map<MaskPath, string>();
+  const out = await fileOutputs(engine, file, paths, probes);
+  const text = new Map<MaskPath, string>();
   for (const path of ['T', 'W', 'S', 'O'] as const) {
-    if (paths.has(path)) joined.set(path, [...out.lines.values()].map((l) => l[path]).join('\n'));
+    if (paths.has(path)) text.set(path, [...out.lines.values()].map((l) => l[path]).join('\n'));
   }
-  if (paths.has('M')) joined.set('M', out.results.map((r) => `${r.message}\n${r.remediation ?? ''}`).join('\n'));
-  if (paths.has('N')) joined.set('N', out.results.map((r) => r.nodeId).join('\n'));
-  if (paths.has('Z0')) joined.set('Z0', out.Z0.join('\n'));
-  if (paths.has('Z1')) joined.set('Z1', out.Z1.join('\n'));
-  if (paths.has('F')) {
-    const failed = out.results.filter((r) => !r.passed);
-    const sarif = engine.sarif.buildMultiFileSarif([{ filePath: 'planted.cfg', results: failed, content: c.text }]);
-    joined.set('F', `${[...out.F.values()].join('\n')}\n${JSON.stringify(sarif)}`);
+  if (paths.has('M')) text.set('M', out.results.map((r) => `${r.message}\n${r.remediation ?? ''}`).join('\n'));
+  if (paths.has('N')) text.set('N', out.results.map((r) => r.nodeId).join('\n'));
+  if (paths.has('Z0')) text.set('Z0', (out.Z0 ?? []).join('\n'));
+  if (paths.has('Z1')) text.set('Z1', (out.Z1 ?? []).join('\n'));
+  if (paths.has('F')) text.set('F', `${[...out.F.values()].join('\n')}\n${out.sarif}`);
+  if (paths.has('P') && out.P) {
+    text.set('P', [JSON.stringify(out.P.findings), ...out.P.shared.map((s) => (s ?? []).join('\n'))].join('\n'));
   }
-  if (paths.has('P')) {
-    const pg = await playgroundOf(engine);
-    let text = '';
-    try {
-      text += JSON.stringify(pg.scanConfig(c.text, c.parseAs));
-    } catch (error) {
-      text += error instanceof Error ? error.name : 'thrown';
-    }
-    for (const keepText of [false, true]) {
-      try {
-        text += `\n${pg.sanitizeForShare(c.text, c.parseAs, keepText).text}`;
-      } catch (error) {
-        text += `\n${error instanceof Error ? error.name : 'thrown'}`;
-      }
-    }
-    joined.set('P', text);
-  }
-  return joined;
+  return { text, failed: [...paths].filter((p) => failedOn(out, p)) };
 }
 
 /**
@@ -554,19 +629,23 @@ export async function plantedReveals(
 ): Promise<PlantedOutcome> {
   const engine = typeof root === 'string' ? await loadPathEngine(root) : root;
   const wanted = new Set(paths);
-  const outcome: PlantedOutcome = { reveals: [], excepted: [], stale: [], defaults: 0, defaultsHidden: 0, documents: 0, secrets: 0 };
+  const known = exceptionKeys(exceptions);
+  const outcome: PlantedOutcome = { reveals: [], excepted: [], stale: [], empty: [], defaults: 0, defaultsHidden: 0, documents: 0, secrets: 0 };
   const matched = new Set<string>();
+  const planted = new Set<string>();
   let index = 0;
   for (const c of cases) {
-    const outputs = await plantedOutputs(engine, c, wanted);
+    const { text: outputs, failed } = await plantedOutputs(engine, c, wanted);
+    for (const path of failed) outcome.empty.push({ family: c.family, shape: c.shape, path, index });
     const runs = c.secrets.flatMap(runsOf);
     for (const [path, text] of outputs) {
+      const key = exceptionKey(c.family, c.shape, path);
+      planted.add(key);
       if (runs.some((run) => text.includes(run))) {
-        const reveal: Reveal = { family: c.family, path, vendor: c.vendor, index };
-        const covered = exceptions.some((e) => e.family === c.family && e.paths.includes(path));
-        if (covered) {
+        const reveal: Reveal = { family: c.family, shape: c.shape, path, vendor: c.vendor, index };
+        if (known.has(key)) {
           outcome.excepted.push(reveal);
-          matched.add(`${c.family}:${path}`);
+          matched.add(key);
         } else outcome.reveals.push(reveal);
       }
       if (DEFAULT_PATHS.has(path)) {
@@ -580,10 +659,27 @@ export async function plantedReveals(
     outcome.secrets += c.secrets.length;
     index++;
   }
-  for (const e of exceptions) {
-    for (const path of e.paths) if (wanted.has(path) && !matched.has(`${e.family}:${path}`)) outcome.stale.push(`${e.family}:${path}`);
+  // a listed shape and path that was planted and never revealed is stale
+  for (const key of known) if (planted.has(key) && !matched.has(key)) outcome.stale.push(key);
+  // a listed path this run took whose shape the run never planted is stale too, unless too few cases ran to reach it
+  for (const key of known) {
+    const path = key.slice(key.lastIndexOf(' ') + 1) as MaskPath;
+    if (wanted.has(path) && !planted.has(key) && outcome.documents >= MIN_CASES_FOR_EVERY_SHAPE) outcome.stale.push(key);
   }
   return outcome;
+}
+
+/** A run of this many cases plants every shape of every family (the families go round, then their shapes). */
+export const MIN_CASES_FOR_EVERY_SHAPE = MASK_FAMILIES.length * maxShapes();
+
+function maxShapes(): number {
+  let max = 0;
+  for (const family of MASK_FAMILIES) {
+    let n = 0;
+    for (const c of plantedCases(0, MASK_FAMILIES.length * 64)) if (c.family === family) n++;
+    max = Math.max(max, n);
+  }
+  return max;
 }
 
 // ---------------------------------------------------------------------------
@@ -638,28 +734,36 @@ export function parseMaskPathsArgs(argv: string[]): MaskPathsArgs {
   return args;
 }
 
-/** One count line: `<path>: items <n> equal <n> masks-more <n> MASKS-LESS <n> unpaired <n>`. */
+/** One count line: `<path>: items <n> equal <n> masks-more <n> MASKS-LESS <n> unpaired <n> errors <n>`. */
 export const countLine = (path: MaskPath, c: PathCount): string =>
-  `${path}: items ${c.items} equal ${c.equal} masks-more ${c.masksMore} MASKS-LESS ${c.masksLess} unpaired ${c.unpaired}`;
+  `${path}: items ${c.items} equal ${c.equal} masks-more ${c.masksMore} MASKS-LESS ${c.masksLess} unpaired ${c.unpaired} errors ${c.errors}`;
 
 export const plantedLine = (o: PlantedOutcome): string =>
-  `planted: ${o.documents} documents ${o.secrets} secrets reveals ${o.reveals.length} excepted ${o.excepted.length} stale ${o.stale.length} defaults-shown ${o.defaults - o.defaultsHidden}/${o.defaults}`;
+  `planted: ${o.documents} documents ${o.secrets} secrets reveals ${o.reveals.length} excepted ${o.excepted.length} stale ${o.stale.length} ` +
+  `defaults-shown ${o.defaults - o.defaultsHidden}/${o.defaults} empty ${o.empty.length}`;
+
+/** Whether a planted run fails. */
+export const plantedFails = (o: PlantedOutcome): boolean =>
+  o.reveals.length > 0 || o.stale.length > 0 || o.defaultsHidden > 0 || o.empty.length > 0;
+
+const tallyBy = <T>(items: readonly T[], key: (item: T) => string): Array<[string, number]> => {
+  const out = new Map<string, number>();
+  for (const item of items) out.set(key(item), (out.get(key(item)) ?? 0) + 1);
+  return [...out].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+};
 
 async function main(): Promise<void> {
   const args = parseMaskPathsArgs(process.argv.slice(2));
   if (args.planted !== undefined) {
     const paths = args.paths ?? [...MASK_PATHS];
     const outcome = await plantedReveals(args.root, plantedCases(args.seed, args.planted), paths);
-    const byFamily = new Map<string, number>();
-    for (const r of outcome.reveals) byFamily.set(`${r.family} ${r.path} ${r.vendor}`, (byFamily.get(`${r.family} ${r.path} ${r.vendor}`) ?? 0) + 1);
-    for (const [k, n] of [...byFamily].sort()) console.log(`reveal ${k}: ${n}`);
-    const excepted = new Map<string, number>();
-    for (const r of outcome.excepted) excepted.set(`${r.family} ${r.path}`, (excepted.get(`${r.family} ${r.path}`) ?? 0) + 1);
-    for (const [k, n] of [...excepted].sort()) console.log(`excepted ${k}: ${n}`);
+    for (const [k, n] of tallyBy(outcome.reveals, (r) => `${r.family} ${r.shape} ${r.path}`)) console.log(`reveal ${k}: ${n}`);
+    for (const [k, n] of tallyBy(outcome.empty, (r) => `${r.family} ${r.shape} ${r.path}`)) console.log(`empty ${k}: ${n}`);
+    for (const [k, n] of tallyBy(outcome.excepted, (r) => `${r.family} ${r.path}`)) console.log(`excepted ${k}: ${n}`);
     for (const s of outcome.stale) console.log(`stale ${s}`);
     console.log(plantedLine(outcome));
     if (args.json) writeFileSync(resolve(args.json), `${JSON.stringify(outcome, null, 2)}\n`);
-    process.exitCode = outcome.reveals.length > 0 || outcome.stale.length > 0 || outcome.defaultsHidden > 0 ? 1 : 0;
+    process.exitCode = plantedFails(outcome) ? 1 : 0;
     return;
   }
   const base = args.base ?? '';
@@ -673,9 +777,8 @@ async function main(): Promise<void> {
   console.log(`${result.files} files`);
   for (const path of paths) console.log(countLine(path, result.counts[path]));
   if (args.json) writeFileSync(resolve(args.json), `${JSON.stringify(result, null, 2)}\n`);
-  const less = paths.some((p) => result.counts[p].masksLess > 0);
   if (result.files === 0) console.error('no file was read');
-  process.exitCode = less || result.files === 0 ? 1 : 0;
+  process.exitCode = maskPathsFails(result.counts, paths, result.files) ? 1 : 0;
 }
 
 if (import.meta.main) {

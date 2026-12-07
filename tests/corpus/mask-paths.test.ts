@@ -7,11 +7,13 @@ import { join } from 'path';
 import { MASK_FAMILIES, plantedCases, type MaskFamily } from '../../scripts/corpus/mask-cases';
 import {
   MASK_PATHS,
+  MIN_CASES_FOR_EVERY_SHAPE,
   MaskPathsError,
   countLine,
   loadExceptions,
   loadPathEngine,
   maskPaths,
+  maskPathsFails,
   parseExceptions,
   parseMaskPathsArgs,
   plantedReveals,
@@ -65,10 +67,69 @@ describe('the differential', () => {
   });
 
   test('a count line', () => {
-    expect(countLine('Z0', { items: 5, equal: 2, masksMore: 1, masksLess: 1, unpaired: 1 })).toBe(
-      'Z0: items 5 equal 2 masks-more 1 MASKS-LESS 1 unpaired 1'
+    expect(countLine('Z0', { items: 5, equal: 2, masksMore: 1, masksLess: 1, unpaired: 1, errors: 2 })).toBe(
+      'Z0: items 5 equal 2 masks-more 1 MASKS-LESS 1 unpaired 1 errors 2'
     );
   });
+
+  test('results that no longer pair fail the run', async () => {
+    const real = await loadPathEngine(ROOT);
+    // every result renamed, and left unmasked: nothing pairs, so nothing is compared
+    const renamed: PathEngine = {
+      ...real,
+      core: {
+        ...real.core,
+        scan: ((text, options) => {
+          const scanned = real.core.scan(text, options);
+          return { ...scanned, results: scanned.results.map((r) => ({ ...r, ruleId: `${r.ruleId}-R` })) };
+        }) as typeof real.core.scan,
+      },
+    };
+    const { counts, files } = await maskPaths(ROOT, renamed, { files: FIXTURES }, ['M', 'N']);
+    expect(counts.M.unpaired).toBeGreaterThan(0);
+    expect(counts.M.masksLess).toBe(0);
+    expect(maskPathsFails(counts, ['M', 'N'], files)).toBe(true);
+  }, 120_000);
+
+  test('a path that throws or gives nothing fails the run', async () => {
+    const real = await loadPathEngine(ROOT);
+    const throwing: PathEngine = {
+      ...real,
+      core: {
+        ...real.core,
+        sanitizeConfig: (() => {
+          throw new Error('no sanitiser');
+        }) as typeof real.core.sanitizeConfig,
+      },
+    };
+    const sanitised = await maskPaths(ROOT, throwing, { files: FIXTURES }, ['Z0', 'Z1']);
+    expect(sanitised.counts.Z0.errors).toBeGreaterThan(0);
+    expect(maskPathsFails(sanitised.counts, ['Z0', 'Z1'], sanitised.files)).toBe(true);
+    const silent: PathEngine = { ...real, secretMask: { ...real.secretMask, lineSecretContexts: () => new Map() } };
+    const lines = await maskPaths(ROOT, silent, { files: FIXTURES }, ['T']);
+    expect(lines.counts.T.errors).toBeGreaterThan(0);
+    const planted = await plantedReveals(throwing, plantedCases(19, 26), ['Z0', 'T'], []);
+    expect(planted.empty.length).toBeGreaterThan(0);
+    expect(new Set(planted.empty.map((e) => e.path))).toEqual(new Set(['Z0']));
+  }, 120_000);
+
+  test('F is what the SARIF builder hashes', async () => {
+    const real = await loadPathEngine(ROOT);
+    // a hash input the builder does not hash is an error, not a silent equal
+    const other: PathEngine = { ...real, sarif: { ...real.sarif, sarifHashInput: () => 'not what is hashed' } };
+    const { counts } = await maskPaths(ROOT, other, { files: FIXTURES }, ['F']);
+    expect(counts.F.errors).toBeGreaterThan(0);
+    // the builder's own input, with a secret left in it, is a MASKS-LESS
+    const raw: PathEngine = {
+      ...real,
+      sarif: {
+        ...real.sarif,
+        sarifHashInput: (result, lines, path) => `${real.sarif.sarifHashInput(result, lines, path)}\n${result.loc ? (lines?.[result.loc.startLine] ?? '') : ''}`,
+      },
+    };
+    const leaked = await maskPaths(ROOT, raw, { files: FIXTURES }, ['F']);
+    expect(leaked.counts.F.masksLess).toBeGreaterThan(0);
+  }, 120_000);
 });
 
 describe('planted secrets', () => {
@@ -77,7 +138,7 @@ describe('planted secrets', () => {
     expect(cases).toHaveLength(120);
     const seen = new Set<MaskFamily>(cases.map((c) => c.family));
     for (const family of MASK_FAMILIES) expect(seen.has(family)).toBe(true);
-    expect(MASK_FAMILIES).toHaveLength(13);
+    expect(MASK_FAMILIES).toHaveLength(14);
     for (const c of cases) {
       expect(c.secrets.length).toBeGreaterThan(0);
       for (const s of c.secrets) {
@@ -97,8 +158,9 @@ describe('planted secrets', () => {
   test('planted secrets show only where the exceptions say', async () => {
     const paths = MASK_PATHS.filter((p) => p !== 'P');
     const outcome = await plantedReveals(ROOT, plantedCases(19, 600), paths);
-    expect(outcome.reveals.map((r) => `${r.family} ${r.path} ${r.vendor}`)).toEqual([]);
+    expect(outcome.reveals.map((r) => `${r.family} ${r.shape} ${r.path}`)).toEqual([]);
     expect(outcome.stale).toEqual([]);
+    expect(outcome.empty).toEqual([]);
     expect(outcome.defaults).toBeGreaterThan(0);
     expect(outcome.defaultsHidden).toBe(0);
     expect(outcome.documents).toBe(600);
@@ -106,9 +168,27 @@ describe('planted secrets', () => {
 
   test('a stale exception fails', async () => {
     const paths = MASK_PATHS.filter((p) => p !== 'P');
-    const exceptions = [...loadExceptions(), { family: 'snmp-default' as const, paths: ['T' as const], register: 'EA-10', closedBy: 'Task 10' }];
+    const exceptions = [...loadExceptions(), { family: 'snmp-default' as const, shapes: ['cisco-ios#1'], paths: ['T' as const], why: 'a test', until: 'a test' }];
     const outcome = await plantedReveals(ROOT, plantedCases(19, 600), paths, exceptions);
-    expect(outcome.stale).toEqual(['snmp-default:T']);
+    expect(outcome.stale).toEqual(['snmp-default cisco-ios#1 T']);
+  }, 120_000);
+
+  test('an exception covers its own shapes only', async () => {
+    // a W that shows every line: the Junos shapes of nested-password are excepted on W, the others are not
+    const blind = await blindEngine();
+    const nested = [...plantedCases(19, MIN_CASES_FOR_EVERY_SHAPE)].filter((c) => c.family === 'nested-password');
+    const outcome = await plantedReveals(blind, nested, ['W']);
+    const shown = new Set(outcome.reveals.map((r) => r.shape));
+    expect(shown.has('cisco-ios#1')).toBe(true);
+    expect(shown.has('cisco-nxos#1')).toBe(true);
+    expect(shown.has('nokia-sros#1')).toBe(true);
+    expect([...shown].some((s) => s.startsWith('juniper-junos'))).toBe(false);
+    expect(outcome.excepted.length).toBeGreaterThan(0);
+    // another leak planted in a family the exceptions name, under a shape they do not list
+    const secret = 'SxQ7bannerZ';
+    const trailer = { family: 'free-text-secret' as const, vendor: 'cisco-ios', parseAs: 'cisco-ios', shape: 'cisco-ios#99', secrets: [secret], shown: [] };
+    const other = await plantedReveals(ROOT, [{ ...trailer, text: `banner motd ^C\nWelcome\n^C enable secret ${secret}\n` }], ['Z0', 'Z1']);
+    expect(other.reveals.map((r) => r.path).sort()).toEqual(['Z0', 'Z1']);
   }, 120_000);
 
   test('a reveal outside the exceptions is reported', async () => {
@@ -119,9 +199,15 @@ describe('planted secrets', () => {
   });
 
   test('the exceptions file holds known families and paths only', () => {
-    expect(() => parseExceptions([{ family: 'no-such-family', paths: ['T'], register: 'EA-10', closedBy: 'Task 10' }])).toThrow(MaskPathsError);
-    expect(() => parseExceptions([{ family: 'xml-short', paths: ['Q'], register: 'EA-10', closedBy: 'Task 10' }])).toThrow(MaskPathsError);
-    for (const e of loadExceptions()) expect(e.register).toMatch(/^EA-\d{2}$/);
+    const entry = { family: 'xml-short', shapes: ['paloalto-panos#1'], paths: ['O'], why: 'w', until: 'u' };
+    expect(parseExceptions([entry])).toHaveLength(1);
+    expect(() => parseExceptions([{ ...entry, family: 'no-such-family' }])).toThrow(MaskPathsError);
+    expect(() => parseExceptions([{ ...entry, paths: ['Q'] }])).toThrow(MaskPathsError);
+    expect(() => parseExceptions([{ ...entry, shapes: [] }])).toThrow(MaskPathsError);
+    expect(() => parseExceptions([{ ...entry, why: '' }])).toThrow(MaskPathsError);
+    // every listed shape exists in its family
+    const shapes = new Set([...plantedCases(19, MIN_CASES_FOR_EVERY_SHAPE)].map((c) => `${c.family} ${c.shape}`));
+    for (const e of loadExceptions()) for (const s of e.shapes) expect(shapes.has(`${e.family} ${s}`)).toBe(true);
   });
 });
 

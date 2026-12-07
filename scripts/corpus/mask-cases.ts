@@ -23,7 +23,8 @@ export type MaskFamily =
   | 'section-lists-children'
   | 'wrong-schema-key-value'
   | 'free-text-secret'
-  | 'quote-equals-name';
+  | 'quote-equals-name'
+  | 'banner-trailer';
 
 export interface PlantedCase {
   family: MaskFamily;
@@ -32,6 +33,8 @@ export interface PlantedCase {
   text: string;
   secrets: readonly string[];
   shown: readonly string[];
+  /** `<vendor>#<n>`: the n-th shape of that vendor in the family (from 1), so an exception names the shapes it covers. */
+  shape: string;
 }
 
 /** One configuration shape: `{S}` and `{S2}` are secrets, `{N}` a name with a quote inside a word. */
@@ -84,6 +87,17 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('extreme-exos', 'create account admin {N} {S}'),
     shape('extreme-voss', 'username {N} level rwa password {S}'),
     shape('fortinet-fortigate', 'config user local\n    edit {N}\n        set passwd {S}\n    next\nend'),
+    // a later quote that pairs with the in-word quote around the keyword and the secret: only the reading
+    // that opens every quote finds the keyword
+    shape('cisco-ios', "username a'b 'c password 0 {S}'"),
+    shape('cisco-ios', 'username a"b "c secret 0 {S}"'),
+    shape('cisco-ios', "snmp-server user a'b 'c grp v3 auth sha {S}'"),
+    shape('cisco-nxos', "username a'b 'c password 0 {S}' role network-admin"),
+    shape('arista-eos', "username a'b 'c secret 0 {S}'"),
+    shape('juniper-junos', "set protocols bgp group a'b 'c authentication-key {S}'"),
+    shape('paloalto-panos', "set network ike gateway a'b 'c authentication pre-shared-key key {S}'"),
+    shape('huawei-vrp', "aaa\n local-user a'b 'c password simple {S}'"),
+    shape('vyos', "set vpn ipsec authentication psk a'b 'c secret {S}'"),
   ],
   // values behind a storage marker or a type word, and the sanitiser's joined range that starts with one
   'storage-marker': [
@@ -194,7 +208,7 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('cisco-nxos', 'banner motd #\npassword {S}\n#'),
     shape('arista-eos', 'banner login\nsecret {S}\nEOF'),
   ],
-  // a user name holding quotes and `=` before the password (EA-26 in the defects register)
+  // a user name holding quotes and `=` before the password
   'quote-equals-name': [
     shape('cisco-ios', 'username a"b="c " password 0 {S}'),
     shape('cisco-ios', 'username a"b="c " secret 0 {S}'),
@@ -204,6 +218,16 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('cisco-nxos', 'username a"b="c " password 0 {S} role network-admin'),
     shape('arista-eos', 'username a"b="c " secret 0 {S}'),
     shape('huawei-vrp', 'aaa\n local-user a"b="c " password simple {S}'),
+  ],
+  // statements after a banner's closing delimiter on the same line, and a one-character delimiter
+  'banner-trailer': [
+    shape('cisco-ios', 'banner motd ^C\nWelcome\n^C enable secret {S}'),
+    shape('cisco-ios', 'banner login #\nhello\n# username admin password 0 {S}'),
+    shape('cisco-nxos', 'banner motd #\nhello\n# password {S}'),
+    shape('cisco-ios', 'banner motd c Sec {S} text'),
+    shape('cisco-ios', 'banner motd ^C hello ^C username admin password 0 {S}'),
+    shape('arista-eos', 'banner login\nhello\nEOF username admin secret 0 {S}'),
+    shape('cisco-ios', 'banner motd c Sec enable secret 0 {S}'),
   ],
 };
 
@@ -254,8 +278,10 @@ export function* plantedCases(seed: number, count: number): Generator<PlantedCas
     const family = families[i % families.length];
     if (!family) return;
     const shapes = SHAPES[family];
-    const chosen = shapes[Math.floor(i / families.length) % shapes.length];
+    const at = Math.floor(i / families.length) % shapes.length;
+    const chosen = shapes[at];
     if (!chosen) continue;
+    const shapeId = `${chosen.vendor}#${shapes.slice(0, at + 1).filter((s) => s.vendor === chosen.vendor).length}`;
     const first = secretFrom(random);
     const second = secretFrom(random);
     const name = QUOTE_NAMES[Math.floor(random() * QUOTE_NAMES.length)] ?? QUOTE_NAMES[0] ?? 'x';
@@ -271,6 +297,6 @@ export function* plantedCases(seed: number, count: number): Generator<PlantedCas
         return first;
       })}\n`;
     const shown = family === 'snmp-default' ? DEFAULT_COMMUNITIES.filter((d) => hasWord(text, d)) : [];
-    yield { family, vendor: chosen.vendor, parseAs: chosen.parseAs ?? chosen.vendor, text, secrets, shown };
+    yield { family, vendor: chosen.vendor, parseAs: chosen.parseAs ?? chosen.vendor, text, secrets, shown, shape: shapeId };
   }
 }
