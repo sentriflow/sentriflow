@@ -335,7 +335,7 @@ describe('a quote after a control character inside a surrogate pair', () => {
     expect(out.slice(0, 10)).toEqual([]);
   });
 
-  test('the register case', () => {
+  test('a control character between the halves of a surrogate pair before a quote', () => {
     const raw = 'description x\ud800\u0001\udc00"a b" c';
     expect(paramsOf(lexLine(raw).words)).toEqual(['description', 'x\u{10000}"a', 'b"', 'c']);
     expect(paramsOf(scanWords(lexLine(raw).id))).toEqual(['description', 'x\u{10000}"a', 'b"', 'c']);
