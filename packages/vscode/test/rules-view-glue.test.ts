@@ -77,7 +77,6 @@ const R_SHARED = find(
   (r) => Array.isArray(r.vendor) && r.vendor.includes('cisco-ios') && r.vendor.includes('cisco-nxos'),
   'an IOS and NX-OS rule',
 );
-const R_COMMON = find(allRules, (r) => r.vendor === 'common' || r.vendor === undefined, 'a common rule');
 
 type Item = RuleTreeItemType;
 
