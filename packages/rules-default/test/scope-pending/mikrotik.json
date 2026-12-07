@@ -1,0 +1,27 @@
+{
+  "caches": {
+    "mikrotik/routeros-rules.ts": 1,
+    "fortinet/fortigate-rules.ts": 1
+  },
+  "copies": {},
+  "unscoped": [
+    "MIK-SYS-001",
+    "MIK-SYS-002",
+    "MIK-SYS-003",
+    "MIK-SEC-001",
+    "MIK-SEC-002",
+    "MIK-SEC-003",
+    "MIK-SEC-005",
+    "MIK-SEC-006",
+    "MIK-SEC-007",
+    "MIK-SEC-008",
+    "MIK-SEC-009",
+    "MIK-SEC-015",
+    "MIK-FW-001",
+    "MIK-FW-002",
+    "MIK-FW-005",
+    "MIK-TOOL-001",
+    "MIK-TOOL-002",
+    "MIK-LOG-001"
+  ]
+}

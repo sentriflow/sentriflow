@@ -1,0 +1,17 @@
+{
+  "caches": {
+    "arista/eos-rules.ts": 1
+  },
+  "copies": {},
+  "unscoped": [
+    "ARI-SYS-002",
+    "ARI-SYS-003",
+    "ARI-SYS-004",
+    "ARISTA-MGMT-007",
+    "ARISTA-MGMT-013",
+    "ARISTA-CTRL-001",
+    "ARISTA-SEC-001",
+    "CUM-SEC-001",
+    "CUM-SNMP-001"
+  ]
+}

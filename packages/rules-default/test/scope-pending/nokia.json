@@ -1,0 +1,10 @@
+{
+  "caches": {
+    "nokia/sros-rules.ts": 5
+  },
+  "copies": {},
+  "unscoped": [
+    "NOKIA-SYS-003",
+    "NOKIA-SEC-003"
+  ]
+}
