@@ -12,7 +12,8 @@
  * cannot read, is skipped. Then each round takes the files in order and times both engines on a file
  * before moving to the next, swapping which goes first from file to file and from round to round,
  * step by step: vendor detection, parse, building the rule index, running the rules (masking
- * included). A step's time is the sum over the files of each file's best time in any round, so a
+ * included), and sanitising the file (`sanitizeConfig` with `keepText` false) when both checkouts
+ * export `sanitizeConfig` (a checkout without it leaves the step out; one side alone is an error). A step's time is the sum over the files of each file's best time in any round, so a
  * burst of load spoils one file in one round, and falls on both engines alike. A step fails when
  * head takes more than `--max-ratio` times what base takes. A step whose base time is under
  * `--min-ms` is reported but not judged: it is too small to time.
@@ -29,8 +30,8 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { join, relative, resolve } from 'path';
 
-export type Step = 'detect' | 'parse' | 'index' | 'rules';
-export const STEPS: readonly Step[] = ['detect', 'parse', 'index', 'rules'];
+export type Step = 'detect' | 'parse' | 'index' | 'rules' | 'sanitize';
+export const STEPS: readonly Step[] = ['detect', 'parse', 'index', 'rules', 'sanitize'];
 
 export class BenchError extends Error {
   constructor(message: string) {
@@ -55,19 +56,22 @@ export interface VerdictRow {
   judged: boolean;
 }
 
+/** Step times; `sanitize` is absent when neither checkout sanitises. */
+export type StepTimes = Record<Exclude<Step, 'sanitize'>, number> & { sanitize?: number };
+
 /**
  * Judges head against base step by step: a judged step fails when `head / base > maxRatio`. A step
- * whose base time is under `minMs` is reported and not judged.
+ * whose base time is under `minMs` is reported and not judged. A step absent from both is left out.
  */
 export function verdict(
-  base: Record<Step, number>,
-  head: Record<Step, number>,
+  base: StepTimes,
+  head: StepTimes,
   maxRatio: number,
   minMs: number
 ): { rows: Array<{ step: Step; baseMs: number; headMs: number; ratio: number; judged: boolean }>; ok: boolean } {
-  const rows: VerdictRow[] = STEPS.map((step) => {
-    const baseMs = base[step];
-    const headMs = head[step];
+  const rows: VerdictRow[] = STEPS.filter((step) => base[step] !== undefined || head[step] !== undefined).map((step) => {
+    const baseMs = base[step] ?? 0;
+    const headMs = head[step] ?? 0;
     const ratio = baseMs > 0 ? headMs / baseMs : headMs > 0 ? Number.POSITIVE_INFINITY : 1;
     return { step, baseMs, headMs, ratio, judged: baseMs >= minMs };
   });
@@ -95,6 +99,8 @@ interface Checkout {
   parser(vendor: object): Parser;
   engine(): Engine;
   rulesFor(vendorId: string): unknown[];
+  /** `sanitizeConfig(text, { vendorId, keepText: false })`; absent when the checkout has none. */
+  sanitize?: (text: string, vendorId: string) => unknown;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -135,7 +141,9 @@ async function loadCheckout(path: string, side: 'base' | 'head'): Promise<Checko
   const Parser = member(core, 'SchemaAwareParser', coreFile) as unknown as new (options: { vendor: object }) => Parser;
   const RuleEngine = member(core, 'RuleEngine', coreFile) as unknown as new () => Engine;
   const rulesByVendor = member(rules, 'getRulesByVendor', rulesFile);
+  const sanitizeConfig = typeof core['sanitizeConfig'] === 'function' ? member(core, 'sanitizeConfig', coreFile) : undefined;
   return {
+    ...(sanitizeConfig ? { sanitize: (text: string, vendorId: string) => sanitizeConfig(text, { vendorId, keepText: false }) } : {}),
     side,
     detect: (text) => {
       const detection = detect(text);
@@ -206,7 +214,7 @@ export function readBenchFiles(dir: string): { docs: Doc[]; notText: number } {
 /** Per checkout and file: the rules its detected vendor runs. */
 type RuleSets = Map<string, unknown[]>;
 
-const zero = (): Record<Step, number> => ({ detect: 0, parse: 0, index: 0, rules: 0 });
+const zero = (sanitize: boolean): StepTimes => ({ detect: 0, parse: 0, index: 0, rules: 0, ...(sanitize ? { sanitize: 0 } : {}) });
 
 /** One untimed run of the whole pipeline; null when the text has no vendor. Throws when the engine fails. */
 function checkFile(checkout: Checkout, doc: Doc, ruleSets: RuleSets): string | null {
@@ -222,12 +230,13 @@ function checkFile(checkout: Checkout, doc: Doc, ruleSets: RuleSets): string | n
   const engine = checkout.engine();
   engine.buildIndex(rules);
   engine.run(nodes);
+  checkout.sanitize?.(doc.text, vendorId);
   return vendorId;
 }
 
 /** Times one checkout on one file, step by step. */
-function timeFile(checkout: Checkout, doc: Doc, ruleSets: RuleSets, clock: () => number): Record<Step, number> {
-  const times = zero();
+function timeFile(checkout: Checkout, doc: Doc, ruleSets: RuleSets, clock: () => number): StepTimes {
+  const times = zero(checkout.sanitize !== undefined);
   let start = clock();
   const detection = checkout.detect(doc.text);
   times.detect = clock() - start;
@@ -245,6 +254,11 @@ function timeFile(checkout: Checkout, doc: Doc, ruleSets: RuleSets, clock: () =>
   start = clock();
   engine.run(nodes);
   times.rules = clock() - start;
+  if (checkout.sanitize) {
+    start = clock();
+    checkout.sanitize(doc.text, vendorIdOf(vendor));
+    times.sanitize = clock() - start;
+  }
   return times;
 }
 
@@ -270,11 +284,16 @@ export async function bench(options: {
   files: string;
   rounds: number;
   clock?: () => number;
-}): Promise<{ base: Record<Step, number>; head: Record<Step, number>; files: BenchFiles }> {
+}): Promise<{ base: StepTimes; head: StepTimes; files: BenchFiles }> {
   if (!Number.isInteger(options.rounds) || options.rounds < 1) throw new BenchError('rounds must be a whole number of at least 1');
   const clock = options.clock ?? (() => performance.now());
   const base = await loadCheckout(options.base, 'base');
   const head = await loadCheckout(options.head, 'head');
+  if ((base.sanitize === undefined) !== (head.sanitize === undefined)) {
+    const missing = base.sanitize === undefined ? base : head;
+    throw new BenchError(`${missing.side} checkout ${resolve(missing.side === 'base' ? options.base : options.head)} does not export sanitizeConfig; the other does`);
+  }
+  const sanitizes = base.sanitize !== undefined;
   const { docs: all, notText } = readBenchFiles(options.files);
 
   // the untimed pass: base over every file, then head; keep the files both read with a vendor
@@ -308,7 +327,7 @@ export async function bench(options: {
   // next, swapping which goes first from file to file and from round to round, so a burst of load
   // falls on both. A step's time is the sum over the files of that file's best time in any round:
   // one disturbed moment spoils one file in one round, not a whole pass.
-  const emptyLists = (): Record<Step, number[]> => ({ detect: [], parse: [], index: [], rules: [] });
+  const emptyLists = (): Record<Step, number[]> => ({ detect: [], parse: [], index: [], rules: [], sanitize: [] });
   const times: Record<'base' | 'head', Array<Record<Step, number[]>>> = { base: docs.map(emptyLists), head: docs.map(emptyLists) };
   for (let round = 0; round < options.rounds; round++) {
     collect();
@@ -317,13 +336,18 @@ export async function bench(options: {
       for (const checkout of order) {
         const t = timeFile(checkout, doc, ruleSets.get(checkout) ?? new Map(), clock);
         const slot = times[checkout.side][i];
-        if (slot) for (const step of STEPS) slot[step].push(t[step]);
+        if (slot) for (const step of STEPS) if (t[step] !== undefined) slot[step].push(t[step]);
       }
     });
   }
-  const best = (side: 'base' | 'head'): Record<Step, number> => {
-    const out = zero();
-    for (const step of STEPS) for (const file of times[side]) out[step] += bestOf(file[step]);
+  const best = (side: 'base' | 'head'): StepTimes => {
+    const out = zero(sanitizes);
+    for (const step of STEPS) {
+      if (out[step] === undefined) continue;
+      let sum = 0;
+      for (const file of times[side]) sum += bestOf(file[step]);
+      out[step] = sum;
+    }
     return out;
   };
   return { base: best('base'), head: best('head'), files: { benched: docs.length, noVendor, notText, failed } };

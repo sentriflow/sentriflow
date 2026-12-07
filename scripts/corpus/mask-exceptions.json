@@ -1,0 +1,12 @@
+[
+  {"family": "xml-short", "paths": ["O"], "register": "EA-10", "closedBy": "Task 10"},
+  {"family": "whole-line-then-span", "paths": ["O"], "register": "EA-10", "closedBy": "Task 10"},
+  {"family": "section-lists-children", "paths": ["M", "F"], "register": "EA-10", "closedBy": "Task 11"},
+  {"family": "quote-equals-name", "paths": ["T", "W", "S", "O"], "register": "EA-26", "closedBy": "Task 10"},
+  {"family": "quote-equals-name", "paths": ["M", "N"], "register": "EA-26", "closedBy": "Task 11"},
+  {"family": "quote-equals-name", "paths": ["Z0", "Z1", "P"], "register": "EA-26", "closedBy": "Task 13"},
+  {"family": "quote-equals-name", "paths": ["F"], "register": "EA-26", "closedBy": "Task 14"},
+  {"family": "nested-password", "paths": ["T", "W", "S", "O"], "register": "EA-27", "closedBy": "Task 10"},
+  {"family": "nested-password", "paths": ["F"], "register": "EA-27", "closedBy": "Task 14"},
+  {"family": "free-text-secret", "paths": ["Z1", "P"], "register": "EA-28", "closedBy": "Task 13"}
+]
