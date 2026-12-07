@@ -157,15 +157,15 @@ Nodes have no parent reference; see the [ConfigNode API](/api/config-node).
 
 ## Using Context
 
-The `Context` object provides access to the full AST for cross-reference validation:
+The `Context` object gives a rule the whole configuration for cross-reference validation. `context.doc` is the configuration's [`ConfigDocument`](/api/rule-engine#configdocument): its top-level statements, parents and first-word groups, each computed once per configuration and shared by every rule. `context.getAst()` returns the same tree as `context.doc.roots`. A check called without the engine (a unit test passing `{ getAst: () => nodes }`) reads the document with `documentOf(context)`:
 
 ```typescript
 check(node: ConfigNode, context: Context): RuleCheckResult {
-  // Get full AST for cross-reference checks
-  const ast = context.getAst?.() ?? [];
+  // The configuration's document, also when the check is called without the engine
+  const doc = documentOf(context);
 
-  // Find all interfaces
-  const interfaces = ast.filter(n => n.type === 'section' && n.id.startsWith('interface'));
+  // Find all interfaces (statements whose first word is `interface`)
+  const interfaces = doc?.byFirstWord('interface') ?? [];
 
   // Check if the referenced IP exists
   const referencedIp = node.params[2];
@@ -192,7 +192,7 @@ check(node: ConfigNode, context: Context): RuleCheckResult {
 ```
 
 <Callout type="warning">
-  Only use `context.getAst()` when necessary. A rule that searches the whole AST on every node it runs on can slow down large configurations; cache what you compute per AST (for example in a `WeakMap` keyed by the AST array).
+  Only read the whole configuration when necessary. A rule that searches the whole tree on every node it runs on can slow down large configurations; compute what you need once per configuration as a fact (`defineFact`, read with `documentOf(context)?.memo(fact)`), not in a cache of your own.
 </Callout>
 
 ## Symbol Table (Experimental)

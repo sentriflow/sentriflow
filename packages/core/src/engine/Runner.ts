@@ -5,10 +5,13 @@ import type { IRule, RuleResult, Context } from '../types/IRule';
 import { toRuleResults } from '../types/IRule';
 import { RuleExecutor } from './RuleExecutor';
 import { buildCiscoIosSymbolTable } from '../symbols/cisco-ios';
-import type { SymbolTable } from '../symbols/types';
 import type { ExecutionOptions } from './RuleExecutor';
 import { ResultMasker } from './secretMask';
 import { selectorText } from './selector';
+import { ConfigDocument, defineFact } from './document';
+
+/** The Cisco IOS symbol table of a configuration (`context.getSymbols()`). */
+const symbolsFact = defineFact('cisco-ios/symbols', (doc) => buildCiscoIosSymbolTable(doc.roots));
 
 /**
  * Index structure for fast rule lookup.
@@ -59,7 +62,7 @@ export class RuleEngine {
   private index: RuleIndex | null = null;
   /** Selectors of each indexed rule (`selector` plus `selectors`), in selector form. */
   private selectorsByRule = new Map<IRule, string[]>();
-  private indexedRules: IRule[] = [];
+  private indexedRules: readonly IRule[] = [];
   private indexVersion = 0;
   private executor: RuleExecutor | null = null;
   private options: EngineOptions;
@@ -81,7 +84,7 @@ export class RuleEngine {
    *
    * @param rules The rules to index
    */
-  public buildIndex(rules: IRule[]): void {
+  public buildIndex(rules: readonly IRule[]): void {
     this.index = {
       byPrefix: new Map(),
       global: [],
@@ -132,7 +135,7 @@ export class RuleEngine {
    * @param node The configuration node to find candidate rules for
    * @returns Array of rules that may match the node
    */
-  private getCandidateRules(node: ConfigNode): IRule[] {
+  private getCandidateRules(node: ConfigNode): readonly IRule[] {
     if (!this.index) {
       return this.indexedRules; // Fallback to all rules if no index
     }
@@ -163,14 +166,18 @@ export class RuleEngine {
    * and errors passed to the executor's onTimeout/onError callbacks are
    * masked by the checked node's secrets.
    *
-   * @param nodes The root nodes of the configuration AST
+   * Rules see the configuration as `context.doc`; `getAst()` returns its
+   * roots, and `getSymbols()` a fact of it, so facts computed in one run are
+   * kept for the next run of the same document.
+   *
+   * @param input The configuration: a document, or the root nodes of a parsed tree (run as `ConfigDocument.of(input)`)
    * @param rules Optional rules array - if provided and different from indexed rules, rebuilds index
    * @param context Optional global context to pass to rules
    * @returns Array of RuleResult objects
    */
   public run(
-    nodes: ConfigNode[],
-    rules?: IRule[],
+    input: ConfigNode[] | ConfigDocument,
+    rules?: readonly IRule[],
     context: Partial<Context> = {}
   ): RuleResult[] {
     // Rebuild index if rules provided and different
@@ -183,18 +190,20 @@ export class RuleEngine {
       return [];
     }
 
+    const doc = input instanceof ConfigDocument ? input : ConfigDocument.of(input);
+    const nodes = doc.roots;
     const results: RuleResult[] = [];
     /** The node each result was produced for (same index as `results`). */
     const checked: ConfigNode[] = [];
     const masker = new ResultMasker(nodes);
 
-    // Create context once with lazy AST and symbol table getters. The symbol
-    // table is built on the first getSymbols() call and kept for this run.
-    let symbols: SymbolTable | undefined;
+    // One context for the run. The symbol table is a fact of the document:
+    // built on the first getSymbols() call and kept with the document.
     const ruleContext: Context = {
       ...context,
+      doc,
       getAst: () => nodes,
-      getSymbols: () => (symbols ??= buildCiscoIosSymbolTable(nodes)),
+      getSymbols: () => doc.memo(symbolsFact),
     };
 
     const visit = (node: ConfigNode): void => {
@@ -275,7 +284,7 @@ export class RuleEngine {
    * @param rules The rules to check against
    * @returns True if the rules differ from the indexed rules
    */
-  public needsReindex(rules: IRule[]): boolean {
+  public needsReindex(rules: readonly IRule[]): boolean {
     return rules !== this.indexedRules;
   }
 

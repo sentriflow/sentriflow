@@ -123,7 +123,7 @@ export interface SymbolReference {
 /**
  * Definitions and references of named objects in one configuration.
  *
- * Built lazily by the engine (`context.getSymbols()`), once per run.
+ * Built lazily by the engine (`context.getSymbols()`), once per document.
  * Names are compared exactly: on Cisco IOS `mgmt` and `MGMT` are different ACLs.
  */
 export interface SymbolTable {

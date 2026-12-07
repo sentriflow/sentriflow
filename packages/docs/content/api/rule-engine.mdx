@@ -65,13 +65,13 @@ interface EngineOptions {
 
 ### run()
 
-Evaluate rules against parsed configuration nodes.
+Evaluate rules against a parsed configuration.
 
 #### Signature
 
 ```typescript
 class RuleEngine {
-  run(nodes: ConfigNode[], rules?: IRule[], context?: Partial<Context>): RuleResult[]
+  run(input: ConfigNode[] | ConfigDocument, rules?: readonly IRule[], context?: Partial<Context>): RuleResult[]
 }
 ```
 
@@ -79,9 +79,9 @@ class RuleEngine {
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `nodes` | `ConfigNode[]` | Yes | Parsed configuration nodes |
-| `rules` | `IRule[]` | No | Rules to evaluate. Passing a different array rebuilds the selector index; omit it to reuse the rules of the last `buildIndex()` |
-| `context` | `Partial<Context>` | No | Extra context for the checks. The engine adds `getAst()` and `getSymbols()` |
+| `input` | `ConfigNode[]` or `ConfigDocument` | Yes | The configuration: a document, or the root nodes a parser returned (run as `ConfigDocument.of(input)`, so both give rules the same document) |
+| `rules` | `readonly IRule[]` | No | Rules to evaluate. Passing a different array rebuilds the selector index; omit it to reuse the rules of the last `buildIndex()` |
+| `context` | `Partial<Context>` | No | Extra context for the checks. The engine adds `doc`, `getAst()` and `getSymbols()` |
 
 #### Returns
 
@@ -110,6 +110,45 @@ const allResults = engine.run(nodes, allRules);
 // Evaluate only the rules for Cisco IOS
 const ciscoResults = engine.run(nodes, getRulesByVendor('cisco-ios'));
 ```
+
+## ConfigDocument
+
+A `ConfigDocument` is one parsed configuration: its root nodes (`roots`), and, when a parser made it, the text (`text`, `lines()`), the vendor, the input format and the parser warnings. It also holds facts read from the tree. Each fact is computed the first time a rule asks for it and kept for the document, so rules that need the same view of the configuration share one pass over it.
+
+Rules reach the engine's document as `context.doc`. `ConfigDocument.of(roots)` gives the document of a root array, the same object on every call, and `documentOf(context)` gives `context.doc`, or the document of `context.getAst()` when a check is called without the engine. `IncrementalParser.parseDocument(uri, text, version)` parses like `parse()` and returns the document with its text, vendor, input format and warnings.
+
+Built-in facts:
+
+| Method | What it gives |
+|--------|---------------|
+| `topLevel()` | The top-level statements: the roots, with each group of top-level commands (a `virtual_root`) replaced by its children |
+| `firstStatement()` | The first of `topLevel()` |
+| `isTopLevel(node)` | Whether the node is one of `topLevel()` |
+| `statements()` | Every statement, depth first in document order, without `virtual_root` nodes |
+| `byFirstWord(word)` | The statements whose first word is `word`, compared in lower case |
+| `parentOf(node)` | The node's parent: `null` for a root, `undefined` for a node that is not in the tree |
+| `enclosing(node)` | The nearest parent that is not a `virtual_root` |
+| `ancestors(node)` | The enclosing blocks, outermost first (what `ancestorsOf` returns) |
+
+A rule family adds its own fact with `defineFact`. Define it once, at module level: a fact is identified by its object, and its name, `<family>/<what>`, is for reading.
+
+```typescript
+import { defineFact, documentOf } from '@sentriflow/core';
+import type { ConfigNode, Context, RuleCheckResult } from '@sentriflow/core';
+
+// The names of the ACLs the configuration defines, read once per configuration.
+const aclNames = defineFact('org/acl-names', (doc) =>
+  new Set(doc.byFirstWord('ip').filter((n) => n.id.startsWith('ip access-list ')).map((n) => n.params[3] ?? ''))
+);
+
+function check(node: ConfigNode, context: Context): RuleCheckResult {
+  const defined = documentOf(context)?.memo(aclNames) ?? new Set<string>();
+  const name = node.params[2] ?? '';
+  return defined.has(name) ? [] : { passed: false, message: `ACL ${name} is not defined`, ruleId: 'ORG-ACL-001', nodeId: node.id, level: 'warning' };
+}
+```
+
+A document reads its tree once, so a tree must not be changed in place after parsing. The parsers return a new root array for every changed text, and so a new document; running the engine twice on one array reuses the facts of the first run.
 
 ## RuleResult Interface
 
@@ -215,7 +254,7 @@ class RuleExecutor {
 
 ## Symbol Table (Experimental)
 
-For Cisco IOS / IOS XE, the context also offers `getSymbols()`: the ACLs, prefix-lists, route-maps and other named objects the configuration defines, and the commands that refer to them. The engine builds it on the first call and keeps it for the rest of the run. It is experimental and may change in a minor release; see [TypeScript Rules](/authoring/typescript-rules#symbol-table-experimental). Outside a run, build the same table with `buildCiscoIosSymbolTable(nodes)`:
+For Cisco IOS / IOS XE, the context also offers `getSymbols()`: the ACLs, prefix-lists, route-maps and other named objects the configuration defines, and the commands that refer to them. The engine builds it on the first call and keeps it with the configuration's document. It is experimental and may change in a minor release; see [TypeScript Rules](/authoring/typescript-rules#symbol-table-experimental). Outside a run, build the same table with `buildCiscoIosSymbolTable(nodes)`:
 
 ```typescript
 import { buildCiscoIosSymbolTable } from '@sentriflow/core';
@@ -234,6 +273,8 @@ import { toRuleResults } from '@sentriflow/core';
 const results = toRuleResults(rule.check(node, { getAst: () => nodes }));
 const failures = results.filter((r) => !r.passed);
 ```
+
+A context with only `getAst` is enough for a rule that reads document facts: `documentOf(context)` finds the same document the engine would pass.
 
 ## Working with Rules
 

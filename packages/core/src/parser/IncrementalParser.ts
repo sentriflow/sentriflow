@@ -14,6 +14,7 @@ import {
 import type { VendorSchema } from './VendorSchema';
 import { defaultVendor, detectVendor } from './vendors';
 import { INCREMENTAL_PARSE_THRESHOLD } from '../constants';
+import { ConfigDocument } from '../engine/document';
 
 /**
  * Options for the IncrementalParser.
@@ -291,6 +292,31 @@ export class IncrementalParser {
     };
 
     return update.ast;
+  }
+
+  /**
+   * Parses like parse() and returns the configuration as a document: the
+   * tree, with its text, vendor, layout and warnings. A changed text gives a
+   * new root array, and so a new document; an unchanged one (or a stale
+   * version) gives the cached tree's document.
+   */
+  public parseDocument(
+    uri: string,
+    content: string,
+    version: number,
+    vendor?: VendorSchema | 'auto'
+  ): ConfigDocument {
+    const previous = this.cache.get(uri);
+    const roots = this.parse(uri, content, version, vendor);
+    const cached = this.cache.get(uri);
+    return ConfigDocument.from({
+      roots,
+      // A stale version returns the cached tree, whose text is the cached lines.
+      text: previous && roots === previous.ast ? previous.lines.join('\n') : content,
+      vendor: cached?.vendor,
+      inputFormat: cached?.inputFormat,
+      warnings: cached?.warnings,
+    });
   }
 
   /**

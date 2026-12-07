@@ -2,6 +2,7 @@
 
 import type { ConfigNode } from "./ConfigNode";
 import type { SymbolTable, SymbolTableVendor } from '../symbols/types';
+import type { ConfigDocument } from '../engine/document';
 import { getAvailableVendors } from '../parser/vendors';
 
 /**
@@ -81,9 +82,19 @@ export function toRuleResults(output: RuleCheckResult | null | undefined): RuleR
  */
 export interface Context {
     /**
-     * Lazy getter for the full configuration AST. Only call this if your rule
-     * needs cross-reference validation (e.g., checking if an IP referenced in
-     * OSPF exists on an interface). Simple single-node rules should not use this.
+     * The configuration being checked, with the facts read from it (top-level
+     * statements, parents, first-word groups, and facts defined with
+     * `defineFact`), each computed once per configuration. The engine always
+     * sets it; a check called without the engine reads it through
+     * `documentOf(context)`, which falls back to the document of `getAst()`.
+     */
+    doc?: ConfigDocument;
+
+    /**
+     * Lazy getter for the full configuration AST: the document's `roots`, the
+     * same array on every call. Only call this if your rule needs
+     * cross-reference validation (e.g., checking if an IP referenced in OSPF
+     * exists on an interface). Simple single-node rules should not use this.
      */
     getAst?: () => ConfigNode[];
 
@@ -92,8 +103,8 @@ export interface Context {
      * table of the configuration, i.e. the named objects it defines (ACLs,
      * prefix-lists, route-maps, community/as-path lists, class-maps,
      * policy-maps) and every recognised command that refers to them. The
-     * engine builds it on the first call and returns the same table for the
-     * rest of the run. `vendor` defaults to 'cisco-ios', the only resolver so
+     * engine builds it on the first call, as a fact of the document, and
+     * returns the same table for the document. `vendor` defaults to 'cisco-ios', the only resolver so
      * far; call it only from rules that target that vendor.
      */
     getSymbols?: (vendor?: SymbolTableVendor) => SymbolTable;
