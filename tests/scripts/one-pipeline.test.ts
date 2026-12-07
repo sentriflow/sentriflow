@@ -21,11 +21,6 @@ const PENDING: Record<string, string> = {
   'packages/vscode/src/services/scanner.ts': 'the editor paths move to scan() in a later task',
   'packages/vscode/src/services/suppressionStore.ts': 'the editor paths move to scan() in a later task',
   'packages/vscode/src/commands/scanning.ts': 'the editor paths move to scan() in a later task',
-  'scripts/browser-entry.ts': 'the playground moves to scan() in the next task',
-  'scripts/corpus/analyze.ts': 'moves to scan() in the next task',
-  'scripts/corpus/sanitize-parity.ts': 'moves to scan() in the next task',
-  'scripts/site-data/home.ts': 'moves to scan() in the next task',
-  'scripts/site-data/samples.ts': 'moves to scan() in the next task',
 };
 
 /** Files that run the engine or single rules on purpose. */
