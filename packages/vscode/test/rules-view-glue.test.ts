@@ -49,8 +49,6 @@ const state = {
   defaultPack,
   currentRuleMap: new Map<string, IRule>(),
   rulesVersion: 0,
-  lastIndexedVersion: -1,
-  lastIndexedVendorId: null,
   outputChannel: { appendLine() {}, show() {} },
   rulesTreeProvider: tree,
   settingsWebviewProvider: { refresh() {} },

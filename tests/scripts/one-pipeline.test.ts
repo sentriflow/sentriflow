@@ -28,11 +28,7 @@ function buildsPipeline(text: string): boolean {
 }
 
 /** Files that still build the pipeline by hand until they move to scan(). */
-const PENDING: Record<string, string> = {
-  'packages/vscode/src/services/scanner.ts': 'the editor paths move to scan() in a later task',
-  'packages/vscode/src/services/suppressionStore.ts': 'the editor paths move to scan() in a later task',
-  'packages/vscode/src/commands/scanning.ts': 'the editor paths move to scan() in a later task',
-};
+const PENDING: Record<string, string> = {};
 
 /** Files that run the engine or single rules on purpose. */
 const ON_PURPOSE: Record<string, string> = {

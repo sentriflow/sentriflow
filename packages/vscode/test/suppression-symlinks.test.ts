@@ -10,7 +10,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { formatSuppressionFile } from '@sentriflow/core';
+import { applySuppressions, formatSuppressionFile } from '@sentriflow/core';
 import type { RuleResult, SuppressionFileEntry } from '@sentriflow/core';
 import {
   canonicalPath,
@@ -57,7 +57,8 @@ describe.skipIf(process.platform === 'win32')('suppression paths through symboli
     const store = new SuppressionFileStore(undefined, NOW);
     let n = 0;
     for (const f of files) {
-      n += store.apply([fail()], { text: CONFIG, absPath: join(dir, f), suppressionFile: sf }).suppressed.length;
+      const { file, filePath } = store.scanOptions({ absPath: join(dir, f), suppressionFile: sf });
+      n += applySuppressions([fail()], { file, filePath, sourceText: CONFIG }).suppressed.length;
     }
     return n;
   }

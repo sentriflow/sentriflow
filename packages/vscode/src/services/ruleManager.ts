@@ -7,9 +7,10 @@
 
 import * as vscode from 'vscode';
 import { compileJsonRule, getAvailableVendors } from '@sentriflow/core';
-import type { IRule } from '@sentriflow/core';
+import type { IRule, RuleSource } from '@sentriflow/core';
 import { allRules, getRulesByVendor } from '@sentriflow/rules-default';
 import { getState } from '../state/context';
+import type { ExtensionState } from '../state/context';
 import { parseCommaSeparated } from '../utils/helpers';
 import {
   CUSTOM_RULES_PACK,
@@ -304,6 +305,47 @@ export function getAllRules(vendorId?: string): IRule[] {
   state.currentRuleMap = new Map(rules.map((r) => [r.id, r]));
 
   return rules;
+}
+
+/** The rule lists scans have been given for one rules version. */
+interface ScanRuleLists {
+  state: ExtensionState;
+  version: number;
+  byVendor: Map<string, readonly IRule[]>;
+  lastVendorId?: string;
+}
+let scanRuleLists: ScanRuleLists | undefined;
+
+const scanRules: RuleSource = {
+  forVendor(vendorId: string): readonly IRule[] {
+    const state = getState();
+    if (scanRuleLists?.state !== state || scanRuleLists.version !== state.rulesVersion) {
+      scanRuleLists = { state, version: state.rulesVersion, byVendor: new Map() };
+    }
+    let rules = scanRuleLists.byVendor.get(vendorId);
+    if (!rules) {
+      rules = getAllRules(vendorId);
+      scanRuleLists.byVendor.set(vendorId, rules);
+      if (state.debugMode) {
+        state.outputChannel.appendLine(
+          `[DEBUG] Rule list built (version ${state.rulesVersion}, vendor: ${vendorId}, ${rules.length} rules)`
+        );
+      }
+    } else if (scanRuleLists.lastVendorId !== vendorId) {
+      // getAllRules sets the rule map; a kept list sets it as getAllRules would
+      state.currentRuleMap = new Map(rules.map((r) => [r.id, r]));
+    }
+    scanRuleLists.lastVendorId = vendorId;
+    return rules;
+  },
+};
+
+/**
+ * The rules scans run: for a vendor, getAllRules(vendor), and the same array
+ * until the rules version changes, so the engine keeps its index per vendor.
+ */
+export function ruleSource(): RuleSource {
+  return scanRules;
 }
 
 /**
