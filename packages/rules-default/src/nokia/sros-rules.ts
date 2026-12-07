@@ -2,7 +2,7 @@
 // Nokia SR OS specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
-import { startsWithIgnoreCase, locOf } from '@sentriflow/core';
+import { startsWithIgnoreCase, locOf, defineFact, documentOf, ConfigDocument } from '@sentriflow/core';
 import {
   hasChildCommand,
   getChildCommand,
@@ -52,27 +52,9 @@ import {
 // Configuration tree helpers
 // ============================================================================
 
-const parentMaps = new WeakMap<ConfigNode[], Map<ConfigNode, ConfigNode>>();
-
 /** A node's parent in the parsed configuration (undefined at the top level or without an AST). */
-const parsedParentOf = (context: Context | undefined, node: ConfigNode): ConfigNode | undefined => {
-  const ast = context?.getAst?.();
-  if (!ast) return undefined;
-  let parents = parentMaps.get(ast);
-  if (!parents) {
-    const map = new Map<ConfigNode, ConfigNode>();
-    const walk = (n: ConfigNode): void => {
-      for (const child of n.children) {
-        if (n.type !== 'virtual_root') map.set(child, n);
-        walk(child);
-      }
-    };
-    ast.forEach(walk);
-    parentMaps.set(ast, map);
-    parents = map;
-  }
-  return parents.get(node);
-};
+const parsedParentOf = (context: Context | undefined, node: ConfigNode): ConfigNode | undefined =>
+  documentOf(context)?.enclosing(node);
 
 /**
  * Whether a node sits directly under a parent whose first word is one of
@@ -90,17 +72,11 @@ const isDefinedUnder = (
   return parents.includes((parent.id.split(/\s+/)[0] ?? '').toLowerCase());
 };
 
-const baseRouterCache = new WeakMap<ConfigNode[], ConfigNode[]>();
-
 /**
  * The base router blocks (`router`, `router Base`, `router "Base"`) at the
  * top level or under `configure`; classic output can repeat the block.
  */
-const baseRoutersOf = (context: Context | undefined): ConfigNode[] => {
-  const ast = context?.getAst?.();
-  if (!ast) return [];
-  const cached = baseRouterCache.get(ast);
-  if (cached) return cached;
+const baseRoutersFact = defineFact('nokia-sros/base-routers', (doc): ConfigNode[] => {
   const found: ConfigNode[] = [];
   const walk = (nodes: readonly ConfigNode[]): void => {
     for (const n of nodes) {
@@ -108,10 +84,9 @@ const baseRoutersOf = (context: Context | undefined): ConfigNode[] => {
       else if (/^router(\s+"?base"?)?$/i.test(n.id.trim())) found.push(n);
     }
   };
-  walk(ast);
-  baseRouterCache.set(ast, found);
+  walk(doc.roots);
   return found;
-};
+});
 
 /** Passing result for a node that references, rather than defines, what a rule checks. */
 const referencePass = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
@@ -127,30 +102,31 @@ const referencePass = (ruleId: string, node: ConfigNode, message: string): RuleR
 // System Configuration Rules
 // ============================================================================
 
-const systemBlockCache = new WeakMap<ConfigNode[], ConfigNode[]>();
+/**
+ * Every `system` block defined under `configure` (or at the top level).
+ * Classic CLI `admin display-config` writes one `system` section per topic
+ * (system, security, login control, ...), so a setting in any of them counts.
+ */
+const systemBlocksFact = defineFact('nokia-sros/system-blocks', (doc): ConfigNode[] => {
+  const found: ConfigNode[] = [];
+  const walk = (n: ConfigNode): void => {
+    if (n.type === 'section' && /^system$/i.test(n.id) && isDefinedUnder({ doc }, n, ['configure'])) {
+      found.push(n);
+    }
+    n.children.forEach(walk);
+  };
+  doc.roots.forEach(walk);
+  return found;
+});
 
 /**
  * The node's system configuration: every `system` block defined under
- * `configure` (or at the top level). Classic CLI `admin display-config`
- * writes one `system` section per topic (system, security, login control,
- * ...), so a setting in any of them counts. Without an AST, only `node`.
+ * `configure` (or at the top level). Without an AST, only `node`.
  */
 const systemBlocksOf = (context: Context | undefined, node: ConfigNode): ConfigNode[] => {
-  const ast = context?.getAst?.();
-  if (!ast) return [node];
-  let blocks = systemBlockCache.get(ast);
-  if (!blocks) {
-    const found: ConfigNode[] = [];
-    const walk = (n: ConfigNode): void => {
-      if (n.type === 'section' && /^system$/i.test(n.id) && isDefinedUnder(context, n, ['configure'])) {
-        found.push(n);
-      }
-      n.children.forEach(walk);
-    };
-    ast.forEach(walk);
-    systemBlockCache.set(ast, found);
-    blocks = found;
-  }
+  const doc = documentOf(context);
+  if (!doc) return [node];
+  const blocks = doc.memo(systemBlocksFact);
   return blocks.includes(node) ? blocks : [node];
 };
 
@@ -278,6 +254,7 @@ export const SnmpConfigured: IRule = {
  */
 export const NtpRequired: IRule = {
   id: 'NOKIA-SYS-003',
+  scope: 'config',
   vendor: 'nokia-sros',
   category: 'Time-Synchronization',
   metadata: {
@@ -682,7 +659,7 @@ export const BgpRouterIdRequired: IRule = {
     // without one inherits the base router's.
     const parent = parsedParentOf(context, node);
     const isVprn = (parent?.id.split(/\s+/)[0] ?? '').toLowerCase() === 'vprn';
-    const baseRouters = isVprn ? baseRoutersOf(context) : [];
+    const baseRouters = (isVprn && documentOf(context)?.memo(baseRoutersFact)) || [];
     const routerIdSource = [node, parent, ...baseRouters].find(
       (source): source is ConfigNode => source !== undefined && hasBgpRouterId(source)
     );
@@ -1086,22 +1063,26 @@ interface SecurityBlocks {
   set: Set<ConfigNode>;
 }
 
-const securityBlockCache = new WeakMap<ConfigNode[], SecurityBlocks>();
-
 /**
  * The `security` sections of the merged system context, collected once per
  * configuration: collecting them for each one made NOKIA-SEC-001 quadratic.
+ * The first system block asked about decides the merge, as it always has:
+ * the slot is filled by the first call.
  */
+/** The document of the context; without a tree, a document of the one node, which a check may judge on its own. */
+const docOf = (context: Context | undefined, node: ConfigNode): ConfigDocument => documentOf(context) ?? ConfigDocument.of([node]);
+
+const securityBlocksFact = defineFact('nokia-sros/security-blocks', (): { blocks?: SecurityBlocks } => ({}));
+
 const securityBlocksOf = (context: Context | undefined, system: ConfigNode): SecurityBlocks => {
-  const ast = context?.getAst?.();
-  const cached = ast ? securityBlockCache.get(ast) : undefined;
-  if (cached) return cached;
-  const list = systemBlocksOf(context, system)
-    .flatMap((block) => block.children)
-    .filter((child) => child.type === 'section' && /^security$/i.test(child.id));
-  const blocks = { list, set: new Set(list) };
-  if (ast) securityBlockCache.set(ast, blocks);
-  return blocks;
+  const slot = docOf(context, system).memo(securityBlocksFact);
+  if (!slot.blocks) {
+    const list = systemBlocksOf(context, system)
+      .flatMap((block) => block.children)
+      .filter((child) => child.type === 'section' && /^security$/i.test(child.id));
+    slot.blocks = { list, set: new Set(list) };
+  }
+  return slot.blocks;
 };
 
 /**
@@ -1407,8 +1388,6 @@ interface IndentTree {
   lines: ConfigNode[];
 }
 
-const treeCache = new WeakMap<ConfigNode[], IndentTree>();
-
 const buildTree = (roots: ConfigNode[]): IndentTree => {
   const lines: ConfigNode[] = [];
   // A statement written after the `{` of a block on the block's own line
@@ -1454,16 +1433,10 @@ const buildTree = (roots: ConfigNode[]): IndentTree => {
   return { parent, children, lines };
 };
 
+const treeFact = defineFact('nokia-sros/tree', (doc): IndentTree => buildTree(doc.roots));
+
 /** The configuration as a tree rebuilt from indentation. */
-const treeOf = (context: Context | undefined, node: ConfigNode): IndentTree => {
-  const ast = context?.getAst?.();
-  if (!ast) return buildTree([node]);
-  const cached = treeCache.get(ast);
-  if (cached) return cached;
-  const tree = buildTree(ast);
-  treeCache.set(ast, tree);
-  return tree;
-};
+const treeOf = (context: Context | undefined, node: ConfigNode): IndentTree => docOf(context, node).memo(treeFact);
 
 const kidsOf = (tree: IndentTree, node: ConfigNode): ConfigNode[] => tree.children.get(node) ?? [];
 
@@ -1600,16 +1573,11 @@ export const AaaWithTacacsRequired: IRule = {
 
 const WEAK_SSH_CIPHERS = new Set(['3des-cbc', 'blowfish-cbc', 'cast128-cbc', 'arcfour', 'rijndael-cbc']);
 
-const systemSecurityCache = new WeakMap<IndentTree, ConfigNode[]>();
+const systemSecurityFact = defineFact('nokia-sros/system-security', (doc): ConfigNode[] => {
+  const tree = doc.memo(treeFact);
+  return tree.lines.filter((n) => isSystemSecurity(tree, n));
+});
 
-/** Every `system security` block of the configuration, in order, found once per tree. */
-const systemSecurityBlocks = (tree: IndentTree): ConfigNode[] => {
-  const cached = systemSecurityCache.get(tree);
-  if (cached) return cached;
-  const blocks = tree.lines.filter((n) => isSystemSecurity(tree, n));
-  systemSecurityCache.set(tree, blocks);
-  return blocks;
-};
 
 /**
  * Whether the `ssh` blocks (in configuration order) turn the SSH server off: the
@@ -1663,7 +1631,7 @@ export const SshV2Required: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const tree = treeOf(context, node);
     if (!isSystemSecurity(tree, node)) return [];
-    const blocks = systemSecurityBlocks(tree);
+    const blocks = docOf(context, node).memo(systemSecurityFact);
     const first = blocks[0] ?? node;
     if (first !== node) return mergedPass('NOKIA-MGMT-002', node, first);
     const sshBlocks = blocks.flatMap((block) => kidsOf(tree, block).filter((c) => keyOf(c).toLowerCase() === 'ssh'));
@@ -1721,22 +1689,17 @@ interface SnmpState {
   privacy: boolean;
 }
 
-const snmpStateCache = new WeakMap<IndentTree, SnmpState>();
-
 /**
- * Whole-configuration SNMP state, computed once per tree: computing it for
+ * Whole-configuration SNMP state, computed once per document: computing it for
  * each `community` line made NOKIA-MGMT-003 quadratic in the communities.
  */
-const snmpStateOf = (tree: IndentTree): SnmpState => {
-  const cached = snmpStateCache.get(tree);
-  if (cached) return cached;
-  const state: SnmpState = {
+const snmpStateFact = defineFact('nokia-sros/snmp-state', (doc): SnmpState => {
+  const tree = doc.memo(treeFact);
+  return {
     snmpDisabled: tree.lines.some((n) => wordOf(n) === 'snmp' && kidsOf(tree, n).length > 0 && !adminEnabled(tree, n, true)),
     privacy: tree.lines.some((n) => /\bsecurity-level\s+privacy\b/i.test(keyOf(n))),
   };
-  snmpStateCache.set(tree, state);
-  return state;
-};
+});
 
 /**
  * Whether an SNMP community line stores its string hashed: `community "<hash>"
@@ -1778,7 +1741,7 @@ export const SnmpV3Required: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const tree = treeOf(context, node);
     if (parentWord(tree, node) !== 'snmp') return [];
-    const { snmpDisabled, privacy } = snmpStateOf(tree);
+    const { snmpDisabled, privacy } = docOf(context, node).memo(snmpStateFact);
     if (snmpDisabled) return npass('NOKIA-MGMT-003', node, 'SNMP agent is disabled.');
     const name = nameOf(node);
     if (!isHashedCommunity(node) && /^(public|private)$/i.test(name)) {
@@ -2828,6 +2791,7 @@ const nokiaSecretSpan = (
  */
 export const NokiaSecretStorage: IRule = {
   id: 'NOKIA-SEC-003',
+  scope: 'config',
   vendor: 'nokia-sros',
   category: 'Authentication',
   metadata: {
