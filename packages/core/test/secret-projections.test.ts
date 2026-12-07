@@ -14,6 +14,7 @@ import type { SecretLineContext } from '../src';
 import { EVERY_QUOTE_READING, LEXER_READING, type SecretSpan, secretSpans } from '../src/engine/secrets/spans';
 import { lineSecretContexts, nestedSecretLines } from '../src/engine/secrets/contexts';
 import { SECRET_MASK, maskPieces, maskSecretText, maskSecretWords, secretValueOffset, spanPieces } from '../src/engine/secrets/project';
+import { STORAGE_WORDS, isKeyword } from '../src/engine/secrets/keywords';
 import { plantedCases } from '../../../scripts/corpus/mask-cases';
 
 const SECRETS = join(import.meta.dir, '..', 'src', 'engine', 'secrets');
@@ -94,6 +95,22 @@ const hiddenRuns = (line: string, span: SecretSpan, pieces: ReadonlySet<string>)
   return runs.filter(([a, b]) => pieces.has(line.slice(a, b).toLowerCase()));
 };
 
+/** Words that are never a value, and placeholders a sanitiser leaves. */
+const NEVER_SECRET: ReadonlySet<string> = new Set(['key', 'community', 'passphrase', 'auth', 'priv', 'redacted', 'removed', 'hidden', 'sanitized', 'sanitised']);
+
+/**
+ * Whether the word masker may leave a piece of a value shown, by the allowances its design states: shorter
+ * than three characters, a number shorter than four digits, a keyword or a word that is never a value, a
+ * placeholder (`xxx`, `***`), or a storage word (`cipher`) after the value's first word.
+ */
+const mayShow = (piece: string, later: boolean): boolean =>
+  piece.length < 3 ||
+  /^\d{1,3}$/.test(piece) ||
+  isKeyword(piece) ||
+  NEVER_SECRET.has(piece) ||
+  /^(?:x{3,}|\*+)$/.test(piece) ||
+  (later && STORAGE_WORDS.has(piece));
+
 const isHigh = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
 const isLow = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff;
 const splitsPair = (line: string, at: number): boolean => at > 0 && at < line.length && isHigh(line.charCodeAt(at - 1)) && isLow(line.charCodeAt(at));
@@ -145,11 +162,14 @@ describe('one span function behind every masking output', () => {
           // a message masked by the pieces of the line's spans hides what the word projection hides
           if ((span.kind === 'value' || span.kind === 'community') && survives(line, messages, a, b)) failures.push(`${where} pieces`);
         }
-        // each piece of a value is one the spans give a message to be masked by
+        // each piece of a value is one the spans give a message to be masked by (and so one the word
+        // projection masks), unless it is one the word masker lets through by design
         if (span.kind === 'value' || span.kind === 'community') {
           for (const [a, b] of runsIn(line, span.start, span.end)) {
             const piece = line.slice(a, b).toLowerCase();
-            if (span.word === true && !held.has(piece)) failures.push(`${where} word piece`);
+            if (held.has(piece)) continue;
+            if (span.word === true) failures.push(`${where} word piece`);
+            else if (!mayShow(piece, span.later === true)) failures.push(`${where} piece let through`);
           }
         }
       }

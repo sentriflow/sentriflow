@@ -665,15 +665,15 @@ const maskStart = (tokens: readonly Token[], values: readonly ValueStart[]): num
  * `## SECRET-DATA` marker after the value is no part of it (it would make the quoting look ambiguous);
  * the first span's `tail` reaches over it, as the word projection hides its words.
  */
-const readingSecrets = (line: string, context: SecretLineContext, everyQuote: boolean, firstOnly: boolean): ReadingSecrets => {
-  const { tokens, values } = findValues(line, context, firstOnly, everyQuote);
+const readingSecrets = (line: string, { text, everyQuote }: Reading, context: SecretLineContext, firstOnly: boolean): ReadingSecrets => {
+  const { tokens, values } = findValues(text, context, firstOnly, everyQuote);
   const first = values[0];
   if (!first) return { spans: [], from: -1, any: false };
   // every value span starts at `from` or after it
   if (firstOnly) return { spans: [], from: maskStart(tokens, values), any: true };
   const starts = byToken(values);
   const comment = secretDataMarkerAt(line, tokens, first.token);
-  const head = line.slice(first.at, tokens[comment]?.start ?? line.length);
+  const head = text.slice(first.at, tokens[comment]?.start ?? line.length);
   const ambiguous = isAmbiguousValue(head.includes('-----') ? head.replace(PEM_ARMOR, ' ') : head);
   const spans: SecretSpan[] = [];
   let owner = first;
@@ -688,8 +688,8 @@ const readingSecrets = (line: string, context: SecretLineContext, everyQuote: bo
       continue;
     } else if (!ambiguous) {
       // `name=value` settings: the words after the value are other settings
-      if (first.setting && line.slice(token.start, token.end).includes('=')) continue;
-      const bare = line.slice(token.start, token.end).replace(/^["']|["';{]+$/g, '');
+      if (first.setting && text.slice(token.start, token.end).includes('=')) continue;
+      const bare = text.slice(token.start, token.end).replace(/^["']|["';{]+$/g, '');
       if (OPTION_WORD.test(bare)) continue;
     }
     const before = tokens[i - 1]?.start ?? -1;
@@ -702,9 +702,13 @@ const readingSecrets = (line: string, context: SecretLineContext, everyQuote: bo
       spans.push(span);
     }
   }
-  const lead = spans[0];
   const marker = tokens[tokens.length - 1];
-  if (lead && marker && comment < tokens.length) lead.tail = marker.end;
+  if (marker && comment < tokens.length) {
+    // no word of the value holds a secret (`secret ; ## SECRET-DATA`): the marker's word is masked as the value's
+    const lead = spans[0] ?? { start: marker.start, end: marker.end, kind: 'value', later: true };
+    if (lead === spans[0]) lead.tail = marker.end;
+    else spans.push(lead);
+  }
   return { spans, from: maskStart(tokens, values), any: true };
 };
 
@@ -848,23 +852,89 @@ const joinSpans = (found: readonly SecretSpan[], values: readonly SecretSpan[]):
   return out;
 };
 
+/** One reading of a line: the text its words are read from (the line, or a view of it of the same length) and how its quotes pair. */
+interface Reading {
+  text: string;
+  everyQuote: boolean;
+  /** Only where the reading masks to the end of the line from counts, not its spans. */
+  fromOnly?: true;
+}
+
+/** The lexer's reading of the line as written: the one the config sanitiser keeps to. */
+const lexerReading = (line: string): Reading[] => [{ text: line, everyQuote: false }];
+
 /**
- * The secrets of a line in the given readings of its quotes (`false`: the lexer's, `true`: every quote
- * opens a string): the spans of what any reading finds, and the earliest place a reading masks to the
- * end of the line from. `firstOnly`: what masking to the end of the line needs, the spans before `from`
- * (no keyword value's span is looked for: each starts at `from` or after it).
+ * The secrets of a line in the given readings: the spans of what any reading finds, and the earliest
+ * place a reading masks to the end of the line from. `firstOnly`: what masking to the end of the line
+ * needs, the spans before `from` (no keyword value's span is looked for: each starts at `from` or after
+ * it). `whole`: where a reading finds no keyword of the line's own, each word is a secret.
  */
-const secretsIn = (line: string, context: SecretLineContext, readings: readonly boolean[], firstOnly: boolean, whole: boolean): LineSecrets => {
-  const found = readings.map((everyQuote) => readingSecrets(line, context, everyQuote, firstOnly));
-  // a line that is all part of another secret's value: where a reading finds no keyword of the line's own,
-  // each word is a secret where it stands
+const secretsIn = (line: string, context: SecretLineContext, readings: readonly Reading[], firstOnly: boolean, whole: boolean): LineSecrets => {
+  const found = readings.map((reading) => readingSecrets(line, reading, context, firstOnly));
   const rest = whole && found.some((r) => !r.any) ? wholeSpans(line) : [];
-  // `joinSpans` joins the spans of two readings that overlap
+  // `joinSpans` joins the spans of readings that overlap
   const values =
-    found.length === 1 && rest.length === 0 ? (found[0]?.spans ?? []) : [...found.flatMap((r) => r.spans), ...rest].sort((a, b) => a.start - b.start);
+    found.length === 1 && rest.length === 0
+      ? (found[0]?.spans ?? [])
+      : [...found.flatMap((r, i) => (readings[i]?.fromOnly ? [] : r.spans)), ...rest].sort((a, b) => a.start - b.start);
   let from = -1;
   for (const r of found) if (r.from >= 0 && (from < 0 || r.from < from)) from = r.from;
   return { spans: spansWith(line, values), from };
+};
+
+const isBlankable = (c: number): boolean => isSpaceCode(c) || isQuoteCode(c);
+
+/**
+ * `line` with the whitespace and quotes inside each URL password replaced by a word character, so the URL
+ * is one word (`http://a:b c@d` reads as `http://a:bxc@d`); `line` itself when none holds any.
+ */
+const urlView = (line: string): string => {
+  let out = '';
+  let at = 0;
+  for (const span of urlSpans(line)) {
+    for (let i = Math.max(at, span.start); i < span.end; i++) {
+      if (!isBlankable(line.charCodeAt(i))) continue;
+      out += `${line.slice(at, i)}x`;
+      at = i + 1;
+    }
+  }
+  return at === 0 ? line : out + line.slice(at);
+};
+
+/** A quoted word that runs to the end of the line without its closing quote. */
+const isUnclosed = (line: string, token: Token): boolean => {
+  if (!token.quoted) return false;
+  let end = token.end;
+  while (end > token.start + 1 && (line.charCodeAt(end - 1) === 59 || line.charCodeAt(end - 1) === 123)) end--;
+  return end - token.start < 2 || line.charCodeAt(end - 1) !== line.charCodeAt(token.start);
+};
+
+/**
+ * Every reading of a line that `lineSecrets` takes the union of: the lexer's; where a quote stands inside
+ * a word (`l'admin`), the one where every quote opens a string; where a URL password holds whitespace or a
+ * quote, both again with the URL as one word, for where masking to the end of the line starts (the URL
+ * password is masked as one, so a keyword's value is read on the line as if it were); and where some reading leaves a quote never closed
+ * (`username a"b="c " password 0 <v>`), the line with every quote (and PEM armour) read as blanks of the
+ * same length.
+ */
+const readingsOf = (line: string): Reading[] => {
+  const quoteInWord = hasQuoteInWord(line);
+  const readings: Reading[] = [{ text: line, everyQuote: false }];
+  if (quoteInWord) readings.push({ text: line, everyQuote: true });
+  const url = line.includes('://') ? urlView(line) : line;
+  if (url !== line) {
+    readings.push({ text: url, everyQuote: false, fromOnly: true });
+    if (hasQuoteInWord(url)) readings.push({ text: url, everyQuote: true, fromOnly: true });
+  }
+  if (quoteInWord || line.includes('"') || line.includes("'")) {
+    const unclosed = tokenize(line).some((t) => isUnclosed(line, t)) || (quoteInWord && tokenizeOpeningEveryQuote(line).some((t) => isUnclosed(line, t)));
+    if (unclosed) {
+      // PEM armour, which a quoted value held as one word, is no word of a value
+      const blank = line.replace(/["']/g, ' ');
+      readings.push({ text: blank.includes('-----') ? blank.replace(PEM_ARMOR, (m) => ' '.repeat(m.length)) : blank, everyQuote: false });
+    }
+  }
+  return readings;
 };
 
 /** The secrets of a line: what every projection masks. */
@@ -887,7 +957,7 @@ export interface LineSecrets {
  * masks a default community name); a node's source line is read so, in its own context.
  */
 export const lineSecrets = (line: string, context: SecretLineContext = {}, firstOnly = false, whole = context.whole === true): LineSecrets =>
-  secretsIn(line, context, hasQuoteInWord(line) ? [false, true] : [false], firstOnly, whole);
+  secretsIn(line, context, readingsOf(line), firstOnly, whole);
 
 /**
  * Every secret of a line, in line order, not overlapping: the words of each
@@ -901,22 +971,26 @@ export const lineSecrets = (line: string, context: SecretLineContext = {}, first
 export const secretSpans = (line: string, context: SecretLineContext = {}): SecretSpan[] => lineSecrets(line, context).spans;
 
 /**
- * `secretSpans` with the keyword values `values`. A blob pattern that runs on over the end of a span
- * (`<phash>$1$...</phash>`, where the XML element is the span) gives that span a `tail` to its end.
+ * `secretSpans` with the keyword values `values`. A blob that overlaps a span joins it: the span starts
+ * where the blob does when that is earlier (`$1$...-ftp://u:<pw>@h`, `$1$...</description><phash>`),
+ * and a blob that runs on over the span's end gives it a `tail` to the blob's end (`<phash>$1$...</phash>`).
  */
 const spansWith = (line: string, values: readonly SecretSpan[]): SecretSpan[] => {
   const found = withoutOverlaps([...urlSpans(line), ...xmlSpans(line)], []);
   const spans = joinSpans(found, values);
-  const all = blobSpans(line);
+  const all = blobSpans(line).sort((a, b) => a.start - b.start);
   if (all.length === 0) return spans;
   const blobs = withoutOverlaps(all, spans);
   const out = blobs.length === 0 ? spans : [...spans, ...blobs].sort((a, b) => a.start - b.start);
-  if (blobs.length < all.length) {
-    for (const blob of all) {
-      let over: SecretSpan | undefined;
-      for (const span of out) if (span.start < blob.end && blob.start < (span.tail ?? span.end)) over = span;
-      if (over && blob.end > (over.tail ?? over.end)) over.tail = blob.end;
-    }
+  if (blobs.length === all.length) return out;
+  // both lists sorted by start, and the spans do not overlap: one sweep
+  let k = 0;
+  for (const blob of all) {
+    while (k < out.length && (out[k]?.end ?? 0) <= blob.start) k++;
+    const span = out[k];
+    if (!span || span.start >= blob.end || span === blob) continue;
+    if (blob.start < span.start) span.start = blob.start;
+    if (blob.end > (span.tail ?? span.end)) span.tail = blob.end;
   }
   return out;
 };
@@ -938,11 +1012,11 @@ export const BOTH_READINGS: QuoteReading = { words: tokenize, spans: secretSpans
 /** A quote inside a word is a character of the word, as the line lexer reads it: `secretSpans` in that reading only. @internal */
 export const LEXER_READING: QuoteReading = {
   words: tokenize,
-  spans: (line, context = {}) => secretsIn(line, context, [false], false, context.whole === true).spans,
+  spans: (line, context = {}) => secretsIn(line, context, lexerReading(line), false, context.whole === true).spans,
 };
 
 /** Every quote outside a quoted string opens one, also a quote inside a word: `secretSpans` in that reading only. @internal */
 export const EVERY_QUOTE_READING: QuoteReading = {
   words: tokenizeOpeningEveryQuote,
-  spans: (line, context = {}) => secretsIn(line, context, [true], false, context.whole === true).spans,
+  spans: (line, context = {}) => secretsIn(line, context, [{ text: line, everyQuote: true }], false, context.whole === true).spans,
 };

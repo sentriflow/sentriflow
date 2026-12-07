@@ -137,7 +137,8 @@ const isNameCharAt = (text: string, i: number): boolean => {
  * The secret words of a line's spans, lower case, for masking a message by
  * them: each piece of a span's text long enough to be a secret and not a
  * keyword or placeholder (every piece of a word of a line password; a
- * storage word only where a value starts), and the pieces of its tail.
+ * storage word only where a value starts), the pieces of its tail, and those
+ * of each URL password, XML element and blob on the line.
  */
 export function spanPieces(line: string, spans: readonly SecretSpan[]): string[] {
   const pieces = new Set<string>();
@@ -145,6 +146,8 @@ export function spanPieces(line: string, spans: readonly SecretSpan[]): string[]
     addPieces(line.slice(span.start, span.end), pieces, span.later !== true, span.word === true);
     if (span.tail !== undefined && span.tail > span.end) addPieces(line.slice(span.end, span.tail), pieces, false);
   }
+  // a URL password, XML element or blob a span holds is a piece of its own too (`password=ftp://u:<pw>@h/`)
+  if (spans.length > 0) for (const span of patternSpans(line)) addPieces(line.slice(span.start, span.end), pieces, true);
   return [...pieces];
 }
 
