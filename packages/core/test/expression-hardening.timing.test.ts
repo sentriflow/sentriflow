@@ -6,6 +6,7 @@
 // and counts the items an oversized join reads, in the default run.
 
 import { describe, expect, test } from 'bun:test';
+import { lexLine } from '../src';
 import type { ConfigNode } from '../src/types/ConfigNode';
 import { ExpressionLimitError } from '../src/json-rules/ExpressionInterpreter';
 import { createExpressionEvaluator } from '../src/json-rules/ExpressionEvaluator';
@@ -16,6 +17,7 @@ function fakeNode(id: string): ConfigNode {
         type: 'command',
         rawText: id,
         params: id.split(' '),
+        words: lexLine(id).words,
         children: [],
         source: 'base',
         loc: { startLine: 1, endLine: 1 },

@@ -308,7 +308,7 @@ paramsOf(line.words); // ['description', 'Uplink to  core']
 
 **Separators.** Outside quotes, words are separated by space, tab, line feed, carriage return and the Unicode spaces that `sanitizeText` replaces (U+00A0, U+2000 to U+200A, U+202F, U+205F and U+3000). Control characters are skipped and do not end a word. U+1680, U+2028, U+2029 and U+FEFF are part of a word when they stand between words; at either end of a line they are trimmed.
 
-`scanWords(text)` is the same scanner over text exactly as given: it separates words on space, tab, line feed, vertical tab, form feed and carriage return, keeps every other character, and its offsets index `text`.
+`scanWords(text)` is the same scanner over text exactly as given: it separates words on space, tab, line feed, vertical tab, form feed and carriage return, keeps every other character, and its offsets index `text`. `scanWordsOpeningEveryQuote(text)` splits the same way, except that every `"` or `'` outside a quoted string opens one, also a quote inside a word (`it's`): a reader that must not miss a value, such as a secret check, reads a line both ways.
 
 ## Vendor Schemas
 

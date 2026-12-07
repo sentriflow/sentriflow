@@ -1,7 +1,8 @@
 // packages/core/src/parser/Sanitizer.ts
 
 import { MAX_LINE_LENGTH } from '../constants';
-import { collapseSpacing, paramsOf, scanParameters } from './lexLine';
+import { CONTROL_CHARS } from './controlChars';
+import { paramsOf, scanParameters } from './lexLine';
 
 /**
  * Control characters to remove (M-3 fix: Insufficient Input Sanitization).
@@ -11,8 +12,9 @@ import { collapseSpacing, paramsOf, scanParameters } from './lexLine';
  * - 0x0C: FF (Form Feed)
  * - 0x0E-0x1F: SO, SI, DLE, DC1-DC4, NAK, SYN, ETB, CAN, EM, SUB, ESC, FS, GS, RS, US
  * - 0x7F: DEL
+ *
+ * The set is defined once, in controlChars.ts.
  */
-const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 
 /**
  * Unicode whitespace characters to normalize to ASCII space.
@@ -47,23 +49,6 @@ export function sanitizeText(text: string): string {
         .replace(CONTROL_CHARS, '')     // Remove control characters (M-3 fix)
         .replace(UNICODE_SPACES, ' ')   // Normalize Unicode spaces
         .trim();
-}
-
-/**
- * A statement's id: its sanitized text with each run of spaces and tabs
- * outside quoted strings replaced by one space, so `snmp-server  community`
- * and `snmp-server\tcommunity` are the same statement as
- * `snmp-server community`. Quoted strings are kept as written, and a quote
- * opens and closes as in {@link parseParameters} (a `"` or `'` at the start
- * of a word or after punctuation opens one, up to the same character; a
- * quote right after a letter or digit is a character of the word; an
- * unclosed quote runs to the end of the line). Text without a tab or two
- * spaces in a row is returned unchanged.
- *
- * @param line The sanitized line (no leading or trailing whitespace).
- */
-export function collapseStatementSpacing(line: string): string {
-    return collapseSpacing(line);
 }
 
 /**

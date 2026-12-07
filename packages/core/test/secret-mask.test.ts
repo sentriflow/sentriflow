@@ -4,6 +4,7 @@
 // message and nodeId masked before it leaves the engine, fail closed.
 
 import { describe, expect, test } from 'bun:test';
+import { lexLine } from '../src';
 import {
   RuleEngine,
   SchemaAwareParser,
@@ -930,6 +931,7 @@ describe('nested reaches every child the result masker walks', () => {
     type,
     rawText: id,
     params: id.split(' '),
+    words: lexLine(id).words,
     children,
     source: 'base',
     loc: { startLine: line, endLine: line },
@@ -1015,6 +1017,7 @@ describe('no path masks less than before', () => {
     type: children.length > 0 ? 'section' : 'command',
     rawText: id,
     params: id.split(' '),
+    words: lexLine(id).words,
     children,
     source: 'base',
     loc: { startLine: line, endLine: line },

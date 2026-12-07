@@ -10,7 +10,7 @@
 // of two layers, not the only one.
 
 import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
-import { isPlaceholderValue, locOf, maskSecretText } from '@sentriflow/core';
+import { isPlaceholderValue, locOf, maskSecretText, scanWordsOpeningEveryQuote } from '@sentriflow/core';
 
 export { maskSecretParams, maskSecretText, SECRET_MASK } from '@sentriflow/core';
 
@@ -63,46 +63,24 @@ export const secretValueEnd = (params: readonly string[], from: number, trailers
 
 /**
  * `quoted(i)` for a statement's path: whether word `i` (one of the
- * statement's own words, from `own`) was written in quotes. When the
- * statement's text does not split into its parameters, every word counts as
- * quoted, so a value is masked to the end of the line.
+ * statement's own words, from `own`) was written in quotes, read from the
+ * node's words (an empty quoted word, `""`, is not a parameter). The line is
+ * read both ways, as secret masking does: when its words do not line up with
+ * the parameters, or a reading where every quote opens a string splits it
+ * otherwise (a quote inside a word, `it's`), or a word holds a character
+ * some readers split at (U+1680, U+2028, U+2029, U+FEFF), every word counts
+ * as quoted, so a value runs to the end of the line.
  */
 export const quotedOwnWords = (node: ConfigNode, own: number): ((i: number) => boolean) => {
-  const flags = quotedParams(node.id);
-  const aligned = flags.length === node.params.length;
+  const flags = (node.words ?? []).filter((w) => w.text !== '').map((w) => w.quoted);
+  const other = scanWordsOpeningEveryQuote(node.id).filter((w) => w.text !== '').length;
+  const aligned =
+    flags.length === node.params.length && other === flags.length && !/[\u1680\u2028\u2029\ufeff]/.test(node.id);
   return (i) => !aligned || (flags[i - own] ?? false);
 };
 
 /** `node.id` with any secret masked (see `maskSecretText` in @sentriflow/core). */
 export const maskSecretLine = (node: ConfigNode): string => maskSecretText(node.id);
-
-/**
- * For each parameter of `text`, whether it starts with a quote. Splits the
- * text as the parser's `parseParameters` does (quotes group words, no
- * escapes), so index `i` matches `node.params[i]`.
- */
-export const quotedParams = (text: string): boolean[] => {
-  const out: boolean[] = [];
-  let length = 0;
-  let quotedStart = false;
-  let quote = '';
-  for (const ch of text) {
-    if (quote === '' && (ch === '"' || ch === "'")) {
-      if (length === 0) quotedStart = true;
-      quote = ch;
-    } else if (quote !== '' && ch === quote) {
-      quote = '';
-    } else if (quote === '' && /\s/.test(ch)) {
-      if (length > 0) out.push(quotedStart);
-      length = 0;
-      quotedStart = false;
-    } else {
-      length++;
-    }
-  }
-  if (length > 0) out.push(quotedStart);
-  return out;
-};
 
 /**
  * True when a secret value is a template variable or a placeholder left by a

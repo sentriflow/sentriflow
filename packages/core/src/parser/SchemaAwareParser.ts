@@ -3,7 +3,9 @@
 import type { ConfigNode, NodeType } from '../types/ConfigNode';
 import type { VendorSchema, BlockStarterDef, FlatPathHints, OpaqueBlockDef } from './VendorSchema';
 import { defaultVendor } from './vendors';
-import { sanitizeText, parseParameters, collapseStatementSpacing } from './Sanitizer';
+import { sanitizeText } from './Sanitizer';
+import { hasControlChar, isControlChar } from './controlChars';
+import { collapseSpacing, lexLine, paramsOf, scanParameters, type LexedLine, type Word } from './lexLine';
 import {
   MAX_LINE_LENGTH,
   MAX_CONFIG_SIZE,
@@ -125,7 +127,14 @@ export interface ParseWarning {
  */
 interface ParsedLine {
   original: string;
+  /** `lexed.sanitized`. */
   sanitized: string;
+  /**
+   * The statement lexed once: the node's `id`, `params` and `words` come
+   * from it. Word offsets index `original` (its first line), or the
+   * statement's text for one rebuilt from set or XML input.
+   */
+  lexed: LexedLine;
   lineNumber: number;
   indent: number;
   isBlockStarter: boolean;
@@ -377,11 +386,13 @@ export class SchemaAwareParser {
     if (unstructured.length > 0) {
       for (const lineIndex of unstructured) {
         const originalLine = lines[lineIndex] ?? '';
+        const lexed = lexLine(originalLine);
         nodes.push(
           this.createConfigNode(
             {
               original: originalLine,
-              sanitized: sanitizeText(originalLine),
+              sanitized: lexed.sanitized,
+              lexed,
               lineNumber: this.options.startLine + lineIndex,
               indent: originalLine.search(/\S|$/),
               isBlockStarter: false,
@@ -485,11 +496,22 @@ export class SchemaAwareParser {
       source === 'flat'
         ? `${' '.repeat(depth * 4)}${statement.text}${statement.block ? ' {' : ''}`
         : (lines[statement.lineIndex] ?? statement.text);
+    // The text is sanitized already and is read as given, as it always has
+    // been (not trimmed again). Words of a full-path statement index its line
+    // as shown (the text after the indentation); those of a set or XML
+    // statement index its id (the line holds the text in another form)
+    const { text } = statement;
+    const id = collapseSpacing(text);
+    const lexed: LexedLine =
+      source === 'flat'
+        ? { sanitized: text, id, words: shiftWords(scanParameters(text), (k) => k + depth * 4) }
+        : { sanitized: text, id, words: scanParameters(id) };
 
     const node = this.createConfigNode(
       {
         original: originalLine,
-        sanitized: statement.text,
+        sanitized: lexed.sanitized,
+        lexed,
         lineNumber: this.options.startLine + statement.lineIndex,
         indent: originalLine.search(/\S|$/),
         isBlockStarter: isSection,
@@ -562,6 +584,7 @@ export class SchemaAwareParser {
         topLevelSetLines.push(lineNumber);
       }
 
+      let rawOffset: ((k: number) => number) | undefined;
       for (const token of tokenizeBraceLine(sanitizedLine, scan)) {
         if (token.kind === 'close') {
           if (frames.pop() === undefined) unmatchedCloses.push(lineNumber);
@@ -591,10 +614,17 @@ export class SchemaAwareParser {
         const isSection = opensBlock || blockStarterDepth >= 0;
         const nodeType: NodeType = isSection ? 'section' : 'command';
 
+        // The words index the line as written: the token is a slice of the
+        // sanitized line, which drops control characters and the indentation
+        const lexed = lexLine(token.text);
+        rawOffset ??= rawOffsetsOf(originalLine, indent);
+        const at = rawOffset;
+        lexed.words = shiftWords(lexed.words, (k) => at(token.start + k));
         const newNode = this.createConfigNode(
           {
             original: originalLine,
-            sanitized: token.text,
+            sanitized: lexed.sanitized,
+            lexed,
             lineNumber,
             indent,
             isBlockStarter: isSection,
@@ -695,7 +725,8 @@ export class SchemaAwareParser {
         continue;
       }
 
-      const sanitizedLine = sanitizeText(originalLine);
+      const lexed = lexLine(originalLine);
+      const sanitizedLine = lexed.sanitized;
 
       // Skip empty lines and comments
       if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) {
@@ -725,6 +756,7 @@ export class SchemaAwareParser {
       lineContexts.push({
         original: [originalLine, ...rawLines.slice(i + 1, endIndex + 1)].join('\n'),
         sanitized: sanitizedLine,
+        lexed,
         lineNumber: this.options.startLine + i,
         endLineNumber: this.options.startLine + endIndex,
         indent,
@@ -803,7 +835,7 @@ export class SchemaAwareParser {
       if (body instanceof RegExp && !body.test(line.sanitized)) return true;
       return (
         indentedKinds.size > 0 &&
-        !collapseStatementSpacing(line.sanitized).toLowerCase().startsWith(`${section.id.toLowerCase()} `) &&
+        !line.lexed.id.toLowerCase().startsWith(`${section.id.toLowerCase()} `) &&
         (line.afterSeparator === true || !indentedKinds.has(this.blockStarterIndex(section.id)))
       );
     };
@@ -1188,16 +1220,16 @@ export class SchemaAwareParser {
    * Creates a ConfigNode object from a ParsedLine.
    */
   private createConfigNode(parsedLine: ParsedLine, type: NodeType): ConfigNode {
-    const params = parseParameters(parsedLine.sanitized);
-    // Runs of spaces and tabs outside quotes count as one space; rawText and
-    // loc keep the line as written.
-    const id = collapseStatementSpacing(parsedLine.sanitized);
+    const { words } = parsedLine.lexed;
 
+    // `id` has each run of spaces and tabs outside quotes as one space;
+    // rawText and loc keep the line as written.
     const node: ConfigNode = {
-      id,
+      id: parsedLine.lexed.id,
       type,
       rawText: parsedLine.original,
-      params,
+      params: paramsOf(words),
+      words,
       children: [],
       source: this.options.source,
       loc: {
@@ -1229,6 +1261,7 @@ export class SchemaAwareParser {
             type: 'virtual_root',
             rawText: 'virtual_root',
             params: ['virtual_root'],
+            words: lexLine('virtual_root').words,
             children: [],
             source: this.options.source,
             loc: {
@@ -1791,9 +1824,27 @@ interface BraceScanState {
  * - statement: `text;` (terminated) or text ended by `}` or end of line
  * - close: `}`
  */
+/** `words` with their offsets moved by `at` (an offset to an offset). */
+const shiftWords = (words: readonly Word[], at: (k: number) => number): Word[] =>
+  words.map((w) => ({ ...w, start: at(w.start), end: at(w.end - 1) + 1 }));
+
+/**
+ * Where each character of `sanitizeText(raw)` is in `raw`: `sanitizeText`
+ * removes control characters, replaces Unicode spaces one for one and trims.
+ * `indent`: the offset of the first character of `raw` that is not whitespace.
+ */
+function rawOffsetsOf(raw: string, indent: number): (k: number) => number {
+  if (!hasControlChar(raw)) return (k) => k + indent;
+  const kept: number[] = [];
+  for (let i = 0; i < raw.length; i++) if (!isControlChar(raw.charCodeAt(i))) kept.push(i);
+  const lead = kept.findIndex((i) => raw.charAt(i).trim() !== '');
+  return (k) => kept[lead + k] ?? raw.length;
+}
+
+/** `start`: offset of `text` in the line. */
 type BraceToken =
-  | { kind: 'open'; text: string }
-  | { kind: 'statement'; text: string; terminated: boolean }
+  | { kind: 'open'; text: string; start: number }
+  | { kind: 'statement'; text: string; start: number; terminated: boolean }
   | { kind: 'close' };
 
 /**
@@ -1810,12 +1861,16 @@ function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
   // Whether `text` is only whitespace so far: tracked, not recomputed with
   // trim() for every character, which made a long line quadratic
   let blank = true;
+  // Offset of the first character of `text` that is not whitespace (set at
+  // any such character while `text` is blank): `text` is contiguous from
+  // there, so its trimmed form is a slice of the line
+  let start = 0;
   let quote: string | null = null;
 
   const flush = (terminated: boolean): void => {
     const statement = text.trim();
     if (statement.length > 0) {
-      tokens.push({ kind: 'statement', text: statement, terminated });
+      tokens.push({ kind: 'statement', text: statement, start, terminated });
     }
     text = '';
     blank = true;
@@ -1845,6 +1900,7 @@ function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
       continue;
     }
 
+    if (blank && !/\s/.test(char)) start = i;
     if (char === '"' || (char === "'" && state.singleQuotes)) {
       quote = char;
       text += char;
@@ -1855,7 +1911,7 @@ function tokenizeBraceLine(line: string, state: BraceScanState): BraceToken[] {
     } else if (blank && char === '#') {
       break;
     } else if (char === '{') {
-      tokens.push({ kind: 'open', text: text.trim() });
+      tokens.push({ kind: 'open', text: text.trim(), start });
       text = '';
       blank = true;
     } else if (char === ';') {

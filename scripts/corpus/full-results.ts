@@ -4,7 +4,8 @@
  *
  *   bun scripts/corpus/full-results.ts [--root <engine checkout>] [--cache .corpus-cache] --out <file.jsonl>
  *                                      [--respace double|tab|mixed] [--only id1,id2] [--cross-vendor]
- *   bun scripts/corpus/full-results.ts --files <dir> [--root <engine checkout>] [--out <file.json>]
+ *                                      [--ignore words]
+ *   bun scripts/corpus/full-results.ts --files <dir> [--root <engine checkout>] [--out <file.json>] [--ignore words]
  *
  * The engine (packages/core and packages/rules-default) is loaded from `--root`, by default this
  * repository, so the same script measures any checkout; the corpus files and their expected vendors come
@@ -23,6 +24,10 @@
  *
  * `--files <dir>` parses every `<dir>/<vendor id>/<file>` with its directory's vendor and writes
  * `{ "<vendor id>/<file>": "<tree hash>" }` as JSON, sorted by key, to `--out` or to standard output.
+ *
+ * `--ignore words` also records each tree's hash with every node's `words` left out
+ * (`treeHashIgnoring.words`), to compare trees with an engine whose nodes have no words
+ * (`diff-results.ts --ignore words`); with `--files` it writes those hashes instead.
  */
 
 import { createHash } from 'crypto';
@@ -189,6 +194,8 @@ export interface FileResults {
   vendor: string;
   inputFormat: string;
   treeHash: string;
+  /** With --ignore words: the tree hash with every node's `words` left out. */
+  treeHashIgnoring?: { words: string };
   warnings: string[];
   results: Array<{
     ruleId: string;
@@ -220,9 +227,16 @@ export function parseFile(engine: Engine, vendor: string, text: string): Parsed 
   }
 }
 
-/** The sha256 of a parse's tree, or `crashed:<error name>`. */
-export const treeHashOf = (parsed: Parsed): string =>
-  parsed.crashed ? `crashed:${parsed.crashed}` : createHash('sha256').update(JSON.stringify(parsed.ast)).digest('hex');
+/** A field of every node that a tree hash can leave out (--ignore). */
+export type IgnoredField = 'words';
+
+/** The sha256 of a parse's tree, or `crashed:<error name>`; `ignore`: a node field left out. */
+export const treeHashOf = (parsed: Parsed, ignore?: IgnoredField): string =>
+  parsed.crashed
+    ? `crashed:${parsed.crashed}`
+    : createHash('sha256')
+        .update(JSON.stringify(parsed.ast, ignore ? (key, value: unknown) => (key === ignore ? undefined : value) : undefined))
+        .digest('hex');
 
 /**
  * The full results of one text, parsed as `vendor` (respaced first when `mode` is given); with `rules`
@@ -234,7 +248,8 @@ export function fileResults(
   vendor: string,
   text: string,
   mode?: RespaceMode,
-  rules = true
+  rules = true,
+  ignore?: IgnoredField
 ): FileResults {
   const input = mode ? respaceText(text, mode) : text;
   const parsed = parseFile(engine, vendor, input);
@@ -253,7 +268,9 @@ export function fileResults(
       });
     }
   }
-  return { key, vendor, inputFormat: parsed.inputFormat, treeHash, warnings, results };
+  const out: FileResults = { key, vendor, inputFormat: parsed.inputFormat, treeHash, warnings, results };
+  if (ignore) out.treeHashIgnoring = { words: treeHashOf(parsed, ignore) };
+  return out;
 }
 
 export interface FullResultsOptions {
@@ -261,6 +278,8 @@ export interface FullResultsOptions {
   only?: ReadonlySet<string>;
   /** Every seventh file under every other vendor's schema, trees only (see the header). */
   crossVendor?: boolean;
+  /** Also record the tree hash with this node field left out (treeHashIgnoring). */
+  ignore?: IgnoredField;
 }
 
 /** How often --cross-vendor samples the corpus: every CROSS_VENDOR_STEP-th file in key order. */
@@ -270,13 +289,18 @@ export const CROSS_VENDOR_STEP = 7;
  * Every CROSS_VENDOR_STEP-th of `files`, in the order given, parsed under the schema of every other vendor,
  * keyed `<file key> as <vendor>`: trees only, no rule results (--cross-vendor).
  */
-export function crossVendorResults(engine: Engine, files: readonly CorpusFile[], respace?: RespaceMode): FileResults[] {
+export function crossVendorResults(
+  engine: Engine,
+  files: readonly CorpusFile[],
+  respace?: RespaceMode,
+  ignore?: IgnoredField
+): FileResults[] {
   const vendors = engine.core.getAvailableVendors();
   const out: FileResults[] = [];
   files.forEach((file, i) => {
     if (i % CROSS_VENDOR_STEP !== 0) return;
     for (const vendor of vendors) {
-      if (vendor !== file.vendor) out.push(fileResults(engine, `${file.key} as ${vendor}`, vendor, file.text, respace, false));
+      if (vendor !== file.vendor) out.push(fileResults(engine, `${file.key} as ${vendor}`, vendor, file.text, respace, false, ignore));
     }
   });
   return out;
@@ -291,8 +315,10 @@ export async function fullResults(
 ): Promise<FileResults[]> {
   const engine = await loadEngine(root);
   const files = corpusFiles(cache, options.only ? { only: options.only } : {});
-  if (!options.crossVendor) return files.map((file) => fileResults(engine, file.key, file.vendor, file.text, respace));
-  return crossVendorResults(engine, files, respace);
+  if (!options.crossVendor) {
+    return files.map((file) => fileResults(engine, file.key, file.vendor, file.text, respace, true, options.ignore));
+  }
+  return crossVendorResults(engine, files, respace, options.ignore);
 }
 
 /** Whether a tree hash (treeHashOf) records a parse that threw. */
@@ -305,13 +331,16 @@ export function fullResultsSummary(files: readonly FileResults[], out: string): 
   return `${files.length} files, ${results} results, ${crashed} crashed -> ${out}`;
 }
 
-/** `{ "<vendor id>/<file>": "<tree hash>" }` of every file of `dir`/<vendor id>/ (fixtureFiles), sorted by key. */
-export async function treeHashes(root: string, dir: string): Promise<Record<string, string>> {
+/**
+ * `{ "<vendor id>/<file>": "<tree hash>" }` of every file of `dir`/<vendor id>/ (fixtureFiles), sorted by key;
+ * `ignore`: a node field left out of the hashes.
+ */
+export async function treeHashes(root: string, dir: string, ignore?: IgnoredField): Promise<Record<string, string>> {
   const engine = await loadEngine(root);
   const vendors = new Set(engine.core.getAvailableVendors());
   const out: Record<string, string> = {};
   for (const file of fixtureFiles((id) => vendors.has(id), resolve(dir))) {
-    out[file.key.slice('fixtures:'.length)] = treeHashOf(parseFile(engine, file.vendor, file.text));
+    out[file.key.slice('fixtures:'.length)] = treeHashOf(parseFile(engine, file.vendor, file.text), ignore);
   }
   return out;
 }
@@ -337,6 +366,8 @@ export interface FullResultsArgs {
   crossVendor?: boolean;
   /** --files <dir>: tree hashes of the files of <dir>/<vendor id>/ instead of the corpus. */
   files?: string;
+  /** --ignore words: also hash each tree without its nodes' `words` (with --files, instead). */
+  ignore?: IgnoredField;
 }
 
 export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
@@ -354,7 +385,8 @@ export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
       flag !== '--out' &&
       flag !== '--respace' &&
       flag !== '--only' &&
-      flag !== '--files'
+      flag !== '--files' &&
+      flag !== '--ignore'
     ) {
       throw new FullResultsError(`unknown option: ${flag ?? ''}`);
     }
@@ -362,6 +394,10 @@ export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
     i++;
     if (flag === '--root') args.root = value;
     else if (flag === '--files') args.files = value;
+    else if (flag === '--ignore') {
+      if (value !== 'words') throw new FullResultsError('--ignore takes only words');
+      args.ignore = value;
+    }
     else if (flag === '--cache') args.cache = value;
     else if (flag === '--out') args.out = value;
     else if (flag === '--only') args.only = new Set(value.split(',').filter(Boolean));
@@ -369,7 +405,7 @@ export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
     else throw new FullResultsError(`--respace must be double, tab or mixed`);
   }
   if (args.files !== undefined && (args.crossVendor || args.respace || args.only)) {
-    throw new FullResultsError('--files takes only --root and --out');
+    throw new FullResultsError('--files takes only --root, --out and --ignore');
   }
   if (args.out === '' && args.files === undefined) throw new FullResultsError('--out <file.jsonl> is required');
   return args;
@@ -378,7 +414,7 @@ export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
 async function main(): Promise<void> {
   const args = parseFullResultsArgs(process.argv.slice(2));
   if (args.files !== undefined) {
-    const hashes = await treeHashes(args.root, args.files);
+    const hashes = await treeHashes(args.root, args.files, args.ignore);
     const json = `${JSON.stringify(hashes, null, 2)}\n`;
     const crashed = Object.values(hashes).filter(isCrashHash).length;
     if (args.out === '') process.stdout.write(json);
@@ -396,6 +432,7 @@ async function main(): Promise<void> {
   const options: FullResultsOptions = {};
   if (args.only) options.only = args.only;
   if (args.crossVendor) options.crossVendor = true;
+  if (args.ignore) options.ignore = args.ignore;
   const files = await fullResults(args.root, args.cache, args.respace, options);
   writeFileSync(resolve(args.out), toJsonl(files));
   console.log(fullResultsSummary(files, resolve(args.out)));

@@ -336,7 +336,9 @@ describe('block-starter dispatch', () => {
     const parser = new SchemaAwareParser({ vendor });
     const first = parser.parse(text);
     const second = parser.parse(text);
-    const hash = createHash('sha256').update(JSON.stringify([first, second, parser.getWarnings()])).digest('hex');
+    // `words` came after 0.16.0: the anchor is every other field of the trees
+    const withoutWords = (key: string, value: unknown): unknown => (key === 'words' ? undefined : value);
+    const hash = createHash('sha256').update(JSON.stringify([first, second, parser.getWarnings()], withoutWords)).digest('hex');
     expect(hash).toBe('54004afde55591ff2da789908cb77a35c7460ef82f9bce1a27eeb7b036b5a7fb');
   });
 

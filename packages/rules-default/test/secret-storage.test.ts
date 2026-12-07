@@ -22,9 +22,9 @@ import {
     VyOSSchema,
     ArubaAOSCXSchema,
 } from '@sentriflow/core';
-import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
+import type { ConfigNode, IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { CiscoSecretStorage, NxosSecretStorage, allCiscoRules } from '../src/cisco/ios-rules';
-import { isPlaceholderSecret, maskSecretParams, maskSecretText, NUMBER, quotedParams, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
+import { isPlaceholderSecret, maskSecretParams, maskSecretText, NUMBER, quotedOwnWords, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
 import { JunosSecretStorage } from '../src/juniper/junos-rules';
 import { HuaweiSecretStorage } from '../src/huawei/vrp-rules';
 import { NokiaSecretStorage } from '../src/nokia/sros-rules';
@@ -923,10 +923,67 @@ describe('fail-closed masking helpers', () => {
         expect(secretValueEnd(['secret', 'x', 'port', 'abc'], 1, trailers)).toBe(4);
     });
 
-    test('quotedParams splits like parseParameters', () => {
-        expect(quotedParams('secret "a b" c')).toEqual([false, true, false]);
-        expect(quotedParams('secret "" x')).toEqual([false, false]);
-        expect(quotedParams('key "ab\\" cd"')).toEqual([false, true, false]);
+    /** The first statement of `text` parsed as `vendor` (IOS by default), wrappers skipped. */
+    const statementOf = (text: string, vendor?: VendorSchema): ConfigNode => {
+        const first = (vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser()).parse(text)[0];
+        const node = first?.type === 'virtual_root' ? first.children[0] : first;
+        if (!node) throw new Error('no statement');
+        return node;
+    };
+    /** `quotedOwnWords` of a statement's own words, one flag per parameter. */
+    const quotedFlags = (node: ConfigNode): boolean[] => node.params.map((_, i) => quotedOwnWords(node, 0)(i));
+
+    test('quotedOwnWords splits like the parameters (it reads the node\'s words)', () => {
+        expect(quotedFlags(statementOf('secret "a b" c'))).toEqual([false, true, false]);
+        expect(quotedFlags(statementOf('secret "" x'))).toEqual([false, false]);
+        expect(quotedFlags(statementOf('key "ab\\" cd"'))).toEqual([false, true, false]);
+    });
+
+    test('quotedOwnWords reads the node\'s words', () => {
+        // a quoted first word
+        expect(quotedFlags(statementOf('"my key" secret x'))).toEqual([true, false, false]);
+        // an empty quoted word before a value is not a parameter: the flags stay aligned
+        const empty = statementOf('authentication-key "" "S3cret Example"');
+        expect(empty.params).toEqual(['authentication-key', 'S3cret Example']);
+        expect(quotedFlags(empty)).toEqual([false, true]);
+        // a quote inside a word reads two ways (as a character, or opening a string): every word counts as quoted
+        expect(quotedFlags(statementOf("secret l'admin x"))).toEqual([true, true, true]);
+        expect(quotedFlags(statementOf('secret ab\ufeffcd x'))).toEqual([true, true, true]);
+        // own words are counted from `own`
+        expect(quotedOwnWords(empty, 3)(4)).toBe(true);
+        expect(quotedOwnWords(empty, 3)(3)).toBe(false);
+        // a statement rebuilt from set input: words of its own text
+        const set = new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(
+            'set system radius-server 192.0.2.1 secret "S3cret Example"\n'
+        );
+        const leaf = (function find(nodes: readonly ConfigNode[]): ConfigNode | undefined {
+            for (const n of nodes) {
+                if (n.params[0] === 'secret') return n;
+                const hit = find(n.children);
+                if (hit) return hit;
+            }
+            return undefined;
+        })(set);
+        expect(leaf?.params).toEqual(['secret', 'S3cret Example']);
+        if (leaf) expect(quotedFlags(leaf)).toEqual([false, true]);
+        // words that do not line up with the parameters: every word counts as quoted
+        const handBuilt: ConfigNode = { ...empty, words: [] };
+        expect(quotedFlags(handBuilt)).toEqual([true, true]);
+    });
+
+    test('a clear-text value with a quote inside a word, or a word some readers split, is still reported', () => {
+        const junos = (secret: string): string => `system {\n    radius-server {\n        192.0.2.1 secret ${secret};\n    }\n}\n`;
+        const failed = (rule: IRule, config: string, vendor: VendorSchema): boolean => run(rule, config, vendor).some((r) => !r.passed);
+        for (const secret of ["it's x", "l'admin x", 'ab\ufeffcd x', "p'q r's", '0 x"y z', 'ab"c d"e x']) {
+            expect(failed(JunosSecretStorage, junos(secret), JuniperJunOSSchema)).toBe(true);
+        }
+        expect(failed(JunosSecretStorage, "set system radius-server 192.0.2.1 secret l'admin x\n", JuniperJunOSSchema)).toBe(true);
+        const bgp = 'configure {\n    router "Base" {\n        bgp {\n            authentication-key l\'admin x\n        }\n    }\n}\n';
+        expect(failed(NokiaSecretStorage, bgp, NokiaSROSSchema)).toBe(true);
+        const ies =
+            'configure {\n    ipsec {\n        ike-transform 1 {\n        }\n    }\n    service {\n        ies 1 {\n' +
+            "            pre-shared-key l'admin x\n        }\n    }\n}\n";
+        expect(failed(NokiaSecretStorage, ies, NokiaSROSSchema)).toBe(true);
     });
 
     test('maskSecretText masks after the first secret keyword and keeps storage types', () => {

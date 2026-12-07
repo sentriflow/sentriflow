@@ -7,6 +7,7 @@
 // small input, and never runs an unbounded workload.
 
 import { describe, expect, test } from 'bun:test';
+import { lexLine } from '../src';
 import type { ConfigNode } from '../src/types/ConfigNode';
 import type { Context, RuleCheckResult } from '../src/types/IRule';
 import { toRuleResults } from '../src/types/IRule';
@@ -55,6 +56,7 @@ function fakeNode(id: string, extra: Record<string, unknown> = {}): ConfigNode {
         type: 'command',
         rawText: id,
         params: id.split(' '),
+        words: lexLine(id).words,
         children: [],
         source: 'base',
         loc: { startLine: 1, endLine: 1 },
