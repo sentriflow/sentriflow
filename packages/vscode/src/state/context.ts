@@ -99,12 +99,6 @@ export interface ExtensionState {
   // Pack Management State (mutable)
   // ═══════════════════════════════════════════════════════════════════════════
 
-  /** Registered rule packs (excluding default) */
-  registeredPacks: Map<string, RulePack>;
-
-  /** Legacy: individually disabled rule IDs (for backward compatibility) */
-  disabledRuleIds: Set<string>;
-
   /** Default pack containing built-in rules */
   defaultPack: RulePack;
 

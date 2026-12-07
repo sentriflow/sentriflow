@@ -7,7 +7,7 @@ import * as crypto from 'crypto';
 import type { IRule, RulePack, RuleVendor } from '@sentriflow/core';
 import { builtInRuleIds } from '@sentriflow/rules-default';
 import { readDisableSources, updatePackOverride, updateRuleIds } from '../services/ruleManager';
-import { packNodeState, setBlockedPacks, togglePack } from '../commands/ruleToggles';
+import { packNodeState, togglePack } from '../commands/ruleToggles';
 import { frameworkIndex } from '../frameworks/bundled';
 import type { FrameworkIndex } from '../frameworks/frameworkIndex';
 import { FILTER_SETTING_HINT, frameworkFilterOptions } from '../frameworks/frameworkText';
@@ -40,7 +40,6 @@ function buildInfo(): AboutInfo {
  */
 const SWITCH_SETTINGS = new Set([
   'enableDefaultRules',
-  'blockedPacks',
   'customRules.enabled',
   'packOverrides',
   'disabledRules',
@@ -55,7 +54,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
 
   private _view?: vscode.WebviewView;
   private _getDefaultPack: () => RulePack = () => ({ name: 'sf-default', version: '0.0.0', publisher: '', description: '', license: '', priority: 0, rules: [] });
-  private _getRegisteredPacks: () => Map<string, RulePack> = () => new Map();
   private _getAllRules: () => IRule[] = () => [];
   private _getDisabledRulesSet: () => Set<string> = () => new Set();
   private _frameworks: FrameworkIndex = frameworkIndex;
@@ -67,13 +65,11 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
    */
   initialize(
     getDefaultPack: () => RulePack,
-    getRegisteredPacks: () => Map<string, RulePack>,
     getAllRules: () => IRule[],
     getDisabledRulesSet: () => Set<string>,
     frameworks: FrameworkIndex = frameworkIndex,
   ): void {
     this._getDefaultPack = getDefaultPack;
-    this._getRegisteredPacks = getRegisteredPacks;
     this._getAllRules = getAllRules;
     this._getDisabledRulesSet = getDisabledRulesSet;
     this._frameworks = frameworks;
@@ -114,9 +110,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         case 'togglePack':
           await this._togglePack(message.pack);
           break;
-        case 'setBlockedPacks':
-          await this._setBlockedPacks(message.packs);
-          break;
         case 'openLink':
           await this._openLink(message.id);
           break;
@@ -153,7 +146,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       frameworkFilter: config.get<string>('frameworkFilter', 'all'),
       ipFilterSpecialRanges: config.get<boolean>('ipAddresses.filterSpecialRanges', false),
       enableDefaultRules: config.get<boolean>('enableDefaultRules', true),
-      blockedPacks: config.get<string[]>('blockedPacks', []),
       packOverrides: readDisableSources().packOverrides,
       disabledRules: Array.from(this._getDisabledRulesSet()),
     };
@@ -172,19 +164,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       disabledVendors: settings.packOverrides[defaultPack.name]?.disabledVendors ?? [],
     });
 
-    for (const [name, pack] of this._getRegisteredPacks()) {
-      const packState = packNodeState(name);
-      packs.push({
-        name,
-        isDefault: false,
-        ruleCount: pack.rules.length,
-        isEnabled: packState !== 'disabled',
-        isPartial: packState === 'partial',
-        vendors: this._getVendorsForPack(name),
-        disabledVendors: settings.packOverrides[name]?.disabledVendors ?? [],
-      });
-    }
-
     // Get all unique vendors from rules
     const allVendors = this._getAllVendors();
 
@@ -200,9 +179,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
 
   private _getVendorsForPack(packName: string): string[] {
     const defaultPack = this._getDefaultPack();
-    const rules = packName === defaultPack.name
-      ? this._getAllRules()
-      : (this._getRegisteredPacks().get(packName)?.rules ?? []);
+    const rules = packName === defaultPack.name ? this._getAllRules() : [];
 
     const vendors = new Set<string>();
     for (const rule of rules) {
@@ -220,21 +197,11 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   private _getAllVendors(): string[] {
     const vendors = new Set<string>();
 
-    // Collect from all rules across all packs
+    // Collect from the built-in rules
     for (const rule of this._getAllRules()) {
       if (rule.vendor) {
         const ruleVendors = Array.isArray(rule.vendor) ? rule.vendor : [rule.vendor];
         ruleVendors.forEach((v) => vendors.add(v));
-      }
-    }
-
-    // Also collect from registered packs
-    for (const [, pack] of this._getRegisteredPacks()) {
-      for (const rule of pack.rules) {
-        if (rule.vendor) {
-          const ruleVendors = Array.isArray(rule.vendor) ? rule.vendor : [rule.vendor];
-          ruleVendors.forEach((v) => vendors.add(v));
-        }
       }
     }
 
@@ -275,13 +242,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
   private async _togglePack(pack: unknown): Promise<void> {
     if (typeof pack !== 'string' || pack.length === 0) return;
     await togglePack(pack);
-    await this._sendSettings();
-  }
-
-  /** The "Blocked packs" field: each added or removed pack goes through the pack switch. */
-  private async _setBlockedPacks(packs: unknown): Promise<void> {
-    if (!Array.isArray(packs)) return;
-    await setBlockedPacks(packs.filter((p): p is string => typeof p === 'string'));
     await this._sendSettings();
   }
 
@@ -580,15 +540,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     <div class="toggle" id="ipFilterSpecialRanges"></div>
   </div>
 
-  <h3>External Packs</h3>
-  <div class="setting-row">
-    <div class="setting-label">
-      Blocked Packs
-      <div class="setting-description">Comma-separated names of packs to turn off</div>
-    </div>
-    <input type="text" id="blockedPacksInput" class="setting-input" placeholder="pack-name-1, pack-name-2">
-  </div>
-
   <h3>Rule Packs</h3>
   <div id="packsContainer"></div>
 
@@ -616,7 +567,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     const tagTypeFilterSelect = document.getElementById('tagTypeFilter');
     const frameworkFilterSelect = document.getElementById('frameworkFilter');
     const ipFilterSpecialRangesToggle = document.getElementById('ipFilterSpecialRanges');
-    const blockedPacksInput = document.getElementById('blockedPacksInput');
     const packsContainer = document.getElementById('packsContainer');
     const disabledRulesContainer = document.getElementById('disabledRulesContainer');
     const disabledCountSpan = document.getElementById('disabledCount');
@@ -709,18 +659,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       vscode.postMessage({ command: 'getStarted' });
     });
 
-    blockedPacksInput.addEventListener('change', () => {
-      // Parse comma-separated list, trim whitespace, filter empty
-      const packsArray = blockedPacksInput.value
-        .split(',')
-        .map(p => p.trim())
-        .filter(p => p.length > 0);
-      vscode.postMessage({
-        command: 'setBlockedPacks',
-        packs: packsArray,
-      });
-    });
-
     function updateUI(data) {
       // Populate vendors dropdown dynamically
       const currentValue = data.settings.defaultVendor;
@@ -744,9 +682,6 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       tagTypeFilterSelect.value = data.settings.tagTypeFilter || 'all';
       frameworkFilterSelect.value = data.settings.frameworkFilter || 'all';
       ipFilterSpecialRangesToggle.classList.toggle('active', data.settings.ipFilterSpecialRanges === true);
-
-      // Update external packs settings
-      blockedPacksInput.value = (data.settings.blockedPacks || []).join(', ');
 
       // Clear and rebuild packs using DOM APIs
       while (packsContainer.firstChild) {

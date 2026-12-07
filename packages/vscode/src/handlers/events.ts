@@ -187,15 +187,6 @@ export function onConfigurationChange(
     rescanActiveEditor();
   }
 
-  if (event.affectsConfiguration('sentriflow.blockedPacks')) {
-    log('Blocked packs setting changed');
-    // Blocked packs are filtered when rules are assembled: rebuild the index
-    state.rulesVersion++;
-    state.rulesTreeProvider.refresh();
-    state.settingsWebviewProvider.refresh();
-    rescanActiveEditor();
-  }
-
   if (event.affectsConfiguration('sentriflow.packOverrides')) {
     log('Pack overrides changed');
     // Vendor and category switches are applied when rules are assembled: rebuild the index

@@ -254,3 +254,26 @@ describe('SentriFlow: Suppress... in the Explorer', () => {
     expect(source).toMatch(/registerCommand\(\s*'sentriflow\.suppressInExplorer',\s*cmdSuppressInExplorer\s*\)/);
   });
 });
+
+describe('pack settings', () => {
+  const settings = pkg.contributes.configuration.properties;
+
+  test('the manifest has no blockedPacks setting', () => {
+    expect(Object.keys(settings)).not.toContain('sentriflow.blockedPacks');
+  });
+
+  test('no setting description mentions other extensions', () => {
+    const text = (schema: SettingSchema | undefined): string[] => [
+      schema?.description ?? '',
+      ...Object.values(schema?.properties ?? {}).flatMap(text),
+    ];
+    const found = Object.entries(settings).filter(([, schema]) => /other extensions?|another extension/i.test(text(schema).join(' ')));
+    expect(found.map(([key]) => key)).toEqual([]);
+  });
+
+  test('enableDefaultRules is described as the built-in rules switch', () => {
+    expect(settings['sentriflow.enableDefaultRules']?.description).toBe(
+      'Enable the built-in rules. Set to false to run only your custom rules.',
+    );
+  });
+});

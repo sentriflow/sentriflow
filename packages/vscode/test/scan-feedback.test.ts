@@ -304,8 +304,6 @@ const logShown: boolean[] = [];
 function makeState(): ExtensionState {
   const state = {
     defaultPack: { name: 'sf-default', version: '0', publisher: '', priority: 0, rules: [] },
-    registeredPacks: new Map(),
-    disabledRuleIds: new Set<string>(),
     customRulesLoader: { getRules: () => [], getRulesForDisplay: () => [] },
     currentRuleMap: new Map(),
     rulesVersion: 0,
@@ -997,7 +995,7 @@ describe('the Settings view', () => {
     const { SettingsWebviewProvider } = await import('../src/providers/SettingsWebviewProvider');
     const view = new SettingsWebviewProvider(undefined as never);
     const state = getState();
-    view.initialize(() => state.defaultPack, () => state.registeredPacks, () => [], () => new Set<string>());
+    view.initialize(() => state.defaultPack, () => [], () => new Set<string>());
     let handler: (message: unknown) => Promise<void> = async () => undefined;
     const posted: unknown[] = [];
     const webviewView = {

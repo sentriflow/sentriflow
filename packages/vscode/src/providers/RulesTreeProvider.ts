@@ -319,13 +319,11 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
 
   // These will be set by extension.ts
   private _getDefaultPack: () => RulePack = () => ({ name: 'sf-default', version: '0.0.0', publisher: '', description: '', license: '', priority: 0, rules: [] });
-  private _getRegisteredPacks: () => Map<string, RulePack> = () => new Map();
   private _getAllRules: () => IRule[] = () => [];
   private _getDisableSources: () => DisableSources = () => ({
     disabledRules: new Set(),
     packOverrides: {},
     packsOff: new Set(),
-    defaultRequests: { all: false, rules: new Set(), vendors: new Set() },
   });
   private _getCustomRules: () => JsonRule[] = () => [];
   private _frameworks: FrameworkIndex = frameworkIndex;
@@ -347,14 +345,12 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
    */
   initialize(
     getDefaultPack: () => RulePack,
-    getRegisteredPacks: () => Map<string, RulePack>,
     getAllRules: () => IRule[],
     getDisableSources: () => DisableSources,
     getCustomRules?: () => JsonRule[],
     frameworks: FrameworkIndex = frameworkIndex,
   ): void {
     this._getDefaultPack = getDefaultPack;
-    this._getRegisteredPacks = getRegisteredPacks;
     this._getAllRules = getAllRules;
     this._getDisableSources = getDisableSources;
     this._getCustomRules = getCustomRules ?? (() => []);
@@ -711,9 +707,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
     }
 
     const defaultPack = this._getDefaultPack();
-    const registeredPacks = this._getRegisteredPacks();
-    const isDefault = packName === defaultPack.name;
-    return isDefault ? this._getAllRules() : (registeredPacks.get(packName)?.rules ?? []);
+    return packName === defaultPack.name ? this._getAllRules() : [];
   }
 
   /**
@@ -721,7 +715,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
    */
   private getPackNodes(filter: FrameworkFilter): RuleTreeItem[] {
     const sources = this.currentSources();
-    const packNames = [this._getDefaultPack().name, ...this._getRegisteredPacks().keys()];
+    const packNames = [this._getDefaultPack().name];
     // Custom rules pack (show if custom rules exist, even if disabled)
     if (this._getCustomRules().length > 0) packNames.push(RulesTreeProvider.CUSTOM_RULES_PACK);
 
@@ -911,9 +905,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
 
   /**
    * Get all tags across all rules, mapped to the rules that have them, each
-   * with the pack it comes from (a rule that a registered pack overrides
-   * appears once per pack). Takes the built-in pack and registered packs;
-   * rules of a pack that is turned off show as disabled. Under a framework
+   * with the pack it comes from (the built-in pack). Rules of a pack that is turned off show as disabled. Under a framework
    * filter, `shown` holds the related rules only and a tag without one is
    * left out; `entries` always holds every rule with the tag.
    * Returns both the rules and the first Tag object found for metadata display
@@ -931,10 +923,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
 
     const tagMap = new Map<string, TagGroup>();
 
-    const packs: [string, readonly IRule[]][] = [
-      [this.defaultPackName(), this._getAllRules()],
-      ...Array.from(this._getRegisteredPacks(), ([packName, pack]): [string, readonly IRule[]] => [packName, pack.rules]),
-    ];
+    const packs: [string, readonly IRule[]][] = [[this.defaultPackName(), this._getAllRules()]];
 
     // Build tag map
     for (const [packName, rules] of packs) {
