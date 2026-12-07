@@ -24,7 +24,7 @@ interface RuleIndex {
   global: IRule[];
   /** Rules with scope 'config': each is called once per run, at its anchor */
   config: IRule[];
-  /** Each rule's place in the indexed rules, for the order of a node's calls */
+  /** Each rule's place in the indexed rules, for the order of a node's calls; filled only when config-scope rules are indexed */
   order: Map<IRule, number>;
   /** Selectors of each indexed rule (`selector` plus `selectors`), in selector form */
   selectors: Map<IRule, string[]>;
@@ -97,7 +97,7 @@ export class RuleEngine {
       byPrefix: new Map(),
       global: [],
       config: [],
-      order: new Map(rules.map((rule, i) => [rule, i])),
+      order: new Map(),
       selectors: new Map(),
     };
     this.indexes.set(rules, this.index);
@@ -132,6 +132,9 @@ export class RuleEngine {
           this.index.byPrefix.set(prefix, [rule]);
         }
       }
+    }
+    if (this.index.config.length > 0) {
+      rules.forEach((rule, i) => this.index?.order.set(rule, i));
     }
   }
 
