@@ -165,6 +165,24 @@ function normaliseMessage(message: string): string {
 }
 
 /**
+ * The text whose sha256 is a result's `primaryLocationLineHash` (before the
+ * occurrence suffix): the rule id, the normalised message, the reported line
+ * as fingerprinted (left out for an `absent` finding; the node id when the
+ * line is missing or blank) and the fingerprint path. The SARIF builder hashes
+ * exactly this; it is exported so masking checks read what is hashed.
+ * @internal
+ */
+export function sarifHashInput(result: RuleResult, lines: readonly string[] | undefined, fpPath: string): string {
+  const lineText = result.loc ? lines?.[result.loc.startLine] : undefined;
+  const where = result.absent
+    ? ''
+    : lineText !== undefined && lineText.trim() !== ''
+      ? fingerprintLine(lineText, result.nodeId)
+      : normaliseText(result.nodeId);
+  return `${result.ruleId}\n${normaliseMessage(result.message)}\n${where}\n${fpPath}`;
+}
+
+/**
  * Builds SARIF results for one file. Each result carries a
  * `primaryLocationLineHash` partial fingerprint derived from the rule id, the
  * normalised message, the normalised text of the reported line (with its
@@ -198,18 +216,9 @@ function buildSarifResults(
     ...suppressed,
   ];
 
-  const hashes = items.map(({ result }) => {
-    const lineText = result.loc ? lines?.[result.loc.startLine] : undefined;
-    const where = result.absent
-      ? ''
-      : lineText !== undefined && lineText.trim() !== ''
-        ? fingerprintLine(lineText, result.nodeId)
-        : normaliseText(result.nodeId);
-    return createHash('sha256')
-      .update(`${result.ruleId}\n${normaliseMessage(result.message)}\n${where}\n${fpPath}`)
-      .digest('hex')
-      .slice(0, 32);
-  });
+  const hashes = items.map(({ result }) =>
+    createHash('sha256').update(sarifHashInput(result, lines, fpPath)).digest('hex').slice(0, 32)
+  );
 
   // Occurrence suffixes are numbered in line order (not output order), so
   // suppressing one of several identical findings does not renumber the rest.

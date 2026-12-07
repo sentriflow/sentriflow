@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { BenchError, MAX_FILE_BYTES, bench, bestOf, parseBenchArgs, readBenchFiles, runCli, verdict, type Step } from '../../scripts/corpus/bench';
+import { BenchError, MAX_FILE_BYTES, bench, bestOf, parseBenchArgs, readBenchFiles, runCli, verdict, type StepTimes } from '../../scripts/corpus/bench';
 import { resetStubProbe, type StubProbe } from '../fixtures/bench/stub-engine';
 
 const REPO_ROOT = join(import.meta.dir, '..', '..');
@@ -15,7 +15,7 @@ const BASE = join(FIXTURES, 'base');
 const HEAD = join(FIXTURES, 'head');
 const FILES = join(FIXTURES, 'files');
 
-const steps = (detect: number, parse: number, index: number, rules: number): Record<Step, number> => ({ detect, parse, index, rules });
+const steps = (detect: number, parse: number, index: number, rules: number): StepTimes => ({ detect, parse, index, rules });
 
 const scratch = mkdtempSync(join(tmpdir(), 'sentriflow-bench-test-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -123,6 +123,75 @@ describe('bench', () => {
     await expect(run(BASE, missing)).rejects.toThrow(missing);
     const noFiles = join(FIXTURES, 'no-such-dir');
     await expect(bench({ base: BASE, head: HEAD, files: noFiles, rounds: 1, clock: () => 0 })).rejects.toThrow(noFiles);
+  });
+});
+
+describe('the sanitize step', () => {
+  /** A stub checkout whose core also sanitises, at `cost` per file (a sanitiser that keeps no text is asked for). */
+  const sanitisingCheckout = (side: 'base' | 'head', parse: number, cost: number | null): string => {
+    const dir = join(scratch, `sanitising-${side}-${cost ?? 'none'}`);
+    const stub = join(FIXTURES, 'stub-engine');
+    mkdirSync(join(dir, 'packages', 'core', 'src'), { recursive: true });
+    mkdirSync(join(dir, 'packages', 'rules-default', 'src'), { recursive: true });
+    const sanitise =
+      cost === null
+        ? ''
+        : `export function sanitizeConfig(text: string, options: { vendorId?: string; keepText?: boolean }) {\n` +
+          `  const probe = stubProbe();\n  probe.log.push(\`${side}:sanitize:\${options.vendorId}:\${options.keepText}\`);\n` +
+          `  probe.now += ${cost};\n  return { text };\n}\n`;
+    writeFileSync(
+      join(dir, 'packages', 'core', 'src', 'index.ts'),
+      `import { stubCore, stubProbe } from ${JSON.stringify(stub)};\n` +
+        `export const { detectVendorWithConfidence, SchemaAwareParser, RuleEngine } = stubCore('${side}', { detect: 1, parse: ${parse}, index: 2, rules: 5 });\n` +
+        `void stubProbe;\n${sanitise}`
+    );
+    writeFileSync(
+      join(dir, 'packages', 'rules-default', 'src', 'index.ts'),
+      `import { stubRules } from ${JSON.stringify(stub)};\nexport const { getRulesByVendor } = stubRules(['R-1']);\n`
+    );
+    return dir;
+  };
+
+  test('the sanitize step is judged', async () => {
+    const base = sanitisingCheckout('base', 10, 30);
+    const slower = sanitisingCheckout('head', 10, 40);
+    const probe = resetStubProbe();
+    const result = await bench({ base, head: slower, files: FILES, rounds: 2, clock: () => probe.now });
+    // two files timed: 30 and 40 per file and round
+    expect(result.base.sanitize).toBe(60);
+    expect(result.head.sanitize).toBe(80);
+    // each timed file is sanitised after its rules, with the detected vendor and no text kept
+    const timed = probe.log.slice(-2 * 2 * 2 * 5);
+    for (let i = 0; i < timed.length; i += 5) {
+      const side = timed[i]?.slice(0, timed[i]?.indexOf(':'));
+      expect(timed.slice(i, i + 5)).toEqual([`${side}:detect`, `${side}:parse`, `${side}:index`, `${side}:rules`, `${side}:sanitize:stub-os:false`]);
+    }
+    const row = verdict(result.base, result.head, 1.15, 20).rows.find((r) => r.step === 'sanitize');
+    expect(row).toEqual({ step: 'sanitize', baseMs: 60, headMs: 80, ratio: 80 / 60, judged: true });
+
+    const out: string[] = [];
+    const cli = resetStubProbe();
+    const io = { out: (t: string) => out.push(t), err: (t: string) => out.push(t), clock: () => cli.now };
+    expect(await runCli(['--base', base, '--head', slower, '--files', FILES, '--rounds', '2', '--min-ms', '0', '--max-ratio', '1.15'], io)).toBe(1);
+    expect(out.join('')).toContain('| sanitize | 60.0 | 80.0 | 1.333 | slower than 1.15x |');
+
+    // the same sanitiser on both sides passes
+    const same = sanitisingCheckout('head', 10, 30);
+    const again = resetStubProbe();
+    io.clock = () => again.now;
+    out.length = 0;
+    expect(await runCli(['--base', base, '--head', same, '--files', FILES, '--rounds', '2', '--min-ms', '0', '--max-ratio', '1.15'], io)).toBe(0);
+    expect(out.join('')).toContain('| sanitize | 60.0 | 60.0 | 1.000 | ok |');
+  });
+
+  test('one checkout without a sanitiser cannot be compared; neither leaves the step out', async () => {
+    const base = sanitisingCheckout('base', 10, 30);
+    const none = sanitisingCheckout('head', 10, null);
+    await expect(bench({ base, head: none, files: FILES, rounds: 1, clock: () => 0 })).rejects.toThrow('does not export sanitizeConfig');
+    const probe = resetStubProbe();
+    const result = await bench({ base: BASE, head: HEAD, files: FILES, rounds: 1, clock: () => probe.now });
+    expect(result.base.sanitize).toBeUndefined();
+    expect(verdict(result.base, result.head, 1.15, 0).rows.map((r) => r.step)).toEqual(['detect', 'parse', 'index', 'rules']);
   });
 });
 

@@ -1,0 +1,301 @@
+/**
+ * Planted secrets: generated configurations whose secret values are known, one family per way a secret
+ * has been shown or nearly shown on some masking path (mask-paths.ts reads them).
+ *
+ * Every case is a small configuration of one vendor (`parseAs` is the vendor its text is read as; it
+ * differs from `vendor` only in `wrong-schema-key-value`). Its secrets are `Sx` and nine letters and
+ * digits from a seeded generator, so a reveal is found by searching the outputs for them; `shown` holds
+ * the default community names (`public`, `PRIVATE`) that stay visible wherever a masker shows them.
+ * The cases go round robin over the families, and within a family over its shapes, so any count of at
+ * least the number of families holds every family. Nothing here reads a real configuration.
+ */
+
+export type MaskFamily =
+  | 'in-word-quote'
+  | 'storage-marker'
+  | 'surrogate'
+  | 'nested-password'
+  | 'snmp-default'
+  | 'composed-path'
+  | 'xml-short'
+  | 'whole-line-then-span'
+  | 'echo-after-storage'
+  | 'section-lists-children'
+  | 'wrong-schema-key-value'
+  | 'free-text-secret'
+  | 'quote-equals-name'
+  | 'banner-trailer';
+
+export interface PlantedCase {
+  family: MaskFamily;
+  vendor: string;
+  parseAs: string;
+  text: string;
+  secrets: readonly string[];
+  shown: readonly string[];
+  /** `<vendor>#<n>`: the n-th shape of that vendor in the family (from 1), so an exception names the shapes it covers. */
+  shape: string;
+}
+
+/** One configuration shape: `{S}` and `{S2}` are secrets, `{N}` a name with a quote inside a word. */
+interface Shape {
+  vendor: string;
+  text: string;
+  /** The vendor the text is read as, when it is not `vendor`. */
+  parseAs?: string;
+}
+
+const shape = (vendor: string, text: string, parseAs?: string): Shape => (parseAs ? { vendor, text, parseAs } : { vendor, text });
+
+/** Names with a quote inside a word (an apostrophe, an inch mark, a `"` after a letter). */
+export const QUOTE_NAMES: readonly string[] = ["o'neil", '19"', 'l"admin'];
+
+/** The default community names that stay shown, exactly as written. */
+export const DEFAULT_COMMUNITIES: readonly string[] = ['public', 'PRIVATE'];
+
+/** Astral characters: one outside the basic plane of each kind (a letter, a symbol). */
+const ASTRAL = ['\u{10000}', '\u{1F511}'];
+/** A control character between the two halves of a surrogate pair. */
+const SPLIT_PAIR = '\uD83D\u0007\uDE00';
+
+const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
+  // user, SNMP, BGP and IKE lines whose secret came after a name holding a quote inside a word
+  'in-word-quote': [
+    shape('huawei-vrp', 'aaa\n local-user {N} password simple {S}'),
+    shape('huawei-vrp', 'aaa\n local-user {N} password cipher {S}'),
+    shape('huawei-vrp', 'snmp-agent usm-user v3 {N} authentication-mode sha {S}'),
+    shape('cisco-ios', 'username {N} secret 0 {S}'),
+    shape('cisco-ios', 'username {N} privilege 15 password 7 {S}'),
+    shape('cisco-ios', 'snmp-server user {N} grp v3 auth sha {S} priv aes 128 {S2}'),
+    shape('cisco-nxos', 'username {N} password 0 {S} role network-admin'),
+    shape('cisco-nxos', 'snmp-server user {N} network-admin auth sha {S} priv aes-128 {S2}'),
+    shape('arista-eos', 'username {N} privilege 15 secret 0 {S}'),
+    shape('arista-eos', 'snmp-server user {N} grp v3 auth sha {S} priv aes {S2}'),
+    shape('juniper-junos', 'set system login user {N} authentication plain-text-password-value {S}'),
+    shape('juniper-junos', 'set snmp v3 usm local-engine user {N} authentication-sha authentication-password {S}'),
+    shape('juniper-junos', 'set protocols bgp group {N} authentication-key {S}'),
+    shape('paloalto-panos', 'set mgt-config users {N} password {S}'),
+    shape('paloalto-panos', 'set network ike gateway {N} authentication pre-shared-key key {S}'),
+    shape('vyos', 'set system login user {N} authentication plaintext-password {S}'),
+    shape('vyos', 'set vpn ipsec authentication psk {N} secret {S}'),
+    shape('mikrotik-routeros', '/user add name={N} password={S} group=full'),
+    shape('nokia-sros', '/configure system security user {N} password {S}'),
+    shape('cumulus-linux', 'nv set system aaa user {N} password {S}'),
+    shape('aruba-aoscx', 'user {N} group administrators password plaintext {S}'),
+    shape('aruba-wlc', 'mgmt-user {N} root {S}'),
+    shape('aruba-aosswitch', 'snmpv3 user {N} auth sha {S} priv aes {S2}'),
+    shape('extreme-exos', 'create account admin {N} {S}'),
+    shape('extreme-voss', 'username {N} level rwa password {S}'),
+    shape('fortinet-fortigate', 'config user local\n    edit {N}\n        set passwd {S}\n    next\nend'),
+    // a later quote that pairs with the in-word quote around the keyword and the secret: only the reading
+    // that opens every quote finds the keyword
+    shape('cisco-ios', "username a'b 'c password 0 {S}'"),
+    shape('cisco-ios', 'username a"b "c secret 0 {S}"'),
+    shape('cisco-ios', "snmp-server user a'b 'c grp v3 auth sha {S}'"),
+    shape('cisco-nxos', "username a'b 'c password 0 {S}' role network-admin"),
+    shape('arista-eos', "username a'b 'c secret 0 {S}'"),
+    shape('juniper-junos', "set protocols bgp group a'b 'c authentication-key {S}'"),
+    shape('paloalto-panos', "set network ike gateway a'b 'c authentication pre-shared-key key {S}'"),
+    shape('huawei-vrp', "aaa\n local-user a'b 'c password simple {S}'"),
+    shape('vyos', "set vpn ipsec authentication psk a'b 'c secret {S}'"),
+  ],
+  // values behind a storage marker or a type word, and the sanitiser's joined range that starts with one
+  'storage-marker': [
+    shape('cisco-ios', 'username admin password 7 {S}'),
+    shape('cisco-ios', 'enable password 7 {S}'),
+    shape('cisco-nxos', 'snmp-server user admin network-admin auth md5 0x{S} priv 0x{S2} localizedkey'),
+    shape('fortinet-fortigate', 'config system admin\n    edit "admin"\n        set password ENC {S}\n    next\nend'),
+    shape('juniper-junos', 'set system login user u authentication encrypted-password "$9${S}"'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 secret "$9${S}"; ## SECRET-DATA\n    }\n}'),
+    shape('juniper-junos', 'set system radius-server 192.0.2.1 secret "$9${S}" ## SECRET-DATA'),
+    shape('huawei-vrp', 'aaa\n local-user admin password cipher %^%#{S}'),
+    shape('huawei-vrp', 'snmp-agent community read cipher %^%#{S}'),
+    shape('paloalto-panos', 'set mgt-config users admin phash -AQ=={S}'),
+    shape('mikrotik-routeros', "/user add name=admin comment=SFsfo'neil password={S} x' group=full"),
+    shape('arista-eos', 'username admin secret 0x{S}'),
+  ],
+  // astral characters before, inside and after a secret; a control character inside a surrogate pair
+  surrogate: [
+    shape('cisco-ios', `username ${ASTRAL[0]}admin secret 0 {S}`),
+    shape('cisco-ios', `username admin secret 0 ${ASTRAL[1]}{S}`),
+    shape('cisco-ios', `username admin secret 0 {S}${ASTRAL[1]}{S2}`),
+    shape('cisco-ios', `snmp-server community {S}${ASTRAL[0]} RO`),
+    shape('cisco-ios', `snmp-server community {S}${SPLIT_PAIR}{S2} RO`),
+    shape('cisco-ios', `username x${ASTRAL[0]}"a b" password 0 {S}`),
+    shape('cisco-ios', `username x\uD801\u0007\uDC00"a b" password 0 {S}`),
+    shape('juniper-junos', `set system login user ${ASTRAL[0]} authentication plain-text-password-value {S}`),
+    shape('huawei-vrp', `aaa\n local-user a${ASTRAL[1]}b password simple {S}${ASTRAL[0]}`),
+    shape('mikrotik-routeros', `/user add name=a${SPLIT_PAIR} password={S}${ASTRAL[1]}{S2} group=full`),
+  ],
+  // passwords whose secret depends on their section (a default community below a bare secret keyword is a secret too)
+  'nested-password': [
+    shape('cisco-ios', 'line vty 0 4\n password {S}\n login'),
+    shape('cisco-ios', 'line con 0\n password 7 {S}'),
+    shape('cisco-nxos', 'line vty\npassword {S}'),
+    shape('nokia-sros', 'configure {\n    router "Base" {\n        bgp {\n            authentication-key "{S}" { {S2}"\n        }\n    }\n}'),
+    shape('nokia-sros', 'configure {\n    system {\n        security {\n            secret "a" { {S}"\n        }\n    }\n}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                {S};\n            }\n        }\n    }\n}'),
+    shape('juniper-junos', 'system {\n    root-authentication {\n        encrypted-password {\n            {S};\n        }\n    }\n}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                public {S};\n            }\n        }\n    }\n}'),
+  ],
+  // default communities beside look-alikes: the defaults stay shown, the look-alikes are secrets
+  // (a default below a bare secret keyword is in `nested-password`)
+  'snmp-default': [
+    shape('cisco-ios', 'snmp-server community public RO\nsnmp-server community private-{S} RW\nsnmp-server community PRIVATE RO\nsnmp-server community public{S2} RO'),
+    shape('cisco-nxos', 'snmp-server community public group network-operator\nsnmp-server community private{S} group network-admin'),
+    shape('arista-eos', 'snmp-server community public ro\nsnmp-server community PRIVATE{S} rw'),
+    shape('juniper-junos', 'snmp {\n    community public {\n        authorization read-only;\n    }\n    community public-{S} {\n        authorization read-write;\n    }\n}'),
+    shape('juniper-junos', 'set snmp community public authorization read-only\nset snmp community private{S} authorization read-write'),
+    shape('huawei-vrp', 'snmp-agent community read public\nsnmp-agent community write private-{S}'),
+    shape('mikrotik-routeros', '/snmp community add name=public\n/snmp community add name=private{S}'),
+    shape('vyos', 'set service snmp community public authorization ro\nset service snmp community public{S} authorization rw'),
+    shape('aruba-aosswitch', 'snmp-server community "public" unrestricted\nsnmp-server community "private-{S}" operator'),
+    shape('aruba-aoscx', 'snmp-server community public\nsnmp-server community PRIVATE-{S}'),
+  ],
+  // a finding's path composed from ancestor or neighbour statements (secret-storage rules)
+  'composed-path': [
+    shape('juniper-junos', 'snmp {\n    community {S} {\n        authentication-key {S2};\n    }\n}'),
+    shape('juniper-junos', 'set snmp community {S} authentication-key {S2}'),
+    shape('juniper-junos', 'snmp {\n    community public {\n        authentication-key {S};\n    }\n}'),
+    shape('nokia-sros', 'configure\n    system\n        security\n            snmp\n                community {S} r version both\n                    authentication-key {S2}\n            exit\n        exit\n    exit\nexit'),
+    shape('nokia-sros', 'configure {\n    system {\n        security {\n            snmp {\n                community {S} {\n                    secret {S2}\n                }\n            }\n        }\n    }\n}'),
+    shape('aruba-aosswitch', 'snmp-server community {S} operator\npassword manager user-name "manager" plaintext {S2}'),
+    shape('aruba-aosswitch', 'snmp-server community {S}\nradius-server key {S2}'),
+  ],
+  // PAN-OS XML secret elements, one after a `/key` piece
+  'xml-short': [
+    shape('paloalto-panos', '<config>\n  <mgt-config>\n    <users>\n      <entry name="admin">\n        <phash>{S}</phash>\n      </entry>\n    </users>\n  </mgt-config>\n</config>'),
+    shape('paloalto-panos', '<entry name="k/key"><key>{S}</key></entry>'),
+    shape('paloalto-panos', '<config><devices><entry name="d"><key>{S}</key><password>{S2}</password></entry></devices></config>'),
+    shape('paloalto-panos', '<entry name="g"><authentication><pre-shared-key><key>{S}</key></pre-shared-key></authentication></entry>'),
+  ],
+  // a `key=value` secret on a line where another span follows (the sanitiser's whole-line branch)
+  'whole-line-then-span': [
+    shape('mikrotik-routeros', '/ppp secret add name=u password={S} remote-address=192.0.2.9 profile=p secret {S2}'),
+    shape('mikrotik-routeros', '/user add name=u password={S} group=full secret={S2}'),
+    shape('cisco-ios', 'archive\n path ftp://admin:{S}@192.0.2.1/cfg password {S2}'),
+    shape('vyos', 'set system login user u authentication plaintext-password={S} encrypted-password {S2}'),
+  ],
+  // a lone value after a storage word, as an echo rule prints it
+  'echo-after-storage': [
+    shape('cisco-ios', 'key chain K\n key 1\n  key-string 7 {S}'),
+    shape('cisco-ios', 'interface Gi1\n ip ospf authentication-key 7 {S}'),
+    shape('fortinet-fortigate', 'config system admin\n    edit "admin"\n        set password ENC {S}\n    next\nend'),
+    shape('fortinet-fortigate', 'config user local\n    edit "u"\n        set passwd ENC {S}\n    next\nend'),
+    shape('cisco-ios', 'line vty 0 4\n password 7 {S}'),
+  ],
+  // a section whose message lists its children's ids
+  'section-lists-children': [
+    shape('cisco-ios', 'line vty 0 4\n password {S}\n transport input ssh'),
+    shape('cisco-ios', 'router bgp 65000\n neighbor 192.0.2.1 password {S}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 secret {S};\n    }\n}'),
+    shape('huawei-vrp', 'aaa\n local-user admin password simple {S}'),
+    shape('arista-eos', 'router bgp 65000\n   neighbor 192.0.2.1 password 0 {S}'),
+  ],
+  // text of one platform read under another's schema: the schema-free forms still mask
+  'wrong-schema-key-value': [
+    shape('mikrotik-routeros', '/user add name=admin password={S} group=full', 'juniper-junos'),
+    shape('mikrotik-routeros', `/user add name=admin password={S}"'x group=full`, 'juniper-junos'),
+    shape('mikrotik-routeros', '/ppp secret add name=u password={S}', 'cisco-ios'),
+    shape('juniper-junos', 'set system login user u authentication plain-text-password-value {S}', 'vyos'),
+    shape('vyos', 'set system login user u authentication plaintext-password {S}', 'juniper-junos'),
+    shape('mikrotik-routeros', '/tool e-mail set password={S} user=u', 'huawei-vrp'),
+  ],
+  // a secret-looking line inside a banner or a message
+  'free-text-secret': [
+    shape('cisco-ios', 'banner motd ^C\n enable password {S}\n^C'),
+    shape('cisco-ios', 'banner login ^C\nusername admin password 0 {S}\n^C\nhostname r1'),
+    shape('cisco-nxos', 'banner motd #\npassword {S}\n#'),
+    shape('arista-eos', 'banner login\nsecret {S}\nEOF'),
+  ],
+  // a user name holding quotes and `=` before the password
+  'quote-equals-name': [
+    shape('cisco-ios', 'username a"b="c " password 0 {S}'),
+    shape('cisco-ios', 'username a"b="c " secret 0 {S}'),
+    shape('cisco-ios', 'username a"b="c " privilege 15 password 7 {S}'),
+    shape('cisco-ios', "username x'y='z ' password 0 {S}"),
+    shape('cisco-ios', 'snmp-server user a"b="c " grp v3 auth sha {S}'),
+    shape('cisco-nxos', 'username a"b="c " password 0 {S} role network-admin'),
+    shape('arista-eos', 'username a"b="c " secret 0 {S}'),
+    shape('huawei-vrp', 'aaa\n local-user a"b="c " password simple {S}'),
+  ],
+  // statements after a banner's closing delimiter on the same line, also after a one-character delimiter
+  'banner-trailer': [
+    shape('cisco-ios', 'banner motd ^C\nWelcome\n^C enable secret {S}'),
+    shape('cisco-ios', 'banner login #\nhello\n# username admin password 0 {S}'),
+    shape('cisco-nxos', 'banner motd #\nhello\n# password {S}'),
+    shape('cisco-ios', 'banner motd ^C hello ^C username admin password 0 {S}'),
+    shape('arista-eos', 'banner login\nhello\nEOF username admin secret 0 {S}'),
+    shape('cisco-ios', 'banner motd c Sec enable secret 0 {S}'),
+  ],
+};
+
+/** The families, in the order the cases go round. */
+export const MASK_FAMILIES: readonly MaskFamily[] = Object.keys(SHAPES) as MaskFamily[];
+
+/** Mulberry32: a small seeded generator. */
+const generator = (seed: number): (() => number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+
+/** `Sx` and nine letters and digits. */
+const secretFrom = (random: () => number): string => {
+  let out = 'Sx';
+  for (let i = 0; i < 9; i++) out += ALNUM[Math.floor(random() * ALNUM.length)] ?? 'x';
+  return out;
+};
+
+/** Whether `word` stands in `text` as a whole word (between characters that are not letters, digits, `_` or `-`). */
+export const hasWord = (text: string, word: string): boolean => {
+  let at = text.indexOf(word);
+  while (at >= 0) {
+    const before = text[at - 1] ?? ' ';
+    const after = text[at + word.length] ?? ' ';
+    if (!/[\w-]/.test(before) && !/[\w-]/.test(after)) return true;
+    at = text.indexOf(word, at + 1);
+  }
+  return false;
+};
+
+/**
+ * `count` planted cases from `seed`: round robin over the families, and within each family over its
+ * shapes; the secrets and the quoted names come from the seed.
+ */
+export function* plantedCases(seed: number, count: number): Generator<PlantedCase> {
+  const random = generator(seed);
+  const families = MASK_FAMILIES;
+  for (let i = 0; i < count; i++) {
+    const family = families[i % families.length];
+    if (!family) return;
+    const shapes = SHAPES[family];
+    const at = Math.floor(i / families.length) % shapes.length;
+    const chosen = shapes[at];
+    if (!chosen) continue;
+    const shapeId = `${chosen.vendor}#${shapes.slice(0, at + 1).filter((s) => s.vendor === chosen.vendor).length}`;
+    const first = secretFrom(random);
+    const second = secretFrom(random);
+    const name = QUOTE_NAMES[Math.floor(random() * QUOTE_NAMES.length)] ?? QUOTE_NAMES[0] ?? 'x';
+    const secrets: string[] = [];
+    const text = `${chosen.text
+      .replaceAll('{N}', name)
+      .replaceAll('{S2}', () => {
+        if (!secrets.includes(second)) secrets.push(second);
+        return second;
+      })
+      .replaceAll('{S}', () => {
+        if (!secrets.includes(first)) secrets.push(first);
+        return first;
+      })}\n`;
+    const shown = family === 'snmp-default' ? DEFAULT_COMMUNITIES.filter((d) => hasWord(text, d)) : [];
+    yield { family, vendor: chosen.vendor, parseAs: chosen.parseAs ?? chosen.vendor, text, secrets, shown, shape: shapeId };
+  }
+}
