@@ -136,7 +136,7 @@ export function scanDocument(
   let inline: ParsedInlineDirectives | undefined;
   if (suppressions.inline !== false) {
     if (text === undefined) throw new SentriflowError('SCAN_NO_TEXT', 'the document has no text for inline directives');
-    inline = parseInlineDirectives(text, vendor, { ast: doc.roots, knownRuleIds: suppressions.knownRuleIds });
+    inline = parseInlineDirectives(text, vendor, { document: doc, knownRuleIds: suppressions.knownRuleIds });
   }
   const { kept, suppressed } = applySuppressions(all, { ...suppressions, inline, sourceText: text });
   return {

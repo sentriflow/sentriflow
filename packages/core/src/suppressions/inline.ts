@@ -7,10 +7,13 @@
 //   hostname r1 ! sentriflow-disable-line NET-DOC-001
 
 import type { VendorSchema } from '../parser/VendorSchema';
-import type { ConfigNode } from '../types/ConfigNode';
 import { sanitizeText } from '../parser/Sanitizer';
 import { SchemaAwareParser } from '../parser/SchemaAwareParser';
+import { buildLineTable, type LineTable } from '../parser/lines';
+import type { ConfigDocument } from '../engine/document';
+import type { ConfigNode } from '../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../constants';
+import { SentriflowError } from '../errors';
 import type {
   CommentLeader,
   InlineDirective,
@@ -68,13 +71,6 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 }
 
-function isCommentLine(vendor: VendorSchema, sanitized: string): boolean {
-  return vendor.commentPatterns.some((p) => {
-    p.lastIndex = 0;
-    return p.test(sanitized);
-  });
-}
-
 /** Strips the comment leader (and block-comment closer) from a comment line. */
 function stripLeader(sanitized: string, leaders: CommentLeader[]): string | null {
   for (const leader of leaders) {
@@ -93,11 +89,11 @@ function stripLeader(sanitized: string, leaders: CommentLeader[]): string | null
 /** Options for {@link parseInlineDirectives}. */
 export interface ParseInlineDirectivesOptions {
   /**
-   * The parser's output for the same text and vendor. Directives are only
-   * honoured where the parser treats them as comments; pass the AST you
-   * already have to avoid parsing twice (it is parsed here otherwise).
+   * The parsed document of the same text and vendor (its `text` set). Directives are only honoured
+   * on the lines its line table calls comments; pass the document you already have to avoid parsing
+   * twice (the text is parsed here otherwise).
    */
-  ast?: readonly ConfigNode[];
+  document?: ConfigDocument;
   /**
    * Upper-case ids of every rule the caller can run. When given, each rule id
    * of a directive whose base id (before `:word`) is not in the set gets the
@@ -109,38 +105,31 @@ export interface ParseInlineDirectivesOptions {
 }
 
 /**
- * Lines inside free-text blocks (banners, certificates): the parser keeps
- * them as the text of a single multi-line leaf node, so a comment leader
- * there is text, not a comment.
+ * The tree to read and its line table: the document's, or those of a parse of `text` as a whole file.
+ * The table is the document's own fact when the document has its vendor.
  */
-interface AstFacts {
-  /** Lines inside free-text blocks. */
-  freeText: Set<number>;
-  /** First lines of free-text blocks. */
-  freeTextStarts: Set<number>;
-  /** Lines whose parsed command still contains directive text (no trailing comment). */
-  directiveInCommand: Set<number>;
+function readLines(text: string, vendor: VendorSchema, document: ConfigDocument | undefined): { roots: readonly ConfigNode[]; table: LineTable } {
+  if (document) {
+    const table = document.lineTable() ?? buildLineTable(document.roots, document.lines(), vendor, document.startLine);
+    return { roots: document.roots, table };
+  }
+  const parser = new SchemaAwareParser({ vendor });
+  const roots = parser.parse(text);
+  return { roots, table: buildLineTable(roots, text.split(/\r?\n/), parser.getVendor(), 0) };
 }
 
-function astFacts(ast: readonly ConfigNode[]): AstFacts {
-  const facts: AstFacts = {
-    freeText: new Set(),
-    freeTextStarts: new Set(),
-    directiveInCommand: new Set(),
-  };
-  const visit = (nodes: readonly ConfigNode[]): void => {
-    for (const node of nodes) {
-      if (node.children.length === 0 && node.loc.endLine > node.loc.startLine) {
-        facts.freeTextStarts.add(node.loc.startLine);
-        for (let l = node.loc.startLine; l <= node.loc.endLine; l++) facts.freeText.add(l);
-      } else if (node.id.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) {
-        facts.directiveInCommand.add(node.loc.startLine);
-      }
-      visit(node.children);
-    }
-  };
-  visit(ast);
-  return facts;
+/**
+ * Lines (numbered from the table's first line) where a node starts whose parsed text still holds
+ * directive text: the vendor keeps the "comment" as part of the command.
+ */
+function directiveInCommand(roots: readonly ConfigNode[], first: number): Set<number> {
+  const lines = new Set<number>();
+  const stack = [...roots];
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    if (node.id.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) lines.add(node.loc.startLine - first);
+    for (const child of node.children) stack.push(child);
+  }
+  return lines;
 }
 
 /** @internal */
@@ -263,24 +252,31 @@ function rangeWarnings(directives: readonly InlineDirective[], known: ReadonlySe
  * Finds inline suppression directives in a configuration.
  *
  * A directive is only recognised inside one of the vendor's comment syntaxes
- * (see {@link getCommentLeaders}) that the parser treats as a comment:
- * not inside banners or other free-text blocks. `sentriflow-disable-line` may
- * also trail a configuration line, but only where the vendor's parser drops
- * trailing comments (brace-format JunOS, PAN-OS and VyOS after `;`); elsewhere
- * the text is part of the command, so it is reported and not honoured.
- * Line numbers match the parser (`configText.split('\n')`, 0-based).
+ * (see {@link getCommentLeaders}), on a line the document's line table calls a
+ * comment: not inside a banner or other free-text block (a guessed banner's
+ * lines included) and not inside a value quoted over several lines.
+ * `sentriflow-disable-line` may also trail a configuration line, but only where
+ * the vendor's parser drops trailing comments (brace-format JunOS, PAN-OS and
+ * VyOS after `;`); elsewhere the text is part of the command, so it is reported
+ * and not honoured. Line numbers are those of `configText.split('\n')`, 0-based
+ * (a document's `startLine` is not added). Throws a `SentriflowError`
+ * `SCAN_NO_TEXT` for a document without its text.
  */
 export function parseInlineDirectives(
   configText: string,
   vendor: VendorSchema,
   options: ParseInlineDirectivesOptions = {}
 ): ParsedInlineDirectives {
+  const given = options.document;
+  if (given !== undefined && given.text === undefined) {
+    throw new SentriflowError('SCAN_NO_TEXT', 'the document has no text for inline directives');
+  }
   const lines = configText.split('\n');
   if (!configText.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) {
     return { directives: [], warnings: [], lineCount: lines.length, nextLineTargets: new Map() };
   }
-  const ast = options.ast ?? new SchemaAwareParser({ vendor }).parse(configText);
-  const facts = astFacts(ast);
+  const { roots, table } = readLines(configText, vendor, given);
+  const inCommand = directiveInCommand(roots, table.first);
   const leaders = getCommentLeaders(vendor);
   const trailingRes = leaders.map(
     (l) =>
@@ -300,18 +296,29 @@ export function parseInlineDirectives(
     const raw = lines[i] ?? '';
     const sanitized = sanitizeText(raw);
     if (sanitized.length === 0) continue;
-    const inFreeText = facts.freeText.has(i);
-    const comment = !inFreeText && isCommentLine(vendor, sanitized);
-    // Of a free-text block, only its first line is where findings are reported.
-    isContent[i] = inFreeText ? facts.freeTextStarts.has(i) : !comment;
+    const line = table.first + i;
+    // A line a free-text block holds, its first line and a guessed banner's lines included: a
+    // directive in text that may be a banner suppresses nothing.
+    const holder = table.blockAt(line);
+    // A line that continues a statement's value quoted over several lines.
+    const owner = table.statementAt(line);
+    const inValue = holder === undefined && owner !== undefined && owner.loc.startLine !== line;
+    const comment = holder === undefined && table.kind(line) === 'comment';
+    // Of a free-text block, only the line that opens it is where findings are
+    // reported; of a quoted value, only its first line.
+    isContent[i] = holder ? owner?.block !== undefined && owner.loc.startLine === line : !comment && !inValue;
     // The parser keeps over-long lines (shortened), so findings can land on
     // them; directives are not read from them.
     if (raw.length > MAX_LINE_LENGTH) continue;
     if (!sanitized.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) continue;
 
-    if (inFreeText) {
+    if (holder || inValue) {
       if (/(?:^|\s)sentriflow-\S/i.test(sanitized)) {
-        warnings.push(`line ${i + 1}: directive inside a banner or other free-text block is ignored`);
+        warnings.push(
+          holder
+            ? `line ${i + 1}: directive inside a banner or other free-text block is ignored`
+            : `line ${i + 1}: directive inside a value quoted over several lines is ignored`
+        );
       }
       continue;
     }
@@ -350,7 +357,7 @@ export function parseInlineDirectives(
       const parsed = parseDirectiveBody(m[2]);
       if (!parsed.ok) {
         warnings.push(`line ${i + 1}: ${parsed.error}`);
-      } else if (facts.directiveInCommand.has(i)) {
+      } else if (inCommand.has(i)) {
         // The parser kept the "comment" as part of the command: honouring it
         // would hide a finding on a command that now has extra parameters.
         warnings.push(

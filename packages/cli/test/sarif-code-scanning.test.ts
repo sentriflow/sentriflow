@@ -12,6 +12,7 @@ import { join } from 'path';
 import Ajv from 'ajv';
 import { generateSarif, generateMultiFileSarif } from '../src/sarif';
 import {
+  ConfigDocument,
   RuleEngine,
   SchemaAwareParser,
   applySuppressions,
@@ -426,7 +427,7 @@ describe('SARIF fingerprints for several results on one line', () => {
       .run(ast, [MikrotikDisableUnusedServices])
       .filter((r) => !r.passed);
     const { kept, suppressed } = applySuppressions(results, {
-      inline: parseInlineDirectives(text, mikrotik, { ast }),
+      inline: parseInlineDirectives(text, mikrotik, { document: ConfigDocument.from({ roots: ast, text, vendor: mikrotik }) }),
     });
     const out = generateSarif(kept, 'r1.rsc', [MikrotikDisableUnusedServices], {
       sourceText: text,
