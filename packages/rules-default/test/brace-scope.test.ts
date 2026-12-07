@@ -12,7 +12,7 @@ import { ConfigDocument, RuleEngine, SchemaAwareParser, getVendor, toRuleResults
 import type { ConfigNode, Context, IRule, RuleResult } from '@sentriflow/core';
 import { RULE_EXAMPLES, parseExample } from '../examples';
 import type { ExampleVendor } from '../examples';
-import { allJuniperRules, JunosBgpAsNumber, JunosInterfaceDescription, JunosRpkiValidation, JunosSecretStorage } from '../src/juniper/junos-rules';
+import { allJuniperRules, JunosBgpAsNumber, JunosInterfaceDescription, JunosRpkiValidation, JunosSecretStorage, JunosSnmpV3Required } from '../src/juniper/junos-rules';
 import { allPaloAltoRules, AntiVirusRequired } from '../src/paloalto/panos-rules';
 import { allVyosRules } from '../src/vyos/vyos-rules';
 import { isTopLevel } from '../src/common/top-level';
@@ -113,38 +113,56 @@ describe('Junos placement', () => {
   });
 });
 
-describe('VyOS', () => {
-  const atTop = allVyosRules.filter((rule) => rule.at === 'top');
-  /** The rules as they were: no `at`, and the nested-node test in the body. */
-  const asBefore = atTop.map(
-    (rule): IRule => ({ ...rule, at: undefined, check: (node, context) => (isTopLevel(node, context) ? rule.check(node, context) : []) })
-  );
+describe('Junos top-level statements', () => {
+  test('a rule reading the top-level statements does not read the root array again', () => {
+    const filler = Array.from({ length: 400 }, () => 'chassis {\n    aggregated-devices;\n}\n').join('');
+    const text = `${filler}groups {\n    G1 {\n        snmp {\n            community public;\n        }\n    }\n}\n`;
+    const counted = countingTree(parseFixture('juniper-junos', text));
+    const context: Context = { getAst: () => counted.nodes };
+    const snmp = counted.nodes.find((n) => n.id === 'groups')?.children[0]?.children[0];
+    if (!snmp) throw new Error('unexpected tree');
+    JunosSnmpV3Required.check(snmp, context); // builds the document's facts once
+    const before = counted.reads();
+    JunosSnmpV3Required.check(snmp, context);
+    // One id read per top-level statement; the old copy also read each slot and each type.
+    expect(counted.reads() - before).toBeLessThan(400 * 2);
+  });
+});
 
-  test('the rules that judge top-level stanzas say so', () => {
-    expect(atTop.length).toBe(19);
+describe('VyOS', () => {
+  const vyos = allVyosRules.filter((rule) => rule.selector !== undefined);
+  const run = (text: string): RuleResult[] => new RuleEngine().run(parseFixture('vyos', text), allVyosRules);
+
+  test('no rule says at: top (a statement in a virtual root is not a root)', () => {
+    expect(allVyosRules.filter((rule) => rule.at !== undefined).map((rule) => rule.id)).toEqual([]);
   });
 
-  test("at: 'top' gives what the body test gave", () => {
-    const trees: [string, () => ConfigNode[]][] = [
-      ...fixtureTexts('vyos').map(([name, text]): [string, () => ConfigNode[]] => [name, () => parseFixture('vyos', text)]),
-      ...exampleTexts('vyos').map(([name, text]): [string, () => ConfigNode[]] => [name, () => parseExample('vyos', text)]),
-      [
-        'nested nodes of the same names',
-        () =>
-          parseFixture(
-            'vyos',
-            'service {\n    dns {\n        dynamic {\n            interface pppoe0 {\n                service dyn {\n                    host-name example.net\n                }\n            }\n        }\n    }\n}\nsystem {\n    host-name r1\n}\nfirewall {\n    name A {\n        rule 1 {\n            action accept\n        }\n    }\n}\nzone-policy {\n    zone Z {\n        from W {\n            firewall {\n                name A\n            }\n        }\n    }\n}\n'
-          ),
-      ],
-    ];
-    let results = 0;
-    for (const [name, tree] of trees) {
-      const now = new RuleEngine().run(tree(), atTop);
-      const before = new RuleEngine().run(tree(), asBefore);
-      expect({ name, results: said(now) }).toEqual({ name, results: said(before) });
-      results += now.length;
+  test('top-level commands after a leading comment are judged as the body test judges them', () => {
+    // The parser groups the commands in a virtual root; the rules' own test does not count them as top-level.
+    for (const text of [
+      '// header\nsystem host-name r1\nservice ssh\ninterfaces ethernet eth0\nfirewall name X\nnat source\n',
+      'system host-name r1\nservice ssh port 22\nvpn ipsec\nhigh-availability vrrp\n',
+    ]) {
+      expect(run(text).map((r) => r.ruleId)).toEqual([]);
     }
-    expect(results).toBeGreaterThan(50);
+  });
+
+  test('a rule called directly on a nested node answers []', () => {
+    const text = 'service {\n    dns {\n        dynamic {\n            interface pppoe0 {\n                service dyndns {\n                    host-name example.net\n                }\n            }\n        }\n    }\n}\nvrf {\n    name V {\n        system {\n            host-name x\n        }\n    }\n}\nsystem {\n    host-name r1\n}\n';
+    const ast = parseFixture('vyos', text);
+    const context: Context = { getAst: () => ast };
+    const prefix = (id: string, sel: string): boolean => id.toLowerCase() === sel || id.toLowerCase().startsWith(`${sel} `);
+    const nested = allNodes(ast).filter((node) => !isTopLevel(node, context));
+    let called = 0;
+    for (const node of nested) {
+      for (const rule of vyos) {
+        if (typeof rule.selector !== 'string' || !prefix(node.id, rule.selector.toLowerCase())) continue;
+        if (rule.id === 'VYOS-SEC-001' || rule.id.startsWith('VYOS-RT-') || rule.id.startsWith('VYOS-BGP-') || rule.id.startsWith('VYOS-OSPF-')) continue;
+        called++;
+        expect({ id: rule.id, node: node.id, results: toRuleResults(rule.check(node, context)) }).toEqual({ id: rule.id, node: node.id, results: [] });
+      }
+    }
+    expect(called).toBeGreaterThan(2);
   });
 });
 

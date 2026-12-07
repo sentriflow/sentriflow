@@ -76,7 +76,7 @@ const hasValue = (stanza: ConfigNode, keyword: string): boolean => valueChild(st
 // name, which hold none of that stanza's settings: an EdgeOS dynamic DNS
 // `service dns dynamic interface <if> service <name>`, a zone's `from <zone>
 // firewall name <ruleset>`, VyOS 1.4 `service config-sync section <name>`.
-// Those rules say `at: 'top'`, so the engine does not call them there.
+// For those a rule returns no result: `if (!isTopLevel(node, context)) return [];`.
 
 /**
  * Whether a routing protocol rule judges this `protocols` node: the top-level
@@ -102,7 +102,6 @@ const isProtocolsStanza = (node: ConfigNode, context: Context): boolean =>
 export const VyosHostnameRequired: IRule = {
   id: 'VYOS-SYS-001',
   selector: 'system',
-  at: 'top',
   vendor: 'vyos',
   category: 'Documentation',
   metadata: {
@@ -112,6 +111,7 @@ export const VyosHostnameRequired: IRule = {
     remediation: 'Configure "host-name" under system stanza.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const hasHostname = hasChildCommand(node, 'host-name');
     if (!hasHostname) {
       return absentResult('VYOS-SYS-001', node, 'System missing host-name configuration.', 'warning');
@@ -134,7 +134,6 @@ export const VyosHostnameRequired: IRule = {
 export const VyosNtpRequired: IRule = {
   id: 'VYOS-SYS-002',
   selector: 'system',
-  at: 'top',
   vendor: 'vyos',
   category: 'Time-Synchronization',
   metadata: {
@@ -144,6 +143,7 @@ export const VyosNtpRequired: IRule = {
     remediation: 'Configure NTP servers under "service ntp server <address>" (VyOS 1.4+) or "system ntp server <address>" (1.3 and earlier).',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     // VyOS 1.4 moved NTP from "system ntp" to "service ntp".
     const service = (context.getAst?.() ?? []).find((n) => n.id.toLowerCase() === 'service');
     const serviceNtp = service ? findStanza(service, 'ntp') : undefined;
@@ -177,7 +177,6 @@ export const VyosNtpRequired: IRule = {
 export const VyosSyslogRequired: IRule = {
   id: 'VYOS-SYS-003',
   selector: 'system',
-  at: 'top',
   vendor: 'vyos',
   category: 'Logging',
   metadata: {
@@ -187,6 +186,7 @@ export const VyosSyslogRequired: IRule = {
     remediation: 'Configure "syslog" under system stanza with remote host or local file.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     if (!hasSyslogConfig(node)) {
       return absentResult('VYOS-SYS-003', node, 'System missing syslog configuration.', 'warning');
     }
@@ -208,7 +208,6 @@ export const VyosSyslogRequired: IRule = {
 export const VyosUserAuthRequired: IRule = {
   id: 'VYOS-SYS-004',
   selector: 'system',
-  at: 'top',
   vendor: 'vyos',
   category: 'Authentication',
   metadata: {
@@ -221,6 +220,7 @@ export const VyosUserAuthRequired: IRule = {
     },
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const login = getLoginConfig(node);
     if (!login) {
       return {
@@ -342,7 +342,6 @@ export const VyosNoPlaintextPassword: IRule = {
 export const VyosNameServersRequired: IRule = {
   id: 'VYOS-SYS-005',
   selector: 'system',
-  at: 'top',
   vendor: 'vyos',
   category: 'IP-Addressing',
   metadata: {
@@ -352,6 +351,7 @@ export const VyosNameServersRequired: IRule = {
     remediation: 'Configure "name-server" under system stanza.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const hasNameServer = hasChildCommand(node, 'name-server');
     if (!hasNameServer) {
       return absentResult('VYOS-SYS-005', node, 'System has no name servers configured.', 'info');
@@ -378,7 +378,6 @@ export const VyosNameServersRequired: IRule = {
 export const VyosSshRequired: IRule = {
   id: 'VYOS-SVC-001',
   selector: 'service',
-  at: 'top',
   vendor: 'vyos',
   category: 'Session-Management',
   metadata: {
@@ -391,6 +390,7 @@ export const VyosSshRequired: IRule = {
     },
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     if (!hasSshService(node)) {
       return absentResult('VYOS-SVC-001', node, 'SSH service is not configured.', 'warning');
     }
@@ -412,7 +412,6 @@ export const VyosSshRequired: IRule = {
 export const VyosSshKeyAuth: IRule = {
   id: 'VYOS-SVC-002',
   selector: 'service',
-  at: 'top',
   vendor: 'vyos',
   category: 'Session-Management',
   metadata: {
@@ -425,6 +424,7 @@ export const VyosSshKeyAuth: IRule = {
     },
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const ssh = getSshConfig(node);
     if (!ssh) {
       return {
@@ -459,7 +459,6 @@ export const VyosSshKeyAuth: IRule = {
 export const VyosSshNonDefaultPort: IRule = {
   id: 'VYOS-SVC-003',
   selector: 'service',
-  at: 'top',
   vendor: 'vyos',
   category: 'Documentation',
   metadata: {
@@ -469,6 +468,7 @@ export const VyosSshNonDefaultPort: IRule = {
     remediation: 'Consider using a non-standard SSH port: "set service ssh port <port>".',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const ssh = getSshConfig(node);
     if (!ssh) {
       return {
@@ -517,7 +517,6 @@ export const VyosSshNonDefaultPort: IRule = {
 export const VyosInterfaceDescription: IRule = {
   id: 'VYOS-IF-001',
   selector: 'interfaces',
-  at: 'top',
   vendor: 'vyos',
   category: 'Documentation',
   metadata: {
@@ -527,6 +526,7 @@ export const VyosInterfaceDescription: IRule = {
     remediation: 'Add "description" to each physical interface.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const findings: RuleResult[] = [];
     const ethernetInterfaces = getEthernetInterfaces(node);
 
@@ -587,7 +587,6 @@ const memberPortNames = (interfaces: ConfigNode): Set<string> => {
 export const VyosInterfaceAddress: IRule = {
   id: 'VYOS-IF-002',
   selector: 'interfaces',
-  at: 'top',
   vendor: 'vyos',
   category: 'IP-Addressing',
   metadata: {
@@ -597,6 +596,7 @@ export const VyosInterfaceAddress: IRule = {
     remediation: 'Configure "address" (static IP or dhcp) for each active interface.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const findings: RuleResult[] = [];
     const ethernetInterfaces = getEthernetInterfaces(node);
 
@@ -690,7 +690,6 @@ const lastDefaultAction = (ruleset: ConfigNode): { node: ConfigNode; action: str
 export const VyosFirewallDefaultAction: IRule = {
   id: 'VYOS-FW-001',
   selector: 'firewall',
-  at: 'top',
   vendor: 'vyos',
   category: 'Network-Segmentation',
   metadata: {
@@ -700,6 +699,7 @@ export const VyosFirewallDefaultAction: IRule = {
     remediation: 'Set "default-action drop" or "default-action reject" for each firewall ruleset, or remove the "default-action accept" line.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const rulesets = customRulesets(node);
     if (rulesets.length === 0) {
       return {
@@ -747,7 +747,6 @@ export const VyosFirewallDefaultAction: IRule = {
 export const VyosFirewallRuleAction: IRule = {
   id: 'VYOS-FW-002',
   selector: 'firewall',
-  at: 'top',
   vendor: 'vyos',
   category: 'Network-Segmentation',
   metadata: {
@@ -757,6 +756,7 @@ export const VyosFirewallRuleAction: IRule = {
     remediation: 'Set "action accept", "action drop", or "action reject" for each firewall rule.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const rulesets = findStanzasByPrefix(node, 'name');
     if (rulesets.length === 0) {
       return {
@@ -803,7 +803,6 @@ export const VyosFirewallRuleAction: IRule = {
 export const VyosFirewallStateful: IRule = {
   id: 'VYOS-FW-003',
   selector: 'firewall',
-  at: 'top',
   vendor: 'vyos',
   category: 'Network-Segmentation',
   metadata: {
@@ -813,6 +812,7 @@ export const VyosFirewallStateful: IRule = {
     remediation: 'Configure state-policy or add rules to accept established and related connections.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     // Check for state-policy configuration (VyOS 1.3+)
     const statePolicy = findStanza(node, 'state-policy');
     if (statePolicy) {
@@ -880,7 +880,6 @@ export const VyosFirewallStateful: IRule = {
 export const VyosNatOutboundInterface: IRule = {
   id: 'VYOS-NAT-001',
   selector: 'nat',
-  at: 'top',
   vendor: 'vyos',
   category: 'Network-Segmentation',
   metadata: {
@@ -890,6 +889,7 @@ export const VyosNatOutboundInterface: IRule = {
     remediation: 'Configure "outbound-interface" for source NAT rules.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const source = findStanza(node, 'source');
     if (!source) {
       return {
@@ -953,7 +953,6 @@ const translationNotRequired = (rule: ConfigNode): boolean => {
 export const VyosNatTranslation: IRule = {
   id: 'VYOS-NAT-002',
   selector: 'nat',
-  at: 'top',
   vendor: 'vyos',
   category: 'Network-Segmentation',
   metadata: {
@@ -963,6 +962,7 @@ export const VyosNatTranslation: IRule = {
     remediation: 'Configure "translation address" for NAT rules (e.g., masquerade or static IP).',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const findings: RuleResult[] = [];
 
     // Check source NAT
@@ -1016,7 +1016,6 @@ export const VyosNatTranslation: IRule = {
 export const VyosIpsecStrongEncryption: IRule = {
   id: 'VYOS-VPN-001',
   selector: 'vpn',
-  at: 'top',
   vendor: 'vyos',
   category: 'VPN',
   metadata: {
@@ -1029,6 +1028,7 @@ export const VyosIpsecStrongEncryption: IRule = {
     },
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const ipsec = findStanza(node, 'ipsec');
     if (!ipsec) {
       return {
@@ -1092,7 +1092,6 @@ export const VyosIpsecStrongEncryption: IRule = {
 export const VyosWireGuardAllowedIps: IRule = {
   id: 'VYOS-VPN-002',
   selector: 'interfaces',
-  at: 'top',
   vendor: 'vyos',
   category: 'Routing',
   metadata: {
@@ -1102,6 +1101,7 @@ export const VyosWireGuardAllowedIps: IRule = {
     remediation: 'Configure "allowed-ips" for each WireGuard peer.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const wgInterfaces = findStanzasByPrefix(node, 'wireguard');
     if (wgInterfaces.length === 0) {
       return {
@@ -1327,7 +1327,6 @@ export const VyosOspfAreaInterfaces: IRule = {
 export const VyosVrrpPreemptDelay: IRule = {
   id: 'VYOS-HA-001',
   selector: 'high-availability',
-  at: 'top',
   vendor: 'vyos',
   category: 'High-Availability',
   metadata: {
@@ -1337,6 +1336,7 @@ export const VyosVrrpPreemptDelay: IRule = {
     remediation: 'Configure "preempt-delay" in VRRP groups to prevent flapping.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const vrrp = findStanza(node, 'vrrp');
     if (!vrrp) {
       return {
@@ -1395,7 +1395,6 @@ export const VyosVrrpPreemptDelay: IRule = {
 export const VyosSnmpDefaultCommunity: IRule = {
   id: 'VYOS-SNMP-001',
   selector: 'service',
-  at: 'top',
   vendor: 'vyos',
   category: 'Protocol-Security',
   metadata: {
@@ -1409,6 +1408,7 @@ export const VyosSnmpDefaultCommunity: IRule = {
     },
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isTopLevel(node, context)) return [];
     const snmp = findStanza(node, 'snmp');
     const findings: RuleResult[] = [];
 
