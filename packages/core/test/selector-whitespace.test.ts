@@ -8,10 +8,8 @@ import { RuleEngine } from '../src/engine/Runner';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { CiscoIOSSchema } from '../src/parser/vendors';
 import { compileJsonRule } from '../src/json-rules';
-import { createSandboxedExecutor } from '../src/engine/SandboxedExecutor';
-import type { DeclarativeCheck } from '../src/types/DeclarativeRule';
 import { getChildCommand, getChildCommands, hasChildCommand, isInterfaceDefinition } from '../src/helpers/common/helpers';
-import type { JsonRule } from '../src/json-rules';
+import type { JsonCheck, JsonRule } from '../src/json-rules';
 import type { IRule, RuleResult } from '../src/types/IRule';
 import type { ConfigNode } from '../src/types/ConfigNode';
 
@@ -109,20 +107,15 @@ describe('selectors ignore repeated whitespace', () => {
   });
 });
 
-describe('declarative child checks ignore repeated whitespace', () => {
-  const executor = createSandboxedExecutor();
-  const passes = (check: DeclarativeCheck): boolean | undefined =>
-    new RuleEngine()
-      .run(parse('interface Gi1\n ip  address 192.0.2.1 255.255.255.0\n'), [
-        executor.compileRule({ id: 'T-DECL', selector: 'interface', check, metadata: { level: 'warning', obu: 't', owner: 't' } }),
-      ])[0]?.passed;
+describe('JSON child checks under not ignore repeated whitespace', () => {
+  // `not` states the pass condition: the rule passes when the child check holds.
+  const passWhen = (check: JsonCheck): IRule => compileJsonRule(jsonRule({ check: { type: 'not', condition: check } }));
+  const passes = (check: JsonCheck): boolean | undefined =>
+    new RuleEngine().run(parse('interface Gi1\n ip  address 192.0.2.1 255.255.255.0\n'), [passWhen(check)])[0]?.passed;
 
   test('a selector written with a double space matches a single-spaced child', () => {
-    const single = (check: DeclarativeCheck): boolean | undefined =>
-      new RuleEngine()
-        .run(parse('interface Gi1\n ip address 192.0.2.1 255.255.255.0\n'), [
-          executor.compileRule({ id: 'T-DECL', selector: 'interface', check, metadata: { level: 'warning', obu: 't', owner: 't' } }),
-        ])[0]?.passed;
+    const single = (check: JsonCheck): boolean | undefined =>
+      new RuleEngine().run(parse('interface Gi1\n ip address 192.0.2.1 255.255.255.0\n'), [passWhen(check)])[0]?.passed;
     expect(single({ type: 'child_exists', selector: 'ip  address' })).toBe(true);
     expect(single({ type: 'child_contains', selector: 'ip\taddress', text: '192.0.2.1' })).toBe(true);
   });
@@ -169,16 +162,6 @@ describe('nodes built outside the parser are compared like parsed ones', () => {
     expect(new RuleEngine().run(bgp, [neighbor])).toHaveLength(0);
     const ospf = [node('router\tospf 1', [node('neighbor 192.0.2.2 remote-as 65001')])];
     expect(new RuleEngine().run(ospf, [neighbor])).toHaveLength(1);
-  });
-
-  test('declarative child checks', () => {
-    const rule = createSandboxedExecutor().compileRule({
-      id: 'T-DECL',
-      selector: 'interface',
-      check: { type: 'child_exists', selector: 'ip address' },
-      metadata: { level: 'warning', obu: 't', owner: 't' },
-    });
-    expect(new RuleEngine().run(ast, [rule])[0]?.passed).toBe(true);
   });
 });
 
