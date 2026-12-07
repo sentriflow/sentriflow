@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-07
+
 ### Breaking
 
 - `isCpuDefendPolicyApplied`, `isFtpDisabled`, `isHttpDisabled`, `isTftpDisabled` and `isIpSourceRouteDisabled` in `@sentriflow/core/helpers/huawei` now take the statement's `ConfigNode` instead of a string. JSON rules and `expr` checks that pass `node.rawText` or `node.id` to these helpers now get an `error` result; pass `node` instead (`{"$ref":"node"}`).

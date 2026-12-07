@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-07
+
 The root CHANGELOG.md lists every rule change in this release: the Huawei VRP and Nokia SR OS rules now read a statement's words instead of the line as written, and the secret-storage rules read quotes both ways.
 
 ## [0.16.0] - 2026-12-06
