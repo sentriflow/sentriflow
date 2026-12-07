@@ -224,7 +224,7 @@ line?.children[0]?.placedBy; // 'schema': not indented, kept in the block by wha
 
 ### lastLine
 
-Set on a statement the reader joined from several lines of the text: a value quoted over several lines in `set` commands (a PAN-OS or Junos login banner), or the text of an XML element written over several lines. `loc` stays on the statement's first line, and `lastLine`, numbered the same way, is the line where the value ends. The lines after the first up to `lastLine` belong to the statement: the document's line table calls them statement lines and `statementAt` gives the statement, so a line of the value that starts with `#` is not a comment and holds no suppression directive. Every other node has no `lastLine`, and nodes you build by hand have none unless you set it.
+Set on a statement the reader joined from several lines of the text: a value quoted over several lines in `set` commands (a PAN-OS or Junos login banner), or an XML element whose text or start tag is written over several lines (a `<member>` list, when one of its members is). `loc` stays on the statement's first line, and `lastLine`, numbered the same way, is the line where the value ends. The lines after the first up to `lastLine` belong to the statement: the document's line table calls them statement lines and `statementAt` gives the statement, so a line of the value that starts with `#` is not a comment and holds no suppression directive. Every other node has no `lastLine`: a list that gathers the values of several `set` commands stands on the line of its last value, and gets none from a value an earlier command quoted over several lines. Nodes you build by hand have none unless you set it.
 
 ```typescript
 import { SchemaAwareParser, getVendor } from '@sentriflow/core';

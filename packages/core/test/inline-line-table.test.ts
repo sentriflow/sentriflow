@@ -130,6 +130,72 @@ describe('a value quoted over several lines holds no directive', () => {
   });
 });
 
+describe('values read into a statement from several lines', () => {
+  const pan = getVendor('paloalto-panos');
+
+  test('a list gathered from several set commands ends nowhere near the line it stands on', () => {
+    // the list statement stands on the line of its last value; the quoted value of an earlier
+    // command does not make the lines after the list part of it
+    const text = [
+      'set system host-name r1',
+      'set policy-options community C members "a',
+      '# sentriflow-disable NET-X-009',
+      'b"',
+      'set policy-options community C members 65000:1',
+      '# sentriflow-disable NET-X-001',
+      'set system time-zone UTC',
+      'set system ntp server 192.0.2.1',
+    ].join('\n');
+    const junos = getVendor('juniper-junos');
+    const doc = documentOf(text, junos);
+    const table = doc.lineTable();
+    const members = table?.statementAt(4);
+    expect(members?.id).toStartWith('members [');
+    expect(members?.lastLine).toBeUndefined();
+    expect([5, 6].map((line) => table?.kind(line))).toEqual(['comment', 'statement']);
+    const out = read(text, junos);
+    expect(out.directives.map((d) => `${d.ruleIds.join(',')}@${d.line}`)).toContain('NET-X-001@5');
+    expect(out.warnings.filter((w) => w.includes('quoted over several lines'))).toEqual([]);
+  });
+
+  test('an XML member written over several lines', () => {
+    const text = [
+      '<config><devices><entry name="d"><vsys><entry name="vsys1"><address-group><entry name="g">',
+      '<static>',
+      '<member>a1</member>',
+      '<member>a2',
+      '# sentriflow-disable PAN-X',
+      'a3</member>',
+      '</static>',
+      '</entry></address-group></entry></vsys></entry></devices></config>',
+    ].join('\n');
+    const table = documentOf(text, pan).lineTable();
+    const list = table?.statementAt(1);
+    expect(list?.lastLine).toBe(5);
+    expect([2, 3, 4, 5].map((line) => table?.statementAt(line))).toEqual([list, list, list, list]);
+    const out = read(text, pan);
+    expect(out.directives).toEqual([]);
+    expect(out.warnings).toEqual(['line 5: directive inside a value quoted over several lines is ignored']);
+    // members one to a line leave the list on its own line, as before
+    const single = text.replace('<member>a2\n# sentriflow-disable PAN-X\na3</member>', '<member>a2</member>');
+    expect(documentOf(single, pan).lineTable()?.statementAt(1)?.lastLine).toBeUndefined();
+  });
+
+  test('an XML attribute written over several lines', () => {
+    const text = [
+      '<config><devices><entry name="d"><vsys><entry name="vsys1"><address><entry name="web',
+      '# sentriflow-disable PAN-X',
+      'server"><ip-netmask>192.0.2.1</ip-netmask></entry></address></entry></vsys></entry></devices></config>',
+    ].join('\n');
+    const table = documentOf(text, pan).lineTable();
+    expect(table?.kind(1)).toBe('statement');
+    expect(table?.statementAt(1)?.lastLine).toBe(2);
+    const out = read(text, pan);
+    expect(out.directives).toEqual([]);
+    expect(out.warnings).toEqual(['line 2: directive inside a value quoted over several lines is ignored']);
+  });
+});
+
 describe('a directive on the line of a one-line banner', () => {
   test('after the closing delimiter it is part of the command, as in 0.18.0', () => {
     const out = read('banner motd ^C^C ! sentriflow-disable-line NET-X\nhostname r1\n');

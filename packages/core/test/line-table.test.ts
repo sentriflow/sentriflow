@@ -57,11 +57,11 @@ describe('line table', () => {
       for (const node of nodes(doc.roots)) {
         if (node.type !== 'virtual_root' && node.type !== 'comment' && !starts.has(node.loc.startLine)) starts.set(node.loc.startLine, node);
       }
-      // a value quoted over several lines continues its statement on the lines after its first
+      // a statement joined from several lines continues on the lines after its first, up to lastLine
       for (const node of nodes(doc.roots)) {
-        if (node.type === 'virtual_root' || node.type === 'comment') continue;
-        const breaks = node.id.split('\n').length - 1;
-        for (let l = node.loc.startLine + 1; l <= node.loc.startLine + breaks; l++) if (!starts.has(l)) starts.set(l, node);
+        if (node.type === 'virtual_root' || node.type === 'comment' || node.lastLine === undefined) continue;
+        expect(node.lastLine).toBeGreaterThan(node.loc.startLine);
+        for (let l = node.loc.startLine + 1; l <= node.lastLine; l++) if (!starts.has(l)) starts.set(l, node);
       }
       const seen = new Set<number>();
       for (const kind of ['blank', 'comment', 'statement', 'free-text', 'other'] as const) {

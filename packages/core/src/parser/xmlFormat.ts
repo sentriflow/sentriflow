@@ -42,6 +42,8 @@ export interface XmlElement {
    * whitespace; absent when it has none.
    */
   textEndLine?: number;
+  /** The line where its start tag ends, when that is a later line than `line` (attributes over several lines). */
+  tagEndLine?: number;
   /**
    * Nested deeper than MAX_NESTING_DEPTH: its content was attached to the
    * deepest allowed element instead (see parseXml).
@@ -289,6 +291,8 @@ export function parseXml(text: string): XmlDocument {
       text: '',
       line: lineAt(lt),
     };
+    const tagEnd = lineAt(tag.end - 1);
+    if (tagEnd > element.line) element.tagEndLine = tagEnd;
     const parent = stack.at(-1);
     if (parent) {
       parent.container.children.push(element);
@@ -507,23 +511,30 @@ export function buildXmlStatements(roots: readonly XmlElement[], hints: XmlForma
     element.children.length > 0 &&
     element.children.every((child) => child.name === hints.listElement && child.children.length === 0);
 
+  /** The last line a leaf's start tag or text reaches. */
+  const leafEnd = (element: XmlElement): number => Math.max(element.line, element.tagEndLine ?? -1, element.textEndLine ?? -1);
+
   const convert = (element: XmlElement): XmlStatement => {
     const label = labelOf(element);
 
     if (element.children.length === 0) {
       const value = normalizeText(element.text);
       // a value written over several lines is one statement that ends where its text does
-      if (value.length > 0) return statement(`${label} ${quoteValue(value)}`, false, element.line, [], element.textEndLine);
-      return statement(label, element.flattened === true, element.line, []);
+      if (value.length > 0) return statement(`${label} ${quoteValue(value)}`, false, element.line, [], leafEnd(element));
+      return statement(label, element.flattened === true, element.line, [], element.tagEndLine);
     }
 
     if (isMemberList(element)) {
       const values = element.children.map((child) => quoteValue(normalizeText(child.text)));
       const text = values.length === 1 ? `${label} ${values[0]}` : `${label} [ ${values.join(' ')} ]`;
-      return statement(text, false, element.line, []);
+      // a member written over several lines is read into the statement, which then ends where the
+      // last member does (members one to a line leave the statement on its own line, as before)
+      const spread = element.children.some((child) => leafEnd(child) > child.line);
+      const end = spread ? element.children.reduce((last, child) => Math.max(last, leafEnd(child)), element.tagEndLine ?? -1) : element.tagEndLine;
+      return statement(text, false, element.line, [], end);
     }
 
-    return statement(label, true, element.line, element.children.map(convert));
+    return statement(label, true, element.line, element.children.map(convert), element.tagEndLine);
   };
 
   return { statements: unwrap(roots, hints).map(convert), longLines };

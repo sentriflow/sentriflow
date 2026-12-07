@@ -264,7 +264,10 @@ function rangeWarnings(directives: readonly InlineDirective[], known: ReadonlySe
  * A directive is only recognised inside one of the vendor's comment syntaxes
  * (see {@link getCommentLeaders}), on a line the document's line table calls a
  * comment: not inside a banner or other free-text block (a guessed banner's
- * lines included) and not inside a value quoted over several lines.
+ * lines included) and not inside a value that `set` commands or an XML export
+ * spread over several lines (`ConfigNode.lastLine`). Other layouts do not join
+ * such values, so inside a quoted value of Junos brace text or of a FortiGate
+ * `set buffer` over several lines a comment line is still read as one.
  * `sentriflow-disable-line` may also trail a configuration line, but only where
  * the vendor's parser drops trailing comments (brace-format JunOS, PAN-OS and
  * VyOS after `;`); elsewhere the text is part of the command, so it is reported
