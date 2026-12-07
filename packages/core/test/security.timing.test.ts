@@ -1,8 +1,8 @@
 // packages/core/test/security.timing.test.ts
 //
 // The time limit of security.test.ts, run in the serial timing job
-// (`bun run test:timing`) on every push and pull request. Decision 0014: the
-// assertion is unchanged; security.test.ts keeps the node count and a bound on
+// (`bun run test:timing`) on every push and pull request. Security-critical test: never skipped or weakened.
+// The assertion is unchanged; security.test.ts keeps the node count and a bound on
 // the parser's output size in the default run.
 
 import { describe, test, expect } from 'bun:test';

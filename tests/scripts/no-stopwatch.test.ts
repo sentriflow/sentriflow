@@ -10,7 +10,7 @@
  * code (`src/`, `scripts/`) is not scanned: its clocks are its own behaviour,
  * and a test that bounds a duration the product measures is caught by the
  * "time limit" pattern. The only exceptions are clock reads in files that
- * decision 0014 protects, each pinned to its count here.
+ * the security-critical tests protect, each pinned to its count here.
  */
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -19,8 +19,8 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 
 const ROOT = join(import.meta.dir, '..', '..');
 
-/** Test files whose assertions decision 0014 protects. */
-const PROTECTED_0014: readonly string[] = [
+/** Test files whose assertions the security-critical tests protect. */
+const PROTECTED_FILES: readonly string[] = [
   'packages/core/test/secret-mask.test.ts',
   'packages/core/test/secret-spans.test.ts',
   'packages/core/test/security.test.ts',
@@ -399,8 +399,8 @@ describe('no stopwatch in the default test run', () => {
     expect(found).toEqual({ ...ALLOWED });
   });
 
-  test('the allowlist names only files protected by 0014', () => {
-    for (const file of Object.keys(ALLOWED)) expect(PROTECTED_0014).toContain(file);
+  test('the allowlist names only protected files', () => {
+    for (const file of Object.keys(ALLOWED)) expect(PROTECTED_FILES).toContain(file);
   });
 
   test('every test file is named *.test.ts, so both scripts select it as they should', () => {

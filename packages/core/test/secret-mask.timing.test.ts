@@ -1,7 +1,7 @@
 // packages/core/test/secret-mask.timing.test.ts
 //
 // The time checks of secret-mask.test.ts, run in the serial timing job
-// (`bun run test:timing`) on every push and pull request. Decision 0014: the
+// (`bun run test:timing`) on every push and pull request. Security-critical test, never skipped or weakened: the
 // assertions are unchanged; secret-mask.test.ts runs each case at both sizes
 // and checks that the masked output grows linearly, in the default run.
 

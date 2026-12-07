@@ -1,7 +1,7 @@
 // packages/core/test/expression-hardening.timing.test.ts
 //
 // The time limit of expression-hardening.test.ts, run in the serial timing job
-// (`bun run test:timing`) on every push and pull request. Decision 0014: the
+// (`bun run test:timing`) on every push and pull request. Security-critical test, never skipped or weakened: the
 // assertion is unchanged; expression-hardening.test.ts keeps the limit errors
 // and counts the items an oversized join reads, in the default run.
 

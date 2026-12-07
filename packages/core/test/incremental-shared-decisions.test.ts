@@ -288,6 +288,17 @@ describe('the kinds of block with an indented body after an edit', () => {
   });
 });
 
+describe('a closing brace is only a line that starts with one', () => {
+  test('classic Nokia SR OS text with a "}" inside a line stays an indented document', () => {
+    const text = 'configure\n    system\n        description core {\n        location a}b\n    exit\nexit\n';
+    const parser = new SchemaAwareParser({ vendor: NokiaSROSSchema });
+    const nodes = parser.parse(text);
+    expect(parser.getInputFormat()).toBe('indent');
+    expect(detectInputFormat(NokiaSROSSchema, text)).toBe('indent');
+    expect(nodes.map((node) => node.id)).toEqual(['configure']);
+  });
+});
+
 describe('the two parsers share one classification', () => {
   const source = (file: string): string => readFileSync(join(import.meta.dir, '..', 'src', 'parser', file), 'utf8');
 
