@@ -35,11 +35,18 @@ const find = (doc: ConfigDocument, id: string): ConfigNode => {
 
 describe('layout record', () => {
   test('indented text has no schema placements', () => {
+    const plain = documentOf(read('cisco-ios/comprehensive-router.txt'), IOS);
+    expect(plain.inputFormat).toBe('indent');
+    expect(placed(plain)).toEqual([]);
+    expect(plain.hierarchy()).toBe('indentation');
+    expect(plain.statements().some((node) => plain.uncertainTopLevel(node))).toBe(false);
+    // a header without children of a kind that may have a body: the statements after it, up to the
+    // next section, may belong to it, though nothing was placed by schema knowledge
     const doc = documentOf(read('cisco-ios/security-hardening.txt'), IOS);
-    expect(doc.inputFormat).toBe('indent');
     expect(placed(doc)).toEqual([]);
-    expect(doc.hierarchy()).toBe('indentation');
-    expect(doc.statements().some((node) => doc.uncertainTopLevel(node))).toBe(false);
+    const uncertain = doc.statements().filter((node) => doc.uncertainTopLevel(node));
+    expect(uncertain.map((node) => node.id.split(' ').slice(0, 2).join(' '))).toEqual(['snmp-server group', 'snmp-server user', 'snmp-server host']);
+    expect(doc.hierarchy()).toBe('mixed');
   });
 
   test('flat text says where schema placed statements', () => {
@@ -95,9 +102,9 @@ describe('layout record', () => {
     expect(doc.isTopLevel(password)).toBe(true);
     expect(password.placedBy).toBe('schema');
     expect(doc.uncertainTopLevel(password)).toBe(true);
-    // the statement after it follows a top-level command, which indentation places alike
+    // the statement after it is top level only because of that guess
     expect(find(doc, 'access-class A in').placedBy).toBeUndefined();
-    expect(doc.uncertainTopLevel(find(doc, 'access-class A in'))).toBe(false);
+    expect(doc.uncertainTopLevel(find(doc, 'access-class A in'))).toBe(true);
     // a statement that exists only at the top level (VendorSchema.topLevelStatements)
     const logging = find(doc, 'logging server 192.0.2.1');
     expect(doc.isTopLevel(logging)).toBe(true);
@@ -105,9 +112,50 @@ describe('layout record', () => {
     expect(doc.uncertainTopLevel(logging)).toBe(true);
     expect(find(doc, 'description up').placedBy).toBe('schema');
     expect(find(doc, 'ip domain-name a.example').placedBy).toBeUndefined();
+    expect(doc.uncertainTopLevel(find(doc, 'ip domain-name a.example'))).toBe(true);
   });
 
-  test('indented text with a flat body is mixed; a header alone ends where indentation says', () => {
+  test('in flat text the statements after a guessed body stay uncertain up to the next section', () => {
+    const doc = documentOf('line vty\nexec-timeout 5\nhostname x\npassword all\ninterface Ethernet1/1\n', NXOS);
+    expect(find(doc, 'exec-timeout 5').placedBy).toBe('schema');
+    expect(doc.uncertainTopLevel(find(doc, 'exec-timeout 5'))).toBe(true);
+    for (const id of ['hostname x', 'password all']) {
+      const node = find(doc, id);
+      expect(doc.isTopLevel(node)).toBe(true);
+      expect(doc.uncertainTopLevel(node)).toBe(true);
+    }
+    expect(find(doc, 'password all').placedBy).toBeUndefined();
+    // a section header is not uncertain
+    expect(doc.uncertainTopLevel(find(doc, 'interface Ethernet1/1'))).toBe(false);
+    expect(doc.hierarchy()).toBe('schema');
+  });
+
+  test('after a header without children in text that indents elsewhere, the next statements are uncertain', () => {
+    for (const vendor of [IOS, NXOS]) {
+      const doc = documentOf('interface Ethernet1/1\n description a\nline vty 0 4\nlogin\npassword all\n', vendor);
+      const password = find(doc, 'password all');
+      expect(doc.isTopLevel(password)).toBe(true);
+      expect(password.placedBy).toBeUndefined();
+      expect(doc.uncertainTopLevel(password)).toBe(true);
+      expect(doc.uncertainTopLevel(find(doc, 'login'))).toBe(true);
+      expect(placed(doc)).toEqual([]);
+      expect(doc.hierarchy()).toBe('mixed');
+    }
+  });
+
+  test('in fully indented text a statement after a section indented under is certain', () => {
+    const doc = documentOf('line vty 0 4\n password Sx4f8k2m9q1\n!\npassword all\n', IOS);
+    const password = find(doc, 'password all');
+    expect(doc.isTopLevel(password)).toBe(true);
+    expect(doc.uncertainTopLevel(password)).toBe(false);
+    expect(doc.hierarchy()).toBe('indentation');
+    // a kind of block that never has a body leaves the statements after it certain
+    const nx = documentOf('feature ssh\npassword all\ninterface Ethernet1/1\n description a\n', NXOS);
+    expect(nx.uncertainTopLevel(find(nx, 'password all'))).toBe(false);
+    expect(nx.hierarchy()).toBe('indentation');
+  });
+
+  test('indented text with a flat body is mixed; the statement after a header alone is uncertain', () => {
     const doc = documentOf('interface Gi1\n description a\ninterface Gi2\nshutdown\nline vty 0 4\nexec-timeout 5 0\n', IOS);
     // `interface` has an indented body elsewhere, so the flat line is kept in it by that knowledge
     const shutdown = find(doc, 'shutdown');
@@ -116,11 +164,12 @@ describe('layout record', () => {
     expect(doc.uncertainTopLevel(shutdown)).toBe(true);
     expect(find(doc, 'description a').placedBy).toBeUndefined();
     expect(doc.uncertainTopLevel(find(doc, 'description a'))).toBe(false);
-    // `line` never has an indented body here: its header is all of it, as indentation reads it
+    // `line` never has an indented body here: the parser ends the block at its header, as
+    // indentation reads it, but the statement after it may belong to it
     const timeout = find(doc, 'exec-timeout 5 0');
     expect(doc.isTopLevel(timeout)).toBe(true);
     expect(timeout.placedBy).toBeUndefined();
-    expect(doc.uncertainTopLevel(timeout)).toBe(false);
+    expect(doc.uncertainTopLevel(timeout)).toBe(true);
     expect(doc.hierarchy()).toBe('mixed');
   });
 

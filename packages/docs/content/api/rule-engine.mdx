@@ -177,11 +177,19 @@ Built-in facts:
 | `enclosing(node)` | The nearest parent that is not a `virtual_root` |
 | `ancestors(node)` | The enclosing blocks, outermost first (what `ancestorsOf` returns) |
 | `hierarchy()` | How the statements were placed in the tree: `'explicit'`, `'indentation'`, `'schema'` or `'mixed'` (see below) |
-| `uncertainTopLevel(node)` | Whether the parser guessed the node's level from its knowledge of the vendor's blocks (see below) |
+| `uncertainTopLevel(node)` | Whether the node's level is a guess: it may belong to a section before it, or be top level (see below) |
 
-`hierarchy()` is `'explicit'` for brace, `set`, XML and full-path input, where the syntax says where every statement belongs. For text read by indentation it is `'indentation'` when indentation placed every statement, `'schema'` when the parser placed some statements by what it knows of the vendor's blocks and no line is indented under another (flat text, such as a configuration copied without its indentation), and `'mixed'` when it did both. A document without its input format, such as `ConfigDocument.of(roots)`, is read from its nodes the same way. The statements placed that way carry `placedBy: 'schema'` (see [ConfigNode](/api/config-node#placedby)).
+`uncertainTopLevel(node)` is true when the node's level is a guess:
 
-`uncertainTopLevel(node)` is true for such a statement when its level is a guess: a top-level statement right after a section, which may belong to that section, or a statement kept in a top-level block although it is indented no deeper than the block's header, which may be top level. It is false for every other node and for a node that is not in the tree. A rule that judges whether a statement is at the top level can treat these as either:
+- a top-level statement after a section that may take the statements after it, up to the next top-level section. A section may take them when the parser placed its body by what it knows of the vendor's blocks (a child indented no deeper than the header), or when it has no children and its kind of block may have a body: in `line vty 0 4` / `login` / `password all`, both statements after the header may belong to it, even in a file that indents its other blocks. A kind of block that never has a body (NX-OS `feature ssh`) takes nothing;
+- any top-level statement with `placedBy` (see [ConfigNode](/api/config-node#placedby));
+- a statement with `placedBy` kept in a top-level block although it is indented no deeper than the block's header: it may be top level.
+
+It is false for every other node, for a node that is not in the tree, and for brace, `set`, XML and full-path input. Without its vendor, a document takes every kind of block to have a body.
+
+`hierarchy()` is `'explicit'` for brace, `set`, XML and full-path input, where the syntax says where every statement belongs. For text read by indentation it is `'indentation'` when no statement has `placedBy` and none is `uncertainTopLevel`, `'schema'` when some are and no statement is indented under another, and `'mixed'` when both happened. A document without its input format, such as `ConfigDocument.of(roots)`, is read from its nodes the same way. `'schema'` means the vendor's blocks placed the statements, not that the nesting is wrong: MikroTik `/path` sections, Extreme VOSS bodies closed by `exit`, and FortiGate or Nokia SR OS text without indentation report `'schema'` although their syntax fixes the nesting.
+
+A rule that judges whether a statement is at the top level can treat the uncertain ones as either:
 
 ```typescript
 import { ConfigDocument, SchemaAwareParser, getVendor } from '@sentriflow/core';

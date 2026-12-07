@@ -100,14 +100,20 @@ export interface ConfigNode {
 
     /**
      * `'schema'` on a statement the parser placed by its knowledge of the
-     * vendor's blocks where indentation did not place it: in text read by
-     * indentation, a statement kept in a section although it is indented no
-     * deeper than the section's header (flat text), and a statement that left
-     * a section whose body is not indented because the vendor's definition
-     * of that block does not take it or the statement exists only at the top
-     * level. Absent where indentation, braces, `set` paths, XML or full paths
-     * placed the statement, and on a line that closes a block.
-     * `ConfigDocument.hierarchy()` and `uncertainTopLevel(node)` read it.
+     * vendor's blocks where indentation did not place it, in text read by
+     * indentation: a statement kept in a section although it is indented no
+     * deeper than the section's header, and a statement that left a section
+     * whose body is not indented (or any section, in text with no indented
+     * body) because the vendor's definition of that block does not take it,
+     * the statement exists only at the top level, that kind of block never
+     * has an indented body in the text, or a blank or comment line comes
+     * before it. Absent where indentation, braces, `set` paths, XML or full
+     * paths placed the statement, on a line that closes a block, and on a
+     * statement after a section header without children in text that
+     * indents elsewhere (see `ConfigDocument.uncertainTopLevel`). Bodies
+     * whose syntax fixes the nesting but that are not indented (MikroTik
+     * `/path` sections, Extreme VOSS bodies closed by `exit`, FortiGate or
+     * SR OS text without indentation) are marked too.
      */
     placedBy?: 'schema';
 }

@@ -204,17 +204,19 @@ freeTextOf(banner); // 'Line one\nLine two'
 
 `'schema'` on a statement that the parser placed by what it knows of the vendor's blocks, where indentation did not place it. That happens only in text read by indentation:
 
-- a statement kept in a section although it is indented no deeper than the section's header, as in flat text (a configuration copied without its indentation, where `exec-timeout 5 0` after `line vty 0 4` stays in the `line` block);
-- a statement that left a section whose body is not indented, because the vendor's definition of that block does not take it, or because the statement exists only at the top level (NX-OS `logging server ...` after an unindented `interface` body).
+- a statement kept in a section although it is indented no deeper than the section's header: in a configuration copied without its indentation, `exec-timeout 5 0` after `line vty 0 4` stays in the `line` block;
+- a statement that left a section whose body is not indented (or any section, when no block in the text has an indented body), because the vendor's definition of that block does not take it, the statement exists only at the top level (NX-OS `logging server ...` after an unindented `interface` body), that kind of block never has an indented body in the text, or a blank or comment line comes before it.
 
-A statement placed by indentation, braces, `set` paths, XML or full paths has no `placedBy`, and neither has a line that closes a block (`exit`, `end`). Nodes you build by hand have none unless you set it. The document reads the record: `doc.hierarchy()` says how the whole configuration was placed and `doc.uncertainTopLevel(node)` whether a statement's level is a guess (see [ConfigDocument](/api/rule-engine#configdocument)).
+Some syntaxes fix the nesting without indenting the body, and their statements are marked as well: MikroTik commands after a `/path` line, Extreme VOSS bodies closed by `exit`, and FortiGate or Nokia SR OS text without its indentation.
+
+A statement placed by indentation, braces, `set` paths, XML or full paths has no `placedBy`, and neither has a line that closes a block (`exit`, `end`). Nor has a statement after a section header without children in text that indents elsewhere: the parser takes it as top level, as indentation reads it, but `doc.uncertainTopLevel(node)` says its level is a guess. Nodes you build by hand have none unless you set it. The document reads the record: `doc.hierarchy()` says how the whole configuration was placed and `doc.uncertainTopLevel(node)` whether a statement's level is a guess (see [ConfigDocument](/api/rule-engine#configdocument)).
 
 ```typescript
 import { SchemaAwareParser, getVendor } from '@sentriflow/core';
 
 const [, line] = new SchemaAwareParser({ vendor: getVendor('cisco-ios') }).parse('hostname r1\nline vty 0 4\nexec-timeout 5 0\n');
 line?.placedBy; // undefined: a top-level block
-line?.children[0]?.placedBy; // 'schema': flat text, kept in the block by what the parser knows of IOS
+line?.children[0]?.placedBy; // 'schema': not indented, kept in the block by what the parser knows of IOS
 ```
 
 ## Parsing Configuration

@@ -6,6 +6,7 @@ import type { Context } from '../types/IRule';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser';
 import { buildLineTable, type LineTable } from '../parser/lines';
+import { blockKindOf } from '../parser/lineClass';
 import { selectorText } from './selector';
 import { SentriflowError } from '../errors';
 
@@ -102,39 +103,57 @@ const lineTableFact = defineFact('document/line-table', (doc): LineTable | undef
 /**
  * How a document's statements were placed in its tree (see {@link ConfigDocument.hierarchy}):
  * `explicit` by braces, `set` paths, XML or full paths; `indentation` by indentation alone; `schema`
- * by the vendor's blocks alone (flat text); `mixed` by both.
+ * by the vendor's blocks, with no statement indented under another; `mixed` by both.
  */
 export type Hierarchy = 'explicit' | 'indentation' | 'schema' | 'mixed';
 
 const EXPLICIT_FORMATS: ReadonlySet<ParseInputFormat> = new Set<ParseInputFormat>(['brace', 'set', 'xml', 'flat']);
 
+/**
+ * Whether the statements after a top-level section may belong to it: its body was placed by the
+ * vendor's blocks (a child indented no deeper than the header), or it has no children and its kind
+ * of block may have a body (anything but a `BlockStarterDef.body` of `false`; without the vendor,
+ * any kind may).
+ */
+const mayTakeNext = (section: ConfigNode, vendor: VendorSchema | undefined): boolean => {
+  const first = section.children[0];
+  if (first) return first.indent <= section.indent;
+  return !vendor || vendor.blockStarters[blockKindOf(vendor, section.id)]?.body !== false;
+};
+
+/**
+ * The top-level statements whose place is a guess: after a section that may take them (mayTakeNext),
+ * every statement up to the next top-level section, and any top-level statement with `placedBy`.
+ * Empty for brace, `set`, XML and full-path input.
+ */
+const uncertainTopFact = defineFact('document/uncertain-top-level', (doc) => {
+  const out = new Set<ConfigNode>();
+  const format = doc.inputFormat;
+  if (format !== undefined && EXPLICIT_FORMATS.has(format)) return out;
+  let open = false;
+  for (const node of doc.topLevel()) {
+    if (node.type === 'section') open = mayTakeNext(node, doc.vendor);
+    else if (open || node.placedBy !== undefined) out.add(node);
+  }
+  return out;
+});
+
 const hierarchyFact = defineFact('document/hierarchy', (doc): Hierarchy => {
   const format = doc.inputFormat;
   if (format !== undefined && EXPLICIT_FORMATS.has(format)) return 'explicit';
-  let schema = false;
+  let guessed = doc.memo(uncertainTopFact).size > 0;
   let indented = false;
   const visit = (list: readonly ConfigNode[], header: ConfigNode | undefined): void => {
     for (const node of list) {
       if (node.type === 'comment') continue;
-      if (node.placedBy !== undefined) schema = true;
+      if (node.placedBy !== undefined) guessed = true;
       else if (header && node.indent > header.indent) indented = true;
       visit(node.children, node.type === 'virtual_root' ? undefined : node);
     }
   };
   visit(doc.roots, undefined);
-  if (!schema) return 'indentation';
+  if (!guessed) return 'indentation';
   return indented ? 'mixed' : 'schema';
-});
-
-/** The top-level statements placed by schema knowledge right after a section: they may belong to it. */
-const afterSectionFact = defineFact('document/after-section', (doc) => {
-  const out = new Set<ConfigNode>();
-  let before: ConfigNode | undefined;
-  for (const node of doc.topLevel()) {
-    if (node.placedBy !== undefined && before?.type === 'section') out.add(node);
-    before = node;
-  }
-  return out;
 });
 
 const NO_WARNINGS: readonly ParseWarning[] = Object.freeze([]);
@@ -231,26 +250,29 @@ export class ConfigDocument {
 
   /**
    * How the statements were placed in the tree: `explicit` for brace, `set`, XML and full-path
-   * input; else (text read by indentation, or a document without its input format) `indentation`
-   * when no statement has `placedBy`, `schema` when some have and no statement is indented under
-   * the statement above it, `mixed` otherwise.
+   * input. Otherwise (text read by indentation, or a document without its input format):
+   * `indentation` when no statement has `placedBy` and none is {@link uncertainTopLevel}; `schema`
+   * when some are and no statement is indented under the statement above it; `mixed` otherwise.
    */
   hierarchy(): Hierarchy {
     return this.memo(hierarchyFact);
   }
 
   /**
-   * Whether `node` may sit at another level than the tree gives: a statement the parser placed by
-   * its knowledge of the vendor's blocks (`placedBy`), either at the top level after a section (it
-   * may belong to that section) or below a top-level block whose header it is indented no less
-   * than (flat text: it may be top level). False for any other node and for a node not in the tree.
+   * Whether the level of `node` is a guess, so that it may belong to a section before it or be top
+   * level although a block holds it. At the top level: a statement after a section that may take the
+   * statements after it (one whose body the parser placed by the vendor's blocks, or one without
+   * children whose kind of block may have a body), up to the next top-level section, and any
+   * top-level statement with `placedBy`. Below a top-level block: a statement with `placedBy`
+   * indented no deeper than the block's header. False for any other node, for a node not in the
+   * tree, and for brace, `set`, XML and full-path input.
    */
   uncertainTopLevel(node: ConfigNode): boolean {
-    if (node.placedBy === undefined) return false;
     const ancestors = this.ancestors(node)?.filter((parent) => parent.type !== 'virtual_root');
     if (ancestors === undefined) return false;
     const top = ancestors[0];
-    return top ? node.indent <= top.indent : this.memo(afterSectionFact).has(node);
+    if (top) return node.placedBy !== undefined && node.indent <= top.indent;
+    return this.memo(uncertainTopFact).has(node);
   }
 
   /** The top-level statements: the roots, each virtual root replaced by its children, comment nodes left out. */
