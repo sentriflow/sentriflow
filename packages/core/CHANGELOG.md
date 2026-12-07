@@ -19,17 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `lexLine`, `scanWords` and the `Word` type: one scanner gives the words of a line with their offsets in the raw text and whether each was quoted, and `params` (via `paramsOf`) is now taken from these words.
+- `lexLine`, `scanWords` and the `Word` type: one scanner gives the words of a line with their offsets in the raw text and whether each was quoted, and `params` (via `paramsOf`) is now taken from these words. A `"` or `'` right after a letter, digit or backslash is part of its word and does not open a quoted string; once a word holds such a quote its later quotes are characters too.
 - `ConfigNode.words`: the words of a statement's line as the lexer reads them (text without quotes, whether it was quoted, offsets into `rawText`, or into `id` for a statement rebuilt from set or XML input); `id` and `params` derive from the same reading.
 - `scanWordsOpeningEveryQuote(text)`: the words of `text` when every quote outside a quoted string opens one, also a quote inside a word; for readers that must not miss a value and read a line both ways.
 
 ### Changed
 
-- `params` no longer splits a line at U+1680, U+2028, U+2029 or U+FEFF. These characters now belong to the word around them, as they always did for secret masking; at either end of a line they are still trimmed.
+- `params` and the public `parseParameters` no longer split a line at U+1680, U+2028, U+2029 or U+FEFF. These characters now belong to the word around them, as they always did for secret masking; at either end of a line they are still trimmed.
 - Parsing tests a line only against the block starters that can match it, found by the literal text each pattern requires at the start of a line; parse results are unchanged.
 - `detectInputFormat(vendor, text)` is exported: it returns the layout `SchemaAwareParser` reads a configuration in (`indent`, `brace`, `set`, `xml` or `flat`), the value `getInputFormat()` gives after a parse; the incremental parser uses it, and the full and the incremental parser now classify lines with one module.
 - **ancestorsOf is linear**: a lookup now costs the depth of the node instead of the width of every block above it, so rules that ask for the enclosing blocks of each node no longer slow down quadratically on wide blocks (thousands of routing instances). Results are unchanged.
-- In `params`, `lexLine` and `scanWords`, a `"` or `'` right after a letter, digit or backslash no longer opens a quoted string, and once a word holds such a quote its later quotes are characters too: `a"b c"d` is now the words `a"b` and `c"d`, and `l'admin` keeps its apostrophe. A quote at the start of a word or after punctuation (`name="a b"`, `["a b"]`) opens one as before.
+- In `params` and the public `parseParameters`, a `"` or `'` right after a letter, digit or backslash no longer opens a quoted string, and once a word holds such a quote its later quotes are characters too: `a"b c"d` is now the words `a"b` and `c"d` (it was `ab cd`), and `l'admin` keeps its apostrophe. A quote at the start of a word or after punctuation (`name="a b"`, `["a b"]`) opens one as before.
 
 ### Fixed
 
