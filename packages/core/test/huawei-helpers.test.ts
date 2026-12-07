@@ -222,6 +222,19 @@ describe('respaced statements', () => {
     expect(isSshEnabled(block(' ', VTY, ['protocol inbound\u0001 ssh']))).toBe(true);
   });
 
+  test('a respaced local-user line whose name holds an apostrophe still has an encrypted password', () => {
+    // The apostrophe in o'neil is part of the word, so the spacing after it collapses in the id as well
+    const aaa = (line: string): ConfigNode => {
+      const node = new SchemaAwareParser({ vendor: HuaweiVRPSchema }).parse(`aaa\n${line}\n`)[0];
+      if (!node) throw new Error('no node');
+      return node;
+    };
+    expect(hasEncryptedPassword(aaa(" local-user o'neil password cipher Example-Key-1"))).toBe(true);
+    expect(hasEncryptedPassword(aaa(" local-user o'neil password  cipher Example-Key-1"))).toBe(true);
+    expect(hasEncryptedPassword(aaa(" local-user o'neil\tpassword\tcipher Example-Key-1"))).toBe(true);
+    expect(hasEncryptedPassword(aaa(" local-user o'neil password  simple Example-Key-1"))).toBe(false);
+  });
+
   test('a quoted string keeps its spacing', () => {
     // Inside quotes, two spaces are not one: the BGP peer is a quoted name here.
     const node = block(' ', BGP, ['peer "a  b" password cipher Example-Key-1']);
