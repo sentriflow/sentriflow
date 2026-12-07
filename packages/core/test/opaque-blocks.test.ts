@@ -65,6 +65,11 @@ const afterLongSearches: Array<[string, VendorSchema, string[][]]> = [
     [
       ['banner motd #', 'Welcome', '#'],
       unending(' text'),
+      // the index lists UTF-16 code units: an astral delimiter is its high half, and a line holding
+      // another astral character with the same high half is a candidate its test then reads whole
+      ['banner motd \u{1F600}', 'Welcome', 'bye \u{1F601}'],
+      // a lone low half as the delimiter is found in the low half of a pair
+      ['banner motd \ude00', 'Welcome', 'smile \u{1F600}'],
       // the same delimiter as before the index
       ['banner exec #', 'Second', '#'],
       // a raw Ctrl-C is the delimiter ^C, which a lone caret does not close
