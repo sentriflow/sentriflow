@@ -5,13 +5,14 @@
 // `show running-config` on AOS-CX and AOS-Switch lists only what differs from
 // the default, so a setting that is absent is judged by its documented default
 // (docs/vendor-defaults.md). Checks that judge a setting for the whole
-// configuration (configWide, configWideOn) have no selector: they see every
-// node and report once, at the first statement of the configuration, and only
+// configuration (configWide, configWideOn) have no selector and `scope:
+// 'config'`: the engine calls them once, at the first statement of the
+// configuration, where they report, and only
 // when the configuration is recognisably from that platform (a fragment or
 // another vendor's file is not evidence of a default).
 
 import type { ConfigNode, Context, RuleResult, RuleCheckResult } from '@sentriflow/core';
-import { locOf } from '@sentriflow/core';
+import { defineFact, documentOf, locOf } from '@sentriflow/core';
 import { maskSecretLine } from '../common/secret-storage';
 
 export type Level = RuleResult['level'];
@@ -66,8 +67,6 @@ interface ConfigIndex {
   /** Platform recognised from statements only that platform writes. */
   platform: ArubaPlatform | undefined;
 }
-
-const indexCache = new WeakMap<ConfigNode[], ConfigIndex>();
 
 const AOSCX_MARKERS = [/^interface \d+\/\d+\/\d+$/, /^interface mgmt$/, /^ssh server vrf \S+$/, /^https-server vrf \S+$/];
 const AOSSWITCH_MARKERS = [
@@ -125,16 +124,12 @@ const platformOf = (statements: ConfigNode[]): ArubaPlatform | undefined => {
   return best;
 };
 
-export const indexOf = (context: Context | undefined): ConfigIndex | undefined => {
-  const ast = context?.getAst?.();
-  if (!ast) return undefined;
-  const cached = indexCache.get(ast);
-  if (cached) return cached;
-  const statements = ast.flatMap((node) => (node.type === 'virtual_root' ? node.children : [node]));
-  const index = { statements, platform: platformOf(statements) };
-  indexCache.set(ast, index);
-  return index;
-};
+const indexFact = defineFact('aruba/index', (doc): ConfigIndex => {
+  const statements = [...doc.topLevel()];
+  return { statements, platform: platformOf(statements) };
+});
+
+export const indexOf = (context: Context | undefined): ConfigIndex | undefined => documentOf(context)?.memo(indexFact);
 
 /** An NTP server statement (`ntp server <address> ...`), from its `textOf`. */
 export const NTP_SERVER = /^ntp server \S+/;
@@ -154,8 +149,8 @@ export const statementsStarting = (statements: ConfigNode[], prefix: string): Co
 
 /**
  * Check of a rule that judges a setting for the whole configuration, by the
- * platform's defaults when it is absent. The rule has no selector; the check
- * reports once, at the first statement, and only for a configuration of one of
+ * platform's defaults when it is absent. The rule has `scope: 'config'`; the
+ * check reports at the first statement, and only for a configuration of one of
  * `platforms`, which `judge` is told. Every other node gets no result.
  */
 export const configWideOn =

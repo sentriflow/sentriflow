@@ -1,33 +1,7 @@
 {
-  "caches": {
-    "aruba/ported-shared.ts": 1
-  },
-  "copies": {
-    "aruba/ported-shared.ts": 1
-  },
+  "caches": {},
+  "copies": {},
   "unscoped": [
-    "ARU-SEC-001",
-    "ARU-SEC-003",
-    "ARU-NTP-001",
-    "ARU-NTP-002",
-    "ARU-LOG-001",
-    "ARU-AAA-001",
-    "ARU-HARD-001",
-    "ARU-HARD-002",
-    "ARU-HARD-003",
-    "ARU-HARD-006",
-    "ARU-MGMT-004",
-    "ARU-MGMT-005",
-    "ARU-L2-001",
-    "ARU-L2-002",
-    "ARU-STP-001",
-    "ARU-LOG-003",
-    "AOSSW-SEC-001",
-    "AOSSW-SEC-002",
-    "AOSSW-SEC-003",
-    "AOSSW-MGMT-002",
-    "AOSSW-TIME-001",
-    "ARU-HTTP-001",
-    "AOSSW-SEC-004"
+    "ARU-SEC-003"
   ]
 }

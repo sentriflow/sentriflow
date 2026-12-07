@@ -216,6 +216,7 @@ export const AosSwitchManagerPassword: IRule = {
       cwe: ['CWE-306'],
     },
   },
+  scope: 'config',
   check: passwordCheck('AOSSW-SEC-001', 'manager', 'error'),
 };
 
@@ -237,6 +238,7 @@ export const AosSwitchOperatorPassword: IRule = {
       cwe: ['CWE-306'],
     },
   },
+  scope: 'config',
   check: passwordCheck('AOSSW-SEC-002', 'operator', 'warning'),
 };
 
@@ -261,6 +263,7 @@ export const AosSwitchSshEnabled: IRule = {
       cwe: ['CWE-319'],
     },
   },
+  scope: 'config',
   check: configWide('aosswitch', (statements, anchor) => {
     const disabled = statements.find((s) => textOf(s) === 'no ip ssh');
     if (disabled) {
@@ -438,6 +441,7 @@ export const AosSwitchConsoleTimeout: IRule = {
       cwe: ['CWE-613'],
     },
   },
+  scope: 'config',
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const index = indexOf(context);
     const anchor = index?.statements[0];
@@ -509,6 +513,7 @@ export const AosSwitchTimesync: IRule = {
     remediation:
       'Configure a time server: "sntp server priority 1 <address>" with "timesync sntp" and "sntp unicast", or "ntp server <address>".',
   },
+  scope: 'config',
   check: configWide('aosswitch', (statements, anchor) => {
     // The parser nests the unindented lines after a top-level block such as
     // `timesync ntp` (`ntp server`, `ip timep`) under it, so read one level down.
@@ -556,6 +561,7 @@ export const HttpDisabled: IRule = {
     },
     tags: generalTags('cleartext', 'web-management'),
   },
+  scope: 'config',
   check: configWide('aosswitch', (statements, anchor) => {
     const disabled = statements.find((s) => ['no web-management', 'no web-management plaintext'].includes(textOf(s)));
     if (disabled) return passAt('ARU-HTTP-001', disabled, 'Plaintext web management (HTTP) is disabled.');
@@ -657,6 +663,7 @@ export const AosSwitchSecretStorage: IRule = {
     },
     tags: generalTags('password-storage', 'cleartext', 'encryption'),
   },
+  scope: 'config',
   check: judgeWholeConfig('AOSSW-SEC-004', 'No credential is stored in plain text.', (ast, scope) => {
     const findings: SecretFinding[] = [];
     let encrypted = false;
