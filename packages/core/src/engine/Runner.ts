@@ -20,10 +20,12 @@ const symbolsFact = defineFact('cisco-ios/symbols', (doc) => buildCiscoIosSymbol
 interface RuleIndex {
   /** Rules indexed by first keyword of selector (lowercase) */
   byPrefix: Map<string, IRule[]>;
-  /** Rules with no selector or selectors (global rules that run on all nodes) */
+  /** Rules with no selector or selectors and scope 'node' (global rules that run on all nodes) */
   global: IRule[];
-  /** Rules indexed by exact selector match (lowercase) */
-  exact: Map<string, IRule[]>;
+  /** Rules with scope 'config': each is called once per run, at its anchor */
+  config: IRule[];
+  /** Each rule's place in the indexed rules, for the order of a node's calls */
+  order: Map<IRule, number>;
 }
 
 /**
@@ -88,13 +90,18 @@ export class RuleEngine {
     this.index = {
       byPrefix: new Map(),
       global: [],
-      exact: new Map(),
+      config: [],
+      order: new Map(rules.map((rule, i) => [rule, i])),
     };
     this.indexedRules = rules;
     this.indexVersion++;
     this.selectorsByRule = new Map();
 
     for (const rule of rules) {
+      if (rule.scope === 'config') {
+        this.index.config.push(rule);
+        continue;
+      }
       const selectors = selectorsOf(rule);
       this.selectorsByRule.set(rule, selectors);
       if (selectors.length === 0) {
@@ -105,13 +112,6 @@ export class RuleEngine {
 
       const prefixes = new Set<string>();
       for (const selector of selectors) {
-        // Index by exact selector
-        const exactBucket = this.index.exact.get(selector);
-        if (exactBucket) {
-          exactBucket.push(rule);
-        } else {
-          this.index.exact.set(selector, [rule]);
-        }
         prefixes.add(selector.split(/\s+/)[0] ?? selector);
       }
 
@@ -133,9 +133,10 @@ export class RuleEngine {
    * Returns a small subset of total rules based on prefix matching.
    *
    * @param node The configuration node to find candidate rules for
+   * @param anchored The config-scope rules anchored at this node
    * @returns Array of rules that may match the node
    */
-  private getCandidateRules(node: ConfigNode): readonly IRule[] {
+  private getCandidateRules(node: ConfigNode, anchored?: readonly IRule[]): readonly IRule[] {
     if (!this.index) {
       return this.indexedRules; // Fallback to all rules if no index
     }
@@ -143,8 +144,12 @@ export class RuleEngine {
     const nodeId = node.id.toLowerCase();
     const nodePrefix = nodeId.split(/\s+/)[0] ?? nodeId;
 
-    // Start with global rules (always run)
-    const candidates: IRule[] = [...this.index.global];
+    // Start with global rules (always run), with the config-scope rules
+    // anchored here among them in rule order
+    const { global, order } = this.index;
+    const candidates: IRule[] = anchored
+      ? [...global, ...anchored].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
+      : [...global];
 
     // Add rules matching the node's prefix
     const prefixRules = this.index.byPrefix.get(nodePrefix);
@@ -206,42 +211,67 @@ export class RuleEngine {
       getSymbols: () => doc.memo(symbolsFact),
     };
 
+    const failed = (rule: IRule, node: ConfigNode, error: unknown): void => {
+      results.push({
+        passed: false,
+        message: `Rule execution error: ${error instanceof Error ? error.message : String(error)}`,
+        ruleId: rule.id,
+        nodeId: node.id,
+        level: 'error',
+        loc: node.loc,
+      });
+      checked.push(node);
+    };
+
+    // Config-scope rules, resolved to their anchors once per run: a rule
+    // whose anchor gives no node of this document is not called, and one
+    // whose anchor throws fails at the first statement.
+    const anchored = new Map<ConfigNode, IRule[]>();
+    const anchorErrors = new Map<IRule, unknown>();
+    for (const rule of this.index?.config ?? []) {
+      let at: ConfigNode | undefined;
+      try {
+        at = rule.anchor ? rule.anchor(doc) : doc.firstStatement();
+        if (at && doc.parentOf(at) === undefined) at = undefined;
+      } catch (error) {
+        at = doc.firstStatement();
+        anchorErrors.set(rule, error);
+      }
+      if (at) anchored.set(at, [...(anchored.get(at) ?? []), rule]);
+    }
+
     const visit = (node: ConfigNode): void => {
       // Only check candidate rules, not all rules
-      const candidates = this.getCandidateRules(node);
+      const candidates = this.getCandidateRules(node, anchored.get(node));
 
       // Compared in selector form; the node's own id keeps the text as written.
       const nodeId = selectorText(node.id);
       const maskLine = (text: string): string => masker.maskForNode(node, text);
       for (const rule of candidates) {
-        if (this.matchesSelector(nodeId, rule)) {
-          // Use executor if timeout protection is enabled
-          if (this.executor) {
-            for (const result of this.executor.execute(rule, node, ruleContext, maskLine)) {
+        if (rule.scope === 'config') {
+          if (anchorErrors.has(rule)) {
+            failed(rule, node, anchorErrors.get(rule));
+            continue;
+          }
+        } else if (!this.matchesSelector(nodeId, rule) || (rule.at === 'top' && !doc.isTopLevel(node))) {
+          continue;
+        }
+        // Use executor if timeout protection is enabled
+        if (this.executor) {
+          for (const result of this.executor.execute(rule, node, ruleContext, maskLine)) {
+            results.push(result);
+            checked.push(node);
+          }
+        } else {
+          // Direct execution without timeout protection. A check may
+          // return one result or one per finding.
+          try {
+            for (const result of toRuleResults(rule.check(node, ruleContext))) {
               results.push(result);
               checked.push(node);
             }
-          } else {
-            // Direct execution without timeout protection. A check may
-            // return one result or one per finding.
-            try {
-              for (const result of toRuleResults(rule.check(node, ruleContext))) {
-                results.push(result);
-                checked.push(node);
-              }
-            } catch (error) {
-              results.push({
-                passed: false,
-                message: `Rule execution error: ${
-                  error instanceof Error ? error.message : String(error)
-                }`,
-                ruleId: rule.id,
-                nodeId: node.id,
-                level: 'error',
-                loc: node.loc,
-              });
-              checked.push(node);
-            }
+          } catch (error) {
+            failed(rule, node, error);
           }
         }
       }
@@ -304,7 +334,6 @@ export class RuleEngine {
     totalRules: number;
     globalRules: number;
     prefixBuckets: number;
-    exactBuckets: number;
     avgRulesPerPrefix: number;
   } {
     if (!this.index) {
@@ -312,7 +341,6 @@ export class RuleEngine {
         totalRules: 0,
         globalRules: 0,
         prefixBuckets: 0,
-        exactBuckets: 0,
         avgRulesPerPrefix: 0,
       };
     }
@@ -327,7 +355,6 @@ export class RuleEngine {
       totalRules: this.indexedRules.length,
       globalRules: this.index.global.length,
       prefixBuckets,
-      exactBuckets: this.index.exact.size,
       avgRulesPerPrefix: prefixBuckets > 0 ? totalPrefixRules / prefixBuckets : 0,
     };
   }

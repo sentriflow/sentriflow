@@ -331,6 +331,29 @@ export interface IRule {
     selectors?: readonly string[];
 
     /**
+     * Where the engine calls the rule. `'node'` (the default): on every node
+     * its selectors match, or on every node when it has none. `'config'`: once
+     * per run, as `check(anchorNode, context)`, for a rule that judges the
+     * whole configuration. A config-scope rule has no selector and no `at`.
+     */
+    scope?: 'node' | 'config';
+
+    /**
+     * Only with `scope: 'config'`: the node the rule is called at and reports
+     * from. Default: `doc.firstStatement()`. When it returns undefined, or a
+     * node that is not in the document, the rule is not called; when it
+     * throws, the run gets one execution-error result at the first statement.
+     */
+    anchor?: (doc: ConfigDocument) => ConfigNode | undefined;
+
+    /**
+     * `'top'`: call the rule only for the document's top-level statements
+     * (`doc.isTopLevel(node)`: a root, or a statement in a group of top-level
+     * commands), with or without a selector. Not with `scope: 'config'`.
+     */
+    at?: 'top';
+
+    /**
      * Optional vendor(s) this rule applies to.
      * - Single vendor: 'cisco-ios'
      * - Multiple vendors: ['cisco-ios', 'cisco-nxos']

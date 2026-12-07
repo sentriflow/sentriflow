@@ -840,14 +840,15 @@ Record every default a rule relies on, with the source you checked and the quote
 
 ```typescript
 interface Context {
-  getAst?: () => ConfigNode[];  // Lazy getter for full AST
+  doc?: ConfigDocument;  // The configuration and the facts read from it
+  getAst?: () => ConfigNode[];  // Lazy getter for full AST (doc.roots)
   getSymbols?: (vendor?: 'cisco-ios') => SymbolTable;  // EXPERIMENTAL, Cisco IOS only
 }
 ```
 
 **Note:** Only use `context.getAst()` when you need cross-reference validation. Most rules should only inspect the current node.
 
-**Symbol table (experimental, Cisco IOS / IOS XE only).** `context.getSymbols()` returns the named objects the configuration defines (numbered and named IPv4 ACLs, IPv6 and MAC ACLs, prefix-lists, route-maps, community and as-path lists, class-maps, policy-maps) and every recognised command that refers to them, each with `kind`, `name`, `node` and `loc`; references also carry `kinds` (every kind they can resolve to) and `usage` (for example `interface-filter`, `route-map-match`, `bgp-neighbor`). The engine builds it once per run, on the first call. Ask it `isDefined(kind, name)`, `definitionsOf()`, `referencesTo()`, `undefinedReferences(kinds?)` and `unusedDefinitions(kinds?)`. Names are compared exactly (IOS names are case-sensitive); a numbered ACL is the same object whichever syntax defines it. `unusedDefinitions()` is conservative: a name that appears on any other line (except comments, `description` and `remark`) counts as used. The table describes one file, so a snippet that uses objects defined elsewhere shows undefined references. The built-in rules `CISCO-REF-001` to `CISCO-REF-005` are built on it; see the TypeScript Rules page of the documentation site for an example.
+**Symbol table (experimental, Cisco IOS / IOS XE only).** `context.getSymbols()` returns the named objects the configuration defines (numbered and named IPv4 ACLs, IPv6 and MAC ACLs, prefix-lists, route-maps, community and as-path lists, class-maps, policy-maps) and every recognised command that refers to them, each with `kind`, `name`, `node` and `loc`; references also carry `kinds` (every kind they can resolve to) and `usage` (for example `interface-filter`, `route-map-match`, `bgp-neighbor`). The engine builds it once per configuration, on the first call. Ask it `isDefined(kind, name)`, `definitionsOf()`, `referencesTo()`, `undefinedReferences(kinds?)` and `unusedDefinitions(kinds?)`. Names are compared exactly (IOS names are case-sensitive); a numbered ACL is the same object whichever syntax defines it. `unusedDefinitions()` is conservative: a name that appears on any other line (except comments, `description` and `remark`) counts as used. The table describes one file, so a snippet that uses objects defined elsewhere shows undefined references. The built-in rules `CISCO-REF-001` to `CISCO-REF-005` are built on it; see the TypeScript Rules page of the documentation site for an example.
 
 **Limiting where a TypeScript rule runs.** A rule's `selector` matches a node at any depth, so a rule on `system` also runs on `groups <name> system`. A rule that judges only a top-level stanza, or only content outside some blocks, asks `ancestorsOf(ast, node)` from `@sentriflow/core` for the blocks that enclose the node, outermost first: `[]` for a top-level node, `undefined` when the node is not in that tree. Without `context.getAst`, judge the node you are given.
 
@@ -864,6 +865,8 @@ const isOutsideGroups = (node: ConfigNode, context: Context | undefined): boolea
   return outermost === undefined || outermost.id.trim().toLowerCase() !== 'groups';
 };
 ```
+
+**A rule that judges the whole configuration.** A rule with no selector runs on every node. A rule that judges the configuration as a whole (a setting that must appear somewhere, a count over all interfaces) sets `scope: 'config'` instead: the engine calls it once, at the first top-level statement, or at the node its `anchor(doc)` returns, and the rule reports from that node. A rule that should only see top-level statements sets `at: 'top'`. Read what the rule needs from `context.doc` (`topLevel()`, `byFirstWord()`, `parentOf()`, or a fact of your own made with `defineFact` and read with `doc.memo`), or through `documentOf(context)` when the check may be called without the engine. Do not keep a map keyed on the tree: the document already holds one value per configuration.
 
 ### Importing Helpers
 

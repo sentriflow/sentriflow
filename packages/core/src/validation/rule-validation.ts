@@ -47,6 +47,27 @@ export function validateRule(rule: unknown): string | null {
     return `Rule ${obj.id}: selectors is not an array of non-empty strings`;
   }
 
+  // Optional: scope, anchor and at (where the engine calls the rule)
+  if (obj.scope !== undefined && obj.scope !== 'node' && obj.scope !== 'config') {
+    return `Rule ${obj.id}: scope is not 'node' or 'config'`;
+  }
+  if (obj.at !== undefined && obj.at !== 'top') {
+    return `Rule ${obj.id}: at is not 'top'`;
+  }
+  if (obj.anchor !== undefined && typeof obj.anchor !== 'function') {
+    return `Rule ${obj.id}: anchor is not a function`;
+  }
+  if (obj.scope === 'config') {
+    const hasSelector =
+      (typeof obj.selector === 'string' && obj.selector.length > 0) ||
+      (Array.isArray(obj.selectors) && obj.selectors.length > 0);
+    if (hasSelector || obj.at !== undefined) {
+      return `Rule ${obj.id}: a rule with scope 'config' cannot have a selector or at`;
+    }
+  } else if (obj.anchor !== undefined) {
+    return `Rule ${obj.id}: anchor needs scope 'config'`;
+  }
+
   // Optional: vendor (string or array of valid vendors)
   if (obj.vendor !== undefined) {
     if (Array.isArray(obj.vendor)) {

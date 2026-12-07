@@ -91,6 +91,40 @@ describe('validateRule', () => {
     const rule = createTestRule({ vendor: ['cisco-ios', 'juniper-junos'] });
     expect(validateRule(rule)).toBeNull();
   });
+
+  it('accepts scope, anchor and at where they fit', () => {
+    expect(validateRule(createTestRule({ scope: 'node', selector: 'service', at: 'top' }))).toBeNull();
+    expect(validateRule(createTestRule({ scope: 'config', anchor: () => undefined }))).toBeNull();
+    expect(validateRule(createTestRule({ at: 'top' }))).toBeNull();
+  });
+
+  it('refuses a scope that is not node or config', () => {
+    expect(validateRule(createTestRule({ scope: 'file' }))).toBe("Rule NET-001: scope is not 'node' or 'config'");
+  });
+
+  it('refuses an at that is not top', () => {
+    expect(validateRule(createTestRule({ at: 'nested' }))).toBe("Rule NET-001: at is not 'top'");
+  });
+
+  it('refuses an anchor that is not a function', () => {
+    expect(validateRule(createTestRule({ scope: 'config', anchor: 'hostname' }))).toBe(
+      'Rule NET-001: anchor is not a function'
+    );
+  });
+
+  it('refuses a config-scope rule with a selector or at', () => {
+    const message = "Rule NET-001: a rule with scope 'config' cannot have a selector or at";
+    expect(validateRule(createTestRule({ scope: 'config', selector: 'hostname' }))).toBe(message);
+    expect(validateRule(createTestRule({ scope: 'config', selectors: ['hostname'] }))).toBe(message);
+    expect(validateRule(createTestRule({ scope: 'config', at: 'top' }))).toBe(message);
+  });
+
+  it('refuses an anchor without scope config', () => {
+    expect(validateRule(createTestRule({ anchor: () => undefined }))).toBe("Rule NET-001: anchor needs scope 'config'");
+    expect(validateRule(createTestRule({ scope: 'node', anchor: () => undefined }))).toBe(
+      "Rule NET-001: anchor needs scope 'config'"
+    );
+  });
 });
 
 describe('isValidRule', () => {
