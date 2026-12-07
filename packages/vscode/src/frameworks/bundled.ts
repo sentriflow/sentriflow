@@ -23,7 +23,7 @@ const BUILT_IN_RULES: ReadonlySet<IRule> = new Set(allRules);
 
 /**
  * True for a rule object of the built-in pack. The mappings were checked for
- * these rules only, so a custom rule or another extension's rule that reuses
+ * these rules only, so a custom rule that reuses
  * a mapped id has no related controls.
  */
 export function isBuiltInRule(rule: IRule): boolean {

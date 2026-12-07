@@ -538,7 +538,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   /**
    * The frameworks `packName`'s rules are related to: the bundled ones for the
    * built-in pack, none for any other. The mappings were checked for the
-   * built-in rules only, so a custom rule or another extension's rule that
+   * built-in rules only, so a custom rule that
    * reuses a mapped id goes under "No related controls".
    */
   private frameworksFor(packName: string): FrameworkIndex {
