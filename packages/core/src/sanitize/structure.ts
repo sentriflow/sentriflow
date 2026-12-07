@@ -6,6 +6,7 @@ import { lineSecretContexts, nestedSecretLines } from '../engine/secretMask';
 import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
 import type { FreeTextBlock } from '../parser/freeText';
+import { hasControlChar } from '../parser/controlChars';
 
 /** A line inside a free-text block of the parser. */
 export interface OpaqueLine {
@@ -15,6 +16,8 @@ export interface OpaqueLine {
   until?: string;
   /** On the last line of a banner: the line that opens it. */
   opened?: number;
+  /** The whole line is text: the opening line is not written as the parser read it. */
+  whole?: boolean;
 }
 
 export interface Structure {
@@ -36,16 +39,32 @@ const TEXT: OpaqueLine = { kind: 'text' };
 export const emptyStructure = (): Structure => ({ parents: new Map(), contexts: new Map(), nested: new Set(), opaque: new Map() });
 
 /**
+ * Whether the opening line of `block` holds a control character the parser removed before matching
+ * the vendor's definition (a raw Ctrl-C, which it reads as `^C`, aside): up to where its text starts,
+ * or anywhere on a line that a terminator line ends (all of it is statement, and a definition may
+ * match up to its end). Read as written, such a line may match no definition, or another one; its
+ * block's end is then not certain, so the last line is masked whole and never kept.
+ */
+const unsure = (block: FreeTextBlock, first: string): boolean => {
+  const opening = block.end === 'terminator' ? first : first.slice(0, block.head.start);
+  return hasControlChar(opening.includes('\u0003') ? opening.replaceAll('\u0003', '') : opening);
+};
+
+/**
  * How line `line` of `texts`, after the first of `node`'s block, is read: its body (`hex` or `text`),
  * or on its last line the text up to the delimiter, or a line that ends the block and stays.
  */
 const opaqueLine = (node: ConfigNode, block: FreeTextBlock, texts: readonly string[], line: number): OpaqueLine => {
   const body = block.content === 'hex' ? HEX : TEXT;
   if (line !== node.loc.endLine) return body;
+  const opened = node.loc.startLine;
+  const doubt = unsure(block, texts[opened] ?? '');
   if (block.end === 'delimiter') {
-    return block.content === 'hex' ? body : { kind: 'text', until: block.delimiter, opened: node.loc.startLine };
+    if (block.content === 'hex') return body;
+    // what follows the delimiter is still read as a statement
+    return doubt ? { kind: 'text', until: block.delimiter, opened, whole: true } : { kind: 'text', until: block.delimiter, opened };
   }
-  if (block.tailEnd === undefined) return body;
+  if (block.tailEnd === undefined || doubt) return body;
   // a line holding only the delimiter stays; so does the terminator line, when it is written as the
   // parser read it (a control character in it leaves it the block's body)
   return block.end === 'delimiter-line' || (texts[line] ?? '').trim() === block.delimiter ? KEEP : body;

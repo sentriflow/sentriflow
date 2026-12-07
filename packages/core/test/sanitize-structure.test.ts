@@ -117,6 +117,41 @@ const SHAPES: ReadonlyArray<readonly [string, string, string, string, string]> =
     "banner motd sftext-1\nsftext-2\nsftext-3\nhostname sfhost-1",
     "banner motd A\u3000Welcome\nline two\nAccess granted here\nhostname sfhost-1",
   ],
+  [
+    "a control character before the banner type word",
+    "cisco-ios",
+    "hostname R1\nbanner \u0001motd ^C\nHello\u0001 world ^C plain words here\nend\n",
+    "hostname sfhost-1\nbanner \u0001sftext-1\nsftext-2\nend\n",
+    "hostname sfhost-1\nbanner \u0001motd ^C\nHello\u0001 world ^C plain words here\nend\n",
+  ],
+  [
+    "an escape character before the banner type word, with a delimiter after text",
+    "cisco-ios",
+    "banner \u001bmotd ^C\nWelcome\nBye\u001b ^C internal note\n",
+    "banner \u001bsftext-1\nsftext-2\nsftext-3\n",
+    "banner \u001bmotd ^C\nWelcome\nBye\u001b ^C internal note\n",
+  ],
+  [
+    "a control character after the Arista banner keyword",
+    "arista-eos",
+    "banner\u0001 motd\nsecret text\nEOF\nhostname a1\n",
+    "banner\u0001 motd\nsftext-1\nsftext-2\nhostname sfhost-1\n",
+    "banner\u0001 motd\nsecret text\nEOF\nhostname sfhost-1\n",
+  ],
+  [
+    "a control character at the end of an Arista banner line",
+    "arista-eos",
+    "banner motd\u0007\nsecret text\nEOF\nhostname a1\n",
+    "banner sftext-1\nsftext-2\nsftext-3\nhostname sfhost-1\n",
+    "banner motd\u0007\nsecret text\nEOF\nhostname sfhost-1\n",
+  ],
+  [
+    "a control character before an AOS-CX banner type word",
+    "aruba-aoscx",
+    "banner \u0001motd $\nsecret text\n$\nhostname c1\n",
+    "banner \u0001sftext-1\nsftext-2\nsftext-3\nhostname sfhost-1\n",
+    "banner \u0001motd $\nsecret text\n$\nhostname sfhost-1\n",
+  ],
 ];
 
 describe('the sanitiser reads the parser free-text records', () => {
@@ -145,6 +180,15 @@ describe('the sanitiser reads the parser free-text records', () => {
     // a raw Ctrl-C opens the banner: the two characters ^C do not close it on the last line
     expect(plain.slice(1)).toEqual(['sftext-1', 'sftext-2 \u0003', 'hostname sfhost-1', '']);
     expect(kept.slice(1)).toEqual(['World', 'more ^C text \u0003', 'hostname sfhost-1', '']);
+  });
+
+  test('a control character inside a certificate keyword: the body and the quit line are masked as hex', () => {
+    // 0.18.0 read no definition on that line and masked the body as text, so it showed with kept text;
+    // the parser's record makes it a certificate body, masked in both modes
+    const input = 'crypto pki certificate chain TP\n certificate\u0001 ca 01\n  3082AB01 FFEE0102 03040506 0708090A\n  quit\nhostname r1\n';
+    const masked = 'crypto pki certificate chain TP\n certificate\u0001 ca 01\n  5f5f5f5f A08FF49B 6F772632 716C4306\n  SFsfuUSi4ofWyHyM\nhostname sfhost-1\n';
+    expect(sanitizeConfig(input, { vendorId: 'cisco-ios' }).text).toBe(masked);
+    expect(sanitizeConfig(input, { vendorId: 'cisco-ios', keepText: true }).text).toBe(masked);
   });
 
   test('a document without text has no free-text lines, whatever its nodes span', () => {

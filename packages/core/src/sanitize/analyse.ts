@@ -398,7 +398,7 @@ export class Analyser {
       if (opaque.kind === 'hex') claims.add(0, to, 'secret', 'hex');
       else if (opaque.kind === 'text') {
         const until = opaque.until === undefined ? -1 : delimiterAt(text, opaque.until, 0);
-        if (!this.#keepText) claims.add(0, Math.max(this.#textEnd(until, to), this.#ownTextEnd(opaque, text, to)), 'text', 'plain');
+        if (!this.#keepText) claims.add(0, opaque.whole ? to : Math.max(this.#textEnd(until, to), this.#ownTextEnd(opaque, text, to)), 'text', 'plain');
         // what follows the delimiter that ends the text is a statement, read as any statement line
         // (a `^C` delimiter may stand as a raw Ctrl-C, one character)
         if (opaque.until && until >= 0 && until < to) {
