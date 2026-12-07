@@ -523,6 +523,14 @@ export class IncrementalParser {
       }
     }
 
+    // A top-level statement right after a section may have left it by the
+    // vendor's blocks (ConfigNode.placedBy). The re-parsed lines start after
+    // that section and do not tell: their first line, above the edit, keeps
+    // its placement
+    const oldHead = oldAst[first]?.type === 'virtual_root' ? oldAst[first]?.children[0] : undefined;
+    const newHead = reparsed[0]?.type === 'virtual_root' ? reparsed[0].children[0] : undefined;
+    if (oldHead?.placedBy && newHead?.loc.startLine === oldHead.loc.startLine) newHead.placedBy = oldHead.placedBy;
+
     const before = oldAst.slice(0, firstIndex);
     // Top-level commands are grouped under one virtual root up to the next
     // section, so commands that now start the re-parsed lines (e.g. a section

@@ -419,26 +419,33 @@ describe('command lines and outputs', () => {
     for (const f of cross) expect(f.treeHashIgnoring?.words).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  test('diff-results --ignore words compares the hashes without words, and falls back to the full hash', () => {
+  test('diff-results --ignore compares the hashes without those fields, and falls back to the full hash', () => {
     const base = fileResults(engine, 'k', 'cisco-ios', 'hostname r1\n', undefined, true, 'words');
     // a side whose nodes hold words differs only in the full hash
     const head: FileResults = { ...base, treeHash: 'with-words' };
     expect(diffResults([base], [head], 'tree')).toEqual(['k - 0 tree']);
-    expect(diffResults([base], [head], 'tree', false, true)).toEqual([]);
-    expect(diffResults([base], [head], 'all', false, true)).toEqual([]);
+    expect(diffResults([base], [head], 'tree', false, 'words')).toEqual([]);
+    expect(diffResults([base], [head], 'all', false, 'words')).toEqual([]);
     // a tree that differs in anything else still differs
     const other: FileResults = { ...head, treeHashIgnoring: { words: 'other' } };
-    expect(diffResults([base], [other], 'tree', false, true)).toEqual(['k - 0 tree']);
+    expect(diffResults([base], [other], 'tree', false, 'words')).toEqual(['k - 0 tree']);
     // an output written without the flag (an engine with no words) is compared by its full hash
     const plain: FileResults = { key: 'k', vendor: base.vendor, inputFormat: base.inputFormat, treeHash: base.treeHashIgnoring?.words ?? '', warnings: base.warnings, results: base.results };
-    expect(diffResults([base], [plain], 'tree', false, true)).toEqual([]);
-    expect(diffResults([plain], [head], 'tree', false, true)).toEqual([]);
-    expect(diffResults([plain], [{ ...plain, treeHash: 'x' }], 'tree', false, true)).toEqual(['k - 0 tree']);
+    expect(diffResults([base], [plain], 'tree', false, 'words')).toEqual([]);
+    expect(diffResults([plain], [head], 'tree', false, 'words')).toEqual([]);
+    expect(diffResults([plain], [{ ...plain, treeHash: 'x' }], 'tree', false, 'words')).toEqual(['k - 0 tree']);
     // the verdict of a words-blind comparison of equal trees is identical
     expect(diffVerdict([base], [head], 0).code).toBe(0);
+    // a list of fields reads the hash keyed by that list, as full-results.ts writes it
+    const listed: FileResults = { ...base, treeHash: 'with-block', treeHashIgnoring: { 'block,placedBy': base.treeHash } };
+    expect(diffResults([base], [listed], 'tree', false, 'block,placedBy')).toEqual([]);
+    expect(diffResults([base], [listed], 'tree', false, 'words')).toEqual(['k - 0 tree']);
+    expect(diffResults([base], [{ ...listed, treeHashIgnoring: { 'block,placedBy': 'other' } }], 'tree', false, 'block,placedBy')).toEqual(['k - 0 tree']);
     // arguments
-    expect(parseDiffArgs(['a', 'b', '--ignore', 'words'])).toEqual({ a: 'a', b: 'b', fields: 'all', respaced: false, ignoreWords: true });
-    expect(parseDiffArgs(['a', 'b']).ignoreWords).toBeUndefined();
+    expect(parseDiffArgs(['a', 'b', '--ignore', 'words'])).toEqual({ a: 'a', b: 'b', fields: 'all', respaced: false, ignore: 'words' });
+    expect(parseDiffArgs(['a', 'b', '--ignore', 'block,placedBy']).ignore).toBe('block,placedBy');
+    expect(parseDiffArgs(['a', 'b']).ignore).toBeUndefined();
+    expect(() => parseDiffArgs(['a', 'b', '--ignore', 'block,params'])).toThrow(DiffArgsError);
     expect(() => parseDiffArgs(['a', 'b', '--ignore', 'params'])).toThrow(DiffArgsError);
     expect(() => parseDiffArgs(['a', 'b', '--ignore'])).toThrow(DiffArgsError);
   });

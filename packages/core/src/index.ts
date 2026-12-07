@@ -10,7 +10,7 @@ export * from './parser/vendors';
 export * from './engine/Runner';
 export * from './engine/RuleExecutor';
 export { ancestorsOf } from './engine/ancestors';
-export { ConfigDocument, defineFact, documentOf, type Fact, type ConfigDocumentInit } from './engine/document';
+export { ConfigDocument, defineFact, documentOf, type Fact, type ConfigDocumentInit, type Hierarchy } from './engine/document';
 export { scan, scanDocument, RuleSet, type RuleSource, type ScanOptions, type ScanResult, type ScanSuppressions } from './scan';
 export { SECRET_MASK, maskSecretText, maskSecretWords, maskSecretParams, secretValueOffset } from './engine/secretMask';
 export type { SecretLineContext } from './engine/secretMask';

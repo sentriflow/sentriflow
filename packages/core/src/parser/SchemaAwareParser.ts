@@ -975,6 +975,8 @@ export class SchemaAwareParser {
         blockStarterDepth,
       };
       const newNode = this.createConfigNode(modifiedLine, newNodeType);
+      // Whether the line left a section that indentation alone would have kept it in (leavesSection)
+      let leftBySchema = false;
 
       if (parentStack.length >= MAX_NESTING_DEPTH) {
         while (parentStack.length >= MAX_NESTING_DEPTH) {
@@ -1014,7 +1016,9 @@ export class SchemaAwareParser {
         } else {
           if (topOfStack.type === 'section') {
             const oneLiner = (section: ConfigNode): boolean => isOneLiner(section, currentLine);
-            if (!leavesSection(topOfStack, currentLine.indent, oneLiner)) break;
+            const left = leavesSection(topOfStack, currentLine.indent, oneLiner, indentedKinds.size > 0);
+            if (!left) break;
+            if (left === 'schema') leftBySchema = true;
             parentStack.pop();
           } else if (currentLine.indent <= topOfStack.indent) {
             parentStack.pop();
@@ -1025,6 +1029,15 @@ export class SchemaAwareParser {
       }
 
       const currentParent = parentStack.at(-1);
+
+      // Block-starter knowledge, not indentation, placed the line: it is kept
+      // in a section whose header is indented no less (flat text), or it left
+      // a section that indentation would have kept it in. A block ender goes
+      // where the block it closes puts it, which is syntax
+      const keptFlat = currentParent !== undefined && !currentLine.isBlockEnder && currentLine.indent <= currentParent.indent;
+      if (leftBySchema || keptFlat) {
+        newNode.placedBy = 'schema';
+      }
 
       if (currentParent) {
         currentParent.children.push(newNode);
@@ -1271,7 +1284,13 @@ function enclosingSection(parentStack: readonly ConfigNode[], indent: number): C
 
 /**
  * Whether a command line at `indent` that follows `section` (or its last
- * child) is outside the section.
+ * child) is outside the section: false when it is inside, else what decided
+ * it (see ConfigNode.placedBy). It is `indentation` when indentation alone
+ * says so: the section's children are indented deeper than its header, the
+ * header is indented, or the section has no children in text laid out by
+ * indentation (`indented`). It is `schema` when the vendor's blocks decided
+ * it (`oneLiner`) for a section whose body is not indented: one with
+ * children, or any in flattened text.
  *
  * Flattened text (lines without indentation, see the *-flat fixtures) has
  * nothing but block starters to go by, so a section keeps the commands after
@@ -1291,12 +1310,14 @@ function enclosingSection(parentStack: readonly ConfigNode[], indent: number): C
 function leavesSection(
   section: ConfigNode,
   indent: number,
-  oneLiner: (section: ConfigNode) => boolean
-): boolean {
+  oneLiner: (section: ConfigNode) => boolean,
+  indented: boolean
+): false | 'indentation' | 'schema' {
   if (indent > section.indent) return false;
   const firstChild = section.children[0];
-  if (firstChild ? firstChild.indent > section.indent : section.indent > 0) return true;
-  return oneLiner(section);
+  if (firstChild ? firstChild.indent > section.indent : section.indent > 0) return 'indentation';
+  if (!oneLiner(section)) return false;
+  return firstChild || !indented ? 'schema' : 'indentation';
 }
 
 /** The lines of a brace-vendor configuration classified by scanSetCommands. */

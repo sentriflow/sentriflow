@@ -97,4 +97,17 @@ export interface ConfigNode {
      * builds by hand unless it sets it.
      */
     block?: FreeTextBlock;
+
+    /**
+     * `'schema'` on a statement the parser placed by its knowledge of the
+     * vendor's blocks where indentation did not place it: in text read by
+     * indentation, a statement kept in a section although it is indented no
+     * deeper than the section's header (flat text), and a statement that left
+     * a section whose body is not indented because the vendor's definition
+     * of that block does not take it or the statement exists only at the top
+     * level. Absent where indentation, braces, `set` paths, XML or full paths
+     * placed the statement, and on a line that closes a block.
+     * `ConfigDocument.hierarchy()` and `uncertainTopLevel(node)` read it.
+     */
+    placedBy?: 'schema';
 }

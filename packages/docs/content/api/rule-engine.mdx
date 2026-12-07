@@ -176,6 +176,24 @@ Built-in facts:
 | `parentOf(node)` | The node's parent: `null` for a root, `undefined` for a node that is not in the tree |
 | `enclosing(node)` | The nearest parent that is not a `virtual_root` |
 | `ancestors(node)` | The enclosing blocks, outermost first (what `ancestorsOf` returns) |
+| `hierarchy()` | How the statements were placed in the tree: `'explicit'`, `'indentation'`, `'schema'` or `'mixed'` (see below) |
+| `uncertainTopLevel(node)` | Whether the parser guessed the node's level from its knowledge of the vendor's blocks (see below) |
+
+`hierarchy()` is `'explicit'` for brace, `set`, XML and full-path input, where the syntax says where every statement belongs. For text read by indentation it is `'indentation'` when indentation placed every statement, `'schema'` when the parser placed some statements by what it knows of the vendor's blocks and no line is indented under another (flat text, such as a configuration copied without its indentation), and `'mixed'` when it did both. A document without its input format, such as `ConfigDocument.of(roots)`, is read from its nodes the same way. The statements placed that way carry `placedBy: 'schema'` (see [ConfigNode](/api/config-node#placedby)).
+
+`uncertainTopLevel(node)` is true for such a statement when its level is a guess: a top-level statement right after a section, which may belong to that section, or a statement kept in a top-level block although it is indented no deeper than the block's header, which may be top level. It is false for every other node and for a node that is not in the tree. A rule that judges whether a statement is at the top level can treat these as either:
+
+```typescript
+import { ConfigDocument, SchemaAwareParser, getVendor } from '@sentriflow/core';
+
+const text = 'line vty 0 4\nexec-timeout 5 0\nservice password-encryption\n';
+const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
+const doc = ConfigDocument.from({ roots: parser.parse(text), text, inputFormat: parser.getInputFormat() });
+doc.hierarchy(); // 'schema'
+const service = doc.byFirstWord('service')[0]!;
+doc.isTopLevel(service); // false: the parser kept it in `line vty 0 4`
+doc.uncertainTopLevel(service); // true: it may be top level
+```
 
 A rule family adds its own fact with `defineFact`. Define it once, at module level: a fact is identified by its object, and its name, `<family>/<what>`, is for reading.
 

@@ -29,7 +29,7 @@
  * `--ignore <fields>` (a comma list of `words`, `block` and `placedBy`) also records each tree's hash with
  * those fields of every node left out, keyed by the list as given (`treeHashIgnoring.words`,
  * `treeHashIgnoring.block`), to compare trees with an engine whose nodes do not have them
- * (`diff-results.ts --ignore words` reads `treeHashIgnoring.words`); with `--files` it writes those hashes
+ * (`diff-results.ts --ignore <fields>`, with the same list, reads them); with `--files` it writes those hashes
  * instead.
  *
  * `--via scan` takes each file's results from the engine's `scan()` (vendor given, suppressions off,
