@@ -304,7 +304,7 @@ line.words[1];        // { text: 'Uplink to  core', start: 15, end: 32, quoted: 
 paramsOf(line.words); // ['description', 'Uplink to  core']
 ```
 
-**Quotes.** A `"` or `'` outside a quoted string opens one, which runs to the next copy of the same character. There are no escapes, and the other quote character inside is plain text (`"it's"` is the word `it's`). A quote left open runs to the end of the line. A quote can open in the middle of a word: `a"b c"d` is one word, `ab cd`. A word made only of quotes (`""`) has empty `text`, so it is not a parameter.
+**Quotes.** A quote opens a quoted string at the start of a word or after punctuation (`name="a b"` is the word `name=a b`), and the string runs to the next copy of the same character. There are no escapes, and the other quote character inside is plain text (`"it's"` is the word `it's`). A quote left open runs to the end of the line. A quote right after a letter, a digit, a backslash or another such quote is a character of its word, and once a word holds one, its later quotes are characters too: `l'admin` and `19"` are words, and `a"b c"d` is the two words `a"b` and `c"d`. A word made only of quotes (`""`) has empty `text`, so it is not a parameter.
 
 **Separators.** Outside quotes, words are separated by space, tab, line feed, carriage return and the Unicode spaces that `sanitizeText` replaces (U+00A0, U+2000 to U+200A, U+202F, U+205F and U+3000). Control characters are skipped and do not end a word. U+1680, U+2028, U+2029 and U+FEFF are part of a word when they stand between words; at either end of a line they are trimmed.
 
