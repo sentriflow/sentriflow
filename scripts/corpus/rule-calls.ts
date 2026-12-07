@@ -37,6 +37,8 @@ export interface RuleCallCount extends CallCount {
 
 export interface CallStats {
   files: number;
+  /** Files left out because their parse threw. */
+  skipped: number;
   nodes: number;
   total: CallCount;
   withSelector: CallCount;
@@ -96,6 +98,7 @@ export async function ruleCalls(root: string, source: CallSource, options: CallO
   const toResults = engine.core.toRuleResults;
   const stats: CallStats = {
     files: 0,
+    skipped: 0,
     nodes: 0,
     total: none(),
     withSelector: none(),
@@ -155,6 +158,7 @@ export async function ruleCalls(root: string, source: CallSource, options: CallO
     try {
       ast = parser.parse(file.text);
     } catch {
+      stats.skipped++;
       continue;
     }
     vendor = file.vendor;
@@ -179,38 +183,71 @@ const withoutScope = (rule: IRule): IRule => {
   return copy as unknown as IRule;
 };
 
+export interface EquivalenceReport {
+  /** One line per difference: the file key and the rule id. */
+  differences: string[];
+  /** Config-scope rules compared (distinct ids). */
+  rules: number;
+  /** Files compared (a parse that threw is left out). */
+  files: number;
+}
+
 /**
- * For each file, the engine's results for the config-scope rules against the results of the same rules with
- * `scope` and `anchor` removed (so the rule runs on every node it matched before). One line per difference:
- * the file key and the rule id.
+ * For each file, what the config-scope rules return under the engine against what the same rules return
+ * with `scope` and `anchor` removed (so each runs on every node it matched before). Every result a rule
+ * returns is compared, keyed by the rule that produced it, whatever its `ruleId` says.
  */
-export async function scopeEquivalence(root: string, source: CallSource, options: CallOptions = {}): Promise<string[]> {
+export async function scopeEquivalenceReport(
+  root: string,
+  source: CallSource,
+  options: CallOptions = {}
+): Promise<EquivalenceReport> {
   const engine = await loadEngine(root);
-  const out: string[] = [];
+  const report: EquivalenceReport = { differences: [], rules: 0, files: 0 };
+  const ids = new Set<string>();
   for (const file of sourceFilesOf(engine, source)) {
     const rules = rulesFor(engine, file.vendor, options).filter(isConfigScope);
     if (rules.length === 0) continue;
-    const run = (list: IRule[]): Map<string, string[]> => {
+    const run = (list: IRule[]): Map<IRule, string[]> | null => {
       const parser = new engine.core.SchemaAwareParser({ vendor: engine.core.getVendor(file.vendor) });
-      const byRule = new Map<string, string[]>(rules.map((r) => [r.id, []]));
       let ast: ConfigNode[];
       try {
         ast = parser.parse(file.text);
       } catch {
-        return byRule;
+        return null;
       }
-      for (const r of new engine.core.RuleEngine().run(ast, list)) {
-        (byRule.get(r.ruleId) ?? []).push(JSON.stringify([r.passed, r.level, r.loc ?? null, r.nodeId, r.message]));
-      }
-      return byRule;
+      const returned = new Map<IRule, string[]>();
+      const tagged = list.map((r, i) => ({
+        ...r,
+        check: (node: ConfigNode, context: Parameters<IRule['check']>[1]) => {
+          const out = r.check(node, context);
+          const bucket = returned.get(rules[i] as IRule) ?? [];
+          returned.set(rules[i] as IRule, bucket);
+          for (const x of engine.core.toRuleResults(out)) bucket.push(JSON.stringify(x));
+          return out;
+        },
+      }));
+      new engine.core.RuleEngine().run(ast, tagged);
+      return returned;
     };
     const scoped = run(rules);
     const plain = run(rules.map(withoutScope));
+    if (!scoped || !plain) continue;
+    report.files++;
     for (const rule of rules) {
-      if (JSON.stringify(scoped.get(rule.id)) !== JSON.stringify(plain.get(rule.id))) out.push(`${file.key} ${rule.id}`);
+      ids.add(rule.id);
+      if (JSON.stringify(scoped.get(rule) ?? []) !== JSON.stringify(plain.get(rule) ?? [])) {
+        report.differences.push(`${file.key} ${rule.id}`);
+      }
     }
   }
-  return out;
+  report.rules = ids.size;
+  return report;
+}
+
+/** The differences of {@link scopeEquivalenceReport}: one line per file key and rule id. */
+export async function scopeEquivalence(root: string, source: CallSource, options: CallOptions = {}): Promise<string[]> {
+  return (await scopeEquivalenceReport(root, source, options)).differences;
 }
 
 /** Selector-less rules without a scope whose results never came from more than one node of a file. */
@@ -257,28 +294,28 @@ const line = (s: CallStats): string =>
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   if (args.equivalence) {
-    const engine = await loadEngine(args.root);
-    const diffs = await scopeEquivalence(args.root, args.source);
-    if (diffs.length > 0) {
-      for (const d of diffs) console.log(d);
+    const report = await scopeEquivalenceReport(args.root, args.source);
+    if (report.differences.length > 0) {
+      for (const d of report.differences) console.log(d);
       process.exit(1);
     }
-    const rules = new Set<string>();
-    for (const list of engine.rulesByVendor.values()) for (const r of list) if (isConfigScope(r)) rules.add(r.id);
-    const stats = await ruleCalls(args.root, args.source);
-    console.log(`equivalent: ${rules.size} config-scope rules, ${stats.files} files`);
+    console.log(`equivalent: ${report.rules} config-scope rules, ${report.files} files`);
     return;
   }
   const stats = await ruleCalls(args.root, args.source);
   if (args.json) await Bun.write(args.json, `${JSON.stringify(stats, null, 2)}\n`);
   if (args.candidates) {
-    for (const id of candidates(stats)) console.log(id);
+    for (const id of candidates(stats)) {
+      const r = stats.perRule[id];
+      console.log(r && r.calls === r.empty ? `${id} (no result on this corpus)` : id);
+    }
     return;
   }
   console.log(line(stats));
   for (const [vendor, c] of Object.entries(stats.byVendor).sort(([a], [b]) => (a < b ? -1 : 1))) {
     console.log(`${vendor} calls ${c.calls} empty ${c.empty}`);
   }
+  console.log(`skipped ${stats.skipped} files (parse threw)`);
 }
 
 if (import.meta.main) {
