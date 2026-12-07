@@ -14,7 +14,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import type { ConfigNode, IRule } from '@sentriflow/core';
 import * as secretMask from '../../packages/core/src/engine/secretMask';
-import { diffEntries, diffResults, diffVerdict, parseDiffArgs } from '../../scripts/corpus/diff-results';
+import { DiffArgsError, diffEntries, diffResults, diffVerdict, parseDiffArgs } from '../../scripts/corpus/diff-results';
 import {
   CROSS_VENDOR_STEP,
   FullResultsError,
@@ -378,6 +378,69 @@ describe('command lines and outputs', () => {
       }
     }
     expect(diffResults([ok], [ok], 'all')).toEqual([]);
+  });
+
+  test('--ignore words hashes the tree without the nodes\' words, and the diff compares those hashes', async () => {
+    const text = 'hostname r1\ninterface GigabitEthernet1\n description Uplink to  core\n shutdown\n';
+    const stripWords = (n: { words?: unknown; children: { children: unknown[] }[] }): void => {
+      delete n.words;
+      for (const c of n.children) stripWords(c as Parameters<typeof stripWords>[0]);
+    };
+    const parsed = parseFile(engine, 'cisco-ios', text);
+    const copy = JSON.parse(JSON.stringify(parsed.ast)) as Parameters<typeof stripWords>[0][];
+    copy.forEach(stripWords);
+    const expected = createHash('sha256').update(JSON.stringify(copy)).digest('hex');
+    const withIgnore = fileResults(engine, 'k', 'cisco-ios', text, undefined, true, 'words');
+    // the hash with the words left out is the hash of the tree built without them, and not the full one
+    expect(withIgnore.treeHashIgnoring).toEqual({ words: expected });
+    expect(expected).not.toBe(withIgnore.treeHash);
+    expect(withIgnore.treeHash).toBe(treeHashOf(parsed));
+    // without the flag the field is absent, and it survives the JSON lines
+    expect(fileResults(engine, 'k', 'cisco-ios', text).treeHashIgnoring).toBeUndefined();
+    expect(fromJsonl(toJsonl([withIgnore]))).toEqual([withIgnore]);
+    // --files writes the hashes without words instead of the full ones
+    const dir = mkdtempSync(join(tmpdir(), 'full-results-ignore-'));
+    try {
+      mkdirSync(join(dir, 'cisco-ios'));
+      writeFileSync(join(dir, 'cisco-ios', 'a.txt'), text);
+      expect(await treeHashes(REPO_ROOT, dir, 'words')).toEqual({ 'cisco-ios/a.txt': expected });
+      expect(await treeHashes(REPO_ROOT, dir)).toEqual({ 'cisco-ios/a.txt': treeHashOf(parsed) });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // arguments: only words is accepted, with --files too
+    expect(parseFullResultsArgs(['--out', 'x.jsonl', '--ignore', 'words']).ignore).toBe('words');
+    expect(parseFullResultsArgs(['--files', 'd', '--ignore', 'words']).ignore).toBe('words');
+    expect(parseFullResultsArgs(['--out', 'x.jsonl']).ignore).toBeUndefined();
+    expect(() => parseFullResultsArgs(['--out', 'x.jsonl', '--ignore', 'params'])).toThrow(FullResultsError);
+    // cross-vendor trees leave the words out too
+    const cross = crossVendorResults(engine, fixtures.slice(0, 1), undefined, 'words');
+    expect(cross.length).toBeGreaterThan(0);
+    for (const f of cross) expect(f.treeHashIgnoring?.words).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test('diff-results --ignore words compares the hashes without words, and falls back to the full hash', () => {
+    const base = fileResults(engine, 'k', 'cisco-ios', 'hostname r1\n', undefined, true, 'words');
+    // a side whose nodes hold words differs only in the full hash
+    const head: FileResults = { ...base, treeHash: 'with-words' };
+    expect(diffResults([base], [head], 'tree')).toEqual(['k - 0 tree']);
+    expect(diffResults([base], [head], 'tree', false, true)).toEqual([]);
+    expect(diffResults([base], [head], 'all', false, true)).toEqual([]);
+    // a tree that differs in anything else still differs
+    const other: FileResults = { ...head, treeHashIgnoring: { words: 'other' } };
+    expect(diffResults([base], [other], 'tree', false, true)).toEqual(['k - 0 tree']);
+    // an output written without the flag (an engine with no words) is compared by its full hash
+    const plain: FileResults = { key: 'k', vendor: base.vendor, inputFormat: base.inputFormat, treeHash: base.treeHashIgnoring?.words ?? '', warnings: base.warnings, results: base.results };
+    expect(diffResults([base], [plain], 'tree', false, true)).toEqual([]);
+    expect(diffResults([plain], [head], 'tree', false, true)).toEqual([]);
+    expect(diffResults([plain], [{ ...plain, treeHash: 'x' }], 'tree', false, true)).toEqual(['k - 0 tree']);
+    // the verdict of a words-blind comparison of equal trees is identical
+    expect(diffVerdict([base], [head], 0).code).toBe(0);
+    // arguments
+    expect(parseDiffArgs(['a', 'b', '--ignore', 'words'])).toEqual({ a: 'a', b: 'b', fields: 'all', respaced: false, ignoreWords: true });
+    expect(parseDiffArgs(['a', 'b']).ignoreWords).toBeUndefined();
+    expect(() => parseDiffArgs(['a', 'b', '--ignore', 'params'])).toThrow(DiffArgsError);
+    expect(() => parseDiffArgs(['a', 'b', '--ignore'])).toThrow(DiffArgsError);
   });
 
   test('mask-diff classes', () => {
