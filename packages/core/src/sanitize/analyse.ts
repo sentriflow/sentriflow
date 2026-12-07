@@ -211,7 +211,7 @@ interface OpenValue {
  * The analysis of two readings of the same lines joined: every range either claims is claimed. A claim
  * of the second reading that meets none of the first's is added. One that meets some of them replaces
  * them, as one claim over all of their ranges and its own, with its category (as plain text when the
- * range is more than its own): the line is replaced as
+ * range is more than its own), or as a secret when any claim it takes in is one: the line is replaced as
  * the second reading would replace it, so the gaps between the first reading's claims are not filled
  * with claims of their own and the output keeps one placeholder per value. A value collected by either
  * is collected; a word is a configuration word only when both readings say so. Used for a quote inside
@@ -229,10 +229,7 @@ export const joinAnalyses = (texts: readonly string[], first: Analysis, second: 
       continue;
     }
     let joined: Claim[] = [...(list ?? [])];
-    // the second reading's secrets first: a claim joined later that meets one gives the range its own
-    // category, so where a secret and another claim of the second reading meet, the other one names it
-    const ordered = [...other.filter((c) => SECRET_CATEGORIES.includes(c.category)), ...other.filter((c) => !SECRET_CATEGORIES.includes(c.category))];
-    for (const c of ordered) {
+    for (const c of other) {
       // the claims it meets: claims of one line never overlap, so these and its own range make one range
       const met = joined.filter((d) => d.start < c.end && c.start < d.end);
       let start = c.start;
@@ -243,7 +240,10 @@ export const joinAnalyses = (texts: readonly string[], first: Analysis, second: 
       }
       joined = joined.filter((d) => !met.includes(d));
       const whole = start === c.start && end === c.end;
-      joined.push({ start, end, category: c.category, how: met.length === 0 || whole ? c.how : 'plain' });
+      // a range that holds a secret claim of either reading is a secret, replaced as plain text
+      const secret = SECRET_CATEGORIES.includes(c.category) ? undefined : met.find((d) => SECRET_CATEGORIES.includes(d.category));
+      if (secret) joined.push({ start, end, category: secret.category, how: 'plain' });
+      else joined.push({ start, end, category: c.category, how: met.length === 0 || whole ? c.how : 'plain' });
     }
     claims[i] = new LineClaims(texts[i] ?? '', joined.sort((a, b) => a.start - b.start)).list;
   }

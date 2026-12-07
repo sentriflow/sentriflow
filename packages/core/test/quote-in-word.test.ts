@@ -392,10 +392,17 @@ describe('sanitizeConfig reads a quote inside a word both ways', () => {
     expect(out.spans.map((s) => s.category)).toEqual(['secret']);
   });
 
-  test("the other reading's secrets are joined first, so another of its claims that meets one names the range", () => {
+  test('a joined range that holds a secret claim is a secret, whichever claim is joined last', () => {
     // the lexer reading claims `://r:w@` as text; the other reading `r` as an account and `w` as a secret
     const out = sanitizeConfig("e' comment ://r:w@\n", { vendorId: 'extreme-voss' });
-    expect(out.text).toBe("e' comment sfuser-1\n");
-    expect(out.spans.map((s) => s.category)).toEqual(['account']);
+    expect(out.text).toBe("e' comment sfsecret-1\n");
+    expect(out.spans.map((s) => s.category)).toEqual(['secret']);
+  });
+
+  test('a claim joined after a secret it meets keeps the range a secret', () => {
+    // a user name claim of the other reading meets a secret claim already joined: the range stays a secret
+    const out = sanitizeConfig("mgt-config users l' secret 'd t\n", { vendorId: 'paloalto-panos' });
+    expect(out.text).toBe('mgt-config users sfsecret-1\n');
+    expect(out.spans.map((s) => s.category)).toEqual(['secret']);
   });
 });
