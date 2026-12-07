@@ -1,6 +1,7 @@
 // packages/core/test/rule-executor.test.ts
 
 import { describe, expect, test, beforeEach } from 'bun:test';
+import { lexLine } from '../src';
 import { RuleExecutor } from '../src/engine/RuleExecutor';
 import { RuleEngine } from '../src/engine/Runner';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
@@ -21,6 +22,7 @@ describe('RuleExecutor', () => {
     type: 'command',
     rawText: id,
     params: id.split(' '),
+    words: lexLine(id).words,
     children: [],
     source: 'base',
     loc: { startLine: 0, endLine: 0 },

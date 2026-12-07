@@ -22,9 +22,9 @@ import {
     VyOSSchema,
     ArubaAOSCXSchema,
 } from '@sentriflow/core';
-import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
+import type { ConfigNode, IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { CiscoSecretStorage, NxosSecretStorage, allCiscoRules } from '../src/cisco/ios-rules';
-import { isPlaceholderSecret, maskSecretParams, maskSecretText, NUMBER, quotedParams, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
+import { isPlaceholderSecret, maskSecretParams, maskSecretText, NUMBER, quotedOwnWords, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
 import { JunosSecretStorage } from '../src/juniper/junos-rules';
 import { HuaweiSecretStorage } from '../src/huawei/vrp-rules';
 import { NokiaSecretStorage } from '../src/nokia/sros-rules';
@@ -923,10 +923,51 @@ describe('fail-closed masking helpers', () => {
         expect(secretValueEnd(['secret', 'x', 'port', 'abc'], 1, trailers)).toBe(4);
     });
 
-    test('quotedParams splits like parseParameters', () => {
-        expect(quotedParams('secret "a b" c')).toEqual([false, true, false]);
-        expect(quotedParams('secret "" x')).toEqual([false, false]);
-        expect(quotedParams('key "ab\\" cd"')).toEqual([false, true, false]);
+    /** The first statement of `text` parsed as `vendor` (IOS by default), wrappers skipped. */
+    const statementOf = (text: string, vendor?: VendorSchema): ConfigNode => {
+        const first = (vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser()).parse(text)[0];
+        const node = first?.type === 'virtual_root' ? first.children[0] : first;
+        if (!node) throw new Error('no statement');
+        return node;
+    };
+    /** `quotedOwnWords` of a statement's own words, one flag per parameter. */
+    const quotedFlags = (node: ConfigNode): boolean[] => node.params.map((_, i) => quotedOwnWords(node, 0)(i));
+
+    test('quotedOwnWords splits like the parameters (it reads the node\'s words)', () => {
+        expect(quotedFlags(statementOf('secret "a b" c'))).toEqual([false, true, false]);
+        expect(quotedFlags(statementOf('secret "" x'))).toEqual([false, false]);
+        expect(quotedFlags(statementOf('key "ab\\" cd"'))).toEqual([false, true, false]);
+    });
+
+    test('quotedOwnWords reads the node\'s words', () => {
+        // a quoted first word
+        expect(quotedFlags(statementOf('"my key" secret x'))).toEqual([true, false, false]);
+        // an empty quoted word before a value is not a parameter: the flags stay aligned
+        const empty = statementOf('authentication-key "" "S3cret Example"');
+        expect(empty.params).toEqual(['authentication-key', 'S3cret Example']);
+        expect(quotedFlags(empty)).toEqual([false, true]);
+        // a word with a quote inside is one unquoted word
+        expect(quotedFlags(statementOf("secret l'admin x"))).toEqual([false, false, false]);
+        // own words are counted from `own`
+        expect(quotedOwnWords(empty, 3)(4)).toBe(true);
+        expect(quotedOwnWords(empty, 3)(3)).toBe(false);
+        // a statement rebuilt from set input: words of its own text
+        const set = new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(
+            'set system radius-server 192.0.2.1 secret "S3cret Example"\n'
+        );
+        const leaf = (function find(nodes: readonly ConfigNode[]): ConfigNode | undefined {
+            for (const n of nodes) {
+                if (n.params[0] === 'secret') return n;
+                const hit = find(n.children);
+                if (hit) return hit;
+            }
+            return undefined;
+        })(set);
+        expect(leaf?.params).toEqual(['secret', 'S3cret Example']);
+        if (leaf) expect(quotedFlags(leaf)).toEqual([false, true]);
+        // words that do not line up with the parameters: every word counts as quoted
+        const handBuilt: ConfigNode = { ...empty, words: [] };
+        expect(quotedFlags(handBuilt)).toEqual([true, true]);
     });
 
     test('maskSecretText masks after the first secret keyword and keeps storage types', () => {

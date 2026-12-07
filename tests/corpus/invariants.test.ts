@@ -7,6 +7,7 @@
 // A failure prints keys, line numbers, rule ids and shapes; never configuration text.
 
 import { describe, expect, test } from 'bun:test';
+import { lexLine } from '@sentriflow/core';
 import { createHash } from 'crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -79,6 +80,7 @@ const node = (id: string, line: number, children: ConfigNode[] = [], rawText = i
   type: children.length > 0 ? 'section' : 'command',
   rawText,
   params: id.split(' '),
+  words: lexLine(id).words,
   children,
   source: 'base',
   loc: { startLine: line, endLine: line },

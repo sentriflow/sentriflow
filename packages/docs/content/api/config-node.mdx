@@ -25,6 +25,9 @@ interface ConfigNode {
   /** Command parameters (split by whitespace) */
   params: string[];
 
+  /** The words of the line, with quotes and offsets (see words below) */
+  words: Word[];
+
   /** Child nodes (for sections) */
   children: ConfigNode[];
 
@@ -67,6 +70,8 @@ node.id === 'ip address 192.168.1.1 255.255.255.0'
 
 Each run of spaces and tabs outside quoted strings is one space in `id`: a line written with two spaces between `ip` and `address`, or with a tab, still has the `id` `ip address 192.168.1.1 255.255.255.0`. A quoted string keeps its spacing, and `rawText` keeps the line as written.
 
+`id` derives from the same reading of the line as [`words`](#words): the lexer gives both.
+
 ### type
 
 The node type:
@@ -89,6 +94,39 @@ node.params // ['ip', 'address', '192.168.1.1', '255.255.255.0']
 // For "interface GigabitEthernet0/0"
 node.params // ['interface', 'GigabitEthernet0/0']
 ```
+
+`params` derives from [`words`](#words): it is the `text` of each word, with empty words (`""`) left out.
+
+### words
+
+The words of the statement's line, read once by the lexer (`lexLine`, see the [parser API](/api/parser)):
+
+```typescript
+interface Word {
+  /** The word with its quote characters removed */
+  text: string;
+  /** Offset of the word's first character (an opening quote included) */
+  start: number;
+  /** Offset after the word's last character (a closing quote included) */
+  end: number;
+  /** The word starts with a quote */
+  quoted: boolean;
+}
+
+// For ' description "core uplink" 2'
+node.words
+// [{ text: 'description', start: 1, end: 12, quoted: false },
+//  { text: 'core uplink', start: 13, end: 26, quoted: true },
+//  { text: '2', start: 27, end: 28, quoted: false }]
+```
+
+`quoted` tells a value written in quotes from the same text written bare, which `params` cannot show. A quote inside a word (`l'admin`) is a character of the word, not the start of a quoted string. An empty quoted word (`""`) is a word with empty `text`.
+
+The offsets index `rawText`: for an indented line they count the indentation, and for a free-text block such as a banner they index its first line. A statement rebuilt from `set` or XML input has as `rawText` the line that introduced it, written in another form, so its offsets index `id` instead. A `virtual_root` has one word, `virtual_root`.
+
+<Callout type="info">
+  `words` is required. Code that builds `ConfigNode` objects by hand, such as a rule pack or a test, must set it, for example with `lexLine(id).words`.
+</Callout>
 
 ### children
 

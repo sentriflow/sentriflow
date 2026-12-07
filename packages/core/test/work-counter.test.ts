@@ -5,6 +5,7 @@
 // the counted tree must behave like the tree it wraps.
 
 import { describe, expect, test } from 'bun:test';
+import { lexLine } from '../src';
 import type { ConfigNode } from '../src';
 import { countBuiltinWork, countingTree, expectLinearWork } from './helpers/work-counter';
 
@@ -15,6 +16,7 @@ function node(id: string, children: ConfigNode[] = []): ConfigNode {
     type: children.length > 0 ? 'section' : 'command',
     rawText: id,
     params,
+    words: lexLine(id).words,
     children,
     source: 'base',
     loc: { startLine: 0, endLine: 0 },

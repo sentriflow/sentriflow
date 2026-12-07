@@ -3,6 +3,7 @@
 // words of a statement or of a selector counts as one space.
 
 import { describe, expect, test } from 'bun:test';
+import { lexLine } from '../src';
 import { RuleEngine } from '../src/engine/Runner';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { CiscoIOSSchema } from '../src/parser/vendors';
@@ -141,6 +142,7 @@ describe('nodes built outside the parser are compared like parsed ones', () => {
     type: children.length > 0 ? 'section' : 'command',
     rawText: id,
     params: id.split(/\s+/),
+    words: lexLine(id).words,
     children,
     source: 'base',
     loc: { startLine: 0, endLine: 0 },

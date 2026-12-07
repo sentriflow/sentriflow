@@ -1,5 +1,7 @@
 // packages/core/src/types/ConfigNode.ts
 
+import type { Word } from '../parser/lexLine';
+
 /**
  * Defines the type of a configuration node in the Abstract Syntax Tree (AST).
  * - 'section': Represents a configuration block (e.g., interface, router bgp).
@@ -18,7 +20,9 @@ export interface ConfigNode {
      * A unique identifier for the node, typically derived from its raw text or path.
      * Example: "interface GigabitEthernet1". The parser gives a statement's
      * trimmed text with each run of spaces and tabs outside quoted strings
-     * collapsed to one space; `rawText` keeps the line as written.
+     * collapsed to one space; `rawText` keeps the line as written. It is the
+     * lexer's `id` of the line (see `lexLine`), so it derives from the same
+     * reading as `words`.
      */
     id: string;
 
@@ -35,8 +39,19 @@ export interface ConfigNode {
     /**
      * Parameters extracted from the rawText, typically the command and its arguments.
      * Example: for "interface Gi0/1", params might be ["interface", "Gi0/1"].
+     * The parser gives the `text` of every non-empty word of `words`.
      */
     params: string[];
+
+    /**
+     * The words of the statement's line, as `lexLine` reads them: each with
+     * its text (quotes removed), whether it was written in quotes, and its
+     * offsets. Offsets index `rawText` (its first line, for a free-text
+     * block); for a statement rebuilt from `set` or XML input they index `id`.
+     * A `virtual_root` has one word, `virtual_root`. A rule pack that builds
+     * nodes by hand sets `words` too.
+     */
+    words: Word[];
 
     /**
      * Child configuration nodes, forming the hierarchical structure.

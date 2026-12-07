@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { lexLine } from '../src';
 import { locOf } from '../src';
 import type { ConfigNode } from '../src';
 
@@ -7,6 +8,7 @@ const node = (startLine: number, endLine: number): ConfigNode => ({
   type: 'section',
   rawText: 'x',
   params: ['x'],
+  words: lexLine('x').words,
   children: [],
   source: 'base',
   indent: 0,

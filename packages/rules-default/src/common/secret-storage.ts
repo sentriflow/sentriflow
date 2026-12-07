@@ -63,46 +63,19 @@ export const secretValueEnd = (params: readonly string[], from: number, trailers
 
 /**
  * `quoted(i)` for a statement's path: whether word `i` (one of the
- * statement's own words, from `own`) was written in quotes. When the
- * statement's text does not split into its parameters, every word counts as
- * quoted, so a value is masked to the end of the line.
+ * statement's own words, from `own`) was written in quotes, read from the
+ * node's words (an empty quoted word, `""`, is not a parameter). When the
+ * words do not line up with the parameters, every word counts as quoted, so
+ * a value is masked to the end of the line.
  */
 export const quotedOwnWords = (node: ConfigNode, own: number): ((i: number) => boolean) => {
-  const flags = quotedParams(node.id);
+  const flags = (node.words ?? []).filter((w) => w.text !== '').map((w) => w.quoted);
   const aligned = flags.length === node.params.length;
   return (i) => !aligned || (flags[i - own] ?? false);
 };
 
 /** `node.id` with any secret masked (see `maskSecretText` in @sentriflow/core). */
 export const maskSecretLine = (node: ConfigNode): string => maskSecretText(node.id);
-
-/**
- * For each parameter of `text`, whether it starts with a quote. Splits the
- * text as the parser's `parseParameters` does (quotes group words, no
- * escapes), so index `i` matches `node.params[i]`.
- */
-export const quotedParams = (text: string): boolean[] => {
-  const out: boolean[] = [];
-  let length = 0;
-  let quotedStart = false;
-  let quote = '';
-  for (const ch of text) {
-    if (quote === '' && (ch === '"' || ch === "'")) {
-      if (length === 0) quotedStart = true;
-      quote = ch;
-    } else if (quote !== '' && ch === quote) {
-      quote = '';
-    } else if (quote === '' && /\s/.test(ch)) {
-      if (length > 0) out.push(quotedStart);
-      length = 0;
-      quotedStart = false;
-    } else {
-      length++;
-    }
-  }
-  if (length > 0) out.push(quotedStart);
-  return out;
-};
 
 /**
  * True when a secret value is a template variable or a placeholder left by a
