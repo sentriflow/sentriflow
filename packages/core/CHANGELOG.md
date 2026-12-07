@@ -7,10 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-07
+
 ### Breaking
 
 - The unused declarative rule format is removed: `SandboxedExecutor`, `createSandboxedExecutor`, `DeclarativeRule`, `isDeclarativeRule`, `isDeclarativeCheck` and its check types. Write JSON rules or TypeScript rules.
-- `MAX_RULES_WITHOUT_INDEX` is removed; nothing read it.
+- `MAX_RULES_WITHOUT_INDEX` and `MAX_EXTERNAL_RULES` are removed; nothing read them.
 - `getIndexStats()` no longer reports `exactBuckets`; the index it counted was never used for matching.
 
 ### Added
@@ -23,12 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `RuleEngine.run` also accepts a `ConfigDocument`.
+- Symbol-table entries (definitions, references and their locations) are now read-only; a rule that writes to one gets an execution error.
 - `getSymbols()` and the document's facts are kept for a root array across runs; a tree must not be changed in place between runs (parse the changed text again).
 - `RuleEngine` keeps one selector index per rule array it is given, so runs that alternate between rule lists do not rebuild them; an array changed in place keeps its old index and needs `buildIndex()` again. `clearIndex` drops every kept index.
-
-### Removed
-
-- `MAX_EXTERNAL_RULES`.
 
 ## [0.17.0] - 2026-12-07
 

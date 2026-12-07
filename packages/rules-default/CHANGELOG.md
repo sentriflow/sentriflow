@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-07
+
 ### Changed
 
 - Rules that judge the whole configuration are called once per configuration instead of once per statement, and rule families compute their indexes once per configuration through the document. No finding changes.

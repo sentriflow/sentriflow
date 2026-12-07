@@ -46,7 +46,7 @@ for (const [id, example] of Object.entries(RULE_EXAMPLES)) {
   inputs.push({ name: `${id} pass`, vendor: example.vendor, text: example.pass });
 }
 
-// Documents with an unusual first statement (Review Focus 3).
+// Documents with an unusual first statement: absent, split or not path-first.
 const ABSENT = '/system identity\nset name=r1\n';
 const SPLIT = '/ip service\nset telnet disabled=yes\n/system identity\nset name=r1\n/ip service\nset ssh disabled=no\n';
 const NOT_PATH_FIRST = '# comment\nfoo bar\n/system identity\nset name=r1\n';
