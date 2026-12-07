@@ -934,10 +934,13 @@ describe('Junos routing-options rules scale linearly', () => {
         rows.push('}');
         return conf(...rows);
     };
+    // Built-in work is counted at a smaller n (builtinN), because counting every built-in call is slow.
+    // The quadratic 0.16.0 code still gives 4n over n ratios of 5.3 to 11 on the first shape at
+    // n = 200, and 12 to 16 on the other two at n = 60.
     const shapes = [
-        { name: 'one routing-options stanza of n routes', build: big, n: 500 },
-        { name: 'n routing-options stanzas', build: stanzas, n: 250 },
-        { name: 'n one-line routing-options statements', build: oneLine, n: 250 },
+        { name: 'one routing-options stanza of n routes', build: big, n: 500, builtinN: 200 },
+        { name: 'n routing-options stanzas', build: stanzas, n: 250, builtinN: 60 },
+        { name: 'n one-line routing-options statements', build: oneLine, n: 250, builtinN: 60 },
     ];
     for (const id of ['JUN-BGP-001', 'JUN-BGP-002']) {
         // The time check is in junos.timing.test.ts.
@@ -958,7 +961,7 @@ describe('Junos routing-options rules scale linearly', () => {
                 expectLinearWork((n) => {
                     const ast = parseExample('junos', shape.build(n));
                     return countBuiltinWork(() => new RuleEngine().run(ast, [rule])).work;
-                }, shape.n);
+                }, shape.builtinN);
             }, 60_000);
         }
     }
