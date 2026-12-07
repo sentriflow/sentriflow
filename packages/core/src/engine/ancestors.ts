@@ -3,40 +3,49 @@
 
 import type { ConfigNode } from '../types/ConfigNode';
 
-/** Parent of each node of a tree (null for a top-level node), per tree. */
-const parentsByAst = new WeakMap<ConfigNode[], Map<ConfigNode, ConfigNode | null>>();
-
-function readParents(ast: ConfigNode[]): Map<ConfigNode, ConfigNode | null> {
-  const parents = new Map<ConfigNode, ConfigNode | null>();
-  const stack: ConfigNode[] = [];
-  for (const root of ast) {
-    parents.set(root, null);
-    stack.push(root);
-  }
-  let node = stack.pop();
-  while (node) {
-    for (const child of node.children) {
-      parents.set(child, node);
-      stack.push(child);
-    }
-    node = stack.pop();
-  }
-  return parents;
+/** Where a node was read: its parent (null for a top-level node) and its index in the parent's children (or the tree). */
+interface Link {
+  parent: ConfigNode | null;
+  index: number;
 }
 
-/** The path to `node` by the recorded parents, or undefined when a link no longer holds. */
-function pathTo(
-  ast: ConfigNode[],
-  parents: Map<ConfigNode, ConfigNode | null>,
-  node: ConfigNode
-): ConfigNode[] | undefined {
+/** The link of each node of a tree, per tree. */
+const linksByAst = new WeakMap<ConfigNode[], Map<ConfigNode, Link>>();
+
+function readLinks(ast: ConfigNode[]): Map<ConfigNode, Link> {
+  const links = new Map<ConfigNode, Link>();
+  const stack: ConfigNode[] = [];
+  ast.forEach((root, index) => {
+    links.set(root, { parent: null, index });
+    stack.push(root);
+  });
+  let node = stack.pop();
+  while (node) {
+    const parent = node;
+    parent.children.forEach((child, index) => {
+      links.set(child, { parent, index });
+      stack.push(child);
+    });
+    node = stack.pop();
+  }
+  return links;
+}
+
+/**
+ * The path to `node` by the recorded links, or undefined when a link no
+ * longer holds. Each step checks one slot (the node is still at its recorded
+ * index), so a lookup costs the depth of the node, not the width of its
+ * blocks.
+ */
+function pathTo(ast: ConfigNode[], links: Map<ConfigNode, Link>, node: ConfigNode): ConfigNode[] | undefined {
   const path: ConfigNode[] = [];
   let current = node;
   for (;;) {
-    const parent = parents.get(current);
-    if (parent === undefined) return undefined;
-    if (parent === null) return ast.includes(current) ? path.reverse() : undefined;
-    if (!parent.children.includes(current)) return undefined;
+    const link = links.get(current);
+    if (link === undefined) return undefined;
+    const { parent, index } = link;
+    if (parent === null) return ast[index] === current ? path.reverse() : undefined;
+    if (parent.children[index] !== current) return undefined;
     path.push(parent);
     current = parent;
   }
@@ -60,11 +69,11 @@ function pathTo(
  * tree that was changed since is read again.
  */
 export function ancestorsOf(ast: ConfigNode[], node: ConfigNode): ConfigNode[] | undefined {
-  const known = parentsByAst.get(ast);
+  const known = linksByAst.get(ast);
   const path = known ? pathTo(ast, known, node) : undefined;
   if (path) return path;
   // Not found, or the tree changed: a lookup for a node that is not in the tree re-reads the whole tree.
-  const parents = readParents(ast);
-  parentsByAst.set(ast, parents);
-  return pathTo(ast, parents, node);
+  const links = readLinks(ast);
+  linksByAst.set(ast, links);
+  return pathTo(ast, links, node);
 }

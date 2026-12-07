@@ -11,8 +11,10 @@
 // instances and logical systems, repeated statements and `deactivate`.
 
 import { describe, expect, test } from 'bun:test';
+import { RuleEngine } from '@sentriflow/core';
 import { allRules } from '../../src/index';
 import { parseExample, runExample } from '../../examples';
+import { countBuiltinWork, countingTree, expectLinearWork } from '../../../core/test/helpers/work-counter';
 import { braceAstToSet } from '../../../core/test/helpers/brace-to-set';
 import { defectSuite, type DefectCase } from './cases';
 
@@ -912,14 +914,52 @@ describe('Junos routing-options rules scale linearly', () => {
         rows.push('}');
         return conf(...rows);
     };
+    /** n top-level routing-options stanzas of one static route each, beside n routing instances with their own routing-options. */
+    const stanzas = (n: number): string => {
+        const rows: string[] = [];
+        for (let i = 0; i < n; i++) rows.push('routing-options {', `    static { route 198.51.${(i >> 8) & 255}.${i & 255}/32 next-hop 192.0.2.1; }`, '}');
+        rows.push('routing-instances {');
+        for (let i = 0; i < n; i++) {
+            rows.push(`    VRF${i} {`, '        routing-options { static { route 0.0.0.0/0 next-hop 192.0.2.1; } }', '        protocols { bgp { group X { neighbor 192.0.2.9; } } }', '    }');
+        }
+        rows.push('}');
+        return conf(...rows);
+    };
+    /** n one-line top-level routing-options statements, beside n routing instances running BGP without routing-options. */
+    const oneLine = (n: number): string => {
+        const rows: string[] = [];
+        for (let i = 0; i < n; i++) rows.push(`routing-options static route 198.51.${(i >> 8) & 255}.${i & 255}/32 next-hop 192.0.2.1;`);
+        rows.push('protocols { bgp { group X { neighbor 192.0.2.9; } } }', 'routing-instances {');
+        for (let i = 0; i < n; i++) rows.push(`    VRF${i} {`, '        protocols { bgp { group X { neighbor 192.0.2.9; } } }', '    }');
+        rows.push('}');
+        return conf(...rows);
+    };
+    const shapes = [
+        { name: 'one routing-options stanza of n routes', build: big, n: 500 },
+        { name: 'n routing-options stanzas', build: stanzas, n: 250 },
+        { name: 'n one-line routing-options statements', build: oneLine, n: 250 },
+    ];
     for (const id of ['JUN-BGP-001', 'JUN-BGP-002']) {
-        // The time check is in junos.timing.test.ts. A count of tree reads does
-        // not hold here yet: reads at 4N are about 13 (JUN-BGP-001) and 15
-        // (JUN-BGP-002) times those at N, because the ancestor lookup tests
-        // membership in each parent's child list and JUN-BGP-002 reads the
-        // top-level routing-options again for each instance.
+        // The time check is in junos.timing.test.ts.
         test(`${id}: one result for each of the 501 routing-options stanzas`, () => {
             expect(runExample(ruleOf(id), 'junos', big(500)).length).toBe(501);
         });
+        // Each ancestor lookup costs the depth of the node, and the outer
+        // routing-options statements are read once per run, however many
+        // there are, not once per instance or per stanza.
+        for (const shape of shapes) {
+            test(`${id}, ${shape.name}: 4N instances take at most 4.5 times the reads and built-in work of N`, () => {
+                const rule = ruleOf(id);
+                expectLinearWork((n) => {
+                    const counted = countingTree(parseExample('junos', shape.build(n)));
+                    new RuleEngine().run(counted.nodes, [rule]);
+                    return counted.reads();
+                }, shape.n);
+                expectLinearWork((n) => {
+                    const ast = parseExample('junos', shape.build(n));
+                    return countBuiltinWork(() => new RuleEngine().run(ast, [rule])).work;
+                }, shape.n);
+            }, 60_000);
+        }
     }
 });
