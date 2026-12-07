@@ -189,3 +189,80 @@ describe('Arista facts read from a bare context', () => {
     expect(unmasked(direct)).toEqual(unmasked(viaEngine));
   });
 });
+
+describe('Arista rules called with a bare context', () => {
+  // These read a fact of the tree they are given; with no tree they judge the node alone.
+  const OWN_NODE = ['ARI-STP-001', 'ARISTA-MGMT-008', 'ARISTA-LOG-003', 'ARISTA-BGP-003', 'ARISTA-VXLAN-002'];
+  const text = [
+    'hostname r1',
+    'spanning-tree mode mstp',
+    'aaa authentication login default group tacacs+ local',
+    'logging host 192.0.2.1',
+    'interface Ethernet1',
+    '   switchport mode access',
+    'router bgp 65001',
+    '   neighbor 192.0.2.9 remote-as 65002',
+    '   neighbor 192.0.2.9 maximum-routes 0',
+    '   address-family evpn',
+    '      neighbor 192.0.2.9 activate',
+  ].join('\n');
+  const bare: Context = {};
+  const run = (rule: IRule, node: ConfigNode, context: Context): RuleResult[] =>
+    unmasked(toRuleResults(rule.check(node, context))) as RuleResult[];
+
+  test('every rule answers a bare call without throwing, as it did with no tree', () => {
+    const sources = [text, ...texts(FAMILIES[0]!).map(([, t]) => t)];
+    for (const source of sources) {
+      const ast = parseExample('arista', source);
+      for (const node of allNodes(ast)) {
+        for (const rule of allAristaRules) {
+          if (rule.scope === 'config') continue;
+          const reference: Context = { getAst: () => (OWN_NODE.includes(rule.id) ? [node] : []) };
+          expect(run(rule, node, bare), `${rule.id} at ${node.id}`).toEqual(run(rule, node, reference));
+        }
+      }
+    }
+  });
+
+  test('a rule that reads a fact of its own node tree judges the node alone', () => {
+    const ast = parseExample('arista', text);
+    const differing = new Set<string>();
+    for (const node of allNodes(ast)) {
+      for (const id of OWN_NODE) {
+        const rule = allAristaRules.find((candidate) => candidate.id === id)!;
+        const viaEmpty = run(rule, node, { getAst: () => [] });
+        if (JSON.stringify(run(rule, node, bare)) !== JSON.stringify(viaEmpty)) differing.add(id);
+      }
+    }
+    expect([...differing].sort()).toEqual([...OWN_NODE].sort());
+  });
+
+  test('the single-node answers are the ones recorded for 0.17.0', () => {
+    const [stp, aaa, logging] = ['ARI-STP-001', 'ARISTA-MGMT-008', 'ARISTA-LOG-003'].map((id) => allAristaRules.find((r) => r.id === id)!);
+    const ast = parseExample('arista', text);
+    const node = (prefix: string): ConfigNode => allNodes(ast).find((n) => n.id.startsWith(prefix))!;
+    expect(run(stp!, node('spanning-tree'), bare).map((r) => [r.passed, r.message])).toEqual([[true, expect.stringContaining('mstp')]]);
+    expect(run(aaa!, node('aaa'), bare).map((r) => r.passed)).toEqual([false]);
+    expect(run(logging!, node('logging'), bare).map((r) => r.passed)).toEqual([false]);
+  });
+});
+
+describe('Cumulus whole-configuration rules at the engine level', () => {
+  test('each scoped rule is called once per file', () => {
+    const family = FAMILIES[1]!;
+    const calls = new Map<string, number>();
+    const counted = family.rules.map((rule) =>
+      rule.scope === 'config'
+        ? { ...rule, check: (node: ConfigNode, context: Context) => (calls.set(rule.id, (calls.get(rule.id) ?? 0) + 1), rule.check(node, context)) }
+        : rule
+    );
+    let files = 0;
+    for (const [, source] of texts(family).slice(0, 7)) {
+      calls.clear();
+      new RuleEngine().run(parseExample(family.vendor, source), counted);
+      files++;
+      for (const rule of scoped(family.rules)) expect(calls.get(rule.id) ?? 0, rule.id).toBeLessThanOrEqual(1);
+    }
+    expect(files).toBeGreaterThan(0);
+  });
+});
