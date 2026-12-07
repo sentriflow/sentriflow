@@ -380,7 +380,7 @@ describe('content fingerprints', () => {
         expect(parts?.source.endsWith('}')).toBe(true);
         expect(parts?.source).toContain("id: 'NET-SVC-006'");
         expect(parts?.source).not.toContain("id: 'NET-SVC-005'");
-        expect(parts?.helpers.map(([name]) => name)).toEqual(expect.arrayContaining(['LLDP_UNKNOWN_NOTE', 'globalStatementsOf', 'lldpGlobalState']));
+        expect(parts?.helpers.map(([name]) => name)).toEqual(expect.arrayContaining(['LLDP_UNKNOWN_NOTE', 'globalStatementsFact', 'lldpGlobalState']));
     });
 
     it('match braces past strings, templates, comments and regex literals', () => {
