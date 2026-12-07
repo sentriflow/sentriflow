@@ -84,8 +84,8 @@ export type SymbolUsage =
 
 /** Source location of an entry (the node's own lines). */
 export interface SymbolLocation {
-  startLine: number;
-  endLine: number;
+  readonly startLine: number;
+  readonly endLine: number;
 }
 
 /**
@@ -94,36 +94,36 @@ export interface SymbolLocation {
  * `seq` lines, a route-map's sequences) has one definition per statement.
  */
 export interface SymbolDefinition {
-  kind: SymbolKind;
+  readonly kind: SymbolKind;
   /** The object's name, exactly as written (IOS names are case-sensitive). */
-  name: string;
+  readonly name: string;
   /** The defining node (an ACL/prefix-list line, a route-map or ACL header). */
-  node: ConfigNode;
-  loc: SymbolLocation;
+  readonly node: ConfigNode;
+  readonly loc: SymbolLocation;
 }
 
 /** One place that refers to a named object. */
 export interface SymbolReference {
   /** The most likely kind of the referenced object. */
-  kind: SymbolKind;
+  readonly kind: SymbolKind;
   /**
    * Every kind the reference can resolve to, `kind` first. Usually just
    * `[kind]`; a class-map `match access-group name X` accepts an IPv4, IPv6
    * or MAC ACL, a BGP `neighbor ... prefix-list X` an IPv4 or IPv6 prefix-list.
    */
-  kinds: readonly SymbolKind[];
+  readonly kinds: readonly SymbolKind[];
   /** The referenced name, exactly as written. */
-  name: string;
+  readonly name: string;
   /** The referring node (e.g. `ip access-group WEB in`). */
-  node: ConfigNode;
-  loc: SymbolLocation;
-  usage: SymbolUsage;
+  readonly node: ConfigNode;
+  readonly loc: SymbolLocation;
+  readonly usage: SymbolUsage;
 }
 
 /**
  * Definitions and references of named objects in one configuration.
  *
- * Built lazily by the engine (`context.getSymbols()`), once per run.
+ * Built lazily by the engine (`context.getSymbols()`), once per document.
  * Names are compared exactly: on Cisco IOS `mgmt` and `MGMT` are different ACLs.
  */
 export interface SymbolTable {

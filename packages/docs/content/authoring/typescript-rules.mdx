@@ -70,6 +70,15 @@ interface IRule {
   /** More selectors, for a rule on several kinds of node (e.g. ['service', 'ip finger']) */
   selectors?: readonly string[];
 
+  /** 'node' (default): every matching node. 'config': once per configuration, at its anchor */
+  scope?: 'node' | 'config';
+
+  /** With scope 'config': the node to call the rule at (default: the first top-level statement) */
+  anchor?: (doc: ConfigDocument) => ConfigNode | undefined;
+
+  /** 'top': only the top-level statements (not with scope 'config') */
+  at?: 'top';
+
   /** Target vendor(s) or 'common' for all */
   vendor?: RuleVendor | RuleVendor[];
 
@@ -95,6 +104,8 @@ selectors: ['ip finger', 'ip bootp server', 'boot network'],
 ```
 
 A selector is a prefix, so `service` also matches `service-policy`. Check the node in `check` when that matters.
+
+`at: 'top'` keeps a rule to the top-level statements: a selector `service` with `at: 'top'` runs on a global `service` line but not on a `service-policy` line inside an interface. A rule that judges the whole configuration sets `scope: 'config'`: it has no selector, the engine calls it once per configuration at its anchor (the first top-level statement, or the node `anchor(doc)` returns), and it reports from that node. When `anchor` returns `undefined`, or a node that is not in the configuration, the rule is not called. `validateRule` refuses a config-scope rule with a selector or `at`, and an `anchor` without `scope: 'config'`.
 
 ## RuleResult
 
@@ -157,15 +168,18 @@ Nodes have no parent reference; see the [ConfigNode API](/api/config-node).
 
 ## Using Context
 
-The `Context` object provides access to the full AST for cross-reference validation:
+The `Context` object gives a rule the whole configuration for cross-reference validation. `context.doc` is the configuration's [`ConfigDocument`](/api/rule-engine#configdocument): its top-level statements, parents and first-word groups, each computed once per configuration and shared by every rule. `context.getAst()` returns the same tree as `context.doc.roots`. A check called without the engine (a unit test passing `{ getAst: () => nodes }`) reads the document with `documentOf(context)`:
 
 ```typescript
-check(node: ConfigNode, context: Context): RuleCheckResult {
-  // Get full AST for cross-reference checks
-  const ast = context.getAst?.() ?? [];
+import { documentOf, locOf } from '@sentriflow/core';
+import type { ConfigNode, Context, RuleCheckResult } from '@sentriflow/core';
 
-  // Find all interfaces
-  const interfaces = ast.filter(n => n.type === 'section' && n.id.startsWith('interface'));
+function check(node: ConfigNode, context: Context): RuleCheckResult {
+  // The configuration's document, also when the check is called without the engine
+  const doc = documentOf(context);
+
+  // Find all interfaces (statements whose first word is `interface`)
+  const interfaces = doc?.byFirstWord('interface') ?? [];
 
   // Check if the referenced IP exists
   const referencedIp = node.params[2];
@@ -192,7 +206,7 @@ check(node: ConfigNode, context: Context): RuleCheckResult {
 ```
 
 <Callout type="warning">
-  Only use `context.getAst()` when necessary. A rule that searches the whole AST on every node it runs on can slow down large configurations; cache what you compute per AST (for example in a `WeakMap` keyed by the AST array).
+  Only read the whole configuration when necessary. A rule that searches the whole tree on every node it runs on can slow down large configurations; compute what you need once per configuration as a fact (`defineFact`, read with `documentOf(context)?.memo(fact)`), not in a cache of your own.
 </Callout>
 
 ## Symbol Table (Experimental)
@@ -285,7 +299,7 @@ Many exports leave out settings that are at their default (FortiOS plain `show`,
 
 - Read the effective value: an explicit line wins, otherwise use the default. For FortiOS, `getEffectiveSetting(node, key, undefined, path)` from `@sentriflow/core/helpers/fortinet` reads `FORTINET_VENDOR_DEFAULTS` (for example `getEffectiveSetting(phase2, 'pfs', undefined, 'vpn ipsec phase2-interface')`).
 - When the default differs between releases, report the unset value at `info` level and tell the user to set it explicitly.
-- When a whole block is missing because all its settings are at their defaults, the rule must still run. The built-in FortiGate and MikroTik rules judge an empty block and report once at an anchor line (`config system global`, or the first RouterOS path line). Such a result sets `absent: true`, since its line does not show the problem.
+- When a whole block is missing because all its settings are at their defaults, the rule must still run. A rule that judges the whole configuration sets `scope: 'config'` and reports from its anchor: the engine calls it once, at the node `anchor(doc)` returns (by default the first top-level statement). The built-in FortiGate and MikroTik rules judge an empty block and report once at an anchor line (`config system global`, or the first RouterOS path line). Such a result sets `absent: true`, since its line does not show the problem.
 
 ```typescript
 return {

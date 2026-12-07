@@ -40,11 +40,22 @@ const freezeBuckets = <K, T>(map: Map<K, T[]>): Map<K, readonly T[]> => {
 };
 
 /**
- * Builds the immutable table that `context.getSymbols()` returns. Definitions
+ * Builds the immutable table that `context.getSymbols()` returns, with its entries frozen. Definitions
  * and references are indexed once, by kind and by kind and name, so lookups
  * return the stored (frozen) lists without copying them.
  */
 export const createSymbolTable = (vendor: SymbolTableVendor, scan: SymbolScan): SymbolTable => {
+  // Entries are frozen too: the engine keeps one table per configuration, so
+  // every rule of every run shares them.
+  for (const def of scan.definitions) {
+    Object.freeze(def.loc);
+    Object.freeze(def);
+  }
+  for (const ref of scan.references) {
+    Object.freeze(ref.loc);
+    Object.freeze(ref.kinds);
+    Object.freeze(ref);
+  }
   const definitions = Object.freeze([...scan.definitions]);
   const references = Object.freeze([...scan.references]);
 

@@ -10,6 +10,7 @@ export * from './parser/vendors';
 export * from './engine/Runner';
 export * from './engine/RuleExecutor';
 export { ancestorsOf } from './engine/ancestors';
+export { ConfigDocument, defineFact, documentOf, type Fact, type ConfigDocumentInit } from './engine/document';
 export { SECRET_MASK, maskSecretText, maskSecretWords, maskSecretParams, secretValueOffset } from './engine/secretMask';
 export type { SecretLineContext } from './engine/secretMask';
 export { isPlaceholderValue } from './sanitize/placeholder-values';
