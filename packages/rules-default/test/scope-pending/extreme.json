@@ -3,6 +3,7 @@
     "extreme/exos-rules.ts": 1,
     "extreme/voss-rules.ts": 1
   },
+  "copies": {},
   "unscoped": [
     "EXOS-SYS-001",
     "EXOS-SYS-002",

@@ -2,6 +2,7 @@
   "caches": {
     "arista/eos-rules.ts": 1
   },
+  "copies": {},
   "unscoped": [
     "ARI-SYS-002",
     "ARI-SYS-003",

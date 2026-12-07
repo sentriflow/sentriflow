@@ -1,5 +1,10 @@
 {
-  "caches": {},
+  "caches": {
+    "juniper/junos-rules.ts": 1
+  },
+  "copies": {
+    "juniper/junos-rules.ts": 1
+  },
   "unscoped": [
     "JUN-SEC-002"
   ]

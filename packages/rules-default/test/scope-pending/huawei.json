@@ -2,6 +2,7 @@
   "caches": {
     "huawei/vrp-rules.ts": 5
   },
+  "copies": {},
   "unscoped": [
     "HUAWEI-SYS-002",
     "HUAWEI-SYS-004",

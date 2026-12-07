@@ -318,19 +318,16 @@ export class JsonRuleCompiler {
     }
 
     /**
-     * Whether a scoped rule judges `node`. Without the AST there is no way to
-     * tell where the node lies, so a check called outside the engine judges
-     * the node it is given.
+     * Whether a scoped rule judges `node`. Without a tree (no `doc` and no
+     * AST) there is no way to tell where the node lies, so a check called
+     * outside the engine judges the node it is given.
      */
     private inScope(node: ConfigNode, scope: CompiledScope, ctx: Context | undefined): boolean {
-        const ast = ctx?.getAst?.();
-        if (!ast) return true;
-        if (scope.topLevelOnly) {
-            // A root of the tree: one parent-link lookup, not a scan of the roots.
-            const doc = documentOf(ctx);
-            return doc ? doc.parentOf(node) === null : ast.includes(node);
-        }
-        const enclosing = ancestorsOf(ast, node) ?? [];
+        const doc = documentOf(ctx);
+        if (!doc) return true;
+        // A root of the tree: one parent-link lookup, not a scan of the roots.
+        if (scope.topLevelOnly) return doc.parentOf(node) === null;
+        const enclosing = ancestorsOf(doc.roots, node) ?? [];
         return !enclosing.some((block) => nameMatchesBlock(scope.notUnder, selectorText(block.id.trim())));
     }
 

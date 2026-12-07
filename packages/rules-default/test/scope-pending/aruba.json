@@ -2,6 +2,9 @@
   "caches": {
     "aruba/ported-shared.ts": 1
   },
+  "copies": {
+    "aruba/ported-shared.ts": 1
+  },
   "unscoped": [
     "ARU-SEC-001",
     "ARU-SEC-003",

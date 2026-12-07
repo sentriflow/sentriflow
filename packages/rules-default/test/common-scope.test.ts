@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import {
   ConfigDocument,
   RuleEngine,
+  documentOf,
   SchemaAwareParser,
   compileJsonRule,
   getVendor,
@@ -86,6 +87,13 @@ describe('common whole-configuration helpers', () => {
         const direct = allNodes(ast).flatMap((node) => toRuleResults(rule.check(node, bare)));
         expect(viaEngine.length, `${name} ${rule.id}`).toBeGreaterThan(0);
         expect(direct, `${name} ${rule.id}`).toEqual(viaEngine);
+        // Each wrapper keeps its own guard: it answers at the first statement only.
+        const anchor = documentOf(bare)?.firstStatement();
+        if (!anchor) throw new Error(`${name}: no first statement`);
+        expect(toRuleResults(rule.check(anchor, bare)), `${name} ${rule.id} at the anchor`).toEqual(viaEngine);
+        const elsewhere = allNodes(ast).filter((node) => node !== anchor);
+        expect(elsewhere.length).toBeGreaterThan(0);
+        for (const node of elsewhere) expect(toRuleResults(rule.check(node, bare)), `${name} ${rule.id} at ${node.id}`).toEqual([]);
       }
     }
   });
@@ -162,9 +170,14 @@ describe('common whole-configuration helpers', () => {
     ]);
     const bare: Context = { getAst: () => ast };
     expect(allNodes(ast).flatMap((node) => (node.id.startsWith('interface') ? toRuleResults(scoped.check(node, bare)) : []))).toEqual(viaEngine);
-    // Without a tree a check judges the node it is given.
+    // A context that carries only the document has a tree too.
     const nested = ast[1]?.children[0];
     if (!nested) throw new Error('unexpected tree');
+    const docOnly: Context = { doc: ConfigDocument.of(ast) };
+    expect(toRuleResults(scoped.check(nested, docOnly))).toEqual([]);
+    expect(allNodes(ast).flatMap((node) => (node.id.startsWith('interface') ? toRuleResults(scoped.check(node, docOnly)) : []))).toEqual(viaEngine);
+    expect(isTopLevel(nested, docOnly)).toBe(false);
+    // Without a tree a check judges the node it is given.
     expect(toRuleResults(scoped.check(nested, {})).map((r) => r.passed)).toEqual([false]);
   });
 

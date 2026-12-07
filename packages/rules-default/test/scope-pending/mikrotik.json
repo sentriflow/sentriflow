@@ -3,6 +3,7 @@
     "mikrotik/routeros-rules.ts": 1,
     "fortinet/fortigate-rules.ts": 1
   },
+  "copies": {},
   "unscoped": [
     "MIK-SYS-001",
     "MIK-SYS-002",

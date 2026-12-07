@@ -3,6 +3,10 @@
     "cisco/ios-rules.ts": 3,
     "cisco/nxos-rules.ts": 1
   },
+  "copies": {
+    "cisco/ios-rules.ts": 2,
+    "cisco/nxos-rules.ts": 1
+  },
   "unscoped": [
     "NET-SVC-002",
     "CISCO-MGMT-004",
