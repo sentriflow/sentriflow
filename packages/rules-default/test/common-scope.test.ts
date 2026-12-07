@@ -126,6 +126,48 @@ describe('common whole-configuration helpers', () => {
     expect(isTopLevel(other, context)).toBe(false);
   });
 
+  test('a JSON topLevelOnly rule is a root test and reads no array', () => {
+    const rule = (topLevelOnly: boolean): IRule =>
+      compileJsonRule({
+        id: 'T-JSON-TOP',
+        selector: 'interface',
+        vendor: 'cisco-ios',
+        topLevelOnly,
+        check: { type: 'child_not_exists', selector: 'description' },
+        metadata,
+      } satisfies JsonRule);
+    const scoped = rule(true);
+    const unscoped = rule(false);
+    const text = ['hostname r1', ...Array.from({ length: 200 }, (_, i) => `interface Gi0/${i}\n description d${i}`)].join('\n');
+    const counted = countingTree(parse('cisco-ios', text));
+    const context: Context = { getAst: () => counted.nodes };
+    const sections = [...counted.nodes].filter((node) => node.type === 'section');
+    const [first] = sections;
+    if (!first) throw new Error('unexpected tree');
+    scoped.check(first, context);
+    const reads = (r: IRule): number => {
+      const before = counted.reads();
+      for (const node of sections) r.check(node, context);
+      return counted.reads() - before;
+    };
+    // The scope test costs one slot check per call (the document's parent link), not a scan of the 201 roots.
+    expect(reads(scoped) - reads(unscoped)).toBeLessThanOrEqual(sections.length);
+
+    // Through the engine and from a bare context the rule judges top-level interfaces only.
+    const ast = parse('cisco-ios', 'interface Gi0/1\nrouter eigrp 1\n interface Gi0/2\ninterface Gi0/3\n description d');
+    const viaEngine = new RuleEngine().run(ast, [scoped]);
+    expect(viaEngine.map((r) => [r.nodeId, r.passed])).toEqual([
+      ['interface Gi0/1', false],
+      ['interface Gi0/3', true],
+    ]);
+    const bare: Context = { getAst: () => ast };
+    expect(allNodes(ast).flatMap((node) => (node.id.startsWith('interface') ? toRuleResults(scoped.check(node, bare)) : []))).toEqual(viaEngine);
+    // Without a tree a check judges the node it is given.
+    const nested = ast[1]?.children[0];
+    if (!nested) throw new Error('unexpected tree');
+    expect(toRuleResults(scoped.check(nested, {})).map((r) => r.passed)).toEqual([false]);
+  });
+
   test('the JSON top-level statements are computed once per document', () => {
     const rule = (id: string, selector: string): IRule =>
       compileJsonRule({

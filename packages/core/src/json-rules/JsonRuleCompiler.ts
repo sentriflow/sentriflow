@@ -325,7 +325,11 @@ export class JsonRuleCompiler {
     private inScope(node: ConfigNode, scope: CompiledScope, ctx: Context | undefined): boolean {
         const ast = ctx?.getAst?.();
         if (!ast) return true;
-        if (scope.topLevelOnly) return ast.includes(node);
+        if (scope.topLevelOnly) {
+            // A root of the tree: one parent-link lookup, not a scan of the roots.
+            const doc = documentOf(ctx);
+            return doc ? doc.parentOf(node) === null : ast.includes(node);
+        }
         const enclosing = ancestorsOf(ast, node) ?? [];
         return !enclosing.some((block) => nameMatchesBlock(scope.notUnder, selectorText(block.id.trim())));
     }
