@@ -20,6 +20,8 @@ import {
   includesIgnoreCase,
   startsWithIgnoreCase,
   locOf,
+  defineFact,
+  documentOf,
   NXOS_STATEMENT_MARKERS,
 } from '@sentriflow/core';
 import {
@@ -162,12 +164,10 @@ const switchportModeOf = (node: ConfigNode): string[] | undefined => lastChildAr
 
 /**
  * The top-level statements of the configuration as lower-case words, in order
- * (read with the CDP and LLDP state by globalStatementsOf); empty without a syntax tree.
+ * (read with the CDP and LLDP state by globalStatementsFact); empty without a syntax tree.
  */
-const globalWordsOf = (context: Context | undefined): readonly (readonly string[])[] => {
-  const ast = context?.getAst?.();
-  return ast ? globalStatementsOf(ast).words : [];
-};
+const globalWordsOf = (context: Context | undefined): readonly (readonly string[])[] =>
+  documentOf(context)?.memo(globalStatementsFact).words ?? [];
 
 /** Whether a top-level statement is exactly one of `forms`. */
 const hasGlobalStatement = (context: Context | undefined, forms: readonly (readonly string[])[]): boolean =>
@@ -906,16 +906,8 @@ interface OspfIndex {
   interfaces: Map<string, ConfigNode>;
 }
 
-const ospfIndexCache = new WeakMap<ConfigNode[], OspfIndex>();
-
-const ospfIndexOf = (ast: ConfigNode[]): OspfIndex => {
-  const cached = ospfIndexCache.get(ast);
-  if (cached) return cached;
-  const top: ConfigNode[] = [];
-  for (const node of ast) {
-    if (node.type === 'virtual_root') top.push(...node.children);
-    else top.push(node);
-  }
+const ospfFact = defineFact('cisco-ios/ospf', (doc): OspfIndex => {
+  const top = doc.topLevel();
   const index: OspfIndex = { processes: [], anyOspfSection: false, interfaces: new Map() };
   for (const section of top) {
     const header = wordsOf(section);
@@ -952,9 +944,12 @@ const ospfIndexOf = (ast: ConfigNode[]): OspfIndex => {
     }
     index.processes.push(entry);
   }
-  ospfIndexCache.set(ast, index);
   return index;
-};
+});
+
+/** The OSPF index of the configuration; an empty one without a syntax tree. */
+const ospfIndexOf = (context: Context | undefined): OspfIndex =>
+  documentOf(context)?.memo(ospfFact) ?? { processes: [], anyOspfSection: false, interfaces: new Map() };
 
 /**
  * The address a `network` statement is matched against: the interface's
@@ -1397,27 +1392,16 @@ interface GlobalStatements {
   words: string[][];
   nxos: boolean;
 }
-const globalStatementsCache = new WeakMap<ConfigNode[], GlobalStatements>();
-const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
-  const cached = globalStatementsCache.get(ast);
-  if (cached) return cached;
+const globalStatementsFact = defineFact('cisco-ios/global-statements', (doc): GlobalStatements => {
   const statements = new Set<string>();
   const words: string[][] = [];
   let nxos = false;
-  const walk = (nodes: ConfigNode[]) => {
-    for (const n of nodes) {
-      if (n.type === 'virtual_root') {
-        walk(n.children);
-        continue;
-      }
-      if (n.type === 'comment') continue;
-      words.push(wordsOf(n));
-      const id = n.id.trim().toLowerCase();
-      statements.add(id);
-      if (/^(feature\s|vrf context\s|vdc\s)/.test(id) || NXOS_STATEMENT_MARKERS.some((m) => m.test(id))) nxos = true;
-    }
-  };
-  walk(ast);
+  for (const n of doc.topLevel()) {
+    words.push(wordsOf(n));
+    const id = n.id.trim().toLowerCase();
+    statements.add(id);
+    if (/^(feature\s|vrf context\s|vdc\s)/.test(id) || NXOS_STATEMENT_MARKERS.some((m) => m.test(id))) nxos = true;
+  }
   // Explicit IOS statements win: "cdp run" / "lldp run" (with or without "no")
   // do not exist on NX-OS, so a top-level "feature <x>" line on such a config
   // does not make it NX-OS.
@@ -1429,31 +1413,28 @@ const globalStatementsOf = (ast: ConfigNode[]): GlobalStatements => {
   ) {
     nxos = false;
   }
-  const result = { statements, words, nxos };
-  globalStatementsCache.set(ast, result);
-  return result;
-};
+  return { statements, words, nxos };
+});
 
 /**
  * Whether an interface is administratively down, for rules that judge only
  * interfaces in service. IOS: a `shutdown` line. NX-OS (read from the
- * configuration, see globalStatementsOf): an Ethernet or Vlan interface is down
+ * configuration, see globalStatementsFact): an Ethernet or Vlan interface is down
  * unless it has `no shutdown` (isNxosInterfaceEnabled). Without a syntax tree
  * it is the IOS reading.
  */
 const isAdminDown = (node: ConfigNode, context: Context | undefined): boolean =>
   isNxosConfiguration(context) ? !isNxosInterfaceEnabled(node) : isShutdown(node);
 
-/** Whether the configuration is NX-OS (see globalStatementsOf); without a syntax tree it is not. */
-const isNxosConfiguration = (context: Context | undefined): boolean => {
-  const ast = context?.getAst?.();
-  return ast !== undefined && globalStatementsOf(ast).nxos;
-};
+/** Whether the configuration is NX-OS (see globalStatementsFact); without a syntax tree it is not. */
+const isNxosConfiguration = (context: Context | undefined): boolean =>
+  documentOf(context)?.memo(globalStatementsFact).nxos ?? false;
 
 /** IOS: top-level "no cdp run". NX-OS: top-level "no cdp enable". */
-const isCdpDisabledGlobally = (ast: ConfigNode[] | undefined): boolean => {
-  if (!ast) return false;
-  const { statements, nxos } = globalStatementsOf(ast);
+const isCdpDisabledGlobally = (context: Context | undefined): boolean => {
+  const doc = documentOf(context);
+  if (!doc) return false;
+  const { statements, nxos } = doc.memo(globalStatementsFact);
   return statements.has(nxos ? 'no cdp enable' : 'no cdp run');
 };
 
@@ -1463,9 +1444,10 @@ const isCdpDisabledGlobally = (ast: ConfigNode[] | undefined): boolean => {
  * 'unknown': IOS with neither line. The default is off on some platforms and
  * on on others (Catalyst 9500 vs IE3500), so the state cannot be inferred.
  */
-const lldpGlobalState = (ast: ConfigNode[] | undefined): 'on' | 'off' | 'unknown' => {
-  if (!ast) return 'unknown';
-  const { statements, nxos } = globalStatementsOf(ast);
+const lldpGlobalState = (context: Context | undefined): 'on' | 'off' | 'unknown' => {
+  const doc = documentOf(context);
+  if (!doc) return 'unknown';
+  const { statements, nxos } = doc.memo(globalStatementsFact);
   if (nxos) return statements.has('feature lldp') ? 'on' : 'off';
   if (statements.has('no lldp run')) return 'off';
   return statements.has('lldp run') ? 'on' : 'unknown';
@@ -1500,7 +1482,7 @@ export const CdpDisabledOnExternal: IRule = {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-SVC-005', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    if (isCdpDisabledGlobally(context.getAst?.())) {
+    if (isCdpDisabledGlobally(context)) {
       return { passed: true, message: 'CDP is disabled globally.', ruleId: 'NET-SVC-005', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
@@ -1585,7 +1567,7 @@ export const LldpDisabledOnExternal: IRule = {
       return { passed: true, message: 'Not applicable.', ruleId: 'NET-SVC-006', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
-    const globalState = lldpGlobalState(context.getAst?.());
+    const globalState = lldpGlobalState(context);
     if (globalState === 'off') {
       return { passed: true, message: 'LLDP is disabled globally.', ruleId: 'NET-SVC-006', nodeId: node.id, level: 'info', loc: node.loc };
     }
@@ -1759,6 +1741,7 @@ const IOS_NOT_JUDGED =
  */
 export const NoIpSourceRoute: IRule = {
   id: 'NET-SVC-002',
+  scope: 'config',
   vendor: 'cisco-ios',
   category: 'Service-Hardening',
   metadata: {
@@ -2218,8 +2201,7 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
       // A user's attributes can sit on several top-level lines; judge the
       // user once, at its first line, from all of them. A `username` entry
       // nested in another section (an SSH public-key chain) is not an account line.
-      const ast = context?.getAst?.();
-      const top = ast ? ast.flatMap((n) => (n.type === 'virtual_root' ? n.children : [n])) : [node];
+      const top = documentOf(context)?.topLevel() ?? [node];
       if (!top.includes(node)) return pass('Not a local account line.');
       const lines = top.filter((n) => n.params[0]?.toLowerCase() === 'username' && usernameOf(n.params).name === userName);
       if (lines.some((l) => usernameCredential(l.params) !== undefined)) {
@@ -2389,6 +2371,7 @@ const isIosXe1710OrLater = (statement: ConfigNode): boolean => {
  */
 export const CiscoSshVersion2: IRule = {
   id: 'CISCO-MGMT-004',
+  scope: 'config',
   vendor: 'cisco-ios',
   category: 'Protocol-Security',
   metadata: {
@@ -2752,7 +2735,7 @@ export const CiscoOspfInterfaceAuthentication: IRule = {
     ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const index = ospfIndexOf(context?.getAst?.() ?? []);
+    const index = ospfIndexOf(context);
     const membership = ospfMembership(node, index);
     // A configuration with no OSPF section at all is a fragment (one interface
     // linted on its own): judge the interface on its own authentication lines.
@@ -3043,9 +3026,9 @@ export const CiscoBgpLogNeighborChanges: IRule = {
  * Whether the last top-level `system default switchport` or `no system default
  * switchport` line is the positive one (NX-OS: interfaces default to Layer 2).
  */
-const systemDefaultSwitchport = (ast: readonly ConfigNode[]): boolean => {
+const systemDefaultSwitchport = (top: readonly ConfigNode[]): boolean => {
   let on = false;
-  for (const n of ast.flatMap((x) => (x.type === 'virtual_root' ? x.children : [x]))) {
+  for (const n of top) {
     const id = n.id.trim().toLowerCase();
     if (id === 'system default switchport') on = true;
     else if (id === 'no system default switchport') on = false;
@@ -3084,12 +3067,12 @@ export const CiscoWanUrpf: IRule = {
   check: (node: ConfigNode, context: Context): RuleResult => {
     // uRPF is an interface command of Layer 3 interfaces: an NX-OS switchport (a trunk to an "edge" switch) has none.
     // Layer 2 by a switchport line, or by "system default switchport" with no "no switchport" line.
-    const ast = context?.getAst?.();
+    const top = documentOf(context)?.topLevel();
     const nxosSwitchport =
       isNxosConfiguration(context) &&
       !hasChildCommand(node, 'no switchport') &&
       (node.children.some((c) => /^switchport(?:\s|$)/i.test(c.id.trim())) ||
-        (ast !== undefined && systemDefaultSwitchport(ast)));
+        (top !== undefined && systemDefaultSwitchport(top)));
     if (isAdminDown(node, context) || isLoopbackInterface(node.id) || isTunnelInterface(node.id) || nxosSwitchport) {
       return passResult('CISCO-DATA-001', node, 'Not applicable.');
     }
@@ -3413,29 +3396,6 @@ export const CiscoHsrpMd5Authentication: IRule = {
 // IOS behaviour for each case is recorded in docs/vendor-defaults.md.
 // ============================================================================
 
-const firstStatementCache = new WeakMap<ConfigNode[], ConfigNode | null>();
-
-/** First configuration statement (not a comment, not a synthetic wrapper). */
-const firstStatementOf = (ast: ConfigNode[]): ConfigNode | null => {
-  const cached = firstStatementCache.get(ast);
-  if (cached !== undefined) return cached;
-  const find = (nodes: ConfigNode[]): ConfigNode | null => {
-    for (const node of nodes) {
-      if (node.type === 'comment') continue;
-      if (node.type === 'virtual_root') {
-        const inner = find(node.children);
-        if (inner) return inner;
-        continue;
-      }
-      return node;
-    }
-    return null;
-  };
-  const first = find(ast);
-  firstStatementCache.set(ast, first);
-  return first;
-};
-
 /**
  * Check of a reference rule: runs on every node (no selector), judges the
  * symbol table once at the first statement, and returns one result per
@@ -3446,8 +3406,7 @@ const firstStatementOf = (ast: ConfigNode[]): ConfigNode | null => {
 const judgedOnSymbols =
   (ruleId: string, passMessage: string, judge: (symbols: SymbolTable) => RuleResult[]) =>
   (node: ConfigNode, context: Context): RuleCheckResult => {
-    const ast = context.getAst?.();
-    if (!ast || firstStatementOf(ast) !== node || node.source === 'snippet') return [];
+    if (documentOf(context)?.firstStatement() !== node || node.source === 'snippet') return [];
     const symbols = context.getSymbols?.('cisco-ios');
     if (!symbols) return [];
     const findings = judge(symbols);
@@ -3531,6 +3490,7 @@ const isFilterUsage = (ref: SymbolReference): boolean => ref.usage === 'interfac
  */
 export const CiscoUndefinedFilterAcl: IRule = {
   id: 'CISCO-REF-001',
+  scope: 'config',
   vendor: 'cisco-ios',
   category: 'Network-Segmentation',
   metadata: {
@@ -3591,6 +3551,7 @@ const ACL_USAGE_EFFECTS: Partial<Record<SymbolReference['usage'], string>> = {
  */
 export const CiscoUndefinedAclReference: IRule = {
   id: 'CISCO-REF-002',
+  scope: 'config',
   vendor: 'cisco-ios',
   category: 'Network-Segmentation',
   metadata: {
@@ -3634,6 +3595,7 @@ export const CiscoUndefinedAclReference: IRule = {
  */
 export const CiscoUndefinedRouteMap: IRule = {
   id: 'CISCO-REF-003',
+  scope: 'config',
   vendor: 'cisco-ios',
   category: 'Routing',
   metadata: {
@@ -3675,6 +3637,7 @@ export const CiscoUndefinedRouteMap: IRule = {
  */
 export const CiscoUndefinedPrefixList: IRule = {
   id: 'CISCO-REF-004',
+  scope: 'config',
   vendor: 'cisco-ios',
   category: 'Routing',
   metadata: {
@@ -3717,6 +3680,7 @@ const UNUSED_KINDS: readonly SymbolKind[] = ['acl', 'ipv6-acl', 'prefix-list', '
  */
 export const CiscoUnusedObject: IRule = {
   id: 'CISCO-REF-005',
+  scope: 'config',
   vendor: 'cisco-ios',
   category: 'Documentation',
   metadata: {
@@ -3973,6 +3937,7 @@ const CISCO_NO_AES = ' This configuration has no "password encryption aes".';
  */
 export const CiscoSecretStorage: IRule = {
   id: 'CISCO-SEC-001',
+  scope: 'config',
   vendor: 'cisco-ios',
   category: 'Authentication',
   metadata: {
@@ -4056,6 +4021,7 @@ const NXOS_TYPE6 =
  */
 export const NxosSecretStorage: IRule = {
   id: 'CISCO-SEC-002',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Authentication',
   metadata: {

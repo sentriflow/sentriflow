@@ -2,7 +2,7 @@
 // Cisco NX-OS specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag } from '@sentriflow/core';
-import { locOf, parseInteger } from '@sentriflow/core';
+import { defineFact, documentOf, locOf, parseInteger } from '@sentriflow/core';
 import { isLoopbackInterface, isNxosInterfaceEnabled } from '@sentriflow/core/helpers/cisco';
 import { maskSecretLine } from '../common/secret-storage';
 import { isTopLevel } from '../common/top-level';
@@ -38,37 +38,16 @@ interface NxosIndex {
   whole: boolean;
 }
 
-const nxosIndexCache = new WeakMap<ConfigNode[], NxosIndex>();
-
 const WHOLE_MARKER = /^(?:hostname|switchname|version)\s+\S/i;
 
-const buildNxosIndex = (ast: ConfigNode[]): NxosIndex => {
-  const top: NxosLine[] = [];
-  for (const node of ast) {
-    if (node.type === 'comment') continue;
-    if (node.type === 'virtual_root') {
-      for (const child of node.children) {
-        if (child.type !== 'comment') top.push({ node: child, text: child.id.trim() });
-      }
-      continue;
-    }
-    top.push({ node, text: node.id.trim() });
-  }
+const nxosIndexFact = defineFact('cisco-nxos/index', (doc): NxosIndex => {
+  const top: NxosLine[] = doc.topLevel().map((node) => ({ node, text: node.id.trim() }));
   const anchor = top[0]?.node;
   const whole = anchor !== undefined && anchor.source !== 'snippet' && top.some((l) => WHOLE_MARKER.test(l.text));
   return { top, anchor, whole };
-};
+});
 
-const nxosIndexOf = (context: Context | undefined): NxosIndex | undefined => {
-  const ast = context?.getAst?.();
-  if (!ast) return undefined;
-  let index = nxosIndexCache.get(ast);
-  if (!index) {
-    index = buildNxosIndex(ast);
-    nxosIndexCache.set(ast, index);
-  }
-  return index;
-};
+const nxosIndexOf = (context: Context | undefined): NxosIndex | undefined => documentOf(context)?.memo(nxosIndexFact);
 
 /**
  * Check of a rule that judges the whole configuration. It runs on every node
@@ -178,6 +157,7 @@ const sshKeyOf = (words: string[]): string | undefined => {
  */
 export const NxosSshKeyStrength: IRule = {
   id: 'NXOS-MGMT-001',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Protocol-Security',
   metadata: {
@@ -242,6 +222,7 @@ export const NxosSshKeyStrength: IRule = {
  */
 export const NxosSshAlgorithms: IRule = {
   id: 'NXOS-MGMT-002',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Protocol-Security',
   metadata: {
@@ -277,6 +258,7 @@ export const NxosSshAlgorithms: IRule = {
  */
 export const NxosSshLoginAttempts: IRule = {
   id: 'NXOS-MGMT-003',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Authentication',
   metadata: {
@@ -313,6 +295,7 @@ export const NxosSshLoginAttempts: IRule = {
  */
 export const NxosLoginBlockFor: IRule = {
   id: 'NXOS-MGMT-004',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Authentication',
   metadata: {
@@ -450,6 +433,7 @@ export const NxosVtyAccessClass: IRule = {
  */
 export const NxosBannerRequired: IRule = {
   id: 'NXOS-MGMT-007',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Documentation',
   metadata: {
@@ -531,6 +515,7 @@ export const NxosBannerDisclosure: IRule = {
  */
 export const NxosNxapiHttp: IRule = {
   id: 'NXOS-MGMT-009',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Protocol-Security',
   metadata: {
@@ -568,6 +553,7 @@ const OLD_TLS: ReadonlySet<string> = new Set(['tlsv1', 'tlsv1.0', 'tlsv1.1']);
  */
 export const NxosNxapiTls: IRule = {
   id: 'NXOS-MGMT-010',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Protocol-Security',
   metadata: {
@@ -617,6 +603,7 @@ export const NxosNxapiTls: IRule = {
  */
 export const NxosPasswordStrengthCheck: IRule = {
   id: 'NXOS-AAA-001',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Authentication',
   metadata: {
@@ -652,6 +639,7 @@ export const NxosPasswordStrengthCheck: IRule = {
  */
 export const NxosPasswordMinLength: IRule = {
   id: 'NXOS-AAA-002',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Authentication',
   metadata: {
@@ -701,6 +689,7 @@ const loginGroup = (index: NxosIndex): { line: NxosLine; group: string } | undef
  */
 export const NxosRemoteAaaLogin: IRule = {
   id: 'NXOS-AAA-003',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Authentication',
   metadata: {
@@ -744,6 +733,7 @@ export const NxosRemoteAaaLogin: IRule = {
  */
 export const NxosAaaNoneMethod: IRule = {
   id: 'NXOS-AAA-004',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Authentication',
   metadata: {
@@ -782,6 +772,7 @@ export const NxosAaaNoneMethod: IRule = {
  */
 export const NxosAaaAccounting: IRule = {
   id: 'NXOS-AAA-005',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Logging',
   metadata: {
@@ -829,6 +820,7 @@ export const NxosAaaAccounting: IRule = {
  */
 export const NxosAaaCommandAuthorization: IRule = {
   id: 'NXOS-AAA-006',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Authentication',
   metadata: {
@@ -882,6 +874,7 @@ export const NxosAaaCommandAuthorization: IRule = {
  */
 export const NxosAaaServerKey: IRule = {
   id: 'NXOS-AAA-007',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Authentication',
   metadata: {
@@ -953,6 +946,7 @@ export const NxosAaaServerKey: IRule = {
  */
 export const NxosLoginFailureLog: IRule = {
   id: 'NXOS-AAA-008',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Logging',
   metadata: {
@@ -1004,6 +998,7 @@ const loggingServers = (index: NxosIndex): NxosLine[] =>
  */
 export const NxosSyslogServer: IRule = {
   id: 'NXOS-LOG-001',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Logging',
   metadata: {
@@ -1038,6 +1033,7 @@ export const NxosSyslogServer: IRule = {
  */
 export const NxosLogTimestamps: IRule = {
   id: 'NXOS-LOG-002',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Logging',
   metadata: {
@@ -1073,6 +1069,7 @@ export const NxosLogTimestamps: IRule = {
  */
 export const NxosLogSourceInterface: IRule = {
   id: 'NXOS-LOG-003',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Logging',
   metadata: {
@@ -1144,6 +1141,7 @@ const idsOf = (index: NxosIndex, pattern: RegExp, firstOnly: boolean): Set<numbe
  */
 export const NxosNtpServers: IRule = {
   id: 'NXOS-NTP-001',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Time-Synchronization',
   metadata: {
@@ -1182,6 +1180,7 @@ export const NxosNtpServers: IRule = {
  */
 export const NxosNtpAuthenticate: IRule = {
   id: 'NXOS-NTP-002',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Protocol-Security',
   metadata: {
@@ -1220,6 +1219,7 @@ export const NxosNtpAuthenticate: IRule = {
  */
 export const NxosNtpServerKeys: IRule = {
   id: 'NXOS-NTP-003',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Protocol-Security',
   metadata: {
@@ -1323,6 +1323,7 @@ const snmpLevel = (node: ConfigNode): 'none' | 'auth' | 'authpriv' => {
  */
 export const NxosSnmpUserPriv: IRule = {
   id: 'NXOS-SNMP-001',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Protocol-Security',
   metadata: {
@@ -1398,6 +1399,7 @@ const SNMP_ENFORCE_FAIL =
  */
 export const NxosSnmpEnforcePriv: IRule = {
   id: 'NXOS-SNMP-002',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Protocol-Security',
   metadata: {
@@ -1493,6 +1495,7 @@ const snmpCommunities = (index: NxosIndex): Map<string, { first: NxosLine; restr
  */
 export const NxosSnmpCommunityAcl: IRule = {
   id: 'NXOS-SNMP-003',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Protocol-Security',
   metadata: {
@@ -1541,6 +1544,7 @@ const CONTROL_PLANE_POLICY = /^service-policy\s+input\s+\S+/i;
  */
 export const NxosCopp: IRule = {
   id: 'NXOS-CTRL-001',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Service-Hardening',
   metadata: {
@@ -1780,6 +1784,7 @@ export const NxosVpcPeerKeepalive: IRule = {
  */
 export const NxosSourceRoute: IRule = {
   id: 'NXOS-DATA-001',
+  scope: 'config',
   vendor: 'cisco-nxos',
   category: 'Service-Hardening',
   metadata: {
@@ -1916,13 +1921,11 @@ const VRF_SECTION = /^vrf\s+(\S+)\s*$/i;
  * The top-level `router <kind> <tag>` section (`router ospfv3` never matches); with `vrf`,
  * its child section `vrf <vrf>` instead. Tags and VRF names are case-sensitive.
  */
-const routerBlock = (ast: ConfigNode[], kind: 'ospf' | 'eigrp', tag: string, vrf: string | undefined): ConfigNode | undefined => {
-  const block = ast
-    .flatMap((n) => (n.type === 'virtual_root' ? n.children : [n]))
-    .find((n) => {
-      const m = ROUTER_BLOCK.exec(n.id.trim());
-      return m?.[1]?.toLowerCase() === kind && m[2] === tag;
-    });
+const routerBlock = (top: readonly ConfigNode[], kind: 'ospf' | 'eigrp', tag: string, vrf: string | undefined): ConfigNode | undefined => {
+  const block = top.find((n) => {
+    const m = ROUTER_BLOCK.exec(n.id.trim());
+    return m?.[1]?.toLowerCase() === kind && m[2] === tag;
+  });
   if (!block || vrf === undefined) return block;
   return block.children.find((c) => VRF_SECTION.exec(c.id.trim())?.[1] === vrf);
 };
@@ -1945,11 +1948,11 @@ const matchingChildren = (node: ConfigNode, pattern: RegExp): Array<{ line: Conf
  * whole configuration: what a router block would say is then unknown, not absent.
  */
 const processScope = (context: Context | undefined, kind: 'ospf' | 'eigrp', tag: string, vrf: string | undefined) => {
-  const ast = context?.getAst?.() ?? [];
-  const router = routerBlock(ast, kind, tag, undefined);
+  const top = documentOf(context)?.topLevel() ?? [];
+  const router = routerBlock(top, kind, tag, undefined);
   return {
     router,
-    scope: vrf === undefined ? router : routerBlock(ast, kind, tag, vrf),
+    scope: vrf === undefined ? router : routerBlock(top, kind, tag, vrf),
     where: vrf === undefined ? `"router ${kind} ${tag}"` : `"vrf ${vrf}" of "router ${kind} ${tag}"`,
     fragment: router === undefined && !nxosIndexOf(context)?.whole,
   };
@@ -2175,6 +2178,7 @@ export const NxosOspfCleartext: IRule = {
 export const NxosOspfLogAdjacency: IRule = {
   id: 'NXOS-OSPF-003',
   selector: 'router ospf',
+  at: 'top',
   vendor: 'cisco-nxos',
   category: 'Logging',
   metadata: {
