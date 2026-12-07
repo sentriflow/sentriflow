@@ -374,4 +374,28 @@ describe('sanitizeConfig reads a quote inside a word both ways', () => {
     const text = `glbp 1 authentication md5 key-string9"g x9'yN/"'z Hunter2x\nend\nset authpwd Hunter2x\n`;
     for (const out of both('cisco-ios', text)) expect(out).not.toContain('Hunter2x');
   });
+
+  // How the two readings' claims join (joinAnalyses); each input is the smallest a fuzz found for its step.
+  test('a claim of the other reading that a claim of the lexer reading runs past grows to cover it', () => {
+    // the lexer reading claims `o' 'd t` as one value, the other reading a shorter part of it
+    expect(both('mikrotik-routeros', "snmp community o' 'd t\n")).toEqual(['snmp community sfcommunity-1\n', 'snmp community sfcommunity-1\n']);
+  });
+
+  test('a grown claim is replaced as plain text, not in the form of the shorter claim', () => {
+    expect(both('cisco-ios', "ip domain-name ' o'n'eil x'\n")).toEqual(["ip domain-name sfhost-1'\n", "ip domain-name sfhost-1'\n"]);
+  });
+
+  test('a joined claim takes the category of the other reading', () => {
+    // the lexer reading takes `'$9$F123` for text, the other reading `$9$F123` for a secret
+    const out = sanitizeConfig("rem\"ark '$9$F123\n", { vendorId: 'huawei-vrp' });
+    expect(out.text).toBe('rem"ark sfsecret-1\n');
+    expect(out.spans.map((s) => s.category)).toEqual(['secret']);
+  });
+
+  test("the other reading's secrets are joined first, so another of its claims that meets one names the range", () => {
+    // the lexer reading claims `://r:w@` as text; the other reading `r` as an account and `w` as a secret
+    const out = sanitizeConfig("e' comment ://r:w@\n", { vendorId: 'extreme-voss' });
+    expect(out.text).toBe("e' comment sfuser-1\n");
+    expect(out.spans.map((s) => s.category)).toEqual(['account']);
+  });
 });
