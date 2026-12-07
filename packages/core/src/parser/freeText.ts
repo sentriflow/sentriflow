@@ -1,0 +1,361 @@
+// packages/core/src/parser/freeText.ts
+// The one reader of free-text syntax: banners and certificates, which hold text that is not
+// configuration. The parser finds each block here while it builds the hierarchy and records it on the
+// statement that opens it (`ConfigNode.block`); the config sanitiser reads a banner's own line with the
+// same delimiter rule and the same end search.
+
+import { tokenize, type Tokenizer } from '../engine/secretMask';
+import type { ConfigNode } from '../types/ConfigNode';
+import { sanitizeText } from './Sanitizer';
+import { isControlChar } from './controlChars';
+import type { LineSearch } from './lineSearch';
+import type { VendorSchema } from './VendorSchema';
+
+/**
+ * A free-text block (a banner, a certificate), as recorded on the statement that opens it. The text
+ * is the end of the statement's first line (`head`), the lines after it up to `loc.endLine`, and the
+ * start of the last line (`tailEnd`); `freeTextOf` assembles it.
+ */
+export interface FreeTextBlock {
+  /**
+   * How the block ends, from the vendor's definition: `delimiter` (the next occurrence of the
+   * delimiter, IOS `banner motd ^C ... ^C`), `delimiter-line` (a line holding only the delimiter,
+   * AOS-CX), `terminator` (a line of its own, Arista `EOF`, certificate `quit`). `quoted` is kept for
+   * a statement whose value is quoted over several lines in the set, XML or full-path layouts: those
+   * readers give every statement one line today, so no statement carries it yet.
+   */
+  end: 'delimiter' | 'delimiter-line' | 'terminator' | 'quoted';
+  /** `hex` for a certificate body, `text` for anything else. */
+  content: 'text' | 'hex';
+  /**
+   * The delimiter (`^C` also when the file holds a raw Ctrl-C), or the terminator line trimmed (`EOF`,
+   * `quit`); `''` when there is none: a one-line text (ASA `banner motd Authorized access only`), an
+   * empty banner, a terminator never found, a certificate body ended by its indentation.
+   */
+  delimiter: string;
+  /** Whether the end was found. A block that was not ends on its first line, unless it is `guessed`. */
+  terminated: boolean;
+  /**
+   * No end was found and the first line holds only the delimiter: the text is guessed to run to
+   * `loc.endLine`, and the lines it covers are also parsed as statements.
+   */
+  guessed: boolean;
+  /** The free text on the first line: offsets in that line (as `rawText` holds it). */
+  head: { start: number; end: number };
+  /** Where the text stops on the last line, before the delimiter or the terminator line (0); absent when the block has one line or its last line is all text. */
+  tailEnd?: number;
+}
+
+/** What the reader found at a line: the block, and the index of its last line. */
+export interface FreeTextRead {
+  block: FreeTextBlock;
+  endIndex: number;
+}
+
+// ---------------------------------------------------------------------------
+// The delimiter rule after a statement, and the end search
+
+/** JavaScript whitespace, as `trimStart` reads it: where the parser's statement ends. */
+const isSpace = (c: string | undefined): boolean => c !== undefined && /\s/.test(c);
+/** A space, a tab, or a line break. */
+const isBlank = (code: number): boolean => code === 32 || (code >= 9 && code <= 13);
+const isAlnum = (code: number): boolean => (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+
+/** The first offset at or after `from` that is not JavaScript whitespace. */
+const skipSpace = (text: string, from: number): number => {
+  let at = from;
+  while (at < text.length && isSpace(text[at])) at++;
+  return at;
+};
+
+/**
+ * The delimiter that opens free text at `at`, the first character after a statement and its spaces:
+ * `''` when nothing follows or a word starts there (an ASCII letter or digit with more text right after
+ * it, no space between, is one line of text, not a delimiter); `^C` as one delimiter (IOS shows Ctrl-C
+ * as `^C`); any other character. `space` says what separates words in `text`: any whitespace on the
+ * parser's sanitised line, which has read a raw Ctrl-C as `^C`; a space, tab or line break on the
+ * sanitiser's line as written.
+ */
+const openingDelimiter = (text: string, at: number, space: (c: string) => boolean): string => {
+  const first = text[at];
+  const second = text[at + 1];
+  if (first === undefined || (isAlnum(text.charCodeAt(at)) && second !== undefined && !space(second))) return '';
+  return text.startsWith('^C', at) ? '^C' : first;
+};
+
+/**
+ * The offset of `delimiter` at or after `from`, or -1: the end search of a banner's text. `escape` is
+ * a character that escapes the one after it, itself included (AOS-Switch `\"`); `''` for none. Without
+ * `escape`, a backslash escapes a `"` delimiter and nothing else. A `^C` delimiter is also found as a
+ * raw Ctrl-C when the line holds no `^C`.
+ */
+export const delimiterAt = (text: string, delimiter: string, from: number, escape?: string): number => {
+  if (delimiter === '') return -1;
+  const esc = escape ?? (delimiter === '"' ? '\\' : '');
+  if (esc !== '') {
+    for (let i = from; i < text.length; i++) {
+      if (text[i] === esc) i++;
+      else if (text.startsWith(delimiter, i)) return i;
+    }
+    return -1;
+  }
+  const at = text.indexOf(delimiter, from);
+  return at < 0 && delimiter === '^C' ? text.indexOf('\u0003', from) : at;
+};
+
+/** The first `"` at or after `from` that no backslash escapes, read from inside a quoted value; -1 if none. */
+export const closingQuoteAt = (text: string, from: number): number => delimiterAt(text, '"', from);
+
+/** Replaces raw Ctrl-C characters with `^C`, the way IOS displays them. */
+const withCaretC = (line: string): string => (line.includes('\u0003') ? line.replaceAll('\u0003', '^C') : line);
+
+/** The offset in `raw` of offset `at` of `withCaretC(raw)`. */
+const caretOffset = (raw: string, at: number): number => {
+  let i = 0;
+  for (let shown = 0; i < raw.length && shown < at; i++) shown += raw.charCodeAt(i) === 3 ? 2 : 1;
+  return i;
+};
+
+/**
+ * The offset in `raw` of character `k` of `sanitizeText(withCaretC(raw))` (the end of that text for its
+ * length): a raw Ctrl-C stands for both characters of its `^C`, control characters are removed,
+ * Unicode spaces are replaced one for one and the ends are trimmed.
+ */
+const rawOffset = (raw: string, k: number): number => {
+  let shown = 0;
+  let end = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw.charCodeAt(i);
+    if ((c !== 3 && isControlChar(c)) || (end === 0 && isSpace(raw[i]))) continue;
+    shown += c === 3 ? 2 : 1;
+    if (shown > k) return i;
+    end = i + 1;
+  }
+  return end;
+};
+
+/**
+ * The codes of the UTF-16 code units of `text` where the end search looks for a delimiter: those no
+ * `escape` character escapes.
+ */
+const unescaped = (text: string, escape: string): Set<number> => {
+  const units = new Set<number>();
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === escape) i++;
+    else units.add(text.charCodeAt(i));
+  }
+  return units;
+};
+
+// ---------------------------------------------------------------------------
+// The parser's reader
+
+/**
+ * Reads the free-text block that the vendor's definitions (`VendorSchema.opaqueBlocks`) start at line
+ * `start` of `lines` (the lines as written), and finds where it ends. Undefined when no definition
+ * matches the line. `indent`: the line's indentation. `search` finds the end over the lines of the
+ * parse. `endsText`: where the guessed text of a banner without an end stops (see
+ * `FreeTextBlock.guessed`); no guess is made without it. A block that is not terminated ends on its
+ * first line, unless it is guessed.
+ *
+ * - `delimiter`: the first character after the statement is the delimiter (`openingDelimiter`), and
+ *   the block ends on the line holding its next occurrence, which may be the first line. A `^C` that
+ *   never closes is tried again as a `^` delimiter (`^Text^`). When no line closes the block and the
+ *   first line holds nothing after its delimiter (`banner login ^C`), the lines after it are guessed
+ *   to be its text up to the first line for which `endsText` is true.
+ * - `delimiter-line`: only a lone character after the statement is a delimiter, and the block ends at
+ *   the next line holding only it (AOS-CX `banner motd !`), so the text may hold the delimiter.
+ * - a terminator: the block ends with the next line that matches it (Arista `EOF`). With
+ *   `indentedBody` (a certificate's `quit`) the text is the following lines indented deeper than the
+ *   first, and the block also ends, without a terminator, before the first line that is not.
+ */
+export function readFreeTextBlock(
+  vendor: VendorSchema,
+  lines: readonly string[],
+  start: number,
+  indent: number,
+  search: LineSearch,
+  endsText?: (index: number) => boolean
+): FreeTextRead | undefined {
+  const defs = vendor.opaqueBlocks;
+  if (!defs) return undefined;
+  const raw = lines[start] ?? '';
+  const text = sanitizeText(withCaretC(raw));
+  for (const def of defs) {
+    const match = def.pattern.exec(text);
+    if (!match) continue;
+    const end = def.end;
+    const block: FreeTextBlock = {
+      end: end instanceof RegExp ? 'terminator' : end,
+      content: /^certificate\s/i.test(text) ? 'hex' : 'text',
+      delimiter: '',
+      terminated: true,
+      guessed: false,
+      head: { start: 0, end: 0 },
+    };
+    const at = skipSpace(text, match.index + match[0].length);
+    let from = at;
+    let to = text.length;
+    let endIndex = start;
+    let tail: number | undefined;
+    if (end === 'delimiter') {
+      const escape = def.escape ?? '';
+      const opener = openingDelimiter(text, at, isSpace);
+      const candidates = opener === '' ? [] : opener === '^C' ? ['^C', '^'] : [opener];
+      let found = false;
+      for (const delimiter of candidates) {
+        from = at + delimiter.length;
+        const close = delimiterAt(text, delimiter, from, escape);
+        if (close >= 0) {
+          to = close;
+          endIndex = start;
+        } else {
+          endIndex = search.next(
+            `delimiter:${delimiter}:${escape}`,
+            start + 1,
+            (line) => delimiterAt(withCaretC(line), delimiter, 0, escape) >= 0,
+            { kind: `delimiter:${escape}`, unit: delimiter.charCodeAt(0), units: (line) => unescaped(withCaretC(line), escape) }
+          );
+          if (endIndex < 0) continue;
+          const last = lines[endIndex] ?? '';
+          tail = caretOffset(last, delimiterAt(withCaretC(last), delimiter, 0, escape));
+        }
+        block.delimiter = delimiter;
+        found = true;
+        break;
+      }
+      if (!found && opener !== '') {
+        block.delimiter = candidates[0] ?? opener;
+        from = at + block.delimiter.length;
+        block.terminated = false;
+        endIndex = start;
+        if (endsText && text.slice(from).trim() === '') {
+          block.guessed = true;
+          endIndex = start + 1;
+          while (endIndex < lines.length && !endsText(endIndex)) endIndex++;
+          endIndex--;
+        }
+      }
+    } else if (end === 'delimiter-line') {
+      const rest = text.slice(at).trim();
+      const delimiter = rest[0];
+      if (delimiter !== undefined && rest.length === 1) {
+        from = at + 1;
+        block.delimiter = delimiter;
+        endIndex = search.next(`delimiter-line:${delimiter}`, start + 1, (line) => sanitizeText(line).trim() === delimiter, {
+          kind: 'delimiter-line',
+          unit: delimiter.charCodeAt(0),
+          units: (line) => {
+            const shown = sanitizeText(line);
+            return shown.length === 1 ? [shown.charCodeAt(0)] : [];
+          },
+        });
+        if (endIndex >= 0) tail = 0;
+        else {
+          block.terminated = false;
+          endIndex = start;
+        }
+      }
+    } else if (!def.indentedBody) {
+      endIndex = search.next(`terminator:${end.source}/${end.flags}`, start + 1, (line) => end.test(sanitizeText(line)));
+      if (endIndex >= 0) {
+        block.delimiter = sanitizeText(lines[endIndex] ?? '');
+        tail = 0;
+      } else {
+        block.terminated = false;
+        endIndex = start;
+      }
+    } else {
+      for (let j = start + 1; j < lines.length; j++) {
+        const line = lines[j] ?? '';
+        const sanitized = sanitizeText(line);
+        if (sanitized.length === 0) continue;
+        if (end.test(sanitized)) {
+          block.delimiter = sanitized;
+          tail = 0;
+          endIndex = j;
+          break;
+        }
+        if (line.search(/\S|$/) <= indent) break;
+        endIndex = j;
+      }
+    }
+    block.head = { start: rawOffset(raw, from), end: rawOffset(raw, to) };
+    if (tail !== undefined) block.tailEnd = tail;
+    return { block, endIndex };
+  }
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------
+// The text of a block
+
+/**
+ * The text between a free-text block's delimiters, from the node's `rawText` and `block`: the head of
+ * the first line, the lines after it, and the last line up to `tailEnd`, joined by `\n` (a line's
+ * `\r` dropped). A first or last part of whitespace only, the rest of a line that holds a delimiter
+ * alone, is not part of the text. `''` for an empty banner; a guessed banner's guessed text.
+ * Undefined for a node without `block`.
+ */
+export function freeTextOf(node: ConfigNode): string | undefined {
+  const block = node.block;
+  if (!block) return undefined;
+  const lines = node.rawText.split('\n').map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
+  const firstLine = lines[0] ?? '';
+  const head = firstLine.slice(block.head.start, Math.max(block.head.start, block.head.end));
+  if (lines.length === 1) return head;
+  const parts = lines.slice(1);
+  const lastIndex = parts.length - 1;
+  if (block.tailEnd !== undefined) parts[lastIndex] = (parts[lastIndex] ?? '').slice(0, block.tailEnd);
+  if (head.trim() !== '') parts.unshift(head);
+  if ((parts[parts.length - 1] ?? '').trim() === '') parts.pop();
+  return parts.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// The sanitiser's reading of a banner's own line
+
+/** Words after `banner` that name which banner it is, not its text. */
+const BANNER_TYPES: ReadonlySet<string> = new Set(['motd', 'login', 'exec', 'incoming', 'slip-ppp', 'prompt-timeout', 'config-save', 'pre-login', 'post-login']);
+
+/** The free text of a banner statement's own line, and the delimiter that ends the banner ('' when it has none). */
+export interface BannerText {
+  start: number;
+  end: number;
+  delimiter: string;
+}
+
+/**
+ * Reads `banner <type> <delimiter>text<delimiter>` with the parser's delimiter rule: the first
+ * character after the statement is the delimiter (`^C` counts as one), unless a word starts there
+ * (ASA `banner motd Authorized access only`), which is one line of text. The line is read as written:
+ * a raw Ctrl-C is its own delimiter here, which the parser names `^C`. Also the set
+ * form (`set system login banner pre-login "..."`). Undefined when the line is not a banner statement.
+ * `words` splits the line (one reading of a quote inside a word, `tokenize` by default).
+ */
+export const bannerText = (line: string, words: Tokenizer = tokenize): BannerText | undefined => {
+  const tokens = words(line);
+  let at = tokens[0]?.word === 'banner' ? 0 : -1;
+  if (at < 0 && tokens[0]?.word === 'set') {
+    for (let k = 1; k <= 4; k++) {
+      const t = tokens[k];
+      if (!t || t.quoted) break;
+      if (t.word === 'banner') {
+        at = k;
+        break;
+      }
+    }
+  }
+  const banner = tokens[at];
+  if (!banner) return undefined;
+  const type = tokens[at + 1];
+  let start = type && !type.quoted && BANNER_TYPES.has(type.word) ? type.end : banner.end;
+  while (start < line.length && isBlank(line.charCodeAt(start))) start++;
+  if (start >= line.length) return { start, end: start, delimiter: '' };
+  const delimiter = openingDelimiter(line, start, (c) => isBlank(c.charCodeAt(0)));
+  // a word is one line of text, not a delimiter
+  if (delimiter === '') return { start, end: line.length, delimiter };
+  const from = start + delimiter.length;
+  const close = delimiterAt(line, delimiter, from);
+  return { start: from, end: close < 0 ? line.length : close, delimiter };
+};

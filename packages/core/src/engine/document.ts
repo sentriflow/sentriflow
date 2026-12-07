@@ -5,6 +5,7 @@ import type { ConfigNode } from '../types/ConfigNode';
 import type { Context } from '../types/IRule';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser';
+import { buildLineTable, type LineTable } from '../parser/lines';
 import { selectorText } from './selector';
 import { SentriflowError } from '../errors';
 
@@ -31,6 +32,8 @@ export interface ConfigDocumentInit {
   vendor?: VendorSchema;
   inputFormat?: ParseInputFormat;
   warnings?: readonly ParseWarning[];
+  /** The number of the text's first line, as the parser was given it (`ParserOptions.startLine`); 0 by default. */
+  startLine?: number;
 }
 
 /** Where a node was read: its parent (null for a root) and its index in the parent's children (or the roots). */
@@ -91,6 +94,11 @@ const firstWordsFact = defineFact('document/first-words', (doc) => {
   return groups;
 });
 
+const lineTableFact = defineFact('document/line-table', (doc): LineTable | undefined => {
+  const { text, vendor } = doc;
+  return text === undefined || vendor === undefined ? undefined : buildLineTable(doc.roots, doc.lines(), vendor, doc.startLine);
+});
+
 const NO_WARNINGS: readonly ParseWarning[] = Object.freeze([]);
 
 /** What computing a fact gave: its value, or the error it threw. */
@@ -147,6 +155,7 @@ export class ConfigDocument {
     info.vendor ??= init.vendor;
     info.inputFormat ??= init.inputFormat;
     info.warnings ??= init.warnings && Object.freeze([...init.warnings]);
+    info.startLine ??= init.startLine;
     return doc;
   }
 
@@ -162,11 +171,24 @@ export class ConfigDocument {
   get warnings(): readonly ParseWarning[] {
     return this.info.warnings ?? NO_WARNINGS;
   }
+  /** The number of the text's first line (a snippet's line in the file it was cut from); 0 by default. */
+  get startLine(): number {
+    return this.info.startLine ?? 0;
+  }
 
   /** The text split at line ends (`[]` without text). */
   lines(): readonly string[] {
     const text = this.info.text;
     return text === undefined ? [] : (this.lineCache ??= Object.freeze(text.split(/\r?\n/)));
+  }
+
+  /**
+   * What each line of the text is (blank, comment, statement, free text or other), numbered from
+   * {@link startLine} as `loc` numbers lines. Undefined without the text or the vendor: a document
+   * built from nodes alone has no line table.
+   */
+  lineTable(): LineTable | undefined {
+    return this.memo(lineTableFact);
   }
 
   /** The top-level statements: the roots, each virtual root replaced by its children, comment nodes left out. */

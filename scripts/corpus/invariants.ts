@@ -3,7 +3,7 @@
  * Structural invariants of the parser and the secret masker, over the repository's fixtures and the corpus.
  *
  *   bun scripts/corpus/invariants.ts [--cache .corpus-cache] [--root <engine checkout>]
- *                                    [--only size,coverage,masking,respace]
+ *                                    [--only size,coverage,masking,respace,lines]
  *
  * - size: the text a file's nodes hold (`rawText`; a node that holds its parent's text and starts on its
  *   parent's line counted once) is at most three times the file's length (`rawTextRatio`).
@@ -17,6 +17,10 @@
  *   `maskingDisagreements`.
  * - respace: the results on the text respaced in each mode (respace.ts) equal the results as written
  *   (location, rule id, passed, level).
+ * - lines: the document's line table (`ConfigDocument.lineTable()`) agrees with the tree: every line the
+ *   coverage check counts as a statement line is a `statement`, or `free-text` inside a terminated block,
+ *   and every childless node whose location spans several lines has a free-text `block`. No exception
+ *   applies (`lineTableProblems`).
  *
  * A difference is accepted only when it is listed: scripts/corpus/invariant-exceptions.json for coverage and
  * masking (by vendor and shape), scripts/corpus/respace-exceptions.json for respacing (by rule and vendor).
@@ -39,6 +43,7 @@ import {
   type CorpusFile,
   type Engine,
   type FileResults,
+  type Parsed,
   type SecretMaskModule,
 } from './full-results';
 import { RESPACE_MODES, type RespaceMode } from './respace';
@@ -187,6 +192,34 @@ const braceComments = (vendor: Pick<VendorSchema, 'commentPatterns'>): ((line: s
 };
 
 /**
+ * The statement lines of `text` (0-based), as `lineCoverage` counts them: in the `indent` and `brace`
+ * layouts, every line that is not blank, not a comment and not a block ender (in the brace layout, not
+ * only braces and semicolons and not inside a comment); none in other layouts. Lines in `skip` are left out.
+ */
+export function statementLines(
+  text: string,
+  vendor: Pick<VendorSchema, 'commentPatterns' | 'blockEnders'>,
+  inputFormat: string,
+  skip: ReadonlySet<number> = new Set()
+): number[] {
+  if (!LINE_FORMATS.has(inputFormat)) return [];
+  const brace = inputFormat === 'brace';
+  const uncommented = braceComments(vendor);
+  const out: number[] = [];
+  textLines(text).forEach((raw, i) => {
+    let line = sanitizeText(raw);
+    // comment state runs over every line
+    if (brace) line = uncommented(line);
+    if (skip.has(i) || line === '') return;
+    if (vendor.commentPatterns.some((re) => re.test(line))) return;
+    if (vendor.blockEnders.some((re) => re.test(line))) return;
+    if (brace && BRACE_STRUCTURE.test(line)) return;
+    out.push(i);
+  });
+  return out;
+}
+
+/**
  * The statement lines of `text` (0-based) that have no node: no node starts on the line, and it lies inside
  * no childless node over several lines (a free-text block, a value quoted over lines). A section whose
  * location spans its block therefore covers only its own first line; the virtual root is not a node of the
@@ -208,27 +241,43 @@ export function lineCoverage(
   inputFormat: string,
   skip: ReadonlySet<number> = new Set()
 ): number[] {
-  if (!LINE_FORMATS.has(inputFormat)) return [];
-  const brace = inputFormat === 'brace';
   const covered = new Set<number>();
   eachNode(ast, (node) => {
     if (node.type === 'virtual_root' || !node.loc) return;
     covered.add(node.loc.startLine);
     if (node.children.length === 0) for (let line = node.loc.startLine + 1; line <= node.loc.endLine; line++) covered.add(line);
   });
-  const uncommented = braceComments(vendor);
-  const out: number[] = [];
-  textLines(text).forEach((raw, i) => {
-    let line = sanitizeText(raw);
-    // comment state runs over every line, covered or not
-    if (brace) line = uncommented(line);
-    if (covered.has(i) || skip.has(i) || line === '') return;
-    if (vendor.commentPatterns.some((re) => re.test(line))) return;
-    if (vendor.blockEnders.some((re) => re.test(line))) return;
-    if (brace && BRACE_STRUCTURE.test(line)) return;
-    out.push(i);
+  return statementLines(text, vendor, inputFormat, skip).filter((i) => !covered.has(i));
+}
+
+/**
+ * Where the document's line table disagrees with the tree (the `lines` check), as 0-based lines and a
+ * shape: a statement line (`statementLines`) whose kind is neither `statement` nor `free-text` inside a
+ * terminated block (`<layout>-<kind>`), and the first line of a childless node over several lines that
+ * has no `block` (`multi-line-leaf`). Throws when the engine has no line table.
+ */
+export function lineTableProblems(
+  core: Engine['core'],
+  text: string,
+  parsed: Parsed,
+  vendor: VendorSchema,
+  skip: ReadonlySet<number> = new Set()
+): Array<{ line: number; shape: string }> {
+  const doc = core.ConfigDocument.from({ roots: parsed.ast, text, vendor });
+  const table = typeof doc.lineTable === 'function' ? doc.lineTable() : undefined;
+  if (!table) throw new InvariantsError('the engine has no line table: run the lines check on an engine that has one');
+  const out: Array<{ line: number; shape: string }> = [];
+  for (const line of statementLines(text, vendor, parsed.inputFormat, skip)) {
+    const kind = table.kind(line);
+    if (kind === 'statement' || (kind === 'free-text' && table.blockAt(line)?.block?.terminated === true)) continue;
+    out.push({ line, shape: `${parsed.inputFormat}-${kind}` });
+  }
+  eachNode(parsed.ast, (node) => {
+    if (node.type !== 'virtual_root' && node.children.length === 0 && node.loc.endLine > node.loc.startLine && !node.block) {
+      out.push({ line: node.loc.startLine, shape: 'multi-line-leaf' });
+    }
   });
-  return out;
+  return out.sort((a, b) => a.line - b.line);
 }
 
 /** The lines a `LINE_TOO_LONG` warning names. */
@@ -439,8 +488,8 @@ export function maskingAgreement(ast: readonly ConfigNode[], lines: readonly str
 // ---------------------------------------------------------------------------
 // The checks over fixtures and corpus
 
-export type CheckName = 'size' | 'coverage' | 'masking' | 'respace';
-export const CHECKS: readonly CheckName[] = ['size', 'coverage', 'masking', 'respace'];
+export type CheckName = 'size' | 'coverage' | 'masking' | 'respace' | 'lines';
+export const CHECKS: readonly CheckName[] = ['size', 'coverage', 'masking', 'respace', 'lines'];
 
 /** A difference no exception covers: where, which check, and what (a shape, a ratio, or a rule id and kind). */
 export interface Finding {
@@ -464,6 +513,9 @@ export interface VendorCounts {
   disagreementsExcepted: number;
   /** Mode -> result differences from the text as written, and how many of them an exception covers. */
   respace: Record<RespaceMode, { diffs: number; excepted: number }>;
+  /** Lines the line table was checked on, and the disagreements found (`lineTableProblems`). */
+  tableLines: number;
+  tableProblems: number;
 }
 
 export interface InvariantRun {
@@ -496,6 +548,8 @@ const countsOf = (run: InvariantRun, vendor: string): VendorCounts => {
       disagreements: 0,
       disagreementsExcepted: 0,
       respace: { double: { diffs: 0, excepted: 0 }, tab: { diffs: 0, excepted: 0 }, mixed: { diffs: 0, excepted: 0 } },
+      tableLines: 0,
+      tableProblems: 0,
     };
     run.counts.set(vendor, counts);
   }
@@ -557,6 +611,13 @@ export function checkFile(engine: Engine, file: CorpusFile, checks: ReadonlySet<
         counts.disagreements++;
         find('masking', d.line + 1, d.shape);
       }
+    }
+  }
+  if (checks.has('lines')) {
+    counts.tableLines += textLines(file.text).length;
+    for (const p of lineTableProblems(engine.core, file.text, parsed, engine.core.getVendor(file.vendor), longLines(parsed.warnings))) {
+      counts.tableProblems++;
+      find('lines', p.line + 1, p.shape);
     }
   }
   if (checks.has('respace')) {
@@ -628,6 +689,7 @@ const vendorLine = (vendor: string, c: VendorCounts, checks: ReadonlySet<CheckNa
   if (checks.has('size')) parts.push(`size max ${c.maxRatio.toFixed(2)}`);
   if (checks.has('coverage')) parts.push(`coverage ${c.uncovered} uncovered (${c.uncoveredExcepted} excepted) of ${c.coverageLines} lines`);
   if (checks.has('masking')) parts.push(`masking ${c.disagreements} disagreements (${c.disagreementsExcepted} excepted) on ${c.maskingLines} lines`);
+  if (checks.has('lines')) parts.push(`lines ${c.tableProblems} disagreements on ${c.tableLines} lines`);
   if (checks.has('respace')) {
     parts.push(`respace ${RESPACE_MODES.map((m) => `${m} ${c.respace[m].diffs} (${c.respace[m].excepted} excepted)`).join(', ')}`);
   }

@@ -316,6 +316,8 @@ export class IncrementalParser {
       vendor: cached?.vendor,
       inputFormat: cached?.inputFormat,
       warnings: cached?.warnings,
+      // A whole document: its lines are numbered from 0
+      startLine: 0,
     });
   }
 
@@ -438,7 +440,7 @@ export class IncrementalParser {
     const newChanged = lines.slice(start, newEnd);
     // Where a banner opened by `^C` ends can depend on lines far below it: the
     // next line that holds `^C`, or a `^` when no later line holds one (see
-    // findDelimitedEnd in SchemaAwareParser.ts). A changed line that holds
+    // readFreeTextBlock in freeText.ts). A changed line that holds
     // `^C` (or the Ctrl-C it stands for) can move the end of a banner outside
     // the re-parsed sections, or open one that ends there.
     if (

@@ -1,6 +1,7 @@
 // packages/core/src/types/ConfigNode.ts
 
 import type { Word } from '../parser/lexLine';
+import type { FreeTextBlock } from '../parser/freeText';
 
 /**
  * Defines the type of a configuration node in the Abstract Syntax Tree (AST).
@@ -86,4 +87,14 @@ export interface ConfigNode {
      * - undefined: For non-section nodes (commands, comments)
      */
     blockDepth?: number;
+
+    /**
+     * Set on a statement that opens a free-text block (a banner, a
+     * certificate), terminated or not: how the block ends, its delimiter,
+     * and where its text stands in `rawText`. `freeTextOf(node)` gives the
+     * text. `rawText` holds the statement's line and the block's lines up to
+     * `loc.endLine`. Absent on every other node, and on nodes a rule pack
+     * builds by hand unless it sets it.
+     */
+    block?: FreeTextBlock;
 }

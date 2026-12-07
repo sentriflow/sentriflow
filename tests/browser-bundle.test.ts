@@ -30,7 +30,10 @@ const GZIP_BUDGET = 250_000;
 // Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions
 // shared with the incremental parser, the in-word quote masking and the words each statement keeps add about
 // 2.6 KB gzip to the sanitiser path.
-const SANITIZE_GZIP_BUDGET = 60_000;
+// Raised from 60,000 to 62,500 for 0.19: the sanitiser chunk holds the parser and the secret masker, which
+// grow by design as free text and layout become records the parser keeps and secrets are found once per
+// document; moving the sanitiser's own copies of that reading onto the parser's records gives part back.
+const SANITIZE_GZIP_BUDGET = 62_500;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };

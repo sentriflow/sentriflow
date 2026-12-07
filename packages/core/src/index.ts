@@ -20,6 +20,8 @@ export { isPlaceholderValue } from './sanitize/placeholder-values';
 export * from './sanitize';
 export * from './parser/Sanitizer';
 export { lexLine, scanWords, scanWordsOpeningEveryQuote, paramsOf, type Word, type LexedLine } from './parser/lexLine';
+export { freeTextOf, type FreeTextBlock } from './parser/freeText';
+export type { LineKind, LineTable } from './parser/lines';
 export * from './constants';
 export * from './errors';
 

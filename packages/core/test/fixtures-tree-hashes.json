@@ -1,5 +1,5 @@
 {
-  "arista-eos/basic-config.txt": "4ccea4e745b23e53e103bc38ae3cb7c25dc12c06b23e4c1ce33213e101745b31",
+  "arista-eos/basic-config.txt": "e8ae737ce4613f18efdca895d63b7b0035dde0ff8de70ed597a6dc372ee0cc3b",
   "arista-eos/eapi-config.txt": "0025ac12e98b3dfbd5768a6e8e71cfab71ffbefdc51352003944426e090956fd",
   "arista-eos/evpn-path-selection.txt": "049e65962d3a234a64aa368e8186a47446e1f84c8757d8fec1a309e44ea2a809",
   "arista-eos/evpn-vlan-aware-bundle.txt": "fea375f2ea8d34257914531beef7ba2a299b57300618bf1b31001249eda6a6b5",
@@ -15,7 +15,7 @@
   "cisco-ios/comprehensive-router.txt": "4e75a7a33d1e42495d11e06c50dfc74df791595f698d2d52d45648bb147ca181",
   "cisco-ios/comprehensive-switch-flat.txt": "e23cb333a7f8a6659e955eb39b9fbb25c2f6f6c13bf9b13fd79686129f86f647",
   "cisco-ios/comprehensive-switch.txt": "93294f1fab101065fc7535dd76c6bc7cea1a78fdfd722301168bf1f0d91c280a",
-  "cisco-ios/edge-cases.txt": "886e76de0260a457b11fb49283731421c82cdef26dcde4128e0315d741f2146b",
+  "cisco-ios/edge-cases.txt": "a9c99e2b492febddaf038ce87576a6f2358e814afe37456a21f15a6b352eb53c",
   "cisco-ios/routing-protocols-flat.txt": "f41cc75210c3713e1f4e8401b4f461165fd657a79dd9ae40709b2f49a7a5879f",
   "cisco-ios/routing-protocols.txt": "d9d8ded4965b4d6e64941ba862e4e229bddd514ce1addacc65566486fa7c4199",
   "cisco-ios/security-hardening-flat.txt": "d180d0f8a8d31205e5fce87ff352040da7ad930a98ecddf325219f16336e5f2c",

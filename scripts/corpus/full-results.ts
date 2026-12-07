@@ -4,8 +4,9 @@
  *
  *   bun scripts/corpus/full-results.ts [--root <engine checkout>] [--cache .corpus-cache] --out <file.jsonl>
  *                                      [--respace double|tab|mixed] [--only id1,id2] [--cross-vendor]
- *                                      [--ignore words] [--via engine|scan]
- *   bun scripts/corpus/full-results.ts --files <dir> [--root <engine checkout>] [--out <file.json>] [--ignore words]
+ *                                      [--ignore words,block,placedBy] [--via engine|scan]
+ *   bun scripts/corpus/full-results.ts --files <dir> [--root <engine checkout>] [--out <file.json>]
+ *                                      [--ignore words,block,placedBy]
  *
  * The engine (packages/core and packages/rules-default) is loaded from `--root`, by default this
  * repository, so the same script measures any checkout; the corpus files and their expected vendors come
@@ -25,9 +26,11 @@
  * `--files <dir>` parses every `<dir>/<vendor id>/<file>` with its directory's vendor and writes
  * `{ "<vendor id>/<file>": "<tree hash>" }` as JSON, sorted by key, to `--out` or to standard output.
  *
- * `--ignore words` also records each tree's hash with every node's `words` left out
- * (`treeHashIgnoring.words`), to compare trees with an engine whose nodes have no words
- * (`diff-results.ts --ignore words`); with `--files` it writes those hashes instead.
+ * `--ignore <fields>` (a comma list of `words`, `block` and `placedBy`) also records each tree's hash with
+ * those fields of every node left out, keyed by the list as given (`treeHashIgnoring.words`,
+ * `treeHashIgnoring.block`), to compare trees with an engine whose nodes do not have them
+ * (`diff-results.ts --ignore words` reads `treeHashIgnoring.words`); with `--files` it writes those hashes
+ * instead.
  *
  * `--via scan` takes each file's results from the engine's `scan()` (vendor given, suppressions off,
  * one engine and one rule list per vendor for the whole run) instead of a new `RuleEngine` per file
@@ -198,8 +201,8 @@ export interface FileResults {
   vendor: string;
   inputFormat: string;
   treeHash: string;
-  /** With --ignore words: the tree hash with every node's `words` left out. */
-  treeHashIgnoring?: { words: string };
+  /** With --ignore <fields>: the tree hash with those node fields left out, keyed by the list as given. */
+  treeHashIgnoring?: Record<string, string>;
   warnings: string[];
   results: Array<{
     ruleId: string;
@@ -231,16 +234,23 @@ export function parseFile(engine: Engine, vendor: string, text: string): Parsed 
   }
 }
 
-/** A field of every node that a tree hash can leave out (--ignore). */
-export type IgnoredField = 'words';
+/** The node fields a tree hash can leave out (--ignore). */
+export const IGNORABLE_FIELDS: readonly string[] = ['words', 'block', 'placedBy'];
 
-/** The sha256 of a parse's tree, or `crashed:<error name>`; `ignore`: a node field left out. */
-export const treeHashOf = (parsed: Parsed, ignore?: IgnoredField): string =>
-  parsed.crashed
-    ? `crashed:${parsed.crashed}`
-    : createHash('sha256')
-        .update(JSON.stringify(parsed.ast, ignore ? (key, value: unknown) => (key === ignore ? undefined : value) : undefined))
-        .digest('hex');
+/** Node fields a tree hash leaves out: a comma list of `IGNORABLE_FIELDS` (`words`, `block,placedBy`). */
+export type IgnoredField = string;
+
+/** Whether `list` is a comma list of node fields a tree hash can leave out. */
+export const isIgnoreList = (list: string): boolean => list.split(',').every((field) => IGNORABLE_FIELDS.includes(field));
+
+/** The sha256 of a parse's tree, or `crashed:<error name>`; `ignore`: the node fields left out, a comma list. */
+export const treeHashOf = (parsed: Parsed, ignore?: IgnoredField): string => {
+  if (parsed.crashed) return `crashed:${parsed.crashed}`;
+  const left = new Set(ignore?.split(','));
+  return createHash('sha256')
+    .update(JSON.stringify(parsed.ast, ignore ? (key, value: unknown) => (left.has(key) ? undefined : value) : undefined))
+    .digest('hex');
+};
 
 /** How a run takes its results: a new RuleEngine per file, or the engine's scan() (--via). */
 export type ResultsVia = 'engine' | 'scan';
@@ -301,7 +311,7 @@ export function fileResults(
     }
   }
   const out: FileResults = { key, vendor, inputFormat: parsed.inputFormat, treeHash, warnings, results };
-  if (ignore) out.treeHashIgnoring = { words: treeHashOf(parsed, ignore) };
+  if (ignore) out.treeHashIgnoring = { [ignore]: treeHashOf(parsed, ignore) };
   return out;
 }
 
@@ -402,7 +412,7 @@ export interface FullResultsArgs {
   crossVendor?: boolean;
   /** --files <dir>: tree hashes of the files of <dir>/<vendor id>/ instead of the corpus. */
   files?: string;
-  /** --ignore words: also hash each tree without its nodes' `words` (with --files, instead). */
+  /** --ignore <fields>: also hash each tree without those node fields (with --files, instead). */
   ignore?: IgnoredField;
   /** --via engine|scan: where the results come from. */
   via?: ResultsVia;
@@ -434,7 +444,7 @@ export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
     if (flag === '--root') args.root = value;
     else if (flag === '--files') args.files = value;
     else if (flag === '--ignore') {
-      if (value !== 'words') throw new FullResultsError('--ignore takes only words');
+      if (!isIgnoreList(value)) throw new FullResultsError(`--ignore takes a comma list of ${IGNORABLE_FIELDS.join(', ')}`);
       args.ignore = value;
     }
     else if (flag === '--via') {

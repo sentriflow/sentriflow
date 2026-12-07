@@ -1,0 +1,95 @@
+// packages/core/src/parser/lines.ts
+// What each line of a parsed text is, read from the tree the parser built, the text and the vendor's
+// comment patterns: a document fact (`ConfigDocument.lineTable()`), not a second reader of any layout.
+
+import type { ConfigNode } from '../types/ConfigNode';
+import { isCommentLine } from './lineClass';
+import { sanitizeText } from './Sanitizer';
+import type { VendorSchema } from './VendorSchema';
+
+/**
+ * What a line is:
+ * - `statement`: a node other than a comment starts on it (also a line of a guessed banner's text,
+ *   which the parser reads as a statement too);
+ * - `free-text`: a line of a free-text block after the statement that opens it (the end delimiter's
+ *   line and a terminator line included);
+ * - `blank`: nothing but whitespace and control characters;
+ * - `comment`: a comment node starts on it, or it matches the vendor's comment patterns;
+ * - `other`: anything else (block enders, braces, a line the parser discarded or joined to the line
+ *   before it).
+ */
+export type LineKind = 'blank' | 'comment' | 'statement' | 'free-text' | 'other';
+
+/** The kind of every line of a parsed text, numbered as `ConfigNode.loc` numbers them. */
+export interface LineTable {
+  /** The number of the first line (a snippet's `startLine`). */
+  readonly first: number;
+  /** How many lines the text has. */
+  readonly count: number;
+  /** The kind of `line`; a `RangeError` for a line outside `first` to `first + count - 1`. */
+  kind(line: number): LineKind;
+  /** The first node, in document order, that starts on `line` and is not a comment. */
+  statementAt(line: number): ConfigNode | undefined;
+  /** The node whose free-text block (`ConfigNode.block`) covers `line`, its first line included. */
+  blockAt(line: number): ConfigNode | undefined;
+  /** The lines of `kind`, ascending. */
+  linesOf(kind: LineKind): readonly number[];
+}
+
+const KINDS: readonly LineKind[] = ['blank', 'comment', 'statement', 'free-text', 'other'];
+
+/**
+ * The line table of a parse: `roots` the tree, `lines` the text's lines, `vendor` the schema it was
+ * parsed with, `first` the number of the first line. Nodes outside the lines are left out.
+ */
+export function buildLineTable(roots: readonly ConfigNode[], lines: readonly string[], vendor: VendorSchema, first: number): LineTable {
+  const count = lines.length;
+  // indexes into KINDS, set from the weakest kind to the strongest, each overriding the one before
+  const kinds = new Uint8Array(count);
+  const statements = new Map<number, ConfigNode>();
+  const blocks = new Map<number, ConfigNode>();
+  const comments: number[] = [];
+  const inside = (line: number): boolean => line >= first && line < first + count;
+  lines.forEach((line, i) => {
+    const text = sanitizeText(line);
+    kinds[i] = text === '' ? 0 : isCommentLine(vendor, text) ? 1 : 4;
+  });
+  const stack = [...roots].reverse();
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    const start = node.loc.startLine;
+    if (node.type === 'comment') {
+      if (inside(start)) comments.push(start - first);
+    } else if (node.type !== 'virtual_root') {
+      if (inside(start) && !statements.has(start - first)) statements.set(start - first, node);
+      for (let line = Math.max(start, first); node.block && line <= node.loc.endLine && inside(line); line++) {
+        if (!blocks.has(line - first)) blocks.set(line - first, node);
+        if (line > start) kinds[line - first] = 3;
+      }
+    }
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      const child = node.children[i];
+      if (child) stack.push(child);
+    }
+  }
+  for (const i of comments) kinds[i] = 1;
+  for (const i of statements.keys()) kinds[i] = 2;
+
+  const index = (line: number): number => {
+    if (!Number.isInteger(line) || !inside(line)) throw new RangeError(`line ${line} is not in lines ${first} to ${first + count - 1}`);
+    return line - first;
+  };
+  return {
+    first,
+    count,
+    kind: (line) => KINDS[kinds[index(line)] ?? 4] ?? 'other',
+    statementAt: (line) => statements.get(line - first),
+    blockAt: (line) => blocks.get(line - first),
+    linesOf: (kind) => {
+      const out: number[] = [];
+      kinds.forEach((k, i) => {
+        if (KINDS[k] === kind) out.push(first + i);
+      });
+      return out;
+    },
+  };
+}

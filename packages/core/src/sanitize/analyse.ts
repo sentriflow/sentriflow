@@ -6,7 +6,8 @@
 import { MAX_LINE_LENGTH } from '../constants';
 import { BOTH_READINGS, isBlobText, type QuoteReading } from '../engine/secretMask';
 import type { SecretSpan, SecretSpanKind } from '../engine/secretMask';
-import { PEM_BEGIN, PEM_END, armourEnd, bannerText, closingQuoteAt, delimiterAt, isHexDump, isPemBody, openQuoteAt } from './blocks';
+import { PEM_BEGIN, PEM_END, armourEnd, isHexDump, isPemBody, openQuoteAt } from './blocks';
+import { bannerText, closingQuoteAt, delimiterAt } from '../parser/freeText';
 import { LineClaims } from './claims';
 import type { Claim, How } from './claims';
 import { KEPT_COMMENT, isDirectiveComment } from './comments';

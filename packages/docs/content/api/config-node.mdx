@@ -45,6 +45,9 @@ interface ConfigNode {
 
   /** For sections: block depth from the vendor schema (0 = top level) */
   blockDepth?: number;
+
+  /** On a statement that opens a banner, certificate or other free-text block (see block below) */
+  block?: FreeTextBlock;
 }
 ```
 
@@ -155,6 +158,43 @@ Original text of the configuration line, with its indentation:
 ```typescript
 // For an indented command
 node.rawText === ' ip address 192.168.1.1 255.255.255.0'
+```
+
+A statement that opens a free-text block holds the block's lines too, joined by `\n`, up to `loc.endLine`.
+
+### block
+
+Set on a statement that opens a free-text block: a banner, a certificate body, or other text that is not configuration. The parser sets it whether or not the block found its end. Every other node has no `block`, and nodes you build by hand have none unless you set it.
+
+```typescript
+interface FreeTextBlock {
+  /** How the block ends: the next delimiter, a line holding only the delimiter, or a terminator line */
+  end: 'delimiter' | 'delimiter-line' | 'terminator' | 'quoted';
+  /** 'hex' for a certificate body, 'text' otherwise */
+  content: 'text' | 'hex';
+  /** '^C' (also for a raw Ctrl-C), '#', 'EOF', 'quit', ...; '' when there is none */
+  delimiter: string;
+  /** Whether the end was found */
+  terminated: boolean;
+  /** No end was found and the first line holds only the delimiter: the text is a guess */
+  guessed: boolean;
+  /** Where the text stands on the first line of rawText */
+  head: { start: number; end: number };
+  /** Where the text stops on the last line; absent when the block has one line or its last line is all text */
+  tailEnd?: number;
+}
+```
+
+`delimiter` is empty for a one-line banner without a delimiter (ASA `banner motd Authorized access only`), an empty banner, an Arista banner whose `EOF` never comes, and a certificate body that ends where its indentation does. A block with `terminated: false` ends on its own line, so the lines after it are read as statements. A `guessed` block takes the lines after it up to `loc.endLine` as its text, and those lines are statements as well (see [How the Tree Is Built](/api/parser#how-the-tree-is-built)). The parser's `set`, XML and full-path readers give every statement one line, so none of their statements has a `block`; `quoted` is reserved for a value quoted over several lines there.
+
+`freeTextOf(node)` returns the text between the delimiters, joined by `\n`. It is `''` for an empty banner, the guessed text for a guessed one, and `undefined` for a node without `block`. A delimiter alone on its line, or a terminator line, is not part of the text:
+
+```typescript
+import { SchemaAwareParser, freeTextOf } from '@sentriflow/core';
+
+const [banner] = new SchemaAwareParser().parse('banner motd ^CLine one\nLine two^C\n');
+banner.block?.delimiter; // '^C'
+freeTextOf(banner); // 'Line one\nLine two'
 ```
 
 ## Parsing Configuration
