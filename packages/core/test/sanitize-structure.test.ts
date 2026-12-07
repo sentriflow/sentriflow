@@ -103,6 +103,20 @@ const SHAPES: ReadonlyArray<readonly [string, string, string, string, string]> =
     "crypto pki certificate chain TP\n certificate ca 01\n  5f5f5f5f A08FF49B 6F772632 716C4306\n  SFsfuUSi4ofWyHyM\nhostname sfhost-1\n",
     "crypto pki certificate chain TP\n certificate ca 01\n  5f5f5f5f A08FF49B 6F772632 716C4306\n  SFsfuUSi4ofWyHyM\nhostname sfhost-1\n",
   ],
+  [
+    "a ^C opener that never closes, closed by ^ as the parser reads it",
+    "cisco-ios",
+    "banner motd ^CHello\nworld ^ more words\nhostname r1",
+    "banner motd ^Csftext-1\nsftext-2\nhostname sfhost-1",
+    "banner motd ^CHello\nworld ^ more words\nhostname sfhost-1",
+  ],
+  [
+    "a letter delimiter followed by an ideographic space",
+    "cisco-ios",
+    "banner motd A\u3000Welcome\nline two\nAccess granted here\nhostname r1",
+    "banner motd sftext-1\nsftext-2\nsftext-3\nhostname sfhost-1",
+    "banner motd A\u3000Welcome\nline two\nAccess granted here\nhostname sfhost-1",
+  ],
 ];
 
 describe('the sanitiser reads the parser free-text records', () => {
@@ -124,7 +138,7 @@ describe('the sanitiser reads the parser free-text records', () => {
     });
   }
 
-  test('a long first line: the delimiter is read where the parser found it on the line as written', () => {
+  test('a long first line opened by a raw Ctrl-C: the last line is sanitised as at 0.18.0', () => {
     const input = `${' '.repeat(12000)}banner motd \u0003 ${'B'.repeat(6000)}\nWorld\nmore ^C text \u0003\nhostname r1\n`;
     const plain = sanitizeConfig(input, { vendorId: 'cisco-ios' }).text.split('\n');
     const kept = sanitizeConfig(input, { vendorId: 'cisco-ios', keepText: true }).text.split('\n');
@@ -188,6 +202,22 @@ describe('a statement after a banner closing delimiter on the same line', () => 
       'banner motd ^C\nWelcome\nBye ^C username admin password 0 S3cret-Example\n',
       'banner motd ^C\nsftext-1\nsftext-2 ^C username admin password 0 sfsecret-1\n',
       'banner motd ^C\nWelcome\nBye ^C username admin password 0 sfsecret-1\n',
+    ],
+    // the parser and the first line's own reading disagree on the delimiter: the text runs to the
+    // further of the two ends, and with kept text the statement after the parser's delimiter is read
+    [
+      'a ^C opener closed by ^ as the parser reads it',
+      'cisco-ios',
+      'banner motd ^CHello\nworld^ enable secret S3cret-Example\nhostname r1',
+      'banner motd ^Csftext-1\nsftext-2\nhostname sfhost-1',
+      'banner motd ^CHello\nworld^ enable secret sfsecret-1\nhostname sfhost-1',
+    ],
+    [
+      'a letter delimiter followed by an ideographic space',
+      'cisco-ios',
+      'banner motd A\u3000Welcome\nline two\nAccess enable secret S3cret-Example\nhostname r1',
+      'banner motd sftext-1\nsftext-2\nsftext-3\nhostname sfhost-1',
+      'banner motd A\u3000Welcome\nline two\nAccess enable secret sfsecret-1\nhostname sfhost-1',
     ],
   ];
 

@@ -17,7 +17,7 @@ import { isForeignPlaceholder, isKeptValue, isOwnValue } from './placeholders';
 import { identityValues, isKeptCommunity, isOptionValue, notASecretSpans } from './statements';
 import type { Span } from './found';
 import { NO_PARENTS } from './structure';
-import type { Structure } from './structure';
+import type { OpaqueLine, Structure } from './structure';
 import type { SanitizeCategory } from './types';
 
 /** The category and the kind of replacement a collected value has everywhere in the file (D2.2). */
@@ -398,7 +398,7 @@ export class Analyser {
       if (opaque.kind === 'hex') claims.add(0, to, 'secret', 'hex');
       else if (opaque.kind === 'text') {
         const until = opaque.until === undefined ? -1 : delimiterAt(text, opaque.until, 0);
-        if (!this.#keepText) claims.add(0, until < 0 ? to : Math.min(until, to), 'text', 'plain');
+        if (!this.#keepText) claims.add(0, Math.max(this.#textEnd(until, to), this.#ownTextEnd(opaque, text, to)), 'text', 'plain');
         // what follows the delimiter that ends the text is a statement, read as any statement line
         // (a `^C` delimiter may stand as a raw Ctrl-C, one character)
         if (opaque.until && until >= 0 && until < to) {
@@ -446,6 +446,21 @@ export class Analyser {
       if (!this.#open) this.#continues(claims, text, parents, scope?.snmp === true);
     }
     return claims;
+  }
+
+  /** Where the text of a banner's last line ends, from where its delimiter stands (-1: not on the line). */
+  #textEnd(at: number, to: number): number {
+    return at < 0 ? to : Math.min(at, to);
+  }
+
+  /**
+   * Where the text of a banner's last line ends as `bannerText` reads the banner's first line. Where its
+   * delimiter and the parser's disagree, the text runs to the further of the two ends (fail safe).
+   */
+  #ownTextEnd(opaque: OpaqueLine, text: string, to: number): number {
+    if (opaque.opened === undefined) return 0;
+    const own = bannerText(this.#texts[opaque.opened] ?? '')?.delimiter ?? '';
+    return this.#textEnd(delimiterAt(text, own, 0), to);
   }
 
   /**

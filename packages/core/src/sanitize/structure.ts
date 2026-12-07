@@ -13,6 +13,8 @@ export interface OpaqueLine {
   kind: 'text' | 'hex' | 'keep';
   /** The delimiter that ends the banner on this line: the text stops before it. */
   until?: string;
+  /** On the last line of a banner: the line that opens it. */
+  opened?: number;
 }
 
 export interface Structure {
@@ -41,12 +43,7 @@ const opaqueLine = (node: ConfigNode, block: FreeTextBlock, texts: readonly stri
   const body = block.content === 'hex' ? HEX : TEXT;
   if (line !== node.loc.endLine) return body;
   if (block.end === 'delimiter') {
-    if (block.content === 'hex') return body;
-    // the delimiter as the first line writes it: a raw Ctrl-C (which the parser names `^C`) is not
-    // closed by the two characters `^C`
-    const first = texts[node.loc.startLine] ?? '';
-    const until = block.delimiter === '^C' && first.charCodeAt(block.head.start - 1) === 3 ? '\u0003' : block.delimiter;
-    return { kind: 'text', until };
+    return block.content === 'hex' ? body : { kind: 'text', until: block.delimiter, opened: node.loc.startLine };
   }
   if (block.tailEnd === undefined) return body;
   // a line holding only the delimiter stays; so does the terminator line, when it is written as the
