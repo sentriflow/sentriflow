@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 - The extension no longer exports an API. `registerRulePack`, `registerRules` and the other functions that let another extension add, remove or switch rules are gone. Rules come from the built-in set and from your custom rule files.
 
+### Changed
+- Scans in the editor, on a selection and from the Explorer use the same pipeline as the command line tool.
+
 ### Removed
 - The prompt and the warning that appeared when another extension's rule pack asked to disable rules, and the **Manage Vendors** item of the rule pack details menu. Turn a vendor off from the Rules view or with `sentriflow.packOverrides`.
 - Setting `sentriflow.blockedPacks` and the Blocked packs field of the Settings view. Turn the built-in rules off with `sentriflow.enableDefaultRules` and custom rules with `sentriflow.customRules.enabled`.

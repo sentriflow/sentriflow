@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Every scan path uses the same pipeline function; a multi-file scan builds its rule index once per vendor instead of once per file.
+
 ## [0.16.0] - 2026-12-06
 
 ### Added

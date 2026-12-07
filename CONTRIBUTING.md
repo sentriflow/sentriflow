@@ -144,13 +144,15 @@ To add an example, add the rule's id to `RULE_EXAMPLES` in `packages/rules-defau
 
 ## Engine checks
 
-**Corpus checks.** Five proofs run over the fetched corpus (`bun scripts/corpus/fetch.ts` first). The first three, and the masking differential of the fourth, compare an engine change with its base. Point `--root` (or `--base` and `--head`) at any engine checkout, such as a `git archive` copy of the base with `bun install` run in it, and write outputs outside the repository. The invariants check one engine and need no base.
+**Corpus checks.** Seven proofs run over the fetched corpus (`bun scripts/corpus/fetch.ts` first). The first three, and the masking differential of the fourth, compare an engine change with its base. Point `--root` (or `--base` and `--head`) at any engine checkout, such as a `git archive` copy of the base with `bun install` run in it, and write outputs outside the repository. The invariants check one engine and need no base.
 
 1. Results as written: `bun scripts/corpus/full-results.ts --root <base> --cache .corpus-cache --out <base.jsonl>`, the same with `--root .` and `<head.jsonl>`, then `bun scripts/corpus/diff-results.ts <base.jsonl> <head.jsonl> --fields results`. It passes when it prints `identical`.
 2. Trees: the same two files with `--fields tree` (tree hash, warnings, input format).
 3. Respacing: `full-results.ts --respace double` (then `tab`, `mixed`) at head, each compared with head as written using `diff-results.ts ... --fields results --respaced`, and with the same respacing at base. Every difference from the text as written must be listed in `scripts/corpus/respace-exceptions.json`.
 4. Masking: `bun scripts/corpus/invariants.ts --cache .corpus-cache --only masking` checks that on every line a node starts on, the three masking outputs agree, apart from the differences their design allows (listed in the script). `bun scripts/corpus/mask-diff.ts --base <base> --head . --cache .corpus-cache` checks that no output shows any part of a line that the base masks.
 5. Size and coverage: `bun scripts/corpus/invariants.ts --cache .corpus-cache --only size,coverage`.
+6. Rule calls: `bun scripts/corpus/rule-calls.ts --root <checkout> --cache .corpus-cache` counts how often rules are called over the corpus (`calls`, `empty`, and the selector-less and config-scope counts), so a change can show that it calls rules no more often than its base; run it on both checkouts and quote the two lines.
+7. Scope equivalence: `bun scripts/corpus/rule-calls.ts --root . --cache .corpus-cache --equivalence` also runs every `scope: 'config'` rule on every node, and prints `equivalent: <rules> config-scope rules, <files> files` when each gave the same results as when it ran on every node, or each difference, with exit 1.
 
 Run `bun scripts/corpus/invariants.ts --cache .corpus-cache` with no `--only` to run all four checks and to catch exceptions that nothing needs any more. The scripts print source ids, paths, rule ids, line numbers and shapes, never configuration text.
 
