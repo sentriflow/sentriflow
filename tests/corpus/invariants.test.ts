@@ -128,8 +128,9 @@ describe('invariants over the fixtures', () => {
     }
     expect(compared).toBeGreaterThan(1000);
     expect(unexpected).toEqual([]);
-    // the listed rules do differ on the Huawei and Nokia fixtures, in every mode: the text was respaced
-    for (const mode of RESPACE_MODES) expect(listedPerMode.get(mode) ?? 0).toBeGreaterThan(0);
+    // while any rule is listed, the listed rules do differ on the fixtures in every mode: the text was respaced.
+    // The list is empty since the Huawei and Nokia rules read the statement; invariants.ts names a stale entry.
+    if (respaceExceptions.length > 0) for (const mode of RESPACE_MODES) expect(listedPerMode.get(mode) ?? 0).toBeGreaterThan(0);
   });
 
   test('the three masking outputs agree', () => {

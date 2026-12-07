@@ -1,3 +1,1 @@
-[
-  { "ruleId": "HUAWEI-SYS-003", "vendor": "huawei-vrp", "reason": "The tree differs, not the rule: the parser keeps `snmp-agent community ...` under a bare `snmp-agent` line only when the line starts with `snmp-agent` and one space (its header-continuation check reads the sanitized line, not the id), so with a tab the community lines are not its children and the section passes." }
-]
+[]
