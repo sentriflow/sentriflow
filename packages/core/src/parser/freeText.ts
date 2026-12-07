@@ -4,7 +4,7 @@
 // statement that opens it (`ConfigNode.block`); the config sanitiser reads a banner's own line with the
 // same delimiter rule and the same end search.
 
-import { tokenize, type Tokenizer } from '../engine/secretMask';
+import { tokenize, type Tokenizer } from '../engine/secrets/tokens';
 import type { ConfigNode } from '../types/ConfigNode';
 import { sanitizeText } from './Sanitizer';
 import { isControlChar } from './controlChars';

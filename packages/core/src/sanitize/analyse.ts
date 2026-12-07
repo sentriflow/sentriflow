@@ -4,8 +4,9 @@
 // configuration. Nothing is replaced here, and no pattern is built from the input.
 
 import { MAX_LINE_LENGTH } from '../constants';
-import { BOTH_READINGS, isBlobText, type QuoteReading } from '../engine/secretMask';
-import type { SecretSpan, SecretSpanKind } from '../engine/secretMask';
+import { BOTH_READINGS, type QuoteReading } from '../engine/secrets/spans';
+import { isBlobText } from '../engine/secrets/project';
+import type { SecretSpan, SecretSpanKind } from '../engine/secrets/spans';
 import { PEM_BEGIN, PEM_END, armourEnd, isHexDump, isPemBody, openQuoteAt } from './blocks';
 import { bannerText, closingQuoteAt, delimiterAt } from '../parser/freeText';
 import { LineClaims } from './claims';

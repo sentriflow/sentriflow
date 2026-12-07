@@ -42,6 +42,11 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { Glob } from 'bun';
 import type { ConfigNode, IRule } from '@sentriflow/core';
+import * as contextsModule from '../../packages/core/src/engine/secrets/contexts';
+import * as projectModule from '../../packages/core/src/engine/secrets/project';
+import * as resultsModule from '../../packages/core/src/engine/secrets/results';
+import * as spansModule from '../../packages/core/src/engine/secrets/spans';
+import * as tokensModule from '../../packages/core/src/engine/secrets/tokens';
 import { parseManifest, sourceFiles, sourceRoot, type CorpusManifest } from './manifest';
 import { isRespaceMode, respace as respaceText, type RespaceMode } from './respace';
 
@@ -49,7 +54,16 @@ export const REPO_ROOT = join(import.meta.dir, '..', '..');
 
 /** The engine's public module, its secret masker and its rules, as loaded from one checkout. */
 export type CoreModule = typeof import('../../packages/core/src/index');
-export type SecretMaskModule = typeof import('../../packages/core/src/engine/secretMask');
+type MaskModules = [
+  typeof import('../../packages/core/src/engine/secrets/tokens'),
+  typeof import('../../packages/core/src/engine/secrets/spans'),
+  typeof import('../../packages/core/src/engine/secrets/contexts'),
+  typeof import('../../packages/core/src/engine/secrets/project'),
+  typeof import('../../packages/core/src/engine/secrets/results'),
+];
+type Intersect<T extends readonly unknown[]> = T extends readonly [infer A, ...infer R] ? A & Intersect<R> : unknown;
+/** The masking functions of one checkout, as one module: the per-role modules of the current layout, or the single module of an older one. */
+export type SecretMaskModule = Intersect<MaskModules>;
 type RulesModule = typeof import('../../packages/rules-default/src/index');
 
 export interface Engine {
@@ -90,6 +104,27 @@ export function loadEngine(root: string = REPO_ROOT): Promise<Engine> {
   return engine;
 }
 
+/** The masking functions of the checkout at `root`: from `engine/secretMask.ts` when it has one, else from `engine/secrets/`. */
+async function importSecretMask(root: string): Promise<SecretMaskModule> {
+  const engineDir = join(root, 'packages', 'core', 'src', 'engine');
+  const single = join(engineDir, 'secretMask.ts');
+  if (existsSync(single)) return (await import(single)) as SecretMaskModule;
+  const parts = await Promise.all(
+    ['tokens', 'spans', 'contexts', 'project', 'results'].map((name) => import(join(engineDir, 'secrets', `${name}.ts`)) as Promise<object>)
+  );
+  return Object.assign({}, ...parts) as SecretMaskModule;
+}
+
+/** The masking functions of this checkout. */
+export const currentSecretMask: SecretMaskModule = Object.assign(
+  {},
+  tokensModule,
+  spansModule,
+  contextsModule,
+  projectModule,
+  resultsModule
+) as SecretMaskModule;
+
 async function importEngine(root: string): Promise<Engine> {
   const coreIndex = join(root, 'packages', 'core', 'src', 'index.ts');
   const rulesIndex = join(root, 'packages', 'rules-default', 'src', 'index.ts');
@@ -97,7 +132,7 @@ async function importEngine(root: string): Promise<Engine> {
     throw new FullResultsError(`${root} is not an engine checkout (packages/core and packages/rules-default)`);
   }
   const core = (await import(coreIndex)) as CoreModule;
-  const secretMask = (await import(join(root, 'packages', 'core', 'src', 'engine', 'secretMask.ts'))) as SecretMaskModule;
+  const secretMask = await importSecretMask(root);
   const rules = (await import(rulesIndex)) as RulesModule;
 
   const srcDir = join(root, 'packages', 'rules-default', 'src');

@@ -3,8 +3,8 @@
 // words and by string scanning. No pattern here is built from config text, every scan is linear in
 // the line length, and nothing thrown or returned holds an input value except as offsets.
 
-import { tokenize, type Tokenizer } from '../engine/secretMask';
-import type { Token } from '../engine/secretMask';
+import { tokenize, type Tokenizer } from '../engine/secrets/tokens';
+import type { Token } from '../engine/secrets/tokens';
 import { isHexCode } from './chars';
 import { commentValues } from './comments';
 import { xmlLineValues } from './xml-values';

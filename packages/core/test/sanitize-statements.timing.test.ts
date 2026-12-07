@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import { identityValues } from '../src/sanitize/statements';
-import { tokenize } from '../src/engine/secretMask';
+import { tokenize } from '../src/engine/secrets/tokens';
 import { scalingRatio } from './helpers/timing';
 
 const commentish = (line: string): boolean => /^\s*(?:!|#|;|\/\/|\/\*)/.test(line);

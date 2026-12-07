@@ -4,7 +4,7 @@
 // the line lexer (packages/core/src/parser/lexLine.ts) for one release:
 // - `collapseStatementSpacing` and `parseParameters` from
 //   packages/core/src/parser/Sanitizer.ts,
-// - `tokenize` (with its `Token` type) from packages/core/src/engine/secretMask.ts,
+// - `tokenize` (with its `Token` type) from packages/core/src/engine/secrets/tokens.ts,
 // - `quotedParams` from packages/rules-default/src/common/secret-storage.ts.
 // The function bodies are verbatim; only the imports and the `@internal` tags differ.
 

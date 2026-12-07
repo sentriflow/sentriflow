@@ -31,11 +31,12 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { sanitizeText, type ConfigNode, type VendorSchema } from '@sentriflow/core';
-import * as secretMask from '../../packages/core/src/engine/secretMask';
+import type { SecretLineContext } from '../../packages/core/src/engine/secrets/spans';
 import { diffEntries, type DiffEntry } from './diff-results';
 import {
   REPO_ROOT,
   corpusFiles,
+  currentSecretMask as secretMask,
   fileResults,
   fixtureFiles,
   loadEngine,
@@ -341,7 +342,7 @@ export interface MaskingDisagreement {
 /**
  * The characters between the pieces the word masker masks one by one (whitespace, quotes, `\`, `;`, `,`,
  * brackets, `<`, `>`, `=`): a value's piece is masked, the separators around it are kept. A copy of the
- * class of `PIECE_SPLIT` in packages/core/src/engine/secretMask.ts, which a test compares with it; one
+ * class of `PIECE_SPLIT` in packages/core/src/engine/secrets/keywords.ts, which a test compares with it; one
  * constant for every corpus script.
  */
 export const PIECE_SEPARATOR_CLASS = String.raw`\s"'` + '`' + String.raw`\\;,{}[\]()<>=`;
@@ -371,7 +372,7 @@ const SECRET_NAME = /^(?:password|passwd|secret)$|-(?:secret|password|passwd|pas
 
 /**
  * Whether the word masker may show a piece of a secret value, by the allowances its design documents
- * (engine/secretMask.ts, `addPieces` and `isNotSecretPiece`), stated here and not asked of the masker:
+ * (engine/secrets/keywords.ts, `addPieces` and `isNotSecretPiece`), stated here and not asked of the masker:
  * a piece shorter than three characters; a number shorter than four digits; a placeholder (`xxx`, `***`);
  * a word that is never a value (`community`, `passphrase`, `removed`, ...); a word that names a secret
  * (`password`, `secret`, a word ending in `-secret`, `-password` or `-key`).

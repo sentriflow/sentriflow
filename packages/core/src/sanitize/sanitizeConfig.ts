@@ -9,7 +9,8 @@
 import { SchemaAwareParser } from '../parser/SchemaAwareParser';
 import type { VendorSchema } from '../parser/VendorSchema';
 import { defaultVendor, detectVendorWithConfidence, getVendor, isValidVendor } from '../parser/vendors';
-import { EVERY_QUOTE_READING, LEXER_READING, hasQuoteInWord } from '../engine/secretMask';
+import { hasQuoteInWord } from '../engine/secrets/tokens';
+import { EVERY_QUOTE_READING, LEXER_READING } from '../engine/secrets/spans';
 import { Analyser, joinAnalyses } from './analyse';
 import { Rewriter } from './rewrite';
 import type { SanitizedSpan } from './rewrite';

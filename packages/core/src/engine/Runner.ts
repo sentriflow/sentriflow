@@ -6,7 +6,7 @@ import { toRuleResults } from '../types/IRule';
 import { RuleExecutor } from './RuleExecutor';
 import { buildCiscoIosSymbolTable } from '../symbols/cisco-ios';
 import type { ExecutionOptions } from './RuleExecutor';
-import { ResultMasker } from './secretMask';
+import { ResultMasker } from './secrets/results';
 import { selectorText } from './selector';
 import { ConfigDocument, defineFact } from './document';
 

@@ -2,7 +2,8 @@
 // statement stands, whether it sits in an SNMP section or below a bare secret keyword, and which
 // lines are the body of a free-text block of the parser (a banner, a certificate hex dump).
 
-import { lineSecretContexts, nestedSecretLines, tokenize } from '../engine/secretMask';
+import { tokenize } from '../engine/secrets/tokens';
+import { lineSecretContexts, nestedSecretLines } from '../engine/secrets/contexts';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ConfigNode } from '../types/ConfigNode';
 import { bannerText } from '../parser/freeText';

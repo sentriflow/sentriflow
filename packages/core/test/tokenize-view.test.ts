@@ -13,13 +13,15 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { maskSecretText, secretSpans, secretValueOffset, tokenize } from '../src/engine/secretMask';
+import { tokenize } from '../src/engine/secrets/tokens';
+import { secretSpans } from '../src/engine/secrets/spans';
+import { maskSecretText, secretValueOffset } from '../src/engine/secrets/project';
 import { RuleEngine, SchemaAwareParser, getVendor, sanitizeConfig, type IRule } from '../src/index';
 import * as old from './helpers/scanners-0.16.0';
 import * as oracle from './helpers/quote-in-word';
 
 const FIXTURES = join(import.meta.dir, 'fixtures');
-const SECRET_MASK_SOURCE = join(import.meta.dir, '..', 'src', 'engine', 'secretMask.ts');
+const SECRET_MASK_SOURCE = join(import.meta.dir, '..', 'src', 'engine', 'secrets', 'tokens.ts');
 
 const filesUnder = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
@@ -74,13 +76,13 @@ const tokenizeSource = (): { module: string; body: string } => {
   const module = readFileSync(SECRET_MASK_SOURCE, 'utf8');
   const from = module.indexOf('const tokenWord = ');
   const to = module.indexOf('\n// ----', from);
-  return { module, body: from < 0 || to < 0 ? '' : module.slice(from, to) };
+  return { module, body: from < 0 ? '' : module.slice(from, to < 0 ? module.length : to) };
 };
 
 describe('tokenize is the lexer\'s scan', () => {
-  test('secretMask.ts calls scanWords and holds no scanning loop of its own in tokenize or tokenWord', () => {
+  test('tokens.ts calls scanWords and holds no scanning loop of its own in tokenize or tokenWord', () => {
     const { module, body } = tokenizeSource();
-    expect(/import \{[^}]*\bscanWords\b[^}]*\} from '\.\.\/parser\/lexLine'/.test(module)).toBe(true);
+    expect(/import \{[^}]*\bscanWords\b[^}]*\} from '\.\.\/\.\.\/parser\/lexLine'/.test(module)).toBe(true);
     expect(body).not.toBe('');
     expect(body).toContain('export const tokenize = ');
     expect(body).toContain('scanWords(line)');

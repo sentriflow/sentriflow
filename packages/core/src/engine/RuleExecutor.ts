@@ -4,7 +4,8 @@ import type { ConfigNode } from '../types/ConfigNode';
 import type { IRule, RuleResult, Context } from '../types/IRule';
 import { toRuleResults } from '../types/IRule';
 import { RULE_PER_NODE_TIMEOUT_MS } from '../constants';
-import { maskError, maskSecretText } from './secretMask';
+import { maskSecretText } from './secrets/project';
+import { maskError } from './secrets/results';
 
 /**
  * Options for rule execution.

@@ -3,7 +3,7 @@
 // host and domain names, propagated values and unknown long tokens. Every scan walks the line once by
 // character; nothing here builds a RegExp, from input or otherwise.
 
-import { tokenize } from '../engine/secretMask';
+import { tokenize } from '../engine/secrets/tokens';
 import { isIPv4Address, isIPv6Address } from './addresses';
 import type { How, LineClaims } from './claims';
 import { isKeptName, looksLikeDomainName } from './names';

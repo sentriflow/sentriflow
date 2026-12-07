@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { ConfigNode, IRule } from '@sentriflow/core';
-import * as secretMask from '../../packages/core/src/engine/secretMask';
+import type { SecretLineContext } from '../../packages/core/src/engine/secrets/spans';
 import { DiffArgsError, diffEntries, diffResults, diffVerdict, parseDiffArgs } from '../../scripts/corpus/diff-results';
 import {
   CROSS_VENDOR_STEP,
@@ -25,6 +25,7 @@ import {
   fromJsonl,
   fullResultsSummary,
   loadEngine,
+  currentSecretMask as secretMask,
   parseFile,
   parseFullResultsArgs,
   toJsonl,
@@ -465,7 +466,7 @@ describe('faults the checks must catch', () => {
   /** A word masker that keeps part of each span, or a whole span, where `keep` says. */
   const wordsKeeping = (keep: (text: string) => string) => ({
     ...real,
-    maskSecretWords: (line: string, context: secretMask.SecretLineContext = {}): string => {
+    maskSecretWords: (line: string, context: SecretLineContext = {}): string => {
       let out = '';
       let at = 0;
       for (const span of real.secretSpans(line, context)) {
@@ -500,7 +501,7 @@ describe('faults the checks must catch', () => {
     const { ast, lines } = ios('snmp-server community S3cret-Example RO 5\nusername admin secret Example-Key-1 extra\n');
     const firstWordOnly = {
       ...real,
-      maskSecretText: (line: string, context: secretMask.SecretLineContext = {}): string => {
+      maskSecretText: (line: string, context: SecretLineContext = {}): string => {
         const at = real.secretValueOffset(line, context);
         return at < 0 ? line : `${line.slice(0, at)}${mask}${line.slice(at).replace(/^\S+/, '')}`;
       },
@@ -537,8 +538,8 @@ describe('faults the checks must catch', () => {
 });
 
 describe('the separators are the word masker\'s', () => {
-  test('PIECE_SEPARATORS has the class of PIECE_SPLIT in engine/secretMask.ts', () => {
-    const source = readFileSync(join(import.meta.dir, '..', '..', 'packages', 'core', 'src', 'engine', 'secretMask.ts'), 'utf8');
+  test('PIECE_SEPARATORS has the class of PIECE_SPLIT in engine/secrets/keywords.ts', () => {
+    const source = readFileSync(join(import.meta.dir, '..', '..', 'packages', 'core', 'src', 'engine', 'secrets', 'keywords.ts'), 'utf8');
     const literal = /const PIECE_SPLIT = \/(.+)\/;/.exec(source)?.[1];
     expect(literal).toBeDefined();
     expect(PIECE_SEPARATORS.source).toBe(literal ?? '');
@@ -703,13 +704,13 @@ describe('the runner the command line and CI use', () => {
     const mask = secretMask.SECRET_MASK;
     const partial: Engine = {
       ...engine,
-      secretMask: { ...secretMask, maskSecretWords: (line: string, c?: secretMask.SecretLineContext) => secretMask.maskSecretWords(line, c).replace(mask, `Exa${mask}`) },
+      secretMask: { ...secretMask, maskSecretWords: (line: string, c?: SecretLineContext) => secretMask.maskSecretWords(line, c).replace(mask, `Exa${mask}`) },
     };
     const f = file('hostname r1\nusername admin secret Example-Key-1\n');
     expect(fileMaskDiff(engine, engine, f)).toEqual({ lines: 2, differences: [] });
     expect(fileMaskDiff(engine, partial, f).differences).toEqual([{ key: 'test:t', line: 2, output: 'W', kind: 'MASKS-LESS' }]);
     expect(fileMaskDiff(partial, engine, f).differences).toEqual([{ key: 'test:t', line: 2, output: 'W', kind: 'masks-more' }]);
-    const lateText: Engine = { ...engine, secretMask: { ...secretMask, maskSecretText: (line: string, c?: secretMask.SecretLineContext) => secretMask.maskSecretText(line, c).replace(mask, `E${mask}`) } };
+    const lateText: Engine = { ...engine, secretMask: { ...secretMask, maskSecretText: (line: string, c?: SecretLineContext) => secretMask.maskSecretText(line, c).replace(mask, `E${mask}`) } };
     expect(fileMaskDiff(engine, lateText, f).differences).toEqual([{ key: 'test:t', line: 2, output: 'T', kind: 'MASKS-LESS' }]);
     expect(maskingAgreement(parseFile(engine, 'cisco-ios', f.text).ast, textLines(f.text), lateText.secretMask)).toEqual(['2 text-after-span']);
   });
@@ -810,7 +811,7 @@ describe('three more faults', () => {
     expect(maskingAgreement(ast, lines)).toEqual([]);
     const firstWordOnly = {
       ...secretMask,
-      maskSecretText: (line: string, context: secretMask.SecretLineContext = {}): string => {
+      maskSecretText: (line: string, context: SecretLineContext = {}): string => {
         const at = secretMask.secretValueOffset(line, context);
         return at < 0 ? line : `${line.slice(0, at)}${mask}${line.slice(at).replace(/^\S+/, '')}`;
       },

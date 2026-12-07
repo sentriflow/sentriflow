@@ -10,15 +10,9 @@
 
 import { describe, expect, test } from 'bun:test';
 import { RuleEngine, SchemaAwareParser, getVendor, sanitizeConfig, type IRule, type RuleResult } from '../../packages/core/src/index';
-import {
-  SECRET_MASK,
-  lineSecretContexts,
-  maskSecretText,
-  maskSecretWords,
-  nestedSecretLines,
-  secretSpans,
-  secretValueOffset,
-} from '../../packages/core/src/engine/secretMask';
+import { secretSpans } from '../../packages/core/src/engine/secrets/spans';
+import { lineSecretContexts, nestedSecretLines } from '../../packages/core/src/engine/secrets/contexts';
+import { SECRET_MASK, maskSecretText, maskSecretWords, secretValueOffset } from '../../packages/core/src/engine/secrets/project';
 import { getRulesByVendor } from '../../packages/rules-default/src/index';
 import { buildMultiFileSarif, sarifHashInput } from '../../packages/cli/src/sarif';
 import { scanConfig } from '../../scripts/browser-entry';
