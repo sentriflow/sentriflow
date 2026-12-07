@@ -946,8 +946,9 @@ describe('fail-closed masking helpers', () => {
         const empty = statementOf('authentication-key "" "S3cret Example"');
         expect(empty.params).toEqual(['authentication-key', 'S3cret Example']);
         expect(quotedFlags(empty)).toEqual([false, true]);
-        // a word with a quote inside is one unquoted word
-        expect(quotedFlags(statementOf("secret l'admin x"))).toEqual([false, false, false]);
+        // a quote inside a word reads two ways (as a character, or opening a string): every word counts as quoted
+        expect(quotedFlags(statementOf("secret l'admin x"))).toEqual([true, true, true]);
+        expect(quotedFlags(statementOf('secret ab\ufeffcd x'))).toEqual([true, true, true]);
         // own words are counted from `own`
         expect(quotedOwnWords(empty, 3)(4)).toBe(true);
         expect(quotedOwnWords(empty, 3)(3)).toBe(false);
@@ -968,6 +969,21 @@ describe('fail-closed masking helpers', () => {
         // words that do not line up with the parameters: every word counts as quoted
         const handBuilt: ConfigNode = { ...empty, words: [] };
         expect(quotedFlags(handBuilt)).toEqual([true, true]);
+    });
+
+    test('a clear-text value with a quote inside a word, or a word some readers split, is still reported', () => {
+        const junos = (secret: string): string => `system {\n    radius-server {\n        192.0.2.1 secret ${secret};\n    }\n}\n`;
+        const failed = (rule: IRule, config: string, vendor: VendorSchema): boolean => run(rule, config, vendor).some((r) => !r.passed);
+        for (const secret of ["it's x", "l'admin x", 'ab\ufeffcd x', "p'q r's", '0 x"y z', 'ab"c d"e x']) {
+            expect(failed(JunosSecretStorage, junos(secret), JuniperJunOSSchema)).toBe(true);
+        }
+        expect(failed(JunosSecretStorage, "set system radius-server 192.0.2.1 secret l'admin x\n", JuniperJunOSSchema)).toBe(true);
+        const bgp = 'configure {\n    router "Base" {\n        bgp {\n            authentication-key l\'admin x\n        }\n    }\n}\n';
+        expect(failed(NokiaSecretStorage, bgp, NokiaSROSSchema)).toBe(true);
+        const ies =
+            'configure {\n    ipsec {\n        ike-transform 1 {\n        }\n    }\n    service {\n        ies 1 {\n' +
+            "            pre-shared-key l'admin x\n        }\n    }\n}\n";
+        expect(failed(NokiaSecretStorage, ies, NokiaSROSSchema)).toBe(true);
     });
 
     test('maskSecretText masks after the first secret keyword and keeps storage types', () => {

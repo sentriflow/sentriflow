@@ -1,6 +1,7 @@
 // packages/core/src/parser/lexLine.ts
 
 // Sanitizer.ts imports `scanParameters` back; neither module calls the other at load time.
+import { isControlChar } from './controlChars';
 import { sanitizeText } from './Sanitizer';
 
 /**
@@ -84,8 +85,7 @@ const opensQuote = (c: number, atWordStart: boolean, prev: number, afterQuoteInW
 const isAsciiSeparator = (c: number): boolean => c === SPACE || (c >= 9 && c <= 13);
 
 /** Control characters `sanitizeText` removes: all of C0 but tab, line feed and carriage return, and DEL. */
-const isControl = (c: number): boolean =>
-    (c <= 31 && c !== 9 && c !== 10 && c !== 13) || c === 127;
+const isControl = isControlChar;
 
 /** Unicode spaces `sanitizeText` replaces with a space. */
 const isUnicodeSpace = (c: number): boolean =>
@@ -229,8 +229,8 @@ export function scanWords(text: string): Word[] {
  * The words of `text` as {@link scanWords} splits them, but with every `"`
  * or `'` outside a quoted string opening one, also a quote right after a
  * letter or digit. Such a quote is ambiguous: secret masking reads a line
- * both ways and masks what either reading finds.
- * @internal
+ * both ways and masks what either reading finds; the secret storage rules
+ * read their quote flags both ways too.
  */
 export function scanWordsOpeningEveryQuote(text: string): Word[] {
     return scan(text, 0, text.length, PLAIN, true);

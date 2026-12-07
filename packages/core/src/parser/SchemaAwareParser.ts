@@ -4,7 +4,8 @@ import type { ConfigNode, NodeType } from '../types/ConfigNode';
 import type { VendorSchema, BlockStarterDef, FlatPathHints, OpaqueBlockDef } from './VendorSchema';
 import { defaultVendor } from './vendors';
 import { sanitizeText } from './Sanitizer';
-import { collapseSpacing, lexLine, paramsOf, scanWords, type LexedLine, type Word } from './lexLine';
+import { hasControlChar, isControlChar } from './controlChars';
+import { collapseSpacing, lexLine, paramsOf, scanParameters, type LexedLine, type Word } from './lexLine';
 import {
   MAX_LINE_LENGTH,
   MAX_CONFIG_SIZE,
@@ -495,16 +496,16 @@ export class SchemaAwareParser {
       source === 'flat'
         ? `${' '.repeat(depth * 4)}${statement.text}${statement.block ? ' {' : ''}`
         : (lines[statement.lineIndex] ?? statement.text);
-    // Words of a full-path statement index its line as shown (the text after
-    // the indentation); those of a set or XML statement index its text, which
-    // is its id (the line holds the text in another form). The text is
-    // sanitized already: one cut at MAX_LINE_LENGTH just after a space inside
-    // a quoted value keeps that space, as it always has, so it is not trimmed
+    // The text is sanitized already and is read as given, as it always has
+    // been (not trimmed again). Words of a full-path statement index its line
+    // as shown (the text after the indentation); those of a set or XML
+    // statement index its id (the line holds the text in another form)
     const { text } = statement;
-    const lexed: LexedLine = /\s$/.test(text)
-      ? { sanitized: text, id: collapseSpacing(text), words: scanWords(text) }
-      : lexLine(text);
-    if (source === 'flat') lexed.words = shiftWords(lexed.words, (k) => k + depth * 4);
+    const id = collapseSpacing(text);
+    const lexed: LexedLine =
+      source === 'flat'
+        ? { sanitized: text, id, words: shiftWords(scanParameters(text), (k) => k + depth * 4) }
+        : { sanitized: text, id, words: scanParameters(id) };
 
     const node = this.createConfigNode(
       {
@@ -1827,18 +1828,15 @@ interface BraceScanState {
 const shiftWords = (words: readonly Word[], at: (k: number) => number): Word[] =>
   words.map((w) => ({ ...w, start: at(w.start), end: at(w.end - 1) + 1 }));
 
-/** Control characters `sanitizeText` removes. */
-const CONTROL_CHAR = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/;
-
 /**
  * Where each character of `sanitizeText(raw)` is in `raw`: `sanitizeText`
  * removes control characters, replaces Unicode spaces one for one and trims.
  * `indent`: the offset of the first character of `raw` that is not whitespace.
  */
 function rawOffsetsOf(raw: string, indent: number): (k: number) => number {
-  if (!CONTROL_CHAR.test(raw)) return (k) => k + indent;
+  if (!hasControlChar(raw)) return (k) => k + indent;
   const kept: number[] = [];
-  for (let i = 0; i < raw.length; i++) if (!CONTROL_CHAR.test(raw.charAt(i))) kept.push(i);
+  for (let i = 0; i < raw.length; i++) if (!isControlChar(raw.charCodeAt(i))) kept.push(i);
   const lead = kept.findIndex((i) => raw.charAt(i).trim() !== '');
   return (k) => kept[lead + k] ?? raw.length;
 }

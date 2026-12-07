@@ -6,7 +6,7 @@ import { describe, expect, test } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { IncrementalParser } from '../src/parser/IncrementalParser';
 import { sanitizeText } from '../src/parser/Sanitizer';
-import { lexLine } from '../src/parser/lexLine';
+import { collapseSpacing, lexLine } from '../src/parser/lexLine';
 import { CiscoIOSSchema, getVendor } from '../src/parser/vendors';
 import { RuleEngine } from '../src/engine/Runner';
 import { applySuppressions, parseInlineDirectives } from '../src/suppressions';
@@ -65,6 +65,10 @@ describe('statement ids collapse repeated whitespace', () => {
     expect(lexLine(`set  name  'say  "hi"  now'  y`).id).toBe(`set name 'say  "hi"  now' y`);
     // The line is trimmed before its spacing is collapsed.
     expect(lexLine('a \t ').id).toBe('a');
+    // collapseSpacing itself reads untrimmed text as given (the parser's rebuilt statements, the SR OS helper's rawText).
+    expect(collapseSpacing(" local-user l'admin password  cipher X")).toBe(" local-user l'admin password cipher X");
+    expect(collapseSpacing('a \t ')).toBe('a ');
+    expect(collapseSpacing('    port  1/1/1')).toBe(' port 1/1/1');
 
     const ast = ios.parse('interface Gi1\n description  "Core  uplink"\n');
     expect(nodeWith(ast, 'description').id).toBe('description "Core  uplink"');

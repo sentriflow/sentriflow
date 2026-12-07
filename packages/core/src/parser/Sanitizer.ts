@@ -1,6 +1,7 @@
 // packages/core/src/parser/Sanitizer.ts
 
 import { MAX_LINE_LENGTH } from '../constants';
+import { CONTROL_CHARS } from './controlChars';
 import { paramsOf, scanParameters } from './lexLine';
 
 /**
@@ -11,8 +12,9 @@ import { paramsOf, scanParameters } from './lexLine';
  * - 0x0C: FF (Form Feed)
  * - 0x0E-0x1F: SO, SI, DLE, DC1-DC4, NAK, SYN, ETB, CAN, EM, SUB, ESC, FS, GS, RS, US
  * - 0x7F: DEL
+ *
+ * The set is defined once, in controlChars.ts.
  */
-const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 
 /**
  * Unicode whitespace characters to normalize to ASCII space.
