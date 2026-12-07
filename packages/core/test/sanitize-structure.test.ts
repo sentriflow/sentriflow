@@ -150,3 +150,55 @@ describe('the sanitiser reads the parser free-text records', () => {
     expect(structure.parents.get(0)).toEqual([]);
   });
 });
+
+describe('a statement after a banner closing delimiter on the same line', () => {
+  /** Name, vendor, input, output without kept text, output with kept text. */
+  const TRAILERS: ReadonlyArray<readonly [string, string, string, string, string]> = [
+    [
+      'the ^C delimiter',
+      'cisco-ios',
+      'banner motd ^C\nWelcome\n^C enable secret S3cret-Example\nhostname r1\n',
+      'banner motd ^C\nsftext-1\n^C enable secret sfsecret-1\nhostname sfhost-1\n',
+      'banner motd ^C\nWelcome\n^C enable secret sfsecret-1\nhostname sfhost-1\n',
+    ],
+    [
+      'a raw Ctrl-C delimiter',
+      'cisco-ios',
+      'banner motd \u0003\nWelcome\n\u0003 enable secret S3cret-Example\nhostname r1\n',
+      'banner motd \u0003\nsftext-1\n\u0003 enable secret sfsecret-1\nhostname sfhost-1\n',
+      'banner motd \u0003\nWelcome\n\u0003 enable secret sfsecret-1\nhostname sfhost-1\n',
+    ],
+    [
+      'a one-character delimiter',
+      'cisco-ios',
+      'banner login #\nhello\n# username admin password 0 S3cret-Example\n',
+      'banner login #\nsftext-1\n# username admin password 0 sfsecret-1\n',
+      'banner login #\nhello\n# username admin password 0 sfsecret-1\n',
+    ],
+    [
+      'a one-character delimiter on NX-OS',
+      'cisco-nxos',
+      'banner motd #\nhello\n# password S3cret-Example\n',
+      'banner motd #\nsftext-1\n# password sfsecret-1\n',
+      'banner motd #\nhello\n# password sfsecret-1\n',
+    ],
+    [
+      'a delimiter after text on the last line',
+      'cisco-ios',
+      'banner motd ^C\nWelcome\nBye ^C username admin password 0 S3cret-Example\n',
+      'banner motd ^C\nsftext-1\nsftext-2 ^C username admin password 0 sfsecret-1\n',
+      'banner motd ^C\nWelcome\nBye ^C username admin password 0 sfsecret-1\n',
+    ],
+  ];
+
+  for (const [name, vendorId, input, plain, kept] of TRAILERS) {
+    test(`${name}: the statement is read as one, with and without kept text`, () => {
+      const without = sanitizeConfig(input, { vendorId }).text;
+      const withText = sanitizeConfig(input, { vendorId, keepText: true }).text;
+      expect(without).toBe(plain);
+      expect(withText).toBe(kept);
+      expect(without).not.toContain('S3cret-Example');
+      expect(withText).not.toContain('S3cret-Example');
+    });
+  }
+});

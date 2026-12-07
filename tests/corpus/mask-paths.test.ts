@@ -186,9 +186,9 @@ describe('planted secrets', () => {
     expect(outcome.excepted.length).toBeGreaterThan(0);
     // another leak planted in a family the exceptions name, under a shape they do not list
     const secret = 'SxQ7bannerZ';
-    const trailer = { family: 'free-text-secret' as const, vendor: 'cisco-ios', parseAs: 'cisco-ios', shape: 'cisco-ios#99', secrets: [secret], shown: [] };
-    const other = await plantedReveals(ROOT, [{ ...trailer, text: `banner motd ^C\nWelcome\n^C enable secret ${secret}\n` }], ['Z0', 'Z1']);
-    expect(other.reveals.map((r) => r.path).sort()).toEqual(['Z0', 'Z1']);
+    const kept = { family: 'free-text-secret' as const, vendor: 'cisco-ios', parseAs: 'cisco-ios', shape: 'cisco-ios#99', secrets: [secret], shown: [] };
+    const other = await plantedReveals(ROOT, [{ ...kept, text: `banner motd ^C\nenable secret ${secret}\n^C\n` }], ['Z0', 'Z1']);
+    expect(other.reveals.map((r) => r.path).sort()).toEqual(['Z1']);
   }, 120_000);
 
   test('a reveal outside the exceptions is reported', async () => {
