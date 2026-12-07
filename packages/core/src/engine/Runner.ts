@@ -26,6 +26,8 @@ interface RuleIndex {
   config: IRule[];
   /** Each rule's place in the indexed rules, for the order of a node's calls */
   order: Map<IRule, number>;
+  /** Selectors of each indexed rule (`selector` plus `selectors`), in selector form */
+  selectors: Map<IRule, string[]>;
 }
 
 /**
@@ -62,8 +64,12 @@ export interface EngineOptions {
  */
 export class RuleEngine {
   private index: RuleIndex | null = null;
-  /** Selectors of each indexed rule (`selector` plus `selectors`), in selector form. */
-  private selectorsByRule = new Map<IRule, string[]>();
+  /**
+   * The index of every rule array this engine has indexed, held weakly, so
+   * runs that alternate between arrays (one per vendor) do not rebuild. An
+   * array changed in place needs buildIndex() again.
+   */
+  private indexes = new WeakMap<readonly IRule[], RuleIndex>();
   private indexedRules: readonly IRule[] = [];
   private indexVersion = 0;
   private executor: RuleExecutor | null = null;
@@ -92,10 +98,11 @@ export class RuleEngine {
       global: [],
       config: [],
       order: new Map(rules.map((rule, i) => [rule, i])),
+      selectors: new Map(),
     };
+    this.indexes.set(rules, this.index);
     this.indexedRules = rules;
     this.indexVersion++;
-    this.selectorsByRule = new Map();
 
     for (const rule of rules) {
       if (rule.scope === 'config') {
@@ -103,7 +110,7 @@ export class RuleEngine {
         continue;
       }
       const selectors = selectorsOf(rule);
-      this.selectorsByRule.set(rule, selectors);
+      this.index.selectors.set(rule, selectors);
       if (selectors.length === 0) {
         // No selector = global rule, runs on everything
         this.index.global.push(rule);
@@ -176,7 +183,7 @@ export class RuleEngine {
    * kept for the next run of the same document.
    *
    * @param input The configuration: a document, or the root nodes of a parsed tree (run as `ConfigDocument.of(input)`)
-   * @param rules Optional rules array - if provided and different from indexed rules, rebuilds index
+   * @param rules Optional rules array - if provided and different from indexed rules, switches to its index (built on first use)
    * @param context Optional global context to pass to rules
    * @returns Array of RuleResult objects
    */
@@ -185,9 +192,15 @@ export class RuleEngine {
     rules?: readonly IRule[],
     context: Partial<Context> = {}
   ): RuleResult[] {
-    // Rebuild index if rules provided and different
+    // Switch to the rules' index, building it the first time this array is seen
     if (rules && rules !== this.indexedRules) {
-      this.buildIndex(rules);
+      const kept = this.indexes.get(rules);
+      if (kept) {
+        this.index = kept;
+        this.indexedRules = rules;
+      } else {
+        this.buildIndex(rules);
+      }
     }
 
     // If no rules indexed, return empty results
@@ -323,7 +336,7 @@ export class RuleEngine {
    * @returns True if the node matches the rule's selectors
    */
   private matchesSelector(nodeId: string, rule: IRule): boolean {
-    const selectors = this.selectorsByRule.get(rule) ?? selectorsOf(rule);
+    const selectors = this.index?.selectors.get(rule) ?? selectorsOf(rule);
     return selectors.length === 0 || selectors.some((s) => nodeId.startsWith(s));
   }
 
@@ -332,7 +345,7 @@ export class RuleEngine {
    * Useful for determining when to call buildIndex().
    *
    * @param rules The rules to check against
-   * @returns True if the rules differ from the indexed rules
+   * @returns True if the rules differ from the rules of the current index (a run without rules would not use them)
    */
   public needsReindex(rules: readonly IRule[]): boolean {
     return rules !== this.indexedRules;
@@ -380,10 +393,11 @@ export class RuleEngine {
   }
 
   /**
-   * Clear the index and release memory.
+   * Clear the index, and every index kept for other rule arrays, and release memory.
    */
   public clearIndex(): void {
     this.index = null;
+    this.indexes = new WeakMap();
     this.indexedRules = [];
   }
 

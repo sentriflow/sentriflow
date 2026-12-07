@@ -13,7 +13,7 @@
 
 import type { MessagePort } from 'worker_threads';
 import { Command } from 'commander';
-import { RuleEngine } from '@sentriflow/core';
+import { RuleEngine, RuleSet } from '@sentriflow/core';
 import { resolveRules } from '../config';
 import { loadPlugins } from '../plugins';
 import { loadCliSuppressions } from '../suppressions';
@@ -65,7 +65,8 @@ export async function runScanWorker(init: ScanWorkerInit, port: MessagePort): Pr
       knownRuleIds: new Set(init.knownRuleIds),
     });
     const engine = new RuleEngine();
-    scan = (input) => scanOneFile(input, init.settings, rules, engine, suppressor);
+    const ruleSet = new RuleSet(rules);
+    scan = (input) => scanOneFile(input, init.settings, ruleSet, engine, suppressor);
   } catch (error) {
     post(port, { type: 'init-error', message: describeLoadError(error, String(error)) });
     return;

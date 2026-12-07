@@ -31,10 +31,9 @@
  * failed results are returned. Rule applicability and parsing mirror the CLI.
  *
  * Inline `sentriflow-disable*` comments are applied as the CLI applies them
- * (core's parseInlineDirectives and applySuppressions); there is no suppression
+ * (core's scan(), the CLI's pipeline); there is no suppression
  * file in the browser. `suppressed` counts the findings they hid; those are
- * not listed. `directiveWarnings` are the warnings parseInlineDirectives
- * returns for malformed or misplaced directives and for rule ids that no
+ * not listed. `directiveWarnings` are the warnings scan() returns for malformed or misplaced directives and for rule ids that no
  * built-in rule has, the ones the CLI prints: core words each as
  * "line N: ...", split here into `lines: [N]` and the `message` that follows.
  *
@@ -45,15 +44,7 @@
  * [] and missing `suppressed` as 0, and lists a warning without `message` by
  * its lines.
  */
-import {
-  RuleEngine,
-  SchemaAwareParser,
-  applySuppressions,
-  parseInlineDirectives,
-  detectVendorWithConfidence,
-  getVendor,
-  ruleAppliesToVendor,
-} from '../packages/core/src/index';
+import { RuleEngine, RuleSet, getVendor, scan } from '../packages/core/src/index';
 import { allRules, builtInRuleDocsUrl } from '../packages/rules-default/src/index';
 
 export interface BrowserFinding {
@@ -95,6 +86,10 @@ export type ScanOutcome =
 /** Upper-case ids of the built-in rules, for unknown ids in inline directives. */
 const KNOWN_RULE_IDS: ReadonlySet<string> = new Set(allRules.map((r) => r.id.toUpperCase()));
 
+/** The built-in rules, one list per vendor, and one engine that keeps an index per vendor. */
+const RULES = new RuleSet(allRules);
+const ENGINE = new RuleEngine();
+
 /** Core words every inline-directive warning "line N: message" (N 1-based). */
 function directiveWarning(text: string): DirectiveWarning {
   const m = /^line (\d+): ([\s\S]*)$/.exec(text);
@@ -102,30 +97,26 @@ function directiveWarning(text: string): DirectiveWarning {
 }
 
 export function scanConfig(content: string, vendorId?: string): ScanOutcome {
-  let vendor;
-  let confidence: 'high' | 'low' = 'high';
-  if (vendorId && vendorId !== 'auto') {
-    vendor = getVendor(vendorId);
-  } else {
-    const detection = detectVendorWithConfidence(content);
-    if (!detection.vendor) {
-      return { vendor: null, confidence: 'none', parserWarnings: [], directiveWarnings: [], findings: [], reason: detection.reason };
-    }
-    vendor = detection.vendor;
-    confidence = detection.confidence === 'low' ? 'low' : 'high';
+  const scanned = scan(content, {
+    vendor: vendorId && vendorId !== 'auto' ? getVendor(vendorId) : 'auto',
+    rules: RULES,
+    engine: ENGINE,
+    // every built-in rule of every vendor: a directive for another platform's rule is not a typo
+    suppressions: { knownRuleIds: KNOWN_RULE_IDS },
+  });
+  const vendor = scanned.detection.vendor;
+  if (!vendor) {
+    return { vendor: null, confidence: 'none', parserWarnings: [], directiveWarnings: [], findings: [], reason: scanned.detection.reason };
   }
-  const rules = allRules.filter((rule) => ruleAppliesToVendor(rule, vendor.id));
-  const parser = new SchemaAwareParser({ vendor });
-  const nodes = parser.parse(content);
-  const parserWarnings = parser
-    .getWarnings()
-    .map((w) => ({ code: w.code, message: w.message, lines: w.lines.map((line) => line + 1) }));
+  const confidence = scanned.detection.confidence === 'low' ? 'low' : 'high';
+  const parserWarnings = scanned.warnings.map((w) => ({
+    code: w.code,
+    message: w.message,
+    lines: w.lines.map((line) => line + 1),
+  }));
+  const directiveWarnings = scanned.directiveWarnings.map(directiveWarning);
   const findings: BrowserFinding[] = [];
-  // every built-in rule of every vendor: a directive for another platform's rule is not a typo
-  const inline = parseInlineDirectives(content, vendor, { ast: nodes, knownRuleIds: KNOWN_RULE_IDS });
-  const directiveWarnings = inline.warnings.map(directiveWarning);
-  const { kept, suppressed } = applySuppressions(new RuleEngine().run(nodes, rules), { inline });
-  for (const r of kept) {
+  for (const r of scanned.results) {
     if (r.passed) continue;
     const docsUrl = builtInRuleDocsUrl(r.ruleId);
     findings.push({
@@ -136,5 +127,12 @@ export function scanConfig(content: string, vendorId?: string): ScanOutcome {
       ...(r.loc ? { loc: { startLine: r.loc.startLine, endLine: r.loc.endLine } } : {}),
     });
   }
-  return { vendor: { id: vendor.id, name: vendor.name }, confidence, parserWarnings, directiveWarnings, findings, suppressed: suppressed.length };
+  return {
+    vendor: { id: vendor.id, name: vendor.name },
+    confidence,
+    parserWarnings,
+    directiveWarnings,
+    findings,
+    suppressed: scanned.suppressed.length,
+  };
 }

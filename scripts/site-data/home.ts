@@ -1,6 +1,7 @@
 // The home-page demonstration (site design 4.3): the engine is run on the
-// sample config at build time, the same way the CLI does it (detect the
-// vendor, keep the rules that apply to it, parse, run). Nothing is written by
+// sample config at build time, the same way the CLI does it (core's scan():
+// detect the vendor, keep the rules that apply to it, parse, run, apply inline
+// suppressions). Nothing is written by
 // hand; packages/site/test/site.test.ts compares the built page with the real
 // CLI output.
 
@@ -14,16 +15,15 @@ function isLevel(value: string): value is Level {
 }
 
 export function buildHome(engine: Engine, samplePath: string): HomeDemo {
-    const { RuleEngine, SchemaAwareParser, detectVendorWithConfidence, ruleAppliesToVendor } = engine.core;
+    const { RuleSet, scan } = engine.core;
     const content = readFileSync(samplePath, 'utf8');
-    const detection = detectVendorWithConfidence(content);
+    const scanned = scan(content, { rules: new RuleSet(engine.rules) });
+    const { detection } = scanned;
     const vendor = detection.vendor;
     if (!vendor) throw new SiteDataError(`${samplePath}: vendor not detected (${detection.reason})`);
 
-    const rules = engine.rules.filter((rule) => ruleAppliesToVendor(rule, vendor.id));
-    const nodes = new SchemaAwareParser({ vendor }).parse(content);
     const findings: DemoFinding[] = [];
-    for (const r of new RuleEngine().run(nodes, rules)) {
+    for (const r of scanned.results) {
         if (r.passed) continue;
         if (!isLevel(r.level)) throw new SiteDataError(`${r.ruleId}: unexpected level ${String(r.level)}`);
         // loc is 0-based; the CLI prints line 0 when a finding has no location.

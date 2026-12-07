@@ -4,11 +4,12 @@
  */
 
 import {
-  RuleEngine,
+  ConfigDocument,
   SchemaAwareParser,
   detectVendorWithConfidence,
   getVendor,
   isAbortedRuleResult,
+  scanDocument,
   type ConfigNode,
   type IRule,
 } from '@sentriflow/core';
@@ -129,7 +130,10 @@ const bump = (map: Record<string, number>, key: string, by = 1): void => {
   map[key] = (map[key] ?? 0) + by;
 };
 
-/** Detect, parse with the expected vendor and run `rules` on one file. */
+/**
+ * Detect, parse with the expected vendor and run `rules` on one file. The parse is timed on its own,
+ * then the rules run through scanDocument (the given list as is, no suppressions).
+ */
 export function analyzeFile(meta: FileMeta, text: string, rules: IRule[]): FileRecord {
   const detection = detectVendorWithConfidence(text);
   const detected = detection.vendor?.id ?? null;
@@ -143,7 +147,8 @@ export function analyzeFile(meta: FileMeta, text: string, rules: IRule[]): FileR
   };
   if (meta.vendor === 'unsupported') return record;
 
-  const parser = new SchemaAwareParser({ vendor: getVendor(meta.vendor) });
+  const vendor = getVendor(meta.vendor);
+  const parser = new SchemaAwareParser({ vendor });
   const warnings: Record<string, number> = {};
   let nodes: ConfigNode[] = [];
   let crashed: string | null = null;
@@ -166,7 +171,14 @@ export function analyzeFile(meta: FileMeta, text: string, rules: IRule[]): FileR
   const findings: Record<string, number> = {};
   const errors: Record<string, number> = {};
   const t1 = performance.now();
-  for (const result of new RuleEngine().run(nodes, rules)) {
+  const doc = ConfigDocument.from({
+    roots: nodes,
+    text,
+    vendor,
+    inputFormat: parser.getInputFormat(),
+    warnings: parser.getWarnings(),
+  });
+  for (const result of scanDocument(doc, { rules: { forVendor: () => rules }, suppressions: false }).results) {
     if (result.passed) continue;
     if (result.message.startsWith(RULE_ERROR_PREFIX) || isAbortedRuleResult(result)) bump(errors, result.ruleId);
     else bump(findings, result.ruleId);
