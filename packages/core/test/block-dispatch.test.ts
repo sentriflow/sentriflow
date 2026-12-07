@@ -103,6 +103,7 @@ const oddStarters = (): BlockStarterDef[] => [
   { pattern: /^odd-one|^odd-two/i, depth: 0 },
   { pattern: /^(?:int|interface)\s+odd/i, depth: 0 },
   { pattern: /^(?:dup|DUP)-odd/i, depth: 0 },
+  { pattern: /^odd_@\[x\s/i, depth: 0 },
   { pattern: /^Case-Odd\s/, depth: 0 },
   { pattern: /^key-odd\s/iu, depth: 0 },
   { pattern: /^sk-odd\s/iu, depth: 0 },
@@ -140,6 +141,8 @@ const ODD_LINES = [
   'int odd',
   'interface odd',
   'dup-odd',
+  'odd_@[x 1',
+  'ODD_@[X 2',
   'Case-Odd x',
   'case-odd x',
   'Key-odd x',
@@ -337,7 +340,7 @@ describe('block-starter dispatch', () => {
     expect(hash).toBe('54004afde55591ff2da789908cb77a35c7460ef82f9bce1a27eeb7b036b5a7fb');
   });
 
-  test('a head not seen before costs bounded work, and a full memo is cleared', () => {
+  test('a line head not seen before costs bounded work, whatever the number of definitions', () => {
     const ios = getVendor('cisco-ios');
     // 400 patterns with no prefix: candidates for every line
     const unindexable = Array.from({ length: 400 }, (_, i) => ({ pattern: new RegExp(`(?:)^odd-${i}\\s`, 'i'), depth: 0 }));
@@ -352,14 +355,12 @@ describe('block-starter dispatch', () => {
       countBuiltinWork(() => {
         for (const line of lines) index.candidates(line);
       }).work;
-    // linear in the lines; a head that starts with a prefix costs up to ten lookups and one merge of two
-    // lists (about 480 here), and one whose first character starts no prefix only the head, whatever
-    // `defs` is
+    // linear in the lines, and per line a walk of at most ten characters, whatever `defs` is: the lists
+    // are merged when the index is built
     expectLinearWork((n) => work(fresh(n)), 500);
     const lines = fresh(1000);
-    expect(work(lines) / lines.length).toBeLessThan(defs);
-    const numbered = fresh(1000).filter((line) => !line.startsWith('vlan'));
-    expect(work(numbered) / numbered.length).toBeLessThan(40);
+    expect(work(lines) / lines.length).toBeLessThanOrEqual(10);
+    expect(defs).toBeGreaterThan(400);
 
     // A head that starts with no prefix gets the shared list of patterns with none, not a copy.
     const none = index.candidates('1234 permit');
@@ -370,30 +371,29 @@ describe('block-starter dispatch', () => {
     const vlan = iosIndex.candidates('vlan 10');
     expect(vlan.length).toBeGreaterThan(0);
     expect(iosIndex.candidates('vlan 20')).toBe(vlan);
-
   });
 
-  test('the head memo is cleared when it holds 50,000 heads', () => {
+  test('many new line heads with a block-starter prefix cost a walk of at most ten characters each', () => {
+    // The shape of a switch with thousands of VLANs: every head new, every head led by an indexed prefix.
+    // The counter sees each character read (charCodeAt); the lookups by char code are Map reads it does
+    // not count, one per character read.
     const ios = getVendor('cisco-ios');
     const index = BlockStarterIndex.of({ ...ios, blockStarters: [...ios.blockStarters] });
-    const heads = (index as unknown as { heads: Map<string, readonly number[]> }).heads;
     let next = 1_000_000;
-    // every head distinct and led by a prefix, so every line goes through the memo
-    const vlans = (n: number): string[] => Array.from({ length: n }, () => `vlan ${(next++).toString(36)} x`);
-    const before = [...index.candidates('interface 1')];
-    for (const line of vlans(49_998)) index.candidates(line);
-    const full = heads.size;
-    expect(full).toBe(49_999);
-    // crossing the cap clears the memo once; it goes on remembering the heads after
-    const after = vlans(20_000);
-    for (const line of after) index.candidates(line);
-    expect(heads.size).toBeLessThan(full);
-    expect(heads.size).toBeGreaterThan(0);
-    expect(heads.has((after[after.length - 1] ?? '').slice(0, 10))).toBe(true);
-    // and stays bounded over a second batch
-    for (const line of vlans(40_000)) index.candidates(line);
-    expect(heads.size).toBeLessThanOrEqual(50_000);
-    expect([...index.candidates('interface 1')]).toEqual(before);
+    const vlans = (n: number): string[] => Array.from({ length: n }, () => `vlan ${(next++).toString(36)} name x`);
+    const work = (lines: readonly string[]): number =>
+      countBuiltinWork(() => {
+        for (const line of lines) index.candidates(line);
+      }).work;
+    expectLinearWork((n) => work(vlans(n)), 2_000);
+    const lines = vlans(60_000);
+    expect(work(lines) / lines.length).toBeLessThanOrEqual(10);
+    // no state kept per line: every one of them gets the one list the index holds for `vlan`
+    const list = index.candidates('vlan 1');
+    expect(list.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      if (index.candidates(line) !== list) throw new Error(`another list for ${line}`);
+    }
   });
 
   test('a parse that changes no block starter reads none of their patterns', () => {
