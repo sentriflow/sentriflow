@@ -6,15 +6,33 @@ import { NokiaSROSSchema } from '../src/parser/vendors';
 import type { ConfigNode } from '../src/types/ConfigNode';
 import {
     getAdminState,
+    getBgpRouterId,
     getCustomerId,
+    getDescription,
     getIpAddress,
     getPortAssignment,
+    getPortMode,
     getSapId,
+    getSystemName,
+    getUrpfMode,
+    hasCpmFilterDefaultDrop,
     hasCustomer,
+    hasDefaultSnmpCommunity,
     hasIpAddress,
+    hasIpFilter,
+    hasMafDefaultDeny,
+    hasNtpServer,
+    hasPortAssignment,
+    hasSap,
+    hasSnmpV3Privacy,
+    hasSshV2,
+    hasTacacsConfig,
     isAdminStateDisabled,
     isAdminStateEnabled,
+    isBgpExternalGroup,
+    isEnabled,
     isPhysicalPort,
+    isShutdown,
     isSshEnabled,
     isTelnetEnabled,
 } from '../src/helpers/nokia';
@@ -200,5 +218,154 @@ describe('Nokia Telnet server', () => {
             find(parse(`configure {\n    system {\n        security {\n            telnet-server ${value}\n        }\n    }\n}\n`), 'security');
         expect(isTelnetEnabled(md('true'))).toBe(true);
         expect(isTelnetEnabled(md('false'))).toBe(false);
+    });
+});
+
+// A statement written with two spaces or a tab between its words is the
+// statement written with one: the helpers read `id`, where each run of spaces
+// and tabs outside quoted strings is one space. Quoted values keep their spacing.
+describe('respaced statements', () => {
+    const SEPARATORS = [
+        ['two spaces', '  '],
+        ['a tab', '\t'],
+    ] as const;
+
+    for (const [label, s] of SEPARATORS) {
+        describe(`words separated by ${label}`, () => {
+            test('administrative state: no shutdown, shutdown, admin-state', () => {
+                const classic = (body: string): ConfigNode =>
+                    find(parse(`configure\n    router Base\n        bgp\n${body}        exit\n    exit\nexit\n`), 'bgp');
+                expect(getAdminState(classic(`            no${s}shutdown\n`))).toBe('enable');
+                expect(getAdminState(classic('            shutdown\n'))).toBe('disable');
+                const md = (value: string): ConfigNode =>
+                    find(parse(`configure {\n    router "Base" {\n        bgp {\n            admin-state${s}${value}\n        }\n    }\n}\n`), 'bgp');
+                expect(getAdminState(md('enable'))).toBe('enable');
+                expect(isAdminStateEnabled(md('enable'))).toBe(true);
+                expect(isEnabled(md('enable'))).toBe(true);
+                expect(getAdminState(md('disable'))).toBe('disable');
+                expect(isAdminStateDisabled(md('disable'))).toBe(true);
+                const shut = classic(`            shutdown${s}\n`);
+                expect(isShutdown(shut)).toBe(true);
+                expect(isEnabled(shut)).toBe(false);
+            });
+
+            test('port mode: mode network, mode access', () => {
+                const port = (mode: string): ConfigNode =>
+                    find(parse(`configure\n    port 1/1/1\n        ethernet\n            mode${s}${mode}\n        exit\n    exit\nexit\n`), 'port');
+                expect(getPortMode(port('network'))).toBe('network');
+                expect(getPortMode(port('access'))).toBe('access');
+            });
+
+            test('description and system name: a quoted value keeps its own spacing', () => {
+                const port = find(parse(`configure {\n    port 1/1/1 {\n        description${s}"to  core${s}1"\n    }\n}\n`), 'port');
+                expect(getDescription(port)).toBe(`to  core${s}1`);
+                const bare = find(parse(`configure {\n    port 1/1/1 {\n        description${s}uplink\n    }\n}\n`), 'port');
+                expect(getDescription(bare)).toBe('uplink');
+                const system = find(parse(`configure {\n    system {\n        name${s}"pe  1"\n    }\n}\n`), 'system');
+                expect(getSystemName(system)).toBe('pe  1');
+            });
+
+            test('address, port and SAP readers', () => {
+                const classic = find(parse(`configure\n    router Base\n        interface${s}"to-P1"\n            address${s}192.0.2.1/31\n            port${s}1/1/c1/1\n        exit\n    exit\nexit\n`), 'interface');
+                expect(hasIpAddress(classic)).toBe(true);
+                expect(getIpAddress(classic)).toBe('192.0.2.1/31');
+                expect(hasPortAssignment(classic)).toBe(true);
+                expect(getPortAssignment(classic)).toBe('1/1/c1/1');
+                const md = find(parse(`configure {\n    router "Base" {\n        interface "to-P1" {\n            ipv4 {\n                primary {\n                    address${s}198.51.100.1\n                    prefix-length${s}31\n                }\n            }\n        }\n    }\n}\n`), 'interface');
+                expect(getIpAddress(md)).toBe('198.51.100.1/31');
+                const svc = find(parse(`configure\n    service\n        ies 10 customer 1 create\n            interface "to-CE1" create\n                sap${s}1/1/c5/1:200${s}create\n                exit\n            exit\n        exit\n    exit\nexit\n`), 'interface');
+                expect(hasSap(svc)).toBe(true);
+                expect(getSapId(svc)).toBe('1/1/c5/1:200');
+            });
+
+            test('router-id, customer, NTP server', () => {
+                const bgp = find(parse(`configure {\n    router "Base" {\n        bgp {\n            router-id${s}192.0.2.9\n        }\n    }\n}\n`), 'bgp');
+                expect(getBgpRouterId(bgp)).toBe('192.0.2.9');
+                const vprn = find(parse(`configure {\n    service {\n        vprn "CUST-A" {\n            customer${s}"1"\n        }\n    }\n}\n`), 'vprn');
+                expect(hasCustomer(vprn)).toBe(true);
+                expect(getCustomerId(vprn)).toBe('1');
+                const ntp = find(parse(`configure {\n    system {\n        time {\n            ntp {\n                server${s}192.0.2.123${s}router-instance${s}"Base" { }\n            }\n        }\n    }\n}\n`), 'ntp');
+                expect(hasNtpServer(ntp)).toBe(true);
+            });
+
+            test('SSH and Telnet server state', () => {
+                const ssh = find(parse(`configure {\n    system {\n        security {\n            ssh {\n                server-admin-state${s}disable\n            }\n        }\n    }\n}\n`), 'security');
+                expect(isSshEnabled(ssh)).toBe(false);
+                const telnet = find(parse(`configure {\n    system {\n        security {\n            telnet-server${s}true\n        }\n    }\n}\n`), 'security');
+                expect(isTelnetEnabled(telnet)).toBe(true);
+            });
+
+            test('TACACS+, SNMPv3 privacy, default communities', () => {
+                const tacacs = find(parse(`configure\n    system\n        security\n            aaa\n                remote-servers\n                    tacplus${s}server 1 address 192.0.2.5\n                exit\n            exit\n        exit\n    exit\nexit\n`), 'security');
+                expect(hasTacacsConfig(tacacs)).toBe(true);
+                const usm = find(parse(`configure {\n    system {\n        security {\n            snmp {\n                access group "g" {\n                    security-level${s}privacy\n                }\n            }\n        }\n    }\n}\n`), 'security');
+                expect(hasSnmpV3Privacy(usm)).toBe(true);
+                const community = find(parse(`configure\n    system\n        security\n            snmp\n                community${s}public r version both\n            exit\n        exit\n    exit\nexit\n`), 'security');
+                expect(hasDefaultSnmpCommunity(community)).toBe(true);
+            });
+
+            test('SSH version 2, MAF and CPM default actions, external BGP groups', () => {
+                const ssh = find(parse(`configure\n    system\n        security\n            ssh\n                version${s}2\n            exit\n        exit\n    exit\nexit\n`), 'security');
+                expect(hasSshV2(ssh)).toBe(true);
+                const maf = find(parse(`configure\n    system\n        security\n            management-access-filter\n                ip-filter\n                    default-action${s}deny\n                exit\n            exit\n        exit\n    exit\nexit\n`), 'security');
+                expect(hasMafDefaultDeny(maf)).toBe(true);
+                const cpm = find(parse(`configure {\n    system {\n        security {\n            cpm-filter {\n                default-action${s}drop\n            }\n        }\n    }\n}\n`), 'security');
+                expect(hasCpmFilterDefaultDrop(cpm)).toBe(true);
+                const group = find(parse(`configure {\n    router "Base" {\n        bgp {\n            group "EBGP" {\n                type${s}external\n            }\n        }\n    }\n}\n`), 'group');
+                expect(isBgpExternalGroup(group)).toBe(true);
+            });
+
+            test('uRPF mode and ingress filters', () => {
+                const ifc = find(parse(`configure {\n    router "Base" {\n        interface "to-P1" {\n            ipv4 {\n                urpf-check {\n                    mode${s}strict\n                }\n            }\n        }\n    }\n}\n`), 'interface');
+                expect(getUrpfMode(ifc)).toBe('strict');
+                const loose = find(parse(`configure\n    router Base\n        interface "to-P1"\n            urpf-check${s}mode${s}loose\n        exit\n    exit\nexit\n`), 'interface');
+                expect(getUrpfMode(loose)).toBe('loose');
+                const filtered = find(parse(`configure\n    service\n        ies 10 customer 1 create\n            interface "to-CE1" create\n                sap 1/1/1:200 create\n                    ingress${s}filter ip 10\n                exit\n            exit\n        exit\n    exit\nexit\n`), 'interface');
+                expect(hasIpFilter(filtered)).toBe(true);
+            });
+        });
+    }
+
+    test('a message body line that holds tacacs counts where the parser puts it, as before', () => {
+        const security = find(parse('configure\n    system\n        security\n            pre-login-message "Authorized use only\nall  sessions are tacacs  logged\n"\n        exit\n    exit\nexit\n'), 'security');
+        expect(hasTacacsConfig(security)).toBe(false);
+        const nodes = parse('configure\n    system\n        security\n            pre-login-message "Authorized use only\n            all  sessions are tacacs  logged\n            "\n        exit\n    exit\nexit\n');
+        expect(hasTacacsConfig(find(nodes, 'security'))).toBe(true);
+    });
+});
+
+// A statement written after the `{` of a block on the block's line is a child
+// of that block with its own `id`; 0.16.0 read the child's line, which is the
+// whole block, and missed each of these.
+describe('statements of a block written on one line', () => {
+    test('shutdown', () => {
+        const bgp = find(parse('configure {\n    router "Base" {\n        bgp { shutdown }\n    }\n}\n'), 'bgp');
+        expect(isShutdown(bgp)).toBe(true);
+    });
+
+    test('port mode', () => {
+        const port = find(parse('configure {\n    port 1/1/1 {\n        ethernet { mode network }\n    }\n}\n'), 'port');
+        expect(getPortMode(port)).toBe('network');
+    });
+
+    test('interface port and address', () => {
+        const ifc = find(parse('configure {\n    router "Base" {\n        interface "to-P1" { port 1/1/1 }\n    }\n}\n'), 'interface');
+        expect(hasPortAssignment(ifc)).toBe(true);
+        expect(getPortAssignment(ifc)).toBe('1/1/1');
+        const addressed = find(parse('configure {\n    router "Base" {\n        interface "to-P2" { address 192.0.2.1/31 }\n    }\n}\n'), 'interface');
+        expect(hasIpAddress(addressed)).toBe(true);
+        expect(getIpAddress(addressed)).toBe('192.0.2.1/31');
+    });
+
+    test('SAP', () => {
+        const ifc = find(parse('configure {\n    service {\n        ies "10" {\n            interface "to-CE1" { sap 1/1/1:200 { } }\n        }\n    }\n}\n'), 'interface');
+        expect(hasSap(ifc)).toBe(true);
+        expect(getSapId(ifc)).toBe('1/1/1:200');
+    });
+
+    test('customer', () => {
+        const vprn = find(parse('configure {\n    service {\n        vprn "CUST-A" { customer "1" }\n    }\n}\n'), 'vprn');
+        expect(hasCustomer(vprn)).toBe(true);
+        expect(getCustomerId(vprn)).toBe('1');
     });
 });

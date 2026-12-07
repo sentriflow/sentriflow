@@ -1,9 +1,3 @@
 [
-  { "ruleId": "HUAWEI-SYS-003", "vendor": "huawei-vrp", "reason": "The tree differs, not the rule: the parser keeps `snmp-agent community ...` under a bare `snmp-agent` line only when the line starts with `snmp-agent` and one space (its header-continuation check reads the sanitized line, not the id), so with a tab the community lines are not its children and the section passes." },
-  { "ruleId": "NOKIA-CTRL-001", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText: respaced `ospf  0` or `interface  \"x\"` no longer matches." },
-  { "ruleId": "NOKIA-CTRL-002", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText, so respaced statements are not recognised." },
-  { "ruleId": "NOKIA-CTRL-004", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText, so respaced statements are not recognised." },
-  { "ruleId": "NOKIA-LAG-003", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText, so respaced statements are not recognised." },
-  { "ruleId": "NOKIA-MGMT-004", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText, so respaced statements are not recognised." },
-  { "ruleId": "NOKIA-SYS-003", "vendor": "nokia-sros", "reason": "The SR OS rules read a statement through keyOf, which is the line's rawText, so respaced statements are not recognised." }
+  { "ruleId": "HUAWEI-SYS-003", "vendor": "huawei-vrp", "reason": "The tree differs, not the rule: the parser keeps `snmp-agent community ...` under a bare `snmp-agent` line only when the line starts with `snmp-agent` and one space (its header-continuation check reads the sanitized line, not the id), so with a tab the community lines are not its children and the section passes." }
 ]
