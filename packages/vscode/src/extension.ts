@@ -276,8 +276,6 @@ const engine = new RuleEngine({
 
 // Track when rules change to rebuild index only when needed
 let rulesVersion = 0;
-let lastIndexedVersion = -1;
-let lastIndexedVendorId: string | null = null;
 
 // Module-level rule map for O(1) lookup by rule ID (used for diagnostics with category)
 let currentRuleMap = new Map<string, IRule>();
@@ -473,8 +471,6 @@ export function activate(context: vscode.ExtensionContext): void {
 
       // Rules State
       rulesVersion,
-      lastIndexedVersion,
-      lastIndexedVendorId,
       currentRuleMap,
       currentVendor,
       categoryFilter,

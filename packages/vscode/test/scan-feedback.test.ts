@@ -307,8 +307,6 @@ function makeState(): ExtensionState {
     customRulesLoader: { getRules: () => [], getRulesForDisplay: () => [] },
     currentRuleMap: new Map(),
     rulesVersion: 0,
-    lastIndexedVersion: -1,
-    lastIndexedVendorId: null,
     currentVendor: null,
     categoryFilter: undefined,
     outputChannel: {
