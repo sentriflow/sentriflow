@@ -23,6 +23,7 @@ import {
 import { buildXmlStatements, looksLikeXml, parseXml } from './xmlFormat';
 import { buildFlatPathHierarchy } from './flatPathFormat';
 import { BlockStarterIndex } from './blockDispatch';
+import { LineSearch } from './lineSearch';
 import {
   blockKindOf,
   closesBraceDisplayBlock,
@@ -1632,7 +1633,7 @@ function findDelimitedEnd(
       `delimiter:${delimiter}:${escape ?? ''}`,
       start + 1,
       (line) => holdsDelimiter(withCaretC(line), delimiter, escape),
-      delimiter
+      { kind: `delimiter:${escape ?? ''}`, unit: delimiter[0] ?? '', units: (line) => unescaped(withCaretC(line), escape) }
     );
     if (endIndex >= 0) return { endIndex, terminated: true };
   }
@@ -1659,6 +1660,19 @@ function holdsDelimiter(text: string, delimiter: string, escape: string | undefi
 }
 
 /**
+ * The code units of `text` where `holdsDelimiter` looks for a delimiter: those
+ * no `escape` character escapes.
+ */
+function unescaped(text: string, escape: string | undefined): string[] {
+  const units: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === escape) i++;
+    else units.push(text[i] ?? '');
+  }
+  return units;
+}
+
+/**
  * Finds the line that closes a block whose delimiter ends it alone on a line
  * (AOS-CX `banner motd !` ... `!`). `rest` is the first line's text after the
  * statement keywords; its first character is the delimiter.
@@ -1676,7 +1690,7 @@ function findDelimiterLineEnd(
     `delimiter-line:${delimiter}`,
     start + 1,
     (line) => sanitizeText(line).trim() === delimiter,
-    delimiter
+    { kind: 'delimiter-line', unit: delimiter, units: (line) => [sanitizeText(line).trim()].filter((text) => text.length === 1) }
   );
   return endIndex >= 0
     ? { endIndex, terminated: true }
@@ -1719,85 +1733,6 @@ function findTerminatedEnd(
     last = j;
   }
   return { endIndex: last, terminated: true };
-}
-
-/**
- * Forward searches over the lines of one parse. Searches with the same key
- * reuse earlier scans, so looking for the end of many unterminated blocks
- * stays linear in the number of lines. Searches for a line holding a given
- * character (a banner's delimiter) may each have a different key: once the
- * searches have read as many lines as the text holds, each reads only the
- * lines that hold its character, from an index of the lines after `from`
- * that grows only as far as a search reads, so no line is indexed twice.
- * The parser searches with `from` never decreasing, which the index relies on.
- */
-class LineSearch {
-  /** Per key: the last search, and where in its character's list it stopped. */
-  private readonly scans = new Map<string, { from: number; hit: number; at: number }>();
-  /** Lines read by searches. */
-  private read = 0;
-  /**
-   * For each UTF-16 code unit, the indexed lines that hold it (a raw Ctrl-C
-   * read as `^C`), ascending, once for each time they hold it.
-   */
-  private readonly byUnit = new Map<string, number[]>();
-  /** The next line to index: the lines before it, from the last `from` it moved to, are in `byUnit`. */
-  private indexed = 0;
-
-  constructor(private readonly lines: readonly string[]) {}
-
-  /**
-   * Index of the first line at or after `from` that satisfies `test`, or -1.
-   * `key` must identify `test`. `held`, when given, is text that every line
-   * satisfying `test` holds once its raw Ctrl-C characters read as `^C`.
-   */
-  next(key: string, from: number, test: (line: string) => boolean, held?: string): number {
-    const scan = this.scans.get(key);
-    if (scan && from >= scan.from && (scan.hit === -1 || scan.hit >= from)) {
-      return scan.hit;
-    }
-    let hit = -1;
-    let k = from;
-    const indexed = held !== undefined && this.read > this.lines.length;
-    if (indexed) {
-      // Lines before `from` are not needed by this search or a later one
-      if (from > this.indexed) this.indexed = from;
-      const unit = held[0] ?? '';
-      // A later search of the same key starts where the last one stopped:
-      // every line it passed is before its hit, so before `from`
-      for (k = scan?.at ?? 0; k < (this.byUnit.get(unit)?.length ?? 0) || this.extend(unit); k++) {
-        const j = this.byUnit.get(unit)?.[k] ?? 0;
-        if (j >= from && test(this.lines[j] ?? '')) {
-          hit = j;
-          break;
-        }
-      }
-    } else {
-      for (; k < this.lines.length; k++) {
-        this.read++;
-        if (test(this.lines[k] ?? '')) {
-          hit = k;
-          break;
-        }
-      }
-    }
-    this.scans.set(key, { from, hit, at: indexed ? k : 0 });
-    return hit;
-  }
-
-  /** Indexes the next lines up to one that holds `unit`; false when none is left. */
-  private extend(unit: string): boolean {
-    while (this.indexed < this.lines.length) {
-      const j = this.indexed++;
-      for (const each of withCaretC(this.lines[j] ?? '').split('')) {
-        const holding = this.byUnit.get(each);
-        if (holding) holding.push(j);
-        else this.byUnit.set(each, [j]);
-      }
-      if (this.byUnit.get(unit)?.at(-1) === j) return true;
-    }
-    return false;
-  }
 }
 
 /**

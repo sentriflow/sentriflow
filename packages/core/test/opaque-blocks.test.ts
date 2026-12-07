@@ -362,15 +362,18 @@ line vty 0 4
     });
   }
 
-  // Two unterminated banners read every line after them, so the searches
-  // after them read only the lines holding their delimiter, from an index
+  // Banners that never end, each with its own delimiter: their searches read
+  // the rest of the text more than four times over, so the searches after
+  // them read only the lines their index lists for their delimiter
+  const unending = (text: string): string[] =>
+    ['%', '&', '*', '@', '$', '~', '=', '+'].map((d, i) => `banner ${i % 2 ? 'exec' : 'motd'} ${d}${text}`);
   const afterLongSearches: Array<[string, VendorSchema, string[][]]> = [
     [
       'IOS',
       CiscoIOSSchema,
       [
         ['banner motd #', 'Welcome', '#'],
-        ['banner motd % text', 'banner exec & text'],
+        unending(' text'),
         // the same delimiter as before the index
         ['banner exec #', 'Second', '#'],
         // a raw Ctrl-C is the delimiter ^C, which a lone caret does not close
@@ -385,7 +388,7 @@ line vty 0 4
       ArubaAOSSwitchSchema,
       [
         ['banner motd "', 'Welcome', '"'],
-        ['banner motd % text', 'banner exec & text'],
+        unending(' text'),
         // an escaped quote does not end the banner
         ['banner exec "', 'Say \\"hi\\"', 'done"'],
         ['hostname r1'],
@@ -396,7 +399,7 @@ line vty 0 4
       ArubaAOSCXSchema,
       [
         ['banner motd ^', 'Welcome', '^'],
-        ['banner motd %', 'banner exec &'],
+        unending(''),
         ['banner exec ^', 'up ^ down', ' ^ '],
         ['banner motd C', 'ring \x03 now', 'C'],
         ['hostname r1'],
@@ -420,6 +423,62 @@ line vty 0 4
       }
     });
   }
+
+  // Banners that never end come first, so the searches after them read an index
+  const cjk = (i: number): string => String.fromCodePoint(0x4e00 + i);
+  const costly: Array<[string, VendorSchema, (n: number) => string[]]> = [
+    // a line holding the delimiter's character many times is read once
+    ['IOS: a line of lone carets after a ^C banner', CiscoIOSSchema, (n) => [...unending(' x'), 'banner login ^C', '^'.repeat(n)]],
+    ['AOS-CX: a line of delimiter characters', ArubaAOSCXSchema, (n) => [...unending(''), 'banner motd #', '#'.repeat(n), '#']],
+    ['AOS-Switch: a line of escaped quotes', ArubaAOSSwitchSchema, (n) => [...unending(' x'), 'banner motd "', '\\"'.repeat(n / 2), '"']],
+    // lines that hold every delimiter without ending any banner are not read by each search
+    [
+      'AOS-CX: lines holding every delimiter',
+      ArubaAOSCXSchema,
+      (n) => [...Array.from({ length: n }, (_, i) => `banner motd ${cjk(i)}`), ...Array.from({ length: 8 }, () => Array.from({ length: n }, (_, i) => cjk(i)).join(''))],
+    ],
+    [
+      'AOS-Switch: a line holding every delimiter, escaped',
+      ArubaAOSSwitchSchema,
+      (n) => [...Array.from({ length: n }, (_, i) => ` BANNER MOTD ${cjk(i)}`), Array.from({ length: n }, (_, i) => `\\${cjk(i)}`).join('')],
+    ],
+    // a long line after banners that never end is read a bounded number of times
+    [
+      'IOS: a long line after unterminated banners',
+      CiscoIOSSchema,
+      (n) => [
+        ...Array.from({ length: n }, (_, i) => `hostname h${i}`),
+        ...Array.from({ length: Math.round(Math.sqrt(n)) }, (_, i) => `banner motd ${cjk(i)} x`),
+        'z'.repeat(20 * n),
+      ],
+    ],
+  ];
+  for (const [name, vendor, lines] of costly) {
+    test(`${name}: parsed in linear work`, () => {
+      expectLinearWork((n) => countBuiltinWork(() => parse(lines(n).join('\n'), vendor)).work, 400);
+    });
+  }
+
+  // A parser builds its index anew for each text
+  const first = [...unending(' x'), 'banner motd #', 'one', 'two', 'three', 'four', 'five', 'six', '#', 'hostname a'];
+  const second = [...unending(' x'), 'hostname b', 'banner motd #', 'one', '#', 'banner exec #', 'two', 'three', '#', 'hostname c'];
+  const hashBanners = (ast: ConfigNode[]): unknown[] =>
+    ast.filter((n) => n.id.endsWith('#')).map((n) => [n.id, n.loc.startLine, n.loc.endLine]);
+  test('one parser parsing two texts finds the second text\'s banner ends', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    parser.parse(first.join('\n'));
+    expect(hashBanners(parser.parse(second.join('\n')))).toEqual([
+      ['banner motd #', 9, 11],
+      ['banner exec #', 12, 15],
+    ]);
+  });
+  test('two parsers, one after the other, find the second text\'s banner ends', () => {
+    parse(first.join('\n'));
+    expect(hashBanners(parse(second.join('\n')))).toEqual([
+      ['banner motd #', 9, 11],
+      ['banner exec #', 12, 15],
+    ]);
+  });
 
   test('CRLF text gives the same nodes', () => {
     const lf = 'banner login ^C\nIOS-XE router\nAuthorized access only\nip http server\n!\nline vty 0 4\n login\n';
