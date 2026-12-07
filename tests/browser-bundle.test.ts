@@ -27,9 +27,10 @@ const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), '
 const GZIP_BUDGET = 250_000;
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
 // Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
-// Raised from 58,000 to 59,500 for 0.17 (59,375 B measured): block-starter dispatch, the line decisions
-// shared with the incremental parser and the in-word quote masking add about 2.3 KB gzip to the sanitiser path.
-const SANITIZE_GZIP_BUDGET = 59_500;
+// Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions
+// shared with the incremental parser, the in-word quote masking and the words each statement keeps add about
+// 2.6 KB gzip to the sanitiser path.
+const SANITIZE_GZIP_BUDGET = 60_000;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
