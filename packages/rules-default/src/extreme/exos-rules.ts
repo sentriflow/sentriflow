@@ -2,7 +2,7 @@
 // Extreme Networks ExtremeXOS (EXOS) specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag } from '@sentriflow/core';
-import { equalsIgnoreCase, locOf } from '@sentriflow/core';
+import { defineFact, documentOf, equalsIgnoreCase, locOf } from '@sentriflow/core';
 import {
   getExosVlanName,
   getExosVlanTag,
@@ -41,30 +41,12 @@ interface ExosIndex {
   anchor: ConfigNode | undefined;
 }
 
-const exosIndexCache = new WeakMap<ConfigNode[], ExosIndex>();
-
-const buildExosIndex = (ast: ConfigNode[]): ExosIndex => {
-  const lines: ExosLine[] = [];
-  const walk = (node: ConfigNode): void => {
-    if (node.type !== 'virtual_root' && node.type !== 'comment') {
-      lines.push({ node, text: node.id.trim() });
-    }
-    for (const child of node.children) walk(child);
-  };
-  for (const node of ast) walk(node);
+const exosIndexFact = defineFact('extreme-exos/index', (doc): ExosIndex => {
+  const lines: ExosLine[] = doc.statements().map((node) => ({ node, text: node.id.trim() }));
   return { lines, anchor: lines[0]?.node };
-};
+});
 
-const exosIndexOf = (context: Context | undefined): ExosIndex | undefined => {
-  const ast = context?.getAst?.();
-  if (!ast) return undefined;
-  let index = exosIndexCache.get(ast);
-  if (!index) {
-    index = buildExosIndex(ast);
-    exosIndexCache.set(ast, index);
-  }
-  return index;
-};
+const exosIndexOf = (context: Context | undefined): ExosIndex | undefined => documentOf(context)?.memo(exosIndexFact);
 
 const passAt = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
   passed: true,
@@ -86,8 +68,10 @@ const failAt = (ruleId: string, at: ConfigNode, level: Level, message: string, a
 });
 
 /**
- * Check of a rule that judges the whole configuration. It runs on every node
- * (no selector) but judges only at the first command, so it reports once.
+ * Check of a rule that judges the whole configuration. The rule has
+ * `scope: 'config'`, so the engine calls it once, at the first command; the
+ * check also judges only there, so a direct call on another node answers
+ * nothing.
  */
 const judgedOnce = (judge: (index: ExosIndex, anchor: ConfigNode) => RuleResult[]) =>
   (node: ConfigNode, context: Context): RuleCheckResult => {
@@ -141,6 +125,7 @@ export const ExosSysnameRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure sysname using: configure snmp sysname "<name>"',
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-SYS-001';
     const sysname = lastMatching(index, /^configure\s+snmp\s+sysname\s+\S/i);
@@ -182,6 +167,7 @@ export const ExosSntpRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure SNTP using: configure sntp-client primary <ip> vr VR-Mgmt (or NTP: configure ntp server add <ip> vr VR-Mgmt)',
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-SYS-002';
     const server = matching(index, SNTP_SERVER)[0] ?? matching(index, NTP_SERVER)[0];
@@ -210,6 +196,7 @@ export const ExosSntpEnabled: IRule = {
     owner: 'SecOps',
     remediation: 'Enable SNTP client: enable sntp-client (for NTP servers: enable ntp)',
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-SYS-003';
     const sntpServer = matching(index, SNTP_SERVER)[0];
@@ -265,6 +252,7 @@ export const ExosSyslogRequired: IRule = {
       { type: 'general', label: 'monitoring' },
     ],
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-SYS-004';
     const server = matching(index, /^configure\s+syslog\s+add\s+\S+/i)[0];
@@ -316,6 +304,7 @@ export const ExosSsh2Enabled: IRule = {
       { type: 'general', label: 'management-plane' },
     ],
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-SEC-001';
     const last = lastMatching(index, /^(?:enable|disable)\s+ssh2(?:\s|$)/i);
@@ -354,6 +343,7 @@ export const ExosTelnetDisabled: IRule = {
       { type: 'general', label: 'management-plane' },
     ],
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-SEC-002';
     const last = lastMatching(index, /^(?:enable|disable)\s+telnet\s*$/i);
@@ -392,6 +382,7 @@ export const ExosAaaRequired: IRule = {
       cwe: ['CWE-287'],
     },
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-SEC-003';
     const radius = matching(index, RADIUS_MGMT_SERVER);
@@ -631,6 +622,7 @@ export const ExosEapsControlVlan: IRule = {
     owner: 'NetOps',
     remediation: 'Configure EAPS control VLAN: configure eaps <name> add control vlan <vlan>',
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-EAPS-001';
     const domains = index.lines.flatMap((l) => {
@@ -678,6 +670,7 @@ export const ExosStackingPriority: IRule = {
     owner: 'NetOps',
     remediation: 'Configure stacking priority: configure stacking [node-address <mac> | slot <slot>] priority <1-100>; check it with "show stacking configuration"',
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-STACK-001';
     const stacking = matching(index, /^(?:enable|configure)\s+stacking(?:\s|$)/i)[0];
@@ -733,6 +726,7 @@ export const ExosMlagIsc: IRule = {
     owner: 'NetOps',
     remediation: 'Configure MLAG ISC: configure mlag peer <name> ipaddress <ip> vr VR-Default',
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-MLAG-001';
     const peers = index.lines.flatMap((l) => {
@@ -794,6 +788,7 @@ export const ExosIdleTimeout: IRule = {
     },
     tags: EXOS_TAGS('session-management', 'management-plane'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-MGMT-004';
     const results: RuleResult[] = [];
@@ -858,6 +853,7 @@ export const ExosSnmpv3UserSecurity: IRule = {
     },
     tags: EXOS_TAGS('snmp', 'encryption', 'management-plane'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-MGMT-007';
     const users = matching(index, /^configure\s+snmpv3\s+add\s+user\s+/i).filter((l) => !/\bclone-from\b/i.test(l.text));
@@ -909,6 +905,7 @@ export const ExosSnmpV1V2cDisabled: IRule = {
     },
     tags: EXOS_TAGS('snmp', 'cleartext-transmission'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-MGMT-008';
     const last = lastMatching(index, /^(?:enable|disable)\s+snmp\s+access(?:\s+snmp-v1v2c)?\s*$/i);
@@ -951,6 +948,7 @@ export const ExosLoginLockout: IRule = {
     },
     tags: EXOS_TAGS('authentication', 'brute-force-protection'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-MGMT-009';
     const lines = matching(index, /^configure\s+account\s+\S+\s+password-policy\s+lockout-on-login-failures\s+(?:on|off)\b/i);
@@ -984,6 +982,7 @@ export const ExosLoginBanner: IRule = {
     remediation: 'Configure a pre-login legal banner and keep it in the configuration: configure banner before-login save-to-configuration',
     tags: EXOS_TAGS('legal', 'management-plane'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-MGMT-010';
     const banners = matching(index, /^configure\s+banner\b/i);
@@ -1029,6 +1028,7 @@ export const ExosDosProtection: IRule = {
     },
     tags: EXOS_TAGS('dos-protection', 'control-plane'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-CTRL-001';
     const last = lastMatching(index, /^(?:enable|disable)\s+dos-protect(?:\s+simulated)?\s*$/i);
@@ -1066,6 +1066,7 @@ export const ExosMacLearningLimit: IRule = {
     },
     tags: EXOS_TAGS('port-security', 'mac-flooding'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-CTRL-003';
     const access = firstAccessPort(index);
@@ -1101,6 +1102,7 @@ export const ExosMacLocking: IRule = {
     },
     tags: EXOS_TAGS('mac-security', 'port-security'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-CTRL-004';
     const ports = matching(index, /^enable\s+mac-locking\s+ports\s+\S+/i);
@@ -1141,6 +1143,7 @@ export const ExosDhcpSnooping: IRule = {
     },
     tags: EXOS_TAGS('dhcp-snooping', 'data-plane', 'spoofing-prevention'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-DATA-002';
     const snooping = matching(index, /^enable\s+ip-security\s+dhcp-snooping\s+/i);
@@ -1177,6 +1180,7 @@ export const ExosDhcpTrustedPorts: IRule = {
     },
     tags: EXOS_TAGS('dhcp-snooping', 'data-plane'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-DATA-003';
     const snooping = matching(index, /^enable\s+ip-security\s+dhcp-snooping\s+/i)[0];
@@ -1212,6 +1216,7 @@ export const ExosArpValidation: IRule = {
     },
     tags: EXOS_TAGS('arp-inspection', 'data-plane', 'spoofing-prevention'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-DATA-004';
     const validation = matching(index, /^enable\s+ip-security\s+arp\s+validation\b/i)[0];
@@ -1242,6 +1247,7 @@ export const ExosSourceIpLockdown: IRule = {
     },
     tags: EXOS_TAGS('ip-source-guard', 'data-plane', 'spoofing-prevention'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-DATA-005';
     const lockdown = matching(index, /^enable\s+ip-security\s+source-ip-lockdown\s+ports\s+\S+/i)[0];
@@ -1354,6 +1360,7 @@ export const ExosBgpAuthentication: IRule = {
     },
     tags: EXOS_TAGS('bgp', 'authentication', 'routing-security'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-BGP-001';
     const bgp = exosBgp(index);
@@ -1387,6 +1394,7 @@ export const ExosBgpMaxPrefix: IRule = {
     },
     tags: EXOS_TAGS('bgp', 'resource-exhaustion', 'routing-security'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-BGP-002';
     const bgp = exosBgp(index);
@@ -1422,6 +1430,7 @@ export const ExosBgpRoutePolicy: IRule = {
     },
     tags: EXOS_TAGS('bgp', 'route-filtering', 'routing-security'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-BGP-003';
     const bgp = exosBgp(index);
@@ -1454,6 +1463,7 @@ export const ExosBgpRouterId: IRule = {
     remediation: 'Configure the BGP router ID: configure bgp routerid <ip>',
     tags: EXOS_TAGS('bgp', 'routing-stability'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-BGP-004';
     const bgp = exosBgp(index);
@@ -1483,6 +1493,7 @@ export const ExosBgpGracefulRestart: IRule = {
     remediation: 'Enable graceful restart (with BGP disabled): configure bgp restart both',
     tags: EXOS_TAGS('bgp', 'high-availability'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-BGP-005';
     const bgp = exosBgp(index);
@@ -1562,6 +1573,7 @@ export const ExosOspfAuthentication: IRule = {
     },
     tags: EXOS_TAGS('ospf', 'authentication', 'routing-security'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-OSPF-001';
     const active = exosOspfInterfaces(index).filter((i) => !i.passive);
@@ -1596,6 +1608,7 @@ export const ExosOspfRouterId: IRule = {
     remediation: 'Configure the OSPF router ID: configure ospf routerid <ip>',
     tags: EXOS_TAGS('ospf', 'routing-stability'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-OSPF-002';
     const first = exosOspfInterfaces(index)[0]?.node ?? matching(index, /^enable\s+ospf\s*$/i)[0]?.node;
@@ -1629,6 +1642,7 @@ export const ExosOspfPassive: IRule = {
     },
     tags: EXOS_TAGS('ospf', 'routing-security'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-OSPF-003';
     const interfaces = exosOspfInterfaces(index);
@@ -1665,6 +1679,7 @@ export const ExosSflow: IRule = {
     remediation: 'Enable sFlow: configure sflow collector <ip> port <port> vr VR-Default; enable sflow; enable sflow ports <ports>',
     tags: EXOS_TAGS('monitoring', 'traffic-analysis'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-SYS-005';
     const enabled = lastMatching(index, /^(?:enable|disable)\s+sflow\s*$/i);
@@ -1708,6 +1723,7 @@ export const ExosDot1xEnabled: IRule = {
     },
     tags: EXOS_TAGS('802.1x', 'network-access-control'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-NAC-001';
     const dot1x = index.lines.find((l) => isGlobalDot1x(l.text));
@@ -1739,6 +1755,7 @@ export const ExosNetloginPorts: IRule = {
     },
     tags: EXOS_TAGS('802.1x', 'network-access-control'),
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const id = 'EXOS-NAC-002';
     const global = index.lines.find((l) => isGlobalDot1x(l.text));
