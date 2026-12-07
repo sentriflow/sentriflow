@@ -570,8 +570,8 @@ export const JunosInterfaceDescription: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     // Only the top-level "interfaces" stanza defines interfaces; nested ones
     // (security zones, protocols) only reference them.
-    const ast = context.getAst?.();
-    if (ast && !ast.includes(node)) {
+    const doc = documentOf(context);
+    if (doc && doc.parentOf(node) !== null) {
       return { passed: true, message: 'Interface references, not definitions.', ruleId: 'JUN-IF-001', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
@@ -1880,8 +1880,8 @@ export const JunosRpkiValidation: IRule = {
     tags: generalTags('bgp', 'rpki', 'origin-validation'),
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const ast = context.getAst?.();
-    if (!ast || !ast.includes(node)) {
+    const doc = documentOf(context);
+    if (!doc || doc.parentOf(node) !== null) {
       return passResult('JUN-BGP-007', node, 'Not the top-level routing-options stanza.');
     }
     // Origin validation matters for routes learned from the Internet: only routers
@@ -1900,7 +1900,7 @@ export const JunosRpkiValidation: IRule = {
         visit(n.children);
       }
     };
-    visit(ast);
+    visit(doc.roots);
     if (!publicPeer) {
       return passResult('JUN-BGP-007', node, 'No eBGP peer in a public AS.');
     }

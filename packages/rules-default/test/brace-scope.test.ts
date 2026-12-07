@@ -12,10 +12,11 @@ import { ConfigDocument, RuleEngine, SchemaAwareParser, getVendor, toRuleResults
 import type { ConfigNode, Context, IRule, RuleResult } from '@sentriflow/core';
 import { RULE_EXAMPLES, parseExample } from '../examples';
 import type { ExampleVendor } from '../examples';
-import { allJuniperRules, JunosBgpAsNumber, JunosSecretStorage } from '../src/juniper/junos-rules';
+import { allJuniperRules, JunosBgpAsNumber, JunosInterfaceDescription, JunosRpkiValidation, JunosSecretStorage } from '../src/juniper/junos-rules';
 import { allPaloAltoRules, AntiVirusRequired } from '../src/paloalto/panos-rules';
 import { allVyosRules } from '../src/vyos/vyos-rules';
 import { isTopLevel } from '../src/common/top-level';
+import { countingTree } from '../../core/test/helpers/work-counter';
 
 const FIXTURES = join(import.meta.dir, '..', '..', 'core', 'test', 'fixtures');
 
@@ -90,6 +91,25 @@ describe('Junos', () => {
     const second = allNodes(ast)[1];
     if (!second) throw new Error('unexpected tree');
     expect(toRuleResults(JunosSecretStorage.check(second, bare))).toEqual([]);
+  });
+});
+
+describe('Junos placement', () => {
+  test('JUN-IF-001 and JUN-BGP-007 read a few slots per call on a nested node, not the roots', () => {
+    const filler = Array.from({ length: 400 }, (_, i) => `snmp {\n    community c${i} {\n        authorization read-only;\n    }\n}\n`).join('');
+    const text = `${filler}interfaces {\n    ge-0/0/0 {\n        unit 0;\n    }\n}\nlogical-systems {\n    LS1 {\n        interfaces {\n            ge-0/0/1 {\n                unit 0;\n            }\n        }\n        routing-options {\n            autonomous-system 64512;\n        }\n    }\n}\n`;
+    const counted = countingTree(parseFixture('juniper-junos', text));
+    const context: Context = { getAst: () => counted.nodes };
+    const system = counted.nodes.find((n) => n.id === 'logical-systems')?.children[0];
+    const interfaces = system?.children.find((n) => n.id === 'interfaces');
+    const routing = system?.children.find((n) => n.id === 'routing-options');
+    if (!interfaces || !routing) throw new Error('unexpected tree');
+    for (const [rule, node] of [[JunosInterfaceDescription, interfaces], [JunosRpkiValidation, routing]] as const) {
+      rule.check(node, context); // builds the document's parent links once
+      const before = counted.reads();
+      rule.check(node, context);
+      expect(counted.reads() - before).toBeLessThan(40);
+    }
   });
 });
 
