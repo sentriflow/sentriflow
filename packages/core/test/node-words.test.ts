@@ -48,13 +48,15 @@ const relexes = (text: string, words: readonly Word[], id: string): boolean => {
 
 /**
  * sha256 of the sorted `[fixture, tree hash]` pairs of fixtures-tree-hashes.json
- * as the block-dispatch change recorded it, before nodes had words.
+ * as the block-dispatch change recorded it, before nodes had words (or
+ * free-text block records and layout records, added later and left out
+ * with the words).
  */
 const TREES_WITHOUT_WORDS = '39e67f548ca60c9922d4e92771d735185ca6496db66fcd1378371351e27e8a48';
 
 const hashWithoutWords = (ast: ConfigNode[]): string =>
   createHash('sha256')
-    .update(JSON.stringify(ast, (key, value: unknown) => (key === 'words' ? undefined : value)))
+    .update(JSON.stringify(ast, (key, value: unknown) => (key === 'words' || key === 'block' || key === 'placedBy' ? undefined : value)))
     .digest('hex');
 
 describe('ConfigNode.words', () => {

@@ -131,6 +131,8 @@ for (const warning of parser.getWarnings()) {
 - **Brace text** (JunOS, VyOS, PAN-OS display format). `{` and `}` set the hierarchy.
 - **Free-text blocks.** Banners and certificate dumps become one node with no children, so their text is not parsed as configuration. A delimited banner with no end delimiter whose first line holds only the delimiter (`banner login ^C`, `banner motd #`, AOS-Switch `banner motd "`) is a guess. Its node takes the lines after it as its text, up to the next blank line, comment line, unindented block opener or line that starts with a lowercase letter, or to the end of the text. Those lines are still parsed as configuration, so no statement is hidden from the rules, and the sanitiser masks them as statements. Banner rules read the guessed text. The guess has two limits. Banner text that goes on in lowercase (wrapped prose, a lowercase sentence) is read only up to that line; the rest is read as statements, so banner rules do not see it. A capitalised statement right after the text (`Username …`, `ENABLE SECRET …`) is read as banner text as well as checked as a statement, so a banner rule can report on it. A banner opened inside guessed text is not guessed again. A banner with text after its opening delimiter (`banner motd ^C Welcome`), an Arista banner without `EOF` and an AOS-CX banner without its closing delimiter line are not guessed: the parser keeps only their first line.
 
+  The statement that opens a free-text block carries a [`block`](/api/config-node#block) record: how the block ends, its delimiter, whether its end was found (`terminated`) and whether its text is a guess (`guessed`). `freeTextOf(node)` returns the text between the delimiters. The parser finds these blocks in one place, while it reads the lines, and the sanitiser reads a banner's line with the same delimiter rule. An unterminated block never removes a line from the statements: a block whose end is not found ends on its own line, unless its text is guessed, and the lines of a guessed text are statements too.
+
 ### Set-format configurations
 
 For JunOS, VyOS and PAN-OS, flat `set` command configurations (for example
@@ -198,6 +200,33 @@ top-level commands and reported as `FLAT_FORMAT_UNSTRUCTURED_LINES`.
 
 In Huawei VRP `display current-configuration` output, an unindented `#` ends
 every open view, so the unindented command after it is top level.
+
+## Line table
+
+`ConfigDocument.lineTable()` says what each line of the parsed text is, read from the tree, the text and the vendor's comment patterns. Lines are numbered as `loc` numbers them: from the document's `startLine` (0 for a whole file, the selection's first line for a snippet parsed with `startLine`). `scan()` passes its `startLine` on to the document it builds, and `ConfigDocument.from()` takes one (`startLine`). A document without its text or vendor, such as `ConfigDocument.of(roots)` on nodes built by hand, has no line table: `lineTable()` returns `undefined`.
+
+| Kind | Lines |
+|---|---|
+| `statement` | a node other than a comment starts there, including the lines of a guessed banner; also a line that continues a value quoted over several lines in `set` input, which belongs to the statement the value is joined into (`statementAt` gives it) |
+| `free-text` | the lines of a free-text block after the one that opens it, the closing delimiter or terminator line included |
+| `blank` | nothing but whitespace |
+| `comment` | a comment line of the vendor |
+| `other` | anything else: a closing brace, a block ender the tree does not keep, a line joined to the one before it |
+
+```typescript
+import { ConfigDocument, SchemaAwareParser, getVendor } from '@sentriflow/core';
+
+const text = 'banner motd ^C\nAuthorized access only\n^C\nhostname r1\n';
+const vendor = getVendor('cisco-ios');
+const doc = ConfigDocument.from({ roots: new SchemaAwareParser({ vendor }).parse(text), text, vendor });
+const table = doc.lineTable();
+table?.kind(1); // 'free-text'
+table?.blockAt(1)?.id; // 'banner motd ^C', the statement whose block holds line 1
+table?.statementAt(3)?.id; // 'hostname r1'
+table?.linesOf('statement'); // [0, 3]
+```
+
+`kind(line)` throws a `RangeError` for a line outside the text.
 
 ## Vendor Detection
 

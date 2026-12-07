@@ -5,7 +5,7 @@
 import { lineSecretContexts, nestedSecretLines, tokenize } from '../engine/secretMask';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ConfigNode } from '../types/ConfigNode';
-import { bannerText } from './blocks';
+import { bannerText } from '../parser/freeText';
 
 /** A line inside a free-text block of the parser. */
 export interface OpaqueLine {

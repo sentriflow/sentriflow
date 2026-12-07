@@ -2,7 +2,7 @@
 /**
  * Compares two outputs of full-results.ts.
  *
- *   bun scripts/corpus/diff-results.ts <a.jsonl> <b.jsonl> [--fields results|tree|all] [--respaced] [--ignore words]
+ *   bun scripts/corpus/diff-results.ts <a.jsonl> <b.jsonl> [--fields results|tree|all] [--respaced] [--ignore words,block,placedBy]
  *
  * `results` compares every result of every file (rule id, passed, level, location, node id, message) in
  * engine order; `tree` the tree hash, the parser warnings and the input format; `all` both. With
@@ -12,13 +12,14 @@
  * whose parse threw on either side (tree hash `crashed:<error name>`) is one `crashed` difference, never
  * identical, even when both sides threw alike. Prints one line per difference
  * (key, rule id, 1-based line, kind) and a count; exits 1 when there is a difference. Never prints
- * configuration text. With `--ignore words` the tree hashes compared leave out every node's `words`:
- * each side's `treeHashIgnoring.words` (`full-results.ts --ignore words`), or its tree hash when it has
- * none (an output written without the flag, as by an engine whose nodes have no words).
+ * configuration text. With `--ignore <fields>` (a comma list of `words`, `block` and `placedBy`) the tree
+ * hashes compared leave out those fields of every node: each side's `treeHashIgnoring[<fields>]`
+ * (`full-results.ts --ignore <fields>`, the same list), or its tree hash when it has none (an output
+ * written without the flag, as by an engine whose nodes have none of those fields).
  */
 
 import { readFileSync } from 'fs';
-import { fromJsonl, isCrashHash, type FileResults } from './full-results';
+import { fromJsonl, isCrashHash, isIgnoreList, IGNORABLE_FIELDS, type FileResults } from './full-results';
 
 export type DiffFields = 'results' | 'tree' | 'all';
 
@@ -77,9 +78,9 @@ const minus = (a: readonly Result[], b: readonly Result[], respaced: boolean): R
   return out;
 };
 
-/** The tree hash compared: with `ignoreWords`, the one without `words` when the output has it. */
-const treeHashFor = (f: FileResults, ignoreWords: boolean): string =>
-  (ignoreWords ? f.treeHashIgnoring?.words : undefined) ?? f.treeHash;
+/** The tree hash compared: with `ignore` (a comma list of node fields), the one without them when the output has it. */
+const treeHashFor = (f: FileResults, ignore: string | undefined): string =>
+  (ignore ? f.treeHashIgnoring?.[ignore] : undefined) ?? f.treeHash;
 
 const compareFile = (
   a: FileResults,
@@ -87,7 +88,7 @@ const compareFile = (
   fields: DiffFields,
   respaced: boolean,
   out: DiffEntry[],
-  ignoreWords = false
+  ignore?: string
 ): void => {
   const file = (kind: DiffKind): void => {
     out.push({ key: a.key, vendor: a.vendor, ruleId: '', line: 0, kind });
@@ -99,7 +100,7 @@ const compareFile = (
   }
   if (fields !== 'results') {
     // a respaced tree holds the respaced text, so only its shape (warnings, input format) is compared
-    if (!respaced && treeHashFor(a, ignoreWords) !== treeHashFor(b, ignoreWords)) file('tree');
+    if (!respaced && treeHashFor(a, ignore) !== treeHashFor(b, ignore)) file('tree');
     if (JSON.stringify(a.warnings) !== JSON.stringify(b.warnings)) file('warnings');
     if (a.inputFormat !== b.inputFormat) file('input-format');
   }
@@ -128,7 +129,7 @@ export function diffEntries(
   b: readonly FileResults[],
   fields: DiffFields,
   respaced = false,
-  ignoreWords = false
+  ignore?: string
 ): DiffEntry[] {
   const byKey = new Map(b.map((f) => [f.key, f]));
   const out: DiffEntry[] = [];
@@ -137,7 +138,7 @@ export function diffEntries(
     seen.add(fa.key);
     const fb = byKey.get(fa.key);
     if (!fb) out.push({ key: fa.key, vendor: fa.vendor, ruleId: '', line: 0, kind: 'file-missing' });
-    else compareFile(fa, fb, fields, respaced, out, ignoreWords);
+    else compareFile(fa, fb, fields, respaced, out, ignore);
   }
   for (const fb of b) {
     if (!seen.has(fb.key)) out.push({ key: fb.key, vendor: fb.vendor, ruleId: '', line: 0, kind: 'file-extra' });
@@ -153,9 +154,9 @@ export function diffResults(
   b: FileResults[],
   fields: 'results' | 'tree' | 'all',
   respaced?: boolean,
-  ignoreWords?: boolean
+  ignore?: string
 ): string[] {
-  return diffEntries(a, b, fields, respaced ?? false, ignoreWords ?? false).map(formatEntry);
+  return diffEntries(a, b, fields, respaced ?? false, ignore).map(formatEntry);
 }
 
 /** What the command prints last, and its exit code: 1 on a difference, and when neither side holds a file. */
@@ -173,11 +174,11 @@ export class DiffArgsError extends Error {
   }
 }
 
-export function parseDiffArgs(argv: string[]): { a: string; b: string; fields: DiffFields; respaced: boolean; ignoreWords?: true } {
+export function parseDiffArgs(argv: string[]): { a: string; b: string; fields: DiffFields; respaced: boolean; ignore?: string } {
   const files: string[] = [];
   let fields: DiffFields = 'all';
   let respaced = false;
-  let ignoreWords = false;
+  let ignore: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? '';
     if (arg === '--respaced') respaced = true;
@@ -186,21 +187,22 @@ export function parseDiffArgs(argv: string[]): { a: string; b: string; fields: D
       if (value !== 'results' && value !== 'tree' && value !== 'all') throw new DiffArgsError('--fields must be results, tree or all');
       fields = value;
     } else if (arg === '--ignore') {
-      if (argv[++i] !== 'words') throw new DiffArgsError('--ignore takes only words');
-      ignoreWords = true;
+      const value = argv[++i];
+      if (value === undefined || !isIgnoreList(value)) throw new DiffArgsError(`--ignore takes a comma list of ${IGNORABLE_FIELDS.join(', ')}`);
+      ignore = value;
     } else if (arg.startsWith('--')) throw new DiffArgsError(`unknown option: ${arg}`);
     else files.push(arg);
   }
   const [a, b] = files;
-  if (files.length !== 2 || a === undefined || b === undefined) throw new DiffArgsError('usage: diff-results.ts <a.jsonl> <b.jsonl> [--fields results|tree|all] [--respaced] [--ignore words]');
-  return ignoreWords ? { a, b, fields, respaced, ignoreWords } : { a, b, fields, respaced };
+  if (files.length !== 2 || a === undefined || b === undefined) throw new DiffArgsError('usage: diff-results.ts <a.jsonl> <b.jsonl> [--fields results|tree|all] [--respaced] [--ignore words,block,placedBy]');
+  return ignore ? { a, b, fields, respaced, ignore } : { a, b, fields, respaced };
 }
 
 function main(): void {
   const args = parseDiffArgs(process.argv.slice(2));
   const a = fromJsonl(readFileSync(args.a, 'utf8'));
   const b = fromJsonl(readFileSync(args.b, 'utf8'));
-  const lines = diffResults(a, b, args.fields, args.respaced, args.ignoreWords);
+  const lines = diffResults(a, b, args.fields, args.respaced, args.ignore);
   for (const line of lines) console.log(line);
   const verdict = diffVerdict(a, b, lines.length);
   console.log(verdict.line);

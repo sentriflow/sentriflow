@@ -45,6 +45,12 @@ interface ConfigNode {
 
   /** For sections: block depth from the vendor schema (0 = top level) */
   blockDepth?: number;
+
+  /** On a statement that opens a banner, certificate or other free-text block (see block below) */
+  block?: FreeTextBlock;
+
+  /** 'schema' on a statement the parser placed by its knowledge of the vendor's blocks (see placedBy below) */
+  placedBy?: 'schema';
 }
 ```
 
@@ -155,6 +161,62 @@ Original text of the configuration line, with its indentation:
 ```typescript
 // For an indented command
 node.rawText === ' ip address 192.168.1.1 255.255.255.0'
+```
+
+A statement that opens a free-text block holds the block's lines too, joined by `\n`, up to `loc.endLine`.
+
+### block
+
+Set on a statement that opens a free-text block: a banner, a certificate body, or other text that is not configuration. The parser sets it whether or not the block found its end. Every other node has no `block`, and nodes you build by hand have none unless you set it.
+
+```typescript
+interface FreeTextBlock {
+  /** How the block ends: the next delimiter, a line holding only the delimiter, or a terminator line */
+  end: 'delimiter' | 'delimiter-line' | 'terminator';
+  /** 'hex' for a certificate body, 'text' otherwise */
+  content: 'text' | 'hex';
+  /** '^C' (also for a raw Ctrl-C), '#', 'EOF', 'quit', ...; '' when there is none */
+  delimiter: string;
+  /** Whether the end was found */
+  terminated: boolean;
+  /** No end was found and the first line holds only the delimiter: the text is a guess */
+  guessed: boolean;
+  /** Where the text stands on the first line of rawText (empty when a terminator line ends the block) */
+  head: { start: number; end: number };
+  /** Where the text stops on the last line; absent when the block has one line or its last line is all text */
+  tailEnd?: number;
+}
+```
+
+`delimiter` is empty for a one-line banner without a delimiter (ASA `banner motd Authorized access only`), an empty banner, an Arista banner whose `EOF` never comes, and a certificate body that ends where its indentation does. A block with `terminated: false` ends on its own line, so the lines after it are read as statements. A `guessed` block takes the lines after it up to `loc.endLine` as its text, and those lines are statements as well (see [How the Tree Is Built](/api/parser#how-the-tree-is-built)). A value quoted over several lines in `set` or XML input is not a free-text block: the reader joins it into one statement whose `loc` is its first line, and that statement has no `block`. For a certificate, the line that opens the block (`certificate ca 01`) is all statement, so `freeTextOf` gives only the hex lines.
+
+`freeTextOf(node)` returns the text between the delimiters, joined by `\n`. It is `''` for an empty banner, the guessed text for a guessed one, and `undefined` for a node without `block`. A delimiter alone on its line, or a terminator line, is not part of the text:
+
+```typescript
+import { SchemaAwareParser, freeTextOf } from '@sentriflow/core';
+
+const [banner] = new SchemaAwareParser().parse('banner motd ^CLine one\nLine two^C\n');
+banner.block?.delimiter; // '^C'
+freeTextOf(banner); // 'Line one\nLine two'
+```
+
+### placedBy
+
+`'schema'` on a statement that the parser placed by what it knows of the vendor's blocks, where indentation did not place it. That happens only in text read by indentation:
+
+- a statement kept in a section although it is indented no deeper than the section's header: in a configuration copied without its indentation, `exec-timeout 5 0` after `line vty 0 4` stays in the `line` block;
+- a statement that left a section whose body is not indented (or any section, when no block in the text has an indented body), because the vendor's definition of that block does not take it, the statement exists only at the top level (NX-OS `logging server ...` after an unindented `interface` body), that kind of block never has an indented body in the text, or a blank or comment line comes before it.
+
+Some syntaxes fix the nesting without indenting the body, and their statements are marked as well: MikroTik commands after a `/path` line, Extreme VOSS bodies closed by `exit`, and FortiGate or Nokia SR OS text without its indentation.
+
+A statement placed by indentation, braces, `set` paths, XML or full paths has no `placedBy`, and neither has a line that closes a block (`exit`, `end`). Nor has a statement after a section header without children in text that indents elsewhere: the parser takes it as top level, as indentation reads it, but `doc.uncertainTopLevel(node)` says its level is a guess. Nodes you build by hand have none unless you set it. The document reads the record: `doc.hierarchy()` says how the whole configuration was placed and `doc.uncertainTopLevel(node)` whether a statement's level is a guess (see [ConfigDocument](/api/rule-engine#configdocument)).
+
+```typescript
+import { SchemaAwareParser, getVendor } from '@sentriflow/core';
+
+const [, line] = new SchemaAwareParser({ vendor: getVendor('cisco-ios') }).parse('hostname r1\nline vty 0 4\nexec-timeout 5 0\n');
+line?.placedBy; // undefined: a top-level block
+line?.children[0]?.placedBy; // 'schema': not indented, kept in the block by what the parser knows of IOS
 ```
 
 ## Parsing Configuration

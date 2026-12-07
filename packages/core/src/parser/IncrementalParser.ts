@@ -316,6 +316,8 @@ export class IncrementalParser {
       vendor: cached?.vendor,
       inputFormat: cached?.inputFormat,
       warnings: cached?.warnings,
+      // A whole document: its lines are numbered from 0
+      startLine: 0,
     });
   }
 
@@ -438,7 +440,7 @@ export class IncrementalParser {
     const newChanged = lines.slice(start, newEnd);
     // Where a banner opened by `^C` ends can depend on lines far below it: the
     // next line that holds `^C`, or a `^` when no later line holds one (see
-    // findDelimitedEnd in SchemaAwareParser.ts). A changed line that holds
+    // readFreeTextBlock in freeText.ts). A changed line that holds
     // `^C` (or the Ctrl-C it stands for) can move the end of a banner outside
     // the re-parsed sections, or open one that ends there.
     if (
@@ -520,6 +522,14 @@ export class IncrementalParser {
         return 'not_self_contained';
       }
     }
+
+    // A top-level statement right after a section may have left it by the
+    // vendor's blocks (ConfigNode.placedBy). The re-parsed lines start after
+    // that section and do not tell: their first line, above the edit, keeps
+    // its placement
+    const oldHead = oldAst[first]?.type === 'virtual_root' ? oldAst[first]?.children[0] : undefined;
+    const newHead = reparsed[0]?.type === 'virtual_root' ? reparsed[0].children[0] : undefined;
+    if (oldHead?.placedBy && newHead?.loc.startLine === oldHead.loc.startLine) newHead.placedBy = oldHead.placedBy;
 
     const before = oldAst.slice(0, firstIndex);
     // Top-level commands are grouped under one virtual root up to the next
