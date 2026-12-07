@@ -116,4 +116,14 @@ export interface ConfigNode {
      * SR OS text without indentation) are marked too.
      */
     placedBy?: 'schema';
+
+    /**
+     * The last line (numbered as `loc` numbers lines) of a statement the
+     * parser joined from several lines of the text: a value quoted over
+     * several lines in `set` commands or written over several lines in an
+     * XML element. `loc` stays on the statement's first line; the lines after
+     * it up to `lastLine` belong to the statement (the document's line table
+     * calls them statement lines). Absent on every other node.
+     */
+    lastLine?: number;
 }

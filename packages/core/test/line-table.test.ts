@@ -158,6 +158,37 @@ describe('line table', () => {
     }
   });
 
+  test('a value written over several lines in XML is one statement, its lines too', () => {
+    const text = '<config><devices><entry name="d"><deviceconfig><system>\n<login-banner>Line one\n# sentriflow-disable PAN-X\nLine three</login-banner>\n<timezone>UTC</timezone>\n</system></deviceconfig></entry></devices></config>\n';
+    const doc = documentOf(text, getVendor('paloalto-panos'));
+    expect(doc.inputFormat).toBe('xml');
+    const table = doc.lineTable();
+    const banner = table?.statementAt(1);
+    expect(banner?.id).toStartWith('login-banner');
+    expect(banner?.loc).toEqual({ startLine: 1, endLine: 1 });
+    expect(banner?.lastLine).toBe(3);
+    expect([2, 3].map((l) => table?.statementAt(l))).toEqual([banner, banner]);
+    expect(kinds(doc)).toEqual(['statement', 'statement', 'statement', 'statement', 'statement', 'other', 'blank']);
+    // a statement on one line has none, and nor have the sections around it
+    expect(table?.statementAt(4)?.lastLine).toBeUndefined();
+    expect(table?.statementAt(0)?.lastLine).toBeUndefined();
+    // a value on its own line between the tags ends on that line
+    const own = documentOf('<config><devices><entry name="d"><deviceconfig><system><login-banner>\nLine one\n</login-banner></system></deviceconfig></entry></devices></config>\n', getVendor('paloalto-panos'));
+    expect(nodes(own.roots).find((n) => n.id.startsWith('login-banner'))?.lastLine).toBe(1);
+  });
+
+  test('the set reader records the last line of a joined value', () => {
+    const doc = documentOf('set system host-name r1\nset system login message "Line one\nLine two\nLine three"\n', getVendor('juniper-junos'));
+    const message = nodes(doc.roots).find((n) => n.id.includes('message'));
+    expect(message?.loc).toEqual({ startLine: 1, endLine: 1 });
+    expect(message?.lastLine).toBe(3);
+    expect(nodes(doc.roots).filter((n) => n.lastLine !== undefined)).toEqual(message ? [message] : []);
+    // numbered as loc numbers lines
+    const snippet = documentOf('set system login message "Line one\nLine two"\n', getVendor('juniper-junos'), 40);
+    expect(nodes(snippet.roots).find((n) => n.id.includes('message'))?.lastLine).toBe(41);
+    expect(snippet.lineTable()?.kind(41)).toBe('statement');
+  });
+
   test('a document without text has no line table', () => {
     const roots = new SchemaAwareParser({ vendor: CiscoIOSSchema }).parse('hostname r1\n');
     expect(ConfigDocument.of(roots).lineTable()).toBeUndefined();

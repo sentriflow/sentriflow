@@ -38,6 +38,11 @@ export interface XmlElement {
   text: string;
   line: number;
   /**
+   * The line of the last character of its character data that is not
+   * whitespace; absent when it has none.
+   */
+  textEndLine?: number;
+  /**
    * Nested deeper than MAX_NESTING_DEPTH: its content was attached to the
    * deepest allowed element instead (see parseXml).
    */
@@ -175,10 +180,16 @@ export function parseXml(text: string): XmlDocument {
   };
 
   let strayText = false;
-  const addText = (value: string, pos: number): void => {
+  /** Adds `value`, read from `text` between `pos` and `end` (entities decoded), to the open element. */
+  const addText = (value: string, pos: number, end: number): void => {
     const top = stack.at(-1);
     if (top) {
       top.element.text += value;
+      // where its text ends: the last character that is not whitespace, read backwards over the
+      // whitespace at the end only
+      let last = end - 1;
+      while (last >= pos && WHITESPACE.test(text[last] ?? '')) last--;
+      if (last >= pos) top.element.textEndLine = lineAt(last);
     } else if (!strayText && value.trim().length > 0) {
       strayText = true;
       // Leading whitespace is the same before and after entity decoding
@@ -191,10 +202,10 @@ export function parseXml(text: string): XmlDocument {
   while (pos < n) {
     const lt = text.indexOf('<', pos);
     if (lt === -1) {
-      addText(decodeXmlEntities(text.slice(pos)), pos);
+      addText(decodeXmlEntities(text.slice(pos)), pos, n);
       break;
     }
-    if (lt > pos) addText(decodeXmlEntities(text.slice(pos, lt)), pos);
+    if (lt > pos) addText(decodeXmlEntities(text.slice(pos, lt)), pos, lt);
 
     if (text.startsWith('<!--', lt)) {
       const end = text.indexOf('-->', lt + 4);
@@ -211,11 +222,11 @@ export function parseXml(text: string): XmlDocument {
       const end = text.indexOf(']]>', lt + 9);
       if (end === -1) {
         malformed('unterminated CDATA section', lt);
-        addText(text.slice(lt + 9), lt);
+        addText(text.slice(lt + 9), lt + 9, n);
         pos = n;
         break;
       }
-      addText(text.slice(lt + 9, end), lt);
+      addText(text.slice(lt + 9, end), lt + 9, end);
       pos = end + 3;
       continue;
     }
@@ -265,7 +276,7 @@ export function parseXml(text: string): XmlDocument {
     const tag = readStartTag(text, lt);
     if (!tag) {
       // `<` that starts no tag: keep it as text
-      addText('<', lt);
+      addText('<', lt, lt + 1);
       pos = lt + 1;
       continue;
     }
@@ -440,9 +451,18 @@ function normalizeText(text: string): string {
   return sanitizeText(text.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? ' ' : run)));
 }
 
+/**
+ * A brace-display statement rebuilt from XML: its value, when written over several lines, ends on
+ * `lastLineIndex` (0-based, relative to the parsed text), a later line than `lineIndex`.
+ */
+export interface XmlStatement extends SetFormatStatement {
+  lastLineIndex?: number;
+  children: XmlStatement[];
+}
+
 /** Result of converting an element tree to brace-display statements. */
 export interface XmlStatements {
-  statements: SetFormatStatement[];
+  statements: XmlStatement[];
   /** Lines (0-based) of values cut at MAX_LINE_LENGTH. */
   longLines: number[];
 }
@@ -464,13 +484,15 @@ export interface XmlStatements {
 export function buildXmlStatements(roots: readonly XmlElement[], hints: XmlFormatHints): XmlStatements {
   const longLines: number[] = [];
 
-  const statement = (text: string, block: boolean, line: number, children: SetFormatStatement[]): SetFormatStatement => {
+  const statement = (text: string, block: boolean, line: number, children: XmlStatement[], lastLine?: number): XmlStatement => {
     let bounded = text;
     if (bounded.length > MAX_LINE_LENGTH) {
       bounded = bounded.slice(0, MAX_LINE_LENGTH);
       longLines.push(line);
     }
-    return { text: bounded, block, lineIndex: line, children };
+    const out: XmlStatement = { text: bounded, block, lineIndex: line, children };
+    if (lastLine !== undefined && lastLine > line) out.lastLineIndex = lastLine;
+    return out;
   };
 
   const labelOf = (element: XmlElement): string => {
@@ -485,12 +507,13 @@ export function buildXmlStatements(roots: readonly XmlElement[], hints: XmlForma
     element.children.length > 0 &&
     element.children.every((child) => child.name === hints.listElement && child.children.length === 0);
 
-  const convert = (element: XmlElement): SetFormatStatement => {
+  const convert = (element: XmlElement): XmlStatement => {
     const label = labelOf(element);
 
     if (element.children.length === 0) {
       const value = normalizeText(element.text);
-      if (value.length > 0) return statement(`${label} ${quoteValue(value)}`, false, element.line, []);
+      // a value written over several lines is one statement that ends where its text does
+      if (value.length > 0) return statement(`${label} ${quoteValue(value)}`, false, element.line, [], element.textEndLine);
       return statement(label, element.flattened === true, element.line, []);
     }
 

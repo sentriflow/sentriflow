@@ -474,10 +474,14 @@ export class SchemaAwareParser {
    * - 'flat': the statement as the brace display shows it, indented four
    *   spaces per level (SR OS rules read a statement's own text and
    *   indentation).
+   * A statement joined from several lines gets `lastLine`: XML records the
+   * line where its value ends (`lastLineIndex`); a set command joined with
+   * the lines of a value quoted over several lines keeps one line break per
+   * line in its text.
    */
   private statementToNode(
     lines: string[],
-    statement: SetFormatStatement,
+    statement: SetFormatStatement & { lastLineIndex?: number },
     depth: number,
     terminator: string,
     source: 'set' | 'xml' | 'flat',
@@ -523,6 +527,8 @@ export class SchemaAwareParser {
       },
       isSection ? 'section' : 'command'
     );
+    const lastIndex = statement.lastLineIndex ?? (source === 'set' ? statement.lineIndex + lineBreaks(text) : statement.lineIndex);
+    if (lastIndex > statement.lineIndex) node.lastLine = this.options.startLine + lastIndex;
     node.children = statement.children.map((child) =>
       this.statementToNode(lines, child, depth + 1, terminator, source, node)
     );
@@ -1607,6 +1613,13 @@ function formatLineList(lineNumbers: number[]): string {
   const shown = lineNumbers.slice(0, MAX_LISTED).map((n) => n + 1).join(', ');
   const more = lineNumbers.length > MAX_LISTED ? `, +${lineNumbers.length - MAX_LISTED} more` : '';
   return `line${lineNumbers.length === 1 ? '' : 's'} ${shown}${more}`;
+}
+
+/** The number of line breaks in `text`. */
+function lineBreaks(text: string): number {
+  let count = 0;
+  for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) count++;
+  return count;
 }
 
 /**

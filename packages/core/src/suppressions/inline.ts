@@ -10,6 +10,7 @@ import type { VendorSchema } from '../parser/VendorSchema';
 import { sanitizeText } from '../parser/Sanitizer';
 import { SchemaAwareParser } from '../parser/SchemaAwareParser';
 import { buildLineTable, type LineTable } from '../parser/lines';
+import { freeTextOf } from '../parser/freeText';
 import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../constants';
@@ -130,6 +131,15 @@ function directiveInCommand(roots: readonly ConfigNode[], first: number): Set<nu
     for (const child of node.children) stack.push(child);
   }
   return lines;
+}
+
+/**
+ * Whether directive text on the line of a one-line free-text block stands outside the block's text
+ * (after an empty banner's closing delimiter, say): it is then read as the rest of the statement.
+ */
+function outsideOneLineBlock(opener: ConfigNode): boolean {
+  if (opener.loc.endLine !== opener.loc.startLine) return false;
+  return !(freeTextOf(opener) ?? '').toLowerCase().includes(INLINE_DIRECTIVE_PREFIX);
 }
 
 /** @internal */
@@ -300,19 +310,19 @@ export function parseInlineDirectives(
     // A line a free-text block holds, its first line and a guessed banner's lines included: a
     // directive in text that may be a banner suppresses nothing.
     const holder = table.blockAt(line);
-    // A line that continues a statement's value quoted over several lines.
+    // A line that continues a statement the parser joined from several lines (a quoted value).
     const owner = table.statementAt(line);
     const inValue = holder === undefined && owner !== undefined && owner.loc.startLine !== line;
     const comment = holder === undefined && table.kind(line) === 'comment';
     // Of a free-text block, only the line that opens it is where findings are
-    // reported; of a quoted value, only its first line.
+    // reported; of a joined statement, only its first line.
     isContent[i] = holder ? owner?.block !== undefined && owner.loc.startLine === line : !comment && !inValue;
     // The parser keeps over-long lines (shortened), so findings can land on
     // them; directives are not read from them.
     if (raw.length > MAX_LINE_LENGTH) continue;
     if (!sanitized.toLowerCase().includes(INLINE_DIRECTIVE_PREFIX)) continue;
 
-    if (holder || inValue) {
+    if ((holder && !outsideOneLineBlock(holder)) || inValue) {
       if (/(?:^|\s)sentriflow-\S/i.test(sanitized)) {
         warnings.push(
           holder

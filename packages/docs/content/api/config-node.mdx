@@ -51,6 +51,9 @@ interface ConfigNode {
 
   /** 'schema' on a statement the parser placed by its knowledge of the vendor's blocks (see placedBy below) */
   placedBy?: 'schema';
+
+  /** The last line of a statement joined from several lines of set or XML input (see lastLine below) */
+  lastLine?: number;
 }
 ```
 
@@ -188,7 +191,7 @@ interface FreeTextBlock {
 }
 ```
 
-`delimiter` is empty for a one-line banner without a delimiter (ASA `banner motd Authorized access only`), an empty banner, an Arista banner whose `EOF` never comes, and a certificate body that ends where its indentation does. A block with `terminated: false` ends on its own line, so the lines after it are read as statements. A `guessed` block takes the lines after it up to `loc.endLine` as its text, and those lines are statements as well (see [How the Tree Is Built](/api/parser#how-the-tree-is-built)). A value quoted over several lines in `set` or XML input is not a free-text block: the reader joins it into one statement whose `loc` is its first line, and that statement has no `block`. For a certificate, the line that opens the block (`certificate ca 01`) is all statement, so `freeTextOf` gives only the hex lines.
+`delimiter` is empty for a one-line banner without a delimiter (ASA `banner motd Authorized access only`), an empty banner, an Arista banner whose `EOF` never comes, and a certificate body that ends where its indentation does. A block with `terminated: false` ends on its own line, so the lines after it are read as statements. A `guessed` block takes the lines after it up to `loc.endLine` as its text, and those lines are statements as well (see [How the Tree Is Built](/api/parser#how-the-tree-is-built)). A value quoted over several lines in `set` or XML input is not a free-text block: the reader joins it into one statement whose `loc` is its first line and whose `lastLine` is the value's last line, and that statement has no `block`. For a certificate, the line that opens the block (`certificate ca 01`) is all statement, so `freeTextOf` gives only the hex lines.
 
 `freeTextOf(node)` returns the text between the delimiters, joined by `\n`. It is `''` for an empty banner, the guessed text for a guessed one, and `undefined` for a node without `block`. A delimiter alone on its line, or a terminator line, is not part of the text:
 
@@ -217,6 +220,20 @@ import { SchemaAwareParser, getVendor } from '@sentriflow/core';
 const [, line] = new SchemaAwareParser({ vendor: getVendor('cisco-ios') }).parse('hostname r1\nline vty 0 4\nexec-timeout 5 0\n');
 line?.placedBy; // undefined: a top-level block
 line?.children[0]?.placedBy; // 'schema': not indented, kept in the block by what the parser knows of IOS
+```
+
+### lastLine
+
+Set on a statement the reader joined from several lines of the text: a value quoted over several lines in `set` commands (a PAN-OS or Junos login banner), or the text of an XML element written over several lines. `loc` stays on the statement's first line, and `lastLine`, numbered the same way, is the line where the value ends. The lines after the first up to `lastLine` belong to the statement: the document's line table calls them statement lines and `statementAt` gives the statement, so a line of the value that starts with `#` is not a comment and holds no suppression directive. Every other node has no `lastLine`, and nodes you build by hand have none unless you set it.
+
+```typescript
+import { SchemaAwareParser, getVendor } from '@sentriflow/core';
+
+const text = 'set deviceconfig system hostname fw1\nset deviceconfig system login-banner "Line one\n# Line two\nLine three"\n';
+const [deviceconfig] = new SchemaAwareParser({ vendor: getVendor('paloalto-panos') }).parse(text);
+const banner = deviceconfig?.children[0]?.children[1];
+banner?.loc; // { startLine: 1, endLine: 1 }
+banner?.lastLine; // 3
 ```
 
 ## Parsing Configuration

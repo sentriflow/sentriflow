@@ -95,9 +95,14 @@ describe('a value quoted over several lines holds no directive', () => {
       'set system host-name r1\nset system login message "Line one\n# sentriflow-disable JUN-X\nLine three"\nset system time-zone UTC\n',
       2,
     ],
+    [
+      'paloalto-panos',
+      '<config>\n  <devices><entry name="d"><deviceconfig><system>\n<hostname>fw1</hostname>\n<login-banner>Line one\n# sentriflow-disable PAN-X\nLine three</login-banner>\n<timezone>UTC</timezone>\n</system></deviceconfig></entry></devices>\n</config>\n',
+      4,
+    ],
   ];
   for (const [vendorId, text, line] of cases) {
-    test(`${vendorId} set commands`, () => {
+    test(`${vendorId} ${text.startsWith('<') ? 'XML' : 'set commands'}`, () => {
       const vendor = getVendor(vendorId);
       expect(documentOf(text, vendor).lineTable()?.kind(line)).toBe('statement');
       const out = read(text, vendor);
@@ -110,6 +115,11 @@ describe('a value quoted over several lines holds no directive', () => {
     const cases: Array<[string, string, string]> = [
       ['paloalto-panos', 'set deviceconfig system hostname fw1\n# sentriflow-disable PAN-X\nset deviceconfig system login-banner "Line one"\n', 'PAN-X'],
       ['juniper-junos', 'set system host-name r1\n# sentriflow-disable JUN-X\nset system login message "Line one"\n', 'JUN-X'],
+      [
+        'paloalto-panos',
+        '<config><devices><entry name="d"><deviceconfig><system>\n# sentriflow-disable PAN-X\n<login-banner>Line one\nLine two</login-banner>\n</system></deviceconfig></entry></devices></config>\n',
+        'PAN-X',
+      ],
     ];
     for (const [vendorId, text, id] of cases) {
       const vendor = getVendor(vendorId);
@@ -117,5 +127,21 @@ describe('a value quoted over several lines holds no directive', () => {
       const out = read(text, vendor);
       expect(out.directives).toEqual([{ kind: 'disable', ruleIds: [id], reason: undefined, line: 1 }]);
     }
+  });
+});
+
+describe('a directive on the line of a one-line banner', () => {
+  test('after the closing delimiter it is part of the command, as in 0.18.0', () => {
+    const out = read('banner motd ^C^C ! sentriflow-disable-line NET-X\nhostname r1\n');
+    expect(out.directives).toEqual([]);
+    expect(out.warnings).toEqual([
+      'line 1: trailing sentriflow-disable-line is not a comment for this vendor (it is part of the command); put sentriflow-disable-next-line on the line above',
+    ]);
+  });
+
+  test('inside the banner text it is banner text', () => {
+    const out = read('banner motd ^C Welcome ! sentriflow-disable-line NET-X ^C\nhostname r1\n');
+    expect(out.directives).toEqual([]);
+    expect(out.warnings).toEqual(['line 1: directive inside a banner or other free-text block is ignored']);
   });
 });

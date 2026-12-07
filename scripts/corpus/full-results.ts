@@ -4,9 +4,9 @@
  *
  *   bun scripts/corpus/full-results.ts [--root <engine checkout>] [--cache .corpus-cache] --out <file.jsonl>
  *                                      [--respace double|tab|mixed] [--only id1,id2] [--cross-vendor]
- *                                      [--ignore words,block,placedBy] [--via engine|scan]
+ *                                      [--ignore words,block,placedBy,lastLine] [--via engine|scan]
  *   bun scripts/corpus/full-results.ts --files <dir> [--root <engine checkout>] [--out <file.json>]
- *                                      [--ignore words,block,placedBy]
+ *                                      [--ignore words,block,placedBy,lastLine]
  *
  * The engine (packages/core and packages/rules-default) is loaded from `--root`, by default this
  * repository, so the same script measures any checkout; the corpus files and their expected vendors come
@@ -26,7 +26,7 @@
  * `--files <dir>` parses every `<dir>/<vendor id>/<file>` with its directory's vendor and writes
  * `{ "<vendor id>/<file>": "<tree hash>" }` as JSON, sorted by key, to `--out` or to standard output.
  *
- * `--ignore <fields>` (a comma list of `words`, `block` and `placedBy`) also records each tree's hash with
+ * `--ignore <fields>` (a comma list of `words`, `block`, `placedBy` and `lastLine`) also records each tree's hash with
  * those fields of every node left out, keyed by the list as given (`treeHashIgnoring.words`,
  * `treeHashIgnoring.block`), to compare trees with an engine whose nodes do not have them
  * (`diff-results.ts --ignore <fields>`, with the same list, reads them); with `--files` it writes those hashes
@@ -235,7 +235,7 @@ export function parseFile(engine: Engine, vendor: string, text: string): Parsed 
 }
 
 /** The node fields a tree hash can leave out (--ignore). */
-export const IGNORABLE_FIELDS: readonly string[] = ['words', 'block', 'placedBy'];
+export const IGNORABLE_FIELDS: readonly string[] = ['words', 'block', 'placedBy', 'lastLine'];
 
 /** Node fields a tree hash leaves out: a comma list of `IGNORABLE_FIELDS` (`words`, `block,placedBy`). */
 export type IgnoredField = string;
