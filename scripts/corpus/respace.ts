@@ -5,11 +5,14 @@
  *
  * Each single space between two words of a line, outside quoted strings and after the indentation,
  * becomes two spaces (`double`), a tab (`tab`), or one of the two chosen by a seeded generator
- * (`mixed`, the same text for the same seed). A quote opens and closes as in the parser's statement
- * spacing (`collapseStatementSpacing`): a `"` or `'` anywhere outside a quoted string opens one, up to
- * the same character; an unclosed quote runs to the end of the line. Runs of whitespace that are not a
- * single space are kept as written, so the line count and the indentation never change.
+ * (`mixed`, the same text for the same seed). The words are the line lexer's (`scanWords`), so a quote
+ * opens and closes as in the parser's statement spacing: a `"` or `'` at the start of a word or after
+ * punctuation opens a quoted string, up to the same character; a quote right after a letter or digit
+ * (`l'admin`) is a character of its word; an unclosed quote runs to the end of the line. Runs of
+ * whitespace that are not a single space are kept as written, so the line count and the indentation
+ * never change.
  */
+import { scanWords } from '@sentriflow/core';
 
 export type RespaceMode = 'double' | 'tab' | 'mixed';
 
@@ -35,30 +38,20 @@ const generator = (seed: number): (() => number) => {
 const isSpace = (char: string | undefined): boolean => char !== undefined && /\s/.test(char);
 
 const respaceLine = (line: string, separator: () => string): string => {
-  let i = 0;
-  while (i < line.length && isSpace(line[i])) i++;
-  let out = line.slice(0, i);
-  let quote = '';
-  for (; i < line.length; i++) {
-    const char = line[i] ?? '';
-    if (quote) {
-      out += char;
-      if (char === quote) quote = '';
-      continue;
-    }
-    if (char === '"' || char === "'") {
-      quote = char;
-      out += char;
-      continue;
-    }
+  const words = scanWords(line);
+  let out = '';
+  let at = 0;
+  for (let k = 1; k < words.length; k++) {
+    const before = words[k - 1];
+    const word = words[k];
+    if (!before || !word) continue;
     // a single space between two words: something other than whitespace on both sides
-    if (char === ' ' && i + 1 < line.length && !isSpace(line[i - 1]) && !isSpace(line[i + 1])) {
-      out += separator();
-      continue;
+    if (word.start - before.end === 1 && line[before.end] === ' ' && !isSpace(line[before.end - 1]) && !isSpace(line[word.start])) {
+      out += line.slice(at, before.end) + separator();
+      at = word.start;
     }
-    out += char;
   }
-  return out;
+  return out + line.slice(at);
 };
 
 /** `text` with each single space between the words of each line respaced as `mode` says. */

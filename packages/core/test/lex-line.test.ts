@@ -2,7 +2,11 @@
 // The line lexer: one word scanner from which `params` and `id` derive. Its
 // answers are checked against the 0.16.0 scanners it replaces
 // (test/helpers/scanners-0.16.0.ts), on every fixture line and on generated
-// lines.
+// lines. One rule differs from 0.16.0: a quote right after a letter, digit,
+// backslash or another such quote (`l'admin`, `19"`) is a character of its
+// word, not the start of a quoted string. The 0.16.0 scanners are read with
+// those quotes hidden (test/helpers/quote-in-word.ts); a line without one is
+// compared with 0.16.0 as it is.
 
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -15,6 +19,7 @@ import { getVendor } from '../src/parser/vendors';
 import type { ConfigNode } from '../src/types/ConfigNode';
 import * as core from '../src/index';
 import * as old from './helpers/scanners-0.16.0';
+import * as oracle from './helpers/quote-in-word';
 
 const FIXTURES = join(import.meta.dir, 'fixtures');
 
@@ -65,28 +70,31 @@ const tokenWord = (word: Word): string => {
 /** The four characters JavaScript's `\s` matches that the masker never split on. */
 const NO_LONGER_SPLIT = ['\u1680', '\u2028', '\u2029', '\uFEFF'];
 
-/** Compares one line with the 0.16.0 scanners; returns the first difference, or ''. */
+/** Compares one line with the 0.16.0 scanners (in-word quotes hidden); returns the first difference, or ''. */
 const differenceFromOld = (line: string): string => {
   const sanitized = sanitizeText(line);
   const lexed = lexLine(line);
   if (lexed.sanitized !== sanitized) return 'sanitized';
   const params = paramsOf(lexed.words);
-  if (JSON.stringify(params) !== JSON.stringify(old.parseParameters(sanitized))) return 'params';
+  if (JSON.stringify(params) !== JSON.stringify(oracle.parseParameters(sanitized))) return 'params';
   // parseParameters reads its argument as given, sanitized or not
-  if (JSON.stringify(parseParameters(sanitized)) !== JSON.stringify(old.parseParameters(sanitized))) return 'parseParameters';
+  if (JSON.stringify(parseParameters(sanitized)) !== JSON.stringify(oracle.parseParameters(sanitized))) return 'parseParameters';
   if (
     !NO_LONGER_SPLIT.some((ch) => line.includes(ch)) &&
-    JSON.stringify(parseParameters(line)) !== JSON.stringify(old.parseParameters(line))
+    JSON.stringify(parseParameters(line)) !== JSON.stringify(oracle.parseParameters(line))
   ) {
     return 'parseParameters of the raw line';
   }
-  if (lexed.id !== old.collapseStatementSpacing(sanitized)) return 'id';
+  if (lexed.id !== oracle.collapseStatementSpacing(sanitized)) return 'id';
   const words = scanWords(line).map((w) => ({ start: w.start, end: w.end, word: tokenWord(w), quoted: w.quoted }));
-  if (JSON.stringify(words) !== JSON.stringify(old.tokenize(line))) return 'tokenize';
+  if (JSON.stringify(words) !== JSON.stringify(oracle.tokenize(line))) return 'tokenize';
   const quoted = lexed.words.filter((w) => w.text !== '').map((w) => w.quoted);
-  if (JSON.stringify(quoted) !== JSON.stringify(old.quotedParams(sanitized))) return 'quotedParams';
+  if (JSON.stringify(quoted) !== JSON.stringify(oracle.quotedParams(sanitized))) return 'quotedParams';
   return '';
 };
+
+/** How many of `lines` hold a quote that is a character of its word. */
+const withQuoteInWord = (lines: readonly string[]): number => lines.filter((l) => oracle.hideQuotesInWords(l).hidden).length;
 
 const differences = (lines: readonly string[]): string[] => {
   const out: string[] = [];
@@ -107,6 +115,7 @@ describe('lexLine equals the 0.16.0 scanners', () => {
   test('on 20,000 generated lines', () => {
     const lines = generatedLines(20_000, 0x5eed);
     expect(lines.some((l) => l.includes('"') && l.includes("'"))).toBe(true);
+    expect(withQuoteInWord(lines)).toBeGreaterThan(1_000);
     expect(differences(lines).slice(0, 10)).toEqual([]);
   });
 
@@ -185,11 +194,23 @@ describe('offsets index the raw line', () => {
     expect(scanWords(raw)[1]).toEqual({ text: 'a b  \t', start: 5, end: 12, quoted: true });
   });
 
-  test('a word with quotes in its middle is one word', () => {
+  test('a quote right after a letter or digit is a character of its word', () => {
     expect(scanWords('a"b c"d e')).toEqual([
-      { text: 'ab cd', start: 0, end: 7, quoted: false },
+      { text: 'a"b', start: 0, end: 3, quoted: false },
+      { text: 'c"d', start: 4, end: 7, quoted: false },
       { text: 'e', start: 8, end: 9, quoted: false },
     ]);
+    expect(scanWords("local-user l'admin password x").map((w) => w.text)).toEqual(['local-user', "l'admin", 'password', 'x']);
+    expect(scanWords('rack 19" x').map((w) => w.text)).toEqual(['rack', '19"', 'x']);
+    // a quote after it, or after a backslash, is one too
+    expect(scanWords(String.raw`l''admin x a\"b c`).map((w) => w.text)).toEqual([`l''admin`, 'x', String.raw`a\"b`, 'c']);
+  });
+
+  test('a quote at the start of a word, after punctuation or after a closing quote opens a string', () => {
+    expect(scanWords('name="a b" x').map((w) => w.text)).toEqual(['name=a b', 'x']);
+    expect(scanWords('member ["a b"]').map((w) => w.text)).toEqual(['member', '[a b]']);
+    expect(scanWords('{"k":"a b"}').map((w) => w.text)).toEqual(['{k:a b}']);
+    expect(scanWords(`"a"'b c'`).map((w) => w.text)).toEqual(['ab c']);
   });
 
   test('the other quote character inside a quoted string is kept', () => {

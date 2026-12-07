@@ -9,7 +9,8 @@
 import { SchemaAwareParser } from '../parser/SchemaAwareParser';
 import type { VendorSchema } from '../parser/VendorSchema';
 import { defaultVendor, detectVendorWithConfidence, getVendor, isValidVendor } from '../parser/vendors';
-import { Analyser } from './analyse';
+import { EVERY_QUOTE_READING, LEXER_READING, hasQuoteInWord } from '../engine/secretMask';
+import { Analyser, joinAnalyses } from './analyse';
 import { Rewriter } from './rewrite';
 import type { SanitizedSpan } from './rewrite';
 import { emptyStructure, readStructure } from './structure';
@@ -118,7 +119,17 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
     const vendorId = parsed ? schema?.id : undefined;
     const quotesRunOn = vendorId === undefined || !ONE_LINE_QUOTES.has(vendorId);
     // a platform that was only guessed still shapes the tree, but every platform's statements are read (D2.4)
-    const analysis = new Analyser(texts, structure, certain ? vendorId : undefined, quotesRunOn, options.keepText === true).run();
+    const identity = certain ? vendorId : undefined;
+    const keepText = options.keepText === true;
+    // a quote inside a word (`l'admin`) is read both ways, as a character and as opening a quoted string,
+    // and every range either reading claims is replaced
+    const analysis = texts.some(hasQuoteInWord)
+      ? joinAnalyses(
+          texts,
+          new Analyser(texts, structure, identity, quotesRunOn, keepText, LEXER_READING).run(),
+          new Analyser(texts, structure, identity, quotesRunOn, keepText, EVERY_QUOTE_READING).run()
+        )
+      : new Analyser(texts, structure, identity, quotesRunOn, keepText).run();
     const rewriter = new Rewriter(content, texts, analysis, vendorId === 'aruba-aosswitch');
     const out = rewriter.run();
     if (rewriter.slotsExhausted) notices.push('ipv4-slots-exhausted');
