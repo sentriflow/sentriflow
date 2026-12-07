@@ -672,6 +672,7 @@ export const AosCxUsbDisabled: IRule = {
     },
     tags: generalTags('physical-security', 'hardening'),
   },
+  scope: 'config',
   check: configWide('aoscx', (statements, anchor) => {
     const disabled = statements.find((s) => textOf(s) === 'no usb');
     if (disabled) return passAt('ARU-HARD-001', disabled, 'USB auxiliary port is disabled.');
@@ -712,6 +713,7 @@ export const AosCxPasswordComplexity: IRule = {
     },
     tags: generalTags('authentication', 'password-policy'),
   },
+  scope: 'config',
   check: configWide('aoscx', (statements, anchor) => {
     const block = statements.find((s) => textOf(s) === 'password complexity');
     if (!block) {
@@ -779,6 +781,7 @@ export const AosCxHostname: IRule = {
     owner: 'NetOps',
     remediation: 'Configure a descriptive hostname for identification.',
   },
+  scope: 'config',
   check: configWide('aoscx', (statements, anchor) => {
     const statement = statements.find((s) => wordsOf(s)[0] === 'hostname');
     const hostname = statement?.params[1];
@@ -851,6 +854,7 @@ export const AosCxBanner: IRule = {
     remediation: 'Configure login banner with legal warning using "banner motd".',
     tags: generalTags('compliance', 'legal'),
   },
+  scope: 'config',
   check: configWide('aoscx', (statements, anchor) => {
     const banner = statements.find((s) => /^banner (motd|exec)\b/.test(textOf(s)));
     if (banner) return passAt('ARU-HARD-006', banner, 'Login banner is configured.');
@@ -912,6 +916,7 @@ export const AosCxLoginLockout: IRule = {
     },
     tags: generalTags('brute-force', 'authentication'),
   },
+  scope: 'config',
   check: configWide('aoscx', (statements, anchor) => {
     const statement = statements.find((s) => wordsOf(s).slice(0, 3).join(' ') === 'aaa authentication limit-login-attempts');
     if (!statement) {
@@ -955,6 +960,7 @@ export const AosCxSessionTimeout: IRule = {
     },
     tags: generalTags('session-management'),
   },
+  scope: 'config',
   check: configWide('aoscx', (statements, anchor) => {
     const cliSession = statements.find((s) => textOf(s) === 'cli-session');
     const timeoutCmd =
@@ -1001,6 +1007,7 @@ export const AosCxDhcpSnooping: IRule = {
     },
     tags: generalTags('layer2-security', 'spoofing'),
   },
+  scope: 'config',
   check: configWide('aoscx', (statements, anchor) => {
     const vlans = accessVlansOf(statements);
     if (vlans.size === 0) return passAt('ARU-L2-001', anchor, 'No active access ports.');
@@ -1045,6 +1052,7 @@ export const AosCxArpInspection: IRule = {
     },
     tags: generalTags('layer2-security', 'arp-spoofing'),
   },
+  scope: 'config',
   check: configWide('aoscx', (statements, anchor) => {
     const vlans = accessVlansOf(statements);
     if (vlans.size === 0) return passAt('ARU-L2-002', anchor, 'No active access ports.');
@@ -1107,6 +1115,7 @@ export const AosCxMstpRegion: IRule = {
     owner: 'NetOps',
     remediation: 'Configure MSTP region: "spanning-tree config-name <name>" and "spanning-tree config-revision <num>".',
   },
+  scope: 'config',
   check: configWide('aoscx', (statements, anchor) => {
     const enabled = statements.find((s) => textOf(s) === 'spanning-tree');
     if (!enabled) return passAt('ARU-STP-001', anchor, 'Spanning tree is not enabled.');
@@ -1471,6 +1480,7 @@ export const AosCxSnmpv3Required: IRule = {
     },
     tags: generalTags('snmp', 'cleartext'),
   },
+  scope: 'config',
   check: configWide('aoscx', (statements, anchor) => {
     const agent = statements.find((s) => wordsOf(s).slice(0, 2).join(' ') === 'snmp-server vrf');
     if (!agent) return passAt('ARU-LOG-003', anchor, 'SNMP is not enabled (no snmp-server vrf).');
