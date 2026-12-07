@@ -1,0 +1,152 @@
+// The config sanitiser reads free text (banners, certificate bodies) from the blocks the parser
+// records on the statements that open them, through the document's line table, and never infers it
+// from a node's shape. The outputs below were written with 0.18.0, before the sanitiser read the
+// records, and must not change.
+
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { ConfigDocument, sanitizeConfig } from '../src/index';
+import { readStructure } from '../src/sanitize/structure';
+import type { ConfigNode } from '../src/types/ConfigNode';
+
+/** Name, vendor, input, output without kept text, output with kept text. */
+const SHAPES: ReadonlyArray<readonly [string, string, string, string, string]> = [
+  [
+    "delimiter again on the first line",
+    "cisco-ios",
+    "hostname r1\nbanner motd ^C Authorized ^C more text\nbanner login ^C\nWelcome to r1\n^C\nline vty 0 4\n password 0 S3cret-Example\n",
+    "hostname sfhost-1\nbanner motd ^C sftext-1 ^C more text\nbanner login ^C\nsftext-2\n^C\nline vty 0 4\n password 0 sfsecret-1\n",
+    "hostname sfhost-1\nbanner motd ^C Authorized ^C more text\nbanner login ^C\nWelcome to r1\n^C\nline vty 0 4\n password 0 sfsecret-1\n",
+  ],
+  [
+    "two banners back to back",
+    "cisco-ios",
+    "banner motd ^C\nFirst banner\n^C\nbanner login ^C\nSecond banner\n^C\nhostname r1\n",
+    "banner motd ^C\nsftext-1\n^C\nbanner login ^C\nsftext-2\n^C\nhostname sfhost-1\n",
+    "banner motd ^C\nFirst banner\n^C\nbanner login ^C\nSecond banner\n^C\nhostname sfhost-1\n",
+  ],
+  [
+    "a banner on the last line without a newline",
+    "cisco-ios",
+    "hostname r1\nbanner motd ^C\nLast words\n^C",
+    "hostname sfhost-1\nbanner motd ^C\nsftext-1\n^C",
+    "hostname sfhost-1\nbanner motd ^C\nLast words\n^C",
+  ],
+  [
+    "CRLF line endings",
+    "cisco-ios",
+    "hostname r1\r\nbanner motd ^C\r\nAuthorized users only\r\n^C\r\nenable secret 0 S3cret-Example\r\n",
+    "hostname sfhost-1\r\nbanner motd ^C\r\nsftext-1\r\n^C\r\nenable secret 0 sfsecret-1\r\n",
+    "hostname sfhost-1\r\nbanner motd ^C\r\nAuthorized users only\r\n^C\r\nenable secret 0 sfsecret-1\r\n",
+  ],
+  [
+    "bare CR line endings",
+    "cisco-ios",
+    "hostname r1\rbanner motd ^C\rAuthorized users only\r^C\renable secret 0 S3cret-Example\r",
+    "hostname sfhost-1\rbanner motd ^C\rsftext-1\r^C\renable secret 0 sfsecret-1\r",
+    "hostname sfhost-1\rbanner motd ^C\rAuthorized users only\r^C\renable secret 0 sfsecret-1\r",
+  ],
+  [
+    "a raw Ctrl-C delimiter",
+    "cisco-ios",
+    "hostname r1\nbanner motd \u0003\nAuthorized users only\n\u0003\nenable secret 0 S3cret-Example\n",
+    "hostname sfhost-1\nbanner motd \u0003\nsftext-1\n\u0003\nenable secret 0 sfsecret-1\n",
+    "hostname sfhost-1\nbanner motd \u0003\nAuthorized users only\n\u0003\nenable secret 0 sfsecret-1\n",
+  ],
+  [
+    "a guessed end at a line in lower case",
+    "cisco-ios",
+    "banner motd ^C\nAuthorized Users Only\nhostname r1\nenable secret 0 S3cret-Example\n",
+    "banner motd ^C\nAuthorized Users Only\nhostname sfhost-1\nenable secret 0 sfsecret-1\n",
+    "banner motd ^C\nAuthorized Users Only\nhostname sfhost-1\nenable secret 0 sfsecret-1\n",
+  ],
+  [
+    "an NX-OS banner with a one-character delimiter",
+    "cisco-nxos",
+    "banner motd #\nAuthorized users only\n#\nhostname n1\n",
+    "banner motd #\nsftext-1\n#\nhostname sfhost-1\n",
+    "banner motd #\nAuthorized users only\n#\nhostname sfhost-1\n",
+  ],
+  [
+    "an Arista banner ended by EOF",
+    "arista-eos",
+    "banner login\nAuthorized users only\nEOF\nhostname a1\n",
+    "banner login\nsftext-1\nEOF\nhostname sfhost-1\n",
+    "banner login\nAuthorized users only\nEOF\nhostname sfhost-1\n",
+  ],
+  [
+    "an AOS-CX banner ended by a delimiter line",
+    "aruba-aoscx",
+    "banner motd !\nAuthorized users only\n!\nhostname c1\n",
+    "banner motd !\nsftext-1\n!\nhostname sfhost-1\n",
+    "banner motd !\nAuthorized users only\n!\nhostname sfhost-1\n",
+  ],
+  [
+    "a certificate chain",
+    "cisco-ios",
+    "crypto pki certificate chain TP\n certificate ca 01\n  30820122 30820122 30820122 30820122\n  30820122 30820122 30820122 30820122\n  quit\nhostname r1\n",
+    "crypto pki certificate chain TP\n certificate ca 01\n  5f5f5f5f A08FF49B 6F772632 716C4306\n  5f5f5f5f A08FF49B 6F772632 716C4306\n  quit\nhostname sfhost-1\n",
+    "crypto pki certificate chain TP\n certificate ca 01\n  5f5f5f5f A08FF49B 6F772632 716C4306\n  5f5f5f5f A08FF49B 6F772632 716C4306\n  quit\nhostname sfhost-1\n",
+  ],
+  [
+    "a raw Ctrl-C opener and a line holding the two characters ^C",
+    "cisco-ios",
+    "banner motd \u0003\nAuthorized users only\nSee you ^C later\n\u0003\nhostname r1\n",
+    "banner motd \u0003\nsftext-1\nsftext-2\n\u0003\nhostname sfhost-1\n",
+    "banner motd \u0003\nAuthorized users only\nSee you ^C later\n\u0003\nhostname sfhost-1\n",
+  ],
+  [
+    "a certificate whose quit line holds a control character",
+    "cisco-ios",
+    "crypto pki certificate chain TP\n certificate ca 01\n  30820122 30820122 30820122 30820122\n  quit\u0001\nhostname r1\n",
+    "crypto pki certificate chain TP\n certificate ca 01\n  5f5f5f5f A08FF49B 6F772632 716C4306\n  SFsfuUSi4ofWyHyM\nhostname sfhost-1\n",
+    "crypto pki certificate chain TP\n certificate ca 01\n  5f5f5f5f A08FF49B 6F772632 716C4306\n  SFsfuUSi4ofWyHyM\nhostname sfhost-1\n",
+  ],
+];
+
+describe('the sanitiser reads the parser free-text records', () => {
+  test('structure takes free text from the parser records', () => {
+    const source = readFileSync(join(import.meta.dir, '../src/sanitize/structure.ts'), 'utf-8');
+    expect(source).not.toContain('opaqueBlocks');
+    expect(source).not.toContain('bannerText(');
+    // no test of a leaf's line span: a statement that spans lines is not free text by its shape
+    expect(source).not.toMatch(/children\.length\s*===\s*0/);
+    expect(source).not.toMatch(/endLine\s*>/);
+    expect(source).toContain('lineTable()');
+    expect(source).toContain('.block');
+  });
+
+  for (const [name, vendorId, input, plain, kept] of SHAPES) {
+    test(`${name}: sanitised as at 0.18.0, with and without kept text`, () => {
+      expect(sanitizeConfig(input, { vendorId }).text).toBe(plain);
+      expect(sanitizeConfig(input, { vendorId, keepText: true }).text).toBe(kept);
+    });
+  }
+
+  test('a long first line: the delimiter is read where the parser found it on the line as written', () => {
+    const input = `${' '.repeat(12000)}banner motd \u0003 ${'B'.repeat(6000)}\nWorld\nmore ^C text \u0003\nhostname r1\n`;
+    const plain = sanitizeConfig(input, { vendorId: 'cisco-ios' }).text.split('\n');
+    const kept = sanitizeConfig(input, { vendorId: 'cisco-ios', keepText: true }).text.split('\n');
+    // a raw Ctrl-C opens the banner: the two characters ^C do not close it on the last line
+    expect(plain.slice(1)).toEqual(['sftext-1', 'sftext-2 \u0003', 'hostname sfhost-1', '']);
+    expect(kept.slice(1)).toEqual(['World', 'more ^C text \u0003', 'hostname sfhost-1', '']);
+  });
+
+  test('a document without text has no free-text lines, whatever its nodes span', () => {
+    const leaf: ConfigNode = {
+      id: 'banner motd ^C',
+      type: 'command',
+      rawText: 'banner motd ^C\nWelcome\n^C',
+      params: ['banner', 'motd', '^C'],
+      words: [],
+      children: [],
+      source: 'base',
+      loc: { startLine: 0, endLine: 2 },
+      indent: 0,
+    };
+    const structure = readStructure(ConfigDocument.of([leaf]), ['banner motd ^C', 'Welcome', '^C'], false);
+    expect(structure.opaque.size).toBe(0);
+    expect(structure.parents.get(0)).toEqual([]);
+  });
+});
