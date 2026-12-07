@@ -1,0 +1,11 @@
+{
+  "caches": {
+    "huawei/vrp-rules.ts": 5
+  },
+  "unscoped": [
+    "HUAWEI-SYS-002",
+    "HUAWEI-SYS-004",
+    "HUAWEI-LOG-002",
+    "HUAWEI-SEC-001"
+  ]
+}

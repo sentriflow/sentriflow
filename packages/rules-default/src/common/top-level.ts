@@ -9,13 +9,15 @@
 // judges only the nodes this returns true for.
 
 import type { ConfigNode, Context } from '@sentriflow/core';
+import { documentOf } from '@sentriflow/core';
 
 /**
- * True when `node` is one of the root nodes of the parsed configuration, or
- * when the context has no AST to tell (a check called without the engine
- * judges the node it is given).
+ * True when `node` is one of the root nodes of the parsed configuration (a
+ * virtual root is one, the statements it groups are not), or when the context
+ * has no AST to tell (a check called without the engine judges the node it is
+ * given). Reads the document's parent links: no scan of the roots.
  */
 export const isTopLevel = (node: ConfigNode, context: Context | undefined): boolean => {
-  const ast = context?.getAst?.();
-  return !ast || ast.includes(node);
+  const doc = documentOf(context);
+  return !doc || doc.parentOf(node) === null;
 };
