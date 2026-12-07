@@ -93,7 +93,7 @@ export function readDisableSources(): DisableSources {
     ...getDisabledRulesSet(),
   ]);
 
-  const packsOff = new Set(config.get<string[]>('blockedPacks', []));
+  const packsOff = new Set<string>();
   if (!config.get<boolean>('enableDefaultRules', true)) {
     packsOff.add(state.defaultPack.name);
   }
@@ -241,11 +241,10 @@ export async function writeEnablePlan(packName: string, plan: EnableRulePlan): P
 
 /**
  * Turn a pack's own switch on or off: `enableDefaultRules` for the built-in
- * pack, `customRules.enabled` for custom rules, `blockedPacks` for the others.
- * Turning the built-in or custom pack on also takes its name off a
- * hand-edited `blockedPacks`. The pack's vendor, category and rule switches
- * are left as they are, so off then on is an exact round trip. Returns the
- * settings written (none when nothing changed).
+ * pack and `customRules.enabled` for custom rules. The pack's vendor,
+ * category and rule switches are left as they are, so off then on is an exact
+ * round trip. Returns the settings written (none when nothing changed, and
+ * none for a name that is not one of the two packs).
  */
 export async function setPackSwitch(packName: string, on: boolean): Promise<string[]> {
   const config = vscode.workspace.getConfiguration('sentriflow');
@@ -259,10 +258,6 @@ export async function setPackSwitch(packName: string, on: boolean): Promise<stri
   if (key && config.get<boolean>(key, true) !== on) {
     await config.update(key, on, settingsTarget());
     written.push(key);
-  }
-  if (!key || on) {
-    const blocked = updateDisabledRules(config.get<string[]>('blockedPacks', []), [packName], !on);
-    if (await writeListSetting('blockedPacks', blocked)) written.push('blockedPacks');
   }
   return written;
 }

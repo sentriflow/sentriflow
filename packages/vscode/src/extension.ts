@@ -390,7 +390,6 @@ export function activate(context: vscode.ExtensionContext): void {
     settingsWebviewProvider = new SettingsWebviewProvider(context.extensionUri);
     settingsWebviewProvider.initialize(
       () => defaultPack,
-      () => new Map(),
       () => allRules,
       getDisabledRulesSet
     );

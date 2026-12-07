@@ -995,7 +995,7 @@ describe('the Settings view', () => {
     const { SettingsWebviewProvider } = await import('../src/providers/SettingsWebviewProvider');
     const view = new SettingsWebviewProvider(undefined as never);
     const state = getState();
-    view.initialize(() => state.defaultPack, () => new Map(), () => [], () => new Set<string>());
+    view.initialize(() => state.defaultPack, () => [], () => new Set<string>());
     let handler: (message: unknown) => Promise<void> = async () => undefined;
     const posted: unknown[] = [];
     const webviewView = {

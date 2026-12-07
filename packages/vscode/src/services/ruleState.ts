@@ -38,7 +38,7 @@ export interface DisableSources {
   readonly disabledRules: ReadonlySet<string>;
   /** sentriflow.packOverrides */
   readonly packOverrides: Readonly<Record<string, PackOverride>>;
-  /** 'sf-default' when enableDefaultRules is false, 'Custom Rules' when customRules.enabled is false, every blockedPacks name */
+  /** 'sf-default' when enableDefaultRules is false, 'Custom Rules' when customRules.enabled is false */
   readonly packsOff: ReadonlySet<string>;
   /**
    * For each built-in rule object, the vendors whose scans run it

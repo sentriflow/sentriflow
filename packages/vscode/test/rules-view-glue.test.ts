@@ -29,8 +29,6 @@ const { FILTERED_SCOPE_NOTE, FILTERED_TAG_NOTE } = await import('../src/framewor
 
 const DEFAULT = 'sf-default';
 const defaultPack: RulePack = { name: DEFAULT, version: '0', publisher: '', priority: 0, rules: [] };
-// The Settings view still takes a getter for rule packs; the extension has none besides the built-in pack
-const noPacks = new Map<string, RulePack>();
 let customRules: JsonRule[] = [];
 const customRulesLoader = {
   getRules: (): JsonRule[] => (effective('customRules.enabled') === false ? [] : customRules),
@@ -469,7 +467,7 @@ describe('rule and vendor scope', () => {
   });
 });
 
-describe('pack switches and a hand-edited blockedPacks', () => {
+describe('pack switches', () => {
   it('Toggle Pack twice is a round trip on a partly disabled pack', async () => {
     scopes.workspace['disabledRules'] = [R_IOS.id];
     quickPick.answer = (items) => items.find((i) => i['packName'] === DEFAULT);
@@ -480,13 +478,22 @@ describe('pack switches and a hand-edited blockedPacks', () => {
     expect(effective('disabledRules')).toEqual([R_IOS.id]);
   });
 
-  it('a hand-edited blockedPacks naming the built-in pack is removed by Enable, which says so', async () => {
-    scopes.user['blockedPacks'] = [DEFAULT, 'Other'];
-    expect(packNode().state).toBe('disabled');
+  it('turning a pack off writes enableDefaultRules or customRules.enabled and nothing else', async () => {
+    customRules = [custom('CUST-1', 'cisco-ios', 'A')];
+    await commands.cmdDisableTreeItem(packNode());
+    expect(scopes.workspace).toEqual({ enableDefaultRules: false });
     await commands.cmdEnableTreeItem(packNode());
-    expect(effective('blockedPacks')).toEqual(['Other']);
-    expect(packNode().state).toBe('enabled');
-    expect(infos()).toEqual(["SentriFlow: Pack 'sf-default' enabled (removed from sentriflow.blockedPacks)"]);
+    expect(scopes.workspace).toEqual({ enableDefaultRules: true });
+    scopes.workspace = {};
+    await commands.cmdDisableTreeItem(packNode('Custom Rules'));
+    expect(scopes.workspace).toEqual({ 'customRules.enabled': false });
+    expect(infos()).toContain('SentriFlow: Custom rules disabled');
+    await commands.cmdEnableTreeItem(packNode('Custom Rules'));
+    expect(scopes.workspace).toEqual({ 'customRules.enabled': true });
+    // a name that is neither pack is not a switch: nothing is written
+    scopes.workspace = {};
+    expect(await ruleManager.setPackSwitch('acme', false)).toEqual([]);
+    expect(scopes.workspace).toEqual({});
   });
 
 });
@@ -524,7 +531,7 @@ describe('pack switches: one code path, and what their messages count', () => {
   /** The Settings view, with a fake webview that records what it posts. */
   function settingsView(): { send: (message: Record<string, unknown>) => Promise<void>; posted: unknown[] } {
     const view = new SettingsWebviewProvider(undefined as never);
-    view.initialize(() => defaultPack, () => noPacks, () => allRules, ruleManager.getDisabledRulesSet);
+    view.initialize(() => defaultPack, () => allRules, ruleManager.getDisabledRulesSet);
     let handler: (message: unknown) => Promise<void> = async () => undefined;
     const posted: unknown[] = [];
     const webviewView = {
@@ -560,25 +567,16 @@ describe('pack switches: one code path, and what their messages count', () => {
     expect(infos()[0]).toStartWith("SentriFlow: Pack 'sf-default' enabled - its own vendor, category and rule switches keep 1 rule off");
   });
 
-  it('the Settings view Blocked packs field turns the built-in pack off and on through the pack switch', async () => {
-    scopes.user['blockedPacks'] = ['Old'];
+  it('the Settings view has no Blocked packs field and ignores the old message', async () => {
     const { send } = settingsView();
-    await send({ command: 'setBlockedPacks', packs: ['Old', 'Later'] });
-    expect(effective('blockedPacks')).toEqual(['Old', 'Later']);
-    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
-    messages.length = 0;
     await send({ command: 'setBlockedPacks', packs: [DEFAULT] });
-    // the built-in pack is turned off by its own switch; the others come off the list
-    expect(effective('enableDefaultRules')).toBe(false);
-    expect(effective('blockedPacks')).toEqual([]);
-    expect(scopes.workspace['blockedPacks']).toEqual([]);
-    expect(scanIds('cisco-ios')).toEqual([]);
-    expect(infos()).toEqual(['SentriFlow: Default rules disabled']);
+    expect(scopes.workspace).toEqual({});
+    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
   });
 
   it('the Settings view never writes a pack or rule switch directly', async () => {
     const { send } = settingsView();
-    for (const key of ['enableDefaultRules', 'blockedPacks', 'customRules.enabled', 'packOverrides', 'disabledRules', 'customRules.disabledRules']) {
+    for (const key of ['enableDefaultRules', 'customRules.enabled', 'packOverrides', 'disabledRules', 'customRules.disabledRules']) {
       await send({ command: 'updateSetting', key, value: key === 'enableDefaultRules' || key === 'customRules.enabled' ? false : ['Z'] });
     }
     expect(scopes.workspace).toEqual({});
@@ -602,7 +600,6 @@ describe('pack switches: one code path, and what their messages count', () => {
     expect(toggles.packNodeState(DEFAULT)).toBe('disabled');
     const { send } = settingsView();
     await send({ command: 'togglePack', pack: DEFAULT });
-    expect(effective('blockedPacks')).toEqual([]);
     expect(toggles.packNodeState(DEFAULT)).toBe('enabled');
     expect(scanIds('cisco-ios')).toContain(R_IOS.id);
   });
@@ -1362,7 +1359,7 @@ describe('the framework filter', () => {
       [FRAMEWORKS, ['<option value="all">All rules</option>', '<option value="nist-csf">NIST Cybersecurity Framework 2.0</option>', '<option value="pci-dss">PCI DSS v4.0.1</option>']],
       [odd, ['<option value="all">All rules</option>', '<option value="a&quot;b">A &lt;b&gt; &amp; &#39;c&#39;</option>']],
     ] as const) {
-      view.initialize(() => defaultPack, () => noPacks, () => allRules, ruleManager.getDisabledRulesSet, index);
+      view.initialize(() => defaultPack, () => allRules, ruleManager.getDisabledRulesSet, index);
       let handler: (message: unknown) => Promise<void> = async () => undefined;
       const posted: unknown[] = [];
       const webviewView = {

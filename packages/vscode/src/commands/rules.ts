@@ -398,7 +398,7 @@ export async function cmdShowDisabled(): Promise<void> {
   const state = getState();
   const config = vscode.workspace.getConfiguration('sentriflow');
   const enableDefaultRules = config.get<boolean>('enableDefaultRules', true);
-  const blockedPacks = config.get<string[]>('blockedPacks', []);
+  const customRulesEnabled = config.get<boolean>('customRules.enabled', true);
   const overrides = readDisableSources().packOverrides;
   const disabledRules = Array.from(getDisabledRulesSet());
 
@@ -414,10 +414,10 @@ export async function cmdShowDisabled(): Promise<void> {
       `  - ${DEFAULT_PACK_NAME} (default rules disabled)`
     );
   }
-  for (const pack of blockedPacks) {
-    state.outputChannel.appendLine(`  - ${pack}`);
+  if (!customRulesEnabled) {
+    state.outputChannel.appendLine('  - Custom Rules (custom rules disabled)');
   }
-  if (enableDefaultRules && blockedPacks.length === 0) {
+  if (enableDefaultRules && customRulesEnabled) {
     state.outputChannel.appendLine('  (none)');
   }
 
@@ -464,7 +464,7 @@ export async function cmdShowDisabled(): Promise<void> {
 
   const totalDisabled =
     (enableDefaultRules ? 0 : 1) +
-    blockedPacks.length +
+    (customRulesEnabled ? 0 : 1) +
     Object.values(overrides).reduce(
       (sum, o) =>
         sum + (o.disabledVendors?.length ?? 0) + (o.disabledCategories?.length ?? 0),

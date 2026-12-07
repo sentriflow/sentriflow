@@ -655,15 +655,7 @@
         "sentriflow.enableDefaultRules": {
           "type": "boolean",
           "default": true,
-          "description": "Enable built-in default rules. Set to false to use only rule packs registered by other extensions."
-        },
-        "sentriflow.blockedPacks": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "description": "Names of rule packs that are turned off (e.g., [\"acme-security\"]). Their rules do not run and their disables requests stop applying. A pack from another extension stays listed in the Rules view and 'SentriFlow: Show Rule Packs' as disabled, and Enable there takes it off this list."
+          "description": "Enable the built-in rules. Set to false to run only your custom rules."
         },
         "sentriflow.packOverrides": {
           "type": "object",

@@ -168,3 +168,15 @@ describe('the extension takes no live rules', () => {
     expect(getAllRules('cisco-ios').map((r) => r.id)).toEqual(before);
   });
 });
+
+describe('settings left behind by the removed API', () => {
+  test('a blockedPacks value left in settings changes nothing', () => {
+    useCustomRules([]);
+    scopes.workspace['packOverrides'] = {};
+    scopes.workspace['blockedPacks'] = ['sf-default', 'Custom Rules', 'acme'];
+    const ids = getAllRules('cisco-ios').map((r) => r.id);
+    expect(ids).toEqual(getRulesByVendor('cisco-ios').map((r) => r.id));
+    const packs = getState().rulesTreeProvider.getChildren(undefined).filter((n) => n.itemType === 'pack');
+    expect(packs.map((n) => [n.packName, n.state])).toEqual([['sf-default', 'enabled']]);
+  });
+});

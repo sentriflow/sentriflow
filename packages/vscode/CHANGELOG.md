@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+- The extension no longer exports an API. `registerRulePack`, `registerRules` and the other functions that let another extension add, remove or switch rules are gone. Rules come from the built-in set and from your custom rule files.
+
+### Removed
+- Setting `sentriflow.blockedPacks` and the Blocked packs field of the Settings view. Turn the built-in rules off with `sentriflow.enableDefaultRules` and custom rules with `sentriflow.customRules.enabled`.
+
 ## [0.9.0] - 2026-12-06
 
 Built with the SentriFlow engine and built-in rules 0.16.0, the same as `@sentriflow/cli` 0.16.0.

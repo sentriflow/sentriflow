@@ -26,7 +26,6 @@ import {
   planComeBack,
   ruleState,
   sourcesAfterPlan,
-  updateDisabledRules,
   vendorGroupStateOf,
 } from '../services/ruleState';
 import type { DisableSources, EnableRulePlan, RuleState } from '../services/ruleState';
@@ -223,12 +222,8 @@ export async function enableNode(target: ToggleTarget): Promise<void> {
     const after = readDisableSources();
     if (written.length === 0 || after.packsOff.has(packName)) {
       vscode.window.showWarningMessage(
-        `SentriFlow: ${what} could not be turned on. Check sentriflow.blockedPacks${
-          packName === state.defaultPack.name
-            ? ' and sentriflow.enableDefaultRules'
-            : packName === CUSTOM_RULES_PACK
-              ? ' and sentriflow.customRules.enabled'
-              : ''
+        `SentriFlow: ${what} could not be turned on. Check ${
+          packName === CUSTOM_RULES_PACK ? 'sentriflow.customRules.enabled' : 'sentriflow.enableDefaultRules'
         } in your user and workspace settings.`
       );
     } else {
@@ -238,10 +233,6 @@ export async function enableNode(target: ToggleTarget): Promise<void> {
         namesNoVendor(rule) ? 'enabled' : ruleState(rule, packName, state.defaultPack.name, after);
       const ownOff = rules.filter((rule) => ownState(rule) === 'disabled').length;
       const ownPartly = rules.filter((rule) => ownState(rule) === 'partial').length;
-      const unblocked =
-        written.includes('blockedPacks') && (packName === state.defaultPack.name || packName === CUSTOM_RULES_PACK)
-          ? ' (removed from sentriflow.blockedPacks)'
-          : '';
       const keptParts = [
         ...(ownOff > 0 ? [`${rulesCount(ownOff)} off`] : []),
         ...(ownPartly > 0 ? [`${rulesCount(ownPartly)} partly off (off for some of their vendors)`] : []),
@@ -250,7 +241,7 @@ export async function enableNode(target: ToggleTarget): Promise<void> {
         keptParts.length > 0
           ? ` - its own vendor, category and rule switches keep ${keptParts.join(' and ')}; Enable the pack again to turn them on`
           : '';
-      vscode.window.showInformationMessage(`SentriFlow: ${what} enabled${unblocked}${kept}`);
+      vscode.window.showInformationMessage(`SentriFlow: ${what} enabled${kept}`);
       explainStillOff(rules, packName, after, undefined);
     }
   } else {
@@ -353,31 +344,5 @@ export async function togglePack(packName: string): Promise<void> {
     await enableNode({ itemType: 'pack', packName });
   } else {
     await disableNode({ itemType: 'pack', packName });
-  }
-}
-
-/**
- * The Settings view's "Blocked packs" field. A known pack (the built-in pack,
- * or custom rules while there are some) added to the list
- * is turned off and one taken off it is turned on, with the Rules view's
- * Disable and Enable on that pack. Any other name is written to
- * `sentriflow.blockedPacks` by the same pack switch, so a name that is not
- * a pack here is kept as written.
- */
-export async function setBlockedPacks(names: readonly string[]): Promise<void> {
-  const state = getState();
-  const config = vscode.workspace.getConfiguration('sentriflow');
-  const current = updateDisabledRules(config.get<string[]>('blockedPacks', []), [], true);
-  const wanted = updateDisabledRules(names, [], true);
-  const known = new Set<string>([state.defaultPack.name]);
-  if (state.rulesTreeProvider.getPackRules(CUSTOM_RULES_PACK).length > 0) known.add(CUSTOM_RULES_PACK);
-
-  for (const name of wanted.filter((n) => !current.includes(n))) {
-    if (known.has(name)) await disableNode({ itemType: 'pack', packName: name });
-    else await setPackSwitch(name, false);
-  }
-  for (const name of current.filter((n) => !wanted.includes(n))) {
-    if (known.has(name)) await enableNode({ itemType: 'pack', packName: name });
-    else await setPackSwitch(name, true);
   }
 }
