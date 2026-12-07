@@ -46,9 +46,6 @@ export const RULE_TIMEOUT_MS = 5000;
 // Performance Optimization Constants
 // ============================================================================
 
-/** Use simple (non-indexed) engine below this rule count */
-export const MAX_RULES_WITHOUT_INDEX = 50;
-
 /** Percentage of lines changed to trigger full reparse (0.3 = 30%) */
 export const INCREMENTAL_PARSE_THRESHOLD = 0.3;
 

@@ -25,10 +25,6 @@ export * from './errors';
 // Pack Provider interface: hosts plug in pack loading from outside core
 export * from './pack-provider';
 
-// SEC-001: Declarative rules (native evaluation; `custom` uses the restricted expression language)
-export * from './types/DeclarativeRule';
-export * from './engine/SandboxedExecutor';
-
 // JSON Rules - third-party rule authoring without TypeScript
 export * from './json-rules';
 

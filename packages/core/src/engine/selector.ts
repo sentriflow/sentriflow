@@ -1,7 +1,7 @@
 // packages/core/src/engine/selector.ts
 
 /**
- * Selector comparison shared by the engine and the declarative rule checks.
+ * Selector comparison shared by the engine and the JSON rule checks.
  * A selector is a case-insensitive prefix of a node id, compared word by word:
  * a run of whitespace (spaces, tabs) counts as one space on both sides, so
  * `snmp-server  community` and `snmp-server community` are the same

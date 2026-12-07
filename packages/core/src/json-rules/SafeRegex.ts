@@ -1,7 +1,7 @@
 // packages/core/src/json-rules/SafeRegex.ts
 
 /**
- * Runtime guard for regex patterns supplied by declarative / JSON rules.
+ * Runtime guard for regex patterns supplied by JSON rules.
  *
  * Applies the same checks as JsonRuleValidator (length limit, the
  * nested-quantifier heuristic and the flag allowlist) at compile time, so

@@ -40,9 +40,8 @@ them from sources you trust. This covers:
 
 ### JSON rule expressions
 
-`expr` checks in JSON rules (and `custom` checks in declarative rules) are
-evaluated by a purpose-built interpreter, not by JavaScript. An expression can
-only:
+`expr` checks in JSON rules are evaluated by a purpose-built interpreter, not
+by JavaScript. An expression can only:
 
 - read `node` (the current configuration node) and its plain data properties;
 - call registered helper functions, e.g. `hasChildCommand(node, "shutdown")`
@@ -119,9 +118,9 @@ regex patterns in third-party rules before use.
 ### Not a sandbox
 
 Earlier documentation described rule execution as sandboxed (SEC-001). Only
-JSON `expr` / declarative `custom` expressions are restricted as described
-above. Rule functions in TypeScript/JavaScript rules and rule packs run as
-ordinary code in the host process.
+JSON `expr` expressions are restricted as described above. Rule functions in
+TypeScript/JavaScript rules and rule packs run as ordinary code in the host
+process.
 
 The per-rule timeout (`RULE_PER_NODE_TIMEOUT_MS`) is a performance guard: it
 is measured after a rule returns, so it flags and eventually disables slow

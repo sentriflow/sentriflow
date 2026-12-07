@@ -4,7 +4,7 @@ declare const __RULES_VERSION__: string;
 
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
-import type { IRule, RulePack, RuleVendor } from '@sentriflow/core';
+import type { IRule, RulePack } from '@sentriflow/core';
 import { builtInRuleIds } from '@sentriflow/rules-default';
 import { readDisableSources, updatePackOverride, updateRuleIds } from '../services/ruleManager';
 import { packNodeState, togglePack } from '../commands/ruleToggles';
@@ -87,7 +87,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       localResourceRoots: [this._extensionUri],
     };
 
-    webviewView.webview.html = this._getHtmlContent(webviewView.webview);
+    webviewView.webview.html = this._getHtmlContent();
 
     // Handle messages from webview
     webviewView.webview.onDidReceiveMessage(async (message) => {
@@ -258,7 +258,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
     await vscode.env.openExternal(vscode.Uri.parse(ABOUT_LINKS[id]));
   }
 
-  private _getHtmlContent(webview: vscode.Webview): string {
+  private _getHtmlContent(): string {
     const nonce = this._getNonce();
     // The framework filter's choices: All rules, then each bundled framework
     const frameworkOptions = frameworkFilterOptions(this._frameworks)

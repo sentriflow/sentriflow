@@ -23,8 +23,8 @@ export type JsonArgValue =
     | { $ref: 'node' | 'node.id' | 'node.type' | 'node.children' | 'node.params' | 'node.rawText' };
 
 /**
- * JSON-serializable check conditions for rule evaluation.
- * Extends DeclarativeCheck with helper function invocation and expression support.
+ * JSON-serializable check conditions for rule evaluation: patterns, text, child and
+ * top-level statements, helper function invocation and expressions.
  */
 export type JsonCheck =
     // Pattern matching on node.id
