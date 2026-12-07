@@ -19,6 +19,7 @@ import {
 import { ExpressionEvaluator, createExpressionEvaluator } from './ExpressionEvaluator';
 import { locOf } from '../helpers/common/locations';
 import { ancestorsOf } from '../engine/ancestors';
+import { defineFact, documentOf } from '../engine/document';
 import { selectorText } from '../engine/selector';
 import { compileRulePattern, testRulePattern } from './SafeRegex';
 import { RuleCompileError, abortedRuleResult } from './RuleErrors';
@@ -70,7 +71,7 @@ interface CompiledScope {
  * content of virtual roots (statements the parser grouped without a block
  * header) in their place. The statements a selector picks, and the answer of
  * each top-level check, do not depend on the node being checked, so both are
- * kept for the AST.
+ * kept for the document.
  */
 class TopLevelStatements {
     private readonly nodes: ConfigNode[] = [];
@@ -122,22 +123,10 @@ class TopLevelStatements {
 }
 
 /**
- * The top-level statements of each AST, computed once per AST and keyed by
- * the root array. Contract: a configuration's root array, and the nodes in
- * it, must not be changed in place between runs; a changed configuration is
- * a new array (as every parse, full or incremental, returns), or its
- * statements and answers are stale.
+ * The top-level statements of a configuration and the answers read from
+ * them: a fact of its document, computed once per document.
  */
-const topLevelCache = new WeakMap<readonly ConfigNode[], TopLevelStatements>();
-
-function topLevelStatements(ast: readonly ConfigNode[]): TopLevelStatements {
-    let statements = topLevelCache.get(ast);
-    if (!statements) {
-        statements = new TopLevelStatements(ast);
-        topLevelCache.set(ast, statements);
-    }
-    return statements;
-}
+const topLevelFact = defineFact('json/top-level', (doc) => new TopLevelStatements(doc.roots));
 
 /** Whether a check tree holds a top-level check. */
 function usesTopLevel(check: JsonCheck): boolean {
@@ -242,8 +231,7 @@ export class JsonRuleCompiler {
                 let passed: boolean;
                 let reported = node;
                 try {
-                    const ast = readsTopLevel ? ctx?.getAst?.() : undefined;
-                    const statements = ast ? topLevelStatements(ast) : undefined;
+                    const statements = readsTopLevel ? documentOf(ctx)?.memo(topLevelFact) : undefined;
                     passed = !this.evaluateCheck(jsonRule.check, node, statements);
                     if (!passed && locate) {
                         reported = this.locateNode(node, locate, statements) ?? node;
@@ -330,15 +318,16 @@ export class JsonRuleCompiler {
     }
 
     /**
-     * Whether a scoped rule judges `node`. Without the AST there is no way to
-     * tell where the node lies, so a check called outside the engine judges
-     * the node it is given.
+     * Whether a scoped rule judges `node`. Without a tree (no `doc` and no
+     * AST) there is no way to tell where the node lies, so a check called
+     * outside the engine judges the node it is given.
      */
     private inScope(node: ConfigNode, scope: CompiledScope, ctx: Context | undefined): boolean {
-        const ast = ctx?.getAst?.();
-        if (!ast) return true;
-        if (scope.topLevelOnly) return ast.includes(node);
-        const enclosing = ancestorsOf(ast, node) ?? [];
+        const doc = documentOf(ctx);
+        if (!doc) return true;
+        // A root of the tree: one parent-link lookup, not a scan of the roots.
+        if (scope.topLevelOnly) return doc.parentOf(node) === null;
+        const enclosing = ancestorsOf(doc.roots, node) ?? [];
         return !enclosing.some((block) => nameMatchesBlock(scope.notUnder, selectorText(block.id.trim())));
     }
 

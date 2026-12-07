@@ -1,7 +1,8 @@
 // The playground samples (site design 3.2): one config per Tier 1 platform,
 // listed in tests/fixtures/site/samples.yaml. Each is scanned at build time the
-// way the CLI does it (detect the vendor, keep the rules that apply to it,
-// parse, run), so the page can show findings before the engine has loaded.
+// way the CLI does it (core's scan(): detect the vendor, keep the rules that
+// apply to it, parse, run, apply inline suppressions), so the page can show
+// findings before the engine has loaded.
 // `text` is the exact file text: it goes into the playground textarea.
 
 import { readFileSync } from 'node:fs';
@@ -39,14 +40,17 @@ function readEntries(samplesFile: string): Entry[] {
 }
 
 export function buildSamples(engine: Engine, samplesFile: string, baseDir: string): { samples: PlaygroundSample[]; defaultSample: typeof DEFAULT_SAMPLE } {
-    const { RuleEngine, SchemaAwareParser, detectVendorWithConfidence, ruleAppliesToVendor } = engine.core;
+    const { RuleEngine, RuleSet, scan } = engine.core;
+    const rules = new RuleSet(engine.rules);
+    const ruleEngine = new RuleEngine();
     const entries = readEntries(samplesFile);
     if (!entries.some((e) => e.name === DEFAULT_SAMPLE)) throw new SiteDataError(`${samplesFile}: no sample named ${DEFAULT_SAMPLE}`);
 
     const samples = entries.map((entry): PlaygroundSample => {
         const path = join(baseDir, entry.file);
         const text = readFileSync(path, 'utf8');
-        const detection = detectVendorWithConfidence(text);
+        const scanned = scan(text, { rules, engine: ruleEngine });
+        const { detection } = scanned;
         const vendor = detection.vendor;
         if (!vendor || vendor.id !== entry.vendor) {
             throw new SiteDataError(`${entry.name}: detected ${vendor?.id ?? 'no vendor'}, expected ${entry.vendor}`);
@@ -55,10 +59,8 @@ export function buildSamples(engine: Engine, samplesFile: string, baseDir: strin
             throw new SiteDataError(`${entry.name}: vendor detected with ${detection.confidence} confidence, expected high`);
         }
 
-        const rules = engine.rules.filter((rule) => ruleAppliesToVendor(rule, vendor.id));
-        const nodes = new SchemaAwareParser({ vendor }).parse(text);
         const findings: DemoFinding[] = [];
-        for (const r of new RuleEngine().run(nodes, rules)) {
+        for (const r of scanned.results) {
             if (r.passed) continue;
             if (!isLevel(r.level)) throw new SiteDataError(`${r.ruleId}: unexpected level ${String(r.level)}`);
             // loc is 0-based; the CLI prints line 0 when a finding has no location.

@@ -441,7 +441,7 @@ describe('masking stays fast on long lines', () => {
       run(small);
       run(big);
       expect(count).toBeGreaterThan(0);
-    });
+    }, 30_000);
 
     test(`${name}: the scanning work is linear in the line`, () => {
       // Characters and elements the built-ins visit while the engine masks

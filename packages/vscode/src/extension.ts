@@ -5,19 +5,15 @@ import {
   IncrementalParser,
   SchemaAwareParser,
   RuleEngine,
-  MAX_EXTERNAL_RULES,
   RULE_ID_PATTERN,
   detectVendor,
   getVendor,
   isValidVendor,
   getAvailableVendors,
-  getAvailableVendorInfo,
   VALID_VENDOR_IDS,
   isValidVendorId,
   // Shared validation utilities (DRY)
   validateRule,
-  isValidRule,
-  validateRulePack,
   isValidRulePack,
   ruleAppliesToVendor,
   // JSON Rules compilation
@@ -27,7 +23,6 @@ import type {
   IRule,
   RuleVendor,
   RulePack,
-  RulePackMetadata,
   PackDisableConfig,
   VendorSchema,
   IncrementalParserOptions,
@@ -66,7 +61,6 @@ import { initState, getState, disposeState } from './state/context';
 // Import services - these replace local implementations
 import { scheduleScan, runScan, rescanActiveEditor } from './services/scanner';
 import { getDisabledRulesSet, getAllRules, getRuleById, readDisableSources } from './services/ruleManager';
-import { addRegisteredPack } from './services/packManager';
 import { SuppressionManager } from './services/suppressionManager';
 import { rememberEditor } from './services/recentEditor';
 import { WALKTHROUGH_SHOWN_KEY, shouldOpenWalkthrough, walkthroughRef } from './services/firstRun';
@@ -131,39 +125,6 @@ export { parseCommaSeparated } from './utils/helpers';
 
 // SEC-004: Use centralized VALID_VENDOR_IDS from @sentriflow/core instead of local duplicate
 
-/**
- * SEC-003: Rate limiter for public API methods.
- * Prevents DoS via rapid registration calls from malicious extensions.
- */
-const apiRateLimiter = {
-  lastCall: 0,
-  callCount: 0,
-  WINDOW_MS: 1000,
-  MAX_CALLS_PER_WINDOW: 10,
-
-  /**
-   * Check if the current call is within rate limits.
-   * @returns true if call is allowed, false if rate limited
-   */
-  check(): boolean {
-    const now = Date.now();
-    if (now - this.lastCall > this.WINDOW_MS) {
-      this.callCount = 0;
-      this.lastCall = now;
-    }
-    this.callCount++;
-    return this.callCount <= this.MAX_CALLS_PER_WINDOW;
-  },
-
-  /**
-   * Reset rate limiter state (for testing).
-   */
-  reset(): void {
-    this.lastCall = 0;
-    this.callCount = 0;
-  },
-};
-
 /** Default pack name */
 const DEFAULT_PACK_NAME = 'sf-default';
 
@@ -177,21 +138,6 @@ const defaultPack: RulePack = {
   priority: 0,
   rules: [], // Populated dynamically via getRulesByVendor
 };
-
-/** Registered rule packs (excluding default) */
-const registeredPacks = new Map<string, RulePack>();
-
-/** Legacy: individually disabled rule IDs (for backward compatibility) */
-const disabledRuleIds = new Set<string>();
-
-/**
- * Internal representation of a registered pack with computed state.
- */
-interface RegisteredPackState {
-  pack: RulePack;
-  /** Rules indexed by ID for quick lookup */
-  rulesById: Map<string, IRule>;
-}
 
 // Note: ruleAppliesToVendor is now imported from @sentriflow/core
 
@@ -330,8 +276,6 @@ const engine = new RuleEngine({
 
 // Track when rules change to rebuild index only when needed
 let rulesVersion = 0;
-let lastIndexedVersion = -1;
-let lastIndexedVendorId: string | null = null;
 
 // Module-level rule map for O(1) lookup by rule ID (used for diagnostics with category)
 let currentRuleMap = new Map<string, IRule>();
@@ -390,7 +334,7 @@ let debugMode = vscode.workspace.getConfiguration('sentriflow').get<boolean>('de
 // ============================================================================
 // Activation
 // ============================================================================
-export function activate(context: vscode.ExtensionContext) {
+export function activate(context: vscode.ExtensionContext): void {
   try {
     // Store context for use in API functions
     extensionContext = context;
@@ -424,7 +368,6 @@ export function activate(context: vscode.ExtensionContext) {
     rulesTreeProvider = new RulesTreeProvider();
     rulesTreeProvider.initialize(
       () => defaultPack,
-      () => registeredPacks,
       () => allRules,
       readDisableSources,
       () => customRulesLoader?.getRulesForDisplay() ?? [] // ignores enabled setting for tree display
@@ -445,7 +388,6 @@ export function activate(context: vscode.ExtensionContext) {
     settingsWebviewProvider = new SettingsWebviewProvider(context.extensionUri);
     settingsWebviewProvider.initialize(
       () => defaultPack,
-      () => registeredPacks,
       () => allRules,
       getDisabledRulesSet
     );
@@ -529,15 +471,11 @@ export function activate(context: vscode.ExtensionContext) {
 
       // Rules State
       rulesVersion,
-      lastIndexedVersion,
-      lastIndexedVendorId,
       currentRuleMap,
       currentVendor,
       categoryFilter,
 
       // Pack Management State
-      registeredPacks,
-      disabledRuleIds,
       defaultPack,
 
       // Scan State
@@ -838,362 +776,10 @@ export function activate(context: vscode.ExtensionContext) {
     logInfo('SentriFlow extension activated');
     logInfo(`Available vendors: ${getAvailableVendors().join(', ')}`);
     logInfo(`Framework mappings: ${frameworkIndex.frameworks.map((f) => f.label).join(', ') || 'none'}`);
-
-    // Return API for other extensions to register rules and packs
-    return {
-      // ========================================================================
-      // Rule Pack API (Recommended)
-      // ========================================================================
-
-      /**
-       * Register a rule pack with full metadata and priority.
-       *
-       * Rule packs can:
-       * - Override default rules by using the same rule ID
-       * - Disable default rules by vendor, by rule ID, or entirely
-       * - Be prioritized (higher priority packs win on rule ID conflicts)
-       *
-       * A pack named in `sentriflow.blockedPacks` is registered turned off: it
-       * is listed as disabled and its rules and `disables` requests do not
-       * apply until it is enabled. Its rules still count toward the limit of
-       * MAX_EXTERNAL_RULES, because they are held in memory and come into use
-       * when the pack is enabled, without registering it again.
-       *
-       * @param pack The rule pack to register
-       * @returns true when the pack is registered, also when
-       *   `sentriflow.blockedPacks` holds it turned off (its rules do not run
-       *   until it is enabled); false when it is invalid, would pass the rule
-       *   limit or registration is rate limited
-       *
-       * @example
-       * ```typescript
-       * sentriflow.registerRulePack({
-       *   name: 'acme-secpack',
-       *   version: '1.0.0',
-       *   publisher: 'ACME Corp',
-       *   description: 'Additional security rules',
-       *   homepage: 'https://acme.com/secpack',
-       *   priority: 100,
-       *   rules: [
-       *     { id: 'ACME-001', vendor: 'cisco-ios', selector: 'interface', ... },
-       *   ],
-       *   disables: {
-       *     vendors: ['cisco-ios', 'cisco-nxos'], // Disable all Cisco default rules
-       *     rules: ['NET-IP-001'],                // Disable specific rules
-       *   },
-       * });
-       * ```
-       */
-      registerRulePack: (pack: unknown): boolean => {
-        try {
-          // SEC-003: Rate limit API calls to prevent DoS
-          if (!apiRateLimiter.check()) {
-            const msg = 'Too many registration attempts. Please try again.';
-            console.error(`SentriFlow: ${msg}`);
-            vscode.window.showErrorMessage(`SentriFlow: ${msg}`);
-            return false;
-          }
-
-          const validationError = validateRulePack(pack, DEFAULT_PACK_NAME);
-          if (validationError) {
-            console.error(`SentriFlow: Invalid rule pack - ${validationError}`);
-            vscode.window.showErrorMessage(
-              `SentriFlow: Invalid rule pack - ${validationError}`
-            );
-            return false;
-          }
-
-          // After validation, we know pack is a valid RulePack
-          const validPack = pack as RulePack;
-
-          // A pack named in sentriflow.blockedPacks is registered turned off,
-          // so it stays visible and can be enabled again
-          const added = addRegisteredPack(validPack, MAX_EXTERNAL_RULES);
-          if (!added.ok) {
-            console.error(`SentriFlow: ${added.error}`);
-            vscode.window.showErrorMessage(`SentriFlow: ${added.error}`);
-            return false;
-          }
-          logInfo(
-            `Registered rule pack '${validPack.name}' v${validPack.version} (${validPack.rules.length} rules, priority ${validPack.priority})${
-              added.blocked ? ', turned off by sentriflow.blockedPacks' : ''
-            }`
-          );
-
-          return true;
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Unknown error';
-          console.error(`SentriFlow: Failed to register rule pack - ${msg}`);
-          vscode.window.showErrorMessage(
-            `SentriFlow: Failed to register rule pack - ${msg}`
-          );
-          return false;
-        }
-      },
-
-      /**
-       * Unregister a rule pack by name.
-       *
-       * @param packName The name of the pack to unregister
-       * @returns true if the pack was found and removed, false otherwise
-       */
-      unregisterRulePack: (packName: string): boolean => {
-        if (typeof packName !== 'string' || packName === DEFAULT_PACK_NAME) {
-          return false;
-        }
-
-        if (registeredPacks.has(packName)) {
-          registeredPacks.delete(packName);
-          log(`Unregistered rule pack '${packName}'`);
-          rulesTreeProvider.refresh();
-          rescanActiveEditor();
-          return true;
-        }
-
-        return false;
-      },
-
-      /**
-       * Get metadata for all registered packs (including default).
-       */
-      getRegisteredPacks: (): RulePackMetadata[] => {
-        const packs: RulePackMetadata[] = [
-          {
-            name: defaultPack.name,
-            version: defaultPack.version,
-            publisher: defaultPack.publisher,
-            description: defaultPack.description,
-            license: defaultPack.license,
-          },
-        ];
-
-        for (const pack of registeredPacks.values()) {
-          packs.push({
-            name: pack.name,
-            version: pack.version,
-            publisher: pack.publisher,
-            description: pack.description,
-            license: pack.license,
-            homepage: pack.homepage,
-          });
-        }
-
-        return packs;
-      },
-
-      /**
-       * Get detailed info about a specific pack.
-       */
-      getPackInfo: (
-        packName: string
-      ): {
-        metadata: RulePackMetadata;
-        ruleCount: number;
-        priority: number;
-      } | null => {
-        if (packName === DEFAULT_PACK_NAME) {
-          return {
-            metadata: {
-              name: defaultPack.name,
-              version: defaultPack.version,
-              publisher: defaultPack.publisher,
-              description: defaultPack.description,
-              license: defaultPack.license,
-            },
-            ruleCount: allRules.length,
-            priority: 0,
-          };
-        }
-
-        const pack = registeredPacks.get(packName);
-        if (!pack) return null;
-
-        return {
-          metadata: {
-            name: pack.name,
-            version: pack.version,
-            publisher: pack.publisher,
-            description: pack.description,
-            license: pack.license,
-            homepage: pack.homepage,
-          },
-          ruleCount: pack.rules.length,
-          priority: pack.priority,
-        };
-      },
-
-      // ========================================================================
-      // Legacy API (Backward Compatible)
-      // ========================================================================
-
-      /**
-       * @deprecated Use registerRulePack() instead.
-       * Register individual rules (creates an anonymous pack with priority 50).
-       */
-      registerRules: (rules: unknown[]): number => {
-        // SEC-003: Rate limit API calls to prevent DoS
-        if (!apiRateLimiter.check()) {
-          log('Rate limit exceeded for registerRules');
-          return 0;
-        }
-
-        if (!Array.isArray(rules)) {
-          log('Error: registerRules requires an array');
-          return 0;
-        }
-
-        const validRules: IRule[] = [];
-        for (const rule of rules) {
-          if (isValidRule(rule)) {
-            validRules.push(rule);
-          } else {
-            // SEC-005: Sanitize log message to prevent information disclosure
-            const safeRuleId =
-              typeof rule === 'object' && rule !== null && 'id' in rule
-                ? String((rule as Record<string, unknown>).id).slice(0, 50)
-                : 'unknown';
-            log(`Rejected invalid rule: ${safeRuleId} (validation failed)`);
-          }
-        }
-
-        if (validRules.length === 0) {
-          return 0;
-        }
-
-        // Create or update anonymous legacy pack
-        const legacyPackName = '_legacy_rules';
-        const existingPack = registeredPacks.get(legacyPackName);
-        const existingRules = existingPack?.rules ?? [];
-
-        const totalRuleCount = Array.from(registeredPacks.values()).reduce(
-          (sum, p) => sum + p.rules.length,
-          0
-        );
-        if (totalRuleCount + validRules.length > MAX_EXTERNAL_RULES) {
-          log(
-            `Error: Cannot register rules. Would exceed maximum limit (${MAX_EXTERNAL_RULES})`
-          );
-          return 0;
-        }
-
-        registeredPacks.set(legacyPackName, {
-          name: legacyPackName,
-          version: '1.0.0',
-          publisher: 'Legacy',
-          description: 'Rules registered via legacy registerRules() API',
-          priority: 50,
-          rules: [...existingRules, ...validRules],
-        });
-
-        log(`Registered ${validRules.length} rule(s) via legacy API`);
-        rescanActiveEditor();
-        return validRules.length;
-      },
-
-      /**
-       * @deprecated Use registerRulePack() with disables config instead.
-       * Disable rules by ID.
-       */
-      disableRules: (ruleIds: unknown[]): number => {
-        // SEC-003: Rate limit API calls to prevent DoS
-        if (!apiRateLimiter.check()) {
-          log('Rate limit exceeded for disableRules');
-          return 0;
-        }
-
-        if (!Array.isArray(ruleIds)) {
-          log('Error: disableRules requires an array');
-          return 0;
-        }
-
-        let count = 0;
-        for (const id of ruleIds) {
-          if (typeof id === 'string' && id.length > 0) {
-            disabledRuleIds.add(id);
-            count++;
-          }
-        }
-
-        if (count > 0) {
-          log(`Disabled ${count} rule(s) via legacy API`);
-          rescanActiveEditor();
-          rulesTreeProvider.refresh();
-        }
-
-        return count;
-      },
-
-      /**
-       * @deprecated
-       * Re-enable previously disabled rules.
-       */
-      enableRules: (ruleIds: unknown[]): number => {
-        // SEC-003: Rate limit API calls to prevent DoS
-        if (!apiRateLimiter.check()) {
-          log('Rate limit exceeded for enableRules');
-          return 0;
-        }
-
-        if (!Array.isArray(ruleIds)) {
-          log('Error: enableRules requires an array');
-          return 0;
-        }
-
-        let count = 0;
-        for (const id of ruleIds) {
-          if (typeof id === 'string' && disabledRuleIds.has(id)) {
-            disabledRuleIds.delete(id);
-            count++;
-          }
-        }
-
-        if (count > 0) {
-          log(`Enabled ${count} rule(s)`);
-          rescanActiveEditor();
-          rulesTreeProvider.refresh();
-        }
-
-        return count;
-      },
-
-      // ========================================================================
-      // Query API
-      // ========================================================================
-
-      /**
-       * Get list of individually disabled rule IDs (legacy).
-       */
-      getDisabledRules: () => Array.from(disabledRuleIds),
-
-      /**
-       * Get count of total active rules for current vendor.
-       */
-      getActiveRuleCount: () => getAllRules(currentVendor?.id).length,
-
-      /**
-       * Get maximum allowed external rules.
-       */
-      getMaxExternalRules: () => MAX_EXTERNAL_RULES,
-
-      /**
-       * Get the currently detected/configured vendor for the active document.
-       */
-      getCurrentVendor: () => currentVendor?.id ?? null,
-
-      /**
-       * Get list of available vendor IDs.
-       */
-      getAvailableVendors: () => getAvailableVendors(),
-
-      /**
-       * Get list of available vendors with display names.
-       */
-      getAvailableVendorInfo: () => getAvailableVendorInfo(),
-    };
   } catch (error) {
     console.error('SentriFlow: Activation error:', error);
     vscode.window.showErrorMessage('SentriFlow: The extension failed to activate.');
-    return undefined;
+    return;
   }
 }
 

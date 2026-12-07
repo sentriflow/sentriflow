@@ -1844,6 +1844,7 @@ export const CumulusSecretEncryption: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
+  scope: 'config',
   check: judgeWholeConfig('CUM-SEC-001', 'NVUE secret encryption is not disabled.', (ast) => {
     const findings: SecretFinding[] = [];
     walkStatements(ast, (node) => {
@@ -1897,6 +1898,7 @@ export const CumulusSnmpDefaultCommunity: IRule = {
       { type: 'general', label: 'snmp' },
     ],
   },
+  scope: 'config',
   check: judgeWholeConfig('CUM-SNMP-001', 'No SNMP community uses a well-known name.', (ast) => {
     const findings: SecretFinding[] = [];
     walkStatements(ast, (node) => {

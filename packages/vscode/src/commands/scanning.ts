@@ -8,10 +8,10 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import {
-  SchemaAwareParser,
   detectVendorWithConfidence,
   getVendor,
   isValidVendor,
+  scan,
 } from '@sentriflow/core';
 import type { VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
@@ -20,7 +20,7 @@ import { vendorNotice } from '../services/vendorDetection';
 import { NO_EDITOR_TEXT, bulkScanFeedback, scanFeedback } from '../services/scanFeedback';
 import type { BulkScanCounts, ScanFeedback, ScanOutcome } from '../services/scanFeedback';
 import { editorForCommand } from '../services/recentEditor';
-import { getAllRules, getRuleById } from '../services/ruleManager';
+import { getRuleById, ruleSource } from '../services/ruleManager';
 import {
   formatCategory,
   isConfigFile as isConfigFilePath,
@@ -210,27 +210,15 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
       return { kind: 'undetected', reason: detection?.reason ?? 'unknown' };
     }
 
-    // Use SchemaAwareParser for selections (snippets don't benefit from incremental caching)
-    const snippetParser = new SchemaAwareParser({
-      startLine: startLine,
-      source: 'snippet',
+    // A snippet starting at the selection's first line; no suppressions apply
+    const { results } = scan(text, {
       vendor,
+      rules: ruleSource(),
+      engine: state.engine,
+      source: 'snippet',
+      startLine,
+      suppressions: false,
     });
-    const nodes = snippetParser.parse(text);
-
-    // Ensure rule index is up to date (with vendor filtering)
-    const vendorId = vendor.id;
-    if (
-      state.rulesVersion !== state.lastIndexedVersion ||
-      vendorId !== state.lastIndexedVendorId
-    ) {
-      const rules = getAllRules(vendorId);
-      state.engine.buildIndex(rules);
-      state.lastIndexedVersion = state.rulesVersion;
-      state.lastIndexedVendorId = vendorId;
-    }
-
-    const results = state.engine.run(nodes);
 
     const diagnostics: vscode.Diagnostic[] = [];
     let errorCount = 0;
@@ -366,7 +354,7 @@ type BulkFileResult =
 
 /**
  * Scan a single file by URI and add diagnostics.
- * Uses SchemaAwareParser (no incremental caching needed for batch).
+ * Uses core's scan() with its plain parser (no incremental caching for batch).
  * Respects existing suppressions for the file, and the vendor chosen for it.
  * A scanned file reports its findings: rule diagnostics after suppression,
  * every severity. A file whose vendor is not detected, or that is too large,
@@ -403,31 +391,14 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
     return { kind: 'undetected', reason };
   }
 
-  // Parse using SchemaAwareParser (better for batch - no incremental caching needed)
-  const parser = new SchemaAwareParser({ vendor });
-  const nodes = parser.parse(text);
-
-  // Ensure rule index is up to date
-  const vendorId = vendor.id;
-  if (
-    state.rulesVersion !== state.lastIndexedVersion ||
-    vendorId !== state.lastIndexedVendorId
-  ) {
-    const rules = getAllRules(vendorId);
-    state.engine.buildIndex(rules);
-    state.lastIndexedVersion = state.rulesVersion;
-    state.lastIndexedVendorId = vendorId;
-  }
-
-  // Run rules, then drop findings suppressed by inline sentriflow-disable
-  // comments or .sentriflow-suppressions.json
-  const { kept: results } = state.suppressionManager.applyToResults(
-    uri,
-    text,
-    state.engine.run(nodes),
+  // Parse, run the rules, then drop findings suppressed by inline
+  // sentriflow-disable comments or .sentriflow-suppressions.json
+  const { results } = scan(text, {
     vendor,
-    nodes
-  );
+    rules: ruleSource(),
+    engine: state.engine,
+    suppressions: state.suppressionManager.scanOptions(uri),
+  });
 
   // Build diagnostics
   const diagnostics: vscode.Diagnostic[] = [];

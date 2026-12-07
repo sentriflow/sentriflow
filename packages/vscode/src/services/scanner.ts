@@ -1,11 +1,12 @@
 /**
  * Scanner Service
  *
- * Core scanning logic for document validation.
- * Handles incremental parsing, rule execution, and diagnostics generation.
+ * Core scanning logic for document validation: core's scan() with the
+ * incremental parser, then diagnostics generation.
  */
 
 import * as vscode from 'vscode';
+import { scan } from '@sentriflow/core';
 import type { VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { diagnosticCode } from './diagnosticCode';
@@ -22,7 +23,7 @@ import {
   MAX_FILE_SIZE,
   formatCategory,
 } from '../utils/helpers';
-import { getAllRules, getDisabledRulesSet } from './ruleManager';
+import { getDisabledRulesSet, ruleSource } from './ruleManager';
 import {
   clearVendorUndetected,
   markVendorUndetected,
@@ -195,13 +196,17 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     clearVendorUndetected(uri);
     const vendorOption: VendorSchema | 'auto' = resolution.option;
 
-    // Use incremental parser with document URI and version for caching
-    const nodes = state.incrementalParser.parse(
-      uri,
-      text,
-      document.version,
-      vendorOption
-    );
+    // Detect (unless chosen), parse with the incremental parser, run the
+    // rules and drop findings suppressed by inline sentriflow-disable
+    // comments or .sentriflow-suppressions.json. With 'auto', the vendor the
+    // parser keeps for this document stays in use, as the parser would choose.
+    const { results } = scan(text, {
+      vendor: vendorOption === 'auto' ? (state.incrementalParser.getCachedVendor(uri) ?? 'auto') : vendorOption,
+      rules: ruleSource(),
+      engine: state.engine,
+      parse: (t, vendor) => state.incrementalParser.parseDocument(uri, t, document.version, vendor),
+      suppressions: state.suppressionManager.scanOptions(document.uri),
+    });
 
     // Get the vendor that was actually used
     const usedVendor = state.incrementalParser.getCachedVendor(uri);
@@ -224,33 +229,6 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
         }
       }
     }
-
-    // Rebuild rule index when rules or vendor have changed
-    const currentVendorId = state.currentVendor?.id ?? null;
-    if (
-      state.rulesVersion !== state.lastIndexedVersion ||
-      currentVendorId !== state.lastIndexedVendorId
-    ) {
-      const rules = getAllRules(currentVendorId ?? undefined);
-      state.engine.buildIndex(rules);
-      state.lastIndexedVersion = state.rulesVersion;
-      state.lastIndexedVendorId = currentVendorId;
-      if (state.debugMode) {
-        state.outputChannel.appendLine(
-          `[DEBUG] Rule index rebuilt (version ${state.rulesVersion}, vendor: ${currentVendorId ?? 'all'}, ${rules.length} rules)`
-        );
-      }
-    }
-
-    // Run with pre-indexed rules, then drop findings suppressed by inline
-    // sentriflow-disable comments or .sentriflow-suppressions.json
-    const { kept: results } = state.suppressionManager.applyToResults(
-      document.uri,
-      text,
-      state.engine.run(nodes),
-      usedVendor ?? state.currentVendor ?? undefined,
-      nodes
-    );
 
     // Check if this scan is still current (not superseded by newer scan)
     if (state.scanVersions.get(uri) !== currentVersion) {

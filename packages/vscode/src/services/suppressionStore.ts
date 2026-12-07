@@ -2,30 +2,22 @@
  * Shared Suppression File Store
  *
  * Reads and writes `.sentriflow-suppressions.json`, the suppression file the
- * CLI honours in CI, and applies it together with inline
- * `sentriflow-disable*` comments using the same @sentriflow/core functions as
- * the CLI. Free of the vscode API (file access is injected) so it can be unit
- * tested.
+ * CLI honours in CI, and gives a scan its entries for a document, as the CLI
+ * does; core's scan() applies them together with inline `sentriflow-disable*`
+ * comments. Free of the vscode API (file access is injected) so it can be
+ * unit tested.
  */
 
 import { existsSync, lstatSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import {
-  applySuppressions,
   loadSuppressionFile,
-  parseInlineDirectives,
   updateSuppressionFileText,
   SuppressionFileError,
   SUPPRESSION_FILE_NAME,
   escapeSuppressionPath,
 } from '@sentriflow/core';
-import type {
-  ApplySuppressionsResult,
-  ConfigNode,
-  RuleResult,
-  SuppressionFileEntry,
-  VendorSchema,
-} from '@sentriflow/core';
+import type { ScanSuppressions, SuppressionFileEntry } from '@sentriflow/core';
 import {
   canonicalPath,
   matchLineEndings,
@@ -178,32 +170,17 @@ export class SuppressionFileStore {
   }
 
   /**
-   * Applies inline directives (always) and the suppression file's active
-   * entries (when the document lies under the file's directory), exactly as
-   * the CLI does for the same file: both paths are compared after symbolic
-   * links are resolved, so entries name and match real paths.
+   * The suppressions a scan of a document applies: inline directives
+   * (always) and the suppression file's active entries (when the document
+   * lies under the file's directory), exactly as the CLI does for the same
+   * file: both paths are compared after symbolic links are resolved, so
+   * entries name and match real paths.
    */
-  apply(
-    results: RuleResult[],
-    doc: {
-      text: string;
-      vendor?: VendorSchema;
-      /** Parsed AST of `text`, when already available. */
-      ast?: readonly ConfigNode[];
-      absPath?: string;
-      suppressionFile?: string;
-    }
-  ): ApplySuppressionsResult {
-    const inline = doc.vendor
-      ? parseInlineDirectives(doc.text, doc.vendor, { ast: doc.ast })
-      : undefined;
-    let file: SuppressionFileEntry[] | undefined;
-    let filePath: string | undefined;
-    if (doc.suppressionFile && doc.absPath) {
-      filePath = relativeToSuppressionFile(canonicalPath(doc.suppressionFile), canonicalPath(doc.absPath));
-      if (filePath !== undefined) file = this.load(doc.suppressionFile).active;
-    }
-    return applySuppressions(results, { inline, file, filePath, sourceText: doc.text });
+  scanOptions(doc: { absPath?: string; suppressionFile?: string }): ScanSuppressions {
+    if (!doc.suppressionFile || !doc.absPath) return {};
+    const filePath = relativeToSuppressionFile(canonicalPath(doc.suppressionFile), canonicalPath(doc.absPath));
+    if (filePath === undefined) return {};
+    return { file: this.load(doc.suppressionFile).active, filePath };
   }
 }
 

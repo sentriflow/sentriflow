@@ -51,28 +51,21 @@ bun add @sentriflow/core
 The built-in rules (`@sentriflow/rules-default`) are not published to npm; they ship inside `@sentriflow/cli` and the VS Code extension. This example imports them in a checkout of the [sentriflow repository](https://github.com/sentriflow/sentriflow); with only `@sentriflow/core` installed, pass your own rules.
 
 ```typescript
-import { SchemaAwareParser, RuleEngine, detectVendorWithConfidence } from '@sentriflow/core';
-import { getRulesByVendor } from '@sentriflow/rules-default';
+import { scan, RuleSet } from '@sentriflow/core';
+import { allRules } from '@sentriflow/rules-default';
 
 const config = `
 hostname edge1
 !
 interface GigabitEthernet0/1
- ip address 192.168.1.1 255.255.255.0
+ ip address 192.0.2.1 255.255.255.0
  no shutdown
 `;
 
-// Detect the vendor (or pick one with getVendor('cisco-ios'))
-const detected = detectVendorWithConfidence(config);
-if (!detected.vendor) throw new Error(detected.reason);
-
-// Parse the configuration into an AST
-const parser = new SchemaAwareParser({ vendor: detected.vendor });
-const ast = parser.parse(config);
-
-// Run the rules for that vendor
-const engine = new RuleEngine();
-const results = engine.run(ast, getRulesByVendor(detected.vendor.id));
+// Detect the vendor (or pass { vendor: getVendor('cisco-ios') }), parse,
+// run the rules for that vendor and apply inline suppressions
+const { detection, document, results } = scan(config, { rules: new RuleSet(allRules) });
+if (!document) throw new Error(detection.reason);
 
 for (const result of results.filter((r) => !r.passed)) {
   console.log(`${result.level} ${result.ruleId}: ${result.message}`);
@@ -80,6 +73,10 @@ for (const result of results.filter((r) => !r.passed)) {
 ```
 
 ## API Reference
+
+### `scan(text, options): ScanResult`
+
+Detects the vendor (unless `options.vendor` is given), parses, runs the rules of `options.rules` for that vendor and applies suppressions. Returns `{ detection, document, results, suppressed, warnings, directiveWarnings }`; `document` is `null` when no vendor was found. `new RuleSet(rules)` hands out one rule list per vendor; pass one `engine` to many scans to build each vendor's index once. `scanDocument(doc, options)` does the same for a `ConfigDocument` you already hold.
 
 ### `new SchemaAwareParser(options?)` / `parser.parse(configText): ConfigNode[]`
 

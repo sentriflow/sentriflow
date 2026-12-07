@@ -7,9 +7,10 @@
 
 import * as vscode from 'vscode';
 import { compileJsonRule, getAvailableVendors } from '@sentriflow/core';
-import type { IRule } from '@sentriflow/core';
+import type { IRule, RuleSource } from '@sentriflow/core';
 import { allRules, getRulesByVendor } from '@sentriflow/rules-default';
 import { getState } from '../state/context';
+import type { ExtensionState } from '../state/context';
 import { parseCommaSeparated } from '../utils/helpers';
 import {
   CUSTOM_RULES_PACK,
@@ -91,10 +92,9 @@ export function readDisableSources(): DisableSources {
 
   const disabledRules = new Set([
     ...getDisabledRulesSet(),
-    ...state.disabledRuleIds,
   ]);
 
-  const packsOff = new Set(config.get<string[]>('blockedPacks', []));
+  const packsOff = new Set<string>();
   if (!config.get<boolean>('enableDefaultRules', true)) {
     packsOff.add(state.defaultPack.name);
   }
@@ -102,29 +102,10 @@ export function readDisableSources(): DisableSources {
     packsOff.add(CUSTOM_RULES_PACK);
   }
 
-  let all = false;
-  const requestedRules = new Set<string>();
-  const requestedVendors = new Set<string>();
-  for (const pack of state.registeredPacks.values()) {
-    // A pack that is turned off (blockedPacks) makes no requests: they stop
-    // at once when it is blocked and come back when it is unblocked
-    if (!pack.disables || packsOff.has(pack.name)) continue;
-    if (pack.disables.all) all = true;
-    for (const id of pack.disables.rules ?? []) requestedRules.add(id);
-    for (const vendor of pack.disables.vendors ?? []) requestedVendors.add(vendor);
-  }
-
-  // The built-in rules each requested vendor's scans run (some run no common rules)
-  const vendorRuleIds = new Map<string, ReadonlySet<string>>();
-  for (const vendor of requestedVendors) {
-    vendorRuleIds.set(vendor, new Set(getRulesByVendor(vendor).map((rule) => rule.id)));
-  }
-
   return {
     disabledRules,
     packOverrides: normalizePackOverrides(config.get<unknown>('packOverrides', {})),
     packsOff,
-    defaultRequests: { all, rules: requestedRules, vendors: requestedVendors, vendorRuleIds },
     builtInVendors: builtInVendors(),
   };
 }
@@ -184,7 +165,7 @@ export async function updatePackOverride(
  * Change the disabled-rules settings: ids in `change.disable` are added to
  * `customRules.disabledRules` for the Custom Rules pack and to
  * `disabledRules` otherwise; ids in `change.enable` are removed from both
- * lists and from the extension API's list, so an enabled rule really runs.
+ * lists so an enabled rule really runs.
  * Each setting is written at most once. Returns whether anything changed.
  */
 export async function updateRuleIds(
@@ -204,23 +185,15 @@ export async function updateRuleIds(
     changed = (await writeListSetting(key, next)) || changed;
   }
 
-  const state = getState();
-  let apiChanged = false;
-  for (const id of enable) apiChanged = state.disabledRuleIds.delete(id) || apiChanged;
-  if (apiChanged) state.rulesVersion++;
-  return changed || apiChanged;
+  return changed;
 }
 
-/** Ids that packs other than `packName` provide (built-in, registered, custom). */
+/** Ids that packs other than `packName` provide (built-in, custom). */
 function idsOfOtherPacks(packName: string): Set<string> {
   const state = getState();
   const ids = new Set<string>();
   if (packName !== state.defaultPack.name) {
     for (const rule of allRules) ids.add(rule.id);
-  }
-  for (const [name, pack] of state.registeredPacks) {
-    if (name === packName) continue;
-    for (const rule of pack.rules) ids.add(rule.id);
   }
   if (packName !== CUSTOM_RULES_PACK && state.customRulesLoader) {
     for (const rule of state.customRulesLoader.getRulesForDisplay()) ids.add(rule.id);
@@ -269,11 +242,10 @@ export async function writeEnablePlan(packName: string, plan: EnableRulePlan): P
 
 /**
  * Turn a pack's own switch on or off: `enableDefaultRules` for the built-in
- * pack, `customRules.enabled` for custom rules, `blockedPacks` for the others.
- * Turning the built-in or custom pack on also takes its name off a
- * hand-edited `blockedPacks`. The pack's vendor, category and rule switches
- * are left as they are, so off then on is an exact round trip. Returns the
- * settings written (none when nothing changed).
+ * pack and `customRules.enabled` for custom rules. The pack's vendor,
+ * category and rule switches are left as they are, so off then on is an exact
+ * round trip. Returns the settings written (none when nothing changed, and
+ * none for a name that is not one of the two packs).
  */
 export async function setPackSwitch(packName: string, on: boolean): Promise<string[]> {
   const config = vscode.workspace.getConfiguration('sentriflow');
@@ -288,10 +260,6 @@ export async function setPackSwitch(packName: string, on: boolean): Promise<stri
     await config.update(key, on, settingsTarget());
     written.push(key);
   }
-  if (!key || on) {
-    const blocked = updateDisabledRules(config.get<string[]>('blockedPacks', []), [packName], !on);
-    if (await writeListSetting('blockedPacks', blocked)) written.push('blockedPacks');
-  }
   return written;
 }
 
@@ -304,8 +272,7 @@ export async function setPackSwitch(packName: string, on: boolean): Promise<stri
  *
  * Rule resolution order:
  * 1. Default pack rules (priority 0) - filtered by vendor, can be disabled
- * 2. Registered packs sorted by priority (higher wins)
- * 3. Same rule ID: higher priority pack wins
+ * 2. Custom rules (win on a shared rule ID)
  *
  * @param vendorId Optional vendor ID to filter rules. If not provided, returns all rules.
  */
@@ -329,7 +296,6 @@ export function getAllRules(vendorId?: string): IRule[] {
   const rules = selectActiveRules({
     defaultPack: state.defaultPack.name,
     defaultRules: vendorId ? getRulesByVendor(vendorId) : allRules,
-    packs: Array.from(state.registeredPacks.values()),
     customRules,
     sources: readDisableSources(),
     vendorId,
@@ -339,6 +305,47 @@ export function getAllRules(vendorId?: string): IRule[] {
   state.currentRuleMap = new Map(rules.map((r) => [r.id, r]));
 
   return rules;
+}
+
+/** The rule lists scans have been given for one rules version. */
+interface ScanRuleLists {
+  state: ExtensionState;
+  version: number;
+  byVendor: Map<string, readonly IRule[]>;
+  lastVendorId?: string;
+}
+let scanRuleLists: ScanRuleLists | undefined;
+
+const scanRules: RuleSource = {
+  forVendor(vendorId: string): readonly IRule[] {
+    const state = getState();
+    if (scanRuleLists?.state !== state || scanRuleLists.version !== state.rulesVersion) {
+      scanRuleLists = { state, version: state.rulesVersion, byVendor: new Map() };
+    }
+    let rules = scanRuleLists.byVendor.get(vendorId);
+    if (!rules) {
+      rules = getAllRules(vendorId);
+      scanRuleLists.byVendor.set(vendorId, rules);
+      if (state.debugMode) {
+        state.outputChannel.appendLine(
+          `[DEBUG] Rule list built (version ${state.rulesVersion}, vendor: ${vendorId}, ${rules.length} rules)`
+        );
+      }
+    } else if (scanRuleLists.lastVendorId !== vendorId) {
+      // getAllRules sets the rule map; a kept list sets it as getAllRules would
+      state.currentRuleMap = new Map(rules.map((r) => [r.id, r]));
+    }
+    scanRuleLists.lastVendorId = vendorId;
+    return rules;
+  },
+};
+
+/**
+ * The rules scans run: for a vendor, getAllRules(vendor), and the same array
+ * until the rules version changes, so the engine keeps its index per vendor.
+ */
+export function ruleSource(): RuleSource {
+  return scanRules;
 }
 
 /**

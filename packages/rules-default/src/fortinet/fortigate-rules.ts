@@ -3,6 +3,8 @@
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import {
+  defineFact,
+  documentOf,
   equalsIgnoreCase,
   isFeatureEnabled,
   isFeatureDisabled,
@@ -76,13 +78,7 @@ interface BlockIndex {
   anchor: ConfigNode | undefined;
 }
 
-const blockIndexCache = new WeakMap<ConfigNode[], BlockIndex>();
-
-const blockIndexOf = (context: Context | undefined): BlockIndex | undefined => {
-  const ast = context?.getAst?.();
-  if (!ast) return undefined;
-  const cached = blockIndexCache.get(ast);
-  if (cached) return cached;
+const blocksFact = defineFact('fortinet-fortigate/blocks', (doc): BlockIndex => {
   const blocks = new Set<string>();
   let global: ConfigNode | undefined;
   const visit = (node: ConfigNode): void => {
@@ -93,11 +89,11 @@ const blockIndexOf = (context: Context | undefined): BlockIndex | undefined => {
     }
     for (const child of node.children) visit(child);
   };
-  for (const node of ast) visit(node);
-  const index = { blocks, anchor: global };
-  blockIndexCache.set(ast, index);
-  return index;
-};
+  for (const node of doc.roots) visit(node);
+  return { blocks, anchor: global };
+});
+
+const blockIndexOf = (context: Context | undefined): BlockIndex | undefined => documentOf(context)?.memo(blocksFact);
 
 /**
  * Check of a rule that judges a whole block (`blocks[0]`, or any of its

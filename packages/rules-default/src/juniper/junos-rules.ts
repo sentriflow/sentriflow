@@ -2,7 +2,7 @@
 // Juniper JunOS specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
-import { ancestorsOf, equalsIgnoreCase, startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
+import { defineFact, documentOf, equalsIgnoreCase, startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   getChildCommand,
@@ -79,8 +79,8 @@ const idIs = (node: ConfigNode | undefined, name: string): boolean =>
   node !== undefined && equalsIgnoreCase(node.id.trim(), name);
 
 /** The blocks enclosing `node`, outermost first ([] at the top level, or without the AST). */
-const enclosingBlocks = (node: ConfigNode, context: Context | undefined): ConfigNode[] =>
-  ancestorsOf(context?.getAst?.() ?? [], node) ?? [];
+const enclosingBlocks = (node: ConfigNode, context: Context | undefined): readonly ConfigNode[] =>
+  documentOf(context)?.ancestors(node) ?? [];
 
 /** True for a node inside a configuration group (`groups <name> ...`). */
 const inGroup = (node: ConfigNode, context: Context | undefined): boolean =>
@@ -173,9 +173,8 @@ const bgpLocalAsEverywhere = (nodes: readonly ConfigNode[]): boolean => {
 const LOCAL_AS_ADVICE =
   "Juniper's local-as reference advises also setting routing-options autonomous-system, because some BGP features use that number even when the sessions take their AS from local-as.";
 
-/** Top-level nodes with `virtual_root` wrappers opened. */
-const topLevelNodes = (context: Context): ConfigNode[] =>
-  (context.getAst?.() ?? []).flatMap((n) => (n.type === 'virtual_root' ? n.children : [n]));
+/** The device's statements: the document's top-level statements ([] without the AST). */
+const topLevelNodes = (context: Context): readonly ConfigNode[] => documentOf(context)?.topLevel() ?? [];
 
 /**
  * The routing protocols an instance runs: the first word of each statement
@@ -216,42 +215,37 @@ const instanceProtocols = (nodes: readonly ConfigNode[]): Set<string> => {
  */
 interface RoutingOptionsPlace {
   kind: 'main' | 'instance';
-  siblings: ConfigNode[];
+  siblings: readonly ConfigNode[];
   device: boolean;
   /** Instance name for messages: "CUST", "CUST (logical system LS1)". */
   name: string;
-  outer?: ConfigNode[];
+  outer?: readonly ConfigNode[];
   /** "the top-level routing-options" or "the routing-options of logical system LS1". */
   outerLabel: string;
 }
 
 /**
- * Per-run state of the routing-options rules, keyed on the run's Context.
- * This relies on one Context per run: RuleEngine.run builds a new Context for
- * each run and passes that object to every check of the run, over a tree that
- * does not change while the run lasts. A caller that keeps a Context and
- * changes the tree gets the answers for the tree as it was. Each entry is
- * read once per run, so a check costs no more when the device's statements,
+ * State of the routing-options rules, a fact of the document: the memo of
+ * each outer statement list and of each main stanza is filled by the first
+ * check that asks, so a check costs no more when the device's statements,
  * its routing-options stanzas or its routing instances number in thousands.
  */
 interface RoutingRun {
   /** The device's statements (`topLevelNodes`). */
-  topLevel: ConfigNode[];
+  topLevel: readonly ConfigNode[];
   /** Per outer statement list (the device's, a logical system's): whether a routing-options there sets autonomous-system. */
   outerAs: Map<readonly ConfigNode[], boolean>;
   /** Per statement list of a main stanza: what JUN-BGP-002 judges it by. */
   mainBgp: Map<readonly ConfigNode[], MainBgp>;
 }
 
-const routingRuns = new WeakMap<Context, RoutingRun>();
+const newRoutingRun = (topLevel: readonly ConfigNode[]): RoutingRun => ({ topLevel, outerAs: new Map(), mainBgp: new Map() });
+
+const routingRunFact = defineFact('juniper/routing-run', (doc) => newRoutingRun(doc.topLevel()));
 
 const routingRun = (context: Context): RoutingRun => {
-  let run = routingRuns.get(context);
-  if (!run) {
-    run = { topLevel: topLevelNodes(context), outerAs: new Map(), mainBgp: new Map() };
-    routingRuns.set(context, run);
-  }
-  return run;
+  const doc = documentOf(context);
+  return doc ? doc.memo(routingRunFact) : newRoutingRun([]);
 };
 
 const routingInstancesIn = (nodes: readonly ConfigNode[]): ConfigNode[] =>
@@ -576,8 +570,8 @@ export const JunosInterfaceDescription: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     // Only the top-level "interfaces" stanza defines interfaces; nested ones
     // (security zones, protocols) only reference them.
-    const ast = context.getAst?.();
-    if (ast && !ast.includes(node)) {
+    const doc = documentOf(context);
+    if (doc && doc.parentOf(node) !== null) {
       return { passed: true, message: 'Interface references, not definitions.', ruleId: 'JUN-IF-001', nodeId: node.id, level: 'info', loc: node.loc };
     }
 
@@ -1886,8 +1880,8 @@ export const JunosRpkiValidation: IRule = {
     tags: generalTags('bgp', 'rpki', 'origin-validation'),
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const ast = context.getAst?.();
-    if (!ast || !ast.includes(node)) {
+    const doc = documentOf(context);
+    if (!doc || doc.parentOf(node) !== null) {
       return passResult('JUN-BGP-007', node, 'Not the top-level routing-options stanza.');
     }
     // Origin validation matters for routes learned from the Internet: only routers
@@ -1906,7 +1900,7 @@ export const JunosRpkiValidation: IRule = {
         visit(n.children);
       }
     };
-    visit(ast);
+    visit(doc.roots);
     if (!publicPeer) {
       return passResult('JUN-BGP-007', node, 'No eBGP peer in a public AS.');
     }
@@ -2559,6 +2553,7 @@ const junosSecretSpan = (t: readonly string[], own: number, quoted: (i: number) 
  */
 export const JunosSecretStorage: IRule = {
   id: 'JUN-SEC-002',
+  scope: 'config',
   vendor: 'juniper-junos',
   category: 'Authentication',
   metadata: {

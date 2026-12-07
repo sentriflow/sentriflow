@@ -1,7 +1,7 @@
 // packages/core/test/expression-hardening.test.ts
 //
 // Resource limits and helper hardening for JSON-rule `expr` evaluation,
-// declarative rule regexes and the helpers callable from rules.
+// rule regexes and the helpers callable from rules.
 //
 // Every denial-of-service test is bounded: it asserts that a guard trips on a
 // small input, and never runs an unbounded workload.
@@ -31,11 +31,9 @@ import {
 } from '../src/json-rules/HelperRegistry';
 import { compileJsonRule, JsonRuleCompiler } from '../src/json-rules/JsonRuleCompiler';
 import { RuleCompileError } from '../src/json-rules/RuleErrors';
-import type { DeclarativeCheck } from '../src/types/DeclarativeRule';
 import type { JsonCheck } from '../src/json-rules/types';
 import { validateJsonRule } from '../src/json-rules/JsonRuleValidator';
 import { compileRulePattern, testRulePattern, UnsafePatternError } from '../src/json-rules/SafeRegex';
-import { createSandboxedExecutor } from '../src/engine/SandboxedExecutor';
 import {
     aruba,
     cisco,
@@ -353,7 +351,6 @@ describe('Rule regex patterns: length and nested-quantifier guard', () => {
     });
 
     test('rules with unsafe patterns are rejected at load time', () => {
-        const executor = createSandboxedExecutor();
         for (const check of [
             { type: 'match' as const, pattern: '(a+)+$' },
             { type: 'not_match' as const, pattern: '(a+)+$' },
@@ -361,8 +358,6 @@ describe('Rule regex patterns: length and nested-quantifier guard', () => {
         ]) {
             expect(() => compileJsonRule({ id: 'TEST-REDOS-RUN', metadata, check }))
                 .toThrow(/TEST-REDOS-RUN.*unsafe regex/);
-            expect(() => executor.compileRule({ id: 'TEST-DECL-REDOS', metadata, check }))
-                .toThrow(/TEST-DECL-REDOS.*unsafe regex/);
         }
         // Nested inside and/or/not, the path names the failing condition
         expect(() => compileJsonRule({
@@ -379,9 +374,6 @@ describe('Rule regex patterns: length and nested-quantifier guard', () => {
                 .toBe(false);
             expect(() => compileJsonRule({ id: 'TEST-FLAGS', metadata, check: { type: 'match', pattern: 'x', flags } }))
                 .toThrow(RuleCompileError);
-            expect(() => createSandboxedExecutor().compileRule({
-                id: 'TEST-FLAGS', metadata, check: { type: 'match', pattern: 'x', flags },
-            })).toThrow(RuleCompileError);
         }
         expect(compileRulePattern('shutdown', 'imsu').test('SHUTDOWN')).toBe(true);
     });
@@ -395,10 +387,10 @@ describe('Rule regex patterns: length and nested-quantifier guard', () => {
         for (const id of ['snmp-server community public RO', 'snmp-server community public RW', 'snmp-server community PUBLIC RW']) {
             expect(rule.check(fakeNode(id), ctx)).toMatchObject({ passed: false });
         }
-        const executor = createSandboxedExecutor();
-        const decl = executor.compileRule({ id: 'TEST-DECL-CONSECUTIVE', metadata, check: { type: 'match', pattern: 'shutdown' } });
-        expect(decl.check(fakeNode('shutdown'), ctx)).toMatchObject({ passed: true });
-        expect(decl.check(fakeNode('shutdown'), ctx)).toMatchObject({ passed: true });
+        // A matching line passes a not_match rule every time it is judged
+        const passing = compileJsonRule({ id: 'TEST-CONSECUTIVE-PASS', metadata, check: { type: 'not_match', pattern: 'shutdown' } });
+        expect(passing.check(fakeNode('shutdown'), ctx)).toMatchObject({ passed: true });
+        expect(passing.check(fakeNode('shutdown'), ctx)).toMatchObject({ passed: true });
 
         // testRulePattern always tests from the start, even for a stateful regex
         const stateful = /shutdown/g;
@@ -421,12 +413,9 @@ describe('Rule authoring errors fail at load time', () => {
         });
     }
 
-    test('declarative rule: invalid custom expression and unknown check type', () => {
-        const executor = createSandboxedExecutor();
-        expect(() => executor.compileRule({ id: 'TEST-LOAD', metadata, check: { type: 'custom', code: 'process.exit(1)' } }))
+    test('JSON rule: an expression that reaches for the host', () => {
+        expect(() => compileJsonRule({ id: 'TEST-LOAD', metadata, check: { type: 'expr', expr: 'process.exit(1)' } }))
             .toThrow(/TEST-LOAD.*invalid expression/);
-        expect(() => executor.compileRule({ id: 'TEST-LOAD', metadata, check: { type: 'nope' } as unknown as DeclarativeCheck }))
-            .toThrow(/unknown check type 'nope'/);
     });
 });
 
@@ -466,14 +455,14 @@ describe('Aborted evaluations are reported, never passed or failed silently', ()
         });
     }
 
-    const declChecks: [string, DeclarativeCheck][] = [
-        ['custom', { type: 'custom', code: `!(${violation})` }],
-        ['not(custom)', { type: 'not', condition: { type: 'custom', code: violation } }],
-        ['and(custom, contains)', { type: 'and', conditions: [{ type: 'contains', text: 'bgp' }, { type: 'custom', code: violation }] }],
+    // Pass conditions: `not` turns each into the failure condition a JSON rule states
+    const passChecks: [string, JsonCheck][] = [
+        ['not(expr) of a negated expression', { type: 'not', condition: { type: 'expr', expr: `!(${violation})` } }],
+        ['not(and(contains, expr))', { type: 'not', condition: { type: 'and', conditions: [{ type: 'contains', text: 'bgp' }, { type: 'expr', expr: violation }] } }],
     ];
-    for (const [label, check] of declChecks) {
-        test(`declarative ${label} over the budget is aborted`, () => {
-            const rule = createSandboxedExecutor().compileRule({ id: 'TEST-EVADE-DECL', metadata, check });
+    for (const [label, check] of passChecks) {
+        test(`JSON ${label} over the budget is aborted`, () => {
+            const rule = compileJsonRule({ id: 'TEST-EVADE-PASS', metadata, check });
             expectAborted(rule.check(big, ctx), 'resource limit');
         });
     }

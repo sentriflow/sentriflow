@@ -5,10 +5,13 @@ import type { IRule, RuleResult, Context } from '../types/IRule';
 import { toRuleResults } from '../types/IRule';
 import { RuleExecutor } from './RuleExecutor';
 import { buildCiscoIosSymbolTable } from '../symbols/cisco-ios';
-import type { SymbolTable } from '../symbols/types';
 import type { ExecutionOptions } from './RuleExecutor';
 import { ResultMasker } from './secretMask';
 import { selectorText } from './selector';
+import { ConfigDocument, defineFact } from './document';
+
+/** The Cisco IOS symbol table of a configuration (`context.getSymbols()`). */
+const symbolsFact = defineFact('cisco-ios/symbols', (doc) => buildCiscoIosSymbolTable(doc.roots));
 
 /**
  * Index structure for fast rule lookup.
@@ -17,10 +20,14 @@ import { selectorText } from './selector';
 interface RuleIndex {
   /** Rules indexed by first keyword of selector (lowercase) */
   byPrefix: Map<string, IRule[]>;
-  /** Rules with no selector or selectors (global rules that run on all nodes) */
+  /** Rules with no selector or selectors and scope 'node' (global rules that run on all nodes) */
   global: IRule[];
-  /** Rules indexed by exact selector match (lowercase) */
-  exact: Map<string, IRule[]>;
+  /** Rules with scope 'config': each is called once per run, at its anchor */
+  config: IRule[];
+  /** Each rule's place in the indexed rules, for the order of a node's calls; filled only when config-scope rules are indexed */
+  order: Map<IRule, number>;
+  /** Selectors of each indexed rule (`selector` plus `selectors`), in selector form */
+  selectors: Map<IRule, string[]>;
 }
 
 /**
@@ -57,9 +64,13 @@ export interface EngineOptions {
  */
 export class RuleEngine {
   private index: RuleIndex | null = null;
-  /** Selectors of each indexed rule (`selector` plus `selectors`), in selector form. */
-  private selectorsByRule = new Map<IRule, string[]>();
-  private indexedRules: IRule[] = [];
+  /**
+   * The index of every rule array this engine has indexed, held weakly, so
+   * runs that alternate between arrays (one per vendor) do not rebuild. An
+   * array changed in place needs buildIndex() again.
+   */
+  private indexes = new WeakMap<readonly IRule[], RuleIndex>();
+  private indexedRules: readonly IRule[] = [];
   private indexVersion = 0;
   private executor: RuleExecutor | null = null;
   private options: EngineOptions;
@@ -81,19 +92,25 @@ export class RuleEngine {
    *
    * @param rules The rules to index
    */
-  public buildIndex(rules: IRule[]): void {
+  public buildIndex(rules: readonly IRule[]): void {
     this.index = {
       byPrefix: new Map(),
       global: [],
-      exact: new Map(),
+      config: [],
+      order: new Map(),
+      selectors: new Map(),
     };
+    this.indexes.set(rules, this.index);
     this.indexedRules = rules;
     this.indexVersion++;
-    this.selectorsByRule = new Map();
 
     for (const rule of rules) {
+      if (rule.scope === 'config') {
+        this.index.config.push(rule);
+        continue;
+      }
       const selectors = selectorsOf(rule);
-      this.selectorsByRule.set(rule, selectors);
+      this.index.selectors.set(rule, selectors);
       if (selectors.length === 0) {
         // No selector = global rule, runs on everything
         this.index.global.push(rule);
@@ -102,13 +119,6 @@ export class RuleEngine {
 
       const prefixes = new Set<string>();
       for (const selector of selectors) {
-        // Index by exact selector
-        const exactBucket = this.index.exact.get(selector);
-        if (exactBucket) {
-          exactBucket.push(rule);
-        } else {
-          this.index.exact.set(selector, [rule]);
-        }
         prefixes.add(selector.split(/\s+/)[0] ?? selector);
       }
 
@@ -123,6 +133,9 @@ export class RuleEngine {
         }
       }
     }
+    if (this.index.config.length > 0) {
+      rules.forEach((rule, i) => this.index?.order.set(rule, i));
+    }
   }
 
   /**
@@ -130,9 +143,10 @@ export class RuleEngine {
    * Returns a small subset of total rules based on prefix matching.
    *
    * @param node The configuration node to find candidate rules for
+   * @param anchored The config-scope rules anchored at this node
    * @returns Array of rules that may match the node
    */
-  private getCandidateRules(node: ConfigNode): IRule[] {
+  private getCandidateRules(node: ConfigNode, anchored?: readonly IRule[]): readonly IRule[] {
     if (!this.index) {
       return this.indexedRules; // Fallback to all rules if no index
     }
@@ -140,8 +154,12 @@ export class RuleEngine {
     const nodeId = node.id.toLowerCase();
     const nodePrefix = nodeId.split(/\s+/)[0] ?? nodeId;
 
-    // Start with global rules (always run)
-    const candidates: IRule[] = [...this.index.global];
+    // Start with global rules (always run), with the config-scope rules
+    // anchored here among them in rule order
+    const { global, order } = this.index;
+    const candidates: IRule[] = anchored
+      ? [...global, ...anchored].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0))
+      : [...global];
 
     // Add rules matching the node's prefix
     const prefixRules = this.index.byPrefix.get(nodePrefix);
@@ -163,19 +181,29 @@ export class RuleEngine {
    * and errors passed to the executor's onTimeout/onError callbacks are
    * masked by the checked node's secrets.
    *
-   * @param nodes The root nodes of the configuration AST
-   * @param rules Optional rules array - if provided and different from indexed rules, rebuilds index
+   * Rules see the configuration as `context.doc`; `getAst()` returns its
+   * roots, and `getSymbols()` a fact of it, so facts computed in one run are
+   * kept for the next run of the same document.
+   *
+   * @param input The configuration: a document, or the root nodes of a parsed tree (run as `ConfigDocument.of(input)`)
+   * @param rules Optional rules array - if provided and different from indexed rules, switches to its index (built on first use)
    * @param context Optional global context to pass to rules
    * @returns Array of RuleResult objects
    */
   public run(
-    nodes: ConfigNode[],
-    rules?: IRule[],
+    input: ConfigNode[] | ConfigDocument,
+    rules?: readonly IRule[],
     context: Partial<Context> = {}
   ): RuleResult[] {
-    // Rebuild index if rules provided and different
+    // Switch to the rules' index, building it the first time this array is seen
     if (rules && rules !== this.indexedRules) {
-      this.buildIndex(rules);
+      const kept = this.indexes.get(rules);
+      if (kept) {
+        this.index = kept;
+        this.indexedRules = rules;
+      } else {
+        this.buildIndex(rules);
+      }
     }
 
     // If no rules indexed, return empty results
@@ -183,56 +211,103 @@ export class RuleEngine {
       return [];
     }
 
+    const doc = input instanceof ConfigDocument ? input : ConfigDocument.of(input);
+    const nodes = doc.roots;
     const results: RuleResult[] = [];
     /** The node each result was produced for (same index as `results`). */
     const checked: ConfigNode[] = [];
     const masker = new ResultMasker(nodes);
 
-    // Create context once with lazy AST and symbol table getters. The symbol
-    // table is built on the first getSymbols() call and kept for this run.
-    let symbols: SymbolTable | undefined;
+    // One context for the run. The symbol table is a fact of the document:
+    // built on the first getSymbols() call and kept with the document.
     const ruleContext: Context = {
       ...context,
+      doc,
       getAst: () => nodes,
-      getSymbols: () => (symbols ??= buildCiscoIosSymbolTable(nodes)),
+      getSymbols: () => doc.memo(symbolsFact),
     };
+
+    const failed = (rule: IRule, node: ConfigNode, error: unknown): RuleResult => ({
+      passed: false,
+      message: `Rule execution error: ${error instanceof Error ? error.message : String(error)}`,
+      ruleId: rule.id,
+      nodeId: node.id,
+      level: 'error',
+      loc: node.loc,
+    });
+
+    // Config-scope rules, resolved to their anchors once per run. A rule is
+    // called only if the walk reaches its anchor, so an anchor that is not a
+    // node of this document gives no call. An anchor runs like a check (through
+    // the executor when timeout protection is on), and one that throws fails
+    // at the first statement.
+    const first = doc.firstStatement();
+    const anchored = new Map<ConfigNode, IRule[]>();
+    const anchorErrors = new Map<IRule, RuleResult[]>();
+    for (const rule of this.index?.config ?? []) {
+      const { anchor } = rule;
+      let at = anchor ? undefined : first;
+      if (anchor && first) {
+        const find = (): RuleResult[] => {
+          at = anchor(doc);
+          return [];
+        };
+        let failure: RuleResult[] = [];
+        if (this.executor) {
+          const maskLine = (text: string): string => masker.maskForNode(first, text);
+          failure = this.executor.execute({ ...rule, check: find }, first, ruleContext, maskLine);
+        } else {
+          try {
+            find();
+          } catch (error) {
+            failure = [failed(rule, first, error)];
+          }
+        }
+        if (failure.length > 0) {
+          at = first;
+          anchorErrors.set(rule, failure);
+        }
+      }
+      if (at) anchored.set(at, [...(anchored.get(at) ?? []), rule]);
+    }
 
     const visit = (node: ConfigNode): void => {
       // Only check candidate rules, not all rules
-      const candidates = this.getCandidateRules(node);
+      const candidates = this.getCandidateRules(node, anchored.get(node));
 
       // Compared in selector form; the node's own id keeps the text as written.
       const nodeId = selectorText(node.id);
       const maskLine = (text: string): string => masker.maskForNode(node, text);
       for (const rule of candidates) {
-        if (this.matchesSelector(nodeId, rule)) {
-          // Use executor if timeout protection is enabled
-          if (this.executor) {
-            for (const result of this.executor.execute(rule, node, ruleContext, maskLine)) {
+        if (rule.scope === 'config') {
+          const failure = anchorErrors.get(rule);
+          if (failure) {
+            for (const result of failure) {
               results.push(result);
               checked.push(node);
             }
-          } else {
-            // Direct execution without timeout protection. A check may
-            // return one result or one per finding.
-            try {
-              for (const result of toRuleResults(rule.check(node, ruleContext))) {
-                results.push(result);
-                checked.push(node);
-              }
-            } catch (error) {
-              results.push({
-                passed: false,
-                message: `Rule execution error: ${
-                  error instanceof Error ? error.message : String(error)
-                }`,
-                ruleId: rule.id,
-                nodeId: node.id,
-                level: 'error',
-                loc: node.loc,
-              });
+            continue;
+          }
+        } else if (!this.matchesSelector(nodeId, rule) || (rule.at === 'top' && !doc.isTopLevel(node))) {
+          continue;
+        }
+        // Use executor if timeout protection is enabled
+        if (this.executor) {
+          for (const result of this.executor.execute(rule, node, ruleContext, maskLine)) {
+            results.push(result);
+            checked.push(node);
+          }
+        } else {
+          // Direct execution without timeout protection. A check may
+          // return one result or one per finding.
+          try {
+            for (const result of toRuleResults(rule.check(node, ruleContext))) {
+              results.push(result);
               checked.push(node);
             }
+          } catch (error) {
+            results.push(failed(rule, node, error));
+            checked.push(node);
           }
         }
       }
@@ -264,7 +339,7 @@ export class RuleEngine {
    * @returns True if the node matches the rule's selectors
    */
   private matchesSelector(nodeId: string, rule: IRule): boolean {
-    const selectors = this.selectorsByRule.get(rule) ?? selectorsOf(rule);
+    const selectors = this.index?.selectors.get(rule) ?? selectorsOf(rule);
     return selectors.length === 0 || selectors.some((s) => nodeId.startsWith(s));
   }
 
@@ -273,9 +348,9 @@ export class RuleEngine {
    * Useful for determining when to call buildIndex().
    *
    * @param rules The rules to check against
-   * @returns True if the rules differ from the indexed rules
+   * @returns True if the rules differ from the rules of the current index (a run without rules would not use them)
    */
-  public needsReindex(rules: IRule[]): boolean {
+  public needsReindex(rules: readonly IRule[]): boolean {
     return rules !== this.indexedRules;
   }
 
@@ -295,7 +370,6 @@ export class RuleEngine {
     totalRules: number;
     globalRules: number;
     prefixBuckets: number;
-    exactBuckets: number;
     avgRulesPerPrefix: number;
   } {
     if (!this.index) {
@@ -303,7 +377,6 @@ export class RuleEngine {
         totalRules: 0,
         globalRules: 0,
         prefixBuckets: 0,
-        exactBuckets: 0,
         avgRulesPerPrefix: 0,
       };
     }
@@ -318,16 +391,16 @@ export class RuleEngine {
       totalRules: this.indexedRules.length,
       globalRules: this.index.global.length,
       prefixBuckets,
-      exactBuckets: this.index.exact.size,
       avgRulesPerPrefix: prefixBuckets > 0 ? totalPrefixRules / prefixBuckets : 0,
     };
   }
 
   /**
-   * Clear the index and release memory.
+   * Clear the index, and every index kept for other rule arrays, and release memory.
    */
   public clearIndex(): void {
     this.index = null;
+    this.indexes = new WeakMap();
     this.indexedRules = [];
   }
 

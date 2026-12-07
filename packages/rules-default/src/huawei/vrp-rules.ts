@@ -3,6 +3,8 @@
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import {
+  defineFact,
+  documentOf,
   equalsIgnoreCase,
   includesIgnoreCase,
   startsWithIgnoreCase,
@@ -115,6 +117,7 @@ export const NtpRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure NTP using "ntp-service unicast-server <ip-address>" command.',
   },
+  scope: 'config',
   check: judgeOnce((_statements, anchor, context) => {
     // `ntp-service disable` switches NTP off, `undo ntp-service disable` back on (Huawei S9300 configuration
     // guide: NTP is enabled by default; run `ntp-service disable` to not use NTP). The last line decides.
@@ -227,6 +230,7 @@ export const SnmpV3Recommended: IRule = {
       cwe: ['CWE-319'],
     },
   },
+  scope: 'config',
   check: judgeOnce((_statements, anchor, context) => {
     const community = /^(?:snmp-agent\s+)?community\s+(read|write)\s+(?:(?:irreversible-)?cipher\s+)?(\S+)/i;
     // `undo ... community [read|write] [cipher] <name>`: without read or write it removes the name in both.
@@ -1017,6 +1021,7 @@ export const SyslogServerRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure remote syslog server using "info-center loghost <ip-address>" command.',
   },
+  scope: 'config',
   check: judgeOnce((_statements, anchor, context) => {
     const host = '(?!(?:source|transport|ssl-policy)\\b)(?:(?:ipv6|domain)\\s+)?(\\S+)(?:\\s+.*?\\bvpn-instance\\s+(\\S+))?';
     const first = configuredServers(
@@ -1124,20 +1129,13 @@ const subtreeOf = (node: ConfigNode): ConfigNode[] => {
   return out;
 };
 
-const allNodesCache = new WeakMap<ConfigNode[], ConfigNode[]>();
-
-/** Every node of the configuration (or of `fallback` without an AST). */
-const allNodesOf = (context: Context | undefined, fallback: ConfigNode): ConfigNode[] => {
-  const ast = context?.getAst?.();
-  if (!ast) return subtreeOf(fallback);
-  const cached = allNodesCache.get(ast);
-  if (cached) return cached;
-  const nodes = ast.flatMap(subtreeOf);
-  allNodesCache.set(ast, nodes);
-  return nodes;
+/** Every statement of the configuration (or of `fallback` without an AST). */
+const allNodesOf = (context: Context | undefined, fallback: ConfigNode): readonly ConfigNode[] => {
+  const doc = documentOf(context);
+  return doc ? doc.statements() : subtreeOf(fallback);
 };
 
-const matchingCache = new WeakMap<ConfigNode[], Map<string, ConfigNode[]>>();
+const matchingFact = defineFact('huawei-vrp/matching', () => new Map<string, ConfigNode[]>());
 
 /**
  * Every node that passes `test`, found once per configuration and `key` (one
@@ -1149,13 +1147,9 @@ const nodesMatching = (
   key: string,
   test: (node: ConfigNode) => boolean
 ): ConfigNode[] => {
-  const ast = context?.getAst?.();
-  if (!ast) return allNodesOf(context, fallback).filter(test);
-  let byKey = matchingCache.get(ast);
-  if (!byKey) {
-    byKey = new Map();
-    matchingCache.set(ast, byKey);
-  }
+  const doc = documentOf(context);
+  if (!doc) return allNodesOf(context, fallback).filter(test);
+  const byKey = doc.memo(matchingFact);
   let nodes = byKey.get(key);
   if (!nodes) {
     nodes = allNodesOf(context, fallback).filter(test);
@@ -1173,8 +1167,10 @@ const isActiveL3Interface = (node: ConfigNode): boolean =>
   !node.children.some((c) => equalsIgnoreCase(lineOf(c), 'shutdown'));
 
 /** Lines that are direct children of a non-interface node or roots (global settings). */
-const globalLines = (context: Context | undefined, fallback: ConfigNode): ConfigNode[] => {
-  const ast = context?.getAst?.() ?? [fallback];
+const globalLines = (context: Context | undefined, fallback: ConfigNode): ConfigNode[] =>
+  globalLinesIn(context?.getAst?.() ?? [fallback]);
+
+const globalLinesIn = (ast: readonly ConfigNode[]): ConfigNode[] => {
   const out: ConfigNode[] = [];
   const visit = (n: ConfigNode, inInterface: boolean): void => {
     if (!inInterface) out.push(n);
@@ -1185,7 +1181,7 @@ const globalLines = (context: Context | undefined, fallback: ConfigNode): Config
   return out;
 };
 
-const globalMatchingCache = new WeakMap<ConfigNode[], Map<string, ConfigNode[]>>();
+const globalMatchingFact = defineFact('huawei-vrp/global-matching', () => new Map<string, ConfigNode[]>());
 
 /**
  * Global lines (see `globalLines`) that pass `test`, in configuration order,
@@ -1197,12 +1193,7 @@ const globalMatching = (
   key: string,
   test: (node: ConfigNode) => boolean
 ): ConfigNode[] => {
-  const ast = context?.getAst?.();
-  let byKey = ast ? globalMatchingCache.get(ast) : undefined;
-  if (ast && !byKey) {
-    byKey = new Map();
-    globalMatchingCache.set(ast, byKey);
-  }
+  const byKey = documentOf(context)?.memo(globalMatchingFact);
   let nodes = byKey?.get(key);
   if (!nodes) {
     nodes = globalLines(context, fallback).filter(test);
@@ -1241,17 +1232,17 @@ const configuredServers = (
   return [...servers.values()];
 };
 
-const globalTextCache = new WeakMap<ConfigNode[], Set<string>>();
+const globalTextFact = defineFact(
+  'huawei-vrp/global-text',
+  (doc) => new Set(globalLinesIn(doc.roots).map((n) => lineOf(n).toLowerCase()))
+);
 
 /** Whether a global line reads `text` (any case); the lines are read once per configuration. */
 const hasGlobalLine = (context: Context | undefined, fallback: ConfigNode, text: string): boolean => {
-  const textsOf = (): Set<string> => new Set(globalLines(context, fallback).map((n) => lineOf(n).toLowerCase()));
-  const ast = context?.getAst?.();
-  let texts = ast ? globalTextCache.get(ast) : undefined;
-  if (!texts) {
-    texts = textsOf();
-    if (ast) globalTextCache.set(ast, texts);
-  }
+  const doc = documentOf(context);
+  const texts = doc
+    ? doc.memo(globalTextFact)
+    : new Set(globalLines(context, fallback).map((n) => lineOf(n).toLowerCase()));
   return texts.has(text.toLowerCase());
 };
 
@@ -1582,15 +1573,10 @@ interface OspfIndex {
   interfaces: { addresses: number[]; enable?: { process: string; area: string }; authMode?: string }[];
 }
 
-const ospfIndexCache = new WeakMap<ConfigNode[], OspfIndex>();
-
-const ospfIndexOf = (context: Context | undefined, fallback: ConfigNode): OspfIndex => {
-  const ast = context?.getAst?.();
-  const cached = ast ? ospfIndexCache.get(ast) : undefined;
-  if (cached) return cached;
+const buildOspfIndex = (nodes: readonly ConfigNode[]): OspfIndex => {
   const processOfArea = new Map<ConfigNode, string>();
   const interfaces: OspfIndex['interfaces'] = [];
-  for (const node of allNodesOf(context, fallback)) {
+  for (const node of nodes) {
     const ospf = /^ospf\s+(\d+)/i.exec(node.id);
     if (ospf?.[1]) {
       for (const child of node.children) {
@@ -1613,9 +1599,14 @@ const ospfIndexOf = (context: Context | undefined, fallback: ConfigNode): OspfIn
       interfaces.push({ addresses, enable, authMode });
     }
   }
-  const index = { processOfArea, interfaces };
-  if (ast) ospfIndexCache.set(ast, index);
-  return index;
+  return { processOfArea, interfaces };
+};
+
+const ospfIndexFact = defineFact('huawei-vrp/ospf-index', (doc) => buildOspfIndex(doc.statements()));
+
+const ospfIndexOf = (context: Context | undefined, fallback: ConfigNode): OspfIndex => {
+  const doc = documentOf(context);
+  return doc ? doc.memo(ospfIndexFact) : buildOspfIndex(subtreeOf(fallback));
 };
 
 /** Interfaces that run OSPF in `area` (by `ospf enable` or by an area `network` statement). */
@@ -2455,6 +2446,7 @@ export const HuaweiSecretStorage: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
+  scope: 'config',
   check: judgeWholeConfig('HUAWEI-SEC-001', 'No secret is stored in plain text or in a weak form.', (ast) => {
     const findings: SecretFinding[] = [];
     walkStatements(ast, (node) => {

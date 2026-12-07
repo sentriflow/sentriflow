@@ -81,7 +81,7 @@ The SentriFlow icon in the Activity Bar opens four views: **Rules**, **IP Addres
 
 ### Rules
 
-Rules are listed by pack, then by vendor, by category or by framework (see `sentriflow.treeGrouping`). The built-in pack is `sf-default`; packs contributed by other extensions and your custom rules appear beside it.
+Rules are listed by pack, then by vendor, by category or by framework (see `sentriflow.treeGrouping`). The built-in pack is `sf-default`; your custom rules appear beside it as the `Custom Rules` pack.
 
 <!-- rule-sample:start -->
 ```
@@ -99,7 +99,7 @@ Rules are listed by pack, then by vendor, by category or by framework (see `sent
 - Use the inline toggle to enable or disable a pack, a vendor within a pack, a category within a pack or a single rule. A vendor switch applies to files of that vendor: turning off `cisco-ios` stops a rule shared by IOS and NX-OS on IOS files only. A category switch applies to the whole pack, also when you use it under a vendor.
 - Every pack, category and tag node shows the effective state of its rules, whichever way they were turned off (by rule, vendor, category or pack): *enabled*, *disabled* or *partly disabled*. A vendor node, and a category under a vendor node, shows the state for that vendor's files, so a vendor node shows *disabled* when its switch is off even while rules it shares with other vendors still run for them. A partly disabled node offers both **Enable** and **Disable**, and a rule that runs for some of its vendors only is marked `(partly disabled)`.
 - **Enable** turns every rule under the node fully on (on a vendor node, and on a category under a vendor node, for that vendor's files). Enabling one rule under a disabled vendor or category turns that vendor or category back on and adds the group's other fully disabled rules to `sentriflow.disabledRules`, so they stay off. Rules that were off only on that vendor's files, and rules whose id another pack also provides, come back on with it, because `sentriflow.disabledRules` applies to every vendor and every pack. Enabling a rule that is off for another of its vendors turns that vendor back on too. The message says what was turned on, how many rules come back and how many stay off.
-- **Disable** then **Enable** on a pack is a round trip: while a pack is turned off, Enable only turns it back on and keeps its vendor, category and rule switches. Enable on a pack that is on but partly disabled turns all its rules on, including rules disabled one by one. An Enable that cannot turn anything on (for example because another rule pack asks to disable those rules) changes nothing and says why.
+- **Disable** then **Enable** on a pack is a round trip: while a pack is turned off, Enable only turns it back on and keeps its vendor, category and rule switches. Enable on a pack that is on but partly disabled turns all its rules on, including rules disabled one by one. An Enable that cannot turn anything on changes nothing and says why.
 - With `sentriflow.treeGrouping` set to `framework`, the built-in pack lists the frameworks with related rules (NIST Cybersecurity Framework 2.0, PCI DSS v4.0.1), each framework its controls (id and title, after the node's state when it is not enabled), and each control its related rules; a last **No related controls** node holds the pack's other rules. Related controls belong to the built-in rules only, so other packs, and custom rules that reuse a built-in rule's id, list all their rules under **No related controls**. Framework and control nodes have the same **Enable** and **Disable** as other nodes and show the same *enabled*, *disabled* or *partly disabled* state. Disable adds their rules to `sentriflow.disabledRules` (`sentriflow.customRules.disabledRules` for custom rules); Enable turns their rules fully on, as on a vendor or category node. **No related controls** has no toggle; turn those rules on and off one by one or by vendor or category.
 - A rule related to several controls is one rule: disabling it under one control disables it everywhere, and its other controls show *partly disabled*, or *disabled* when it was their only enabled rule. Enabling it under any of them turns it back on.
 - Right-click a rule to copy its id, copy it to your custom rules or view its details.
@@ -120,7 +120,7 @@ Lists the suppressions that apply in the workspace and removes them individually
 
 ### Settings
 
-A form for the common settings: default vendor, opening Problems after a scan, tree grouping, tag options, the IP filter, blocked packs, per-pack vendors and the list of disabled rules. Its pack switches and the Blocked packs field turn packs off and on exactly as **Disable** and **Enable** on the pack in the Rules view do.
+A form for the common settings: default vendor, opening Problems after a scan, tree grouping, tag options, the IP filter, per-pack vendors and the list of disabled rules. Its pack switches turn the built-in rules and your custom rules off and on exactly as **Disable** and **Enable** on the pack in the Rules view do.
 
 The **About** section at the end of the Settings view shows the extension, engine and rule set versions and the number of built-in rules, with a contact address and buttons for the website, the documentation, the GitHub repository, email and **Get Started**.
 
@@ -240,9 +240,8 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 | `sentriflow.defaultVendor` | Vendor used to parse files: `auto` or a vendor id listed under Supported platforms | `auto` |
 | `sentriflow.showVendorInStatusBar` | Show the detected vendor in the status bar | `true` |
 | `sentriflow.revealResultsOnScan` | Open the Problems panel when a scan you start finds issues. Scans that run as you open, edit or save a file never open it | `true` |
-| `sentriflow.enableDefaultRules` | Run the built-in rules; set to `false` to use only custom rules and packs from other extensions | `true` |
+| `sentriflow.enableDefaultRules` | Run the built-in rules; set to `false` to run only your custom rules | `true` |
 | `sentriflow.disabledRules` | Rule ids to disable everywhere | `[]` |
-| `sentriflow.blockedPacks` | Rule packs turned off: their rules and their `disables` requests do not apply. A pack from another extension stays listed as disabled, and **Enable** turns it back on | `[]` |
 | `sentriflow.packOverrides` | Vendors (`disabledVendors`) and categories (`disabledCategories`) turned off per pack; managed from the Rules view, the Settings view and **SentriFlow: Show Rule Packs** | `{}` |
 | `sentriflow.treeGrouping` | Rules view grouping under each pack: `vendor`, `category`, `category-vendor`, `vendor-category` or `framework` (framework, control, then the related rules) | `vendor` |
 | `sentriflow.showTagsSection` | Show the By Tag section in the Rules view | `true` |
@@ -253,7 +252,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 | `sentriflow.customRules.disabledRules` | Custom rule ids to disable | `[]` |
 | `sentriflow.debug` | Write debug output to the SentriFlow output channel | `false` |
 
-When a folder is open, enabling or disabling from the Rules view, the Settings view (pack switches, vendor chips, Blocked packs) or **SentriFlow: Show Rule Packs** writes to the workspace settings. VS Code replaces list settings across user and workspace settings, and the lists inside `sentriflow.packOverrides`, while it merges objects key by key. So a toggle writes the whole list (`disabledRules`, `customRules.disabledRules`, `blockedPacks`) to the workspace settings, including entries from your user settings, or `[]` when it empties a list your user settings still fill. For `packOverrides` it writes every pack's `disabledVendors` and `disabledCategories` in full, with an empty list where it turns on a vendor or category that your user settings still turn off. **Filter by Framework...** and **Filter Tags by Type...** write to the workspace settings when a folder is open, and to your user settings otherwise.
+When a folder is open, enabling or disabling from the Rules view, the Settings view (pack switches, vendor chips) or **SentriFlow: Show Rule Packs** writes to the workspace settings. VS Code replaces list settings across user and workspace settings, and the lists inside `sentriflow.packOverrides`, while it merges objects key by key. So a toggle writes the whole list (`disabledRules`, `customRules.disabledRules`) to the workspace settings, including entries from your user settings, or `[]` when it empties a list your user settings still fill. For `packOverrides` it writes every pack's `disabledVendors` and `disabledCategories` in full, with an empty list where it turns on a vendor or category that your user settings still turn off. **Filter by Framework...** and **Filter Tags by Type...** write to the workspace settings when a folder is open, and to your user settings otherwise.
 
 `sentriflow.disabledRules` also accepts comma-separated ids in one entry:
 
@@ -270,24 +269,9 @@ When a folder is open, enabling or disabling from the Rules view, the Settings v
 - **SentriFlow** shows the scan state and the number of errors or warnings in the active file. Click it to rescan; hover it for a summary with links to common actions.
 - The **vendor** item shows the detected vendor, `(override)` when you chose one for the file, or "Vendor: undetected". Click it to choose a vendor.
 
-## Rule packs from other extensions
+## Custom rules
 
-Other extensions can add rules through the extension's API:
-
-```typescript
-const sentriflow = vscode.extensions.getExtension('sentriflow.sentriflow-vscode');
-const api = sentriflow?.exports;
-
-api?.registerRulePack({
-  name: 'my-rules',
-  version: '1.0.0',
-  publisher: 'My Company',
-  priority: 100,
-  rules: [/* IRule objects */],
-});
-```
-
-The API also provides `unregisterRulePack`, `getRegisteredPacks` and `getPackInfo`. Packs appear in the Rules view and can be turned off there or with `sentriflow.blockedPacks`; a turned-off pack stays listed as disabled, and its rules and `disables` requests stop applying at once. `registerRulePack` returns `true` when the pack is registered, also when `sentriflow.blockedPacks` holds it turned off; its rules do not run until it is enabled, and they count toward the limit of 2,000 rules from other extensions.
+The extension runs the built-in rules and the custom rules loaded from JSON files in the custom rules directory (`~/.sentriflow/rules/*.json`). It does not take rules from other extensions and exports no API. To run a rule pack file, use the [SentriFlow CLI](https://www.npmjs.com/package/@sentriflow/cli), which loads rule pack files.
 
 ## Privacy
 

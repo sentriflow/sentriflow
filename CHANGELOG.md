@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-07
+
+### Breaking
+
+- VS Code: the extension takes no rule packs from other extensions and exports no API; see the extension's changelog.
+- `@sentriflow/core`: the unused declarative rule format is removed (`SandboxedExecutor`, `createSandboxedExecutor`, `DeclarativeRule`, `isDeclarativeRule`, `isDeclarativeCheck` and its check types), together with `MAX_RULES_WITHOUT_INDEX` and `MAX_EXTERNAL_RULES`. `getIndexStats()` no longer reports `exactBuckets`.
+
+### Added
+
+- `@sentriflow/core`: `ConfigDocument`, one object per parsed configuration that computes top-level statements, parents and first-word groups once (`defineFact` adds a rule family's own), reached by rules as `context.doc`.
+- `@sentriflow/core`: rules can set `scope: 'config'` to be called once per configuration, and `at: 'top'` to be called only for top-level statements.
+- `@sentriflow/core`: `scan(text, options)` runs vendor detection, parsing, rules and suppressions in one call; the command line, the playground and the editor use it.
+
+### Changed
+
+- Rules that judge the whole configuration are called once per configuration instead of once per statement, and rule families compute their indexes once per configuration through the document. No finding changes.
+- A multi-file command line scan builds its rule index once per vendor instead of once per file.
+- `RuleEngine` keeps one selector index per rule array it is given, and the document's facts are kept for a root array across runs; a tree changed in place needs to be parsed again.
+- VS Code: scans in the editor, on a selection and from the Explorer use the same pipeline as the command line tool.
+
 ## [0.17.0] - 2026-12-07
 
 ### Breaking

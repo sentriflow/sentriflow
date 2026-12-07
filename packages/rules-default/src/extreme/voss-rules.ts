@@ -2,7 +2,7 @@
 // Extreme Networks VOSS (VSP Operating System Software) specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag } from '@sentriflow/core';
-import { parseInteger, locOf } from '@sentriflow/core';
+import { defineFact, documentOf, parseInteger, locOf } from '@sentriflow/core';
 import {
   isVossVlanCreate,
   getVossVlanId,
@@ -48,8 +48,6 @@ interface VossIndex {
   first: ConfigNode | undefined;
 }
 
-const vossIndexCache = new WeakMap<ConfigNode[], VossIndex>();
-
 const cmdOf = (node: ConfigNode): string => node.id.trim();
 
 /**
@@ -64,13 +62,8 @@ const isBlockHeader = (text: string): boolean =>
 
 const isBlockEnd = (text: string): boolean => /^(exit|end|back)$/i.test(text);
 
-const buildVossIndex = (roots: ConfigNode[]): VossIndex => {
-  const lines: ConfigNode[] = [];
-  const walk = (node: ConfigNode): void => {
-    if (node.type !== 'virtual_root') lines.push(node);
-    for (const child of node.children) walk(child);
-  };
-  for (const root of roots) walk(root);
+const vossIndexFact = defineFact('extreme-voss/index', (doc): VossIndex => {
+  const lines: ConfigNode[] = [...doc.statements()];
   lines.sort((a, b) => a.loc.startLine - b.loc.startLine);
 
   const global: ConfigNode[] = [];
@@ -90,18 +83,9 @@ const buildVossIndex = (roots: ConfigNode[]): VossIndex => {
     }
   }
   return { lines, global, blocks, first: lines[0] };
-};
+});
 
-const vossIndexOf = (context: Context | undefined): VossIndex | undefined => {
-  const roots = context?.getAst?.();
-  if (!roots) return undefined;
-  let index = vossIndexCache.get(roots);
-  if (!index) {
-    index = buildVossIndex(roots);
-    vossIndexCache.set(roots, index);
-  }
-  return index;
-};
+const vossIndexOf = (context: Context | undefined): VossIndex | undefined => documentOf(context)?.memo(vossIndexFact);
 
 /** Splits a VOSS line into words, keeping a double-quoted string as one word. */
 const vossWords = (node: ConfigNode): string[] =>
@@ -157,9 +141,10 @@ const vossFail = (
 });
 
 /**
- * Check of a rule that judges the whole configuration. Such rules have no
- * selector and run on every node; only the first configuration line reports,
- * so the rule reports once. `judge` returns the failures; when there are none
+ * Check of a rule that judges the whole configuration. Such rules have
+ * `scope: 'config'`, so the engine calls them once, at the first configuration
+ * line; the check also reports only there, so a direct call on another node
+ * answers nothing. `judge` returns the failures; when there are none
  * the rule passes with `okMessage`.
  */
 const wholeConfig = (
@@ -177,8 +162,8 @@ const wholeConfig = (
 
 /**
  * Check of a rule that judges the whole configuration and words its own
- * results (passes included). Like wholeConfig, it has no selector and only
- * the first configuration line reports.
+ * results (passes included). Like wholeConfig, the rule has
+ * `scope: 'config'` and only the first configuration line reports.
  */
 const judgedOnce = (judge: (index: VossIndex, anchor: ConfigNode) => RuleResult[]) =>
   (node: ConfigNode, context: Context): RuleCheckResult => {
@@ -255,6 +240,7 @@ export const VossSysNameRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure system name: snmp-server name "<name>"',
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const lines = index.global.filter((l) => {
       const { words } = negatedWords(l);
@@ -297,6 +283,7 @@ export const VossNtpRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Configure an NTP server and enable NTP: ntp server <ip-address> enable; ntp',
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const servers = new Map<string, { on: boolean; node: ConfigNode }>();
     for (const line of index.global) {
@@ -370,6 +357,7 @@ export const VossLoggingRequired: IRule = {
       { type: 'general', label: 'monitoring' },
     ],
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     let sending: { on: boolean; node: ConfigNode } | undefined;
     const hosts = new Map<string, { address?: ConfigNode; enable?: { on: boolean; node: ConfigNode } }>();
@@ -454,6 +442,7 @@ export const VossSshEnabled: IRule = {
       { type: 'general', label: 'management-plane' },
     ],
   },
+  scope: 'config',
   check: judgedOnce((index, anchor) => {
     const ssh = lastExactToggle(index.global, 'ssh');
     if (ssh?.on) return [vossPass('VOSS-SEC-001', ssh.node, 'SSH is enabled.')];
@@ -708,6 +697,7 @@ export const VossSpbmBvid: IRule = {
     owner: 'NetOps',
     remediation: 'Configure SPBM B-VIDs: spbm <instance> b-vid <primary>-<secondary> primary <primary>',
   },
+  scope: 'config',
   check: wholeConfig(
     'VOSS-SPBM-001',
     (index) =>
@@ -786,6 +776,7 @@ export const VossIsisEnabled: IRule = {
     owner: 'NetOps',
     remediation: 'Enable IS-IS globally: router isis enable',
   },
+  scope: 'config',
   check: wholeConfig(
     'VOSS-ISIS-001',
     (index) => (isisBlocks(index).length > 0 ? 'IS-IS is enabled.' : 'IS-IS is not configured.'),
@@ -833,6 +824,7 @@ export const VossIsisSpbm: IRule = {
     owner: 'NetOps',
     remediation: 'Configure SPBM under ISIS: spbm <instance> b-vid <vids> primary <vid>',
   },
+  scope: 'config',
   check: wholeConfig(
     'VOSS-ISIS-002',
     (index) => (isisBlocks(index).length > 0 ? 'ISIS has SPBM configuration.' : 'IS-IS is not configured.'),
@@ -871,6 +863,7 @@ export const VossDvrDomainId: IRule = {
     owner: 'NetOps',
     remediation: 'Configure DVR domain-id: dvr leaf <domain-id> or dvr controller <domain-id>',
   },
+  scope: 'config',
   check: wholeConfig(
     'VOSS-DVR-001',
     (index) =>
@@ -933,6 +926,7 @@ export const VossTelnetDisabled: IRule = {
     },
     tags: VOSS_TAGS('cleartext-transmission', 'management-plane'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-MGMT-001', 'The Telnet server is disabled (VOSS default).', (index) => {
     const telnet = lastToggle(index.global, 'boot config flags telnetd');
     return telnet?.on
@@ -974,6 +968,7 @@ export const VossCliTimeout: IRule = {
     },
     tags: VOSS_TAGS('session-management', 'management-plane'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-MGMT-003', 'CLI idle timeout is 600 seconds or less.', (index, anchor) => {
     const lines = linesMatching(index.global, /^cli\s+timeout\s+\d+/i);
     const last = lines[lines.length - 1];
@@ -1028,6 +1023,7 @@ export const VossWebServerSecure: IRule = {
     },
     tags: VOSS_TAGS('https', 'management-plane'),
   },
+  scope: 'config',
   check: wholeConfig(
     'VOSS-MGMT-004',
     (index) =>
@@ -1081,6 +1077,7 @@ export const VossCentralAuth: IRule = {
     },
     tags: VOSS_TAGS('authentication', 'aaa'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-MGMT-005', 'CLI logins use a RADIUS or TACACS+ server.', (index, anchor) => {
     const radiusServers = linesMatching(index.global, /^radius\s+server\s+host\s+\S+/i).filter(isCliRadiusServer);
     const tacacsServers = linesMatching(index.global, /^tacacs\s+server\s+host\s+\S+/i);
@@ -1173,6 +1170,7 @@ export const VossSnmpv3Required: IRule = {
     },
     tags: VOSS_TAGS('snmp', 'encryption', 'management-plane'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-MGMT-008', 'SNMPv3 users use authentication and privacy.', (index) =>
     linesMatching(index.global, /^snmp-server\s+user\s+\S+/i).flatMap((line) => {
       const { auth, priv } = snmpUserProtocols(line);
@@ -1221,6 +1219,7 @@ export const VossSnmpv1v2cDisabled: IRule = {
     },
     tags: VOSS_TAGS('snmp', 'cleartext-transmission'),
   },
+  scope: 'config',
   check: wholeConfig(
     'VOSS-MGMT-009',
     (index) =>
@@ -1280,6 +1279,7 @@ export const VossPasswordLockout: IRule = {
     },
     tags: VOSS_TAGS('authentication', 'brute-force-protection'),
   },
+  scope: 'config',
   check: wholeConfig(
     'VOSS-MGMT-010',
     'Login lockout applies after at most 5 failed attempts (VOSS default: 3).',
@@ -1325,6 +1325,7 @@ export const VossLoginBanner: IRule = {
     },
     tags: VOSS_TAGS('compliance', 'legal'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-MGMT-011', 'A custom logon banner or message of the day is displayed.', (index, anchor) => {
     const banners = linesMatching(index.global, /^banner\s+\S+/i);
     const firstWord = (line: ConfigNode): string => (vossWords(line)[1] ?? '').toLowerCase();
@@ -1403,6 +1404,7 @@ export const VossDhcpSnooping: IRule = {
     },
     tags: VOSS_TAGS('dhcp-snooping', 'data-plane', 'spoofing-prevention'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-DATA-002', 'DHCP snooping is enabled globally and on VLANs.', (index, anchor) => {
     const global = lastToggle(index.global, 'ip dhcp-snooping enable');
     if (!global?.on) {
@@ -1453,6 +1455,7 @@ export const VossIpSourceGuard: IRule = {
     },
     tags: VOSS_TAGS('ip-source-guard', 'data-plane', 'spoofing-prevention'),
   },
+  scope: 'config',
   check: wholeConfig(
     'VOSS-DATA-003',
     (index) =>
@@ -1500,6 +1503,7 @@ export const VossMacLimitLearning: IRule = {
     },
     tags: VOSS_TAGS('mac-security', 'port-security'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-DATA-004', 'MAC learning is limited on ports.', (index, anchor) => {
     const limited = portInterfaces(index).some((b) => isOn(b.lines, 'mac-security limit-learning enable'));
     return limited
@@ -1564,6 +1568,7 @@ export const VossIsisHelloAuth: IRule = {
     },
     tags: VOSS_TAGS('isis', 'authentication', 'fabric-security'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-ISIS-003', 'IS-IS interfaces authenticate hellos with HMAC.', (index) =>
     index.blocks.flatMap((block) => {
       const enable = lastToggle(block.lines, 'isis enable');
@@ -1620,6 +1625,7 @@ export const VossAutoSenseSecure: IRule = {
     },
     tags: VOSS_TAGS('autosense', 'fabric-security', 'authentication-bypass'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-ISIS-005', 'Auto-sense ports authenticate IS-IS with HMAC, or Auto-sense is off.', (index) => {
     const auth = helloAuthType(index.global, /^auto-sense\s+isis\s+hello-auth\b/i);
     if (auth && HMAC_AUTH.has(auth.type)) return [];
@@ -1664,6 +1670,7 @@ export const VossVrrpCriticalIp: IRule = {
       'Track a critical IP: ip vrrp <id> critical-ip-addr <ip>; ip vrrp <id> critical-ip enable (not with backup-master)',
     tags: VOSS_TAGS('vrrp', 'high-availability'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-HA-001', 'VRRP virtual routers track a critical IP or use backup-master.', (index) =>
     index.blocks.flatMap((block) =>
       linesMatching(block.lines, /^ip\s+vrrp\s+\d+\s+enable$/i).flatMap((line) => {
@@ -1706,6 +1713,7 @@ export const VossSmltVirtualIst: IRule = {
     description: 'SMLT links need a virtual IST to the peer switch.',
     remediation: 'Configure the virtual IST: virtual-ist peer-ip <peer-ip> vlan <vid>',
   },
+  scope: 'config',
   check: wholeConfig('VOSS-HA-002', 'SMLT links have a virtual IST peer, or no SMLT is configured.', (index) => {
     if (linesMatching(index.global, /^virtual-ist\s+peer-ip\s+\S+\s+vlan\s+\d+/i).length > 0) return [];
     return blocksOf(index, /^interface\s+mlt\s+\d+/i).flatMap((block) => {
@@ -1745,6 +1753,7 @@ export const VossSflowEnabled: IRule = {
     remediation: 'Enable sFlow: sflow enable; sflow collector 1 address <ip>',
     tags: VOSS_TAGS('monitoring', 'traffic-analysis'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-LOG-002', 'sFlow is enabled with a collector.', (index, anchor) => {
     const sflow = lastToggle(index.global, 'sflow enable');
     if (!sflow?.on) {
@@ -1780,6 +1789,7 @@ export const VossCliLogging: IRule = {
     },
     tags: VOSS_TAGS('logging', 'audit-trail'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-LOG-003', 'CLI command logging is enabled.', (index, anchor) =>
     isOn(index.global, 'clilog enable')
       ? []
@@ -1816,6 +1826,7 @@ export const VossSnmpLogging: IRule = {
     },
     tags: VOSS_TAGS('logging', 'audit-trail'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-LOG-004', 'SNMP trap logging is enabled.', (index, anchor) =>
     isOn(index.global, 'snmplog enable')
       ? []
@@ -1850,6 +1861,7 @@ export const VossEapolEnabled: IRule = {
     },
     tags: VOSS_TAGS('802.1x', 'network-access-control'),
   },
+  scope: 'config',
   check: wholeConfig('VOSS-NAC-001', 'EAPoL (802.1X) is enabled.', (index, anchor) => {
     if (isOn(index.global, 'eapol enable')) return [];
     const autoPorts = portInterfaces(index).flatMap((block) =>

@@ -10,6 +10,8 @@ export * from './parser/vendors';
 export * from './engine/Runner';
 export * from './engine/RuleExecutor';
 export { ancestorsOf } from './engine/ancestors';
+export { ConfigDocument, defineFact, documentOf, type Fact, type ConfigDocumentInit } from './engine/document';
+export { scan, scanDocument, RuleSet, type RuleSource, type ScanOptions, type ScanResult, type ScanSuppressions } from './scan';
 export { SECRET_MASK, maskSecretText, maskSecretWords, maskSecretParams, secretValueOffset } from './engine/secretMask';
 export type { SecretLineContext } from './engine/secretMask';
 export { isPlaceholderValue } from './sanitize/placeholder-values';
@@ -23,10 +25,6 @@ export * from './errors';
 
 // Pack Provider interface: hosts plug in pack loading from outside core
 export * from './pack-provider';
-
-// SEC-001: Declarative rules (native evaluation; `custom` uses the restricted expression language)
-export * from './types/DeclarativeRule';
-export * from './engine/SandboxedExecutor';
 
 // JSON Rules - third-party rule authoring without TypeScript
 export * from './json-rules';

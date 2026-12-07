@@ -1,13 +1,13 @@
 /**
  * One rule state for every view and for the scan (src/services/ruleState.ts).
  *
- * A rule turned off through one view (vendor, category, rule id, a pack's
- * `disables` request, its pack being off) must look the same from every other
+ * A rule turned off through one view (vendor, category, rule id, its
+ * pack being off) must look the same from every other
  * grouping, and the scan must select rules with the same test.
  */
 import { describe, it, expect } from 'bun:test';
 import { RuleEngine, SchemaAwareParser, getVendor, ruleAppliesToVendor } from '@sentriflow/core';
-import type { IRule, RulePack } from '@sentriflow/core';
+import type { IRule } from '@sentriflow/core';
 import { allRules, getRulesByVendor } from '@sentriflow/rules-default';
 import {
   CUSTOM_RULES_PACK,
@@ -59,7 +59,6 @@ interface SourceOverrides {
   disabledRules?: string[];
   packOverrides?: Record<string, PackOverride>;
   packsOff?: string[];
-  defaultRequests?: { all?: boolean; rules?: string[]; vendors?: string[] };
 }
 
 function sources(o: SourceOverrides = {}): DisableSources {
@@ -67,11 +66,6 @@ function sources(o: SourceOverrides = {}): DisableSources {
     disabledRules: new Set(o.disabledRules ?? []),
     packOverrides: o.packOverrides ?? {},
     packsOff: new Set(o.packsOff ?? []),
-    defaultRequests: {
-      all: o.defaultRequests?.all ?? false,
-      rules: new Set(o.defaultRequests?.rules ?? []),
-      vendors: new Set(o.defaultRequests?.vendors ?? []),
-    },
   };
 }
 
@@ -163,7 +157,7 @@ describe('cross-view state', () => {
     expect(ruleState(E, CUSTOM_RULES_PACK, DEFAULT, sources())).toBe('disabled');
     for (const vendorId of ['cisco-ios', 'juniper-junos', undefined]) {
       expect(
-        selectActiveRules({ defaultPack: DEFAULT, defaultRules: [], packs: [], customRules: [E], sources: sources(), vendorId }),
+        selectActiveRules({ defaultPack: DEFAULT, defaultRules: [], customRules: [E], sources: sources(), vendorId }),
       ).toEqual([]);
     }
   });
@@ -174,48 +168,15 @@ describe('cross-view state', () => {
     expect(groupStateOf([R1, R2, R3], 'Q', DEFAULT, s)).toBe('enabled');
   });
 
-  it("a pack's disables request shows on the built-in pack only", () => {
-    const s = sources({ defaultRequests: { vendors: ['cisco-ios'] } });
-    expect(ruleState(R1, DEFAULT, DEFAULT, s)).toBe('disabled');
-    expect(ruleState(R2, DEFAULT, DEFAULT, s)).toBe('partial');
-    // common rules do not run on IOS files while the request stands
-    expect(ruleState(R3, DEFAULT, DEFAULT, s)).toBe('partial');
-    expect(ruleState(R1, P, DEFAULT, s)).toBe('enabled');
-    const all = sources({ defaultRequests: { all: true } });
-    expect(groupStateOf([R1, R2, R3], DEFAULT, DEFAULT, all)).toBe('disabled');
-    const byId = sources({ defaultRequests: { rules: ['R3'] } });
-    expect(ruleState(R3, DEFAULT, DEFAULT, byId)).toBe('disabled');
-  });
-
-  it("a request for a vendor whose scans run no common rules leaves common rules enabled", () => {
-    const base = sources({ defaultRequests: { vendors: ['aruba-aoscx', 'cisco-ios'] } });
-    const withScans: DisableSources = {
-      ...base,
-      defaultRequests: {
-        ...base.defaultRequests,
-        vendorRuleIds: new Map([
-          ['aruba-aoscx', new Set(['R-ARUBA'])],
-          ['cisco-ios', new Set(['R1', 'R3'])],
-        ]),
-      },
-    };
-    expect(ruleState(R3, DEFAULT, DEFAULT, withScans)).toBe('partial');
-    const arubaOnly: DisableSources = {
-      ...withScans,
-      defaultRequests: { ...withScans.defaultRequests, vendors: new Set(['aruba-aoscx']) },
-    };
-    expect(ruleState(R3, DEFAULT, DEFAULT, arubaOnly)).toBe('enabled');
-  });
-
   it('By Tag state is computed over (rule, pack) pairs', () => {
-    // R1 lives in the built-in pack and in a registered pack X that overrides it
-    const s = sources({ packOverrides: { X: { disabledVendors: ['cisco-ios'] } } });
+    // R1 lives in the built-in pack and in the custom rules, which override it
+    const s = sources({ packOverrides: { [CUSTOM_RULES_PACK]: { disabledVendors: ['cisco-ios'] } } });
     const tag = [
       { rule: R1, pack: DEFAULT },
-      { rule: R1, pack: 'X' },
+      { rule: R1, pack: CUSTOM_RULES_PACK },
     ];
     expect(groupStateOfEntries(tag, DEFAULT, s)).toBe('partial');
-    expect(groupStateOfEntries([{ rule: R1, pack: 'X' }], DEFAULT, s)).toBe('disabled');
+    expect(groupStateOfEntries([{ rule: R1, pack: CUSTOM_RULES_PACK }], DEFAULT, s)).toBe('disabled');
     expect(groupStateOfEntries([], DEFAULT, s)).toBe('enabled');
   });
 
@@ -225,7 +186,7 @@ describe('cross-view state', () => {
 });
 
 describe('selectActiveRules', () => {
-  const base = { defaultPack: DEFAULT, packs: [], customRules: [] };
+  const base = { defaultPack: DEFAULT, customRules: [] };
 
   it('the scan honours every source, for the built-in pack too', () => {
     // The caller narrows the built-in rules to the file's vendor, as getRulesByVendor does
@@ -242,10 +203,6 @@ describe('selectActiveRules', () => {
     expect(select(categoryOff, 'cisco-ios')).toEqual(['R2']);
 
     expect(select(sources({ packsOff: [DEFAULT] }), 'cisco-ios')).toEqual([]);
-
-    const requested = sources({ defaultRequests: { vendors: ['cisco-ios'] } });
-    expect(select(requested, 'cisco-ios')).toEqual([]);
-    expect(select(requested, 'cisco-nxos')).toEqual(['R2', 'R3', 'RC']);
 
     expect(select(sources({ disabledRules: ['R2'] }), 'cisco-nxos')).toEqual(['R3', 'RC']);
   });
@@ -282,30 +239,17 @@ describe('selectActiveRules', () => {
     ).toEqual([]);
   });
 
-  it('registered packs and custom rules follow the same rules', () => {
+  it('custom rules follow the same rules and win over the built-in rule with the same id', () => {
     const X1 = rule('R1', 'cisco-ios', 'A');
-    const X: RulePack = {
-      name: 'X',
-      version: '1.0.0',
-      publisher: 'test',
-      priority: 300,
-      rules: [X1, rule('X2', 'cisco-ios', 'B')],
-    };
-    const xIosOff = sources({ packOverrides: { X: { disabledVendors: ['cisco-ios'] } } });
-    expect(
-      ids(selectActiveRules({ ...base, defaultRules: [], packs: [X], sources: xIosOff, vendorId: 'cisco-ios' })),
-    ).not.toContain('R1');
-    // X's version wins while it runs
-    const selected = selectActiveRules({ ...base, defaultRules: [R1], packs: [X], sources: sources(), vendorId: 'cisco-ios' });
-    expect(selected).toEqual([X1, X.rules[1] as IRule]);
-    // With X's version off, the built-in R1 runs: its own node shows it enabled
-    expect(
-      selectActiveRules({ ...base, defaultRules: [R1], packs: [X], sources: xIosOff, vendorId: 'cisco-ios' }),
-    ).toEqual([R1]);
-    // registered-pack rules for another vendor are not selected
-    expect(
-      selectActiveRules({ ...base, defaultRules: [], packs: [X], sources: sources(), vendorId: 'juniper-junos' }),
-    ).toEqual([]);
+    const xIosOff = sources({ packOverrides: { [CUSTOM_RULES_PACK]: { disabledVendors: ['cisco-ios'] } } });
+    const run = (s: DisableSources, vendorId: string): IRule[] =>
+      selectActiveRules({ ...base, defaultRules: [R1], customRules: [X1], sources: s, vendorId });
+    // The custom version wins while it runs
+    expect(run(sources(), 'cisco-ios')).toEqual([X1]);
+    // With the custom version off, the built-in R1 runs
+    expect(run(xIosOff, 'cisco-ios')).toEqual([R1]);
+    // Custom rules for another vendor are not selected
+    expect(selectActiveRules({ ...base, defaultRules: [], customRules: [X1], sources: sources(), vendorId: 'juniper-junos' })).toEqual([]);
 
     const C1 = rule('C1', undefined, 'A');
     expect(

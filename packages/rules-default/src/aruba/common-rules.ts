@@ -50,6 +50,7 @@ export const SshEnabled: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
+  scope: 'config',
   check: configWide('aoscx', (statements, anchor) => {
     const enabled = statements.find((s) => /^ssh server vrf \S+$/.test(textOf(s)));
     if (enabled) return passAt('ARU-SEC-001', enabled, 'SSH server is enabled on a VRF.');
@@ -198,6 +199,7 @@ export const NtpConfigured: IRule = {
       { type: 'general', label: 'logging' },
     ],
   },
+  scope: 'config',
   check: configWideOn(['aoscx', 'wlc'], (_platform, statements, anchor) => {
     const server = statements.find((s) => NTP_SERVER.test(textOf(s)));
     if (server) return passAt('ARU-NTP-001', server, 'NTP server is configured.');
@@ -224,6 +226,7 @@ export const SntpConfigured: IRule = {
     owner: 'NetOps',
     remediation: 'Add "timesync sntp" and "sntp unicast" so the configured SNTP servers are used.',
   },
+  scope: 'config',
   check: configWide('aosswitch', (statements) => {
     const server = statements.find((s) => SNTP_SERVER.test(textOf(s)));
     if (!server) return [];
@@ -267,6 +270,7 @@ export const LoggingConfigured: IRule = {
       { type: 'general', label: 'audit' },
     ],
   },
+  scope: 'config',
   check: configWideOn(['aoscx', 'aosswitch', 'wlc'], (_platform, statements, anchor) => {
     const server = statements.find((s) => /^logging \S*[.:]/.test(textOf(s)));
     if (server) return passAt('ARU-LOG-001', server, 'Remote syslog server is configured.');
@@ -319,6 +323,7 @@ export const AaaConfigured: IRule = {
       { type: 'general', label: 'aaa' },
     ],
   },
+  scope: 'config',
   check: configWideOn(['aoscx', 'aosswitch', 'wlc'], (platform, statements, anchor) => {
     const remote = statements.find(platform === 'wlc' ? isWlcManagementServerGroup : isRemoteAuthentication);
     if (remote) return passAt('ARU-AAA-001', remote, 'Management logins use a remote authentication server.');

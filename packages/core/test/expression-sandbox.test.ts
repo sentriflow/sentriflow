@@ -1,8 +1,8 @@
 // packages/core/test/expression-sandbox.test.ts
 //
-// Regression tests for JSON-rule `expr` evaluation and declarative `custom`
-// checks. Expressions are interpreted by a restricted grammar; they must never
-// be able to reach host objects, globals, or the Function constructor.
+// Regression tests for JSON-rule `expr` evaluation. Expressions are interpreted
+// by a restricted grammar; they must never be able to reach host objects,
+// globals, or the Function constructor.
 
 import { describe, expect, test, afterEach } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
@@ -14,7 +14,6 @@ import {
     isValidExpression,
     clearExpressionEvaluator,
 } from '../src/json-rules/ExpressionEvaluator';
-import { createSandboxedExecutor } from '../src/engine/SandboxedExecutor';
 import { ExpressionError } from '../src/json-rules/ExpressionInterpreter';
 import { RuleCompileError } from '../src/json-rules/RuleErrors';
 import { compileJsonRule } from '../src/json-rules/JsonRuleCompiler';
@@ -158,11 +157,15 @@ describe('Expression sandbox: escape attempts', () => {
 });
 
 describe('Expression sandbox: host globals are not modified', () => {
-    test('constructing evaluators and executors does not freeze host built-ins', () => {
+    test('constructing evaluators and compiling rules does not freeze host built-ins', () => {
         clearExpressionEvaluator();
         const evaluator = createExpressionEvaluator();
         evaluator.evaluate('node.id.includes("x")', firstNode('interface Gi1'));
-        createSandboxedExecutor();
+        compileJsonRule({
+            id: 'TEST-FROZEN',
+            metadata: { level: 'warning', obu: 'Net', owner: 'Me' },
+            check: { type: 'expr', expr: 'node.id.includes("x")' },
+        });
 
         expect(Object.isFrozen(Object)).toBe(false);
         expect(Object.isFrozen(String)).toBe(false);
@@ -289,47 +292,45 @@ describe('Expression grammar: supported features', () => {
     });
 });
 
-describe('Declarative custom checks (SandboxedExecutor)', () => {
+describe('Expression sandbox: pass conditions written with not', () => {
     const node = firstNode('interface GigabitEthernet1\n switchport mode trunk');
     const ctx = {} as Context;
     const metadata = { level: 'warning' as const, obu: 'Net', owner: 'Me' };
 
-    test('custom code is evaluated with the restricted expression grammar', () => {
-        const executor = createSandboxedExecutor();
-        const rule = executor.compileRule({
+    test('a pass condition is evaluated with the restricted expression grammar', () => {
+        const rule = compileJsonRule({
             id: 'TEST-CUSTOM',
             metadata,
-            check: { type: 'custom', code: 'node.id.includes("Gigabit")' },
+            check: { type: 'not', condition: { type: 'expr', expr: 'node.id.includes("Gigabit")' } },
         });
         expect(rule.check(node, ctx)).toMatchObject({ passed: true });
 
-        const failing = executor.compileRule({
+        const failing = compileJsonRule({
             id: 'TEST-CUSTOM-2',
             metadata,
-            check: { type: 'custom', code: 'node.id.includes("Fast")' },
+            check: { type: 'not', condition: { type: 'expr', expr: 'node.id.includes("Fast")' } },
         });
         expect(failing.check(node, ctx)).toMatchObject({ passed: false });
     });
 
-    test('custom code cannot escape to the host', () => {
-        const executor = createSandboxedExecutor();
-        for (const code of [
+    test('a pass condition cannot escape to the host', () => {
+        for (const expr of [
             `return String['constr'+'uctor']('globalThis.${HOST_PROBE} = 1')()`,
             `String['constr'+'uctor']('globalThis.${HOST_PROBE} = 1')()`,
             `node.id['constr'+'uctor']['constr'+'uctor']('globalThis.${HOST_PROBE} = 1')()`,
         ]) {
-            expect(() => executor.compileRule({
+            expect(() => compileJsonRule({
                 id: 'TEST-CUSTOM-ESCAPE',
                 metadata,
-                check: { type: 'custom', code },
+                check: { type: 'not', condition: { type: 'expr', expr } },
             })).toThrow(RuleCompileError);
             expect(probeReached()).toBe(false);
         }
 
-        const runtime = executor.compileRule({
+        const runtime = compileJsonRule({
             id: 'TEST-CUSTOM-ESCAPE-RUNTIME',
             metadata,
-            check: { type: 'custom', code: 'node[node.params[0]] !== undefined' },
+            check: { type: 'not', condition: { type: 'expr', expr: 'node[node.params[0]] !== undefined' } },
         });
         expect(runtime.check(firstNode(`constructor globalThis.${HOST_PROBE}=1`), ctx))
             .toMatchObject({ passed: false, level: 'error' });

@@ -1,0 +1,276 @@
+// packages/core/src/engine/document.ts
+// One parsed configuration and the facts read from it, each computed once.
+
+import type { ConfigNode } from '../types/ConfigNode';
+import type { Context } from '../types/IRule';
+import type { VendorSchema } from '../parser/VendorSchema';
+import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser';
+import { selectorText } from './selector';
+import { SentriflowError } from '../errors';
+
+/**
+ * A fact of a configuration: a value computed from a {@link ConfigDocument}
+ * on its first request and kept for that document. A fact is identified by
+ * its object, so define it once, at module level; the name (`<family>/<what>`)
+ * is for reading and for {@link ConfigDocument.computedFacts}.
+ */
+export interface Fact<T> {
+  readonly name: string;
+  readonly compute: (doc: ConfigDocument) => T;
+}
+
+/** Defines a fact; read it with `doc.memo(fact)`. */
+export function defineFact<T>(name: string, compute: (doc: ConfigDocument) => T): Fact<T> {
+  return { name, compute };
+}
+
+/** What a parser knows about a configuration besides its tree. */
+export interface ConfigDocumentInit {
+  roots: ConfigNode[];
+  text?: string;
+  vendor?: VendorSchema;
+  inputFormat?: ParseInputFormat;
+  warnings?: readonly ParseWarning[];
+}
+
+/** Where a node was read: its parent (null for a root) and its index in the parent's children (or the roots). */
+interface Link {
+  parent: ConfigNode | null;
+  index: number;
+}
+
+const skipped = (node: ConfigNode): boolean => node.type === 'virtual_root' || node.type === 'comment';
+
+const linksFact = defineFact('document/parents', (doc) => {
+  const links = new Map<ConfigNode, Link>();
+  const stack: ConfigNode[] = [];
+  doc.roots.forEach((root, index) => {
+    links.set(root, { parent: null, index });
+    stack.push(root);
+  });
+  for (let parent = stack.pop(); parent; parent = stack.pop()) {
+    const node = parent;
+    node.children.forEach((child, index) => {
+      links.set(child, { parent: node, index });
+      stack.push(child);
+    });
+  }
+  return links;
+});
+
+// The values the built-in facts hand out are frozen: they are shared by every
+// rule of every run of the document.
+const topLevelFact = defineFact('document/top-level', (doc) =>
+  Object.freeze(
+    doc.roots.flatMap((root) => (root.type === 'virtual_root' ? root.children : [root])).filter((node) => node.type !== 'comment')
+  )
+);
+
+const statementsFact = defineFact('document/statements', (doc) => {
+  const out: ConfigNode[] = [];
+  const stack = [...doc.roots].reverse();
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    if (!skipped(node)) out.push(node);
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      const child = node.children[i];
+      if (child) stack.push(child);
+    }
+  }
+  return Object.freeze(out);
+});
+
+const firstWordsFact = defineFact('document/first-words', (doc) => {
+  const groups = new Map<string, ConfigNode[]>();
+  for (const node of doc.statements()) {
+    const word = selectorText(node.id).split(' ')[0] ?? '';
+    const group = groups.get(word);
+    if (group) group.push(node);
+    else groups.set(word, [node]);
+  }
+  for (const group of groups.values()) Object.freeze(group);
+  return groups;
+});
+
+const NO_WARNINGS: readonly ParseWarning[] = Object.freeze([]);
+
+/** What computing a fact gave: its value, or the error it threw. */
+type Outcome = { value: unknown } | { error: unknown };
+
+/** Lets ancestorsOf read a document's parents again (set in the class body). */
+let dropParents: (doc: ConfigDocument) => void;
+
+/**
+ * The document of each root array. A parser returns a new array for every
+ * text it parses, and a tree is not changed in place after parsing, so a
+ * root array stands for one configuration: a changed configuration is a new
+ * array, and so a new document. A tree changed in place keeps the facts
+ * already computed for it.
+ */
+const documents = new WeakMap<ConfigNode[], ConfigDocument>();
+
+/**
+ * One parsed configuration: its roots, what the parser knew about it, and
+ * the facts read from it. Each fact (the built-in ones below, and any a rule
+ * family defines with {@link defineFact}) is computed on its first request
+ * and kept for the document. Rules reach the engine's document as
+ * `context.doc` (or `documentOf(context)` from a bare context).
+ */
+export class ConfigDocument {
+  private info: Omit<ConfigDocumentInit, 'roots'> = {};
+  private readonly values = new Map<Fact<unknown>, Outcome>();
+  private readonly counts = new Map<string, number>();
+  /** Facts being computed, to refuse a fact that asks for itself. */
+  private readonly pending = new Set<Fact<unknown>>();
+  private lineCache: readonly string[] | undefined;
+
+  static {
+    dropParents = (doc) => {
+      doc.values.delete(linksFact);
+      doc.counts.delete(linksFact.name);
+    };
+  }
+
+  private constructor(readonly roots: ConfigNode[]) {}
+
+  /** The document of a root array, made on its first request (see `documents` for the contract). */
+  static of(roots: ConfigNode[]): ConfigDocument {
+    let doc = documents.get(roots);
+    if (!doc) documents.set(roots, (doc = new ConfigDocument(roots)));
+    return doc;
+  }
+
+  /** The document of `init.roots`, with the other fields of `init` filled in where they are still unset. */
+  static from(init: ConfigDocumentInit): ConfigDocument {
+    const doc = ConfigDocument.of(init.roots);
+    const info = doc.info;
+    info.text ??= init.text;
+    info.vendor ??= init.vendor;
+    info.inputFormat ??= init.inputFormat;
+    info.warnings ??= init.warnings && Object.freeze([...init.warnings]);
+    return doc;
+  }
+
+  get text(): string | undefined {
+    return this.info.text;
+  }
+  get vendor(): VendorSchema | undefined {
+    return this.info.vendor;
+  }
+  get inputFormat(): ParseInputFormat | undefined {
+    return this.info.inputFormat;
+  }
+  get warnings(): readonly ParseWarning[] {
+    return this.info.warnings ?? NO_WARNINGS;
+  }
+
+  /** The text split at line ends (`[]` without text). */
+  lines(): readonly string[] {
+    const text = this.info.text;
+    return text === undefined ? [] : (this.lineCache ??= Object.freeze(text.split(/\r?\n/)));
+  }
+
+  /** The top-level statements: the roots, each virtual root replaced by its children, comment nodes left out. */
+  topLevel(): readonly ConfigNode[] {
+    return this.memo(topLevelFact);
+  }
+
+  firstStatement(): ConfigNode | undefined {
+    return this.topLevel()[0];
+  }
+
+  /** Every node, depth first in document order, without virtual roots and comment nodes. */
+  statements(): readonly ConfigNode[] {
+    return this.memo(statementsFact);
+  }
+
+  /**
+   * The parent of `node`: null for a root, the virtual root for a statement
+   * inside one, undefined for a node that is not in the tree (or no longer
+   * where the tree was read).
+   */
+  parentOf(node: ConfigNode): ConfigNode | null | undefined {
+    const link = this.memo(linksFact).get(node);
+    if (!link) return undefined;
+    const { parent, index } = link;
+    return (parent ? parent.children : this.roots)[index] === node ? parent : undefined;
+  }
+
+  /** The nearest parent that is not a virtual root. */
+  enclosing(node: ConfigNode): ConfigNode | undefined {
+    let parent = this.parentOf(node);
+    while (parent?.type === 'virtual_root') parent = this.parentOf(parent);
+    return parent ?? undefined;
+  }
+
+  /**
+   * The blocks enclosing `node`, outermost first: `[]` for a root, undefined
+   * when the node is not in the tree. Each step checks one slot, so a lookup
+   * costs the depth of the node.
+   */
+  ancestors(node: ConfigNode): readonly ConfigNode[] | undefined {
+    const path: ConfigNode[] = [];
+    for (let current = node; ; ) {
+      const parent = this.parentOf(current);
+      if (parent === undefined) return undefined;
+      if (parent === null) return path.reverse();
+      path.push(parent);
+      current = parent;
+    }
+  }
+
+  /** Whether `node` is one of {@link topLevel}. */
+  isTopLevel(node: ConfigNode): boolean {
+    const parent = this.parentOf(node);
+    if (node.type === 'comment' || parent === undefined) return false;
+    return parent === null ? node.type !== 'virtual_root' : parent.type === 'virtual_root' && this.parentOf(parent) === null;
+  }
+
+  /** The {@link statements} whose first word is `word`, compared in lower case. */
+  byFirstWord(word: string): readonly ConfigNode[] {
+    return this.memo(firstWordsFact).get(word.toLowerCase()) ?? [];
+  }
+
+  /**
+   * The value of `fact` for this document, computed on the first request.
+   * A compute that throws is not run again: later requests throw the same
+   * error. A fact that asks for itself while it is computed fails.
+   */
+  memo<T>(fact: Fact<T>): T {
+    let outcome = this.values.get(fact);
+    if (!outcome) {
+      if (this.pending.has(fact)) throw new SentriflowError('FACT_CYCLE', `Fact ${fact.name} asks for itself`);
+      this.pending.add(fact);
+      try {
+        outcome = { value: fact.compute(this) };
+      } catch (error) {
+        outcome = { error };
+      } finally {
+        this.pending.delete(fact);
+      }
+      this.values.set(fact, outcome);
+      this.counts.set(fact.name, (this.counts.get(fact.name) ?? 0) + 1);
+    }
+    if ('error' in outcome) throw outcome.error;
+    return outcome.value as T;
+  }
+
+  /** How often each fact was computed, by name (1 once computed), as a copy. A test seam. */
+  computedFacts(): ReadonlyMap<string, number> {
+    return new Map(this.counts);
+  }
+}
+
+/**
+ * Reads the parents of a document's tree again, keeping the document and its
+ * other facts (ancestorsOf, on a miss).
+ */
+export function rereadParents(doc: ConfigDocument): void {
+  dropParents(doc);
+}
+
+/** The document of a rule's context: `context.doc`, else the document of `getAst()`, else undefined. */
+export function documentOf(context: Context | undefined): ConfigDocument | undefined {
+  if (context?.doc) return context.doc;
+  const roots = context?.getAst?.();
+  return roots ? ConfigDocument.of(roots) : undefined;
+}

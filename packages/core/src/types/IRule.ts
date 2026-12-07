@@ -2,6 +2,7 @@
 
 import type { ConfigNode } from "./ConfigNode";
 import type { SymbolTable, SymbolTableVendor } from '../symbols/types';
+import type { ConfigDocument } from '../engine/document';
 import { getAvailableVendors } from '../parser/vendors';
 
 /**
@@ -81,9 +82,19 @@ export function toRuleResults(output: RuleCheckResult | null | undefined): RuleR
  */
 export interface Context {
     /**
-     * Lazy getter for the full configuration AST. Only call this if your rule
-     * needs cross-reference validation (e.g., checking if an IP referenced in
-     * OSPF exists on an interface). Simple single-node rules should not use this.
+     * The configuration being checked, with the facts read from it (top-level
+     * statements, parents, first-word groups, and facts defined with
+     * `defineFact`), each computed once per configuration. The engine always
+     * sets it; a check called without the engine reads it through
+     * `documentOf(context)`, which falls back to the document of `getAst()`.
+     */
+    doc?: ConfigDocument;
+
+    /**
+     * Lazy getter for the full configuration AST: the document's `roots`, the
+     * same array on every call. Only call this if your rule needs
+     * cross-reference validation (e.g., checking if an IP referenced in OSPF
+     * exists on an interface). Simple single-node rules should not use this.
      */
     getAst?: () => ConfigNode[];
 
@@ -92,8 +103,8 @@ export interface Context {
      * table of the configuration, i.e. the named objects it defines (ACLs,
      * prefix-lists, route-maps, community/as-path lists, class-maps,
      * policy-maps) and every recognised command that refers to them. The
-     * engine builds it on the first call and returns the same table for the
-     * rest of the run. `vendor` defaults to 'cisco-ios', the only resolver so
+     * engine builds it on the first call, as a fact of the document, and
+     * returns the same table for the document. `vendor` defaults to 'cisco-ios', the only resolver so
      * far; call it only from rules that target that vendor.
      */
     getSymbols?: (vendor?: SymbolTableVendor) => SymbolTable;
@@ -318,6 +329,29 @@ export interface IRule {
      * on every node.
      */
     selectors?: readonly string[];
+
+    /**
+     * Where the engine calls the rule. `'node'` (the default): on every node
+     * its selectors match, or on every node when it has none. `'config'`: once
+     * per run, as `check(anchorNode, context)`, for a rule that judges the
+     * whole configuration. A config-scope rule has no selector and no `at`.
+     */
+    scope?: 'node' | 'config';
+
+    /**
+     * Only with `scope: 'config'`: the node the rule is called at and reports
+     * from. Default: `doc.firstStatement()`. When it returns undefined, or a
+     * node that is not in the document, the rule is not called; when it
+     * throws, the run gets one execution-error result at the first statement.
+     */
+    anchor?: (doc: ConfigDocument) => ConfigNode | undefined;
+
+    /**
+     * `'top'`: call the rule only for the document's top-level statements
+     * (`doc.isTopLevel(node)`: a root, or a statement in a group of top-level
+     * commands), with or without a selector. Not with `scope: 'config'`.
+     */
+    at?: 'top';
 
     /**
      * Optional vendor(s) this rule applies to.

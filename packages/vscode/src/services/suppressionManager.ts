@@ -10,13 +10,7 @@
 
 import * as vscode from 'vscode';
 import { SUPPRESSION_FILE_NAME } from '@sentriflow/core';
-import type {
-  ApplySuppressionsResult,
-  ConfigNode,
-  RuleResult,
-  SuppressionFileEntry,
-  VendorSchema,
-} from '@sentriflow/core';
+import type { ScanSuppressions, SuppressionFileEntry } from '@sentriflow/core';
 
 import {
   ALL_RULES,
@@ -166,20 +160,11 @@ export class SuppressionManager implements vscode.Disposable {
   // -------------------------------------------------------------------------
 
   /**
-   * Splits rule results into kept and suppressed ones using inline
-   * directives and the shared suppression file (same logic as the CLI).
+   * The suppressions a scan of a document applies: inline directives and the
+   * shared suppression file's entries for it (same logic as the CLI).
    */
-  applyToResults(
-    uri: vscode.Uri,
-    text: string,
-    results: RuleResult[],
-    vendor: VendorSchema | undefined,
-    ast?: readonly ConfigNode[]
-  ): ApplySuppressionsResult {
-    return this._store.apply(results, {
-      text,
-      vendor,
-      ast,
+  scanOptions(uri: vscode.Uri): ScanSuppressions {
+    return this._store.scanOptions({
       absPath: uri.fsPath,
       suppressionFile: this.getSuppressionFileFor(uri),
     });

@@ -10,7 +10,7 @@
 // of two layers, not the only one.
 
 import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
-import { isPlaceholderValue, locOf, maskSecretText, scanWordsOpeningEveryQuote } from '@sentriflow/core';
+import { documentOf, isPlaceholderValue, locOf, maskSecretText, scanWordsOpeningEveryQuote } from '@sentriflow/core';
 
 export { maskSecretParams, maskSecretText, SECRET_MASK } from '@sentriflow/core';
 
@@ -115,30 +115,6 @@ export const walkStatements = (
   walk(nodes);
 };
 
-const firstStatements = new WeakMap<ConfigNode[], ConfigNode | null>();
-
-/** First configuration statement (not a comment, not a synthetic wrapper). */
-const firstStatementOf = (ast: ConfigNode[]): ConfigNode | null => {
-  const cached = firstStatements.get(ast);
-  if (cached !== undefined) return cached;
-  let first: ConfigNode | null = null;
-  const find = (nodes: readonly ConfigNode[]): boolean => {
-    for (const node of nodes) {
-      if (node.type === 'comment') continue;
-      if (node.type === 'virtual_root') {
-        if (find(node.children)) return true;
-        continue;
-      }
-      first = node;
-      return true;
-    }
-    return false;
-  };
-  find(ast);
-  firstStatements.set(ast, first);
-  return first;
-};
-
 /** What a judge is told about the configuration it judges. */
 export interface JudgeScope {
   /**
@@ -150,15 +126,16 @@ export interface JudgeScope {
 
 /**
  * Check of a secret storage rule: runs on every node (no selector), judges
- * the whole configuration once at its first statement and returns one failed
- * result per finding, or a single pass at the first statement.
+ * the whole configuration once at its first statement (the document's
+ * `firstStatement()`: not a comment, not a synthetic wrapper) and returns
+ * one failed result per finding, or a single pass at the first statement.
  */
 export const judgeWholeConfig =
   (ruleId: string, passMessage: string, judge: (ast: ConfigNode[], scope: JudgeScope) => SecretFinding[]) =>
   (node: ConfigNode, context: Context): RuleCheckResult => {
-    const ast = context.getAst?.();
-    if (!ast || firstStatementOf(ast) !== node) return [];
-    const findings = judge(ast, { snippet: node.source === 'snippet' });
+    const doc = documentOf(context);
+    if (!doc || doc.firstStatement() !== node) return [];
+    const findings = judge(doc.roots, { snippet: node.source === 'snippet' });
     if (findings.length === 0) {
       // The anchor can itself be a secret line (a type 6 key, a hashed password)
       return { passed: true, message: passMessage, ruleId, nodeId: maskSecretLine(node), level: 'info', loc: locOf(node) };

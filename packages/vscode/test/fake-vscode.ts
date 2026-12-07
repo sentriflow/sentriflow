@@ -64,7 +64,6 @@ const DEFAULTS: Record<string, unknown> = {
   disabledRules: [],
   'customRules.disabledRules': [],
   packOverrides: {},
-  blockedPacks: [],
   enableDefaultRules: true,
   'customRules.enabled': true,
   treeGrouping: 'vendor',

@@ -13,9 +13,10 @@ import {
   loadSuppressionFile,
   formatSuppressionFile,
   getVendor,
+  scan,
   SuppressionFileError,
 } from '@sentriflow/core';
-import type { RuleResult } from '@sentriflow/core';
+import type { IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { readFileSync } from 'fs';
 import {
   SuppressionFileStore,
@@ -144,6 +145,31 @@ function fail(ruleId: string, line: number): RuleResult {
   };
 }
 
+/**
+ * What a scan of `doc` keeps and suppresses, through the call the editor
+ * makes: scan() with the store's options as its suppressions, here with one
+ * whole-configuration rule that reports `results` (Cisco IOS when no vendor
+ * is given).
+ */
+function applyStore(
+  store: SuppressionFileStore,
+  results: RuleResult[],
+  doc: { text: string; vendor?: VendorSchema; absPath?: string; suppressionFile?: string }
+) {
+  const reporter: IRule = {
+    id: 'TEST-REPORTER',
+    scope: 'config',
+    metadata: { level: 'warning', obu: 'test', owner: 'test' },
+    check: () => results,
+  };
+  const out = scan(doc.text, {
+    vendor: doc.vendor ?? getVendor('cisco-ios'),
+    rules: { forVendor: () => [reporter] },
+    suppressions: store.scanOptions(doc),
+  });
+  return { kept: out.results, suppressed: out.suppressed };
+}
+
 describe('SuppressionFileStore', () => {
   test('locate uses the workspace folder root only (like the CLI from that folder)', () => {
     expect(new SuppressionFileStore(memFs(), NOW).locate(ROOT)).toBe(SFILE);
@@ -203,7 +229,7 @@ describe('SuppressionFileStore', () => {
     const store = new SuppressionFileStore(fs, NOW);
     expect(store.load(SFILE).all).toHaveLength(1);
     expect(store.load(SFILE).active).toHaveLength(0);
-    const out = store.apply([fail('NET-1', 0)], {
+    const out = applyStore(store, [fail('NET-1', 0)], {
       text: 'hostname r1',
       absPath: pathJoin(ROOT, 'r1.cfg'),
       suppressionFile: SFILE,
@@ -224,7 +250,7 @@ describe('SuppressionFileStore', () => {
       ]),
     });
     const store = new SuppressionFileStore(fs, NOW);
-    const out = store.apply([fail('NET-1', 2), fail('NET-2', 3), fail('NET-3', 0)], {
+    const out = applyStore(store, [fail('NET-1', 2), fail('NET-2', 3), fail('NET-3', 0)], {
       text,
       vendor: getVendor('cisco-ios'),
       absPath: pathJoin(ROOT, 'configs', 'r1.cfg'),
@@ -237,7 +263,7 @@ describe('SuppressionFileStore', () => {
     ]);
 
     // A document outside the suppression file's directory only gets inline suppressions.
-    const outside = store.apply([fail('NET-2', 3)], {
+    const outside = applyStore(store, [fail('NET-2', 3)], {
       text,
       vendor: getVendor('cisco-ios'),
       absPath: pathJoin('/', 'elsewhere', 'configs', 'r1.cfg'),
@@ -278,8 +304,7 @@ describe('suppress this occurrence on duplicate lines (review)', () => {
     const store = new SuppressionFileStore(fs, NOW);
     store.add(SFILE, lineSuppressionEntry('NET-1', 'r1.cfg', 3, lines[3] ?? '', 'one vty only'));
     const apply = (text: string[], at: number[]) =>
-      store
-        .apply(at.map((l) => fail('NET-1', l)), {
+      applyStore(store, at.map((l) => fail('NET-1', l)), {
           text: text.join('\n'),
           absPath: pathJoin(ROOT, 'r1.cfg'),
           suppressionFile: SFILE,
@@ -491,7 +516,7 @@ describe('SuppressionFileStore with * entries', () => {
     expect(store.add(SFILE, { ...entry, file: '**' })).toBe(true);
     const text = fs.files.get(SFILE) ?? '';
     expect(loadSuppressionFile(text).entries).toEqual([entry, { ...entry, file: '**' }]);
-    const out = store.apply([fail('NET-1', 0), fail('NET-2', 0)], {
+    const out = applyStore(store, [fail('NET-1', 0), fail('NET-2', 0)], {
       text: 'hostname r1',
       absPath: pathJoin(ROOT, 'configs', 'r1.cfg'),
       suppressionFile: SFILE,
@@ -589,7 +614,7 @@ describe('the store with message, expiry and escapes', () => {
     const store = new SuppressionFileStore(fs, NOW);
     expect(store.load(SFILE).all).toHaveLength(1);
     expect(store.load(SFILE).active).toHaveLength(0);
-    const out = store.apply([fail('NET-1', 0), fail('NET-2', 0)], {
+    const out = applyStore(store, [fail('NET-1', 0), fail('NET-2', 0)], {
       text: 'hostname r1',
       absPath: pathJoin(ROOT, 'r1.cfg'),
       suppressionFile: SFILE,

@@ -3,6 +3,7 @@
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
 import {
+  documentOf,
   parseIp,
   parseCidr,
   isMulticastAddress,
@@ -365,27 +366,12 @@ const judgeAddress = (node: ConfigNode, context: Context, form: AddressForm): Ru
   };
 };
 
-const parentMaps = new WeakMap<ConfigNode[], Map<ConfigNode, ConfigNode>>();
-
-/** A node's parent in the parsed configuration (undefined at the top level or without an AST). */
-const parsedParentOf = (context: Context | undefined, node: ConfigNode): ConfigNode | undefined => {
-  const ast = context?.getAst?.();
-  if (!ast) return undefined;
-  let parents = parentMaps.get(ast);
-  if (!parents) {
-    const map = new Map<ConfigNode, ConfigNode>();
-    const walk = (n: ConfigNode): void => {
-      for (const child of n.children) {
-        if (n.type !== 'virtual_root') map.set(child, n);
-        walk(child);
-      }
-    };
-    ast.forEach(walk);
-    parentMaps.set(ast, map);
-    parents = map;
-  }
-  return parents.get(node);
-};
+/**
+ * A node's parent in the parsed configuration, virtual roots skipped
+ * (undefined at the top level, for a node not in the tree, or without an AST).
+ */
+const parsedParentOf = (context: Context | undefined, node: ConfigNode): ConfigNode | undefined =>
+  documentOf(context)?.enclosing(node);
 
 /**
  * Where an `interface` node sits. Cisco-like vendors define interfaces at the

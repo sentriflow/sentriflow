@@ -83,7 +83,7 @@ export class SentriFlowHoverProvider implements vscode.HoverProvider {
       }
 
       // Related controls (decision 0022: related, never an assessment), for
-      // built-in rules only: a custom rule or another extension's rule that
+      // built-in rules only: a custom rule that
       // reuses a mapped id was never checked against the frameworks
       const related = isBuiltInRule(rule) ? relatedControlsMarkdown(this.frameworks.controlsForRule(rule.id)) : undefined;
       if (related !== undefined) {

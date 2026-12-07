@@ -17,7 +17,6 @@ const ruleManager = await import('../src/services/ruleManager');
 const { RulesTreeProvider } = await import('../src/providers/RulesTreeProvider');
 const commands = await import('../src/commands/rules');
 const toggles = await import('../src/commands/ruleToggles');
-const packManager = await import('../src/services/packManager');
 const packsCommands = await import('../src/commands/packs');
 const { SettingsWebviewProvider } = await import('../src/providers/SettingsWebviewProvider');
 const { allRules, getRulesByVendor } = await import('@sentriflow/rules-default');
@@ -30,8 +29,6 @@ const { FILTERED_SCOPE_NOTE, FILTERED_TAG_NOTE } = await import('../src/framewor
 
 const DEFAULT = 'sf-default';
 const defaultPack: RulePack = { name: DEFAULT, version: '0', publisher: '', priority: 0, rules: [] };
-const registeredPacks = new Map<string, RulePack>();
-const disabledRuleIds = new Set<string>();
 let customRules: JsonRule[] = [];
 const customRulesLoader = {
   getRules: (): JsonRule[] => (effective('customRules.enabled') === false ? [] : customRules),
@@ -43,7 +40,6 @@ const FRAMEWORKS = buildFrameworkIndex(bundledFrameworks({ published: true }));
 const tree = new RulesTreeProvider();
 tree.initialize(
   () => defaultPack,
-  () => registeredPacks,
   () => allRules,
   ruleManager.readDisableSources,
   () => customRules,
@@ -51,12 +47,8 @@ tree.initialize(
 );
 const state = {
   defaultPack,
-  registeredPacks,
-  disabledRuleIds,
   currentRuleMap: new Map<string, IRule>(),
   rulesVersion: 0,
-  lastIndexedVersion: -1,
-  lastIndexedVendorId: null,
   outputChannel: { appendLine() {}, show() {} },
   rulesTreeProvider: tree,
   settingsWebviewProvider: { refresh() {} },
@@ -65,7 +57,6 @@ const state = {
   scanVersions: new Map<string, number>(),
   debounceTimers: new Map<string, unknown>(),
   documentVendorOverrides: new Map<string, string>(),
-  // a rule pack's disables prompt counts as already answered
   context: { workspaceState: { get: () => true, update: async () => undefined } },
 };
 initState(state as unknown as ExtensionState);
@@ -84,7 +75,6 @@ const R_SHARED = find(
   (r) => Array.isArray(r.vendor) && r.vendor.includes('cisco-ios') && r.vendor.includes('cisco-nxos'),
   'an IOS and NX-OS rule',
 );
-const R_COMMON = find(allRules, (r) => r.vendor === 'common' || r.vendor === undefined, 'a common rule');
 
 type Item = RuleTreeItemType;
 
@@ -107,21 +97,19 @@ const scanIds = (vendor: string): string[] => scan(vendor).map((r) => r.id);
 const warnings = (): string[] => messages.filter((m) => m.kind === 'warning').map((m) => m.text);
 const infos = (): string[] => messages.filter((m) => m.kind === 'info').map((m) => m.text);
 
-function rule(id: string, vendor: IRule['vendor'], category: string, tag?: string): IRule {
+/** A custom JSON rule (the one source of rules besides the built-in pack). */
+function custom(id: string, vendor: string | string[], category: string): JsonRule {
   return {
     id,
-    selector: 'hostname',
     vendor,
     category,
-    metadata: { level: 'warning', obu: 't', owner: 't', ...(tag ? { tags: [{ type: 'security', label: tag }] } : {}) },
-    check: () => ({ passed: true, message: '', ruleId: id, nodeId: '', level: 'info' }),
-  };
+    metadata: { level: 'warning', obu: 't', owner: 't' },
+    check: { type: 'match', pattern: 'zz' },
+  } as JsonRule;
 }
 
 beforeEach(() => {
   resetFake();
-  registeredPacks.clear();
-  disabledRuleIds.clear();
   customRules = [];
   tree.refresh();
 });
@@ -202,17 +190,6 @@ describe('settings scopes', () => {
     expect(scopes.workspace).toEqual({});
   });
 
-  it('the rule-pack warning appears only when a pack request names the rule', async () => {
-    registeredPacks.set('Asker', { name: 'Asker', version: '1', publisher: 't', priority: 10, rules: [], disables: { rules: [R_IOS.id] } });
-    scopes.user['disabledRules'] = [R_IOS2.id];
-    await commands.cmdEnableTreeItem(ruleNode(R_IOS2.id, 'cisco-ios'));
-    expect(warnings()).toEqual([]);
-    messages.length = 0;
-    await commands.cmdEnableTreeItem(ruleNode(R_IOS.id, 'cisco-ios'));
-    expect(warnings().length).toBe(1);
-    expect(warnings()[0]).toContain("'Asker'");
-    expect(infos()).toEqual([]);
-  });
 });
 
 describe('pack nodes show their rules', () => {
@@ -289,38 +266,17 @@ describe('vendor switches', () => {
     expect(scopes.workspace).toEqual({});
   });
 
-  it("common rules are not partly disabled by a request for a vendor whose scans skip them", () => {
-    expect(getRulesByVendor('aruba-aoscx').some((r) => r.id === R_COMMON.id)).toBe(false);
-    registeredPacks.set('Asker', { name: 'Asker', version: '1', publisher: 't', priority: 10, rules: [], disables: { vendors: ['aruba-aoscx'] } });
-    expect(ruleNode(R_COMMON.id, 'common').state).toBe('enabled');
-    registeredPacks.set('Asker', { name: 'Asker', version: '1', publisher: 't', priority: 10, rules: [], disables: { vendors: ['cisco-ios'] } });
-    expect(ruleNode(R_COMMON.id, 'common').state).toBe('partial');
-    // the common vendor node holds rules for every vendor: partly disabled too
-    expect(vendorNode('common').state).toBe('partial');
-    expect(scanIds('cisco-ios')).not.toContain(R_COMMON.id);
-  });
-
-  it('a vendor node of a registered pack turns its common switch on when its rules need it', async () => {
-    const both = rule('X-BOTH', ['cisco-ios', 'common'], 'A');
-    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [both] });
-    scopes.workspace['packOverrides'] = { X: { disabledVendors: ['common'] } };
-    expect(vendorNode('cisco-ios', 'X').state).toBe('disabled');
-    await commands.cmdEnableTreeItem(vendorNode('cisco-ios', 'X'));
+  it('a vendor node of the custom rules turns its common switch on when its rules need it', async () => {
+    customRules = [custom('X-BOTH', ['cisco-ios', 'common'], 'A')];
+    scopes.workspace['packOverrides'] = { 'Custom Rules': { disabledVendors: ['common'] } };
+    expect(vendorNode('cisco-ios', 'Custom Rules').state).toBe('disabled');
+    await commands.cmdEnableTreeItem(vendorNode('cisco-ios', 'Custom Rules'));
     expect(effective('packOverrides')).toEqual({});
     expect(scanIds('cisco-ios')).toContain('X-BOTH');
   });
 });
 
 describe('every disable source reaches the tree and the scan', () => {
-  it('ids disabled through the extension API', async () => {
-    disabledRuleIds.add(R_IOS.id);
-    expect(ruleNode(R_IOS.id, 'cisco-ios').state).toBe('disabled');
-    expect(scanIds('cisco-ios')).not.toContain(R_IOS.id);
-    await commands.cmdEnableTreeItem(ruleNode(R_IOS.id, 'cisco-ios'));
-    expect(disabledRuleIds.has(R_IOS.id)).toBe(false);
-    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
-  });
-
   it('customRules.enabled and the custom rules lists', () => {
     customRules = [
       { id: 'CUST-1', vendor: 'cisco-ios', category: 'A', metadata: { level: 'warning', obu: 't', owner: 't' }, check: { type: 'match', pattern: 'zz' } },
@@ -346,20 +302,6 @@ describe('every disable source reaches the tree and the scan', () => {
     expect(ruleManager.getAllRules().map((r) => r.id)).not.toContain('CUST-EMPTY');
   });
 
-  it('By Tag rules carry their own pack', () => {
-    const tagged = find(iosOnly, (r) => (r.metadata.tags?.length ?? 0) > 0, 'a tagged IOS rule');
-    const tag = tagged.metadata.tags?.[0]?.label ?? '';
-    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule(tagged.id, 'cisco-ios', 'A', tag)] });
-    scopes.workspace['packOverrides'] = { X: { disabledVendors: ['cisco-ios'] } };
-    tree.refresh();
-    const section = find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag');
-    const tagNode = find(tree.getChildren(section), (n) => n.tagId === tag, `tag ${tag}`);
-    expect(tagNode.state).toBe('partial');
-    const items = tree.getChildren(tagNode).filter((n) => n.rule?.id === tagged.id);
-    expect(find(items, (n) => n.packName === 'X', 'X item').state).toBe('disabled');
-    expect(find(items, (n) => n.packName === DEFAULT, 'built-in item').state).toBe('enabled');
-  });
-
   it('Enable on a category under a vendor turns on only that vendor and category', async () => {
     const category = String(R_IOS.category);
     const otherCategory = find(iosOnly, (r) => String(r.category) !== category, 'an IOS rule in another category');
@@ -371,14 +313,15 @@ describe('every disable source reaches the tree and the scan', () => {
   });
 });
 
-describe('rule ids shared between packs', () => {
-  it('re-enabling a built-in rule never keeps another pack’s rule of the same id off', async () => {
-    const xVersion = rule(R_IOS2.id, 'cisco-ios', 'X-Cat');
-    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [xVersion] });
+describe('rule ids shared between the built-in and custom rules', () => {
+  it('re-enabling a built-in rule never keeps a custom rule of the same id off', async () => {
+    customRules = [custom(R_IOS2.id, 'cisco-ios', 'X-Cat')];
     await commands.cmdDisableTreeItem(vendorNode('cisco-ios'));
-    expect(scan('cisco-ios')).toContain(xVersion);
+    const custom2 = (): IRule | undefined => scan('cisco-ios').find((r) => r.id === R_IOS2.id);
+    expect(custom2()).toBeDefined();
+    expect(allRules.includes(custom2() as IRule)).toBe(false);
     await commands.cmdEnableTreeItem(ruleNode(R_IOS.id, 'cisco-ios'));
-    expect(scan('cisco-ios')).toContain(xVersion);
+    expect(allRules.includes(custom2() as IRule)).toBe(false);
     const kept = effective('disabledRules');
     expect(Array.isArray(kept) && kept.includes(R_IOS2.id)).toBe(false);
   });
@@ -438,51 +381,19 @@ describe('pack Enable', () => {
     expect(infos()).toEqual(['SentriFlow: Default rules disabled', "SentriFlow: Pack 'sf-default' enabled"]);
   });
 
-  it('Enable writes nothing when a rule pack asks to disable every built-in rule', async () => {
-    registeredPacks.set('Asker', { name: 'Asker', version: '1', publisher: 't', priority: 10, rules: [], disables: { all: true } });
-    scopes.user['disabledRules'] = [R_IOS.id];
-    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['juniper-junos'] } };
+  it('a pack that is already disabled says so and writes nothing', async () => {
     scopes.workspace['enableDefaultRules'] = false;
     const before = JSON.stringify(scopes);
-    await commands.cmdEnableTreeItem(packNode());
+    await toggles.disableNode({ itemType: 'pack', packName: DEFAULT });
     expect(JSON.stringify(scopes)).toBe(before);
-    expect(infos()).toEqual([]);
-    expect(warnings()).toHaveLength(1);
-    expect(warnings()[0]).toContain("'Asker'");
-    // and with the pack switch on
-    delete scopes.workspace['enableDefaultRules'];
-    messages.length = 0;
-    await commands.cmdEnableTreeItem(packNode());
-    expect(scopes.workspace['packOverrides']).toEqual({ [DEFAULT]: { disabledVendors: ['juniper-junos'] } });
-    expect(infos()).toEqual([]);
-  });
-
-  it('a registered pack already blocked says so and writes nothing', async () => {
-    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule('X-1', 'cisco-ios', 'A')] });
-    scopes.workspace['blockedPacks'] = ['X'];
-    const before = JSON.stringify(scopes);
-    await toggles.disableNode({ itemType: 'pack', packName: 'X' });
-    expect(JSON.stringify(scopes)).toBe(before);
-    expect(infos()).toEqual(["SentriFlow: Pack 'X' is already disabled"]);
-    await toggles.enableNode({ itemType: 'pack', packName: 'X' });
-    expect(effective('blockedPacks')).toEqual([]);
-    expect(scanIds('cisco-ios')).toContain('X-1');
+    expect(infos()).toEqual(["SentriFlow: Pack 'sf-default' is already disabled"]);
+    await toggles.enableNode({ itemType: 'pack', packName: DEFAULT });
+    expect(effective('enableDefaultRules')).toBe(true);
+    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
   });
 });
 
 describe('Enable that cannot turn anything on', () => {
-  it('a rule a rule pack asks to disable: nothing is written, the vendor stays off', async () => {
-    registeredPacks.set('Asker', { name: 'Asker', version: '1', publisher: 't', priority: 10, rules: [], disables: { rules: [R_IOS.id] } });
-    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-ios'] } };
-    const before = JSON.stringify(scopes);
-    await commands.cmdEnableTreeItem(ruleNode(R_IOS.id, 'cisco-ios'));
-    expect(JSON.stringify(scopes)).toBe(before);
-    expect(infos()).toEqual([]);
-    expect(warnings()).toEqual([
-      "SentriFlow: 1 built-in rule stays off because the rule pack 'Asker' asks to disable it. Disable that pack to run it.",
-    ]);
-  });
-
   it('a vendor under a switched-off pack: nothing is written, the pack is named', async () => {
     await commands.cmdDisableTreeItem(vendorNode('cisco-ios'));
     await commands.cmdDisableTreeItem(packNode());
@@ -517,16 +428,16 @@ describe('categories under a vendor node', () => {
   });
 });
 
-describe('registered packs whose ids are built-in', () => {
-  it('enabling a rule in pack X never keeps a built-in id off', async () => {
-    const xOwn = rule('X-OWN', 'cisco-ios', 'A');
-    const xMirror = rule(R_IOS2.id, 'cisco-ios', 'A');
-    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [xOwn, xMirror] });
-    scopes.workspace['packOverrides'] = { X: { disabledVendors: ['cisco-ios'] } };
+describe('custom rules whose ids are built-in', () => {
+  it('enabling a custom rule never keeps a built-in id off', async () => {
+    const xOwn = custom('X-OWN', 'cisco-ios', 'A');
+    const xMirror = custom(R_IOS2.id, 'cisco-ios', 'A');
+    customRules = [xOwn, xMirror];
+    scopes.workspace['packOverrides'] = { 'Custom Rules': { disabledVendors: ['cisco-ios'] } };
     expect(scan('cisco-ios')).toContain(R_IOS2);
-    await commands.cmdEnableTreeItem(ruleNode('X-OWN', 'cisco-ios', 'X'));
+    await commands.cmdEnableTreeItem(ruleNode('X-OWN', 'cisco-ios', 'Custom Rules'));
     expect(effective('disabledRules')).toEqual([]);
-    expect(scan('cisco-ios')).toContain(xMirror);
+    expect(allRules.includes(scan('cisco-ios').find((r) => r.id === R_IOS2.id) as IRule)).toBe(false);
     expect(infos()[0]).toBe("SentriFlow: Rule 'X-OWN' enabled - vendor 'cisco-ios' enabled, 1 other rule comes back with it");
   });
 });
@@ -543,8 +454,7 @@ describe('rule and vendor scope', () => {
   });
 
   it('a vendor node Enable warns only about rules still off for its own files', async () => {
-    registeredPacks.set('Asker', { name: 'Asker', version: '1', publisher: 't', priority: 10, rules: [], disables: { vendors: ['cisco-nxos'] } });
-    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-ios'] } };
+    scopes.workspace['packOverrides'] = { [DEFAULT]: { disabledVendors: ['cisco-ios', 'cisco-nxos'] } };
     await commands.cmdEnableTreeItem(vendorNode('cisco-ios'));
     expect(vendorNode('cisco-ios').state).toBe('enabled');
     // shared IOS and NX-OS rules stay off on NX-OS files, which this node does not show
@@ -554,61 +464,7 @@ describe('rule and vendor scope', () => {
   });
 });
 
-describe('blocked packs and their requests', () => {
-  const asker = (disables: RulePack['disables']): RulePack => ({
-    name: 'Asker',
-    version: '1',
-    publisher: 't',
-    priority: 10,
-    rules: [rule('ASKER-1', 'cisco-ios', 'A')],
-    disables,
-  });
-
-  it('blocking a pack stops its disables.rules request at once, unblocking restores it', async () => {
-    registeredPacks.set('Asker', asker({ rules: [R_IOS.id] }));
-    expect(scanIds('cisco-ios')).not.toContain(R_IOS.id);
-    expect(packNode().state).toBe('partial');
-    await toggles.disableNode({ itemType: 'pack', packName: 'Asker' });
-    expect(effective('blockedPacks')).toEqual(['Asker']);
-    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
-    expect(scanIds('cisco-ios')).not.toContain('ASKER-1');
-    expect(packNode().state).toBe('enabled');
-    await toggles.enableNode({ itemType: 'pack', packName: 'Asker' });
-    expect(scanIds('cisco-ios')).not.toContain(R_IOS.id);
-    expect(scanIds('cisco-ios')).toContain('ASKER-1');
-  });
-
-  it('blocking a pack stops its disables.all request at once, unblocking restores it', async () => {
-    registeredPacks.set('Asker', asker({ all: true }));
-    expect(scanIds('cisco-ios')).toEqual(['ASKER-1']);
-    expect(packNode().state).toBe('disabled');
-    await toggles.disableNode({ itemType: 'pack', packName: 'Asker' });
-    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
-    expect(packNode().state).toBe('enabled');
-    await toggles.enableNode({ itemType: 'pack', packName: 'Asker' });
-    expect(scanIds('cisco-ios')).toEqual(['ASKER-1']);
-  });
-
-  it('the remedy in the request warning works without a reload', async () => {
-    registeredPacks.set('Asker', asker({ rules: [R_IOS.id] }));
-    await commands.cmdEnableTreeItem(ruleNode(R_IOS.id, 'cisco-ios'));
-    expect(warnings()[0]).toContain('Disable that pack to run it');
-    await toggles.disableNode({ itemType: 'pack', packName: 'Asker' });
-    expect(ruleNode(R_IOS.id, 'cisco-ios').state).toBe('enabled');
-  });
-
-  it('Toggle Pack offers Enable, not Disable, on a pack another pack keeps disabled, and writes nothing', async () => {
-    registeredPacks.set('Asker', asker({ all: true }));
-    quickPick.answer = (items) => items.find((i) => i['packName'] === DEFAULT);
-    const before = JSON.stringify(scopes);
-    await commands.cmdTogglePack();
-    expect(find(quickPick.shown, (i) => i['packName'] === DEFAULT, 'sf-default item').description).toBe('Disabled');
-    expect(JSON.stringify(scopes)).toBe(before);
-    expect(effective('enableDefaultRules')).toBe(true);
-    expect(infos()).toEqual([]);
-    expect(warnings()[0]).toContain("'Asker'");
-  });
-
+describe('pack switches', () => {
   it('Toggle Pack twice is a round trip on a partly disabled pack', async () => {
     scopes.workspace['disabledRules'] = [R_IOS.id];
     quickPick.answer = (items) => items.find((i) => i['packName'] === DEFAULT);
@@ -619,97 +475,36 @@ describe('blocked packs and their requests', () => {
     expect(effective('disabledRules')).toEqual([R_IOS.id]);
   });
 
-  it('after a pack switch flip the message counts own switches and requests apart', async () => {
-    registeredPacks.set('Asker', asker({ rules: [R_IOS.id] }));
-    scopes.workspace['disabledRules'] = [R_IOS2.id];
+  it('turning a pack off writes enableDefaultRules or customRules.enabled and nothing else', async () => {
+    customRules = [custom('CUST-1', 'cisco-ios', 'A')];
     await commands.cmdDisableTreeItem(packNode());
-    messages.length = 0;
+    expect(scopes.workspace).toEqual({ enableDefaultRules: false });
     await commands.cmdEnableTreeItem(packNode());
-    expect(infos()).toEqual([
-      "SentriFlow: Pack 'sf-default' enabled - its own vendor, category and rule switches keep 1 rule off; Enable the pack again to turn them on",
-    ]);
-    expect(warnings()).toEqual([
-      "SentriFlow: 1 built-in rule stays off because the rule pack 'Asker' asks to disable it. Disable that pack to run it.",
-    ]);
+    expect(scopes.workspace).toEqual({ enableDefaultRules: true });
+    scopes.workspace = {};
+    await commands.cmdDisableTreeItem(packNode('Custom Rules'));
+    expect(scopes.workspace).toEqual({ 'customRules.enabled': false });
+    expect(infos()).toContain('SentriFlow: Custom rules disabled');
+    await commands.cmdEnableTreeItem(packNode('Custom Rules'));
+    expect(scopes.workspace).toEqual({ 'customRules.enabled': true });
+    // a name that is neither pack is not a switch: nothing is written
+    scopes.workspace = {};
+    expect(await ruleManager.setPackSwitch('acme', false)).toEqual([]);
+    expect(scopes.workspace).toEqual({});
   });
 
-  it('a hand-edited blockedPacks naming the built-in pack is removed by Enable, which says so', async () => {
-    scopes.user['blockedPacks'] = [DEFAULT, 'Other'];
-    expect(packNode().state).toBe('disabled');
-    await commands.cmdEnableTreeItem(packNode());
-    expect(effective('blockedPacks')).toEqual(['Other']);
-    expect(packNode().state).toBe('enabled');
-    expect(infos()).toEqual(["SentriFlow: Pack 'sf-default' enabled (removed from sentriflow.blockedPacks)"]);
-  });
-
-  it('a blocked pack from another extension is registered turned off, stays visible and can be enabled', async () => {
-    scopes.workspace['blockedPacks'] = ['X'];
-    const x: RulePack = {
-      name: 'X',
-      version: '1',
-      publisher: 't',
-      priority: 300,
-      rules: [rule('X-1', 'cisco-ios', 'A')],
-      disables: { rules: [R_IOS.id] },
-    };
-    expect(packManager.addRegisteredPack(x, 10_000)).toEqual({ ok: true, blocked: true });
-    expect(registeredPacks.get('X')).toBe(x);
-    expect(packNode('X').state).toBe('disabled');
-    expect(packNode('X').contextValue).toBe('pack-disabled');
-    expect(toggles.packNodeState('X')).toBe('disabled');
-    expect(scanIds('cisco-ios')).not.toContain('X-1');
-    // its request does not apply while it is blocked
-    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
-    quickPick.answer = () => undefined;
-    await commands.cmdTogglePack();
-    expect(find(quickPick.shown, (i) => i['packName'] === 'X', 'X item').description).toBe('Disabled');
-    await commands.cmdEnableTreeItem(packNode('X'));
-    expect(effective('blockedPacks')).toEqual([]);
-    expect(scanIds('cisco-ios')).toContain('X-1');
-    expect(scanIds('cisco-ios')).not.toContain(R_IOS.id);
-  });
-
-  it('a pack over the rule limit is refused', () => {
-    const big: RulePack = { name: 'Big', version: '1', publisher: 't', priority: 1, rules: [rule('B-1', 'cisco-ios', 'A'), rule('B-2', 'cisco-ios', 'A')] };
-    expect(packManager.addRegisteredPack(big, 1)).toEqual({ ok: false, error: "Pack 'Big' has too many rules (2). Maximum allowed: 1" });
-    expect(registeredPacks.has('Big')).toBe(false);
-  });
 });
 
 describe('pack switches: one code path, and what their messages count', () => {
-  const asker = (name: string, disables: RulePack['disables']): RulePack => ({
-    name,
-    version: '1',
-    publisher: 't',
-    priority: 10,
-    rules: [rule(`${name}-1`, 'cisco-ios', 'A')],
-    disables,
-  });
-
-  it('the request warning names only packs that are not blocked', async () => {
-    registeredPacks.set('A', asker('A', { all: true }));
-    registeredPacks.set('B', asker('B', { all: true }));
-    scopes.workspace['blockedPacks'] = ['A'];
-    await commands.cmdEnableTreeItem(packNode());
-    expect(warnings()).toEqual([
-      `SentriFlow: ${allRules.length} built-in rules stay off because the rule pack 'B' asks to disable them. Disable that pack to run them.`,
-    ]);
-  });
-
-  it('Show Rule Packs shows each pack in the state of its Rules view node', async () => {
-    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule('X-1', 'cisco-ios', 'A')] });
-    scopes.workspace['blockedPacks'] = ['X'];
+  it('Show Rule Packs shows the built-in pack in the state of its Rules view node', async () => {
     scopes.workspace['disabledRules'] = [R_IOS.id];
     quickPick.answer = () => undefined;
     await packsCommands.cmdShowRulePacks();
     const description = (pack: string): string | undefined =>
       find(quickPick.shown, (i) => i['packName'] === pack && i['action'] === 'selectPack', pack).description;
-    expect(description('X')).toBe('1 rules | Priority: 300 | Disabled');
     expect(description(DEFAULT)).toBe(`${allRules.length} rules | Priority: 0 | Partly disabled`);
-    scopes.workspace['blockedPacks'] = [];
     scopes.workspace['disabledRules'] = [];
     await packsCommands.cmdShowRulePacks();
-    expect(description('X')).toBe('1 rules | Priority: 300 | Enabled');
     expect(description(DEFAULT)).toBe(`${allRules.length} rules | Priority: 0 | Enabled`);
   });
 
@@ -733,7 +528,7 @@ describe('pack switches: one code path, and what their messages count', () => {
   /** The Settings view, with a fake webview that records what it posts. */
   function settingsView(): { send: (message: Record<string, unknown>) => Promise<void>; posted: unknown[] } {
     const view = new SettingsWebviewProvider(undefined as never);
-    view.initialize(() => defaultPack, () => registeredPacks, () => allRules, ruleManager.getDisabledRulesSet);
+    view.initialize(() => defaultPack, () => allRules, ruleManager.getDisabledRulesSet);
     let handler: (message: unknown) => Promise<void> = async () => undefined;
     const posted: unknown[] = [];
     const webviewView = {
@@ -769,28 +564,16 @@ describe('pack switches: one code path, and what their messages count', () => {
     expect(infos()[0]).toStartWith("SentriFlow: Pack 'sf-default' enabled - its own vendor, category and rule switches keep 1 rule off");
   });
 
-  it('the Settings view Blocked packs field turns packs off and on through the pack switch', async () => {
-    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule('X-1', 'cisco-ios', 'A')] });
-    scopes.user['blockedPacks'] = ['Old'];
+  it('the Settings view has no Blocked packs field and ignores the old message', async () => {
     const { send } = settingsView();
-    await send({ command: 'setBlockedPacks', packs: ['Old', 'X', 'Later'] });
-    expect(effective('blockedPacks')).toEqual(['Old', 'X', 'Later']);
-    expect(packNode('X').state).toBe('disabled');
-    expect(scanIds('cisco-ios')).not.toContain('X-1');
-    expect(infos()).toEqual(["SentriFlow: Pack 'X' disabled"]);
-    messages.length = 0;
     await send({ command: 'setBlockedPacks', packs: [DEFAULT] });
-    // the built-in pack is turned off by its own switch; the others come off the list
-    expect(effective('enableDefaultRules')).toBe(false);
-    expect(effective('blockedPacks')).toEqual([]);
-    expect(scopes.workspace['blockedPacks']).toEqual([]);
-    expect(scanIds('cisco-ios')).toEqual(['X-1']);
-    expect(infos()).toEqual(['SentriFlow: Default rules disabled', "SentriFlow: Pack 'X' enabled"]);
+    expect(scopes.workspace).toEqual({});
+    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
   });
 
   it('the Settings view never writes a pack or rule switch directly', async () => {
     const { send } = settingsView();
-    for (const key of ['enableDefaultRules', 'blockedPacks', 'customRules.enabled', 'packOverrides', 'disabledRules', 'customRules.disabledRules']) {
+    for (const key of ['enableDefaultRules', 'customRules.enabled', 'packOverrides', 'disabledRules', 'customRules.disabledRules']) {
       await send({ command: 'updateSetting', key, value: key === 'enableDefaultRules' || key === 'customRules.enabled' ? false : ['Z'] });
     }
     expect(scopes.workspace).toEqual({});
@@ -798,29 +581,24 @@ describe('pack switches: one code path, and what their messages count', () => {
     expect(scopes.workspace).toEqual({ treeGrouping: 'category' });
   });
 
-  it('the Settings view shows each pack card in the state of its Rules view node', async () => {
-    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule('X-1', 'cisco-ios', 'A')] });
-    scopes.workspace['packOverrides'] = { X: { disabledVendors: ['cisco-ios'] } };
+  it('the Settings view shows the pack card in the state of its Rules view node', async () => {
     scopes.workspace['disabledRules'] = [R_IOS.id];
     const { send, posted } = settingsView();
     posted.length = 0;
     await send({ command: 'getSettings' });
     const last = posted[posted.length - 1] as { packs: { name: string; isEnabled: boolean; isPartial: boolean }[] };
-    const card = (name: string) => find(last.packs, (p) => p.name === name, name);
-    // X is not blocked, but every rule of it is off: its node is disabled
-    expect(card('X')).toMatchObject({ isEnabled: false, isPartial: false });
-    expect(card(DEFAULT)).toMatchObject({ isEnabled: true, isPartial: true });
+    expect(last.packs.map((p) => p.name)).toEqual([DEFAULT]);
+    expect(find(last.packs, (p) => p.name === DEFAULT, DEFAULT)).toMatchObject({ isEnabled: true, isPartial: true });
   });
 
   it('a pack switch on a pack that shows disabled with its own switch on turns its rules on', async () => {
-    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule('X-1', 'cisco-ios', 'A')] });
-    scopes.workspace['packOverrides'] = { X: { disabledVendors: ['cisco-ios'] } };
-    expect(toggles.packNodeState('X')).toBe('disabled');
+    for (const vendor of tree.getChildren(packNode())) await commands.cmdDisableTreeItem(vendor);
+    expect(effective('enableDefaultRules')).toBe(true);
+    expect(toggles.packNodeState(DEFAULT)).toBe('disabled');
     const { send } = settingsView();
-    await send({ command: 'togglePack', pack: 'X' });
-    expect(effective('blockedPacks')).toEqual([]);
-    expect(toggles.packNodeState('X')).toBe('enabled');
-    expect(scanIds('cisco-ios')).toContain('X-1');
+    await send({ command: 'togglePack', pack: DEFAULT });
+    expect(toggles.packNodeState(DEFAULT)).toBe('enabled');
+    expect(scanIds('cisco-ios')).toContain(R_IOS.id);
   });
 });
 
@@ -1017,27 +795,6 @@ describe('framework and control nodes', () => {
     expect(allRules.includes(custom)).toBe(false);
     expect(hoverText(custom)).not.toContain('Related controls');
     expect(hoverText(compileJsonRule(customRules[0] as JsonRule))).not.toContain('Related controls');
-  });
-
-  it('another extension\'s rule that reuses a mapped id has no related controls, in the tree and in By Tag', () => {
-    const tag = ruleById(IOS_RULE).metadata.tags?.[0]?.label ?? 'management';
-    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule(IOS_RULE, 'cisco-ios', 'X-Cat', tag), rule('X-OTHER', 'cisco-ios', 'X-Cat')] });
-    grouping('framework');
-    const nodes = tree.getChildren(packNode('X'));
-    expect(nodes.map((n) => n.itemType)).toEqual(['unrelated']);
-    const children = tree.getChildren(find(nodes, () => true, 'unrelated'));
-    expect(children.map((n) => n.rule?.id).sort()).toEqual([IOS_RULE, 'X-OTHER']);
-    expect(children.every((n) => n.packName === 'X' && registeredPacks.get('X')?.rules.includes(n.rule as IRule))).toBe(true);
-    expect(children.every((n) => !tooltipOf(n).includes('Related controls'))).toBe(true);
-    // the built-in pack's control still holds only the built-in rule
-    expect(tree.getChildren(controlNode(NIST, 'PR.DS-02')).filter((n) => n.rule?.id === IOS_RULE).map((n) => n.packName)).toEqual([DEFAULT]);
-
-    const section = find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag');
-    const items = tree.getChildren(find(tree.getChildren(section), (n) => n.tagId === tag, tag)).filter((n) => n.rule?.id === IOS_RULE);
-    expect(tooltipOf(find(items, (n) => n.packName === 'X', 'X item'))).not.toContain('Related controls');
-    expect(tooltipOf(find(items, (n) => n.packName === DEFAULT, 'built-in item'))).toContain('Related controls');
-    // the hover for X's version, which the scan runs
-    expect(hoverText(find(scan('cisco-ios'), (r) => r.id === IOS_RULE, 'X version'))).not.toContain('Related controls');
   });
 
   it('the Rules view redraws when the grouping or the tag settings change', () => {
@@ -1278,23 +1035,22 @@ describe('the framework filter', () => {
     expect(new Set(tags)).toEqual(relatedTags);
   });
 
-  it('hides packs with no related rule: custom rules and other extensions, also when they reuse a mapped id', () => {
-    registeredPacks.set('X', { name: 'X', version: '1', publisher: 't', priority: 300, rules: [rule(VISIBLE.id, 'cisco-ios', 'X-Cat', 'x-tag'), rule('X-OTHER', 'cisco-ios', 'X-Cat')] });
+  it('hides packs with no related rule: custom rules, also when they reuse a mapped id', () => {
     customRules = [
       { id: VISIBLE.id, vendor: 'cisco-ios', category: 'Mine', metadata: { level: 'warning', obu: 't', owner: 't' }, check: { type: 'match', pattern: 'banner' } },
     ] as JsonRule[];
-    expect(tree.getChildren(undefined).filter((n) => n.itemType === 'pack').map((n) => n.packName)).toEqual([DEFAULT, 'X', 'Custom Rules']);
+    expect(tree.getChildren(undefined).filter((n) => n.itemType === 'pack').map((n) => n.packName)).toEqual([DEFAULT, 'Custom Rules']);
     filter(PCI);
     for (const mode of GROUPINGS) {
       grouping(mode);
       expect(tree.getChildren(undefined).filter((n) => n.itemType === 'pack').map((n) => n.packName)).toEqual([DEFAULT]);
       const nodes = walkTree();
-      expect(nodes.filter(({ item }) => item.packName === 'X' || item.packName === 'Custom Rules')).toEqual([]);
+      expect(nodes.filter(({ item }) => item.packName === 'Custom Rules')).toEqual([]);
     }
     filter(NIST);
     expect(tree.getChildren(undefined).filter((n) => n.itemType === 'pack').map((n) => n.packName)).toEqual([DEFAULT]);
     filter('all');
-    expect(tree.getChildren(undefined).filter((n) => n.itemType === 'pack').map((n) => n.packName)).toEqual([DEFAULT, 'X', 'Custom Rules']);
+    expect(tree.getChildren(undefined).filter((n) => n.itemType === 'pack').map((n) => n.packName)).toEqual([DEFAULT, 'Custom Rules']);
   });
 
   it('pack, vendor, category and tag labels carry no counts under a filter, and get them back with All rules', () => {
@@ -1526,7 +1282,7 @@ describe('the framework filter', () => {
 
   it('Filter by Framework in a build without framework mappings says so and writes nothing', async () => {
     const empty = buildFrameworkIndex([]);
-    tree.initialize(() => defaultPack, () => registeredPacks, () => allRules, ruleManager.readDisableSources, () => customRules, empty);
+    tree.initialize(() => defaultPack, () => allRules, ruleManager.readDisableSources, () => customRules, empty);
     try {
       quickPick.answer = (items) => items[0];
       await commands.cmdFilterByFramework();
@@ -1534,7 +1290,7 @@ describe('the framework filter', () => {
       expect(quickPick.shown).toEqual([]);
       expect(scopes.workspace).toEqual({});
     } finally {
-      tree.initialize(() => defaultPack, () => registeredPacks, () => allRules, ruleManager.readDisableSources, () => customRules, FRAMEWORKS);
+      tree.initialize(() => defaultPack, () => allRules, ruleManager.readDisableSources, () => customRules, FRAMEWORKS);
     }
   });
 
@@ -1600,7 +1356,7 @@ describe('the framework filter', () => {
       [FRAMEWORKS, ['<option value="all">All rules</option>', '<option value="nist-csf">NIST Cybersecurity Framework 2.0</option>', '<option value="pci-dss">PCI DSS v4.0.1</option>']],
       [odd, ['<option value="all">All rules</option>', '<option value="a&quot;b">A &lt;b&gt; &amp; &#39;c&#39;</option>']],
     ] as const) {
-      view.initialize(() => defaultPack, () => registeredPacks, () => allRules, ruleManager.getDisabledRulesSet, index);
+      view.initialize(() => defaultPack, () => allRules, ruleManager.getDisabledRulesSet, index);
       let handler: (message: unknown) => Promise<void> = async () => undefined;
       const posted: unknown[] = [];
       const webviewView = {

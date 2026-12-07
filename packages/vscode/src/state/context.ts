@@ -77,14 +77,8 @@ export interface ExtensionState {
   // Rules State (mutable)
   // ═══════════════════════════════════════════════════════════════════════════
 
-  /** Version counter for rule changes (triggers re-index) */
+  /** Version counter for rule changes (scans get new rule lists) */
   rulesVersion: number;
-
-  /** Last indexed version */
-  lastIndexedVersion: number;
-
-  /** Last indexed vendor ID */
-  lastIndexedVendorId: string | null;
 
   /** Current rules indexed by ID */
   currentRuleMap: Map<string, IRule>;
@@ -98,12 +92,6 @@ export interface ExtensionState {
   // ═══════════════════════════════════════════════════════════════════════════
   // Pack Management State (mutable)
   // ═══════════════════════════════════════════════════════════════════════════
-
-  /** Registered rule packs (excluding default) */
-  registeredPacks: Map<string, RulePack>;
-
-  /** Legacy: individually disabled rule IDs (for backward compatibility) */
-  disabledRuleIds: Set<string>;
 
   /** Default pack containing built-in rules */
   defaultPack: RulePack;

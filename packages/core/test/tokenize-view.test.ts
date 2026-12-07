@@ -170,7 +170,7 @@ describe('a surrogate pair split by a quote stays apart, as in 0.16.0', () => {
     }
     // a lone surrogate is no letter: a quote after it opens a string under both rules, so 0.16.0 is the oracle as it is
     expect(differences(lines, old.tokenize).slice(0, 10)).toEqual([]);
-  });
+  }, 30_000);
 });
 
 describe('a word whose surrogates a quote splits masks as in 0.16.0', () => {

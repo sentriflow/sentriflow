@@ -17,14 +17,14 @@
 // (`judgedOnce`) rules carry their own copies of this idea.
 
 import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
-import { locOf } from '@sentriflow/core';
+import { documentOf, locOf } from '@sentriflow/core';
 import { maskSecretLine } from './secret-storage';
 
 /**
  * Judges the whole configuration. `statements` are its top-level statements
  * in order, with the parser's virtual_root groups flattened (sections keep
- * their children; the parsers keep no comment lines); `anchor` is the first
- * of them.
+ * their children; comment nodes left out): the document's `topLevel()`.
+ * `anchor` is the first of them.
  */
 export type WholeConfigJudge = (
   statements: readonly ConfigNode[],
@@ -77,26 +77,6 @@ export interface AlsoMarker {
 
 const DEFAULT_WHOLE_MARKER = /^(?:hostname|sysname|switchname|version)\s+\S/i;
 
-interface WholeConfigIndex {
-  statements: ConfigNode[];
-  anchor: ConfigNode | undefined;
-}
-
-const indexCache = new WeakMap<ConfigNode[], WholeConfigIndex>();
-
-const indexOf = (ast: ConfigNode[]): WholeConfigIndex => {
-  const cached = indexCache.get(ast);
-  if (cached) return cached;
-  const statements: ConfigNode[] = [];
-  for (const node of ast) {
-    if (node.type === 'virtual_root') statements.push(...node.children);
-    else statements.push(node);
-  }
-  const index = { statements, anchor: statements[0] };
-  indexCache.set(ast, index);
-  return index;
-};
-
 /** Whether the statements are a whole configuration rather than a fragment or an editor snippet. */
 const hasMarker = (
   nodes: readonly ConfigNode[],
@@ -129,13 +109,13 @@ const hasMarker = (
 };
 
 const isWhole = (
-  index: WholeConfigIndex,
+  statements: readonly ConfigNode[],
+  anchor: ConfigNode,
   marker: RegExp,
   nested: boolean,
   parent?: RegExp,
   also?: readonly AlsoMarker[]
-): boolean =>
-  index.anchor !== undefined && index.anchor.source !== 'snippet' && hasMarker(index.statements, marker, nested, parent, also);
+): boolean => anchor.source !== 'snippet' && hasMarker(statements, marker, nested, parent, also);
 
 const FRAGMENT_MESSAGE =
   'Not judged: this is not a whole configuration (a fragment or an editor selection), so a setting it does not contain is not reported as missing.';
@@ -150,13 +130,12 @@ const FRAGMENT_MESSAGE =
 export const judgeOnce =
   (judge: WholeConfigJudge, options: JudgeOnceOptions = {}) =>
   (node: ConfigNode, context: Context): RuleCheckResult => {
-    const ast = context?.getAst?.();
-    if (!ast) return [];
-    const index = indexOf(ast);
-    const anchor = index.anchor;
-    if (anchor === undefined || anchor !== node) return [];
-    const judged = judge(index.statements, anchor, context);
-    if (isWhole(index, options.wholeMarker ?? DEFAULT_WHOLE_MARKER, options.searchNested === true, options.markerParent, options.alsoMarkers)) return judged;
+    const doc = documentOf(context);
+    const anchor = doc?.firstStatement();
+    if (!doc || anchor === undefined || anchor !== node) return [];
+    const statements = doc.topLevel();
+    const judged = judge(statements, anchor, context);
+    if (isWhole(statements, anchor, options.wholeMarker ?? DEFAULT_WHOLE_MARKER, options.searchNested === true, options.markerParent, options.alsoMarkers)) return judged;
     const results = Array.isArray(judged) ? judged : [judged];
     const kept = results.filter((r) => r.absent !== true);
     if (kept.length > 0 || results.length === 0) return kept;

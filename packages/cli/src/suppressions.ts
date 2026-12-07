@@ -1,40 +1,23 @@
 // packages/cli/src/suppressions.ts
 //
 // CLI glue for inline and file-based suppressions. The matching
-// logic lives in @sentriflow/core so the CLI and the VS Code extension agree;
-// this module only finds/reads the suppression file and maps paths.
+// logic lives in @sentriflow/core (applied by scan()) so the CLI and the
+// VS Code extension agree; this module only finds/reads the suppression file,
+// maps paths and counts what was suppressed.
 
 import { existsSync, readFileSync, realpathSync, statSync } from 'fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'path';
-import {
-  applySuppressions,
-  loadSuppressionFile,
-  parseInlineDirectives,
-  SentriflowConfigError,
-  SUPPRESSION_FILE_NAME,
-} from '@sentriflow/core';
+import { loadSuppressionFile, SentriflowConfigError, SUPPRESSION_FILE_NAME } from '@sentriflow/core';
 import type {
-  ApplySuppressionsResult,
-  ConfigNode,
   RuleResult,
+  ScanSuppressions,
   SuppressedResult,
   SuppressionFileEntry,
-  VendorSchema,
 } from '@sentriflow/core';
 import { validatePath } from './security/pathValidator';
 
 /** Suppression files larger than this are rejected. */
 const MAX_SUPPRESSION_FILE_SIZE = 5 * 1024 * 1024;
-
-interface ApplyCliSuppressionsInput {
-  /** Raw file text (for inline directives and `match` entries). */
-  content: string;
-  vendor: VendorSchema;
-  /** Path of the scanned file (absolute or CWD-relative); omit for stdin. */
-  filePath?: string;
-  /** Parsed AST of `content` (directives are only honoured where it has comments). */
-  ast?: readonly ConfigNode[];
-}
 
 /** Loaded suppression state for one CLI run. */
 export interface CliSuppressor {
@@ -45,7 +28,17 @@ export interface CliSuppressor {
   entries: SuppressionFileEntry[];
   /** Findings suppressed so far in this run, by source. */
   stats: SuppressionStats;
-  apply(results: RuleResult[], input: ApplyCliSuppressionsInput): ApplySuppressionsResult;
+  /**
+   * The suppressions `scan()` applies to a file: inline directives and the
+   * file's entries of the suppression file, or false when disabled.
+   *
+   * @param filePath Path of the scanned file (absolute or CWD-relative); omit for stdin.
+   */
+  scanOptions(filePath?: string): ScanSuppressions | false;
+  /** Adds suppressed findings (from this process or a scan worker) to `stats`. */
+  count(suppressed: readonly SuppressedResult[]): void;
+  /** Reports a scanned file's inline-directive warnings, prefixed with the file (or `<stdin>`). */
+  warnDirectives(warnings: readonly string[], filePath?: string): void;
 }
 
 export interface SuppressionStats {
@@ -105,13 +98,25 @@ function relativeTo(baseDir: string, filePath: string): string | undefined {
   return rel.split(sep).join('/');
 }
 
-const DISABLED: CliSuppressor = {
-  enabled: false,
-  path: null,
-  entries: [],
-  stats: { inline: 0, file: 0 },
-  apply: (results) => ({ kept: results, suppressed: [] }),
-};
+function countInto(stats: SuppressionStats, suppressed: readonly SuppressedResult[]): void {
+  for (const s of suppressed) {
+    if (s.suppression.source === 'inline') stats.inline++;
+    else stats.file++;
+  }
+}
+
+function disabled(): CliSuppressor {
+  const stats: SuppressionStats = { inline: 0, file: 0 };
+  return {
+    enabled: false,
+    path: null,
+    entries: [],
+    stats,
+    scanOptions: () => false,
+    count: (suppressed) => countInto(stats, suppressed),
+    warnDirectives: () => {},
+  };
+}
 
 /**
  * Resolves and loads the suppression file for this run.
@@ -126,7 +131,7 @@ export function loadCliSuppressions(options: LoadCliSuppressionsOptions): {
   /** "Using suppressions: <path>" when the file was found automatically. */
   notice?: string;
 } {
-  if (options.option === false) return { suppressor: DISABLED, warnings: [] };
+  if (options.option === false) return { suppressor: disabled(), warnings: [] };
 
   let path: string | null = null;
   if (typeof options.option === 'string') {
@@ -173,27 +178,16 @@ export function loadCliSuppressions(options: LoadCliSuppressionsOptions): {
       path,
       entries,
       stats,
-      apply(results, input) {
-        const filePath =
-          baseDir && input.filePath ? relativeTo(baseDir, input.filePath) : undefined;
-        const inline = parseInlineDirectives(input.content, input.vendor, {
-          ast: input.ast,
+      scanOptions(filePath) {
+        return {
           knownRuleIds: options.knownRuleIds,
-        });
-        for (const w of inline.warnings) {
-          options.onWarning?.(`${input.filePath ?? '<stdin>'} ${w}`);
-        }
-        const out = applySuppressions(results, {
-          inline,
           file: entries,
-          filePath,
-          sourceText: input.content,
-        });
-        for (const s of out.suppressed) {
-          if (s.suppression.source === 'inline') stats.inline++;
-          else stats.file++;
-        }
-        return out;
+          filePath: baseDir && filePath ? relativeTo(baseDir, filePath) : undefined,
+        };
+      },
+      count: (suppressed) => countInto(stats, suppressed),
+      warnDirectives(warnings, filePath) {
+        for (const w of warnings) options.onWarning?.(`${filePath ?? '<stdin>'} ${w}`);
       },
     },
     warnings,

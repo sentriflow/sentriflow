@@ -18,12 +18,11 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import { join, resolve } from 'path';
 import { Glob } from 'bun';
 import {
-  RuleEngine,
-  SchemaAwareParser,
   detectVendorWithConfidence,
   getVendor,
   isValidVendor,
   sanitizeConfig,
+  scan,
   type IRule,
 } from '@sentriflow/core';
 import { parseArgs } from './args';
@@ -107,8 +106,9 @@ const observe = (content: string, vendor: string, rules: readonly IRule[]): Obse
   if (!isValidVendor(vendor)) return { detection, findings: [] };
   const findings: string[] = [];
   try {
-    const nodes = new SchemaAwareParser({ vendor: getVendor(vendor) }).parse(content);
-    for (const result of new RuleEngine().run(nodes, [...rules])) {
+    // The corpus rule list of the vendor as given (NX-OS also runs the IOS rules), no suppressions
+    const scanned = scan(content, { vendor: getVendor(vendor), rules: { forVendor: () => rules }, suppressions: false });
+    for (const result of scanned.results) {
       if (!result.passed) findings.push(`${result.ruleId}|${result.loc?.startLine ?? -1}`);
     }
   } catch {

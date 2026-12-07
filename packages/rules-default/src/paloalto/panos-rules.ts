@@ -2,7 +2,7 @@
 // Palo Alto PAN-OS specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
-import { ancestorsOf, locOf } from '@sentriflow/core';
+import { ConfigDocument, documentOf, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   findStanza,
@@ -89,8 +89,8 @@ const descendantsOf = (nodes: ConfigNode[]): ConfigNode[] => {
 };
 
 /** The blocks enclosing `node`, outermost first ([] at the top level, or without the AST). */
-const enclosingBlocks = (node: ConfigNode, context: Context | undefined): ConfigNode[] =>
-  ancestorsOf(context?.getAst?.() ?? [], node) ?? [];
+const enclosingBlocks = (node: ConfigNode, context: Context | undefined): readonly ConfigNode[] =>
+  documentOf(context)?.ancestors(node) ?? [];
 
 /**
  * True inside a Panorama template or template stack. A template holds only
@@ -768,8 +768,8 @@ export const ZoneProtectionRequired: IRule = {
 const NON_SECURITY_PROFILE_PARENTS = new Set(['network', 'log-settings', 'profile-setting']);
 
 /** True for a security profiles container (in shared, a vsys, a device group, or at the top level). */
-const isSecurityProfilesBlock = (ast: ConfigNode[], node: ConfigNode): boolean => {
-  const parent = ancestorsOf(ast, node)?.at(-1);
+const isSecurityProfilesBlock = (doc: ConfigDocument, node: ConfigNode): boolean => {
+  const parent = doc.ancestors(node)?.at(-1);
   return !parent || !NON_SECURITY_PROFILE_PARENTS.has(keywordOf(parent));
 };
 
@@ -785,10 +785,10 @@ const namesProfile = (node: ConfigNode | undefined): boolean =>
  * ("default", "strict", "basic file blocking", ...) are not in the
  * configuration.
  */
-const securityProfileAvailable = (ast: ConfigNode[], type: string): boolean =>
-  descendantsOf(ast).some((n) => {
+const securityProfileAvailable = (doc: ConfigDocument, type: string): boolean =>
+  descendantsOf(doc.roots).some((n) => {
     const keyword = keywordOf(n);
-    if (keyword === 'profiles' && n.children.length > 0 && isSecurityProfilesBlock(ast, n)) {
+    if (keyword === 'profiles' && n.children.length > 0 && isSecurityProfilesBlock(doc, n)) {
       return namesProfile(childNamed(n, type));
     }
     if (keyword === 'profile-group') {
@@ -813,11 +813,12 @@ const checkProfileType = (
   failMessage: string,
   passMessage: string
 ): RuleResult => {
-  const ast = context.getAst?.() ?? [node];
-  if (!isSecurityProfilesBlock(ast, node)) {
+  // Without the AST, the node stands for the whole configuration.
+  const doc = documentOf(context) ?? ConfigDocument.of([node]);
+  if (!isSecurityProfilesBlock(doc, node)) {
     return passResult(ruleId, node, 'Not a security profiles block.');
   }
-  if (securityProfileAvailable(ast, type)) {
+  if (securityProfileAvailable(doc, type)) {
     return passResult(ruleId, node, passMessage);
   }
   return {
