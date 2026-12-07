@@ -114,4 +114,29 @@ describe('rule calls', () => {
     };
     expect(await scopeEquivalence(REPO_ROOT, { files: tiny() }, { rules: [odd] })).toEqual(['fixtures:cisco-ios/a.txt T-ODD']);
   });
+
+  test('equivalence reports a config-scope rule whose anchor is wrong', async () => {
+    const wrongAnchor = { ...second, id: 'T-W', scope: 'config' as const };
+    const found = await scopeEquivalence(REPO_ROOT, { files: tiny() }, { rules: [wrongAnchor] });
+    expect(found).toEqual(['fixtures:cisco-ios/a.txt T-W']);
+  });
+
+  test('config-scope calls are counted apart', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rule-calls-'));
+    mkdirSync(join(dir, 'cisco-ios'));
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) {
+      writeFileSync(join(dir, 'cisco-ios', name), 'hostname r1\ninterface Gi0/1\n description x\n');
+    }
+    const once = {
+      id: 'T-ONCE',
+      scope: 'config' as const,
+      check: (n: Node, ctx: { getAst?: () => Node[] }) => (ctx.getAst?.()[0] === n ? result('T-ONCE', n.id) : null),
+    };
+    const stats = await ruleCalls(REPO_ROOT, { files: dir }, { rules: [once] });
+    expect(stats.files).toBe(3);
+    expect(stats.configScope.calls).toBe(stats.files);
+    expect(stats.selectorLess.calls).toBe(0);
+    expect(stats.withSelector.calls).toBe(0);
+    expect(stats.perRule['T-ONCE']).toMatchObject({ kind: 'config-scope', calls: 3 });
+  });
 });
