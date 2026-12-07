@@ -23,13 +23,13 @@ import { getRulesByVendor } from '../../packages/rules-default/src/index';
 import { buildMultiFileSarif, sarifHashInput } from '../../packages/cli/src/sarif';
 import { scanConfig } from '../../scripts/browser-entry';
 import { sanitizeForShare } from '../../scripts/browser-sanitize-entry';
-import { MASK_FAMILIES, hasWord, plantedCases, type MaskFamily, type PlantedCase } from '../../scripts/corpus/mask-cases';
-import { exceptionKey, exceptionKeys, loadExceptions, type MaskPath } from '../../scripts/corpus/mask-paths';
+import { hasWord, plantedCases, type MaskFamily, type PlantedCase } from '../../scripts/corpus/mask-cases';
+import { MIN_CASES_FOR_EVERY_SHAPE, exceptionKey, exceptionKeys, loadExceptions, type MaskPath } from '../../scripts/corpus/mask-paths';
 
 const FAMILIES: ReadonlySet<MaskFamily> = new Set<MaskFamily>(['in-word-quote', 'storage-marker', 'surrogate', 'nested-password', 'snmp-default']);
 
-/** Every shape of the five families: the generator goes round every family, and none of the five has more than 26 shapes. */
-const CASES: readonly PlantedCase[] = [...plantedCases(29, MASK_FAMILIES.length * 26)].filter((c) => FAMILIES.has(c.family));
+/** Every shape of the five families: enough cases for the generator to reach every shape of every family. */
+const CASES: readonly PlantedCase[] = [...plantedCases(29, MIN_CASES_FOR_EVERY_SHAPE)].filter((c) => FAMILIES.has(c.family));
 
 /** A rule that repeats every node's id and words, as a rule quoting its node would. */
 const ECHO: IRule = {
