@@ -127,33 +127,22 @@ export function scanDocument(
   doc: ConfigDocument,
   options: Pick<ScanOptions, 'rules' | 'engine' | 'suppressions'>
 ): Omit<ScanResult, 'detection'> {
-  const vendor = doc.vendor;
-  if (!vendor) throw new SentriflowError('SCAN_NO_VENDOR', 'scanDocument needs a document with its vendor');
-  const engine = options.engine ?? new RuleEngine();
-  const all = engine.run(doc, options.rules.forVendor(vendor.id));
-  const warnings = doc.warnings ?? [];
-  const suppressions = options.suppressions ?? {};
-  if (suppressions === false) {
-    return { document: doc, results: all, suppressed: [], warnings, directiveWarnings: [] };
-  }
+  const { vendor, text } = doc;
+  if (!vendor) throw new SentriflowError('SCAN_NO_VENDOR', 'the document has no vendor');
+  const all = (options.engine ?? new RuleEngine()).run(doc, options.rules.forVendor(vendor.id));
+  // false: no inline directives and no file entries, so every result is kept
+  const suppressions = options.suppressions === false ? { inline: false } : (options.suppressions ?? {});
   let inline: ParsedInlineDirectives | undefined;
   if (suppressions.inline !== false) {
-    if (doc.text === undefined) {
-      throw new SentriflowError('SCAN_NO_TEXT', 'scanDocument needs the document text for inline directives');
-    }
-    inline = parseInlineDirectives(doc.text, vendor, { ast: doc.roots, knownRuleIds: suppressions.knownRuleIds });
+    if (text === undefined) throw new SentriflowError('SCAN_NO_TEXT', 'the document has no text for inline directives');
+    inline = parseInlineDirectives(text, vendor, { ast: doc.roots, knownRuleIds: suppressions.knownRuleIds });
   }
-  const { kept, suppressed } = applySuppressions(all, {
-    inline,
-    file: suppressions.file,
-    filePath: suppressions.filePath,
-    sourceText: doc.text,
-  });
+  const { kept, suppressed } = applySuppressions(all, { ...suppressions, inline, sourceText: text });
   return {
     document: doc,
     results: kept,
     suppressed,
-    warnings,
-    directiveWarnings: inline ? [...inline.warnings] : [],
+    warnings: doc.warnings ?? [],
+    directiveWarnings: inline?.warnings ?? [],
   };
 }

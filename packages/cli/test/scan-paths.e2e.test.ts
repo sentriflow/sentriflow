@@ -23,6 +23,11 @@ writeFileSync(
   'hostname r1\n! sentriflow-disable-next-line NET-AAA-003 -- lab only\nenable password cisco\nsnmp-server community Xy7-monitoring RO\n'
 );
 const names = ['ios.txt', 'junos.txt', 'r1.cfg'];
+// A set-format line the parser cannot structure: a parse warning on stderr
+writeFileSync(
+  join(dir, 'junos-set.conf'),
+  'set system host-name r1\nset interfaces ge-0/0/0 unit 0 family inet address 192.0.2.1/24\ndeactivate protocols ospf\n'
+);
 
 interface FileOut {
   results: unknown[];
@@ -30,6 +35,10 @@ interface FileOut {
 }
 
 function cli(args: string[], stdin?: string): string {
+  return run(args, stdin).stdout;
+}
+
+function run(args: string[], stdin?: string): { stdout: string; stderr: string } {
   const p = Bun.spawnSync(['bun', entry, ...args, '--no-config', '-f', 'json'], {
     cwd: dir,
     stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin),
@@ -37,7 +46,7 @@ function cli(args: string[], stdin?: string): string {
     stderr: 'pipe',
     env: { ...process.env, SENTRIFLOW_PLUGINS: '', NO_COLOR: '1' },
   });
-  return p.stdout.toString();
+  return { stdout: p.stdout.toString(), stderr: p.stderr.toString() };
 }
 
 const findings = (f: FileOut) => ({ results: f.results, suppressed: f.suppressed ?? [] });
@@ -54,5 +63,18 @@ describe('scan paths', () => {
     expect(one).toEqual(stdin);
     expect(many('1')).toEqual(stdin);
     expect(many('2')).toEqual(stdin);
+  }, 60_000);
+
+  test('every path prints the parse warnings with the file name', () => {
+    const text = readFileSync(join(dir, 'junos-set.conf'), 'utf-8');
+    const warning = (label: string) =>
+      new RegExp(`^Warning: ${label}: set-format detected; 1 line\\(s\\) could not be structured.*\\(line 3\\)$`, 'm');
+    expect(run(['-'], text).stderr).toMatch(warning('<stdin>'));
+    const file = warning('\\S*junos-set\\.conf');
+    expect(run(['junos-set.conf']).stderr).toMatch(file);
+    for (const jobs of ['1', '2']) {
+      const { stderr } = run(['junos-set.conf', 'ios.txt', '--jobs', jobs]);
+      expect(stderr.match(new RegExp(file.source, 'gm'))?.length).toBe(1);
+    }
   }, 60_000);
 });

@@ -14,7 +14,18 @@ import { join } from 'node:path';
 const root = join(import.meta.dir, '..', '..');
 const SCANNED = ['packages/cli', 'packages/vscode/src', 'scripts'];
 const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'out', 'test', 'tests']);
-const PATTERNS = ['.run(nodes', 'engine.run(', 'RuleEngine().run(', 'applySuppressions(', 'parseInlineDirectives('];
+
+/**
+ * Whether a source text builds part of the pipeline: it names a suppression
+ * step (any mention, so an aliased import counts), it names RuleEngine and
+ * calls a `.run(` (whatever the engine variable is called), or it runs an
+ * engine it was handed (`engine.run(`, `state.engine.run(`).
+ */
+function buildsPipeline(text: string): boolean {
+  if (/\b(?:applySuppressions|parseInlineDirectives)\b/.test(text)) return true;
+  if (/\bengine\s*\.run\s*\(/i.test(text)) return true;
+  return /\bRuleEngine\b/.test(text) && /\.run\s*\(/.test(text);
+}
 
 /** Files that still build the pipeline by hand until they move to scan(). */
 const PENDING: Record<string, string> = {
@@ -48,7 +59,7 @@ describe('one pipeline', () => {
   const files = SCANNED.flatMap(sourceFiles);
   const offenders = files.filter((file) => {
     const text = readFileSync(join(root, file), 'utf-8');
-    return PATTERNS.some((p) => text.includes(p));
+    return buildsPipeline(text);
   });
 
   test('only scan.ts runs the engine and applies suppressions', () => {
@@ -56,15 +67,20 @@ describe('one pipeline', () => {
     expect(offenders.filter((file) => !(file in PENDING) && !(file in ON_PURPOSE))).toEqual([]);
   });
 
-  test('every pending file still needs its place on the list', () => {
-    // A file that has moved to scan() leaves the list.
-    expect(Object.keys(PENDING).filter((file) => !offenders.includes(file))).toEqual([]);
+  test('every listed file still needs its place on the list', () => {
+    // A file that has moved to scan(), or no longer runs the engine, leaves the list.
+    const listed = [...Object.keys(PENDING), ...Object.keys(ON_PURPOSE)];
+    expect(listed.filter((file) => !offenders.includes(file))).toEqual([]);
   });
 
-  test('scan.ts holds the pipeline', () => {
-    const scan = readFileSync(join(root, 'packages/core/src/scan.ts'), 'utf-8');
-    for (const p of ['engine.run(', 'applySuppressions(', 'parseInlineDirectives(']) {
-      expect(scan).toContain(p);
-    }
+  test('the guard sees the spellings a hand-built pipeline can take', () => {
+    expect(buildsPipeline(readFileSync(join(root, 'packages/core/src/scan.ts'), 'utf-8'))).toBe(true);
+    expect(buildsPipeline("import { applySuppressions as suppress } from '@sentriflow/core';")).toBe(true);
+    expect(buildsPipeline("import { parseInlineDirectives as directives } from '@sentriflow/core';")).toBe(true);
+    expect(buildsPipeline('const runner = new RuleEngine();\nrunner.run(ast, rules);')).toBe(true);
+    expect(buildsPipeline('new RuleEngine({ enableTimeoutProtection: true }).run(ast, rules);')).toBe(true);
+    expect(buildsPipeline('const results = state.engine.run(nodes);')).toBe(true);
+    expect(buildsPipeline('const engine = new RuleEngine();\nscan(text, { rules, engine });')).toBe(false);
+    expect(buildsPipeline('program.run(args);')).toBe(false);
   });
 });

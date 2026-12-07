@@ -226,11 +226,14 @@ describe('RuleSet', () => {
     engine.buildIndex(ios);
     engine.buildIndex(junos);
     expect(engine.getIndexVersion()).toBe(2);
-    expect(engine.needsReindex(ios)).toBe(false);
+    // The current index is junos': a run without rules would not use ios
+    expect(engine.needsReindex(ios)).toBe(true);
+    expect(engine.needsReindex(junos)).toBe(false);
     expect(engine.needsReindex([...ios])).toBe(true);
     engine.run([], ios);
     expect(engine.getIndexStats().totalRules).toBe(ios.length);
     expect(engine.getIndexVersion()).toBe(2);
+    expect(engine.needsReindex(ios)).toBe(false);
     engine.buildIndex(ios);
     expect(engine.getIndexVersion()).toBe(3);
     engine.clearIndex();
@@ -238,5 +241,25 @@ describe('RuleSet', () => {
     expect(engine.needsReindex(junos)).toBe(true);
     engine.run([], junos);
     expect(engine.getIndexVersion()).toBe(4);
+  });
+
+  test('needsReindex then buildIndex, then a run without rules, runs the rules asked for', () => {
+    const one = (id: string): IRule[] => [
+      {
+        id,
+        selector: 'hostname',
+        metadata: { level: 'info', obu: 'test', owner: 'test' },
+        check: (node) => ({ passed: true, message: 'ok', ruleId: id, nodeId: node.id, level: 'info' }),
+      },
+    ];
+    const a = one('A-1');
+    const b = one('B-1');
+    const nodes = new SchemaAwareParser({ vendor: ios }).parse('hostname r1\n');
+    const engine = new RuleEngine();
+    const ruleIds = (rules: IRule[]): string[] => {
+      if (engine.needsReindex(rules)) engine.buildIndex(rules);
+      return engine.run(nodes).map((r) => r.ruleId);
+    };
+    expect([ruleIds(a), ruleIds(b), ruleIds(a)]).toEqual([['A-1'], ['B-1'], ['A-1']]);
   });
 });

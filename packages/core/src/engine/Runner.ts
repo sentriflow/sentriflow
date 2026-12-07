@@ -345,10 +345,10 @@ export class RuleEngine {
    * Useful for determining when to call buildIndex().
    *
    * @param rules The rules to check against
-   * @returns True if the rules differ from the indexed rules and no index is kept for them
+   * @returns True if the rules differ from the rules of the current index (a run without rules would not use them)
    */
   public needsReindex(rules: readonly IRule[]): boolean {
-    return rules !== this.indexedRules && !this.indexes.has(rules);
+    return rules !== this.indexedRules;
   }
 
   /**
