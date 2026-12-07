@@ -3,10 +3,8 @@
 
 import type { BlockStarterDef, VendorSchema } from './VendorSchema';
 
-/** The longest literal prefix read from a pattern, and the length of the line head looked up. */
+/** The longest literal prefix read from a pattern, and the most characters of a line looked at. */
 const PREFIX_DEPTH = 10;
-/** At most this many line heads are remembered per index; the memo is cleared when it is full. */
-const MAX_HEADS = 50_000;
 /** One atom of a pattern's source: an escape, a character class or one character. */
 const ATOM = /\\[^]|\[(?:\\[^]|[^\\\]])*\]|[^]/g;
 /**
@@ -50,10 +48,6 @@ export function literalPrefixesOf(pattern: RegExp): string[] {
   return words.includes('') ? [''] : words;
 }
 
-/** The first PREFIX_DEPTH characters of a line, each ASCII capital letter lower-cased on its own. */
-const headOf = (line: string): string =>
-  line.slice(0, PREFIX_DEPTH).replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) | 32));
-
 const indexes = new WeakMap<readonly BlockStarterDef[], BlockStarterIndex>();
 
 /** The union of two ascending lists of indexes, ascending, each index once. */
@@ -71,16 +65,37 @@ const merge = (a: readonly number[], b: readonly number[]): number[] => {
   return out;
 };
 
-/** The block starters of a vendor, indexed by literal prefix (literalPrefixesOf). */
+/**
+ * A node of the prefix tree: the characters (lower-case char codes) that continue a prefix, the
+ * definitions whose prefix ends here, and the candidates of a line whose walk stops here.
+ */
+interface PrefixNode {
+  readonly next: Map<number, PrefixNode>;
+  readonly own: number[];
+  /** `own` and every list above it (the shorter prefixes, and the definitions with none), ascending. */
+  list: readonly number[];
+}
+
+const prefixNode = (): PrefixNode => ({ next: new Map(), own: [], list: [] });
+
+/** Gives each node its candidates: its own definitions merged with those above; a node with none shares its parent's list. */
+const fill = (node: PrefixNode, above: readonly number[]): void => {
+  node.list = node.own.length ? merge(above, node.own) : above;
+  for (const child of node.next.values()) fill(child, node.list);
+};
+
+/**
+ * The block starters of a vendor, indexed by literal prefix (literalPrefixesOf) in a prefix tree.
+ *
+ * Size: each node holding a prefix keeps its list merged with every list above it, so an index holds up
+ * to (prefix nodes) × (unindexable definitions + prefixes) indexes, built once per `blockStarters`
+ * array; lines then add nothing. Shipped vendors stay near a few thousand nodes. Adversarial custom
+ * schemas of about 2,000 definitions (many unindexable patterns beside one with thousands of
+ * alternatives) measured 100 to 170 ms and about 85 MB to build.
+ */
 export class BlockStarterIndex {
-  /** Definition indexes by non-empty prefix, ascending; a definition is listed under each of its prefixes. */
-  private readonly byPrefix = new Map<string, number[]>();
-  /** The definitions with no prefix (`['']`), ascending: candidates for every line. */
-  private readonly always: number[] = [];
-  /** The first characters of the prefixes: a head that starts with none of them gets `always` at once. */
-  private readonly firsts = new Set<string>();
-  /** Candidates by line head (headOf); cleared when MAX_HEADS are held. */
-  private readonly heads = new Map<string, readonly number[]>();
+  /** The tree root; its own definitions are those with no prefix (`['']`), candidates for every line. */
+  private readonly root = prefixNode();
   /** The patterns indexed, to tell a changed array. */
   private readonly patterns: RegExp[];
 
@@ -89,12 +104,17 @@ export class BlockStarterIndex {
     this.patterns.forEach((pattern, i) => {
       // once per prefix: `^(?:a|A)` reads `a` twice
       for (const p of new Set(literalPrefixesOf(pattern))) {
-        if (p) this.firsts.add(p.charAt(0));
-        const list = p ? this.byPrefix.get(p) : this.always;
-        if (list) list.push(i);
-        else this.byPrefix.set(p, [i]);
+        let node = this.root;
+        for (let k = 0; k < p.length; k++) {
+          const c = p.charCodeAt(k);
+          let child = node.next.get(c);
+          if (!child) node.next.set(c, (child = prefixNode()));
+          node = child;
+        }
+        node.own.push(i);
       }
     });
+    fill(this.root, []);
   }
 
   /**
@@ -118,24 +138,19 @@ export class BlockStarterIndex {
 
   /**
    * Indexes into `blockStarters`, ascending, of the definitions that can match the line: every
-   * definition whose pattern matches it is among them. A head not seen before costs at most
-   * PREFIX_DEPTH lookups; a list found is returned as it is, not copied, when no other is found, and
-   * two lists are merged only when both hold an index.
+   * definition whose pattern matches it is among them. The line's first PREFIX_DEPTH characters, each
+   * ASCII capital lower-cased, walk the prefix tree; the list of the node where the walk stops holds
+   * every prefix the line starts with. It costs at most PREFIX_DEPTH lookups, keeps no state per line
+   * and returns a list built with the index, not a copy.
    */
   candidates(sanitizedLine: string): readonly number[] {
-    const head = headOf(sanitizedLine);
-    if (!this.firsts.has(head.charAt(0))) return this.always;
-    let found = this.heads.get(head);
-    if (!found) {
-      found = this.always;
-      for (let n = 1; n <= head.length; n++) {
-        const list = this.byPrefix.get(head.slice(0, n));
-        // `always`, or a definition with two prefixes that start one another (`int`, `interface`)
-        if (list) found = found.length ? merge(found, list) : list;
-      }
-      if (this.heads.size >= MAX_HEADS) this.heads.clear();
-      this.heads.set(head, found);
+    let node = this.root;
+    for (let i = 0; i < PREFIX_DEPTH && i < sanitizedLine.length; i++) {
+      const c = sanitizedLine.charCodeAt(i);
+      const child = node.next.get(c >= 65 && c <= 90 ? c | 32 : c);
+      if (!child) break;
+      node = child;
     }
-    return found;
+    return node.list;
   }
 }
