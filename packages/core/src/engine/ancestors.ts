@@ -2,7 +2,7 @@
 // Where a node lies in a parsed configuration.
 
 import type { ConfigNode } from '../types/ConfigNode';
-import { ConfigDocument, forgetDocument } from './document';
+import { ConfigDocument, rereadParents } from './document';
 
 /**
  * The blocks enclosing `node` in the parsed configuration `ast`, outermost
@@ -20,12 +20,14 @@ import { ConfigDocument, forgetDocument } from './document';
  *
  * It reads `ConfigDocument.of(ast).ancestors(node)`. The parents of a tree
  * are read once per document; a lookup that misses (a node not in the tree,
- * or a tree changed since) drops that document and reads the tree again.
+ * or a tree changed since) reads the document's parents again and asks once
+ * more. The document and its other facts are kept.
  */
 export function ancestorsOf(ast: ConfigNode[], node: ConfigNode): ConfigNode[] | undefined {
-  const path = ConfigDocument.of(ast).ancestors(node);
+  const doc = ConfigDocument.of(ast);
+  const path = doc.ancestors(node);
   if (path) return [...path];
-  forgetDocument(ast);
-  const again = ConfigDocument.of(ast).ancestors(node);
+  rereadParents(doc);
+  const again = doc.ancestors(node);
   return again && [...again];
 }

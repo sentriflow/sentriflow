@@ -6,6 +6,7 @@ import type { Context } from '../types/IRule';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser';
 import { selectorText } from './selector';
+import { SentriflowError } from '../errors';
 
 /**
  * A fact of a configuration: a value computed from a {@link ConfigDocument}
@@ -57,8 +58,12 @@ const linksFact = defineFact('document/parents', (doc) => {
   return links;
 });
 
+// The values the built-in facts hand out are frozen: they are shared by every
+// rule of every run of the document.
 const topLevelFact = defineFact('document/top-level', (doc) =>
-  doc.roots.flatMap((root) => (root.type === 'virtual_root' ? root.children : [root])).filter((node) => node.type !== 'comment')
+  Object.freeze(
+    doc.roots.flatMap((root) => (root.type === 'virtual_root' ? root.children : [root])).filter((node) => node.type !== 'comment')
+  )
 );
 
 const statementsFact = defineFact('document/statements', (doc) => {
@@ -71,7 +76,7 @@ const statementsFact = defineFact('document/statements', (doc) => {
       if (child) stack.push(child);
     }
   }
-  return out;
+  return Object.freeze(out);
 });
 
 const firstWordsFact = defineFact('document/first-words', (doc) => {
@@ -82,14 +87,22 @@ const firstWordsFact = defineFact('document/first-words', (doc) => {
     if (group) group.push(node);
     else groups.set(word, [node]);
   }
+  for (const group of groups.values()) Object.freeze(group);
   return groups;
 });
+
+/** What computing a fact gave: its value, or the error it threw. */
+type Outcome = { value: unknown } | { error: unknown };
+
+/** Lets ancestorsOf read a document's parents again (set in the class body). */
+let dropParents: (doc: ConfigDocument) => void;
 
 /**
  * The document of each root array. A parser returns a new array for every
  * text it parses, and a tree is not changed in place after parsing, so a
  * root array stands for one configuration: a changed configuration is a new
- * array, and so a new document.
+ * array, and so a new document. A tree changed in place keeps the facts
+ * already computed for it.
  */
 const documents = new WeakMap<ConfigNode[], ConfigDocument>();
 
@@ -102,9 +115,18 @@ const documents = new WeakMap<ConfigNode[], ConfigDocument>();
  */
 export class ConfigDocument {
   private info: Omit<ConfigDocumentInit, 'roots'> = {};
-  private readonly values = new Map<Fact<unknown>, unknown>();
+  private readonly values = new Map<Fact<unknown>, Outcome>();
   private readonly counts = new Map<string, number>();
+  /** Facts being computed, to refuse a fact that asks for itself. */
+  private readonly pending = new Set<Fact<unknown>>();
   private lineCache: readonly string[] | undefined;
+
+  static {
+    dropParents = (doc) => {
+      doc.values.delete(linksFact);
+      doc.counts.delete(linksFact.name);
+    };
+  }
 
   private constructor(readonly roots: ConfigNode[]) {}
 
@@ -142,7 +164,7 @@ export class ConfigDocument {
   /** The text split at line ends (`[]` without text). */
   lines(): readonly string[] {
     const text = this.info.text;
-    return text === undefined ? [] : (this.lineCache ??= text.split(/\r?\n/));
+    return text === undefined ? [] : (this.lineCache ??= Object.freeze(text.split(/\r?\n/)));
   }
 
   /** The top-level statements: the roots, each virtual root replaced by its children, comment nodes left out. */
@@ -206,24 +228,42 @@ export class ConfigDocument {
     return this.memo(firstWordsFact).get(word.toLowerCase()) ?? [];
   }
 
-  /** The value of `fact` for this document, computed on the first request. */
+  /**
+   * The value of `fact` for this document, computed on the first request.
+   * A compute that throws is not run again: later requests throw the same
+   * error. A fact that asks for itself while it is computed fails.
+   */
   memo<T>(fact: Fact<T>): T {
-    if (this.values.has(fact)) return this.values.get(fact) as T;
-    const value = fact.compute(this);
-    this.values.set(fact, value);
-    this.counts.set(fact.name, (this.counts.get(fact.name) ?? 0) + 1);
-    return value;
+    let outcome = this.values.get(fact);
+    if (!outcome) {
+      if (this.pending.has(fact)) throw new SentriflowError('FACT_CYCLE', `Fact ${fact.name} asks for itself`);
+      this.pending.add(fact);
+      try {
+        outcome = { value: fact.compute(this) };
+      } catch (error) {
+        outcome = { error };
+      } finally {
+        this.pending.delete(fact);
+      }
+      this.values.set(fact, outcome);
+      this.counts.set(fact.name, (this.counts.get(fact.name) ?? 0) + 1);
+    }
+    if ('error' in outcome) throw outcome.error;
+    return outcome.value as T;
   }
 
-  /** How often each fact was computed, by name (1 once computed). A test seam. */
+  /** How often each fact was computed, by name (1 once computed), as a copy. A test seam. */
   computedFacts(): ReadonlyMap<string, number> {
-    return this.counts;
+    return new Map(this.counts);
   }
 }
 
-/** Forgets the document of a root array, so the next `ConfigDocument.of` reads the tree again. */
-export function forgetDocument(roots: ConfigNode[]): void {
-  documents.delete(roots);
+/**
+ * Reads the parents of a document's tree again, keeping the document and its
+ * other facts (ancestorsOf, on a miss).
+ */
+export function rereadParents(doc: ConfigDocument): void {
+  dropParents(doc);
 }
 
 /** The document of a rule's context: `context.doc`, else the document of `getAst()`, else undefined. */

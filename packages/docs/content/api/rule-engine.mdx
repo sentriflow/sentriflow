@@ -123,7 +123,7 @@ const ciscoResults = engine.run(nodes, getRulesByVendor('cisco-ios'));
 
 A `ConfigDocument` is one parsed configuration: its root nodes (`roots`), and, when a parser made it, the text (`text`, `lines()`), the vendor, the input format and the parser warnings. It also holds facts read from the tree. Each fact is computed the first time a rule asks for it and kept for the document, so rules that need the same view of the configuration share one pass over it.
 
-Rules reach the engine's document as `context.doc`. `ConfigDocument.of(roots)` gives the document of a root array, the same object on every call, and `documentOf(context)` gives `context.doc`, or the document of `context.getAst()` when a check is called without the engine. `IncrementalParser.parseDocument(uri, text, version)` parses like `parse()` and returns the document with its text, vendor, input format and warnings.
+Rules reach the engine's document as `context.doc`. `ConfigDocument.of(roots)` gives the document of a root array: one document per array, returned on every call for as long as the array is in use. `ConfigDocument.from({ roots, text, vendor, inputFormat, warnings })` gives the same document and fills in the fields it does not have yet. `documentOf(context)` gives `context.doc`, or the document of `context.getAst()` when a check is called without the engine. `IncrementalParser.parseDocument(uri, text, version)` parses like `parse()` and returns the document with its text, vendor, input format and warnings.
 
 Built-in facts:
 
@@ -156,7 +156,9 @@ function check(node: ConfigNode, context: Context): RuleCheckResult {
 }
 ```
 
-A document reads its tree once, so a tree must not be changed in place after parsing. The parsers return a new root array for every changed text, and so a new document; running the engine twice on one array reuses the facts of the first run.
+A rule reads a fact with `doc.memo(fact)`, which computes it once per document: a compute that throws is not run again, and later requests throw the same error; a fact that asks for itself fails with an error. The values the built-in facts return are frozen, as are the entries of the symbol table.
+
+A document reads its tree once, so a tree must not be changed in place after parsing. The parsers return a new root array for every changed text, and so a new document; running the engine twice on one array reuses the facts of the first run, `getSymbols()` included. A tree changed in place between runs keeps the facts already computed for it, so parse the changed text again instead.
 
 ## RuleResult Interface
 

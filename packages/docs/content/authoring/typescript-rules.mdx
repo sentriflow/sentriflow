@@ -171,7 +171,10 @@ Nodes have no parent reference; see the [ConfigNode API](/api/config-node).
 The `Context` object gives a rule the whole configuration for cross-reference validation. `context.doc` is the configuration's [`ConfigDocument`](/api/rule-engine#configdocument): its top-level statements, parents and first-word groups, each computed once per configuration and shared by every rule. `context.getAst()` returns the same tree as `context.doc.roots`. A check called without the engine (a unit test passing `{ getAst: () => nodes }`) reads the document with `documentOf(context)`:
 
 ```typescript
-check(node: ConfigNode, context: Context): RuleCheckResult {
+import { documentOf, locOf } from '@sentriflow/core';
+import type { ConfigNode, Context, RuleCheckResult } from '@sentriflow/core';
+
+function check(node: ConfigNode, context: Context): RuleCheckResult {
   // The configuration's document, also when the check is called without the engine
   const doc = documentOf(context);
 

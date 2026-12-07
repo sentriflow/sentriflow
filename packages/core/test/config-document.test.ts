@@ -16,7 +16,7 @@ import {
   getVendor,
   isValidVendor,
 } from '../src';
-import type { ConfigNode, Context, IRule } from '../src';
+import type { ConfigNode, Context, Fact, IRule } from '../src';
 import { countingTree, expectLinearWork } from './helpers/work-counter';
 
 const parseIos = (text: string): ConfigNode[] => new SchemaAwareParser({ vendor: CiscoIOSSchema }).parse(text);
@@ -203,6 +203,128 @@ describe('ConfigDocument', () => {
     expect(stale.text).toBe(text);
   });
 
+  test('a fact is identified by its object, not its name', () => {
+    const doc = ConfigDocument.of(parseIos('hostname r1'));
+    const a = defineFact('test/same', () => 'a');
+    const b = defineFact('test/same', () => 'b');
+    expect([doc.memo(a), doc.memo(b)]).toEqual(['a', 'b']);
+  });
+
+  test('a fact that throws is computed once and throws again', () => {
+    const doc = ConfigDocument.of(parseIos('hostname r1'));
+    let calls = 0;
+    const failing = defineFact('test/throws', () => {
+      calls++;
+      throw new Error('broken fact');
+    });
+    expect(() => doc.memo(failing)).toThrow('broken fact');
+    expect(() => doc.memo(failing)).toThrow('broken fact');
+    expect(calls).toBe(1);
+    expect(doc.computedFacts().get('test/throws')).toBe(1);
+  });
+
+  test('a fact that asks for itself fails at the first re-entry', () => {
+    const doc = ConfigDocument.of(parseIos('hostname r1'));
+    let calls = 0;
+    const cyclic: Fact<number> = defineFact('test/cycle', (d) => {
+      calls++;
+      return d.memo(cyclic) + 1;
+    });
+    expect(() => doc.memo(cyclic)).toThrow('Fact test/cycle asks for itself');
+    expect(() => doc.memo(cyclic)).toThrow('Fact test/cycle asks for itself');
+    expect(calls).toBe(1);
+  });
+
+  test('comment nodes are left out of the statements', () => {
+    const node = (id: string, type: ConfigNode['type'], children: ConfigNode[] = []): ConfigNode => ({
+      id,
+      type,
+      rawText: id,
+      params: id.split(' '),
+      words: [],
+      children,
+      source: 'base',
+      indent: 0,
+      loc: { startLine: 0, endLine: 0 },
+    });
+    const inner = node('! inner note', 'comment');
+    const top = node('! top note', 'comment');
+    const grouped = node('! grouped note', 'comment');
+    const hostname = node('hostname r1', 'command');
+    const roots = [top, node('virtual_root_line_1', 'virtual_root', [grouped, hostname]), node('interface Gi0/1', 'section', [inner])];
+    const doc = ConfigDocument.of(roots);
+    expect(doc.topLevel().map((n) => n.id)).toEqual(['hostname r1', 'interface Gi0/1']);
+    expect(doc.statements().map((n) => n.id)).toEqual(['hostname r1', 'interface Gi0/1']);
+    expect([top, grouped, inner].map((n) => doc.isTopLevel(n))).toEqual([false, false, false]);
+    expect(doc.byFirstWord('!')).toEqual([]);
+    expect(doc.firstStatement()).toBe(hostname);
+  });
+
+  test('the shared values cannot be changed', () => {
+    const doc = ConfigDocument.of(parseIos('hostname r1\ninterface Gi0/1\n shutdown'));
+    expect(Object.isFrozen(doc.topLevel())).toBe(true);
+    expect(Object.isFrozen(doc.statements())).toBe(true);
+    expect(Object.isFrozen(doc.byFirstWord('interface'))).toBe(true);
+    expect(() => {
+      (doc.topLevel() as ConfigNode[]).length = 0;
+    }).toThrow();
+    expect(doc.firstStatement()?.id).toBe('hostname r1');
+    (doc.computedFacts() as Map<string, number>).clear();
+    expect(doc.computedFacts().size).toBeGreaterThan(0);
+  });
+
+  test('the symbol table is shared across runs and cannot be changed', () => {
+    const roots = parseIos('ip access-list standard X\n permit any\ninterface Gi0/1\n ip access-group X in');
+    const seen: string[] = [];
+    const rule = (id: string, write: boolean): IRule => ({
+      id,
+      metadata: { level: 'info', obu: 'test', owner: 'test' },
+      check: (node, context) => {
+        if (node !== context.doc?.firstStatement()) return [];
+        const def = context.getSymbols?.().definitionsOf('acl')[0];
+        if (!def) return [];
+        if (write) {
+          expect(Object.isFrozen(def) && Object.isFrozen(def.loc)).toBe(true);
+          expect(() => {
+            (def as { name: string }).name = 'MUTATED';
+          }).toThrow(TypeError);
+          expect(() => {
+            (def.loc as { startLine: number }).startLine = 99;
+          }).toThrow(TypeError);
+        }
+        seen.push(`${def.name}@${def.loc.startLine}`);
+        return [];
+      },
+    });
+    const engine = new RuleEngine();
+    engine.run(roots, [rule('TEST-WRITE', true)]);
+    engine.run(roots, [rule('TEST-READ', false)]);
+    expect(seen).toEqual(['X@0', 'X@0']);
+  });
+
+  test('a changed text arrives as a new array; a tree changed in place keeps its facts', () => {
+    const parser = new SchemaAwareParser({ vendor: CiscoIOSSchema });
+    const text = 'hostname r1\ninterface Gi0/1';
+    const first = parser.parse(text);
+    expect(parser.parse(text)).not.toBe(first);
+    expect(new IncrementalParser().parseDocument('file:///a', text, 1, CiscoIOSSchema).roots).not.toBe(first);
+
+    // The contract: a tree is not changed in place. One that is keeps the facts already computed.
+    const doc = ConfigDocument.of(first);
+    expect(doc.byFirstWord('interface').length).toBe(1);
+    first.push(...parser.parse('interface Gi0/2'));
+    expect(doc.byFirstWord('interface').length).toBe(1);
+    expect(ConfigDocument.of(first)).toBe(doc);
+  });
+
+  test('a stale version gives the text of the cached tree', () => {
+    const parser = new IncrementalParser();
+    parser.parse('file:///stale', 'hostname a', 1, CiscoIOSSchema);
+    const doc = parser.parseDocument('file:///stale', 'hostname b', 1, CiscoIOSSchema);
+    expect(doc.text).toBe('hostname a');
+    expect(doc.firstStatement()?.id).toBe('hostname a');
+  });
+
   test('documentOf reads a bare context', () => {
     const roots = parseIos('hostname r1');
     const doc = ConfigDocument.of(roots);
@@ -243,6 +365,19 @@ describe('ConfigDocument', () => {
     system.children.push(added);
     expect(ancestorsOf(ast, added)?.map((n) => n.id)).toEqual(['system']);
     expect(ancestorsOf(ast, hostName)?.map((n) => n.id)).toEqual(['system']);
+  });
+
+  test('a miss reads the parents again on the same document', () => {
+    const parser = new IncrementalParser();
+    const doc = parser.parseDocument('file:///miss', 'hostname r1\ninterface Gi0/1\n shutdown', 1, CiscoIOSSchema);
+    doc.topLevel();
+    const foreign = parseIos('hostname other')[0];
+    if (!foreign) throw new Error('no node');
+    expect(ancestorsOf(doc.roots, foreign)).toBeUndefined();
+    expect(ConfigDocument.of(doc.roots)).toBe(doc);
+    expect(doc.text).toBe('hostname r1\ninterface Gi0/1\n shutdown');
+    expect(doc.computedFacts().get('document/top-level')).toBe(1);
+    expect(doc.computedFacts().get('document/parents')).toBe(1);
   });
 
   test('parent lookups are linear', () => {
