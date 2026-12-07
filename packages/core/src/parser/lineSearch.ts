@@ -18,10 +18,12 @@ export interface IndexedBy {
  * with one end stays linear in the length of the text. Searches may also each have a different key
  * (one per banner delimiter): once the scans have read more than four times the text, a search that
  * names an index reads only the lines its index lists for its unit. Building an index visits each
- * code unit once but costs far more per unit than a scan: on text with many distinct characters per
- * line, about ten times a whole parse of it. It holds one number for each distinct code unit of each
- * indexed line, so at most one per code unit of the text. The budget keeps a text with a few
- * unterminated banners from building one. Each kind's index is built once, from the `from` of its first search: the parser
+ * code unit once but costs far more per unit than a scan. It holds one number for each distinct code
+ * unit of each indexed line, so at most one per code unit of the text. The budget keeps a text with a
+ * few unterminated banners from building one. Known limit, linear but with a large constant: on 10 MB
+ * of text whose lines each hold many distinct characters, after five or more unterminated banners with
+ * different delimiters, a parse takes about 20 times as long as a normal parse and peaks at about
+ * 0.5 GB. Each kind's index is built once, from the `from` of its first search: the parser
  * searches with `from` never decreasing, which the index relies on (a test checks the parser's
  * searches).
  */
