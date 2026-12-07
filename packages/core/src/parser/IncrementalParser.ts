@@ -1,7 +1,7 @@
 // packages/core/src/parser/IncrementalParser.ts
 
 import type { ConfigNode } from '../types/ConfigNode';
-import { SchemaAwareParser, detectInputFormat, layoutMayChange } from './SchemaAwareParser';
+import { SchemaAwareParser, detectInputFormat, layoutMayChange, opensAnonymousBlocks } from './SchemaAwareParser';
 import type { ParseInputFormat, ParseWarning, ParserOptions } from './SchemaAwareParser';
 import {
   blockKindOf,
@@ -59,7 +59,7 @@ interface DocumentCache {
   setCommands?: number;
   /**
    * Whether the parse opened a brace block that holds no node (see
-   * SchemaAwareParser.opensAnonymousBlocks): such a document is parsed in full
+   * opensAnonymousBlocks): such a document is parsed in full
    */
   anonymousBlocks: boolean;
 }
@@ -170,7 +170,7 @@ export class IncrementalParser {
         warnings: [...parser.getWarnings()],
         inputFormat: parser.getInputFormat(),
         indentedLines: this.countIndentedLines(resolvedVendor, lines),
-        anonymousBlocks: parser.opensAnonymousBlocks(),
+        anonymousBlocks: opensAnonymousBlocks(parser),
       });
       this.lastStats = {
         fullParse: true,
@@ -438,7 +438,7 @@ export class IncrementalParser {
 
     // A warning (unbalanced braces, unterminated banner) means the lines are
     // not self-contained: their meaning depends on the rest of the document
-    if (sectionParser.getWarnings().length > 0 || sectionParser.opensAnonymousBlocks()) {
+    if (sectionParser.getWarnings().length > 0 || opensAnonymousBlocks(sectionParser)) {
       return 'not_self_contained';
     }
     if (
@@ -690,10 +690,8 @@ export class IncrementalParser {
   ): ParseInputFormat | undefined {
     const format = cached.inputFormat;
     if (format !== 'brace' && format !== 'indent') return format;
-    const { start, oldEnd, newEnd } = change;
-    return layoutMayChange(vendor, format, content, cached.lines, lines, start, oldEnd, newEnd, setCommands)
-      ? detectInputFormat(vendor, content)
-      : format;
+    const edit = { format, text: content, before: cached.lines, after: lines, ...change, setCommands };
+    return layoutMayChange(vendor, edit) ? detectInputFormat(vendor, content) : format;
   }
 
   /**

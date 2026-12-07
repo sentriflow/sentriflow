@@ -2,7 +2,8 @@
 
 export * from './types/ConfigNode';
 export * from './types/IRule';
-export * from './parser/SchemaAwareParser';
+export { SchemaAwareParser, detectInputFormat } from './parser/SchemaAwareParser';
+export type { ParserOptions, ParseInputFormat, ParseWarning } from './parser/SchemaAwareParser';
 export * from './parser/IncrementalParser';
 export * from './parser/VendorSchema';
 export * from './parser/vendors';

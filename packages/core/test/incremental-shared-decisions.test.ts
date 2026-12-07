@@ -8,6 +8,7 @@ import { join } from 'path';
 import { describe, expect, test } from 'bun:test';
 import { IncrementalParser } from '../src/parser/IncrementalParser';
 import { SchemaAwareParser, detectInputFormat, layoutMayChange } from '../src/parser/SchemaAwareParser';
+import * as packageRoot from '../src/index';
 import { MAX_LINE_LENGTH } from '../src/constants';
 import {
   CiscoIOSSchema,
@@ -326,7 +327,7 @@ describe('the two parsers share one classification', () => {
   test('layoutMayChange: an edit that reaches the first configuration line of an SR OS text', () => {
     const before = ['# TiMOS', '', 'port 1/1/1', '    shutdown', 'exit', 'port 1/1/2', '    shutdown', 'exit'];
     const may = (after: string[], start: number, oldEnd: number, newEnd: number): boolean =>
-      layoutMayChange(NokiaSROSSchema, 'indent', after.join('\n'), before, after, start, oldEnd, newEnd, 0);
+      layoutMayChange(NokiaSROSSchema, { format: 'indent', text: after.join('\n'), before, after, start, oldEnd, newEnd, setCommands: 0 });
     // Changing the comment above the first configuration line, or the line itself
     expect(may(['# TiMOS x', ...before.slice(1)], 0, 1, 1)).toBe(true);
     expect(may([...before.slice(0, 2), 'port 1/1/9', ...before.slice(3)], 2, 3, 3)).toBe(true);
@@ -341,7 +342,7 @@ describe('the two parsers share one classification', () => {
     const paths = ['/configure port 1/1/c1 admin-state enable', '/configure port 1/1/c2 admin-state enable'];
     const before = [paths[0] ?? '', paths[1] ?? '', 'port 1/1/1', '# end'];
     const may = (after: string[], start: number, oldEnd: number, newEnd: number): boolean =>
-      layoutMayChange(NokiaSROSSchema, 'indent', after.join('\n'), before, after, start, oldEnd, newEnd, 0);
+      layoutMayChange(NokiaSROSSchema, { format: 'indent', text: after.join('\n'), before, after, start, oldEnd, newEnd, setCommands: 0 });
     // The one line that is not a full path is the changed one
     const fixed = [paths[0] ?? '', paths[1] ?? '', '/configure system name "r1"', '# end'];
     expect(may(fixed, 2, 3, 3)).toBe(true);
@@ -358,11 +359,21 @@ describe('the two parsers share one classification', () => {
     const before = ['system {', '    host-name r1', '}', 'service {', '}'];
     const after = [...before.slice(0, 1), '    host-name r2', ...before.slice(2)];
     const may = (vendor: VendorSchema, text: string, setCommands: number): boolean =>
-      layoutMayChange(vendor, 'brace', text, before, after, 1, 2, 2, setCommands);
+      layoutMayChange(vendor, { format: 'brace', text, before, after, start: 1, oldEnd: 2, newEnd: 2, setCommands });
     expect(may(vyos, after.join('\n'), 0)).toBe(false);
     expect(may(vyos, after.join('\n'), 1)).toBe(true);
     expect(may(panos, after.join('\n'), 0)).toBe(false);
     expect(may(panos, `<config version="10.1.0">\n<devices/>\n</config>`, 0)).toBe(true);
+  });
+
+  test('the package root exports neither layoutMayChange nor opensAnonymousBlocks', () => {
+    // Both serve the incremental parser only; the parser and detectInputFormat stay public
+    expect(Object.hasOwn(packageRoot, 'layoutMayChange')).toBe(false);
+    expect(Object.hasOwn(packageRoot, 'opensAnonymousBlocks')).toBe(false);
+    expect('opensAnonymousBlocks' in SchemaAwareParser.prototype).toBe(false);
+    expect(Object.hasOwn(SchemaAwareParser, 'opensAnonymousBlocks')).toBe(false);
+    expect(packageRoot.SchemaAwareParser).toBe(SchemaAwareParser);
+    expect(packageRoot.detectInputFormat).toBe(detectInputFormat);
   });
 
   test('indentedKindCounts counts the block starters followed by a deeper configuration line', () => {

@@ -146,6 +146,21 @@ interface ParsedLine {
   afterDelimiter?: boolean;
 }
 
+/** The parsers whose most recent parse() opened a brace block that holds no node (see opensAnonymousBlocks()). */
+const anonymousBlockParses = new WeakSet<SchemaAwareParser>();
+
+/**
+ * @internal
+ * Whether the most recent parse() of `parser` opened a brace block that holds
+ * no node: a `{` with no statement before it on its line, or after a `;` or
+ * `}`. The blocks after it stay at the top level while its brace is open, so
+ * the incremental parser cannot re-parse them on their own. Not exported from
+ * the package root.
+ */
+export function opensAnonymousBlocks(parser: SchemaAwareParser): boolean {
+  return anonymousBlockParses.has(parser);
+}
+
 /**
  * Implements a permissive parser that can interpret hierarchical configuration
  * structures even from flattened text or snippets, using both indentation
@@ -161,8 +176,6 @@ export class SchemaAwareParser {
   /** Shortened configuration lines seen by the current parse (see boundLine()). */
   private longLines: number[] = [];
   private inputFormat: ParseInputFormat | undefined;
-  /** Whether the current parse opened a brace block that holds no node (see opensAnonymousBlocks()). */
-  private anonymousBlocks = false;
   /**
    * The vendor's block starters by literal prefix (BlockStarterIndex.of), looked up on the first use in
    * each parse(), so a schema without usable block starters fails where it always did.
@@ -189,17 +202,6 @@ export class SchemaAwareParser {
    */
   public getWarnings(): readonly ParseWarning[] {
     return this.warnings;
-  }
-
-  /**
-   * @internal
-   * Whether the most recent parse() opened a brace block that holds no node:
-   * a `{` with no statement before it on its line, or after a `;` or `}`. The
-   * blocks after it stay at the top level while its brace is open, so the
-   * incremental parser cannot re-parse them on their own.
-   */
-  public opensAnonymousBlocks(): boolean {
-    return this.anonymousBlocks;
   }
 
   /**
@@ -245,7 +247,7 @@ export class SchemaAwareParser {
     this.warnings = [];
     this.longLines = [];
     this.starters = undefined;
-    this.anonymousBlocks = false;
+    anonymousBlockParses.delete(this);
     this.reportUnsupportedFormat(configText);
 
     // Over-long lines are shortened, never dropped: dropping them would hide
@@ -574,7 +576,7 @@ export class SchemaAwareParser {
         if (discard || token.text.length === 0) {
           // Nothing to record; an anonymous `{` still needs its own frame
           if (opensBlock) {
-            this.anonymousBlocks ||= token.text.length === 0;
+            if (token.text.length === 0) anonymousBlockParses.add(this);
             frames.push({ container: currentParent, nodeDepth, discard, line: lineNumber });
           }
           continue;
@@ -1481,12 +1483,28 @@ function hasBraceFormatLine(vendor: VendorSchema, lines: readonly string[]): boo
 
 /**
  * @internal
- * Whether an edit can change the layout layoutOf() chooses for a text read
- * as `format` ('brace' or 'indent'), so the incremental parser asks
- * detectInputFormat only when it can. The edit replaced lines [start, oldEnd)
- * of `before` with lines [start, newEnd) of `after`; `text` is the text
- * after it, and `setCommands` the number of its lines that are `set`
- * commands (countSetCommandLines). False only when the answer cannot differ:
+ * An edit as layoutMayChange() reads it: lines [start, oldEnd) of `before`
+ * became lines [start, newEnd) of `after`. `text` is the text after the edit,
+ * `format` the layout the text before it was read in ('brace' or 'indent'),
+ * and `setCommands` the number of lines after it that are `set` commands
+ * (countSetCommandLines).
+ */
+export interface LayoutEdit {
+  format: ParseInputFormat;
+  text: string;
+  before: readonly string[];
+  after: readonly string[];
+  start: number;
+  oldEnd: number;
+  newEnd: number;
+  setCommands: number;
+}
+
+/**
+ * @internal
+ * Whether an edit can change the layout layoutOf() chooses for the text, so
+ * the incremental parser asks detectInputFormat only when it can. False only
+ * when the answer cannot differ:
  * - a brace vendor's text stays in the brace layout while it does not look
  *   like XML (looksLikeXml reads only its start) and no line is a `set`
  *   command (isSetFormat needs one);
@@ -1495,17 +1513,8 @@ function hasBraceFormatLine(vendor: VendorSchema, lines: readonly string[]): boo
  *   reaches the first configuration line; its full-path lines (flatPathLines)
  *   only when every unchanged configuration line is a full path.
  */
-export function layoutMayChange(
-  vendor: VendorSchema,
-  format: ParseInputFormat,
-  text: string,
-  before: readonly string[],
-  after: readonly string[],
-  start: number,
-  oldEnd: number,
-  newEnd: number,
-  setCommands: number
-): boolean {
+export function layoutMayChange(vendor: VendorSchema, edit: LayoutEdit): boolean {
+  const { format, text, before, after, start, oldEnd, newEnd, setCommands } = edit;
   if (vendor.useBraceHierarchy) {
     return format !== 'brace' || setCommands > 0 || (vendor.xmlFormat !== undefined && looksLikeXml(text));
   }
