@@ -139,6 +139,12 @@ describe('scope guard', () => {
     expect(unscopedIds().sort()).toEqual(['NET-IP-001', ...listed].sort());
   });
 
+  test('what is still pending is exactly one rule that judges each statement', () => {
+    // ARU-SEC-003 reports every telnet statement, so it is not a whole-configuration rule.
+    expect([...pending.keys()]).toEqual(['aruba']);
+    expect(pending.get('aruba')).toEqual({ caches: {}, copies: {}, unscoped: ['ARU-SEC-003'] });
+  });
+
   test('a pending entry that is no longer needed fails', () => {
     const byId = new Map(allRules.map((rule) => [rule.id, rule]));
     const seen = new Set<string>();
