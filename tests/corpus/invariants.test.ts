@@ -8,19 +8,27 @@
 
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'crypto';
-import { readFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import type { ConfigNode, IRule } from '@sentriflow/core';
 import * as secretMask from '../../packages/core/src/engine/secretMask';
 import { diffEntries, diffResults, diffVerdict, parseDiffArgs } from '../../scripts/corpus/diff-results';
 import {
+  CROSS_VENDOR_STEP,
+  FullResultsError,
+  REPO_ROOT,
+  crossVendorResults,
   fileResults,
   fixtureFiles,
   fromJsonl,
+  fullResultsSummary,
   loadEngine,
   parseFile,
   parseFullResultsArgs,
   toJsonl,
+  treeHashOf,
+  treeHashes,
   type CoreModule,
   type CorpusFile,
   type Engine,
@@ -287,6 +295,78 @@ describe('command lines and outputs', () => {
     expect([...parseInvariantArgs(['--only', 'size,masking'], {}).checks]).toEqual(['size', 'masking']);
     expect(() => parseInvariantArgs(['--only', 'speed'], {})).toThrow(InvariantsError);
     expect(parseInvariantArgs([], { SENTRIFLOW_CORPUS_CACHE: '/c' }).cache).toBe('/c');
+  });
+
+  test('--files writes the tree hash of each <dir>/<vendor id>/<file> and takes only --root and --out', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'full-results-files-'));
+    const write = (rel: string, text: string): void => {
+      mkdirSync(join(dir, rel.split('/')[0] ?? ''), { recursive: true });
+      writeFileSync(join(dir, rel), text);
+    };
+    const ios = 'hostname r1\ninterface GigabitEthernet1\n shutdown\n';
+    const junos = 'system {\n    host-name r1;\n}\n';
+    write('cisco-ios/a.txt', ios);
+    write('juniper-junos/b.conf', junos);
+    write('not-a-vendor/c.txt', ios);
+    write('cisco-ios/huge.txt', 'hostname r1\n'.repeat(engine.core.MAX_LINE_COUNT + 1));
+    const hashes = await treeHashes(REPO_ROOT, dir);
+    expect(hashes).toEqual({
+      'cisco-ios/a.txt': treeHashOf(parseFile(engine, 'cisco-ios', ios)),
+      'cisco-ios/huge.txt': 'crashed:SentriflowSizeLimitError',
+      'juniper-junos/b.conf': treeHashOf(parseFile(engine, 'juniper-junos', junos)),
+    });
+    expect(hashes['cisco-ios/a.txt']).toMatch(/^[0-9a-f]{64}$/);
+    // the command line writes the same JSON and counts the crash
+    const out = join(dir, 'hashes.json');
+    const run = Bun.spawnSync(['bun', join(REPO_ROOT, 'scripts/corpus/full-results.ts'), '--files', dir, '--out', out]);
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout.toString()).toBe(`3 files, 1 crashed -> ${out}\n`);
+    expect(JSON.parse(readFileSync(out, 'utf8'))).toEqual(hashes);
+    // the core fixtures give the recorded hashes (packages/core/test/fixtures-tree-hashes.json)
+    const fixturesDir = join(REPO_ROOT, 'packages/core/test/fixtures');
+    const recorded = readFileSync(join(REPO_ROOT, 'packages/core/test/fixtures-tree-hashes.json'), 'utf8');
+    expect(`${JSON.stringify(await treeHashes(REPO_ROOT, fixturesDir), null, 2)}\n`).toBe(recorded);
+    expect(parseFullResultsArgs(['--files', dir])).toEqual({ root: REPO_ROOT, cache: '.corpus-cache', out: '', files: dir });
+    for (const extra of [['--cross-vendor'], ['--respace', 'tab'], ['--only', 'a']]) {
+      expect(() => parseFullResultsArgs(['--files', dir, ...extra])).toThrow(FullResultsError);
+    }
+  }, 30_000);
+
+  test('--cross-vendor parses every seventh file under every other vendor, trees only', () => {
+    const files = fixtures.slice(0, 2 * CROSS_VENDOR_STEP + 1);
+    const vendors = engine.core.getAvailableVendors();
+    const out = crossVendorResults(engine, files);
+    const sampled = files.filter((_, i) => i % CROSS_VENDOR_STEP === 0);
+    expect(sampled.length).toBe(3);
+    expect(out.map((f) => f.key)).toEqual(sampled.flatMap((f) => vendors.filter((v) => v !== f.vendor).map((v) => `${f.key} as ${v}`)));
+    for (const f of out) expect(f.results).toEqual([]);
+    for (const f of out.filter((_, i) => i % 5 === 0)) {
+      const file = sampled.find((s) => f.key.startsWith(`${s.key} as `));
+      expect(file).toBeDefined();
+      expect(f.treeHash).toBe(treeHashOf(parseFile(engine, f.vendor, file?.text ?? '')));
+    }
+    expect(parseFullResultsArgs(['--cross-vendor', '--out', 'x.jsonl']).crossVendor).toBe(true);
+  });
+
+  test('a parse that throws is counted, and never compares as identical', () => {
+    const ok = fileResults(engine, 'k', 'cisco-ios', 'hostname r1\n');
+    const crashed = fileResults(engine, 'k', 'cisco-ios', 'hostname r1\n'.repeat(engine.core.MAX_LINE_COUNT + 1));
+    expect(crashed.treeHash).toBe('crashed:SentriflowSizeLimitError');
+    expect(crashed.results).toEqual([]);
+    const other = { ...ok, key: 'm' };
+    expect(fullResultsSummary([crashed, other], 'x.jsonl')).toBe(`2 files, ${other.results.length} results, 1 crashed -> x.jsonl`);
+    expect(fullResultsSummary([other], 'x.jsonl')).toBe(`1 files, ${other.results.length} results, 0 crashed -> x.jsonl`);
+    // both sides crashed alike, or one side crashed: one difference, in every comparison
+    for (const [a, b] of [[crashed, crashed], [ok, crashed], [crashed, ok]]) {
+      for (const fields of ['results', 'tree', 'all'] as const) {
+        for (const respaced of [false, true]) {
+          const lines = diffResults([a ?? ok], [b ?? ok], fields, respaced);
+          expect(lines).toEqual(['k - 0 crashed']);
+          expect(diffVerdict([a ?? ok], [b ?? ok], lines.length).code).toBe(1);
+        }
+      }
+    }
+    expect(diffResults([ok], [ok], 'all')).toEqual([]);
   });
 
   test('mask-diff classes', () => {

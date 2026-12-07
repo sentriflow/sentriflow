@@ -13,6 +13,8 @@
  * run. Writes one JSON line per file, sorted by key: the vendor, the input format, the parser warnings
  * (code and line numbers), the sha256 of the tree, and every result in engine order (rule id, passed,
  * level, location, node id, message). With `--respace` each file is respaced first (respace.ts).
+ * A parse that throws is written with the tree hash `crashed:<error name>` and no result; the summary
+ * line counts these files, and diff-results.ts never reads a crashed file as identical.
  * Compare two outputs with diff-results.ts. Prints counts only, never configuration text.
  *
  * `--cross-vendor` parses every seventh corpus file (in key order) under the schema of every other vendor
@@ -264,6 +266,22 @@ export interface FullResultsOptions {
 /** How often --cross-vendor samples the corpus: every CROSS_VENDOR_STEP-th file in key order. */
 export const CROSS_VENDOR_STEP = 7;
 
+/**
+ * Every CROSS_VENDOR_STEP-th of `files`, in the order given, parsed under the schema of every other vendor,
+ * keyed `<file key> as <vendor>`: trees only, no rule results (--cross-vendor).
+ */
+export function crossVendorResults(engine: Engine, files: readonly CorpusFile[], respace?: RespaceMode): FileResults[] {
+  const vendors = engine.core.getAvailableVendors();
+  const out: FileResults[] = [];
+  files.forEach((file, i) => {
+    if (i % CROSS_VENDOR_STEP !== 0) return;
+    for (const vendor of vendors) {
+      if (vendor !== file.vendor) out.push(fileResults(engine, `${file.key} as ${vendor}`, vendor, file.text, respace, false));
+    }
+  });
+  return out;
+}
+
 /** The full results of every corpus file (corpusFiles), sorted by key, with the engine at `root`. */
 export async function fullResults(
   root: string,
@@ -274,15 +292,17 @@ export async function fullResults(
   const engine = await loadEngine(root);
   const files = corpusFiles(cache, options.only ? { only: options.only } : {});
   if (!options.crossVendor) return files.map((file) => fileResults(engine, file.key, file.vendor, file.text, respace));
-  const vendors = engine.core.getAvailableVendors();
-  const out: FileResults[] = [];
-  files.forEach((file, i) => {
-    if (i % CROSS_VENDOR_STEP !== 0) return;
-    for (const vendor of vendors) {
-      if (vendor !== file.vendor) out.push(fileResults(engine, `${file.key} as ${vendor}`, vendor, file.text, respace, false));
-    }
-  });
-  return out;
+  return crossVendorResults(engine, files, respace);
+}
+
+/** Whether a tree hash (treeHashOf) records a parse that threw. */
+export const isCrashHash = (treeHash: string): boolean => treeHash.startsWith('crashed:');
+
+/** The summary line of a run: files, results and the files whose parse threw. */
+export function fullResultsSummary(files: readonly FileResults[], out: string): string {
+  const results = files.reduce((n, f) => n + f.results.length, 0);
+  const crashed = files.filter((f) => isCrashHash(f.treeHash)).length;
+  return `${files.length} files, ${results} results, ${crashed} crashed -> ${out}`;
 }
 
 /** `{ "<vendor id>/<file>": "<tree hash>" }` of every file of `dir`/<vendor id>/ (fixtureFiles), sorted by key. */
@@ -360,11 +380,13 @@ async function main(): Promise<void> {
   if (args.files !== undefined) {
     const hashes = await treeHashes(args.root, args.files);
     const json = `${JSON.stringify(hashes, null, 2)}\n`;
+    const crashed = Object.values(hashes).filter(isCrashHash).length;
     if (args.out === '') process.stdout.write(json);
     else {
       writeFileSync(resolve(args.out), json);
-      console.log(`${Object.keys(hashes).length} files -> ${resolve(args.out)}`);
+      console.log(`${Object.keys(hashes).length} files, ${crashed} crashed -> ${resolve(args.out)}`);
     }
+    if (args.out === '' && crashed > 0) console.error(`${crashed} crashed`);
     if (Object.keys(hashes).length === 0) {
       console.error(`no file under ${args.files}/<vendor id>/ was read`);
       process.exitCode = 1;
@@ -376,8 +398,7 @@ async function main(): Promise<void> {
   if (args.crossVendor) options.crossVendor = true;
   const files = await fullResults(args.root, args.cache, args.respace, options);
   writeFileSync(resolve(args.out), toJsonl(files));
-  const results = files.reduce((n, f) => n + f.results.length, 0);
-  console.log(`${files.length} files, ${results} results -> ${resolve(args.out)}`);
+  console.log(fullResultsSummary(files, resolve(args.out)));
   if (files.length === 0) {
     console.error('no corpus files were read: run scripts/corpus/fetch.ts first');
     process.exitCode = 1;

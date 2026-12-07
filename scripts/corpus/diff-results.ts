@@ -8,20 +8,23 @@
  * engine order; `tree` the tree hash, the parser warnings and the input format; `all` both. With
  * `--respaced` (b is the respaced text of a) the location, rule id, passed and level of each result are
  * compared and its texts (node id, message) are not, since they quote the respaced line; of the tree,
- * only the warnings and the input format are compared, since a respaced tree holds respaced text. Prints one line per difference
+ * only the warnings and the input format are compared, since a respaced tree holds respaced text. A file
+ * whose parse threw on either side (tree hash `crashed:<error name>`) is one `crashed` difference, never
+ * identical, even when both sides threw alike. Prints one line per difference
  * (key, rule id, 1-based line, kind) and a count; exits 1 when there is a difference. Never prints
  * configuration text.
  */
 
 import { readFileSync } from 'fs';
-import { fromJsonl, type FileResults } from './full-results';
+import { fromJsonl, isCrashHash, type FileResults } from './full-results';
 
 export type DiffFields = 'results' | 'tree' | 'all';
 
 /**
  * What differs: `missing` a result of a that b lacks, `extra` a result of b that a lacks (each with
  * `failed` or `passed`), `order` the same results in another order, `tree`, `warnings` or
- * `input-format` of a file, `file-missing` or `file-extra` a whole file.
+ * `input-format` of a file, `file-missing` or `file-extra` a whole file, `crashed` a file whose parse
+ * threw on either side.
  */
 export type DiffKind =
   | 'missing:failed'
@@ -33,7 +36,8 @@ export type DiffKind =
   | 'warnings'
   | 'input-format'
   | 'file-missing'
-  | 'file-extra';
+  | 'file-extra'
+  | 'crashed';
 
 export interface DiffEntry {
   key: string;
@@ -75,6 +79,11 @@ const compareFile = (a: FileResults, b: FileResults, fields: DiffFields, respace
   const file = (kind: DiffKind): void => {
     out.push({ key: a.key, vendor: a.vendor, ruleId: '', line: 0, kind });
   };
+  // a crash has no tree and no result to compare: it is a difference, whatever the other side did
+  if (isCrashHash(a.treeHash) || isCrashHash(b.treeHash)) {
+    file('crashed');
+    return;
+  }
   if (fields !== 'results') {
     // a respaced tree holds the respaced text, so only its shape (warnings, input format) is compared
     if (!respaced && a.treeHash !== b.treeHash) file('tree');
