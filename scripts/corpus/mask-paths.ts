@@ -55,7 +55,7 @@ import type { ConfigNode, IRule, RuleResult } from '@sentriflow/core';
 import { REPO_ROOT, corpusFiles, fixtureFiles, loadEngine, parseFile, type CorpusFile, type Engine } from './full-results';
 import { textLines, PIECE_SEPARATORS } from './invariants';
 import { classify, type MaskClass, type MaskDifference } from './mask-diff';
-import { MASK_FAMILIES, hasWord, plantedCases, type MaskFamily, type PlantedCase } from './mask-cases';
+import { DIFFERENTIAL_FAMILY, MASK_FAMILIES, differentialCases, hasWord, plantedCases, type MaskFamily, type PlantedCase } from './mask-cases';
 
 export type MaskPath = 'T' | 'W' | 'S' | 'O' | 'M' | 'N' | 'Z0' | 'Z1' | 'F' | 'P';
 export const MASK_PATHS: readonly MaskPath[] = ['T', 'W', 'S', 'O', 'M', 'N', 'Z0', 'Z1', 'F', 'P'];
@@ -496,9 +496,18 @@ async function compareFile(tally: Tally, base: PathEngine, head: PathEngine, fil
   }
 }
 
-/** The planted cases of `--generated` as files: keyed `generated:<index>:<family>`, read as their `parseAs`. */
-export const generatedFiles = (count: number, seed: number): PathFile[] =>
-  [...plantedCases(seed, count)].map((c, i) => ({ key: `generated:${i}:${c.family}`, vendor: c.parseAs, text: c.text }));
+/**
+ * The planted cases of `--generated` as files: keyed `generated:<index>:<family>`, read as their `parseAs`;
+ * then the differential-only cases (mask-cases.ts `differentialCases`), one for each round of the families.
+ */
+export const generatedFiles = (count: number, seed: number): PathFile[] => [
+  ...[...plantedCases(seed, count)].map((c, i) => ({ key: `generated:${i}:${c.family}`, vendor: c.parseAs, text: c.text })),
+  ...[...differentialCases(seed, Math.ceil(count / MASK_FAMILIES.length))].map((c, i) => ({
+    key: `generated:${count + i}:${DIFFERENTIAL_FAMILY}`,
+    vendor: c.vendor,
+    text: c.text,
+  })),
+];
 
 export type MaskPathsSource = { cache: string } | { files: string; generated?: { count: number; seed: number } };
 

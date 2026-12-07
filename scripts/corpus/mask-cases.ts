@@ -24,7 +24,10 @@ export type MaskFamily =
   | 'wrong-schema-key-value'
   | 'free-text-secret'
   | 'quote-equals-name'
-  | 'banner-trailer';
+  | 'banner-trailer'
+  | 'blob-into-pattern'
+  | 'url-space'
+  | 'marker-only';
 
 export interface PlantedCase {
   family: MaskFamily;
@@ -228,7 +231,53 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('arista-eos', 'banner login\nhello\nEOF username admin secret 0 {S}'),
     shape('cisco-ios', 'banner motd c Sec enable secret 0 {S}'),
   ],
+  // a blob that runs on into a URL password or an XML secret element
+  'blob-into-pattern': [
+    shape('cisco-ios', 'interface Gi1\n description $1${S}$ab-x://u:{S2}@h y'),
+    shape('cisco-ios', 'archive\n path $9${S}-ftp://u:{S2}@192.0.2.1/cfg'),
+    shape('juniper-junos', 'set system login message "$9${S}-ftp://u:{S2}@h/x"'),
+    shape('paloalto-panos', '<entry name="u"><description>$1${S}$ab</description><phash>{S2}</phash></entry>'),
+    shape('paloalto-panos', '<config><x>$9${S}<phash>{S2}</phash></x></config>'),
+  ],
+  // a URL password that holds whitespace, after an option that takes an argument
+  'url-space': [
+    shape('cisco-ios', 'encrypted-password user-name http://a:{S} {S2}@d/x'),
+    shape('cisco-ios', 'snmp-server community http://a:{S} {S2}@d/x rw'),
+    shape('juniper-junos', 'set system login user u authentication encrypted-password user-name http://a:{S} {S2}@d/x'),
+  ],
+  // a Junos secret marker behind a keyword with no value word: the marker's word is masked as the value's
+  'marker-only': [
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret ; ## SECRET-DATA\n            port 1812;\n        }\n        192.0.2.2 secret {S};\n    }\n}'),
+    shape('juniper-junos', 'set system radius-server 192.0.2.1 secret ; ## SECRET-DATA\nset system radius-server 192.0.2.2 secret {S}'),
+  ],
 };
+
+/**
+ * Shapes the base-against-head differential plants (mask-paths.ts `--generated`) and the planted-secret
+ * run does not: a URL inside a keyword value whose password is repeated later on the line. The word and
+ * message masking mask the repeat; the spans mark where each secret stands and hold no repeat, so the
+ * repeat shows in the spans projection at every version, by design, and is no planted-secret case.
+ */
+const DIFFERENTIAL_SHAPES: readonly Shape[] = [
+  shape('mikrotik-routeros', '/tool fetch password=ftp://u:{S}@h/ comment={S}'),
+  shape('mikrotik-routeros', '/tool fetch url=ftp://u:{S}@h/ password=ftp://u:{S2}@h/ comment={S2}'),
+  shape('mikrotik-routeros', '/tool e-mail set password=ftp://u:{S}@h/ user={S}'),
+];
+
+/** The family name of the differential-only cases. */
+export const DIFFERENTIAL_FAMILY = 'url-in-value';
+
+/** `count` differential-only cases from `seed`, round robin over their shapes: the text and the vendor it is read as. */
+export function* differentialCases(seed: number, count: number): Generator<{ vendor: string; text: string }> {
+  const random = generator(seed);
+  for (let i = 0; i < count; i++) {
+    const chosen = DIFFERENTIAL_SHAPES[i % DIFFERENTIAL_SHAPES.length];
+    if (!chosen) return;
+    const first = secretFrom(random);
+    const second = secretFrom(random);
+    yield { vendor: chosen.parseAs ?? chosen.vendor, text: `${chosen.text.replaceAll('{S2}', second).replaceAll('{S}', first)}\n` };
+  }
+}
 
 /** The families, in the order the cases go round. */
 export const MASK_FAMILIES: readonly MaskFamily[] = Object.keys(SHAPES) as MaskFamily[];

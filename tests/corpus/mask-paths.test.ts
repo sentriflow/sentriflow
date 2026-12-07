@@ -138,7 +138,7 @@ describe('planted secrets', () => {
     expect(cases).toHaveLength(120);
     const seen = new Set<MaskFamily>(cases.map((c) => c.family));
     for (const family of MASK_FAMILIES) expect(seen.has(family)).toBe(true);
-    expect(MASK_FAMILIES).toHaveLength(14);
+    expect(MASK_FAMILIES).toHaveLength(17);
     for (const c of cases) {
       expect(c.secrets.length).toBeGreaterThan(0);
       for (const s of c.secrets) {
