@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { lexLine, paramsOf, scanWords, type Word } from '../src/parser/lexLine';
 import { parseParameters, sanitizeText } from '../src/parser/Sanitizer';
 import { MAX_LINE_LENGTH } from '../src/constants';
+import { isControlChar } from '../src/parser/controlChars';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { getVendor } from '../src/parser/vendors';
 import type { ConfigNode } from '../src/types/ConfigNode';
@@ -298,5 +299,45 @@ describe('public API', () => {
     expect(core.lexLine).toBe(lexLine);
     expect(core.scanWords).toBe(scanWords);
     expect(core.paramsOf).toBe(paramsOf);
+  });
+});
+
+describe('a quote after a control character inside a surrogate pair', () => {
+  const controls = Array.from({ length: 128 }, (_, c) => c).filter(isControlChar);
+  const pairs = [0x10000, 0x1f600, 0x2f800].map((cp) => String.fromCodePoint(cp));
+
+  test('id and words read a quote after a removed control character alike', () => {
+    expect(controls.length).toBe(30);
+    const out: string[] = [];
+    let lines = 0;
+    for (const control of controls) {
+      const ctl = String.fromCharCode(control);
+      for (const q of ['"', "'"]) {
+        for (const pair of pairs) {
+          const split = `${pair[0]}${ctl}${pair[1]}`;
+          for (const raw of [
+            `description x${split}${q}a b${q} c`,
+            `${split}${q}a b${q} c`,
+            `x ${split}${q}a b`,
+            `x${split}${ctl}${q}a b${q}`,
+            `"${split}"${q}a b${q}`,
+          ]) {
+            lines++;
+            const lexed = lexLine(raw);
+            const fromWords = paramsOf(lexed.words);
+            const fromId = paramsOf(scanWords(lexed.id));
+            if (JSON.stringify(fromWords) !== JSON.stringify(fromId)) out.push(JSON.stringify(raw));
+          }
+        }
+      }
+    }
+    expect(lines).toBe(30 * 2 * 3 * 5);
+    expect(out.slice(0, 10)).toEqual([]);
+  });
+
+  test('the register case', () => {
+    const raw = 'description x\ud800\u0001\udc00"a b" c';
+    expect(paramsOf(lexLine(raw).words)).toEqual(['description', 'x\u{10000}"a', 'b"', 'c']);
+    expect(paramsOf(scanWords(lexLine(raw).id))).toEqual(['description', 'x\u{10000}"a', 'b"', 'c']);
   });
 });
