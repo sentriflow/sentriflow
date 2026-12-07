@@ -1,7 +1,8 @@
 // packages/cli/src/scanFile.ts
 //
-// The per-file scan pipeline of directory and multi-file scans: read, detect
-// the vendor, parse, run rules, apply suppressions, extract the IP summary.
+// The per-file scan of directory and multi-file scans: read, detect the
+// vendor, scan() (parse, run rules, apply suppressions), extract the IP
+// summary. scanText is the scan() call of every CLI path.
 // The serial loop and the parallel scan workers both call
 // scanOneFile, so a file produces the same result and the same stderr lines
 // whichever runs it. Messages go to console.error; a worker captures them and
@@ -11,18 +12,17 @@ import { readFile } from 'fs/promises';
 import { statSync } from 'fs';
 import { basename } from 'path';
 import {
-  SchemaAwareParser,
   MAX_CONFIG_SIZE,
   detectVendorWithConfidence,
   getVendor,
   getAvailableVendors,
   extractIPSummary,
   filterIPSummary,
-  ruleAppliesToVendor,
+  scan,
 } from '@sentriflow/core';
-import type { IRule, RuleEngine, RuleResult, SuppressedResult, VendorSchema } from '@sentriflow/core';
+import type { RuleEngine, RuleResult, RuleSource, ScanResult, VendorSchema } from '@sentriflow/core';
 import type { FileResults } from './sarif';
-import type { CliSuppressor, SuppressionStats } from './suppressions';
+import type { CliSuppressor } from './suppressions';
 import { formatParseWarnings } from './parseWarnings';
 import { validateInputFilePath } from './security/pathValidator';
 
@@ -71,6 +71,33 @@ export function filterSpecialIpSummary(
   });
 }
 
+/**
+ * Scans one text with the run's rules and suppressions (see scan()), prints
+ * its parse warnings and inline-directive warnings on stderr, labelled with
+ * the file (or `<stdin>`), and counts what was suppressed.
+ */
+export function scanText(
+  content: string,
+  vendor: VendorSchema,
+  rules: RuleSource,
+  suppressor: CliSuppressor,
+  filePath?: string,
+  engine?: RuleEngine
+): ScanResult {
+  const result = scan(content, {
+    vendor,
+    rules,
+    engine,
+    suppressions: suppressor.scanOptions(filePath),
+  });
+  for (const warning of formatParseWarnings(result.warnings, filePath ?? '<stdin>')) {
+    console.error(warning);
+  }
+  suppressor.warnDirectives(result.directiveWarnings, filePath);
+  suppressor.count(result.suppressed);
+  return result;
+}
+
 /** Settings of a directory or multi-file scan that every file shares (plain data). */
 export interface ScanSettings {
   /**
@@ -114,7 +141,7 @@ export function omitPassedResults(outcome: FileScanOutcome): FileScanOutcome {
 export async function scanOneFile(
   input: string,
   settings: ScanSettings,
-  rules: readonly IRule[],
+  rules: RuleSource,
   engine: RuleEngine,
   suppressor: CliSuppressor
 ): Promise<FileScanOutcome> {
@@ -158,21 +185,8 @@ export async function scanOneFile(
       };
     }
 
-    // Filter rules by vendor for this file
-    const vendorId = vendor.id;
-    const fileRules = rules.filter((rule) => ruleAppliesToVendor(rule, vendorId));
-
-    const parser = new SchemaAwareParser({ vendor });
-    const nodes = parser.parse(content);
-    for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
-      console.error(warning);
-    }
-    const { kept, suppressed } = suppressor.apply(engine.run(nodes, fileRules), {
-      content,
-      vendor,
-      filePath,
-      ast: nodes,
-    });
+    // The rule source gives one rule list per vendor, so the engine indexes each vendor once
+    const { results: kept, suppressed } = scanText(content, vendor, rules, suppressor, filePath, engine);
     let results = kept;
 
     // Filter to failures only if quiet mode
@@ -233,20 +247,6 @@ export function recordOutcome(totals: ScanTotals, outcome: FileScanOutcome): voi
   totals.passed += countWhere(fr.results, (r) => r.passed) + (outcome.passedOmitted ?? 0);
   totals.suppressed += fr.suppressed?.length ?? 0;
   if (outcome.undetected) totals.undetected++;
-}
-
-/**
- * Adds suppressions applied by another suppressor instance (a scan worker's)
- * to this run's statistics, as if this suppressor had applied them.
- */
-export function addSuppressionStats(
-  stats: SuppressionStats,
-  suppressed: readonly SuppressedResult[] | undefined
-): void {
-  for (const s of suppressed ?? []) {
-    if (s.suppression.source === 'inline') stats.inline++;
-    else stats.file++;
-  }
 }
 
 function countWhere(results: readonly RuleResult[], pred: (r: RuleResult) => boolean): number {

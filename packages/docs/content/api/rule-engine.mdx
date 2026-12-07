@@ -7,7 +7,7 @@ import { Callout, Tabs } from 'nextra/components'
 
 # Rule Engine API
 
-The rule engine evaluates validation rules against parsed configuration nodes. This page covers the API for running rules programmatically.
+The rule engine evaluates validation rules against parsed configuration nodes. This page covers the API for running rules programmatically: `scan()` for a configuration text, and `RuleEngine` for a tree you already hold.
 
 ## Installation
 
@@ -22,20 +22,17 @@ npm install @sentriflow/core
 ## Basic Usage
 
 ```typescript
-import { SchemaAwareParser, RuleEngine, getVendor } from '@sentriflow/core';
-import { getRulesByVendor } from '@sentriflow/rules-default';
+import { scan, RuleSet, getVendor } from '@sentriflow/core';
+import { allRules } from '@sentriflow/rules-default';
 
 const config = `
 hostname Router1
 interface GigabitEthernet0/0
- ip address 192.168.1.1 255.255.255.0
+ ip address 192.0.2.1 255.255.255.0
 `;
 
-const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
-const nodes = parser.parse(config);
-
-const engine = new RuleEngine();
-const results = engine.run(nodes, getRulesByVendor('cisco-ios'));
+const rules = new RuleSet(allRules);
+const { results } = scan(config, { vendor: getVendor('cisco-ios'), rules });
 
 for (const result of results) {
   if (!result.passed) {
@@ -44,7 +41,49 @@ for (const result of results) {
 }
 ```
 
-Parse with the schema of the configuration's vendor (see the [Parser API](/api/parser)); the parser does not detect it.
+`scan()` parses the text with the vendor's schema, runs the rules that apply to that vendor and honours the configuration's inline `sentriflow-` comments. Leave out `vendor` to detect it from the text.
+
+## scan()
+
+One call for the whole pipeline: detect the vendor, parse, run the rules, apply suppressions. The CLI scans every file this way.
+
+```typescript
+function scan(text: string, options: ScanOptions): ScanResult
+function scanDocument(doc: ConfigDocument, options: Pick<ScanOptions, 'rules' | 'engine' | 'suppressions'>): Omit<ScanResult, 'detection'>
+
+class RuleSet implements RuleSource {
+  constructor(rules: readonly IRule[]);
+  forVendor(vendorId: string): readonly IRule[];
+}
+```
+
+`RuleSet` holds a rule list and hands out the rules for one vendor (vendor-agnostic rules included), the same array for the same vendor every time. Any object with a `forVendor(vendorId)` method can stand in for it; return the same array for the same vendor, so that an engine keeps its index.
+
+#### Options
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `rules` | `RuleSource` | The rules, per vendor. Required |
+| `vendor` | `VendorSchema` or `'auto'` | The configuration's vendor. Default `'auto'`: detected with `detectVendorWithConfidence()` |
+| `engine` | `RuleEngine` | An engine to reuse across scans. It keeps one index per rule list, so scanning many files of a few vendors builds each vendor's index once. Default: a new engine per call |
+| `source`, `startLine` | `'base'` or `'snippet'`, `number` | Passed to the parser, for part of a configuration: results report lines from `startLine` |
+| `parse` | `(text, vendor) => ConfigDocument` | Builds the document in place of a plain parse, for example with `IncrementalParser.parseDocument()`. The document it returns is the one the rules run on |
+| `suppressions` | `ScanSuppressions` or `false` | What to suppress. Default: inline comments only. `false` keeps every result |
+
+`ScanSuppressions` has `inline` (honour inline comments; default `true`), `knownRuleIds` (upper-case ids of every rule you can run; a comment naming another id gets a warning), `file` (the entries of a suppression file, from `loadSuppressionFile()`) and `filePath` (the scanned file's path relative to the suppression file's directory; file entries apply only when it is set).
+
+#### Result
+
+| Field | Description |
+|-------|-------------|
+| `detection` | The vendor, a confidence and a reason. With a vendor given, that vendor with confidence `'high'` |
+| `document` | The parsed configuration as a [`ConfigDocument`](#configdocument), or `null` when no vendor was found |
+| `results` | The results kept, in engine order |
+| `suppressed` | The suppressed results, each with what suppressed it |
+| `warnings` | The parser's warnings |
+| `directiveWarnings` | Problems with inline comments, such as an unknown rule id |
+
+When no vendor is found, the lists are empty and `detection.reason` says why. `scanDocument()` runs the rules and suppressions on a document you already hold; the document needs its vendor and, for inline comments, its text, as `ConfigDocument.from()` and `IncrementalParser.parseDocument()` give it.
 
 ## RuleEngine
 
@@ -65,7 +104,7 @@ interface EngineOptions {
 
 ### run()
 
-Evaluate rules against a parsed configuration.
+Evaluate rules against a parsed configuration. Use it when you hold a tree and want the rule results only; `scan()` parses and applies suppressions for you.
 
 #### Signature
 
@@ -80,7 +119,7 @@ class RuleEngine {
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `input` | `ConfigNode[]` or `ConfigDocument` | Yes | The configuration: a document, or the root nodes a parser returned (run as `ConfigDocument.of(input)`, so both give rules the same document) |
-| `rules` | `readonly IRule[]` | No | Rules to evaluate. Passing a different array rebuilds the selector index; omit it to reuse the rules of the last `buildIndex()` |
+| `rules` | `readonly IRule[]` | No | Rules to evaluate. The engine keeps one selector index per array it is given, held weakly, and builds it the first time it sees the array; omit it to reuse the rules of the last run or `buildIndex()`. An array changed in place needs `buildIndex()` again |
 | `context` | `Partial<Context>` | No | Extra context for the checks. The engine adds `doc`, `getAst()` and `getSymbols()` |
 
 #### Returns
@@ -363,41 +402,37 @@ const results = engine.run(nodes, [...getRulesByVendor('cisco-ios'), ...customRu
 A rule pack is a plain `RulePack` object: `name`, `version`, `publisher`, `priority` and `rules`, plus optional `disables` for default rules. Core does not read pack files; validate a pack you load yourself and run its rules:
 
 ```typescript
-import { validateRulePack, RuleEngine } from '@sentriflow/core';
+import { validateRulePack, scan, RuleSet } from '@sentriflow/core';
 import type { RulePack } from '@sentriflow/core';
 
 const pack: unknown = (await import('./custom-pack.js')).default;
 const error = validateRulePack(pack);
 if (error) throw new Error(error);
 
-const engine = new RuleEngine();
-const results = engine.run(nodes, (pack as RulePack).rules);
+const { results } = scan(config, { rules: new RuleSet((pack as RulePack).rules) });
 ```
 
-The CLI loads packs with `--pack`. A host that loads packs from elsewhere can register an `IPackProvider` with `setPackProvider()`.
+Pack files are loaded by the CLI, with `--pack`. The VS Code extension does not load packs: it runs the built-in rules and the custom JSON rule files you configure. A host that loads packs from elsewhere can register an `IPackProvider` with `setPackProvider()`.
 
 ## Complete Example
 
 ```typescript
-import { SchemaAwareParser, RuleEngine, detectVendorWithConfidence } from '@sentriflow/core';
-import { getRulesByVendor } from '@sentriflow/rules-default';
+import { scan, RuleSet } from '@sentriflow/core';
+import { allRules } from '@sentriflow/rules-default';
 import * as fs from 'fs';
 
 // Load configuration
 const config = fs.readFileSync('./router.conf', 'utf-8');
 
-// Detect the vendor and parse
-const detected = detectVendorWithConfidence(config);
-if (!detected.vendor) throw new Error(detected.reason);
-const parser = new SchemaAwareParser({ vendor: detected.vendor });
-const nodes = parser.parse(config);
-
-// Evaluate the rules for that vendor
-const engine = new RuleEngine();
-const results = engine.run(nodes, getRulesByVendor(detected.vendor.id));
+// Detect the vendor, parse, run its rules and apply inline suppressions
+const scanned = scan(config, { rules: new RuleSet(allRules) });
+if (!scanned.document) throw new Error(scanned.detection.reason);
+for (const warning of scanned.warnings) {
+  console.warn(`parser: ${warning.message}`);
+}
 
 // Process results
-const failures = results.filter(r => !r.passed);
+const failures = scanned.results.filter(r => !r.passed);
 const errors = failures.filter(r => r.level === 'error');
 const warnings = failures.filter(r => r.level === 'warning');
 
@@ -412,13 +447,14 @@ for (const result of failures) {
     console.log(`  fix: ${result.remediation}`);
   }
 }
+console.log(`${scanned.suppressed.length} suppressed by inline comments`);
 ```
 
 ## Performance Tips
 
-1. **Filter rules by vendor** before evaluation using `getRulesByVendor()`
+1. **Run only the vendor's rules** - `RuleSet` (or `getRulesByVendor()`) filters them once per vendor
 2. **Give every rule a selector** - rules without `selector` or `selectors` run on every node
-3. **Reuse parser and engine instances** when processing multiple configurations; pass the same rules array to keep the index
+3. **Reuse one `RuleSet` and one engine** when scanning many configurations (`scan(text, { rules, engine })`); the engine keeps one index per vendor's rule list
 
 ## Next Steps
 

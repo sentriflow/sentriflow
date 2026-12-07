@@ -4,7 +4,7 @@
  *
  *   bun scripts/corpus/full-results.ts [--root <engine checkout>] [--cache .corpus-cache] --out <file.jsonl>
  *                                      [--respace double|tab|mixed] [--only id1,id2] [--cross-vendor]
- *                                      [--ignore words]
+ *                                      [--ignore words] [--via engine|scan]
  *   bun scripts/corpus/full-results.ts --files <dir> [--root <engine checkout>] [--out <file.json>] [--ignore words]
  *
  * The engine (packages/core and packages/rules-default) is loaded from `--root`, by default this
@@ -28,6 +28,10 @@
  * `--ignore words` also records each tree's hash with every node's `words` left out
  * (`treeHashIgnoring.words`), to compare trees with an engine whose nodes have no words
  * (`diff-results.ts --ignore words`); with `--files` it writes those hashes instead.
+ *
+ * `--via scan` takes each file's results from the engine's `scan()` (vendor given, suppressions off,
+ * one engine and one rule list per vendor for the whole run) instead of a new `RuleEngine` per file
+ * (`--via engine`, the default), to show that both give the same results.
  */
 
 import { createHash } from 'crypto';
@@ -238,9 +242,32 @@ export const treeHashOf = (parsed: Parsed, ignore?: IgnoredField): string =>
         .update(JSON.stringify(parsed.ast, ignore ? (key, value: unknown) => (key === ignore ? undefined : value) : undefined))
         .digest('hex');
 
+/** How a run takes its results: a new RuleEngine per file, or the engine's scan() (--via). */
+export type ResultsVia = 'engine' | 'scan';
+
+/** One engine and one per-vendor rule source per loaded engine, for --via scan. */
+const scanners = new WeakMap<Engine, { engine: InstanceType<CoreModule['RuleEngine']>; rules: { forVendor(vendor: string): readonly IRule[] } }>();
+
+function resultsByScan(engine: Engine, vendor: string, text: string) {
+  if (typeof engine.core.scan !== 'function') {
+    throw new FullResultsError(`${engine.root} has no scan(); run it with --via engine`);
+  }
+  let scanner = scanners.get(engine);
+  if (!scanner) {
+    scanner = { engine: new engine.core.RuleEngine(), rules: { forVendor: (v) => engine.rulesByVendor.get(v) ?? [] } };
+    scanners.set(engine, scanner);
+  }
+  return engine.core.scan(text, {
+    vendor: engine.core.getVendor(vendor),
+    rules: scanner.rules,
+    engine: scanner.engine,
+    suppressions: false,
+  }).results;
+}
+
 /**
  * The full results of one text, parsed as `vendor` (respaced first when `mode` is given); with `rules`
- * false the tree only, and no result.
+ * false the tree only, and no result. `via`: where the results come from (see the header).
  */
 export function fileResults(
   engine: Engine,
@@ -249,7 +276,8 @@ export function fileResults(
   text: string,
   mode?: RespaceMode,
   rules = true,
-  ignore?: IgnoredField
+  ignore?: IgnoredField,
+  via: ResultsVia = 'engine'
 ): FileResults {
   const input = mode ? respaceText(text, mode) : text;
   const parsed = parseFile(engine, vendor, input);
@@ -257,7 +285,11 @@ export function fileResults(
   const warnings = parsed.warnings.map((w) => `${w.code} ${w.lines.join(',')}`);
   const results: FileResults['results'] = [];
   if (rules && !parsed.crashed) {
-    for (const r of new engine.core.RuleEngine().run(parsed.ast, engine.rulesByVendor.get(vendor) ?? [])) {
+    const run =
+      via === 'scan'
+        ? resultsByScan(engine, vendor, input)
+        : new engine.core.RuleEngine().run(parsed.ast, engine.rulesByVendor.get(vendor) ?? []);
+    for (const r of run) {
       results.push({
         ruleId: r.ruleId,
         passed: r.passed,
@@ -280,6 +312,8 @@ export interface FullResultsOptions {
   crossVendor?: boolean;
   /** Also record the tree hash with this node field left out (treeHashIgnoring). */
   ignore?: IgnoredField;
+  /** Where the results come from (--via); default 'engine'. */
+  via?: ResultsVia;
 }
 
 /** How often --cross-vendor samples the corpus: every CROSS_VENDOR_STEP-th file in key order. */
@@ -316,7 +350,9 @@ export async function fullResults(
   const engine = await loadEngine(root);
   const files = corpusFiles(cache, options.only ? { only: options.only } : {});
   if (!options.crossVendor) {
-    return files.map((file) => fileResults(engine, file.key, file.vendor, file.text, respace, true, options.ignore));
+    return files.map((file) =>
+      fileResults(engine, file.key, file.vendor, file.text, respace, true, options.ignore, options.via)
+    );
   }
   return crossVendorResults(engine, files, respace, options.ignore);
 }
@@ -368,6 +404,8 @@ export interface FullResultsArgs {
   files?: string;
   /** --ignore words: also hash each tree without its nodes' `words` (with --files, instead). */
   ignore?: IgnoredField;
+  /** --via engine|scan: where the results come from. */
+  via?: ResultsVia;
 }
 
 export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
@@ -386,7 +424,8 @@ export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
       flag !== '--respace' &&
       flag !== '--only' &&
       flag !== '--files' &&
-      flag !== '--ignore'
+      flag !== '--ignore' &&
+      flag !== '--via'
     ) {
       throw new FullResultsError(`unknown option: ${flag ?? ''}`);
     }
@@ -398,13 +437,17 @@ export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
       if (value !== 'words') throw new FullResultsError('--ignore takes only words');
       args.ignore = value;
     }
+    else if (flag === '--via') {
+      if (value !== 'engine' && value !== 'scan') throw new FullResultsError('--via takes engine or scan');
+      args.via = value;
+    }
     else if (flag === '--cache') args.cache = value;
     else if (flag === '--out') args.out = value;
     else if (flag === '--only') args.only = new Set(value.split(',').filter(Boolean));
     else if (isRespaceMode(value)) args.respace = value;
     else throw new FullResultsError(`--respace must be double, tab or mixed`);
   }
-  if (args.files !== undefined && (args.crossVendor || args.respace || args.only)) {
+  if (args.files !== undefined && (args.crossVendor || args.respace || args.only || args.via)) {
     throw new FullResultsError('--files takes only --root, --out and --ignore');
   }
   if (args.out === '' && args.files === undefined) throw new FullResultsError('--out <file.jsonl> is required');
@@ -433,6 +476,7 @@ async function main(): Promise<void> {
   if (args.only) options.only = args.only;
   if (args.crossVendor) options.crossVendor = true;
   if (args.ignore) options.ignore = args.ignore;
+  if (args.via) options.via = args.via;
   const files = await fullResults(args.root, args.cache, args.respace, options);
   writeFileSync(resolve(args.out), toJsonl(files));
   console.log(fullResultsSummary(files, resolve(args.out)));

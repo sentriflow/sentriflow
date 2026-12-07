@@ -5,6 +5,7 @@ import { Command } from 'commander';
 import {
   SchemaAwareParser,
   RuleEngine,
+  RuleSet,
   SentriflowError,
   MAX_CONFIG_SIZE,
   getVendor,
@@ -64,11 +65,11 @@ import { builtInRuleIds } from '@sentriflow/rules-default';
 import type { PackLoaderPlugin } from './src/plugins';
 import { redactPaths } from './src/errorText';
 import {
-  addSuppressionStats,
   createScanTotals,
   detectVendorForFile,
   recordOutcome,
   scanOneFile,
+  scanText,
 } from './src/scanFile';
 import type { ScanSettings, ScanTotals } from './src/scanFile';
 import { parseJobs, resolveJobs, workersForScan } from './src/parallel/jobs';
@@ -168,7 +169,7 @@ async function scanFiles(inputs: readonly string[], ctx: FileScanContext): Promi
         onOutcome: (i, outcome, output) => {
           announce(i, inputs[i] ?? outcome.fileResult.filePath);
           printCaptured(output);
-          addSuppressionStats(ctx.suppressor.stats, outcome.fileResult.suppressed);
+          ctx.suppressor.count(outcome.fileResult.suppressed ?? []);
           recordOutcome(totals, outcome);
         },
       });
@@ -186,14 +187,16 @@ async function scanFiles(inputs: readonly string[], ctx: FileScanContext): Promi
     }
   }
 
+  // One rule list per vendor, so the engine builds its index once per vendor
   const engine = new RuleEngine();
+  const ruleSet = new RuleSet(ctx.rules);
   for (let i = 0; i < inputs.length; i++) {
     const input = inputs[i];
     if (input === undefined) continue;
     announce(i, input);
     // Captured and printed like a worker's output, so it is the same for any --jobs.
     const { value: outcome, output } = await captureOutput(() =>
-      scanOneFile(input, ctx.settings, ctx.rules, engine, ctx.suppressor)
+      scanOneFile(input, ctx.settings, ruleSet, engine, ctx.suppressor)
     );
     printCaptured(output);
     recordOutcome(totals, outcome);
@@ -991,13 +994,12 @@ program
           allowedBaseDirs,
         });
 
-        const parser = new SchemaAwareParser({ vendor });
-        const nodes = parser.parse(content);
-        for (const warning of formatParseWarnings(parser.getWarnings(), '<stdin>')) {
-          console.error(warning);
-        }
-
         if (options.ast) {
+          const parser = new SchemaAwareParser({ vendor });
+          const nodes = parser.parse(content);
+          for (const warning of formatParseWarnings(parser.getWarnings(), '<stdin>')) {
+            console.error(warning);
+          }
           const output = {
             vendor: { id: vendor.id, name: vendor.name },
             ast: nodes,
@@ -1006,10 +1008,11 @@ program
           return;
         }
 
-        const engine = new RuleEngine();
-        const { kept: stdinKept, suppressed: stdinSuppressed } = suppressor.apply(
-          engine.run(nodes, stdinRules),
-          { content, vendor, ast: nodes }
+        const { results: stdinKept, suppressed: stdinSuppressed } = scanText(
+          content,
+          vendor,
+          new RuleSet(stdinRules),
+          suppressor
         );
         let results = stdinKept;
 
@@ -1232,13 +1235,12 @@ program
         allowedBaseDirs,
       });
 
-      const parser = new SchemaAwareParser({ vendor });
-      const nodes = parser.parse(content);
-      for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
-        console.error(warning);
-      }
-
       if (options.ast) {
+        const parser = new SchemaAwareParser({ vendor });
+        const nodes = parser.parse(content);
+        for (const warning of formatParseWarnings(parser.getWarnings(), filePath)) {
+          console.error(warning);
+        }
         // Include vendor info in AST output
         const output = {
           vendor: {
@@ -1251,13 +1253,13 @@ program
         return;
       }
 
-      const engine = new RuleEngine();
-      const { kept, suppressed } = suppressor.apply(engine.run(nodes, singleFileRules), {
+      const { results: kept, suppressed } = scanText(
         content,
         vendor,
-        filePath,
-        ast: nodes,
-      });
+        new RuleSet(singleFileRules),
+        suppressor,
+        filePath
+      );
       let results = kept;
 
       // Filter to failures only if quiet mode
