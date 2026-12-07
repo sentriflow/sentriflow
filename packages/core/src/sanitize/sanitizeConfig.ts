@@ -7,6 +7,7 @@
 // Pass 1 (analyse.ts) reads what each line holds; pass 2 (rewrite.ts) replaces it.
 
 import { SchemaAwareParser } from '../parser/SchemaAwareParser';
+import { ConfigDocument } from '../engine/document';
 import type { VendorSchema } from '../parser/VendorSchema';
 import { defaultVendor, detectVendorWithConfidence, getVendor, isValidVendor } from '../parser/vendors';
 import { EVERY_QUOTE_READING, LEXER_READING, hasQuoteInWord } from '../engine/secretMask';
@@ -100,16 +101,18 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
     const { texts, endings } = splitLines(bom ? content.slice(1) : content);
     const lines = texts.length - (texts[texts.length - 1] === '' ? 1 : 0);
 
-    // The tree only tells where a line stands. It is read from the lines joined by `\n`, so its
-    // line numbers are ours whatever the endings. Without it (D2.4) every table applies.
+    // The parsed document only tells where a line stands and which lines are free text. It is read
+    // from the lines joined by `\n`, so its line numbers are ours whatever the endings. Without it
+    // (D2.4) every table applies.
     let structure: Structure;
     let parsed = true;
     try {
       const vendor = schema ?? defaultVendor;
       const parser = new SchemaAwareParser({ vendor });
-      const nodes = parser.parse(texts.join('\n'));
-      const format = parser.getInputFormat();
-      structure = readStructure(nodes, vendor, texts, format === 'set' || format === 'flat');
+      const joined = texts.join('\n');
+      const roots = parser.parse(joined);
+      const doc = ConfigDocument.from({ roots, text: joined, vendor, inputFormat: parser.getInputFormat() });
+      structure = readStructure(doc, texts, doc.inputFormat === 'set' || doc.inputFormat === 'flat');
     } catch {
       structure = emptyStructure();
       parsed = false;

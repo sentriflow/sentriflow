@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The config sanitiser masks secrets in a statement written after a banner's closing delimiter on the same line, for `^C` and one-character delimiters, with or without kept text.
+
 ## [0.18.0] - 2026-12-07
 
 ### Breaking
