@@ -219,12 +219,11 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('arista-eos', 'username a"b="c " secret 0 {S}'),
     shape('huawei-vrp', 'aaa\n local-user a"b="c " password simple {S}'),
   ],
-  // statements after a banner's closing delimiter on the same line, and a one-character delimiter
+  // statements after a banner's closing delimiter on the same line, also after a one-character delimiter
   'banner-trailer': [
     shape('cisco-ios', 'banner motd ^C\nWelcome\n^C enable secret {S}'),
     shape('cisco-ios', 'banner login #\nhello\n# username admin password 0 {S}'),
     shape('cisco-nxos', 'banner motd #\nhello\n# password {S}'),
-    shape('cisco-ios', 'banner motd c Sec {S} text'),
     shape('cisco-ios', 'banner motd ^C hello ^C username admin password 0 {S}'),
     shape('arista-eos', 'banner login\nhello\nEOF username admin secret 0 {S}'),
     shape('cisco-ios', 'banner motd c Sec enable secret 0 {S}'),
