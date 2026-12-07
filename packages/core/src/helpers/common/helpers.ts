@@ -2,6 +2,7 @@
 // Common helper functions used across vendor-specific rules
 
 import type { ConfigNode } from '../../types/ConfigNode';
+import { lexLine } from '../../parser/lexLine';
 
 // Re-export validation helpers for convenience
 export {
@@ -362,12 +363,17 @@ const descendantsOf = (node: ConfigNode): ConfigNode[] =>
   (node.children ?? []).flatMap((child) => [child, ...descendantsOf(child)]);
 
 /** `line` as if written "neighbor <id> <line>", keeping its location. */
-const asNeighborLine = (id: string, line: ConfigNode): ConfigNode => ({
-  ...line,
-  id: `neighbor ${id} ${line.id}`,
-  params: ['neighbor', id, ...line.params],
-  children: [],
-});
+const asNeighborLine = (id: string, line: ConfigNode): ConfigNode => {
+  const text = `neighbor ${id} ${line.id}`;
+  return {
+    ...line,
+    id: text,
+    params: ['neighbor', id, ...line.params],
+    // the words of the synthetic line, offsets into its id
+    words: lexLine(text).words,
+    children: [],
+  };
+};
 
 /**
  * Resolve the neighbors of a Cisco IOS, Cisco NX-OS or Arista EOS "router bgp" section.

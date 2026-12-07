@@ -1,6 +1,8 @@
 // packages/core/src/parser/Sanitizer.ts
 
 import { MAX_LINE_LENGTH } from '../constants';
+import { CONTROL_CHARS } from './controlChars';
+import { paramsOf, scanParameters } from './lexLine';
 
 /**
  * Control characters to remove (M-3 fix: Insufficient Input Sanitization).
@@ -10,8 +12,9 @@ import { MAX_LINE_LENGTH } from '../constants';
  * - 0x0C: FF (Form Feed)
  * - 0x0E-0x1F: SO, SI, DLE, DC1-DC4, NAK, SYN, ETB, CAN, EM, SUB, ESC, FS, GS, RS, US
  * - 0x7F: DEL
+ *
+ * The set is defined once, in controlChars.ts.
  */
-const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 
 /**
  * Unicode whitespace characters to normalize to ASCII space.
@@ -49,45 +52,13 @@ export function sanitizeText(text: string): string {
 }
 
 /**
- * A statement's id: its sanitized text with each run of spaces and tabs
- * outside quoted strings replaced by one space, so `snmp-server  community`
- * and `snmp-server\tcommunity` are the same statement as
- * `snmp-server community`. Quoted strings are kept as written, and a quote
- * opens and closes as in {@link parseParameters} (a `"` or `'` anywhere
- * outside a quoted string opens one, up to the same character; an unclosed
- * quote runs to the end of the line). Text without a tab or two spaces in a
- * row is returned unchanged.
- *
- * @param line The sanitized line (no leading or trailing whitespace).
- */
-export function collapseStatementSpacing(line: string): string {
-    if (!line.includes('\t') && !line.includes('  ')) return line;
-    let out = '';
-    let quote = '';
-    let space = false;
-    for (const char of line) {
-        if (quote) {
-            out += char;
-            if (char === quote) quote = '';
-            continue;
-        }
-        if (char === ' ' || char === '\t') {
-            space = true;
-            continue;
-        }
-        if (space) {
-            out += ' ';
-            space = false;
-        }
-        if (char === '"' || char === "'") quote = char;
-        out += char;
-    }
-    return space ? `${out} ` : out;
-}
-
-/**
- * Parses a line into parameters, handling quoted strings properly.
- * This addresses M-3 where simple split(/\s+/) breaks on quoted passwords/descriptions.
+ * Parses a line into parameters: its words, quotes removed, empty words
+ * (`""`) dropped. Whitespace outside quotes separates parameters (JavaScript
+ * whitespace but U+1680, U+2028, U+2029 and U+FEFF, which are part of a
+ * word); a `"` or `'` at the start of a word or after punctuation groups
+ * words up to the same quote, with no escapes, and a quote right after a
+ * letter or digit (`l'admin`) is a character of the word.
+ * The line is read as given: nothing is removed or trimmed.
  *
  * SEC-006: Added explicit length check to prevent DoS via very long strings.
  * While upstream MAX_LINE_LENGTH provides protection, direct calls could bypass it.
@@ -102,40 +73,5 @@ export function parseParameters(line: string): string[] {
         // Return truncated line as single parameter rather than processing
         return [line.slice(0, MAX_LINE_LENGTH)];
     }
-
-    const params: string[] = [];
-    let current = '';
-    let inQuote = false;
-    let quoteChar = '';
-
-    for (let i = 0; i < line.length; i++) {
-        const char = line[i];
-        if (!char) continue;
-
-        if (!inQuote && (char === '"' || char === "'")) {
-            // Start of quoted string
-            inQuote = true;
-            quoteChar = char;
-        } else if (inQuote && char === quoteChar) {
-            // End of quoted string
-            inQuote = false;
-            quoteChar = '';
-        } else if (!inQuote && /\s/.test(char)) {
-            // Whitespace outside quotes - end of parameter
-            if (current.length > 0) {
-                params.push(current);
-                current = '';
-            }
-        } else {
-            // Regular character - add to current parameter
-            current += char;
-        }
-    }
-
-    // Don't forget the last parameter
-    if (current.length > 0) {
-        params.push(current);
-    }
-
-    return params;
+    return paramsOf(scanParameters(line));
 }

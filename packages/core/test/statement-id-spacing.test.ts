@@ -5,7 +5,8 @@
 import { describe, expect, test } from 'bun:test';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { IncrementalParser } from '../src/parser/IncrementalParser';
-import { collapseStatementSpacing, sanitizeText } from '../src/parser/Sanitizer';
+import { sanitizeText } from '../src/parser/Sanitizer';
+import { collapseSpacing, lexLine } from '../src/parser/lexLine';
 import { CiscoIOSSchema, getVendor } from '../src/parser/vendors';
 import { RuleEngine } from '../src/engine/Runner';
 import { applySuppressions, parseInlineDirectives } from '../src/suppressions';
@@ -44,23 +45,30 @@ describe('statement ids collapse repeated whitespace', () => {
 
   test('a single-spaced statement keeps its sanitized text as its id', () => {
     for (const line of ['snmp-server community public RO', 'ip address 192.0.2.1 255.255.255.0', 'description "a b"']) {
-      expect(collapseStatementSpacing(line)).toBe(line);
+      expect(lexLine(line).id).toBe(line);
     }
     const text = 'hostname R1\ninterface Gi1\n description Uplink to core\n ip address 192.0.2.1 255.255.255.0\n';
     for (const node of flat(ios.parse(text))) expect(node.id).toBe(sanitizeText(node.rawText));
   });
 
   test('quoted strings keep their spacing', () => {
-    expect(collapseStatementSpacing('description  "Core  uplink\tA"  x')).toBe('description "Core  uplink\tA" x');
-    expect(collapseStatementSpacing("set  comments 'two  spaces'")).toBe("set comments 'two  spaces'");
-    // An apostrophe opens a quote, as in parameter parsing: the rest is kept as written.
-    expect(collapseStatementSpacing("description  Bob's  link")).toBe("description Bob's  link");
-    expect(collapseStatementSpacing('a  "b  c"  d  "e  f"')).toBe('a "b  c" d "e  f"');
+    expect(lexLine('description  "Core  uplink\tA"  x').id).toBe('description "Core  uplink\tA" x');
+    expect(lexLine("set  comments 'two  spaces'").id).toBe("set comments 'two  spaces'");
+    // An apostrophe inside a word is a character of the word, as in parameter parsing: spacing after it collapses.
+    expect(lexLine("description  Bob's  link").id).toBe("description Bob's link");
+    expect(lexLine(" local-user l'admin password  cipher X").id).toBe("local-user l'admin password cipher X");
+    // A quote that starts a word still opens one: the rest is kept as written.
+    expect(lexLine("description  'Bob  link").id).toBe("description 'Bob  link");
+    expect(lexLine('a  "b  c"  d  "e  f"').id).toBe('a "b  c" d "e  f"');
     // Only the quote that opened a string closes it.
-    expect(collapseStatementSpacing(`description  "it's  a  test"  x`)).toBe(`description "it's  a  test" x`);
-    expect(collapseStatementSpacing(`set  name  'say  "hi"  now'  y`)).toBe(`set name 'say  "hi"  now' y`);
-    // Not reached from the parser, which trims lines; kept for direct callers.
-    expect(collapseStatementSpacing('a \t ')).toBe('a ');
+    expect(lexLine(`description  "it's  a  test"  x`).id).toBe(`description "it's  a  test" x`);
+    expect(lexLine(`set  name  'say  "hi"  now'  y`).id).toBe(`set name 'say  "hi"  now' y`);
+    // The line is trimmed before its spacing is collapsed.
+    expect(lexLine('a \t ').id).toBe('a');
+    // collapseSpacing itself reads untrimmed text as given (the parser's rebuilt statements, the SR OS helper's rawText).
+    expect(collapseSpacing(" local-user l'admin password  cipher X")).toBe(" local-user l'admin password cipher X");
+    expect(collapseSpacing('a \t ')).toBe('a ');
+    expect(collapseSpacing('    port  1/1/1')).toBe(' port 1/1/1');
 
     const ast = ios.parse('interface Gi1\n description  "Core  uplink"\n');
     expect(nodeWith(ast, 'description').id).toBe('description "Core  uplink"');

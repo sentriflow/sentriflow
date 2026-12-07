@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-07
+
+### Breaking
+
+- `isCpuDefendPolicyApplied`, `isFtpDisabled`, `isHttpDisabled`, `isTftpDisabled` and `isIpSourceRouteDisabled` in `@sentriflow/core/helpers/huawei` now take the statement's `ConfigNode` instead of a string. JSON rules and `expr` checks that pass `node.rawText` or `node.id` to these helpers now get an `error` result; pass `node` instead (`{"$ref":"node"}`).
+- `collapseStatementSpacing` is removed from `@sentriflow/core`; use `lexLine(line).id`.
+- `ConfigNode` has a new required field, `words`: a rule pack that builds `ConfigNode` objects by hand must set it (for example `lexLine(id).words`).
+
+### Security
+
+- A secret written after a word holding an apostrophe or an inch mark, such as a user name `l'admin`, was shown in masked text, rule results and sanitised output, and its line was not judged: the apostrophe started a quoted string that ran to the end of the line. A quote right after a letter or a digit is now part of its word, and masking (the sanitiser and result messages too) also reads such a line the old way, so nothing is masked less than before.
+
+### Changed
+
+- `sentriflow --ast` output gives each node its `words` (text, quoted flag, offsets), so it is about twice the size.
+- **Corpus checks:** the corpus workflow now also checks that every statement line lies inside a node, that parsed text stays within three times the input, that the three masking outputs agree, and that results on respaced text equal results as written.
+- **Tests count work instead of time**: scaling tests count what a rule or parser does (tree reads, and the characters and elements the language built-ins visit), so machine load cannot fail them. Time checks live in `*.timing.test.ts` files, which `bun run test` leaves out and a separate CI job runs one test at a time (`bun run test:timing`).
+- A relative benchmark, scripts/corpus/bench.ts, times two engine checkouts in one process, running both on each file in turn and swapping which goes first, and compares each step (vendor detection, parse, rule index, rules) as the sum of each file's best time over several rounds; a separate Bench workflow runs it on pull requests, comparing the merge base with the head, and fails when a step of the head is more than 1.25 times slower.
+- Rule page fingerprints record the rule's results on its own examples and on its vendors' test configurations next to its source hash: a page whose source moved but whose results did not is recorded by `--write` without a re-read, and a page whose results changed is recorded with `--write --reread <ID>` after it is re-read.
+- **Junos routing-options rules scale linearly**: JUN-BGP-001 and JUN-BGP-002 do work in proportion to the configuration on devices with thousands of routing instances, whether the device's routing-options is one stanza, many stanzas or one-line statements; each run reads the outer routing-options once instead of once per instance or stanza. Findings are unchanged.
+- In `params` and the public `parseParameters`, a `"` or `'` right after a letter, digit or backslash no longer opens a quoted string, and once a word holds such a quote its later quotes are characters too: `a"b c"d` is now the words `a"b` and `c"d` (it was `ab cd`), and `l'admin` keeps its apostrophe. A quote at the start of a word or after punctuation (`name="a b"`, `["a b"]`) opens one as before.
+- Nokia SR OS: a block written on one line is read as the block it opens (`ospf 0 { }` is an OSPF instance), and the statements written inside it are read as that block's (`ssh { server-admin-state disable }` is a disabled SSH server); a trailing `;`, a comment after a block's `{` and a no-break space between words are no longer part of the statement the rules compare, so `admin-state enable;` and `admin-state<no-break space>enable` set the state and `ospf 0 { # main` opens an OSPF instance.
+
+### Fixed
+
+- A statement's `id` now collapses repeated spaces and tabs after an apostrophe inside a word, so a respaced `local-user l'admin password  cipher ...` is read like the line written with single spaces.
+- Huawei VRP rules and helpers now read a statement written with repeated spaces or tabs between its words, or holding control characters, as they read it written with single spaces. Before, rules such as HUAWEI-VTY-002, HUAWEI-IF-002 and HUAWEI-BGP-002 could miss a finding or report a wrong one on such lines, and HUAWEI-SYS-001 quoted the respaced line when `sysname` was indented.
+- The Huawei helper `getCommandValue` now returns the value of an indented statement; it used to cut the line at the wrong place. It reads the value from the statement, so runs of spaces and tabs outside quotes in the value come back as one space (`description To  core  A` gives `To core A`).
+- Nokia SR OS rules and helpers read a statement's words instead of the line as written, so a statement written with two spaces or a tab between its words is judged like the single-spaced one; NOKIA-HA-001, NOKIA-SYS-003, NOKIA-CPM-001, NOKIA-CTRL-001, NOKIA-CTRL-002, NOKIA-CTRL-004, NOKIA-LAG-003 and NOKIA-MGMT-004 no longer miss a finding or report a wrong one on such lines.
+
 ## [0.16.0] - 2026-12-06
 
 ### Breaking

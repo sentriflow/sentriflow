@@ -1662,21 +1662,21 @@ Check if CPU-defend policy is applied.
 
 **Signature:**
 ```typescript
-function isCpuDefendPolicyApplied(rawText: string): boolean
+function isCpuDefendPolicyApplied(node: ConfigNode): boolean
 ```
 
 **Parameters:**
 | Name | Type | Description |
 |------|------|-------------|
-| rawText | `string` | The raw configuration text |
+| node | `ConfigNode` | The statement node |
 
-**Returns:** `boolean` - `true` if `cpu-defend-policy` is applied.
+**Returns:** `boolean` - `true` if the statement is a `cpu-defend-policy` line (any case; repeated spaces or tabs between words read as one space).
 
 **Example:**
 ```typescript
 import { isCpuDefendPolicyApplied } from '@sentriflow/core/helpers/huawei';
 
-if (!isCpuDefendPolicyApplied(configLine)) {
+if (!isCpuDefendPolicyApplied(node)) {
   // Check if CPU-defend policy needs to be applied
 }
 ```
@@ -1695,21 +1695,21 @@ Check if FTP server is disabled.
 
 **Signature:**
 ```typescript
-function isFtpDisabled(rawText: string): boolean
+function isFtpDisabled(node: ConfigNode): boolean
 ```
 
 **Parameters:**
 | Name | Type | Description |
 |------|------|-------------|
-| rawText | `string` | The raw configuration text |
+| node | `ConfigNode` | The statement node |
 
-**Returns:** `boolean` - `true` if `undo ftp server enable` is present.
+**Returns:** `boolean` - `true` if the statement is `undo ftp server enable` (any case; repeated spaces or tabs between words read as one space).
 
 **Example:**
 ```typescript
 import { isFtpDisabled } from '@sentriflow/core/helpers/huawei';
 
-if (!isFtpDisabled(configLine)) {
+if (!isFtpDisabled(node)) {
   return { passed: false, message: 'Disable FTP server - use SFTP instead' };
 }
 ```
@@ -1722,21 +1722,21 @@ Check if HTTP server is disabled.
 
 **Signature:**
 ```typescript
-function isHttpDisabled(rawText: string): boolean
+function isHttpDisabled(node: ConfigNode): boolean
 ```
 
 **Parameters:**
 | Name | Type | Description |
 |------|------|-------------|
-| rawText | `string` | The raw configuration text |
+| node | `ConfigNode` | The statement node |
 
-**Returns:** `boolean` - `true` if `undo http server enable` is present.
+**Returns:** `boolean` - `true` if the statement is `undo http server enable` (any case; repeated spaces or tabs between words read as one space).
 
 **Example:**
 ```typescript
 import { isHttpDisabled } from '@sentriflow/core/helpers/huawei';
 
-if (!isHttpDisabled(configLine)) {
+if (!isHttpDisabled(node)) {
   return { passed: false, message: 'Disable HTTP server - use HTTPS instead' };
 }
 ```
@@ -1749,21 +1749,21 @@ Check if TFTP server is disabled.
 
 **Signature:**
 ```typescript
-function isTftpDisabled(rawText: string): boolean
+function isTftpDisabled(node: ConfigNode): boolean
 ```
 
 **Parameters:**
 | Name | Type | Description |
 |------|------|-------------|
-| rawText | `string` | The raw configuration text |
+| node | `ConfigNode` | The statement node |
 
-**Returns:** `boolean` - `true` if `undo tftp-server enable` is present.
+**Returns:** `boolean` - `true` if the statement is `undo tftp-server enable` (any case; repeated spaces or tabs between words read as one space).
 
 **Example:**
 ```typescript
 import { isTftpDisabled } from '@sentriflow/core/helpers/huawei';
 
-if (!isTftpDisabled(configLine)) {
+if (!isTftpDisabled(node)) {
   return { passed: false, message: 'Disable TFTP server' };
 }
 ```
@@ -1776,21 +1776,21 @@ Check if IP source route is disabled.
 
 **Signature:**
 ```typescript
-function isIpSourceRouteDisabled(rawText: string): boolean
+function isIpSourceRouteDisabled(node: ConfigNode): boolean
 ```
 
 **Parameters:**
 | Name | Type | Description |
 |------|------|-------------|
-| rawText | `string` | The raw configuration text |
+| node | `ConfigNode` | The statement node |
 
-**Returns:** `boolean` - `true` if `undo ip source-route` is present.
+**Returns:** `boolean` - `true` if the statement is `undo ip source-route` (any case; repeated spaces or tabs between words read as one space).
 
 **Example:**
 ```typescript
 import { isIpSourceRouteDisabled } from '@sentriflow/core/helpers/huawei';
 
-if (!isIpSourceRouteDisabled(configLine)) {
+if (!isIpSourceRouteDisabled(node)) {
   return { passed: false, message: 'Disable IP source routing' };
 }
 ```

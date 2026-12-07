@@ -2,7 +2,8 @@
 
 export * from './types/ConfigNode';
 export * from './types/IRule';
-export * from './parser/SchemaAwareParser';
+export { SchemaAwareParser, detectInputFormat } from './parser/SchemaAwareParser';
+export type { ParserOptions, ParseInputFormat, ParseWarning } from './parser/SchemaAwareParser';
 export * from './parser/IncrementalParser';
 export * from './parser/VendorSchema';
 export * from './parser/vendors';
@@ -16,6 +17,7 @@ export { isPlaceholderValue } from './sanitize/placeholder-values';
 // Config sanitiser: secrets and identity replaced by stable placeholders (shared by the CLI and the playground)
 export * from './sanitize';
 export * from './parser/Sanitizer';
+export { lexLine, scanWords, scanWordsOpeningEveryQuote, paramsOf, type Word, type LexedLine } from './parser/lexLine';
 export * from './constants';
 export * from './errors';
 

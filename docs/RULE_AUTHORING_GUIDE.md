@@ -187,6 +187,7 @@ interface ConfigNode {
   type: NodeType;       // 'section' | 'command' | 'comment' | 'virtual_root'
   rawText: string;      // Original text from config
   params: string[];     // Parsed parameters
+  words: Word[];        // The statement's words: text, quoted flag, offsets
   children: ConfigNode[];  // Child nodes
   source: 'base' | 'snippet';
   loc: {                // 0-based line numbers
@@ -197,6 +198,8 @@ interface ConfigNode {
   blockDepth?: number;  // Nesting depth for sections
 }
 ```
+
+Match on `id`, `params` or `words`, never on `rawText`. `id` is the statement with each run of spaces and tabs outside quotes collapsed to one space, `params` are its words without their quotes, and `words` also say which word was quoted and where it sits in the line, so a statement written with repeated spaces or a tab between its words is judged like the single-spaced one. `rawText` is the text as written, for display only: a check that matches on it misses or misreports lines whose spacing differs. A test that a rule scales with the size of the configuration should count work, such as the tree reads the rule makes (see `countingTree` and `expectLinearWork` in `packages/core/test/helpers/work-counter.ts`), not measure time, so that machine load cannot fail it.
 
 ### Node Types
 

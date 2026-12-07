@@ -74,6 +74,10 @@ export function toRuleResults(output: RuleCheckResult | null | undefined): RuleR
 /**
  * Contextual information passed to a rule's check function.
  * This might include global settings, other AST nodes, or environmental data.
+ * RuleEngine.run builds one Context per run and passes it to every check of
+ * that run, so a rule may keep work per Context (for example in a WeakMap keyed
+ * on it) for as long as the run lasts. A host that runs checks itself, through
+ * RuleExecutor.execute or a rule's check, passes a new Context for each tree.
  */
 export interface Context {
     /**

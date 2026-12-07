@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-07
+
+### Breaking
+
+- `isCpuDefendPolicyApplied`, `isFtpDisabled`, `isHttpDisabled`, `isTftpDisabled` and `isIpSourceRouteDisabled` in `@sentriflow/core/helpers/huawei` now take the statement's `ConfigNode` instead of a string. JSON rules and `expr` checks that pass `node.rawText` or `node.id` to these helpers now get an `error` result; pass `node` instead (`{"$ref":"node"}`).
+- `collapseStatementSpacing` is removed from `@sentriflow/core`; use `lexLine(line).id`.
+- `ConfigNode` has a new required field, `words`: a rule pack that builds `ConfigNode` objects by hand must set it (for example `lexLine(id).words`).
+
+### Security
+
+- A secret written after a word holding an apostrophe or an inch mark, such as a user name `l'admin`, was shown in masked text, rule results and sanitised output, and its line was not judged: the apostrophe started a quoted string that ran to the end of the line. A quote right after a letter or a digit is now part of its word, and masking (the sanitiser and result messages too) also reads such a line the old way, so nothing is masked less than before.
+
+### Added
+
+- `lexLine`, `scanWords` and the `Word` type: one scanner gives the words of a line with their offsets in the raw text and whether each was quoted, and `params` (via `paramsOf`) is now taken from these words. A `"` or `'` right after a letter, digit or backslash is part of its word and does not open a quoted string; once a word holds such a quote its later quotes are characters too.
+- `ConfigNode.words`: the words of a statement's line as the lexer reads them (text without quotes, whether it was quoted, offsets into `rawText`, or into `id` for a statement rebuilt from set or XML input); `id` and `params` derive from the same reading.
+- `scanWordsOpeningEveryQuote(text)`: the words of `text` when every quote outside a quoted string opens one, also a quote inside a word; for readers that must not miss a value and read a line both ways.
+
+### Changed
+
+- `params` and the public `parseParameters` no longer split a line at U+1680, U+2028, U+2029 or U+FEFF. These characters now belong to the word around them, as they always did for secret masking; at either end of a line they are still trimmed.
+- Parsing tests a line only against the block starters that can match it, found by the literal text each pattern requires at the start of a line; parse results are unchanged.
+- `detectInputFormat(vendor, text)` is exported: it returns the layout `SchemaAwareParser` reads a configuration in (`indent`, `brace`, `set`, `xml` or `flat`), the value `getInputFormat()` gives after a parse; the incremental parser uses it, and the full and the incremental parser now classify lines with one module.
+- **ancestorsOf is linear**: a lookup now costs the depth of the node instead of the width of every block above it, so rules that ask for the enclosing blocks of each node no longer slow down quadratically on wide blocks (thousands of routing instances). Results are unchanged.
+- In `params` and the public `parseParameters`, a `"` or `'` right after a letter, digit or backslash no longer opens a quoted string, and once a word holds such a quote its later quotes are characters too: `a"b c"d` is now the words `a"b` and `c"d` (it was `ab cd`), and `l'admin` keeps its apostrophe. A quote at the start of a word or after punctuation (`name="a b"`, `["a b"]`) opens one as before.
+
+### Fixed
+
+- An edit to a VyOS brace configuration that holds a `set {` block (a route-map rule's action block) is parsed incrementally; the incremental parser no longer takes such a file for a set-command configuration and parses it in full.
+- After an edit near a banner, the incremental parser could end a section where a full parse does not; it now judges which kinds of block have an indented body from the same statement lines as the parser, leaving out banner text.
+- A Huawei `snmp-agent` line whose next word follows a tab, not a space, stays in the bare `snmp-agent` section, as it does with a space.
+- After an edit to a line holding `^C` (Cisco IOS, NX-OS, Aruba WLC and AOS-Switch), the incremental parser could keep a banner opened by `^C` ending where a full parse no longer ends it; such an edit is now parsed in full.
+- In a brace configuration holding a `{` that opens a block with no statement before it, the incremental parser could re-parse part of the text on its own and miss an unbalanced brace or misplace a block; such a configuration is now parsed in full after each edit.
+- The end of a banner (Cisco IOS and NX-OS, Aruba WLC, AOS-Switch and AOS-CX) is found in time linear in the configuration's length: before, a search for each banner's end delimiter could read every later line again, so a configuration of many banners whose delimiter no other line holds, or with a long line after banners that never end, took far longer as it grew. The parse result is unchanged.
+- A statement's `id` now collapses repeated spaces and tabs after an apostrophe inside a word, so a respaced `local-user l'admin password  cipher ...` is read like the line written with single spaces.
+
 ## [0.16.0] - 2026-12-06
 
 ### Breaking

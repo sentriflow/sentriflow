@@ -90,11 +90,41 @@ function expectSameRuns(cwd: string, args: string[], env: Record<string, string>
   return serial;
 }
 
+/**
+ * Files the run reports as scanned: JSON `summary.filesScanned`, the SARIF
+ * artifacts, `Scan complete: <n> files` (with --progress), or else the file
+ * headings of the human output (files with findings).
+ */
+function scanned(r: Run): number {
+  const complete = r.stderr.match(/Scan complete: (\d+) files/);
+  if (complete?.[1]) return Number(complete[1]);
+  if (r.stdout.trimStart().startsWith('{')) {
+    const out = JSON.parse(r.stdout) as { summary?: { filesScanned?: number }; runs?: Array<{ artifacts?: unknown[] }> };
+    if (out.summary?.filesScanned !== undefined) return out.summary.filesScanned;
+    return out.runs?.[0]?.artifacts?.length ?? -1;
+  }
+  return r.stdout.split('\n').filter((line) => /^\S.*\.(?:txt|cfg)$/.test(line)).length;
+}
+
+/** Files under `dir`, at any depth. */
+function fileCount(dir: string): number {
+  return readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
+}
+
+// Each parity test runs two scans in new processes: a 60 s budget, as the
+// 5 s default was exceeded on a loaded machine. The number of files each run
+// reports as scanned is pinned, so that the budget cannot hide a shorter run.
+const PROJECT_FILES = 21;
+/** Human output without --progress names only the files with findings. */
+const HUMAN_FILES = 18;
+
 describe('--jobs 4 output is byte-identical to --jobs 1', () => {
   const dir = makeProject('mixed');
 
   test.each(['json', 'sarif', 'human'])('directory scan, -f %s', (format) => {
+    expect(fileCount(join(dir, 'cfg'))).toBe(PROJECT_FILES);
     const r = expectSameRuns(dir, ['-D', 'cfg', '-R', '--no-config', '-f', format]);
+    expect(scanned(r)).toBe(format === 'human' ? HUMAN_FILES : PROJECT_FILES);
     // The scenario covers what it should
     expect(r.code).toBe(2); // zz-unknown.txt
     expect(r.stderr).toContain('could not auto-detect vendor');
@@ -104,44 +134,57 @@ describe('--jobs 4 output is byte-identical to --jobs 1', () => {
     expect(r.stdout.length).toBeGreaterThan(1000);
     // Workers mask secrets like the main thread
     expect(r.stdout).not.toContain('Xy7-monitoring');
-  });
+  }, 60_000);
 
   test('directory scan with -q --progress and --fail-on warning', () => {
+    expect(fileCount(join(dir, 'cfg'))).toBe(PROJECT_FILES);
     const r = expectSameRuns(dir, [
       '-D', 'cfg', '-R', '--no-config', '-q', '--progress', '--fail-on', 'warning', '-f', 'json',
     ]);
+    expect(scanned(r)).toBe(PROJECT_FILES);
     expect(r.stderr).toContain('Scanning: zz-unknown.txt');
-  });
+  }, 60_000);
 
   test('human and SARIF output with --progress: passed counts survive the transfer', () => {
+    expect(fileCount(join(dir, 'cfg'))).toBe(PROJECT_FILES);
+    let runs = 0;
     for (const format of ['human', 'sarif']) {
       const r = expectSameRuns(dir, ['-D', 'cfg', '-R', '--no-config', '--progress', '-f', format]);
+      expect(scanned(r)).toBe(PROJECT_FILES);
       expect(r.stderr).toMatch(/Scan complete: \d+ files, \d+ failures, [1-9]\d* passed/);
+      runs++;
     }
-  });
+    expect(runs).toBe(2);
+  }, 60_000);
 
   test('SARIF with --include-passed', () => {
+    expect(fileCount(join(dir, 'cfg'))).toBe(PROJECT_FILES);
     const r = expectSameRuns(dir, ['-D', 'cfg', '-R', '--no-config', '-f', 'sarif', '--include-passed']);
+    expect(scanned(r)).toBe(PROJECT_FILES);
     expect(r.stdout).toContain('"kind": "pass"');
-  });
+  }, 60_000);
 
   test('forced vendor without suppressions, -f sarif --relative-paths', () => {
+    expect(fileCount(join(dir, 'cfg'))).toBe(PROJECT_FILES);
     const r = expectSameRuns(dir, [
       '-D', 'cfg', '-R', '--no-config', '-v', 'cisco-ios', '--no-suppressions', '-f', 'sarif',
       '--relative-paths',
     ]);
+    expect(scanned(r)).toBe(PROJECT_FILES);
     expect(r.code).toBe(1);
-  });
+  }, 60_000);
 
   test('multi-file scan with a missing file', () => {
     const files = readdirSync(join(dir, 'cfg'))
       .filter((f) => f.endsWith('.txt') || f.endsWith('.cfg'))
       .sort()
       .map((f) => `cfg/${f}`);
+    expect(files.length).toBe(PROJECT_FILES - 2); // the two files of cfg/sub are not listed
     const r = expectSameRuns(dir, [...files, 'cfg/missing.cfg', '--no-config', '-f', 'json']);
     expect(r.stderr).toContain('Error processing cfg/missing.cfg');
     expect(JSON.parse(r.stdout).summary.filesScanned).toBe(files.length + 1);
-  });
+    expect(scanned(r)).toBe(PROJECT_FILES - 1);
+  }, 60_000);
 });
 
 describe('workers load the same rule sources as the main process', () => {

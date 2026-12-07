@@ -5,7 +5,7 @@ import { RuleEngine } from '../src/engine/Runner';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import type { IRule, RuleResult, Context } from '../src/types/IRule';
 import type { ConfigNode } from '../src/types/ConfigNode';
-import { medianMs } from './helpers/timing';
+import { countingTree, expectLinearWork } from './helpers/work-counter';
 
 // ============================================================================
 // Test Data Generators
@@ -254,13 +254,16 @@ interface Loopback0
 });
 
 describe('Performance Benchmarks', () => {
+  // The time checks are in benchmark.timing.test.ts (the serial timing job).
+  // These count the work of the same runs: tree reads for four times the
+  // configuration, or four times the rules, stay within 4.5 times.
   const parser = new SchemaAwareParser();
 
-  // Test configurations
+  // Interface blocks per configuration size
   const configs = {
-    small: generateMockConfig(20), // ~100 lines
-    medium: generateMockConfig(100), // ~500 lines
-    large: generateMockConfig(400), // ~2000 lines
+    small: 20, // ~100 lines
+    medium: 100, // ~500 lines
+    large: 400, // ~2000 lines
   };
 
   // Test rule sets
@@ -270,56 +273,45 @@ describe('Performance Benchmarks', () => {
     many: generateMockRules(500),
   };
 
-  for (const [configSize, config] of Object.entries(configs)) {
+  for (const [configSize, interfaces] of Object.entries(configs)) {
     for (const [ruleCount, rules] of Object.entries(ruleSets)) {
-      test(`${configSize} config + ${ruleCount} rules - should complete efficiently`, () => {
-        const nodes = parser.parse(config);
-
+      test(`${configSize} config + ${ruleCount} rules - work is linear in the configuration`, () => {
         const engine = new RuleEngine();
-        const start = performance.now();
         engine.buildIndex(rules); // Build once
-        for (let i = 0; i < 10; i++) {
-          engine.run(nodes); // Run with cached index
-        }
-        const elapsed = (performance.now() - start) / 10;
-
-        console.log(`[${configSize}/${ruleCount}] OptimizedEngine: ${elapsed.toFixed(2)}ms`);
-
-        // Should be reasonably fast
-        expect(elapsed).toBeLessThan(200);
+        expectLinearWork((n) => {
+          const counted = countingTree(parser.parse(generateMockConfig(n)));
+          engine.run(counted.nodes); // Run with cached index
+          return counted.reads();
+        }, interfaces);
       });
     }
   }
 
-  test('large config + many rules should complete under 100ms', () => {
-    const config = generateMockConfig(400); // ~2000 lines
-    const rules = generateMockRules(500);
-    const nodes = parser.parse(config);
-
-    const engine = new RuleEngine();
-    engine.buildIndex(rules);
-
-    // Median of 11 runs after a warm-up run, so one descheduled run cannot fail the limit
-    const elapsed = medianMs(() => engine.run(nodes), 11);
-
-    console.log(`Large config + 500 rules: ${elapsed.toFixed(2)}ms`);
-
-    // Should complete under 100ms for real-time linting
-    expect(elapsed).toBeLessThan(100);
+  test('large config + many rules - work is linear in the number of rules', () => {
+    const nodes = parser.parse(generateMockConfig(400)); // ~2000 lines
+    expectLinearWork((n) => {
+      const engine = new RuleEngine();
+      engine.buildIndex(generateMockRules(n));
+      const counted = countingTree(nodes);
+      engine.run(counted.nodes);
+      return counted.reads();
+    }, 125);
   });
 
-  test('index build time should be reasonable', () => {
-    const rules = generateMockRules(500);
-
-    const engine = new RuleEngine();
-
-    const start = performance.now();
-    engine.buildIndex(rules);
-    const elapsed = performance.now() - start;
-
-    console.log(`Index build time (500 rules): ${elapsed.toFixed(2)}ms`);
-
-    // Index build should be fast (under 10ms)
-    expect(elapsed).toBeLessThan(10);
+  test('index build reads each rule a bounded number of times', () => {
+    expectLinearWork((n) => {
+      let reads = 0;
+      const rules = generateMockRules(n).map(
+        (rule) =>
+          new Proxy(rule, {
+            get(target, key, receiver) {
+              reads++;
+              return Reflect.get(target, key, receiver);
+            },
+          })
+      );
+      new RuleEngine().buildIndex(rules);
+      return reads;
+    }, 125);
   });
 });

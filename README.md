@@ -261,7 +261,7 @@ bun install
 
 ```bash
 bun run type-check    # Type checking
-bun test              # Run tests
+bun run test          # Run tests
 bun run build:cli     # Build standalone CLI
 ```
 

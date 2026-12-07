@@ -3,9 +3,19 @@
 
 import type { ConfigNode } from '../../types/ConfigNode';
 import { hasChildCommand, getChildCommand, getChildCommands } from '../common/helpers';
+import { collapseSpacing } from '../../parser/lexLine';
 
 // Re-export common helpers for convenience
 export { hasChildCommand, getChildCommand, getChildCommands } from '../common/helpers';
+
+/**
+ * A statement's words, lower-cased: `id`, where each run of spaces and tabs
+ * outside quoted strings is one space, so `no  shutdown` reads as
+ * `no shutdown`. The helpers match on this, not on `rawText`, which keeps
+ * the line as written (`getAdminState` alone also reads the line of a block
+ * written on one line).
+ */
+const textOf = (node: ConfigNode | undefined): string => node?.id?.toLowerCase() ?? '';
 
 /**
  * The administrative state a node sets with a direct child statement:
@@ -17,14 +27,16 @@ export { hasChildCommand, getChildCommand, getChildCommands } from '../common/he
 export const getAdminState = (node: ConfigNode): 'enable' | 'disable' | undefined => {
   let state: 'enable' | 'disable' | undefined;
   for (const child of node?.children ?? []) {
-    const text = child?.rawText?.toLowerCase().trim().replace(/\s+/g, ' ');
+    const text = textOf(child);
     if (text === 'admin-state enable' || text === 'admin-state up' || text === 'no shutdown') state = 'enable';
     if (text === 'admin-state disable' || text === 'admin-state down' || text === 'shutdown') state = 'disable';
   }
   if (state) return state;
 
-  // Also check the node's own rawText (for compact configs)
-  const nodeText = node?.rawText?.toLowerCase() ?? '';
+  // A block written on one line with its statements (`lag 1 { admin-state
+  // enable lacp { ... } }`): a statement followed by a nested block is not
+  // split from it, so the line is read, with its spacing collapsed as in `id`.
+  const nodeText = collapseSpacing(node?.rawText ?? '').toLowerCase();
   if (nodeText.includes('admin-state enable') || nodeText.includes('admin-state up')) return 'enable';
   if (nodeText.includes('admin-state disable')) return 'disable';
   return undefined;
@@ -52,10 +64,7 @@ export const isAdminStateDisabled = (node: ConfigNode): boolean => getAdminState
  */
 export const isShutdown = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText === 'shutdown';
-  });
+  return node.children.some((child) => textOf(child) === 'shutdown');
 };
 
 /**
@@ -118,16 +127,14 @@ export const getPortMode = (node: ConfigNode): 'network' | 'access' | undefined 
   );
 
   if (ethernetNode?.children) {
-    const modeCmd = ethernetNode.children.find((child) => {
-      const rawText = child?.rawText?.toLowerCase().trim();
-      return rawText?.startsWith('mode');
-    });
+    const modeCmd = ethernetNode.children.find((child) => textOf(child).startsWith('mode'));
 
-    if (modeCmd?.rawText) {
-      if (modeCmd.rawText.toLowerCase().includes('network')) {
+    if (modeCmd) {
+      const text = textOf(modeCmd);
+      if (text.includes('network')) {
         return 'network';
       }
-      if (modeCmd.rawText.toLowerCase().includes('access')) {
+      if (text.includes('access')) {
         return 'access';
       }
     }
@@ -161,9 +168,9 @@ export const hasDescription = (node: ConfigNode): boolean => {
  */
 export const getDescription = (node: ConfigNode): string | undefined => {
   const descCmd = getChildCommand(node, 'description');
-  if (descCmd?.rawText) {
+  if (descCmd?.id) {
     // Nokia descriptions are often quoted
-    const match = descCmd.rawText.match(/description\s+"([^"]+)"|description\s+(\S+)/i);
+    const match = descCmd.id.match(/description\s+"([^"]+)"|description\s+(\S+)/i);
     if (match) {
       return match[1] || match[2];
     }
@@ -180,9 +187,9 @@ export const getSystemName = (node: ConfigNode): string | undefined => {
     return child?.id?.toLowerCase().startsWith('name');
   });
 
-  if (nameCmd?.rawText) {
+  if (nameCmd?.id) {
     // Nokia system name is quoted: name "Router-Name"
-    const match = nameCmd.rawText.match(/name\s+"([^"]+)"/i);
+    const match = nameCmd.id.match(/name\s+"([^"]+)"/i);
     if (match) {
       return match[1];
     }
@@ -205,7 +212,7 @@ interface AddressEntry {
 const addressEntries = (node: ConfigNode): AddressEntry[] => {
   if (!node?.children) return [];
   const entries: AddressEntry[] = node.children
-    .filter((child) => child?.rawText?.toLowerCase().trim().startsWith('address') ?? false)
+    .filter((child) => textOf(child).startsWith('address'))
     .map((command) => ({ command, block: node }));
   const isAddress = (child: ConfigNode): boolean => /^address\s+\S/i.test(child?.id ?? '');
   for (const family of node.children) {
@@ -249,10 +256,10 @@ const prefixLengthIn = (nodes: ConfigNode[] | undefined): string | undefined => 
  */
 export const getIpAddress = (node: ConfigNode): string | undefined => {
   const entry = addressEntries(node)[0];
-  if (!entry?.command.rawText) return undefined;
+  if (!entry?.command.id) return undefined;
 
   // Match IPv4 or IPv6 address with optional prefix
-  const match = entry.command.rawText.match(/address\s+([\d./:a-fA-F]+)/i);
+  const match = entry.command.id.match(/address\s+([\d./:a-fA-F]+)/i);
   const address = match?.[1];
   if (!address) return undefined;
   if (address.includes('/')) return address;
@@ -266,10 +273,7 @@ export const getIpAddress = (node: ConfigNode): string | undefined => {
  */
 export const hasPortAssignment = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('port') ?? false;
-  });
+  return node.children.some((child) => textOf(child).startsWith('port'));
 };
 
 /**
@@ -277,14 +281,11 @@ export const hasPortAssignment = (node: ConfigNode): boolean => {
  */
 export const getPortAssignment = (node: ConfigNode): string | undefined => {
   if (!node?.children) return undefined;
-  const portCmd = node.children.find((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('port') ?? false;
-  });
+  const portCmd = node.children.find((child) => textOf(child).startsWith('port'));
 
-  if (portCmd?.rawText) {
+  if (portCmd?.id) {
     // Any SR OS port name (`1/1/1`, `1/1/c1/1`, `lag-1`, `esat-1/1/u4`)
-    const match = portCmd.rawText.match(/port\s+"?([^"\s{]+)/i);
+    const match = portCmd.id.match(/port\s+"?([^"\s{]+)/i);
     if (match) {
       return match[1];
     }
@@ -304,8 +305,8 @@ export const hasBgpRouterId = (node: ConfigNode): boolean => {
  */
 export const getBgpRouterId = (node: ConfigNode): string | undefined => {
   const routerIdCmd = getChildCommand(node, 'router-id');
-  if (routerIdCmd?.rawText) {
-    const match = routerIdCmd.rawText.match(/router-id\s+([\d.]+)/i);
+  if (routerIdCmd?.id) {
+    const match = routerIdCmd.id.match(/router-id\s+([\d.]+)/i);
     if (match) {
       return match[1];
     }
@@ -348,10 +349,7 @@ export const findStanzas = (node: ConfigNode, stanzaName: string): ConfigNode[] 
  */
 export const hasSap = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('sap') ?? false;
-  });
+  return node.children.some((child) => textOf(child).startsWith('sap'));
 };
 
 /**
@@ -359,14 +357,11 @@ export const hasSap = (node: ConfigNode): boolean => {
  */
 export const getSapId = (node: ConfigNode): string | undefined => {
   if (!node?.children) return undefined;
-  const sapCmd = node.children.find((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('sap') ?? false;
-  });
+  const sapCmd = node.children.find((child) => textOf(child).startsWith('sap'));
 
-  if (sapCmd?.rawText) {
+  if (sapCmd?.id) {
     // SAP format: sap port:vlan (e.g., sap 1/1/1:100)
-    const match = sapCmd.rawText.match(/sap\s+"?([^"\s{]+)/i);
+    const match = sapCmd.id.match(/sap\s+"?([^"\s{]+)/i);
     if (match) {
       return match[1];
     }
@@ -391,8 +386,8 @@ export const isSnmpEnabled = (node: ConfigNode): boolean => {
 export const hasNtpServer = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim() ?? '';
-    return rawText.includes('ntp-server') || rawText.includes('server');
+    const text = textOf(child);
+    return text.includes('ntp-server') || text.includes('server');
   });
 };
 
@@ -407,8 +402,8 @@ export const isSshEnabled = (node: ConfigNode): boolean => {
     const ssh = node.children.filter((child) => /^ssh$/i.test(child?.id ?? ''));
     return !ssh.some((block) =>
       (block.children ?? []).some((child) => {
-        const rawText = child?.rawText?.toLowerCase().trim().replace(/\s+/g, ' ') ?? '';
-        return rawText === 'server-admin-state disable' || rawText === 'server-shutdown';
+        const text = textOf(child);
+        return text === 'server-admin-state disable' || text === 'server-shutdown';
       })
     );
   }
@@ -424,7 +419,7 @@ export const isTelnetEnabled = (node: ConfigNode): boolean => {
     // Classic: a bare `telnet-server` / `telnet6-server` enables it (`no ...` or no
     // line: off, the default). MD-CLI: `telnet-server true` (default false).
     return node.children.some((child) => {
-      const text = (child?.rawText ?? child?.id ?? '').trim().replace(/;$/, '');
+      const text = (child?.id ?? '').replace(/;$/, '');
       return /^telnet6?-server(\s+true)?$/i.test(text);
     });
   }
@@ -437,15 +432,8 @@ export const isTelnetEnabled = (node: ConfigNode): boolean => {
 export const hasAuthentication = (node: ConfigNode): boolean => {
   if (!node?.children) return false;
   return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    if (!rawText) {
-      return false;
-    }
-    return (
-      rawText.includes('authentication') ||
-      rawText.includes('auth-key') ||
-      rawText.includes('password')
-    );
+    const text = textOf(child);
+    return text.includes('authentication') || text.includes('auth-key') || text.includes('password');
   });
 };
 
@@ -529,10 +517,7 @@ const headerCustomer = (node: ConfigNode): string | undefined =>
 export const hasCustomer = (node: ConfigNode): boolean => {
   if (headerCustomer(node)) return true;
   if (!node?.children) return false;
-  return node.children.some((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('customer') ?? false;
-  });
+  return node.children.some((child) => textOf(child).startsWith('customer'));
 };
 
 /**
@@ -543,13 +528,10 @@ export const getCustomerId = (node: ConfigNode): string | undefined => {
   const fromHeader = headerCustomer(node);
   if (fromHeader) return fromHeader;
   if (!node?.children) return undefined;
-  const customerCmd = node.children.find((child) => {
-    const rawText = child?.rawText?.toLowerCase().trim();
-    return rawText?.startsWith('customer') ?? false;
-  });
+  const customerCmd = node.children.find((child) => textOf(child).startsWith('customer'));
 
-  if (customerCmd?.rawText) {
-    const match = customerCmd.rawText.match(/customer\s+(?:"([^"]+)"|(\d+))/i);
+  if (customerCmd?.id) {
+    const match = customerCmd.id.match(/customer\s+(?:"([^"]+)"|(\d+))/i);
     const customerId = match?.[1] ?? match?.[2];
     if (customerId) {
       return customerId;
@@ -563,14 +545,14 @@ export const getCustomerId = (node: ConfigNode): string | undefined => {
 // ============================================================================
 
 /**
- * Recursively search for a pattern in node and its descendants
+ * Recursively search node and its descendants for a statement (`textOf`,
+ * lower-cased words) that satisfies `predicate`
  */
 const searchNodeRecursively = (
   node: ConfigNode,
-  predicate: (rawText: string) => boolean
+  predicate: (text: string) => boolean
 ): boolean => {
-  const rawText = node?.rawText?.toLowerCase().trim() ?? '';
-  if (predicate(rawText)) {
+  if (predicate(textOf(node))) {
     return true;
   }
   if (!node?.children) return false;
@@ -582,8 +564,8 @@ const searchNodeRecursively = (
  */
 export const hasTacacsConfig = (node: ConfigNode): boolean => {
   // Check for tacplus in aaa remote-servers
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('tacplus') || rawText.includes('tacacs')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('tacplus') || text.includes('tacacs')
   );
 };
 
@@ -591,15 +573,15 @@ export const hasTacacsConfig = (node: ConfigNode): boolean => {
  * Check if RADIUS is configured for AAA
  */
 export const hasRadiusConfig = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('radius'));
+  return searchNodeRecursively(node, (text) => text.includes('radius'));
 };
 
 /**
  * Check if SSH version 2 is configured
  */
 export const hasSshV2 = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText === 'version 2' || rawText.includes('version 2')
+  return searchNodeRecursively(node, (text) =>
+    text === 'version 2' || text.includes('version 2')
   );
 };
 
@@ -607,9 +589,9 @@ export const hasSshV2 = (node: ConfigNode): boolean => {
  * Check if SSHv1 is explicitly enabled (security concern)
  */
 export const hasSshV1 = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText === 'version 1' ||
-    (rawText.includes('version') && rawText.includes('1') && !rawText.includes('2'))
+  return searchNodeRecursively(node, (text) =>
+    text === 'version 1' ||
+    (text.includes('version') && text.includes('1') && !text.includes('2'))
   );
 };
 
@@ -618,8 +600,8 @@ export const hasSshV1 = (node: ConfigNode): boolean => {
  */
 export const hasWeakSshCipher = (node: ConfigNode): boolean => {
   const weakCiphers = ['3des-cbc', 'blowfish-cbc', 'cast128-cbc', 'arcfour', 'rijndael-cbc'];
-  return searchNodeRecursively(node, (rawText) =>
-    weakCiphers.some((cipher) => rawText.includes(cipher))
+  return searchNodeRecursively(node, (text) =>
+    weakCiphers.some((cipher) => text.includes(cipher))
   );
 };
 
@@ -627,10 +609,10 @@ export const hasWeakSshCipher = (node: ConfigNode): boolean => {
  * Check if SNMPv3 with privacy is configured
  */
 export const hasSnmpV3Privacy = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('security-level privacy') ||
-    rawText.includes('usm') ||
-    (rawText.includes('snmpv3') && rawText.includes('privacy'))
+  return searchNodeRecursively(node, (text) =>
+    text.includes('security-level privacy') ||
+    text.includes('usm') ||
+    (text.includes('snmpv3') && text.includes('privacy'))
   );
 };
 
@@ -638,11 +620,11 @@ export const hasSnmpV3Privacy = (node: ConfigNode): boolean => {
  * Check if default SNMP community strings are used
  */
 export const hasDefaultSnmpCommunity = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('community public') ||
-    rawText.includes('community private') ||
-    rawText.includes('community "public"') ||
-    rawText.includes('community "private"')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('community public') ||
+    text.includes('community private') ||
+    text.includes('community "public"') ||
+    text.includes('community "private"')
   );
 };
 
@@ -650,10 +632,10 @@ export const hasDefaultSnmpCommunity = (node: ConfigNode): boolean => {
  * Check if NTP authentication is enabled
  */
 export const hasNtpAuthentication = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('authentication-check') ||
-    rawText.includes('authentication-key') ||
-    rawText.includes('message-digest')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('authentication-check') ||
+    text.includes('authentication-key') ||
+    text.includes('message-digest')
   );
 };
 
@@ -661,8 +643,8 @@ export const hasNtpAuthentication = (node: ConfigNode): boolean => {
  * Check if management access filter is configured
  */
 export const hasManagementAccessFilter = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('management-access-filter')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('management-access-filter')
   );
 };
 
@@ -670,8 +652,8 @@ export const hasManagementAccessFilter = (node: ConfigNode): boolean => {
  * Check if MAF has default-action deny
  */
 export const hasMafDefaultDeny = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('default-action deny') || rawText === 'default-action deny'
+  return searchNodeRecursively(node, (text) =>
+    text.includes('default-action deny') || text === 'default-action deny'
   );
 };
 
@@ -683,10 +665,10 @@ export const hasMafDefaultDeny = (node: ConfigNode): boolean => {
  * Check if OSPF authentication is configured (auth-keychain or authentication-key)
  */
 export const hasOspfAuthentication = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('auth-keychain') ||
-    rawText.includes('authentication-key') ||
-    rawText.includes('message-digest-key')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('auth-keychain') ||
+    text.includes('authentication-key') ||
+    text.includes('message-digest-key')
   );
 };
 
@@ -694,8 +676,8 @@ export const hasOspfAuthentication = (node: ConfigNode): boolean => {
  * Check if IS-IS authentication is configured
  */
 export const hasIsisAuthentication = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('auth-keychain') || rawText.includes('authentication-key')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('auth-keychain') || text.includes('authentication-key')
   );
 };
 
@@ -703,8 +685,8 @@ export const hasIsisAuthentication = (node: ConfigNode): boolean => {
  * Check if LDP authentication is configured
  */
 export const hasLdpAuthentication = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('auth-keychain') || rawText.includes('authentication-key')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('auth-keychain') || text.includes('authentication-key')
   );
 };
 
@@ -712,8 +694,8 @@ export const hasLdpAuthentication = (node: ConfigNode): boolean => {
  * Check if RSVP authentication is configured
  */
 export const hasRsvpAuthentication = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('auth-keychain') || rawText.includes('authentication-key')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('auth-keychain') || text.includes('authentication-key')
   );
 };
 
@@ -725,10 +707,10 @@ export const hasRsvpAuthentication = (node: ConfigNode): boolean => {
  * Check if BGP authentication is configured (auth-keychain or authentication-key)
  */
 export const hasBgpAuthentication = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('auth-keychain') ||
-    rawText.includes('authentication-key') ||
-    rawText.includes('password')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('auth-keychain') ||
+    text.includes('authentication-key') ||
+    text.includes('password')
   );
 };
 
@@ -736,29 +718,29 @@ export const hasBgpAuthentication = (node: ConfigNode): boolean => {
  * Check if BGP TTL security (GTSM) is configured
  */
 export const hasBgpTtlSecurity = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('ttl-security'));
+  return searchNodeRecursively(node, (text) => text.includes('ttl-security'));
 };
 
 /**
  * Check if BGP prefix-limit is configured
  */
 export const hasBgpPrefixLimit = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('prefix-limit'));
+  return searchNodeRecursively(node, (text) => text.includes('prefix-limit'));
 };
 
 /**
  * Check if BGP graceful restart is configured
  */
 export const hasBgpGracefulRestart = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('graceful-restart'));
+  return searchNodeRecursively(node, (text) => text.includes('graceful-restart'));
 };
 
 /**
  * Check if BGP import/export policies are configured
  */
 export const hasBgpPolicies = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('import') || rawText.includes('export')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('import') || text.includes('export')
   );
 };
 
@@ -766,7 +748,7 @@ export const hasBgpPolicies = (node: ConfigNode): boolean => {
  * Check if BGP group is external type
  */
 export const isBgpExternalGroup = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('type external'));
+  return searchNodeRecursively(node, (text) => text.includes('type external'));
 };
 
 // ============================================================================
@@ -777,22 +759,22 @@ export const isBgpExternalGroup = (node: ConfigNode): boolean => {
  * Check if CPM filter is configured
  */
 export const hasCpmFilter = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('cpm-filter'));
+  return searchNodeRecursively(node, (text) => text.includes('cpm-filter'));
 };
 
 /**
  * Check if CPM filter has default-action drop
  */
 export const hasCpmFilterDefaultDrop = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('default-action drop'));
+  return searchNodeRecursively(node, (text) => text.includes('default-action drop'));
 };
 
 /**
  * Check if protocol protection is enabled
  */
 export const hasProtocolProtection = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('protocol-protection') || rawText.includes('cpu-protection')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('protocol-protection') || text.includes('cpu-protection')
   );
 };
 
@@ -804,7 +786,7 @@ export const hasProtocolProtection = (node: ConfigNode): boolean => {
  * Check if uRPF is configured
  */
 export const hasUrpf = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('urpf-check'));
+  return searchNodeRecursively(node, (text) => text.includes('urpf-check'));
 };
 
 /**
@@ -814,17 +796,17 @@ export const getUrpfMode = (node: ConfigNode): 'strict' | 'loose' | undefined =>
   // Search recursively for urpf-check and mode
   let mode: 'strict' | 'loose' | undefined;
   const findMode = (n: ConfigNode): void => {
-    const rawText = n?.rawText?.toLowerCase() ?? '';
-    if (rawText.includes('urpf-check')) {
-      if (rawText.includes('strict')) {
+    const text = textOf(n);
+    if (text.includes('urpf-check')) {
+      if (text.includes('strict')) {
         mode = 'strict';
-      } else if (rawText.includes('loose')) {
+      } else if (text.includes('loose')) {
         mode = 'loose';
       }
     }
-    if (rawText.includes('mode strict')) {
+    if (text.includes('mode strict')) {
       mode = 'strict';
-    } else if (rawText.includes('mode loose')) {
+    } else if (text.includes('mode loose')) {
       mode = 'loose';
     }
     if (n?.children) {
@@ -839,10 +821,10 @@ export const getUrpfMode = (node: ConfigNode): 'strict' | 'loose' | undefined =>
  * Check if IP filter is applied
  */
 export const hasIpFilter = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('ip-filter') ||
-    rawText.includes('ingress filter') ||
-    rawText.includes('egress filter')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('ip-filter') ||
+    text.includes('ingress filter') ||
+    text.includes('egress filter')
   );
 };
 
@@ -854,8 +836,8 @@ export const hasIpFilter = (node: ConfigNode): boolean => {
  * Check if syslog is configured
  */
 export const hasSyslog = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.startsWith('syslog') || rawText.includes('syslog')
+  return searchNodeRecursively(node, (text) =>
+    text.startsWith('syslog') || text.includes('syslog')
   );
 };
 
@@ -863,21 +845,21 @@ export const hasSyslog = (node: ConfigNode): boolean => {
  * Check if SNMP trap group is configured
  */
 export const hasSnmpTrapGroup = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('snmp-trap-group'));
+  return searchNodeRecursively(node, (text) => text.includes('snmp-trap-group'));
 };
 
 /**
  * Check if event-control is configured
  */
 export const hasEventControl = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('event-control'));
+  return searchNodeRecursively(node, (text) => text.includes('event-control'));
 };
 
 /**
  * Check if accounting policy is configured
  */
 export const hasAccountingPolicy = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('accounting-policy'));
+  return searchNodeRecursively(node, (text) => text.includes('accounting-policy'));
 };
 
 // ============================================================================
@@ -888,8 +870,8 @@ export const hasAccountingPolicy = (node: ConfigNode): boolean => {
  * Check if BFD is enabled on interface
  */
 export const hasBfd = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('bfd-liveness') || rawText.includes('bfd')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('bfd-liveness') || text.includes('bfd')
   );
 };
 
@@ -897,8 +879,8 @@ export const hasBfd = (node: ConfigNode): boolean => {
  * Check if MC-LAG is configured
  */
 export const hasMcLag = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) =>
-    rawText.includes('mc-lag') || rawText.includes('multi-chassis')
+  return searchNodeRecursively(node, (text) =>
+    text.includes('mc-lag') || text.includes('multi-chassis')
   );
 };
 
@@ -906,14 +888,14 @@ export const hasMcLag = (node: ConfigNode): boolean => {
  * Check if MC-LAG authentication is configured
  */
 export const hasMcLagAuthentication = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('authentication-key'));
+  return searchNodeRecursively(node, (text) => text.includes('authentication-key'));
 };
 
 /**
  * Check if LACP is configured
  */
 export const hasLacp = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('lacp'));
+  return searchNodeRecursively(node, (text) => text.includes('lacp'));
 };
 
 // ============================================================================
@@ -924,21 +906,21 @@ export const hasLacp = (node: ConfigNode): boolean => {
  * Check if VPRN has route-distinguisher configured
  */
 export const hasRouteDistinguisher = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('route-distinguisher'));
+  return searchNodeRecursively(node, (text) => text.includes('route-distinguisher'));
 };
 
 /**
  * Check if VPRN has vrf-target configured
  */
 export const hasVrfTarget = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('vrf-target'));
+  return searchNodeRecursively(node, (text) => text.includes('vrf-target'));
 };
 
 /**
  * Check if GRT leaking is configured (potential security concern)
  */
 export const hasGrtLeaking = (node: ConfigNode): boolean => {
-  return searchNodeRecursively(node, (rawText) => rawText.includes('grt-leaking'));
+  return searchNodeRecursively(node, (text) => text.includes('grt-leaking'));
 };
 
 /**

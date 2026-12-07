@@ -4,6 +4,7 @@
 // message and nodeId masked before it leaves the engine, fail closed.
 
 import { describe, expect, test } from 'bun:test';
+import { lexLine } from '../src';
 import {
   RuleEngine,
   SchemaAwareParser,
@@ -19,7 +20,7 @@ import type { ConfigNode, IRule, RuleResult } from '../src';
 import { maskError } from '../src/engine/secretMask';
 import { sanitizeConfig } from '../src';
 import { secretSpans } from '../src/engine/secretMask';
-import { scalingRatio } from './helpers/timing';
+import { countBuiltinWork, expectLinearWork } from './helpers/work-counter';
 
 const M = SECRET_MASK;
 
@@ -409,8 +410,10 @@ describe('messages are masked by the secrets of their own lines only', () => {
 });
 
 describe('masking stays fast on long lines', () => {
-  // Each case is a line built from `reps` copies of its unit: time 1x against 4x.
-  // Linear work gives a ratio near 4, quadratic work near 16.
+  // Each case is a line built from `reps` copies of its unit. The time of 1x
+  // against 4x is checked in the serial timing job (secret-mask.timing.test.ts);
+  // here each case runs once at both sizes, and its twin counts the scanning
+  // work at 1x and 4x.
   const BASE = 4_000;
   const cases: Array<[string, (reps: number) => string]> = [
     ['long keyword-like words', (r) => `${'a'.repeat(r - 10)}-key x`],
@@ -431,15 +434,32 @@ describe('masking stays fast on long lines', () => {
       const small = prepare(BASE);
       const big = prepare(4 * BASE);
       let count = 0;
-      const timed = ({ line, nodes }: ReturnType<typeof prepare>) => () => {
+      const run = ({ line, nodes }: ReturnType<typeof prepare>) => {
         count = new RuleEngine().run(nodes, [echoAll]).length;
         for (let i = 0; i < 40; i++) maskSecretText(line);
       };
-      const { small: smallMs, big: bigMs, ratio } = scalingRatio(timed(small), timed(big));
+      run(small);
+      run(big);
       expect(count).toBeGreaterThan(0);
-      expect(ratio, `1x=${smallMs.toFixed(1)}ms 4x=${bigMs.toFixed(1)}ms`).toBeLessThan(10);
-      expect(bigMs).toBeLessThan(2000); // loose safety cap
     });
+
+    test(`${name}: the scanning work is linear in the line`, () => {
+      // Characters and elements the built-ins visit while the engine masks
+      // its results and maskSecretText masks the line (string, regular
+      // expression and array methods, iterators), at 1x and 4x: a scan from
+      // every position of the line counts quadratically. The 60 s budget lets
+      // such a fault, slow under the counted built-ins, fail on the count
+      // rather than on Bun's 5 s default.
+      expectLinearWork((reps) => {
+        const line = make(reps);
+        const text = Array.from({ length: 40 }, () => line).join('\n') + '\n';
+        const nodes = parse('cisco-ios', text);
+        return countBuiltinWork(() => {
+          new RuleEngine().run(nodes, [echoAll]);
+          for (let i = 0; i < 40; i++) maskSecretText(line);
+        }).work;
+      }, BASE);
+    }, 60_000);
   }
 });
 
@@ -911,6 +931,7 @@ describe('nested reaches every child the result masker walks', () => {
     type,
     rawText: id,
     params: id.split(' '),
+    words: lexLine(id).words,
     children,
     source: 'base',
     loc: { startLine: line, endLine: line },
@@ -996,6 +1017,7 @@ describe('no path masks less than before', () => {
     type: children.length > 0 ? 'section' : 'command',
     rawText: id,
     params: id.split(' '),
+    words: lexLine(id).words,
     children,
     source: 'base',
     loc: { startLine: line, endLine: line },

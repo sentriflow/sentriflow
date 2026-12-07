@@ -2,7 +2,7 @@
   "name": "sentriflow",
   "private": true,
   "type": "module",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "workspaces": [
     "packages/*"
   ],
@@ -12,7 +12,8 @@
   "scripts": {
     "build:cli": "cd packages/cli && bun run build && cd ../.. && bun build packages/cli/dist/index.js --compile --env=disable --outfile sentriflow.exe",
     "type-check": "tsc --noEmit && tsc --noEmit -p packages/docs",
-    "test": "bun test --path-ignore-patterns 'packages/site/**'",
+    "test": "bun test --path-ignore-patterns 'packages/site/**' --path-ignore-patterns '**/*.timing.test.ts'",
+    "test:timing": "bun test --max-concurrency 1 '.timing.test.ts'",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "version": "node scripts/bump-version.mjs",

@@ -2,7 +2,7 @@
 // PEM armour, hex dumps, banner statements and values quoted over several lines. Every test walks
 // the line once; the two patterns are static and anchored.
 
-import { tokenize } from '../engine/secretMask';
+import { tokenize, type Tokenizer } from '../engine/secretMask';
 import { isHexCode } from './chars';
 
 export const PEM_BEGIN = '-----BEGIN ';
@@ -107,9 +107,10 @@ export const delimiterAt = (text: string, delimiter: string, from: number): numb
  * character after the statement is the delimiter (`^C` counts as one), unless a word starts there
  * (ASA `banner motd Authorized access only`), which is one line of text. Also the set form
  * (`set system login banner pre-login "..."`). Undefined when the line is not a banner statement.
+ * `words` splits the line (one reading of a quote inside a word, `tokenize` by default).
  */
-export const bannerText = (line: string): BannerText | undefined => {
-  const tokens = tokenize(line);
+export const bannerText = (line: string, words: Tokenizer = tokenize): BannerText | undefined => {
+  const tokens = words(line);
   let at = tokens[0]?.word === 'banner' ? 0 : -1;
   if (at < 0 && tokens[0]?.word === 'set') {
     for (let k = 1; k <= 4; k++) {

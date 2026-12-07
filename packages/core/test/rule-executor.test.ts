@@ -1,6 +1,7 @@
 // packages/core/test/rule-executor.test.ts
 
 import { describe, expect, test, beforeEach } from 'bun:test';
+import { lexLine } from '../src';
 import { RuleExecutor } from '../src/engine/RuleExecutor';
 import { RuleEngine } from '../src/engine/Runner';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
@@ -21,6 +22,7 @@ describe('RuleExecutor', () => {
     type: 'command',
     rawText: id,
     params: id.split(' '),
+    words: lexLine(id).words,
     children: [],
     source: 'base',
     loc: { startLine: 0, endLine: 0 },
@@ -140,11 +142,8 @@ describe('RuleExecutor', () => {
         selector: 'interface',
         metadata: { level: 'info', obu: 'test', owner: 'test' },
         check: (node) => {
-          // Busy wait to simulate slow rule
-          const start = performance.now();
-          while (performance.now() - start < 10) {
-            // Spin
-          }
+          // Block for 10 ms to simulate a slow rule
+          Bun.sleepSync(10);
           return {
             passed: true,
             message: 'OK',
@@ -179,8 +178,7 @@ describe('RuleExecutor', () => {
         selector: 'interface',
         metadata: { level: 'info', obu: 'test', owner: 'test' },
         check: (node) => {
-          const start = performance.now();
-          while (performance.now() - start < 5) {}
+          Bun.sleepSync(5);
           return {
             passed: true,
             message: 'OK',
@@ -340,8 +338,7 @@ describe('RuleExecutor', () => {
         selector: 'interface',
         metadata: { level: 'info', obu: 'test', owner: 'test' },
         check: (node) => {
-          const start = performance.now();
-          while (performance.now() - start < 2) {} // 2ms delay
+          Bun.sleepSync(2); // 2ms delay
           return {
             passed: true,
             message: 'OK',
@@ -425,8 +422,7 @@ interface GigabitEthernet0/2
       selector: 'interface',
       metadata: { level: 'info', obu: 'test', owner: 'test' },
       check: (node) => {
-        const start = performance.now();
-        while (performance.now() - start < 5) {} // 5ms delay
+        Bun.sleepSync(5); // 5ms delay
         return {
           passed: true,
           message: 'OK',

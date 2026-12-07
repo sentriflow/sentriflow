@@ -11,10 +11,11 @@
 // instances and logical systems, repeated statements and `deactivate`.
 
 import { describe, expect, test } from 'bun:test';
+import { RuleEngine } from '@sentriflow/core';
 import { allRules } from '../../src/index';
 import { parseExample, runExample } from '../../examples';
+import { countBuiltinWork, countingTree, expectLinearWork } from '../../../core/test/helpers/work-counter';
 import { braceAstToSet } from '../../../core/test/helpers/brace-to-set';
-import { scalingRatio } from '../../../core/test/helpers/timing';
 import { defectSuite, type DefectCase } from './cases';
 
 const ruleOf = (id: string) => {
@@ -913,17 +914,55 @@ describe('Junos routing-options rules scale linearly', () => {
         rows.push('}');
         return conf(...rows);
     };
+    /** n top-level routing-options stanzas of one static route each, beside n routing instances with their own routing-options. */
+    const stanzas = (n: number): string => {
+        const rows: string[] = [];
+        for (let i = 0; i < n; i++) rows.push('routing-options {', `    static { route 198.51.${(i >> 8) & 255}.${i & 255}/32 next-hop 192.0.2.1; }`, '}');
+        rows.push('routing-instances {');
+        for (let i = 0; i < n; i++) {
+            rows.push(`    VRF${i} {`, '        routing-options { static { route 0.0.0.0/0 next-hop 192.0.2.1; } }', '        protocols { bgp { group X { neighbor 192.0.2.9; } } }', '    }');
+        }
+        rows.push('}');
+        return conf(...rows);
+    };
+    /** n one-line top-level routing-options statements, beside n routing instances running BGP without routing-options. */
+    const oneLine = (n: number): string => {
+        const rows: string[] = [];
+        for (let i = 0; i < n; i++) rows.push(`routing-options static route 198.51.${(i >> 8) & 255}.${i & 255}/32 next-hop 192.0.2.1;`);
+        rows.push('protocols { bgp { group X { neighbor 192.0.2.9; } } }', 'routing-instances {');
+        for (let i = 0; i < n; i++) rows.push(`    VRF${i} {`, '        protocols { bgp { group X { neighbor 192.0.2.9; } } }', '    }');
+        rows.push('}');
+        return conf(...rows);
+    };
+    // Built-in work is counted at a smaller n (builtinN), because counting every built-in call is slow,
+    // but large enough that quadratic built-in work with no tree read (a string grown and searched once
+    // per stanza) still fails three of the six; the quadratic 0.16.0 code fails all six.
+    const shapes = [
+        { name: 'one routing-options stanza of n routes', build: big, n: 500, builtinN: 400 },
+        { name: 'n routing-options stanzas', build: stanzas, n: 250, builtinN: 100 },
+        { name: 'n one-line routing-options statements', build: oneLine, n: 250, builtinN: 100 },
+    ];
     for (const id of ['JUN-BGP-001', 'JUN-BGP-002']) {
-        test(`${id}: 4N instances and routes take about 4 times N`, () => {
-            const small = big(500);
-            const large = big(2000);
-            expect(runExample(ruleOf(id), 'junos', small).length).toBe(501);
-            const { ratio } = scalingRatio(
-                () => runExample(ruleOf(id), 'junos', small),
-                () => runExample(ruleOf(id), 'junos', large),
-                7
-            );
-            expect(ratio).toBeLessThan(12);
+        // The time check is in junos.timing.test.ts.
+        test(`${id}: one result for each of the 501 routing-options stanzas`, () => {
+            expect(runExample(ruleOf(id), 'junos', big(500)).length).toBe(501);
         });
+        // Each ancestor lookup costs the depth of the node, and the outer
+        // routing-options statements are read once per run, however many
+        // there are, not once per instance or per stanza.
+        for (const shape of shapes) {
+            test(`${id}, ${shape.name}: 4N instances take at most 4.5 times the reads and built-in work of N`, () => {
+                const rule = ruleOf(id);
+                expectLinearWork((n) => {
+                    const counted = countingTree(parseExample('junos', shape.build(n)));
+                    new RuleEngine().run(counted.nodes, [rule]);
+                    return counted.reads();
+                }, shape.n);
+                expectLinearWork((n) => {
+                    const ast = parseExample('junos', shape.build(n));
+                    return countBuiltinWork(() => new RuleEngine().run(ast, [rule])).work;
+                }, shape.builtinN);
+            }, 60_000);
+        }
     }
 });

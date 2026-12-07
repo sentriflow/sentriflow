@@ -855,10 +855,7 @@ export const OspfAreaInterfaceRequired: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const areaId = node.id.replace(/^area\s+/i, '').trim();
 
-    const hasInterface = node.children.some((child) => {
-      const rawText = child.rawText.trim();
-      return startsWithIgnoreCase(rawText, 'interface');
-    });
+    const hasInterface = node.children.some((child) => startsWithIgnoreCase(child.id, 'interface'));
 
     if (!hasInterface) {
       return {
@@ -1340,15 +1337,13 @@ export const LogConfigured: IRule = {
       return referencePass('NOKIA-LOG-001', node, 'Not the logging configuration.');
     }
 
-    const hasLogDestination = node.children.some((child) => {
-      const rawText = child.rawText.trim();
-      return (
-        startsWithIgnoreCase(rawText, 'log-id') ||
-        startsWithIgnoreCase(rawText, 'syslog') ||
-        startsWithIgnoreCase(rawText, 'snmp-trap-group') ||
-        startsWithIgnoreCase(rawText, 'file-id')
-      );
-    });
+    const hasLogDestination = node.children.some(
+      (child) =>
+        startsWithIgnoreCase(child.id, 'log-id') ||
+        startsWithIgnoreCase(child.id, 'syslog') ||
+        startsWithIgnoreCase(child.id, 'snmp-trap-group') ||
+        startsWithIgnoreCase(child.id, 'file-id')
+    );
 
     if (!hasLogDestination) {
       return {
@@ -1387,14 +1382,15 @@ export const LogConfigured: IRule = {
 // `shutdown` / `no shutdown`.
 
 /**
- * Trimmed line without a trailing MD-CLI `{`. No regex: one anchored at the end
- * (`/\s*\{\s*$/`) is retried at every position of a whitespace run, which is
- * quadratic in the run on lines of up to MAX_LINE_LENGTH.
+ * The statement's words (`id`: each run of spaces and tabs outside quoted
+ * strings is one space) without a trailing `{`. The parser leaves the MD-CLI
+ * `{` out of `id` in brace input; a line that ends in `{` in indentation input
+ * keeps it there. No regex: one anchored at the end (`/\s*\{\s*$/`) is retried
+ * at every position of a whitespace run, which is quadratic in a run inside a
+ * quoted string of up to MAX_LINE_LENGTH.
  */
-const keyOf = (node: ConfigNode): string => {
-  const text = node.rawText.trim();
-  return text.endsWith('{') ? text.slice(0, -1).trimEnd() : text;
-};
+const keyOf = (node: ConfigNode): string =>
+  node.id.endsWith('{') ? node.id.slice(0, -1).trimEnd() : node.id;
 
 /** First word of a line, lower-cased. */
 const wordOf = (node: ConfigNode): string => (keyOf(node).split(/\s+/)[0] ?? '').toLowerCase();
@@ -1415,24 +1411,44 @@ const treeCache = new WeakMap<ConfigNode[], IndentTree>();
 
 const buildTree = (roots: ConfigNode[]): IndentTree => {
   const lines: ConfigNode[] = [];
-  const collect = (n: ConfigNode): void => {
-    if (n.type !== 'virtual_root' && n.type !== 'comment' && !isCloser(n.rawText.trim())) lines.push(n);
-    for (const child of n.children) collect(child);
+  // A statement written after the `{` of a block on the block's own line
+  // (`group "OLD" { admin-state disable }`) has the block's line and indent:
+  // nesting by indent would make it a statement of the enclosing block. It
+  // belongs to the block the parser put it in, and it opens no block for the
+  // lines that follow. Rebuilt `info full-context` paths also share a line,
+  // one level deeper each, so only a statement no deeper than its block counts.
+  // A block opened that way keeps the statements of its later lines too
+  // (`bgp { group "EBGP" {` then `admin-state disable`).
+  const inline = new Map<ConfigNode, ConfigNode>();
+  const collect = (n: ConfigNode, block?: ConfigNode): void => {
+    const counted = n.type !== 'virtual_root' && n.type !== 'comment' && !isCloser(n.id);
+    if (counted) {
+      lines.push(n);
+      if (block && (inline.has(block) || (block.loc.startLine === n.loc.startLine && block.indent >= n.indent))) inline.set(n, block);
+    }
+    for (const child of n.children) collect(child, counted ? n : block);
   };
   for (const root of roots) collect(root);
   lines.sort((a, b) => a.loc.startLine - b.loc.startLine);
   const parent = new Map<ConfigNode, ConfigNode | undefined>();
   const children = new Map<ConfigNode, ConfigNode[]>();
+  const adopt = (up: ConfigNode, line: ConfigNode): void => {
+    const siblings = children.get(up);
+    if (siblings) siblings.push(line);
+    else children.set(up, [line]);
+  };
   const stack: ConfigNode[] = [];
   for (const line of lines) {
+    const block = inline.get(line);
+    if (block) {
+      parent.set(line, block);
+      adopt(block, line);
+      continue;
+    }
     while (stack.length > 0 && (stack[stack.length - 1]?.indent ?? -1) >= line.indent) stack.pop();
     const up = stack[stack.length - 1];
     parent.set(line, up);
-    if (up) {
-      const siblings = children.get(up);
-      if (siblings) siblings.push(line);
-      else children.set(up, [line]);
-    }
+    if (up) adopt(up, line);
     stack.push(line);
   }
   return { parent, children, lines };

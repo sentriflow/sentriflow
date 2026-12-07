@@ -15,7 +15,7 @@ export interface AstComparisonResult {
  */
 export interface AstDifference {
   path: string;
-  field: 'id' | 'type' | 'params' | 'blockDepth' | 'childrenCount';
+  field: 'id' | 'type' | 'params' | 'words' | 'blockDepth' | 'childrenCount';
   expected: unknown;
   actual: unknown;
 }
@@ -23,8 +23,9 @@ export interface AstDifference {
 /**
  * Compares two AST trees for structural equivalence.
  *
- * Compares: id, type, params, blockDepth, children (recursive)
- * Ignores: indent, rawText, loc, source (these differ between indented/flat versions)
+ * Compares: id, type, params, words (text and quoted), blockDepth, children (recursive)
+ * Ignores: indent, rawText, loc, source and word offsets (these differ between
+ * indented/flat versions, and between a set or XML input and its brace display)
  *
  * @param expected - The expected AST (from indented version)
  * @param actual - The actual AST (from flat version)
@@ -80,6 +81,17 @@ export function compareAstStructure(
         field: 'params',
         expected: exp.params,
         actual: act.params,
+      });
+    }
+
+    // Compare words: what each says and whether it was quoted, not where it is
+    const wordsOf = (node: ConfigNode): string => JSON.stringify(node.words.map((w) => [w.text, w.quoted]));
+    if (wordsOf(exp) !== wordsOf(act)) {
+      differences.push({
+        path: nodePath,
+        field: 'words',
+        expected: exp.words,
+        actual: act.words,
       });
     }
 
