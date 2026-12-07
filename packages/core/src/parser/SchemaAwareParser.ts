@@ -185,6 +185,8 @@ export class SchemaAwareParser {
   private warnings: ParseWarning[] = [];
   /** Shortened configuration lines seen by the current parse (see boundLine()). */
   private longLines: number[] = [];
+  /** Set input: the line where a value quoted over several lines ends, by the line of its command. */
+  private setValueEnds: ReadonlyMap<number, number> = new Map();
   private inputFormat: ParseInputFormat | undefined;
   /**
    * The vendor's block starters by literal prefix (BlockStarterIndex.of), looked up on the first use in
@@ -256,6 +258,7 @@ export class SchemaAwareParser {
 
     this.warnings = [];
     this.longLines = [];
+    this.setValueEnds = new Map();
     this.starters = undefined;
     anonymousBlockParses.delete(this);
     this.reportUnsupportedFormat(configText);
@@ -304,6 +307,7 @@ export class SchemaAwareParser {
     if (scan) {
       if (format === 'set') {
         this.longLines.push(...scan.longLines.map((i) => startLine + i));
+        this.setValueEnds = scan.valueEnds;
         return this.parseSetFormat(lines, mergeByLine(scan.setLines, scan.operationLines), scan.otherLines);
       }
       return this.parseBraceHierarchy(lines, shortened, new Set(scan.setLines.map((l) => l.lineIndex)));
@@ -474,10 +478,17 @@ export class SchemaAwareParser {
    * - 'flat': the statement as the brace display shows it, indented four
    *   spaces per level (SR OS rules read a statement's own text and
    *   indentation).
+   * A statement joined from several lines gets `lastLine`: XML records the
+   * line where it ends (`lastLineIndex`); for a set command whose quoted
+   * value runs over several lines, the set reader records where the value
+   * ends, and the statement read from that command's line that holds the
+   * value takes it. A statement that holds such a value but is read from
+   * another line (a list that gathers the values of several set commands)
+   * gets none.
    */
   private statementToNode(
     lines: string[],
-    statement: SetFormatStatement,
+    statement: SetFormatStatement & { lastLineIndex?: number },
     depth: number,
     terminator: string,
     source: 'set' | 'xml' | 'flat',
@@ -523,6 +534,9 @@ export class SchemaAwareParser {
       },
       isSection ? 'section' : 'command'
     );
+    const lastIndex =
+      statement.lastLineIndex ?? (source === 'set' && text.includes('\n') ? this.setValueEnds.get(statement.lineIndex) : undefined);
+    if (lastIndex !== undefined && lastIndex > statement.lineIndex) node.lastLine = this.options.startLine + lastIndex;
     node.children = statement.children.map((child) =>
       this.statementToNode(lines, child, depth + 1, terminator, source, node)
     );
@@ -1330,6 +1344,8 @@ interface SetScan {
   otherLines: number[];
   /** Shortened lines among the meaningful ones (indices). */
   longLines: number[];
+  /** The line where a value quoted over several lines ends, by the line of the command that opens it. */
+  valueEnds: Map<number, number>;
 }
 
 /**
@@ -1396,6 +1412,7 @@ function scanSetCommands(
   const operationLines: SetSourceLine[] = [];
   const otherLines: number[] = [];
   const longLines: number[] = [];
+  const valueEnds = new Map<number, number>();
   const singleQuotes = vendor.setFormat?.singleQuoteStrings ?? false;
   const quotedValues = new QuotedValueScanner(lines, MAX_LINE_LENGTH);
   let total = 0;
@@ -1421,6 +1438,7 @@ function scanSetCommands(
         for (let j = i + 1; j <= end; j++) {
           if (shortened.has(j)) longLines.push(j);
         }
+        valueEnds.set(i, end);
         i = end;
       }
     }
@@ -1439,6 +1457,7 @@ function scanSetCommands(
     operationLines,
     otherLines,
     longLines,
+    valueEnds,
   };
 }
 

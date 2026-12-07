@@ -10,9 +10,9 @@ import type { VendorSchema } from './VendorSchema';
 /**
  * What a line is:
  * - `statement`: a node other than a comment starts on it (also a line of a guessed banner's text,
- *   which the parser reads as a statement too), or it continues a statement whose quoted value runs
- *   over several lines (a set-format value the parser joins into one statement whose `id` holds the
- *   line breaks and whose `loc` is its first line);
+ *   which the parser reads as a statement too), or it continues a statement the parser joined from
+ *   several lines (a value quoted over several lines in set commands or written over several lines
+ *   in XML: its `loc` is its first line and `ConfigNode.lastLine` its last);
  * - `free-text`: a line of a free-text block after the statement that opens it (the end delimiter's
  *   line and a terminator line included);
  * - `blank`: nothing but whitespace and control characters;
@@ -67,8 +67,8 @@ export function buildLineTable(roots: readonly ConfigNode[], lines: readonly str
       if (inside(start)) comments.push(start - first);
     } else if (node.type !== 'virtual_root') {
       if (inside(start) && !statements.has(start - first)) statements.set(start - first, node);
-      // a value quoted over several lines, joined into the statement: one line break per line
-      for (let line = start + 1, at = node.id.indexOf('\n'); at >= 0 && inside(line); line++, at = node.id.indexOf('\n', at + 1)) {
+      // a statement joined from several lines: the lines after its first, up to its last
+      for (let line = Math.max(start + 1, first); node.lastLine !== undefined && line <= node.lastLine && inside(line); line++) {
         if (!continued.has(line - first)) continued.set(line - first, node);
       }
       for (let line = Math.max(start, first); node.block && line <= node.loc.endLine && inside(line); line++) {

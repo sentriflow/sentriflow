@@ -43,9 +43,10 @@ function fixtures(): { name: string; text: string; vendor: VendorSchema }[] {
 /** The pipeline as callers built it by hand before scan(). */
 function byHand(text: string, vendor: VendorSchema) {
   const nodes = new SchemaAwareParser({ vendor }).parse(text);
+  const document = ConfigDocument.from({ roots: nodes, text, vendor });
   const vendorRules = allRules.filter((rule) => ruleAppliesToVendor(rule, vendor.id));
   return applySuppressions(new RuleEngine().run(nodes, vendorRules), {
-    inline: parseInlineDirectives(text, vendor, { ast: nodes }),
+    inline: parseInlineDirectives(text, vendor, { document }),
   });
 }
 

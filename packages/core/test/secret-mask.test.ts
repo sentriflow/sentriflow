@@ -301,7 +301,7 @@ describe('RuleEngine masks every result', () => {
     const text = '! sentriflow-disable-next-line ECHO-001:S3cretComm\nsnmp-server community S3cretComm RO 99\nsnmp-server community Other1234 RO 98\n';
     const nodes = parse('cisco-ios', text);
     const results = new RuleEngine().run(nodes, [echo]);
-    const inline = parseInlineDirectives(text, getVendor('cisco-ios'), { ast: nodes });
+    const inline = parseInlineDirectives(text, getVendor('cisco-ios'));
     const { kept, suppressed } = applySuppressions(results, {
       inline,
       file: [{ file: '**', ruleId: 'ECHO-001', message: 'Other1234', reason: 'test' }],

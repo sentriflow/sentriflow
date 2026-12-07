@@ -2,7 +2,7 @@
 /**
  * Compares two outputs of full-results.ts.
  *
- *   bun scripts/corpus/diff-results.ts <a.jsonl> <b.jsonl> [--fields results|tree|all] [--respaced] [--ignore words,block,placedBy]
+ *   bun scripts/corpus/diff-results.ts <a.jsonl> <b.jsonl> [--fields results|tree|all] [--respaced] [--ignore words,block,placedBy,lastLine]
  *
  * `results` compares every result of every file (rule id, passed, level, location, node id, message) in
  * engine order; `tree` the tree hash, the parser warnings and the input format; `all` both. With
@@ -12,7 +12,7 @@
  * whose parse threw on either side (tree hash `crashed:<error name>`) is one `crashed` difference, never
  * identical, even when both sides threw alike. Prints one line per difference
  * (key, rule id, 1-based line, kind) and a count; exits 1 when there is a difference. Never prints
- * configuration text. With `--ignore <fields>` (a comma list of `words`, `block` and `placedBy`) the tree
+ * configuration text. With `--ignore <fields>` (a comma list of `words`, `block`, `placedBy` and `lastLine`) the tree
  * hashes compared leave out those fields of every node: each side's `treeHashIgnoring[<fields>]`
  * (`full-results.ts --ignore <fields>`, the same list), or its tree hash when it has none (an output
  * written without the flag, as by an engine whose nodes have none of those fields).
@@ -194,7 +194,7 @@ export function parseDiffArgs(argv: string[]): { a: string; b: string; fields: D
     else files.push(arg);
   }
   const [a, b] = files;
-  if (files.length !== 2 || a === undefined || b === undefined) throw new DiffArgsError('usage: diff-results.ts <a.jsonl> <b.jsonl> [--fields results|tree|all] [--respaced] [--ignore words,block,placedBy]');
+  if (files.length !== 2 || a === undefined || b === undefined) throw new DiffArgsError('usage: diff-results.ts <a.jsonl> <b.jsonl> [--fields results|tree|all] [--respaced] [--ignore words,block,placedBy,lastLine]');
   return ignore ? { a, b, fields, respaced, ignore } : { a, b, fields, respaced };
 }
 
