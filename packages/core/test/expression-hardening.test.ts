@@ -458,7 +458,7 @@ describe('Aborted evaluations are reported, never passed or failed silently', ()
     // Pass conditions: `not` turns each into the failure condition a JSON rule states
     const passChecks: [string, JsonCheck][] = [
         ['not(expr) of a negated expression', { type: 'not', condition: { type: 'expr', expr: `!(${violation})` } }],
-        ['not(and(contains, not(expr)))', { type: 'not', condition: { type: 'and', conditions: [{ type: 'contains', text: 'bgp' }, { type: 'not', condition: { type: 'expr', expr: violation } }] } }],
+        ['not(and(contains, expr))', { type: 'not', condition: { type: 'and', conditions: [{ type: 'contains', text: 'bgp' }, { type: 'expr', expr: violation }] } }],
     ];
     for (const [label, check] of passChecks) {
         test(`JSON ${label} over the budget is aborted`, () => {

@@ -1,8 +1,7 @@
 // packages/core/src/json-rules/RuleErrors.ts
 
 /**
- * Errors and results shared by the JSON rule compiler and the declarative
- * rule executor.
+ * Errors and results of the JSON rule compiler.
  */
 
 import type { ConfigNode } from '../types/ConfigNode';
