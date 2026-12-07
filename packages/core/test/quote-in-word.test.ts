@@ -392,11 +392,32 @@ describe('sanitizeConfig reads a quote inside a word both ways', () => {
     expect(out.spans.map((s) => s.category)).toEqual(['secret']);
   });
 
-  test('a joined range that holds a secret claim is a secret, whichever claim is joined last', () => {
+  test('a joined range that holds a secret claim is a secret, even when a claim joined after it is not one', () => {
     // the lexer reading claims `://r:w@` as text; the other reading `r` as an account and `w` as a secret
     const out = sanitizeConfig("e' comment ://r:w@\n", { vendorId: 'extreme-voss' });
     expect(out.text).toBe("e' comment sfsecret-1\n");
     expect(out.spans.map((s) => s.category)).toEqual(['secret']);
+  });
+
+  test('a joined range that starts with the sanitiser marker is replaced, secret and all', () => {
+    // a value starting with the marker (SFsf, 5f5f5f5f) is kept only when it is one word: a joined range
+    // runs on past the marked word into the secret
+    for (const marked of ["SFsfo'neil", "5f5f5f5fo'neil"]) {
+      const text = `/ip address add comment=${marked} password=Hunter2 x'\n`;
+      expect(sanitizeConfig(text, { vendorId: 'mikrotik-routeros' }).text).toBe('/ip address add comment=sfsecret-1\n');
+      for (const out of both('mikrotik-routeros', text)) expect(out).not.toContain('Hunter2');
+    }
+  });
+
+  test('a joined user name range that starts with the marker is replaced, secret and all', () => {
+    expect(both('mikrotik-routeros', "/user add name=SFsfo'neil password=Hunter2 comment='x'\n")).toEqual([
+      '/user add name=sfsecret-1\n',
+      '/user add name=sfsecret-1\n',
+    ]);
+  });
+
+  test('a joined account range that starts with the marker is replaced, secret and all', () => {
+    expect(both('paloalto-panos', "mgt-config users SFsfl' secret 'd t\n")).toEqual(['mgt-config users sfsecret-1\n', 'mgt-config users sfsecret-1\n']);
   });
 
   test('a claim joined after a secret it meets keeps the range a secret', () => {

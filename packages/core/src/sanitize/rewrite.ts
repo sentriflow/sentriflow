@@ -198,9 +198,10 @@ export class Rewriter {
     // where a secret stands, a value shaped like a placeholder may be the real one (`$WINTER_2024`,
     // `xxxx`, `<anything>`): it gets a generated value of that shape, which the rules still skip
     if ((category === 'secret' || category === 'snmp-community') && isForeignPlaceholder(value)) return this.#placeholders.shaped(category, value);
-    // free text of several words is kept only when every word is a placeholder of ours: text another
-    // tool wrapped in `<...>` is still text (D2.3 holds, and nothing is kept for its shape alone)
-    if (isOwnWords(value) || (isKeptValue(value) && !(category === 'text' && hasBlank(value)))) return value;
+    // a value of several words is kept only when every word is a placeholder of ours: text another
+    // tool wrapped in `<...>` is still text (D2.3 holds, and nothing is kept for its shape alone), and a
+    // value that starts with the marker may run on into a secret (a range both quote readings joined)
+    if (isOwnWords(value) || (isKeptValue(value) && !hasBlank(value))) return value;
     const key = this.#canonical(value);
     const known = this.#canon.get(key);
     if (known?.how === 'domain') return this.#domain(key);
