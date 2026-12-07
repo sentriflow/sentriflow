@@ -1633,7 +1633,7 @@ function findDelimitedEnd(
       `delimiter:${delimiter}:${escape ?? ''}`,
       start + 1,
       (line) => holdsDelimiter(withCaretC(line), delimiter, escape),
-      { kind: `delimiter:${escape ?? ''}`, unit: delimiter[0] ?? '', units: (line) => unescaped(withCaretC(line), escape) }
+      { kind: `delimiter:${escape ?? ''}`, unit: delimiter.charCodeAt(0), units: (line) => unescaped(withCaretC(line), escape) }
     );
     if (endIndex >= 0) return { endIndex, terminated: true };
   }
@@ -1660,14 +1660,14 @@ function holdsDelimiter(text: string, delimiter: string, escape: string | undefi
 }
 
 /**
- * The code units of `text` where `holdsDelimiter` looks for a delimiter: those
- * no `escape` character escapes.
+ * The codes of the UTF-16 code units of `text` where `holdsDelimiter` looks
+ * for a delimiter: those no `escape` character escapes.
  */
-function unescaped(text: string, escape: string | undefined): string[] {
-  const units: string[] = [];
+function unescaped(text: string, escape: string | undefined): Set<number> {
+  const units = new Set<number>();
   for (let i = 0; i < text.length; i++) {
     if (text[i] === escape) i++;
-    else units.push(text[i] ?? '');
+    else units.add(text.charCodeAt(i));
   }
   return units;
 }
@@ -1690,7 +1690,14 @@ function findDelimiterLineEnd(
     `delimiter-line:${delimiter}`,
     start + 1,
     (line) => sanitizeText(line).trim() === delimiter,
-    { kind: 'delimiter-line', unit: delimiter, units: (line) => [sanitizeText(line).trim()].filter((text) => text.length === 1) }
+    {
+      kind: 'delimiter-line',
+      unit: delimiter.charCodeAt(0),
+      units: (line) => {
+        const text = sanitizeText(line);
+        return text.length === 1 ? [text.charCodeAt(0)] : [];
+      },
+    }
   );
   return endIndex >= 0
     ? { endIndex, terminated: true }

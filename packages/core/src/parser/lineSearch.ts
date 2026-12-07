@@ -1,23 +1,27 @@
 // Forward searches over the lines of one parse, for the line that ends a free-text block (a banner's
-// end delimiter, a certificate's `quit`). This module is not exported from the package.
+// end delimiter, an Arista banner's `EOF`). This module is not exported from the package.
 
 /**
  * An index a search may read instead of scanning: searches of one `kind` share it. `units(line)`
- * lists the code units for which a line ends a search of this kind; a line that ends the search for
- * `unit` must list it, and listing more only costs a call of the search's test.
+ * lists, once each, the codes of the UTF-16 code units for which a line ends a search of this kind; a
+ * line that ends the search for `unit` must list it, and listing more only costs a call of the
+ * search's test.
  */
 export interface IndexedBy {
   kind: string;
-  unit: string;
-  units: (line: string) => readonly string[];
+  unit: number;
+  units: (line: string) => Iterable<number>;
 }
 
 /**
  * Searches with the same key reuse earlier scans, so looking for the end of many unterminated blocks
  * with one end stays linear in the length of the text. Searches may also each have a different key
- * (one per banner delimiter): once the scans have read more than four times the text (an index costs
- * about as much to build as a few scans), a search that names an index reads only the lines its index
- * lists for its unit. Each kind's index is built once, from the `from` of its first search: the parser
+ * (one per banner delimiter): once the scans have read more than four times the text, a search that
+ * names an index reads only the lines its index lists for its unit. Building an index visits each
+ * code unit once but costs far more per unit than a scan: on text with many distinct characters per
+ * line, about ten times a whole parse of it. It holds one number for each distinct code unit of each
+ * indexed line, so at most one per code unit of the text. The budget keeps a text with a few
+ * unterminated banners from building one. Each kind's index is built once, from the `from` of its first search: the parser
  * searches with `from` never decreasing, which the index relies on (a test checks the parser's
  * searches).
  */
@@ -26,8 +30,8 @@ export class LineSearch {
   /** Characters read by scans, each line counting one more than its length. */
   private read = 0;
   private readonly size: number;
-  /** Per kind: for each code unit, the indexed lines that list it, ascending, once each. */
-  private readonly indexes = new Map<string, Map<string, number[]>>();
+  /** Per kind: for each code unit's code, the indexed lines that list it, ascending. */
+  private readonly indexes = new Map<string, Map<number, number[]>>();
 
   constructor(private readonly lines: readonly string[]) {
     this.size = lines.reduce((size, line) => size + line.length + 1, 0);
@@ -50,8 +54,8 @@ export class LineSearch {
         for (let j = from; j < this.lines.length; j++) {
           for (const unit of by.units(this.lines[j] ?? '')) {
             const listed = index.get(unit);
-            if (!listed) index.set(unit, [j]);
-            else if (listed.at(-1) !== j) listed.push(j);
+            if (listed) listed.push(j);
+            else index.set(unit, [j]);
           }
         }
       }
@@ -79,7 +83,7 @@ export class LineSearch {
 }
 
 /** The position of the first number in ascending `sorted` that is at least `value`. */
-function firstAtOrAfter(sorted: readonly number[], value: number): number {
+export function firstAtOrAfter(sorted: readonly number[], value: number): number {
   let low = 0;
   let high = sorted.length;
   while (low < high) {

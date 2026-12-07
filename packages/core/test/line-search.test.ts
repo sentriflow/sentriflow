@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type IndexedBy, LineSearch } from '../src/parser/lineSearch';
+import { type IndexedBy, LineSearch, firstAtOrAfter } from '../src/parser/lineSearch';
 import { SchemaAwareParser } from '../src/parser/SchemaAwareParser';
 import { getAvailableVendors, getVendor } from '../src/parser/vendors';
 
@@ -28,10 +28,13 @@ const seeded = (seed: number): (() => number) => {
   };
 };
 
+/** The codes of a line's UTF-16 code units, once each. */
+const codes = (line: string): Set<number> => new Set(Array.from({ length: line.length }, (_, i) => line.charCodeAt(i)));
+
 /** A search for a line that holds `unit`, with or without the index of the lines' units. */
 const holding = (unit: string): [(line: string) => boolean, IndexedBy] => [
   (line) => line.includes(unit),
-  { kind: 'holds', unit, units: (line) => [...line] },
+  { kind: 'holds', unit: unit.charCodeAt(0), units: codes },
 ];
 
 /** Reads every line five times without a hit: more than four times the text, so later searches read their index. */
@@ -109,8 +112,8 @@ describe('LineSearch', () => {
       // a new key each time, so no earlier answer is reused
       const found = search.next(`# from ${from}`, from, (line) => (tested++, line.startsWith('#')), {
         kind: 'holds',
-        unit: '#',
-        units: (line) => [...line],
+        unit: '#'.charCodeAt(0),
+        units: codes,
       });
       expect(found).toBe(from + 2 < n ? from + 2 : -1);
       searches++;
@@ -126,10 +129,29 @@ describe('LineSearch', () => {
     let tested = 0;
     const found = search.next('^C', 0, (line) => (tested++, line.includes('^C')), {
       kind: 'holds',
-      unit: '^',
-      units: (line) => [...line],
+      unit: '^'.charCodeAt(0),
+      units: codes,
     });
     expect(found).toBe(3);
     expect(tested).toBe(2);
+  });
+
+  test('the first listed line at or after from is found in a logarithmic number of reads', () => {
+    const n = 4096;
+    const sorted = Array.from({ length: n }, (_, i) => 3 * i);
+    let reads = 0;
+    const counted = new Proxy(sorted, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    for (const value of [-1, 0, 1, 2, 3, 1000, 6000, 3 * n - 3, 3 * n - 2, 3 * n + 5]) {
+      const expected = sorted.findIndex((line) => line >= value);
+      reads = 0;
+      expect(firstAtOrAfter(counted, value)).toBe(expected === -1 ? n : expected);
+      // log2(4096) + 1
+      expect(reads).toBeLessThanOrEqual(13);
+    }
   });
 });
