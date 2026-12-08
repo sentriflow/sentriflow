@@ -140,6 +140,10 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                {S};\n            }\n        }\n    }\n}'),
     shape('juniper-junos', 'system {\n    root-authentication {\n        encrypted-password {\n            {S};\n        }\n    }\n}'),
     shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                public {S};\n            }\n        }\n    }\n}'),
+    // lines whose secret only their section shows, and on which a quote makes a later word read as a
+    // value: the closing tag after `PassWord`, the `ascii` before a quote that is never closed
+    shape('juniper-junos', 'system {\n    root-authentication {\n        encrypted-password {\n            "{S}"Ef34 " wpa-psk " PassWord</entry> authentication-key\n        }\n    }\n}'),
+    shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} key ascii " '),
   ],
   // default communities beside look-alikes: the defaults stay shown, the look-alikes are secrets
   // (a default below a bare secret keyword is in `nested-password`)
@@ -241,6 +245,8 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     // the URL password holds a space or a quote: the blob runs on over the password and the host
     shape('cisco-ios', 'interface Gi1\n description $9${S}-ftp://u:a b@{S2}.example/x'),
     shape('cisco-ios', 'interface Gi1\n description $1$ab${S}-http://a:b"Q@{S2}/'),
+    // a blob that runs on over the storage word of the next blob, which runs on over that of a third
+    shape('cisco-ios', 'interface Gi1\n description %^%#abcdEF%^%#ENC {S}AAAAAA==ENC {S2}AAAAAA=='),
   ],
   // a URL password that holds whitespace, after an option that takes an argument
   'url-space': [
@@ -257,28 +263,31 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
 
 /**
  * Shapes the base-against-head differential plants (mask-paths.ts `--generated`) and the planted-secret
- * run does not: a URL inside a keyword value whose password is repeated later on the line. The word and
- * message masking mask the repeat; the spans mark where each secret stands and hold no repeat, so the
- * repeat shows in the spans projection at every version, by design, and is no planted-secret case.
+ * run does not, by family:
+ * - `url-in-value`: a URL inside a keyword value whose password is repeated later on the line. The word
+ *   and message masking mask the repeat; the spans mark where each secret stands and hold no repeat, so
+ *   the repeat shows in the spans projection at every version, by design.
+ * - `short-pieces`: a value on its own line below a bare secret keyword whose pieces are each too short
+ *   to be a secret as they stand, and long enough once a parameter prints them joined, with the quotes
+ *   removed (`x="y Zq"9` prints `x=y Zq9`). A planted secret is too long to be cut so.
  */
-const DIFFERENTIAL_SHAPES: readonly Shape[] = [
-  shape('mikrotik-routeros', '/tool fetch password=ftp://u:{S}@h/ comment={S}'),
-  shape('mikrotik-routeros', '/tool fetch url=ftp://u:{S}@h/ password=ftp://u:{S2}@h/ comment={S2}'),
-  shape('mikrotik-routeros', '/tool e-mail set password=ftp://u:{S}@h/ user={S}'),
+const DIFFERENTIAL_SHAPES: ReadonlyArray<readonly [family: string, shape: Shape]> = [
+  ['url-in-value', shape('mikrotik-routeros', '/tool fetch password=ftp://u:{S}@h/ comment={S}')],
+  ['url-in-value', shape('mikrotik-routeros', '/tool fetch url=ftp://u:{S}@h/ password=ftp://u:{S2}@h/ comment={S2}')],
+  ['url-in-value', shape('mikrotik-routeros', '/tool e-mail set password=ftp://u:{S}@h/ user={S}')],
+  ['short-pieces', shape('juniper-junos', 'system {\n    radius-server {\n        secret {\n            x="y Zq"9;\n        }\n    }\n}')],
+  ['short-pieces', shape('juniper-junos', 'system {\n    root-authentication {\n        encrypted-password {\n            x="y simple Qa"b;\n        }\n    }\n}')],
 ];
 
-/** The family name of the differential-only cases. */
-export const DIFFERENTIAL_FAMILY = 'url-in-value';
-
-/** `count` differential-only cases from `seed`, round robin over their shapes: the text and the vendor it is read as. */
-export function* differentialCases(seed: number, count: number): Generator<{ vendor: string; text: string }> {
+/** `count` differential-only cases from `seed`, round robin over their shapes: the family, the text and the vendor it is read as. */
+export function* differentialCases(seed: number, count: number): Generator<{ family: string; vendor: string; text: string }> {
   const random = generator(seed);
   for (let i = 0; i < count; i++) {
-    const chosen = DIFFERENTIAL_SHAPES[i % DIFFERENTIAL_SHAPES.length];
-    if (!chosen) return;
+    const [family, chosen] = DIFFERENTIAL_SHAPES[i % DIFFERENTIAL_SHAPES.length] ?? [];
+    if (!family || !chosen) return;
     const first = secretFrom(random);
     const second = secretFrom(random);
-    yield { vendor: chosen.parseAs ?? chosen.vendor, text: `${chosen.text.replaceAll('{S2}', second).replaceAll('{S}', first)}\n` };
+    yield { family, vendor: chosen.parseAs ?? chosen.vendor, text: `${chosen.text.replaceAll('{S2}', second).replaceAll('{S}', first)}\n` };
   }
 }
 

@@ -174,7 +174,7 @@ describe('planted secrets', () => {
   }, 120_000);
 
   test('an exception covers its own shapes only', async () => {
-    // a W that shows every line: the Junos shapes of nested-password are excepted on W, the others are not
+    // a W that shows every line: three Junos shapes of nested-password are excepted on W, the others are not
     const blind = await blindEngine();
     const nested = [...plantedCases(19, MIN_CASES_FOR_EVERY_SHAPE)].filter((c) => c.family === 'nested-password');
     const junos = { family: 'nested-password' as const, shapes: ['juniper-junos#1', 'juniper-junos#2', 'juniper-junos#3'], paths: ['W' as const], why: 'a test', until: 'a test' };
@@ -183,7 +183,9 @@ describe('planted secrets', () => {
     expect(shown.has('cisco-ios#1')).toBe(true);
     expect(shown.has('cisco-nxos#1')).toBe(true);
     expect(shown.has('nokia-sros#1')).toBe(true);
-    expect([...shown].some((s) => s.startsWith('juniper-junos'))).toBe(false);
+    expect(junos.shapes.some((s) => shown.has(s))).toBe(false);
+    // a Junos shape of the family that the exception does not list
+    expect(shown.has('juniper-junos#4')).toBe(true);
     expect(outcome.excepted.length).toBeGreaterThan(0);
     // another leak planted in a family the exceptions name, under a shape they do not list
     const secret = 'SxQ7bannerZ';
