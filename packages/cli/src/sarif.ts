@@ -139,20 +139,63 @@ function normaliseText(text: string): string {
 }
 
 /**
+ * The positions of `raw` that `masked` (`raw` with runs of it replaced by the mask) shows; none when the
+ * two do not line up.
+ */
+function shownIn(raw: string, masked: string): Uint8Array {
+  const shown = new Uint8Array(raw.length);
+  const parts = masked.split(SECRET_MASK);
+  let at = 0;
+  for (const [i, part] of parts.entries()) {
+    const pos = i === 0 ? (raw.startsWith(part) ? 0 : -1) : i < parts.length - 1 ? raw.indexOf(part, at) : raw.endsWith(part) ? raw.length - part.length : -1;
+    if (pos < at) return new Uint8Array(raw.length);
+    shown.fill(1, pos, pos + part.length);
+    at = pos + part.length;
+  }
+  return shown;
+}
+
+/**
+ * `raw` showing only what it shows up to `end` in every one of its `forms` (each `raw` with some of
+ * it masked); the rest is masked.
+ */
+function maskedByAll(raw: string, forms: readonly string[], end: number): string {
+  const shown = forms.map((form) => shownIn(raw, form));
+  let out = '';
+  for (let i = 0; i < raw.length; i++) {
+    if (i < end && shown.every((s) => s[i] === 1)) out += raw[i];
+    else if (!out.endsWith(SECRET_MASK)) out += SECRET_MASK;
+  }
+  return out;
+}
+
+/** A quoted string that stands as a word of its own, or as all of a `name=` value: every reading pairs its quotes alike. */
+const WORD_STRING = /(^|[\s=])(?:"[^"']*"|'[^"']*')(?=[\s;]|$)/g;
+
+/**
  * The reported line as fingerprinted: its secret words masked and the rest
  * kept, so two lines that differ only outside their secret
  * (`snmp-server community **** RO` and `... **** RW`) stay apart. A line
  * whose secret only its section shows (Junos `community X {` under `snmp`)
- * is masked as the engine masked the result's node id.
+ * is masked as the engine masked the result's node id: as its words read
+ * below `snmp` when that masks any, else up to the node id's first mask.
+ * A quote can pair up in more than one way, and these forms may read it
+ * differently, so on a line with a quote that does not open or close a
+ * string standing as a word of its own (`secret "x y";`), whatever any of
+ * them masks is masked.
  */
 function fingerprintLine(lineText: string, nodeId: string): string {
   const line = normaliseText(maskSecretWords(lineText));
   const at = nodeId.indexOf(SECRET_MASK);
-  if (at < 0 || line.includes(SECRET_MASK)) return line;
+  if (at < 0) return line;
+  const quoted = /["']/.test(lineText.replace(WORD_STRING, '$1'));
+  if (!quoted && line.includes(SECRET_MASK)) return line;
+  const raw = normaliseText(lineText);
   const shown = normaliseText(nodeId.slice(0, at));
-  if (shown === '' || !line.startsWith(shown)) return line;
+  if (!raw.startsWith(shown)) return line;
   const snmp = normaliseText(maskSecretWords(lineText, { snmp: true }));
-  return snmp.includes(SECRET_MASK) ? snmp : `${shown} ${SECRET_MASK}`;
+  if (!quoted) return snmp.includes(SECRET_MASK) ? snmp : normaliseText(`${shown} ${SECRET_MASK}`);
+  return maskedByAll(raw, [line, snmp], raw[shown.length] === ' ' ? shown.length + 1 : shown.length);
 }
 
 /**

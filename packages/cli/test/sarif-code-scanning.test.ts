@@ -10,7 +10,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import Ajv from 'ajv';
-import { generateSarif, generateMultiFileSarif } from '../src/sarif';
+import { generateSarif, generateMultiFileSarif, sarifHashInput } from '../src/sarif';
 import {
   RuleEngine,
   SchemaAwareParser,
@@ -151,6 +151,27 @@ describe('SARIF Code Scanning readiness', () => {
     // A Junos community is a secret only below "snmp": the line is masked as the node id was
     const junos = (name: string) => run(`    community ${name} {\n`, ['community ****'])[0];
     expect(junos('S3cretComm')).toBe(junos('Other99zz'));
+  });
+
+  test('on a line with a quote the fingerprinted line shows nothing that its node id or a reading of its words hides', () => {
+    const where = (line: string, nodeId: string): string | undefined =>
+      sarifHashInput({ ...failA(0), nodeId }, [line], 'cfg.txt').split('\n')[2];
+    // the words alone mask the closing tag, as the value of the word before it; the node id masks the secret
+    expect(where('    "Ab12Cd"Ef34 " wpa-psk " PassWord</entry> authentication-key', '"****"**** " wpa-psk " ****')).toBe('"****');
+    // the words alone mask `ascii`, before a quote that is never closed; below an SNMP section they mask the community
+    expect(where(' 5 community=name= Kk2Pp3Qx key ascii " ', '5 community=****')).toBe('5 community=****');
+    expect(where("crypto isakmp ' pre-shared-key Kk2Pp3Qx RO", "crypto isakmp ' pre-shared-key ****")).toBe("crypto isakmp ' pre-shared-key ****");
+    // what the words mask before the node id's first mask stays masked
+    expect(where('x="y"z password=Aa1Bb2Cc3 secret Kk2Pp3Qx RO', 'x="y"z password=Aa1Bb2Cc3 secret ****')).toBe('x="y"z password=**** secret ****');
+    // a quote inside a word and nothing the words mask: up to the node id's first mask
+    expect(where('    "Kk2Pp3"Qx;', '"****"****')).toBe('"****');
+    // a string that stands as a word of its own is read one way: the words masked and the rest kept
+    expect(where('    secret "$9$Kk2Pp3Qx"; ## SECRET-DATA', 'secret ****')).toBe('secret "****"; ## ****');
+    // a line whose node id is masked from its start is a secret whole
+    expect(where('    Kk2Pp3Qx;', '****')).toBe('****');
+    // without a quote, the words masked and the rest kept
+    expect(where('snmp-server community Kk2Pp3Qx RO', 'snmp-server community ****')).toBe('snmp-server community **** RO');
+    expect(where('    community Kk2Pp3Qx {', 'community ****')).toBe('community **** {');
   });
 
   test('partialFingerprints survive line shifts and absolute path changes', () => {
