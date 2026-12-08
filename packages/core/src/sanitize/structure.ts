@@ -3,7 +3,7 @@
 // inside a section, below a bare secret keyword), and which lines are the body of a free-text block
 // the parser recorded (a banner, a certificate hex dump).
 
-import { SecretIndex } from '../engine/secrets/secretIndex';
+import { SecretLines } from '../engine/secrets/secretIndex';
 import type { SecretLineContext } from '../engine/secrets/spans';
 import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
@@ -26,7 +26,7 @@ export interface Structure {
   /** Per line where a statement starts: the ids of the enclosing statements, outermost first. */
   parents: Map<number, readonly string[]>;
   /**
-   * The secret context of a line, from the document's secret index (`SecretIndex.lineContext`): in an
+   * The secret context of a line, from the document's secret index (`SecretLines.lineContext`): in an
    * SNMP section, inside a section (a password policy or user-level word there is a password), all of it
    * part of another secret's value. Each is set only when true: a line not known to be inside a section
    * counts as inside one when it is indented (`SecretLineContext.nested`).
@@ -84,7 +84,7 @@ const opaqueLine = (node: ConfigNode, block: FreeTextBlock, texts: readonly stri
  */
 export const readStructure = (doc: ConfigDocument, texts: readonly string[], pathInLine: boolean): Structure => {
   const nodes = doc.roots;
-  const index = SecretIndex.of(doc);
+  const index = SecretLines.of(doc);
   const context = (line: number): SecretLineContext => {
     const read = index.lineContext(line);
     // a set or full-path line names its own keywords: it is never the bare value of a keyword above it,

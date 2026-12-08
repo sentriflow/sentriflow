@@ -34,6 +34,15 @@ export const contextOf = (scope: NodeScope | undefined): SecretLineContext => {
  */
 export const idContextOf = (scope: NodeScope | undefined): SecretLineContext => (scope?.whole ? { ...contextOf(scope), whole: true } : contextOf(scope));
 
+/** A node's scope as the secret index reads it, and whether it is nested only because its level is a guess (`SecretLineContext.guessed`). */
+export type IndexScope = NodeScope & { guessed?: true };
+
+/** The context the secret index reads a node's lines in: `contextOf` of its scope, and `guessed`. */
+export const readContextOf = (scope: IndexScope | undefined): SecretLineContext => (scope?.guessed ? { ...contextOf(scope), guessed: true } : contextOf(scope));
+
+/** The context the secret index reads a node's id in: `idContextOf` of its scope, and `guessed`. */
+export const readIdContextOf = (scope: IndexScope | undefined): SecretLineContext => (scope?.guessed ? { ...idContextOf(scope), guessed: true } : idContextOf(scope));
+
 /** XML (PAN-OS): a node's raw text may be a whole one-line document, so only its id is its line. */
 export const isXmlText = (raw: string): boolean => raw.trimStart().startsWith('<');
 

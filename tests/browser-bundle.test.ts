@@ -36,7 +36,9 @@ const GZIP_BUDGET = 250_000;
 // Raised from 62,500 to 64,500 for 0.19: one secret-span finder and the document's free-text and line records
 // both join the sanitiser chunk (about 64,494 B measured once merged); moving the sanitiser onto the
 // document's secret index is meant to give part of this back.
-const SANITIZE_GZIP_BUDGET = 64_500;
+// Raised from 64,500 to 65,400 for 0.19 (about 65,396 B measured): the sanitiser now reads the shared secret
+// index's walk and line spans (the light part of the index; its result masking stays out of this chunk).
+const SANITIZE_GZIP_BUDGET = 65_400;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };

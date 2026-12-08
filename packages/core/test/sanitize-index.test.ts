@@ -95,7 +95,7 @@ describe('the sanitiser reads the secret index', () => {
       });
     }
     expect(found).toEqual([]);
-    expect(readFileSync(join(SANITIZE, 'structure.ts'), 'utf8')).toContain('SecretIndex.of(doc)');
+    expect(readFileSync(join(SANITIZE, 'structure.ts'), 'utf8')).toContain('SecretLines.of(doc)');
   });
 
   test("the sanitiser's spans are the index's spans", () => {
