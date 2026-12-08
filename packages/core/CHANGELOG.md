@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-08
+
 ### Breaking
 
 - `parseInlineDirectives` takes the parsed document as `options.document` in place of the node list `options.ast`, and throws a `SentriflowError` with the code `SCAN_NO_TEXT` for a document without its text.

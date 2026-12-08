@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-08
+
 ### Breaking
 
 - SARIF `primaryLocationLineHash` values change for lines whose secret depends on their section (an SNMP community block, a value below a bare secret keyword, also when other statements share its line), for quoted lines whose finding's node id is masked, for `set` lines the parser cuts into several statements (a VyOS `set … password <v>` line now hashes `password ****`), and for every finding after a lone carriage return, whose line SARIF now numbers as the parser does. The scan masks each line, in context and as it reads alone (21 of 51,124 fingerprints on the test corpus against 0.18.0). `buildSarif` and `generateSarif` take `maskedLines` in place of `sourceText`, and `FileResults.maskedLines` replaces `FileResults.content`. GitHub Code Scanning shows such an alert as closed and opened once.
