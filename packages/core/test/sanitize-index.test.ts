@@ -234,13 +234,15 @@ describe('the sanitiser reads the secret index', () => {
     }
   });
 
-  test('on a line that starts with markup, a value runs over the elements after it', () => {
+  test('on a line that starts with markup, a value runs over the elements after it, and a value continued by `\\` is carried', () => {
     const cases: Array<[string, string, string[]]> = [
       // a value in an open quote that runs over a secret element
       ['cisco-ios', "interface x\n <b>t</b> password 'Sx1kq8Rr3Tz <key>Sx2kq8Rr3Tz</key>\n", ['Sx1kq8Rr3Tz', 'Sx2kq8Rr3Tz']],
       ['cisco-ios', 'interface x\n <b>t</b> secret "Sx1kq8Rr3Tz <phash>Sx2kq8Rr3Tz</phash><password>Sx3kq8Rr3Tz</password>\n', ['Sx1kq8Rr3Tz', 'Sx2kq8Rr3Tz', 'Sx3kq8Rr3Tz']],
       // a word after an open quote that runs over elements
       ['paloalto-panos', `<config><mgt-config><users><entry key=Sx1kq8Rr3Tz name=""quoted 'name""><phash>Sx2kq8Rr3Tz</phash></entry></users></mgt-config></config> Sx3kq8Rr3Tz\n`, ['Sx1kq8Rr3Tz', 'Sx2kq8Rr3Tz', 'Sx3kq8Rr3Tz']],
+      // a RouterOS value continued after `\`, on a line that starts with an element and holds a quote inside a word
+      ['mikrotik-routeros', '<snmp-community-string>Sx1kq8Rr3Tz</snmp-community-string> /user add name=19" password=\\\n    Sx2kq8Rr3Tz group=full\n', ['Sx1kq8Rr3Tz', 'Sx2kq8Rr3Tz']],
     ];
     for (const [vendor, text, secrets] of cases) {
       for (const out of both(text, vendor)) expect({ text, shown: secrets.filter((s) => out.includes(s)) }).toEqual({ text, shown: [] });

@@ -663,8 +663,10 @@ export class Analyser {
     }
     if (text[at - 1] !== '=') return;
     // the setting the `\` stands in for: when the finder reads the `\` as a secret setting's value
-    // (`password=\`), the next line's first word is that value
-    const value = secretSpans(text, snmp ? { snmp } : {}).find((s) => s.start === at);
+    // (`password=\`), or as the end of one a quote before it runs on to (`name=19" password=\` in an SNMP
+    // section), also when the line is read outside its section, the next line's first word is that value
+    const value =
+      secretSpans(text, snmp ? { snmp } : {}).find((s) => s.start <= at && at < s.end) ?? (snmp ? secretSpans(text).find((s) => s.start <= at && at < s.end) : undefined);
     if (value) this.#carry = value.kind === 'community' ? 'snmp-community' : 'secret';
   }
 }
