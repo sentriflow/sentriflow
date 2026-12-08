@@ -133,7 +133,6 @@ const startsValue = (scan: LineScan, j: number): boolean => {
  * `inner`: asked by `startsValue`.
  */
 const valueAfter = (scan: LineScan, i: number, inner = false): number => {
-
   const { tokens, snmp } = scan;
   scan.before = -1;
   scan.also = -1;
@@ -156,6 +155,8 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   let none = false;
   /** `LineScan.also`, before it is known that the keyword has a value. */
   let also = -1;
+  /** An access word read as the value before these rules, which stays masked (`LineScan.args`); -1 when none. */
+  let access = -1;
   const topLevel = !scan.nested;
   // a top-level policy command; NX-OS `password strength-check` also where the line is nested only by a guess
   if (word === 'password' && (topLevel || (scan.guessed && nextWord === PASSWORD_POLICIES[0])) && (i === 0 || (i === 1 && first === 'no')) && isPasswordPolicy(tokens, i)) return -1;
@@ -211,6 +212,13 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     const looseVrp = first === 'snmp-agent' || (i === 0 && snmp === true);
     looseSkip = looseVrp ? SKIP_VRP_COMMUNITY : SKIP_NONE;
     looseStorage = looseVrp;
+    // EXOS `configure snmp add|delete community readonly|readwrite [encrypted] <v>`: the community follows the
+    // access word, which was read as the value before and stays masked with it
+    const verb = tokens[i - 1]?.word;
+    if ((nextWord === 'readonly' || nextWord === 'readwrite') && (verb === 'add' || verb === 'delete') && tokens[i - 2]?.word === 'snmp' && i + 2 < tokens.length) {
+      access = i + 1;
+      from = tokens[i + 2]?.word === 'encrypted' && i + 3 < tokens.length ? i + 3 : i + 2;
+    }
   } else if (word === 'encrypted') {
     // EXOS `create account admin NAME encrypted <v>`; not PEM armor (`-----BEGIN ENCRYPTED PRIVATE KEY-----`)
     if (tokens.some((t) => t.word.includes('-----'))) return -1;
@@ -272,6 +280,7 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   if (v >= 0 && scan.before > v && scan.before !== loose) scan.extra.push(scan.before);
   if (v >= 0 && also > v) scan.also = also;
   if (scan.before >= 0) for (let k = scan.before + 2; k < v; k++) if (SKIP_PAIRS.has(tokens[k - 1]?.word ?? '')) scan.args.push(k);
+  if (access >= 0 && v >= 0) scan.args.push(access);
   return v;
 };
 

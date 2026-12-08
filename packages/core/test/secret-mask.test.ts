@@ -682,6 +682,29 @@ describe('access words are skipped once, before the community name', () => {
     expect(secretSpans('password all').length).toBe(0);
   });
 
+  test('an EXOS community after its access word is the value, and the access word stays masked as before', () => {
+    const value = 'sxk3j8h2g5d';
+    for (const line of [
+      `configure snmp add community readonly ${value}`,
+      `configure snmp add community readwrite "${value}"`,
+      `configure snmp add community readonly encrypted ${value}`,
+      `configure snmp delete community readwrite ${value}`,
+      `config snmp add community readonly ${value}`,
+      `CONFIGURE SNMP ADD COMMUNITY READONLY ${value}`,
+    ]) {
+      expect(maskSecretText(line)).not.toContain(value);
+      expect(maskSecretWords(line)).not.toContain(value);
+      expect(maskSecretWords(line)).not.toMatch(/read(?:only|write) /i);
+      for (const keepText of [false, true]) expect(sanitizeConfig(`${line}\n`, { vendorId: 'extreme-exos', keepText }).text).not.toContain(value);
+      expect(JSON.stringify(new RuleEngine().run(parse('extreme-exos', `${line}\n`), [echo]))).not.toContain(value);
+    }
+    // a default community there stays shown
+    expect(maskSecretWords('configure snmp add community readonly public')).toBe(`configure snmp add community ${M} public`);
+    // elsewhere the word names the community, as before (`snmp-server community readonly RO`)
+    expect(maskSecretWords('snmp-server community readonly RO')).toBe(`snmp-server community ${M} RO`);
+    expect(maskSecretWords('configure snmp add community readonly')).toBe(`configure snmp add community ${M}`);
+  });
+
   test('the engine masks a VRP community named like its access word', () => {
     const text = JSON.stringify(
       new RuleEngine().run(parse('huawei-vrp', 'snmp-agent community read read acl 2001\nsnmp-agent community "read" acl 2001\n'), [echo])
