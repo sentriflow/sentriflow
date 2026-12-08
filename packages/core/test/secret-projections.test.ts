@@ -124,7 +124,7 @@ describe('one span function behind every masking output', () => {
       // the keyword tables' finder is called in spans.ts only
       if (file !== 'spans.ts') expect([file, /\bfindValues\s*\(/.test(source)]).toEqual([file, false]);
     }
-    for (const file of ['project.ts', 'results.ts']) {
+    for (const file of ['project.ts', 'secretIndex.ts']) {
       const source = readFileSync(join(SECRETS, file), 'utf8');
       // the projections take the secrets of a line from the one finder, and read no words or keywords of their own
       expect([file, /\blineSecrets\(/.test(source)]).toEqual([file, true]);

@@ -6,7 +6,7 @@ import { toRuleResults } from '../types/IRule';
 import { RuleExecutor } from './RuleExecutor';
 import { buildCiscoIosSymbolTable } from '../symbols/cisco-ios';
 import type { ExecutionOptions } from './RuleExecutor';
-import { ResultMasker } from './secrets/results';
+import { SecretIndex } from './secrets/secretIndex';
 import { selectorText } from './selector';
 import { ConfigDocument, defineFact } from './document';
 
@@ -173,11 +173,13 @@ export class RuleEngine {
   /**
    * Run rules against nodes using the index for fast lookup.
    *
-   * Every result leaves the engine with its secrets masked: the
-   * nodeId as a configuration line (`maskSecretText`), and the nodeId,
-   * message and remediation by the secret values of the lines the result
-   * reports on (the checked node, the nodes on the result's line, its
-   * nodeId). Text about other lines is left as the rule wrote it. Node ids
+   * Every result leaves the engine with its secrets masked, through the
+   * document's secret index (`SecretIndex.of(doc)`): the nodeId as a
+   * configuration line (`maskSecretText`), and the nodeId, message and
+   * remediation by the secret values of the lines the result reports on (the
+   * checked node, the nodes on the result's line, its nodeId); the message
+   * and remediation of a result on a section also by those of every line
+   * below it. Text about other lines is left as the rule wrote it. Node ids
    * and errors passed to the executor's onTimeout/onError callbacks are
    * masked by the checked node's secrets.
    *
@@ -216,7 +218,7 @@ export class RuleEngine {
     const results: RuleResult[] = [];
     /** The node each result was produced for (same index as `results`). */
     const checked: ConfigNode[] = [];
-    const masker = new ResultMasker(nodes);
+    const secrets = SecretIndex.of(doc);
 
     // One context for the run. The symbol table is a fact of the document:
     // built on the first getSymbols() call and kept with the document.
@@ -254,7 +256,7 @@ export class RuleEngine {
         };
         let failure: RuleResult[] = [];
         if (this.executor) {
-          const maskLine = (text: string): string => masker.maskForNode(first, text);
+          const maskLine = (text: string): string => secrets.maskForNode(first, text);
           failure = this.executor.execute({ ...rule, check: find }, first, ruleContext, maskLine);
         } else {
           try {
@@ -277,7 +279,7 @@ export class RuleEngine {
 
       // Compared in selector form; the node's own id keeps the text as written.
       const nodeId = selectorText(node.id);
-      const maskLine = (text: string): string => masker.maskForNode(node, text);
+      const maskLine = (text: string): string => secrets.maskForNode(node, text);
       for (const rule of candidates) {
         if (rule.scope === 'config') {
           const failure = anchorErrors.get(rule);
@@ -324,7 +326,7 @@ export class RuleEngine {
 
     return results.map((result, i) => {
       const node = checked[i];
-      return node ? masker.mask(result, node) : result;
+      return node ? secrets.maskResult(result, node) : result;
     });
   }
 

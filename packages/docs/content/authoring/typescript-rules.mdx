@@ -209,6 +209,23 @@ function check(node: ConfigNode, context: Context): RuleCheckResult {
   Only read the whole configuration when necessary. A rule that searches the whole tree on every node it runs on can slow down large configurations; compute what you need once per configuration as a fact (`defineFact`, read with `documentOf(context)?.memo(fact)`), not in a cache of your own.
 </Callout>
 
+## Quoting Configuration Values
+
+The engine masks secrets in every result before it leaves the engine (see [Secret masking](/api/rule-engine#secret-masking)): the node id, and the message by the secret values of the lines the result reports on. A rule that quotes another line, or builds its text from words, can mask what it quotes itself with the document's secret index, `secretsOf(context)`: `maskedId(node)` gives a statement as the engine masks a node id, `maskedLine(line)` a source line with its secret words masked, and `secretWords(node)` the indexes of the words that hold a secret.
+
+```typescript
+import { locOf, secretsOf } from '@sentriflow/core';
+import type { ConfigNode, Context, RuleCheckResult } from '@sentriflow/core';
+
+// Names the line password a `line` section sets, masked: "line vty 0 4 sets password ****"
+function check(node: ConfigNode, context: Context): RuleCheckResult {
+  const password = node.children.find((c) => c.params[0] === 'password');
+  if (!password) return [];
+  const shown = secretsOf(context)?.maskedId(password) ?? 'a password';
+  return { passed: false, message: `${node.id} sets ${shown}`, ruleId: 'ORG-LINE-001', nodeId: node.id, level: 'warning', loc: locOf(node) };
+}
+```
+
 ## Symbol Table (Experimental)
 
 <Callout type="warning">

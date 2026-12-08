@@ -6,11 +6,12 @@ import * as contexts from '../src/engine/secrets/contexts';
 import * as keywords from '../src/engine/secrets/keywords';
 import * as project from '../src/engine/secrets/project';
 import * as results from '../src/engine/secrets/results';
+import * as secretIndex from '../src/engine/secrets/secretIndex';
 import * as spans from '../src/engine/secrets/spans';
 import * as tokens from '../src/engine/secrets/tokens';
 
 const ENGINE = join(import.meta.dir, '..', 'src', 'engine');
-const ROLES: Record<string, Record<string, unknown>> = { tokens, keywords, spans, contexts, project, results };
+const ROLES: Record<string, Record<string, unknown>> = { tokens, keywords, spans, contexts, project, results, secretIndex };
 
 describe('the masking module is split by role', () => {
   test('engine/secretMask.ts is absent', () => {
@@ -24,7 +25,8 @@ describe('the masking module is split by role', () => {
       spans: ['secretSpans', 'BOTH_READINGS', 'LEXER_READING', 'EVERY_QUOTE_READING', 'findValues'],
       contexts: ['walkSecretScopes', 'lineSecretContexts', 'nestedSecretLines'],
       project: ['SECRET_MASK', 'maskSecretText', 'maskSecretWords', 'maskSecretParams', 'secretValueOffset', 'isBlobText'],
-      results: ['ResultMasker', 'unmaskedMessageOf', 'maskError'],
+      results: ['unmaskedMessageOf', 'maskError'],
+      secretIndex: ['SecretIndex', 'secretsOf'],
     };
     for (const [role, names] of Object.entries(expected)) {
       for (const name of names) expect(name in (ROLES[role] ?? {})).toBe(true);

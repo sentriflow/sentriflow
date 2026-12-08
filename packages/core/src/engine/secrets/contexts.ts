@@ -40,15 +40,22 @@ export const isXmlText = (raw: string): boolean => raw.trimStart().startsWith('<
 /**
  * Visits every node with its scope: whether it sits in an SNMP section, and
  * whether all of it is part of a secret value (below a bare secret keyword,
- * or cut from the source line of a secret's value).
+ * or cut from the source line of a secret's value). `mayBeNested`, asked of
+ * each top-level statement not already read as nested, says whether it may
+ * belong to the section before it; such a statement is read as nested (fail
+ * closed), its body too.
  */
-export const walkSecretScopes = (nodes: readonly ConfigNode[], visit: (node: ConfigNode, scope: NodeScope) => void): void => {
+export const walkSecretScopes = (
+  nodes: readonly ConfigNode[],
+  visit: (node: ConfigNode, scope: NodeScope) => void,
+  mayBeNested?: (node: ConfigNode) => boolean
+): void => {
   const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean, nested: boolean): void => {
     /** A top-level `line vty` was seen: the statements after it may be its body. */
     let afterLine = false;
     for (const node of list) {
       const inSnmp = snmp || (node.type !== 'comment' && SNMP_SECTION.test(node.id));
-      const here = nested || afterLine;
+      const here = nested || afterLine || (mayBeNested !== undefined && node.type !== 'comment' && node.type !== 'virtual_root' && mayBeNested(node));
       visit(node, { snmp: inSnmp, whole, nested: here });
       if (!nested && node.type !== 'comment' && LINE_SECTION.test(node.id)) afterLine = true;
       if (node.children.length === 0) continue;
@@ -95,8 +102,9 @@ export const lineSecretContexts = (nodes: readonly ConfigNode[]): Map<number, { 
 };
 
 /**
- * The 0-based source lines that sit inside a section (`SecretLineContext.nested`), as the result masker
- * reads them: a line is nested when any node that starts on it is.
+ * The 0-based source lines that sit inside a section (`SecretLineContext.nested`): a line is nested when
+ * any node that starts on it is. A view of the same walk as the secret index (`secretIndex.ts`), for the
+ * config sanitiser; the index also reads a top-level statement whose level is a guess as nested.
  */
 export const nestedSecretLines = (nodes: readonly ConfigNode[]): Set<number> => {
   const lines = new Set<number>();

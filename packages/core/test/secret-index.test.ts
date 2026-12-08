@@ -1,0 +1,284 @@
+// packages/core/test/secret-index.test.ts
+//
+// The secret index of a document: one walk of the tree gives each statement's and each line's secret
+// context, and the engine masks every result through it. Masking is security behaviour: a secret must not
+// show in a result's message or node id, and a default community name stays shown where it is no secret.
+
+import { describe, expect, test } from 'bun:test';
+import { readFileSync, readdirSync, statSync } from 'fs';
+import { join, relative } from 'path';
+import { ConfigDocument, RuleEngine, SchemaAwareParser, SecretIndex, getVendor, lexLine, secretsOf } from '../src';
+import type { ConfigNode, Context, IRule, RuleResult } from '../src';
+
+const SRC = join(import.meta.dir, '..', 'src');
+
+/** A parsed document with its text, vendor and input format, its first line numbered `startLine`. */
+const parse = (vendor: string, text: string, startLine?: number): ConfigDocument => {
+  const parser = new SchemaAwareParser({ vendor: getVendor(vendor), ...(startLine === undefined ? {} : { startLine }) });
+  const roots = parser.parse(text);
+  return ConfigDocument.from({ roots, text, vendor: getVendor(vendor), inputFormat: parser.getInputFormat(), ...(startLine === undefined ? {} : { startLine }) });
+};
+
+/** A rule that runs on every node and reports what `say` prints about it (nothing for null). */
+const echo = (id: string, say: (node: ConfigNode, context: Context) => string | null): IRule => ({
+  id,
+  metadata: { level: 'warning', obu: 'test', owner: 'test' },
+  check: (node, context) => {
+    const message = say(node, context);
+    return message === null ? [] : { passed: false, message, ruleId: id, nodeId: node.id, level: 'warning', loc: node.loc };
+  },
+});
+
+/** Echo rules: a node's id and words, its last word, its children's ids. */
+const ECHOES: readonly IRule[] = [
+  echo('ECHO-ID', (node) => `${node.id} [${node.params.join('|')}]`),
+  echo('ECHO-LAST', (node) => node.params[node.params.length - 1] ?? null),
+  echo('ECHO-CHILDREN', (node) => (node.children.length > 0 ? node.children.map((c) => c.id).join('; ') : null)),
+];
+
+/** A rule that quotes the source line a node starts on, its markup removed. */
+const ECHO_SOURCE = echo('ECHO-SOURCE', (node, context) => {
+  const doc = context.doc;
+  if (!doc || node.type === 'virtual_root') return null;
+  const line = doc.lines()[node.loc.startLine - doc.startLine];
+  return line === undefined ? null : `line: ${line.replace(/<[^>]*>/g, ' ')}`;
+});
+
+const run = (doc: ConfigDocument | ConfigNode[], rules: readonly IRule[] = ECHOES): RuleResult[] => new RuleEngine().run(doc, [...rules]);
+
+/** The results whose message, node id or remediation holds `value`, as `<rule id> <start line>`. */
+const showing = (results: readonly RuleResult[], value: string): string[] =>
+  results
+    .filter((r) => r.message.includes(value) || r.nodeId.includes(value) || (r.remediation ?? '').includes(value))
+    .map((r) => `${r.ruleId} ${r.loc?.startLine ?? '-'}`);
+
+/** A node built by hand, as a rule pack's test builds it. */
+const node = (id: string, line: number, type: 'section' | 'command' = 'command', children: ConfigNode[] = []): ConfigNode => ({
+  id,
+  type,
+  rawText: id,
+  params: lexLine(id).words.map((w) => w.text),
+  words: lexLine(id).words,
+  children,
+  source: 'base',
+  loc: { startLine: line, endLine: line },
+  indent: 0,
+});
+
+const filesUnder = (dir: string): string[] =>
+  readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? filesUnder(path) : path.endsWith('.ts') ? [path] : [];
+  });
+
+describe('the secret index of a document', () => {
+  test('the index is computed once per document', () => {
+    const text = ['hostname r1', 'username admin password 0 Sx4Kd9Lq2Wz', 'line vty 0 4', ' password Sx7Hq2Lm9Pw', ' login', 'snmp-server community Sx3Bn8Vc1Xy RO', 'interface Gi1', ' description uplink', ' ip ospf authentication-key 7 Zq'].join('\n');
+    const doc = parse('cisco-ios', `${text}\n`);
+    const results = run(doc);
+    expect(results.length).toBeGreaterThan(15);
+    expect(new Set(results.map((r) => r.loc?.startLine)).size).toBeGreaterThan(8);
+    run(doc);
+    expect(doc.computedFacts().get('core/secrets')).toBe(1);
+    expect(SecretIndex.of(doc)).toBe(SecretIndex.of(doc));
+    expect(secretsOf({ doc } as unknown as Context)).toBe(SecretIndex.of(doc));
+    expect(secretsOf({ getAst: () => doc.roots } as unknown as Context)).toBe(SecretIndex.of(doc));
+    expect(secretsOf(undefined)).toBeUndefined();
+  });
+
+  test('the engine masks through the index', () => {
+    const read = (path: string): string => readFileSync(join(SRC, path), 'utf8');
+    for (const path of ['engine/Runner.ts', 'engine/RuleExecutor.ts', 'engine/secrets/results.ts', 'index.ts']) expect({ path, masker: read(path).includes('ResultMasker') }).toEqual({ path, masker: false });
+    expect(read('engine/Runner.ts')).toContain('SecretIndex.of(doc)');
+    // the walk of the secret scopes runs in the index only (its module keeps the sanitiser's views of it)
+    const callers = filesUnder(SRC)
+      .filter((path) => readFileSync(path, 'utf8').includes('walkSecretScopes('))
+      .map((path) => relative(SRC, path).replaceAll('\\', '/'))
+      .filter((path) => path !== 'engine/secrets/contexts.ts');
+    expect(callers).toEqual(['engine/secrets/secretIndex.ts']);
+  });
+
+  test('a line and a statement: context, spans, masked line and secret words', () => {
+    const text = 'snmp {\n    community Sx3Bn8Vc1Xy {\n        authorization read-only;\n    }\n}\nsystem {\n    login {\n        user u {\n            authentication {\n                encrypted-password "$6$abcdefgh$ijklmnopqrstuvwx";\n            }\n        }\n    }\n}\n';
+    const doc = parse('juniper-junos', text);
+    const index = SecretIndex.of(doc);
+    expect(index.lineContext(1)).toEqual({ snmp: true, nested: true });
+    expect(index.lineContext(5)).toEqual({ nested: false });
+    expect(index.lineContext(99)).toEqual({});
+    expect(index.lineSpans(1).map((s) => text.split('\n')[1]?.slice(s.start, s.end))).toEqual(['Sx3Bn8Vc1Xy']);
+    expect(index.lineSpans(5)).toEqual([]);
+    expect(index.maskedLine(1)).toBe('    community **** {');
+    expect(index.maskedLine(2)).toBe('        authorization read-only;');
+    const community = doc.byFirstWord('community')[0]!;
+    expect(index.contextOf(community)).toEqual({ snmp: true, nested: true });
+    expect(index.secretWords(community)).toEqual([1]);
+    expect(index.pieces(community)).toEqual(new Set(['sx3bn8vc1xy']));
+    expect(index.maskedId(community)).toBe('community ****');
+
+    const ios = parse('cisco-ios', 'username admin privilege 15 password 0 Sx4Kd9Lq2Wz\n');
+    const user = ios.byFirstWord('username')[0]!;
+    expect(SecretIndex.of(ios).secretWords(user)).toEqual([6]);
+    expect(SecretIndex.of(ios).maskForNode(user, user.id)).toBe('username admin privilege 15 password 0 ****');
+    expect(SecretIndex.of(ios).maskForNode(user, 'failed on Sx4Kd9Lq2Wz')).toBe('failed on ****');
+  });
+});
+
+describe('nested passwords', () => {
+  test('a password inside a line section is masked, indented or flat', () => {
+    expect(showing(run(parse('cisco-ios', 'line vty 0 4\n password Sx7Hq2Lm9Pw\n login\n')), 'Sx7Hq2Lm9Pw')).toEqual([]);
+    expect(showing(run(parse('cisco-ios', 'line vty 0 4\n password all\n login\n')), 'all')).toEqual([]);
+    expect(showing(run(parse('cisco-nxos', 'line vty\npassword Sx7Hq2Lm9Pw\n')), 'Sx7Hq2Lm9Pw')).toEqual([]);
+    expect(showing(run(parse('cisco-nxos', 'line vty\npassword all\n')), 'all')).toEqual([]);
+  });
+
+  test('a top-level statement that may belong to the section before it is read as nested', () => {
+    // flat text, no vendor: `password all` may be the body of the interface
+    const roots = [node('interface Ethernet1/1', 0, 'section'), node('password all', 1)];
+    expect(SecretIndex.of(ConfigDocument.of(roots)).contextOf(roots[1]!)).toEqual({ nested: true });
+    expect(showing(run(roots), 'all')).toEqual([]);
+    // NX-OS: a vlan block does not take `password`, so the parser leaves it at the top level, as a guess
+    const doc = parse('cisco-nxos', 'vlan 10\npassword all\n');
+    const password = doc.byFirstWord('password')[0]!;
+    expect(doc.isTopLevel(password) && doc.uncertainTopLevel(password)).toBe(true);
+    expect(showing(run(doc), 'all')).toEqual([]);
+  });
+
+  test('a top-level password policy whose level is certain stays shown, indented or not', () => {
+    const doc = parse('cisco-nxos', ' password complexity\nhostname r1\n');
+    const results = run(doc);
+    expect(results.find((r) => r.ruleId === 'ECHO-LAST' && r.nodeId === 'password complexity')?.message).toBe('complexity');
+    expect(results.find((r) => r.ruleId === 'ECHO-ID' && r.nodeId === 'password complexity')?.message).toBe('password complexity [password|complexity]');
+    expect(SecretIndex.of(doc).lineContext(0)).toEqual({ nested: false });
+    // a banner's end is known: what follows it is top level for certain
+    const banner = parse('cisco-nxos', 'banner motd #\nhello\n#\nlogging level aaa 4\nno password strength-check\n');
+    const policy = banner.byFirstWord('no')[0]!;
+    expect(banner.isTopLevel(policy) && !banner.uncertainTopLevel(policy)).toBe(true);
+    expect(run(banner).find((r) => r.ruleId === 'ECHO-ID' && r.loc?.startLine === 4)?.nodeId).toBe('no password strength-check');
+  });
+});
+
+describe('echoed values and sections that list their children', () => {
+  test('a lone value after a storage word is masked when a rule echoes it alone', () => {
+    const cases: Array<[string, string, string]> = [
+      ['cisco-ios', 'key chain K\n key 1\n  key-string 7 Zq\n', 'Zq'],
+      ['cisco-ios', 'interface Gi1\n ip ospf authentication-key 7 ab\n', 'ab'],
+      ['cisco-ios', 'username u password 7 x1\n', 'x1'],
+      ['cisco-ios', 'enable password 7 007\n', '007'],
+      ['fortinet-fortigate', 'config system admin\n    edit "admin"\n        set password ENC ab1\n    next\nend\n', 'ab1'],
+      ['cisco-ios', 'key chain K\n key 1\n  key-string 7 Sx5Tg7Yh2Uj\n', 'Sx5Tg7Yh2Uj'],
+      ['fortinet-fortigate', 'config user local\n    edit "u"\n        set passwd ENC Sx5Tg7Yh2Uj\n    next\nend\n', 'Sx5Tg7Yh2Uj'],
+    ];
+    for (const [vendor, text, value] of cases) {
+      const last = run(parse(vendor, text)).filter((r) => r.ruleId === 'ECHO-LAST' && r.message.includes(value));
+      expect({ text, shown: last.map((r) => r.message) }).toEqual({ text, shown: [] });
+    }
+    // a placeholder a sanitiser left, or a keyword, is no piece, also as a lone value: the rule's own words stay
+    const kept = run(parse('cisco-ios', 'username xxxxxxx password 7 xxxxxxx\n')).find((r) => r.ruleId === 'ECHO-ID' && r.nodeId.startsWith('username'));
+    expect(kept?.nodeId).toBe('username xxxxxxx password 7 ****');
+    const wording = echo('WORDING', (n) => (n.id.startsWith('username') ? 'Username uses "secret", not "password".' : null));
+    expect(run(parse('cisco-ios', 'username root secret 5 password\n'), [wording])[0]?.message).toBe('Username uses "secret", not "password".');
+    // a storage word with no value after it is no value, and an option after a value stays shown
+    const results = run(parse('cisco-ios', 'snmp-server user u g v3 auth md5 Sx5Tg7Yh2Uj priv des Sx9Lp3Mn6Bv\nservice password-encryption\n'));
+    expect(showing(results, 'Sx5Tg7Yh2Uj')).toEqual([]);
+    expect(showing(results, 'Sx9Lp3Mn6Bv')).toEqual([]);
+    expect(results.some((r) => r.message === 'password-encryption')).toBe(true);
+  });
+
+  test('a section that lists its children masks the secrets of every line below it', () => {
+    const cases: Array<[string, string]> = [
+      ['cisco-ios', 'line vty 0 4\n password Sx5Tg7Yh2Uj\n transport input ssh\n'],
+      ['cisco-ios', 'router bgp 65000\n neighbor 192.0.2.1 password Sx5Tg7Yh2Uj\n'],
+      ['juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 secret Sx5Tg7Yh2Uj;\n    }\n}\n'],
+      ['huawei-vrp', 'aaa\n local-user admin password simple Sx5Tg7Yh2Uj\n'],
+      ['arista-eos', 'router bgp 65000\n   neighbor 192.0.2.1 password 0 Sx5Tg7Yh2Uj\n'],
+      // the top-level commands after a section, as one group
+      ['cisco-ios', 'line vty 0 4\n login\nusername u password 0 Sx5Tg7Yh2Uj\nhostname r1\n'],
+    ];
+    for (const [vendor, text] of cases) {
+      const results = run(parse(vendor, text));
+      expect({ text, shown: showing(results, 'Sx5Tg7Yh2Uj') }).toEqual({ text, shown: [] });
+      expect(results.some((r) => r.ruleId === 'ECHO-CHILDREN')).toBe(true);
+    }
+    // the rest of the listed ids stays shown
+    const listed = run(parse('cisco-ios', 'line vty 0 4\n password Sx5Tg7Yh2Uj\n transport input ssh\n')).find((r) => r.ruleId === 'ECHO-CHILDREN');
+    expect(listed?.message).toBe('password ****; transport input ssh');
+    expect(listed?.nodeId).toBe('line vty 0 4');
+  });
+});
+
+describe('documents not parsed from a whole file', () => {
+  test('a document made from its nodes alone masks from the node ids and raw text', () => {
+    const roots = new SchemaAwareParser({ vendor: getVendor('cisco-ios') }).parse('line vty 0 4\n password Sx7Hq2Lm9Pw\nusername admin secret 0 Sx4Kd9Lq2Wz\n');
+    const doc = ConfigDocument.of(roots);
+    expect(doc.text).toBeUndefined();
+    const index = SecretIndex.of(doc);
+    expect(index.lineSpans(0)).toEqual([]);
+    expect(index.lineSpans(1)).toEqual([]);
+    expect(index.maskedLine(1)).toBe('');
+    const password = doc.byFirstWord('password')[0]!;
+    expect(index.maskedId(password)).toBe('password ****');
+    const masked = index.maskResult({ passed: false, message: 'weak: Sx7Hq2Lm9Pw', ruleId: 'X', nodeId: password.id, level: 'warning', loc: password.loc }, password);
+    expect([masked.message, masked.nodeId]).toEqual(['weak: ****', 'password ****']);
+    expect(showing(run(roots), 'Sx7Hq2Lm9Pw')).toEqual([]);
+    expect(showing(run(roots), 'Sx4Kd9Lq2Wz')).toEqual([]);
+  });
+
+  test('a snippet numbered from line 40 reads each line as the whole file does', () => {
+    const before = ['system {', ...Array.from({ length: 38 }, () => '    host-name r1;'), '}'];
+    const snippet = ['snmp {', '    community Sx3Bn8Vc1Xy {', '        authorization read-only;', '    }', '    community public {', '    }', '}'];
+    const whole = parse('juniper-junos', `${[...before, ...snippet].join('\n')}\n`);
+    const part = parse('juniper-junos', `${snippet.join('\n')}\n`, 40);
+    for (let line = 40; line < 40 + snippet.length; line++) {
+      expect({ line, context: SecretIndex.of(part).lineContext(line) }).toEqual({ line, context: SecretIndex.of(whole).lineContext(line) });
+      expect({ line, spans: SecretIndex.of(part).lineSpans(line) }).toEqual({ line, spans: SecretIndex.of(whole).lineSpans(line) });
+      expect({ line, masked: SecretIndex.of(part).maskedLine(line) }).toEqual({ line, masked: SecretIndex.of(whole).maskedLine(line) });
+    }
+    expect(SecretIndex.of(part).maskedLine(41)).toBe('    community **** {');
+    expect(showing(run(part, [...ECHOES, ECHO_SOURCE]), 'Sx3Bn8Vc1Xy')).toEqual([]);
+  });
+});
+
+describe('a secret on a line the index reads differently from the node', () => {
+  const masksEveryNode = (vendor: string, text: string, secret: string): void => {
+    const results = run(parse(vendor, text), [...ECHOES, ECHO_SOURCE]);
+    expect(results.filter((r) => r.ruleId === 'ECHO-SOURCE').length).toBeGreaterThan(0);
+    expect({ text: text.slice(0, 80), shown: showing(results, secret) }).toEqual({ text: text.slice(0, 80), shown: [] });
+  };
+
+  test('a Junos set statement and a PAN-OS XML statement rebuilt from their lines', () => {
+    masksEveryNode('juniper-junos', 'set system login user u authentication plain-text-password-value Sx5Tg7Yh2Uj\n', 'Sx5Tg7Yh2Uj');
+    masksEveryNode('paloalto-panos', '<config><mgt-config><users><entry name="admin"><phash>Sx5Tg7Yh2Uj</phash></entry></users></mgt-config></config>\n', 'Sx5Tg7Yh2Uj');
+    masksEveryNode('paloalto-panos', '<config>\n  <devices><entry name="d"><key>Sx5Tg7Yh2Uj</key></entry></devices>\n</config>\n', 'Sx5Tg7Yh2Uj');
+  });
+
+  test('a line shortened by the line length limit', () => {
+    const doc = parse('cisco-ios', `username ${'u'.repeat(16360)} password 0 Sx5Tg7Yh2UjKk8Ll9\nhostname r1\n`);
+    // the node holds the line up to the limit: a piece of the secret
+    const user = doc.byFirstWord('username')[0]!;
+    expect(user.id.endsWith(' password 0 Sx5')).toBe(true);
+    const results = run(doc, [...ECHOES, ECHO_SOURCE]);
+    expect(showing(results, 'Sx5Tg7Yh2Uj')).toEqual([]);
+  });
+
+  test('an SR OS line cut into several nodes, and a password written inside a banner', () => {
+    masksEveryNode('nokia-sros', 'configure {\n    system {\n        security {\n            secret "a" { Sx5Tg7Yh2Uj"\n        }\n    }\n}\n', 'Sx5Tg7Yh2Uj');
+    masksEveryNode('cisco-ios', 'banner motd ^C\n enable password Sx5Tg7Yh2Uj\n^C\nhostname r1\n', 'Sx5Tg7Yh2Uj');
+    masksEveryNode('cisco-ios', 'banner login ^C\nusername admin password 0 Sx5Tg7Yh2Uj\n^C\n', 'Sx5Tg7Yh2Uj');
+  });
+});
+
+describe('default communities in messages and node ids', () => {
+  test('public and PRIVATE are shown; look-alikes and a default below a bare secret keyword are masked', () => {
+    const results = run(parse('cisco-ios', 'snmp-server community public RO\nsnmp-server community PRIVATE RW\nsnmp-server community public1 RO\nsnmp-server community private-ro RW\n'));
+    const ids = results.filter((r) => r.ruleId === 'ECHO-ID' && r.nodeId.startsWith('snmp-server'));
+    // a node id is masked fail closed from the community's place, the default name kept
+    expect(ids.map((r) => r.nodeId)).toEqual(['snmp-server community public ****', 'snmp-server community PRIVATE ****', 'snmp-server community ****', 'snmp-server community ****']);
+    expect(ids[0]?.message).toContain('[snmp-server|community|public|RO]');
+    expect(ids[1]?.message).toContain('[snmp-server|community|PRIVATE|RW]');
+    expect(showing(results, 'public1')).toEqual([]);
+    expect(showing(results, 'private-ro')).toEqual([]);
+    const below = run(parse('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                public Sx5Tg7Yh2Uj;\n            }\n        }\n    }\n}\n'));
+    expect(showing(below, 'public')).toEqual([]);
+    expect(showing(below, 'Sx5Tg7Yh2Uj')).toEqual([]);
+  });
+});
