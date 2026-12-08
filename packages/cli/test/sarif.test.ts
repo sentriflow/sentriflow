@@ -11,6 +11,16 @@ import { generateSarif, generateMultiFileSarif } from '../src/sarif';
 import type { IRule, RuleResult, Tag } from '@sentriflow/core';
 import { PaloAltoPANOSSchema, RuleEngine, SchemaAwareParser, ruleDocsUrl } from '@sentriflow/core';
 import { SecurityRuleLogging } from '../../rules-default/src/paloalto/panos-rules';
+import { afterAll } from 'bun:test';
+import { createHash } from 'crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
+import { SECRET_MASK, getVendor, scan } from '@sentriflow/core';
+import { buildMultiFileSarif, fingerprintInput, maskedLinesOf, sarifHashInput } from '../src/sarif';
+import { getRulesByVendor } from '../../rules-default/src/index';
+import { hasWord, plantedCases, type MaskFamily } from '../../../scripts/corpus/mask-cases';
+import { MIN_CASES_FOR_EVERY_SHAPE } from '../../../scripts/corpus/mask-paths';
 
 describe('SARIF Formatter', () => {
   const mockRule: IRule = {
@@ -175,7 +185,7 @@ describe('SARIF regions for fixed rules', () => {
     ].join('\n');
     const ast = new SchemaAwareParser({ vendor: PaloAltoPANOSSchema }).parse(config);
     const results = new RuleEngine().run(ast, [SecurityRuleLogging]).filter((r) => !r.passed);
-    const sarif = JSON.parse(generateSarif(results, 'fw.conf', [SecurityRuleLogging], { sourceText: config }));
+    const sarif = JSON.parse(generateSarif(results, 'fw.conf', [SecurityRuleLogging]));
     const region = sarif.runs[0].results[0].locations[0].physicalLocation.region;
     expect(region).toEqual({ startLine: 7, endLine: 7 });
   });
@@ -218,5 +228,193 @@ describe('SARIF rule documentation links', () => {
     const url = ruleDocsUrl('CISCO-SEC-001')!;
     expect(rules[0]!.helpUri).toBe(url);
     expect(rules[0]!.help).toEqual({ text: `See ${url}`, markdown: `[Rule documentation](${url})` });
+  });
+});
+
+// The fingerprint input is the line the scan masked, in its section's context: SARIF masks no line
+// itself, so a secret that only its section shows (a Junos community below `snmp`, a value below a
+// bare secret keyword) is masked as everywhere else, and nothing a scan shows is masked again.
+describe('SARIF fingerprints from the scan\'s masked lines', () => {
+  /** A rule that fails on every statement at its own line, so every line gets a fingerprint. */
+  const EVERY: IRule = {
+    id: 'T-EVERY-LINE',
+    metadata: { level: 'warning', obu: 'test', owner: 'test' },
+    check: (node) => ({ passed: node.type === 'virtual_root', message: 'flagged', ruleId: 'T-EVERY-LINE', nodeId: node.id, level: 'warning', loc: node.loc }),
+  };
+
+  /** The failed results of a scan (the vendor's rules and EVERY) and the masked lines SARIF gets. */
+  const scanned = (text: string, vendor: string) => {
+    const rules = [...getRulesByVendor(vendor), EVERY];
+    const out = scan(text, { vendor: getVendor(vendor), rules: { forVendor: () => rules }, suppressions: false });
+    const failed = out.results.filter((r) => !r.passed);
+    return { failed, maskedLines: maskedLinesOf(out.document, failed) };
+  };
+
+  /** The fingerprint input of the line `line` (0-based) of `text`. */
+  const inputAt = (text: string, vendor: string, line: number): string | undefined => {
+    const { failed, maskedLines } = scanned(text, vendor);
+    const result = failed.find((r) => r.ruleId === EVERY.id && r.loc?.startLine === line);
+    expect(result).toBeDefined();
+    return fingerprintInput(maskedLines[line], result!);
+  };
+
+  test('the fingerprint input is the scan\'s masked line', () => {
+    // a Junos community is a secret below `snmp` only: the line is masked in that context
+    const junos = 'snmp {\n    community Sx4Hq9Lm2Pz {\n        authorization read-only;\n    }\n}\n';
+    expect(inputAt(junos, 'juniper-junos', 1)).toBe('community **** {');
+    // a default community stays shown
+    expect(inputAt('snmp-server community public RO\n', 'cisco-ios', 0)).toStartWith('snmp-server community public ');
+    expect(inputAt('snmp {\n    community PRIVATE {\n        authorization read-only;\n    }\n}\n', 'juniper-junos', 1)).toStartWith('community PRIVATE ');
+    expect(inputAt('snmp-server community Sx4Hq9Lm2Pz RO\n', 'cisco-ios', 0)).toBe('snmp-server community **** RO');
+    // a line whose words show what the node id masks (from a value to its end) is fingerprinted as the node id shows it
+    expect(inputAt('ntp server 192.0.2.1 key 1\n', 'cisco-ios', 0)).toBe('ntp server 192.0.2.1 key ****');
+    // on a line with a quote, nothing after the node id's first mask: a reading of the quotes may take a later word for a value
+    expect(inputAt('"Sx1 key";<![CDATA[Ab12Cd]]> key 5 \n', 'cisco-ios', 0)).toBe('"Sx1 key" ****');
+    const quoted = 'system {\n    root-authentication {\n        encrypted-password {\n            "Sx4Hq9Lm2Pz"Ef34 " wpa-psk " PassWord</entry> authentication-key\n        }\n    }\n}\n';
+    expect(inputAt(quoted, 'juniper-junos', 3)).toBe('" ****');
+    // a value on its own line below a bare secret keyword is a secret whole
+    const nested = 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                Sx4Hq9Lm2Pz;\n            }\n        }\n    }\n}\n';
+    expect(inputAt(nested, 'juniper-junos', 4)).not.toContain('Sx4Hq9Lm2Pz');
+    // a quoted string glued to more text by `;`, and Unicode spaces next to one, below an SNMP group
+    const glued = [' 5 community=name= Sx4Hq9Lm2Pz "Sx1 key";<b>Gh56Jk</b>', ' 5 community=name= Sx4Hq9Lm2Pz " wpa-psk ";, <x>Gh56Jk</x>'];
+    for (const space of ['\u00A0', '\u2003', '\u3000', '\u2028', '\uFEFF']) {
+      glued.push(` 5 community=name= Sx4Hq9Lm2Pz "Sx1 key";${space}<b>Gh56Jk</b>`, ` 5 community=name= Sx4Hq9Lm2Pz${space}"Sx1 key" <b>Gh56Jk</b>`);
+    }
+    for (const line of glued) {
+      const input = inputAt(`snmp-server group g v3 priv\n${line}\n`, 'cisco-ios', 1) ?? '';
+      expect([line, input.includes('Sx4Hq9Lm2Pz'), input.includes(SECRET_MASK)]).toEqual([line, false, true]);
+    }
+  });
+
+  test('a reported line without a masked line fails closed', () => {
+    const result: RuleResult = { passed: false, message: 'm', ruleId: 'R', nodeId: 'username admin password ****', level: 'error', loc: { startLine: 3, endLine: 3 } };
+    expect(fingerprintInput(undefined, result)).toBe(SECRET_MASK);
+    expect(sarifHashInput(result, undefined, 'c.cfg')).toBe(`R\nm\n${SECRET_MASK}\nc.cfg`);
+    expect(sarifHashInput(result, { 2: 'other line' }, 'c.cfg')).toBe(`R\nm\n${SECRET_MASK}\nc.cfg`);
+    // an absent finding's line is only an anchor; a result with no line is fingerprinted by its (masked) node id
+    expect(fingerprintInput('anchor line', { ...result, absent: true })).toBeUndefined();
+    const { loc: _loc, ...noLine } = result;
+    expect(fingerprintInput(undefined, noLine)).toBe('username admin password ****');
+    // the masked line, unless it masks nothing and the node id does
+    expect(fingerprintInput('  username admin password **** ', result)).toBe('username admin password ****');
+    expect(fingerprintInput('username admin password x', result)).toBe('username admin password ****');
+    expect(fingerprintInput('username other password x', result)).toBe('username other password x');
+    expect(fingerprintInput('username admin password "****" x', result)).toBe('username admin password ****');
+    expect(fingerprintInput('username admin password **** x', result)).toBe('username admin password **** x');
+  });
+
+  test('no SARIF document holds a planted secret', () => {
+    const families: ReadonlySet<MaskFamily> = new Set<MaskFamily>(['in-word-quote', 'storage-marker', 'surrogate', 'nested-password', 'snmp-default']);
+    const cases = [...plantedCases(29, MIN_CASES_FOR_EVERY_SHAPE)].filter((c) => families.has(c.family));
+    for (const family of families) expect(cases.some((c) => c.family === family)).toBe(true);
+    for (const c of cases) {
+      const { failed, maskedLines } = scanned(c.text, c.parseAs);
+      expect(failed.length).toBeGreaterThan(0);
+      const document = JSON.stringify(buildMultiFileSarif([{ filePath: 'case.cfg', results: failed, maskedLines }]));
+      const inputs = failed.map((r) => sarifHashInput(r, maskedLines, '<case>')).join('\n');
+      // a secret, or any nine-character run of it
+      const runs = c.secrets.flatMap((s) => Array.from({ length: s.length - 8 }, (_, i) => s.slice(i, i + 9)));
+      const shown = runs.filter((run) => document.includes(run) || inputs.includes(run));
+      expect([c.family, c.shape, shown.length]).toEqual([c.family, c.shape, 0]);
+      for (const word of c.shown) expect([c.family, c.shape, word, hasWord(inputs, word)]).toEqual([c.family, c.shape, word, true]);
+    }
+  });
+
+  describe('stdin, one file and --jobs agree', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sarif-lines-'));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const entry = resolve(import.meta.dir, '../index.ts');
+    const text = 'snmp {\n    community Sx4Hq9Lm2Pz {\n        authorization read-only;\n    }\n}\n';
+    mkdirSync(join(dir, 'cfg'));
+    writeFileSync(join(dir, 'cfg', 'a.cfg'), text);
+    writeFileSync(join(dir, 'cfg', 'b.cfg'), text.replace('Sx4Hq9Lm2Pz', 'Sx7Rt5Wn3Kd'));
+
+    type SarifResult = {
+      ruleId: string;
+      locations: Array<{ physicalLocation: { artifactLocation: { uri: string }; region: { startLine: number } } }>;
+      partialFingerprints: { primaryLocationLineHash: string };
+    };
+    const run = (args: string[], stdin?: string): { out: string; results: SarifResult[] } => {
+      const p = Bun.spawnSync(['bun', entry, ...args, '-v', 'juniper-junos', '-f', 'sarif', '--no-config', '--no-suppressions'], {
+        cwd: dir,
+        stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin),
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: { ...process.env, SENTRIFLOW_PLUGINS: '', NO_COLOR: '1' },
+      });
+      const out = p.stdout.toString();
+      return { out, results: (JSON.parse(out) as { runs: Array<{ results: SarifResult[] }> }).runs[0]?.results ?? [] };
+    };
+    /** The fingerprint of each result on the community line (SARIF line 2), by rule id. */
+    const onCommunityLine = (results: SarifResult[], file?: string): Map<string, string> =>
+      new Map(
+        results
+          .filter((r) => r.locations[0]?.physicalLocation.region.startLine === 2)
+          .filter((r) => file === undefined || r.locations[0]?.physicalLocation.artifactLocation.uri.endsWith(file))
+          .map((r) => [r.ruleId, r.partialFingerprints.primaryLocationLineHash])
+      );
+    /** The fingerprints a scan in this process gives the same line, fingerprinted under `path`. */
+    const expected = (path: string): Map<string, string> => {
+      const rules = getRulesByVendor('juniper-junos');
+      const out = scan(text, { vendor: getVendor('juniper-junos'), rules: { forVendor: () => rules }, suppressions: false });
+      const failed = out.results.filter((r) => !r.passed && r.loc?.startLine === 1);
+      const maskedLines = maskedLinesOf(out.document, failed);
+      expect(maskedLines[1]).toBe('    community **** {');
+      return new Map(
+        failed.map((r) => {
+          const input = sarifHashInput(r, maskedLines, path);
+          expect(input).not.toContain('Sx4Hq9Lm2Pz');
+          return [r.ruleId, `${createHash('sha256').update(input).digest('hex').slice(0, 32)}:1`];
+        })
+      );
+    };
+
+    test('on a community line below `snmp`', () => {
+      const one = run(['cfg/a.cfg']);
+      const jobs = run(['-D', 'cfg', '-R', '--jobs', '4']);
+      const stdin = run(['-'], text);
+      for (const out of [one.out, jobs.out, stdin.out]) {
+        expect(out).not.toContain('Sx4Hq9Lm2Pz');
+        expect(out).not.toContain('Sx7Rt5Wn3Kd');
+      }
+      const file = onCommunityLine(one.results);
+      expect(file.size).toBeGreaterThan(0);
+      expect(file).toEqual(expected('cfg/a.cfg'));
+      expect(onCommunityLine(jobs.results, 'a.cfg')).toEqual(file);
+      // the other file differs only in its secret: the same fingerprints under its own path
+      expect(onCommunityLine(jobs.results, 'b.cfg')).toEqual(expected('cfg/b.cfg'));
+      expect(onCommunityLine(stdin.results)).toEqual(expected('<stdin>'));
+    }, 60_000);
+  });
+});
+
+// A line can hold several statements; one may hold a value that is a secret only in its own context
+// (below a bare `secret {`). The line is hashed only after every statement on it is masked.
+describe('SARIF fingerprints of a line holding several statements', () => {
+  const hashedLines = (text: string): string[] => {
+    const rules = getRulesByVendor('juniper-junos');
+    const out = scan(text, { vendor: getVendor('juniper-junos'), rules: { forVendor: () => rules }, suppressions: false });
+    const failed = out.results.filter((r) => !r.passed);
+    const maskedLines = maskedLinesOf(out.document, failed);
+    expect(failed.length).toBeGreaterThan(0);
+    return [...Object.values(maskedLines), ...failed.map((r) => sarifHashInput(r, maskedLines, 'c.cfg'))];
+  };
+  const below = (line: string): string =>
+    `system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                ${line}\n        }\n    }\n}\n`;
+
+  test.each([
+    ['inline braces', below('Sx4Hq9Lm2Pz { password Sx7Rt5Wn3Kd; }\n            }')],
+    ['the section closed on the same line', below('Sx4Hq9Lm2Pz; } port 1812;')],
+    ['a default name before it', below('public Sx4Hq9Lm2Pz; } port 1812;')],
+    ['lines joined by lone carriage returns', below('Sx4Hq9Lm2Pz;\r            }\r            port 1812;')],
+  ])('%s: the value is never hashed', (_name, text) => {
+    for (const hashed of hashedLines(text)) {
+      expect([hashed, hashed.includes('Sx4Hq9Lm2Pz') || hashed.includes('Sx7Rt5Wn3Kd')]).toEqual([hashed, false]);
+    }
+  });
+
+  test('after a lone carriage return, the reported line is the one the parser numbers', () => {
+    const text = 'system {\r    host-name r1;\n}\nsnmp {\n    community Sx4Hq9Lm2Pz {\n        authorization read-only;\n    }\n}\n';
+    for (const hashed of hashedLines(text)) expect([hashed, hashed.includes('Sx4Hq9Lm2Pz')]).toEqual([hashed, false]);
   });
 });

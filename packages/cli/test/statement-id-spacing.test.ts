@@ -9,15 +9,15 @@ declare global {
 globalThis.__VERSION__ = '0.0.0-test';
 
 import { describe, expect, test } from 'bun:test';
-import { buildSarif } from '../src/sarif';
-import { CiscoIOSSchema, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
+import { buildSarif, maskedLinesOf } from '../src/sarif';
+import { CiscoIOSSchema, ConfigDocument, RuleEngine, SchemaAwareParser } from '@sentriflow/core';
 import { SnmpNoDefaultCommunity } from '../../rules-default/src/cisco/ios-rules';
 
 const scan = (text: string) => {
-  const results = new RuleEngine()
-    .run(new SchemaAwareParser({ vendor: CiscoIOSSchema }).parse(text), [SnmpNoDefaultCommunity])
-    .filter((r) => !r.passed);
-  const sarif = buildSarif(results, 'r1.cfg', [SnmpNoDefaultCommunity], { sourceText: text, relativePaths: true, baseDir: '.' });
+  const document = ConfigDocument.from({ roots: new SchemaAwareParser({ vendor: CiscoIOSSchema }).parse(text), text, vendor: CiscoIOSSchema });
+  const results = new RuleEngine().run(document, [SnmpNoDefaultCommunity]).filter((r) => !r.passed);
+  const maskedLines = maskedLinesOf(document, results);
+  const sarif = buildSarif(results, 'r1.cfg', [SnmpNoDefaultCommunity], { maskedLines, relativePaths: true, baseDir: '.' });
   const [result] = sarif.runs[0]?.results ?? [];
   return { results, result };
 };

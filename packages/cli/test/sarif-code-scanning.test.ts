@@ -15,6 +15,7 @@ import {
   ConfigDocument,
   RuleEngine,
   SchemaAwareParser,
+  SecretIndex,
   applySuppressions,
   getVendor,
   locOf,
@@ -74,10 +75,17 @@ const passB: RuleResult = {
 
 const source = 'hostname r1\ninterface Gi1\nusername admin password x\n';
 
+/** Every line of `text` as a scan masks it, in its section's context: what SARIF fingerprints are built from. */
+const maskedOf = (text: string, vendorId = 'cisco-ios'): Record<number, string> => {
+  const vendor = getVendor(vendorId);
+  const index = SecretIndex.of(ConfigDocument.from({ roots: new SchemaAwareParser({ vendor }).parse(text), text, vendor }));
+  return Object.fromEntries(text.split('\n').map((_, i) => [i, index.maskedLine(i)]));
+};
+
 describe('SARIF Code Scanning readiness', () => {
   test('single-file output validates against SARIF 2.1.0 schema', () => {
     expectValidSarif(
-      generateSarif([failA(2), passB], 'cfg.txt', [ruleA, ruleB], { includePassed: true, sourceText: source })
+      generateSarif([failA(2), passB], 'cfg.txt', [ruleA, ruleB], { includePassed: true, maskedLines: maskedOf(source) })
     );
     expectValidSarif(generateSarif([], 'cfg.txt', []));
   });
@@ -86,7 +94,7 @@ describe('SARIF Code Scanning readiness', () => {
     expectValidSarif(
       generateMultiFileSarif(
         [
-          { filePath: 'a.cfg', results: [failA(2)], content: source },
+          { filePath: 'a.cfg', results: [failA(2)], maskedLines: maskedOf(source) },
           { filePath: 'b.cfg', results: [], skipped: { reason: 'vendor not detected' } },
         ],
         [ruleA, ruleB],
@@ -120,7 +128,7 @@ describe('SARIF Code Scanning readiness', () => {
   test('fingerprints hash the line with its secret masked', () => {
     // The fingerprint never depends on (or confirms) the secret: rotating it keeps the alert
     const hash = (text: string) =>
-      JSON.parse(generateSarif([failA(2)], 'cfg.txt', [ruleA], { sourceText: text })).runs[0].results[0]
+      JSON.parse(generateSarif([failA(2)], 'cfg.txt', [ruleA], { maskedLines: maskedOf(text) })).runs[0].results[0]
         .partialFingerprints.primaryLocationLineHash;
     const one = hash('hostname r1\ninterface Gi1\nusername admin password Hunter2x\n');
     expect(one).toBe(hash('hostname r1\ninterface Gi1\nusername admin password Other99zz\n'));
@@ -132,7 +140,7 @@ describe('SARIF Code Scanning readiness', () => {
     const finding = (line: number, nodeId: string): RuleResult => ({ ...failA(line), message: 'Weak community', nodeId });
     const run = (text: string, nodeIds: string[]) =>
       JSON.parse(
-        generateSarif(nodeIds.map((n, i) => finding(i, n)), 'cfg.txt', [ruleA], { sourceText: text })
+        generateSarif(nodeIds.map((n, i) => finding(i, n)), 'cfg.txt', [ruleA], { maskedLines: maskedOf(text) })
       ).runs[0].results.map((r: { partialFingerprints: { primaryLocationLineHash: string } }) => r.partialFingerprints.primaryLocationLineHash);
     const ids = ['snmp-server community **** RO', 'snmp-server community **** RW'];
     const [ro, rw] = run('snmp-server community S3cret-Example RO\nsnmp-server community Example-Key-1 RW\n', ids);
@@ -149,46 +157,64 @@ describe('SARIF Code Scanning readiness', () => {
     expect(priv).toMatch(/:1$/);
     expect(pub).not.toBe(priv);
     expect(pub).not.toBe(ro);
-    // A Junos community is a secret only below "snmp": the line is masked as the node id was
-    const junos = (name: string) => run(`    community ${name} {\n`, ['community ****'])[0];
+    // A Junos community is a secret only below "snmp": the line is masked in that context
+    const junos = (name: string): string =>
+      JSON.parse(
+        generateSarif([finding(1, 'community ****')], 'cfg.txt', [ruleA], {
+          maskedLines: maskedOf(`snmp {\n    community ${name} {\n    }\n}\n`, 'juniper-junos'),
+        })
+      ).runs[0].results[0].partialFingerprints.primaryLocationLineHash;
     expect(junos('S3cretComm')).toBe(junos('Other99zz'));
   });
 
-  test('on a line with a quote the fingerprinted line shows nothing that its node id or a reading of its words hides', () => {
-    const where = (line: string, nodeId: string): string | undefined =>
-      sarifHashInput({ ...failA(0), nodeId }, [line], 'cfg.txt').split('\n')[2];
-    // the words alone mask the closing tag, as the value of the word before it; the node id masks the secret
-    expect(where('    "Ab12Cd"Ef34 " wpa-psk " PassWord</entry> authentication-key', '"****"**** " wpa-psk " ****')).toBe('"****');
-    // the words alone mask `ascii`, before a quote that is never closed; below an SNMP section they mask the community
-    expect(where(' 5 community=name= Kk2Pp3Qx key ascii " ', '5 community=****')).toBe('5 community=****');
-    expect(where("crypto isakmp ' pre-shared-key Kk2Pp3Qx RO", "crypto isakmp ' pre-shared-key ****")).toBe("crypto isakmp ' pre-shared-key ****");
-    // what the words mask before the node id's first mask stays masked
-    expect(where('x="y"z password=Aa1Bb2Cc3 secret Kk2Pp3Qx RO', 'x="y"z password=Aa1Bb2Cc3 secret ****')).toBe('x="y"z password=**** secret ****');
-    // a quote inside a word and nothing the words mask: up to the node id's first mask
-    expect(where('    "Kk2Pp3"Qx;', '"****"****')).toBe('"****');
-    // a string glued to more text, also by `;`, or holding a backslash, is no word of its own
-    expect(where(' 5 community=name= Kk2Pp3Qx "Sx1 key";<b>Gh56Jk</b>', '5 community=****')).toBe('5 community=****');
-    expect(where(' 5 community=name= Kk2Pp3Qx " wpa-psk ";, <x>Gh56Jk</x>', '5 community=****')).toBe('5 community=****');
-    expect(where('"Sx1 key";<![CDATA[Ab12Cd]]> key 5 ', '"Sx1 key"****')).toBe('"Sx1 key"****');
-    expect(where(' 5 community=name= Kk2Pp3Qx name="a b" key', '5 community=****')).toBe('5 community=****');
-    expect(where(' 5 community=name= Kk2Pp3Qx "a\\" key "b"', '5 community=****')).toBe('5 community=****');
-    expect(where(' 5 community=name= Kk2Pp3Qx `a b` key', '5 community=****')).toBe('5 community=****');
+  test('on a line with a quote the fingerprinted line is the line the scan masked, in its context', () => {
+    /** The fingerprinted line of the line `line` of `text`. */
+    const where = (text: string, line: number, vendorId = 'cisco-ios'): string =>
+      sarifHashInput(failA(line), maskedOf(text, vendorId), 'cfg.txt').split('\n')[2] ?? '';
+    const secrets = ['Kk2Pp3Qx', 'Ab12Cd', 'Aa1Bb2Cc3', 'Gh56Jk'];
+    const expectHidden = (input: string): void => {
+      for (const secret of secrets) expect([input, input.includes(secret)]).toEqual([input, false]);
+    };
+    // below an SNMP group a word after `community=` is a community: masked however the quotes after it pair up
+    const group = (line: string): string => where(`snmp-server group g v3 priv\n${line}\n`, 1);
+    const grouped = [
+      ' 5 community=name= Kk2Pp3Qx key ascii " ',
+      ' 5 community=name= Kk2Pp3Qx "Sx1 key";<b>Gh56Jk</b>',
+      ' 5 community=name= Kk2Pp3Qx " wpa-psk ";, <x>Gh56Jk</x>',
+      ' 5 community=name= Kk2Pp3Qx name="a b" key',
+      ' 5 community=name= Kk2Pp3Qx "a\\" key "b"',
+      ' 5 community=name= Kk2Pp3Qx `a b` key',
+    ];
     // a Unicode space separates no words the masking reads: a string next to one is glued to it
     for (const space of ['\u00A0', '\u2003', '\u3000', '\u2028', '\uFEFF']) {
-      expect(where(` 5 community=name= Kk2Pp3Qx "Sx1 key";${space}<b>Gh56Jk</b>`, '5 community=****')).toBe('5 community=****');
-      expect(where(` 5 community=name= Kk2Pp3Qx "Sx1 key"${space}<b>Gh56Jk</b>`, '5 community=****')).toBe('5 community=****');
-      expect(where(` 5 community=name= Kk2Pp3Qx${space}"Sx1 key" <b>Gh56Jk</b>`, '5 community=****')).toBe('5 community=****');
+      grouped.push(
+        ` 5 community=name= Kk2Pp3Qx "Sx1 key";${space}<b>Gh56Jk</b>`,
+        ` 5 community=name= Kk2Pp3Qx "Sx1 key"${space}<b>Gh56Jk</b>`,
+        ` 5 community=name= Kk2Pp3Qx${space}"Sx1 key" <b>Gh56Jk</b>`
+      );
     }
-    // a string that stands as a word of its own is read one way: the words masked and the rest kept
-    expect(where('    secret "$9$Kk2Pp3Qx"; ## SECRET-DATA', 'secret ****')).toBe('secret "****"; ## ****');
-    // a line whose node id is masked from its start, word for word, is a secret whole
-    expect(where('    Kk2Pp3Qx;', '****')).toBe('****');
-    expect(where('    public Kk2Pp3Qx;', '**** ****')).toBe('****');
-    // such a node id that is not the line (the last words of a `set` line) leaves the line to its words
-    expect(where('set snmp community public authorization read-only', '**** ****')).toBe('set snmp community public authorization read-only');
-    // without a quote, the words masked and the rest kept
-    expect(where('snmp-server community Kk2Pp3Qx RO', 'snmp-server community ****')).toBe('snmp-server community **** RO');
-    expect(where('    community Kk2Pp3Qx {', 'community ****')).toBe('community **** {');
+    for (const line of grouped) expectHidden(group(line));
+    expect(group(' 5 community=name= Kk2Pp3Qx `a b` key')).toBe('5 community=****= **** `a b` key');
+    for (const line of [
+      "crypto isakmp ' pre-shared-key Kk2Pp3Qx RO",
+      'x="y"z password=Aa1Bb2Cc3 secret Kk2Pp3Qx RO',
+      '"Sx1 key";<![CDATA[Ab12Cd]]> key 5 ',
+    ]) {
+      expectHidden(where(`${line}\n`, 0));
+    }
+    expect(where('x="y"z password=Aa1Bb2Cc3 secret Kk2Pp3Qx RO\n', 0)).toBe('x="y"z password=**** secret **** RO');
+    // Junos: a quote inside a word below a bare secret keyword, a secret with its trailer, a value below `secret`
+    const belowSecret = (value: string): string =>
+      where(`system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                ${value}\n            }\n        }\n    }\n}\n`, 4, 'juniper-junos');
+    expectHidden(where('system {\n    root-authentication {\n        encrypted-password {\n            "Ab12Cd"Ef34 " wpa-psk " PassWord</entry> authentication-key\n        }\n    }\n}\n', 3, 'juniper-junos'));
+    expect(where('system {\n    secret "$9$Kk2Pp3Qx"; ## SECRET-DATA\n}\n', 1, 'juniper-junos')).toBe('secret "****"; ## ****');
+    expect(belowSecret('public Kk2Pp3Qx;')).toBe('**** ****;');
+    expectHidden(belowSecret('"Kk2Pp3"Qx;'));
+    expectHidden(belowSecret('"Kk2Pp3Qx" ## SECRET-DATA'));
+    // a default community stays shown; without a quote, the words masked and the rest kept
+    expect(where('set snmp community public authorization read-only\n', 0, 'juniper-junos')).toBe('set snmp community public authorization read-only');
+    expect(where('snmp-server community Kk2Pp3Qx RO\n', 0)).toBe('snmp-server community **** RO');
+    expect(where('snmp {\n    community Kk2Pp3Qx {\n    }\n}\n', 1, 'juniper-junos')).toBe('community **** {');
   });
 
   test('partialFingerprints survive line shifts and absolute path changes', () => {
@@ -197,14 +223,14 @@ describe('SARIF Code Scanning readiness', () => {
       generateSarif([failA(2)], '/work/one/repo/cfg.txt', [ruleA], {
         relativePaths: true,
         baseDir: '/work/one/repo',
-        sourceText: source,
+        maskedLines: maskedOf(source),
       })
     ).runs[0].results[0];
     const b = JSON.parse(
       generateSarif([failA(4)], '/other/place/repo/cfg.txt', [ruleA], {
         relativePaths: true,
         baseDir: '/other/place/repo',
-        sourceText: shifted,
+        maskedLines: maskedOf(shifted),
       })
     ).runs[0].results[0];
     expect(a.partialFingerprints.primaryLocationLineHash).toMatch(/^[0-9a-f]{32}:1$/);
@@ -216,7 +242,7 @@ describe('SARIF Code Scanning readiness', () => {
   test('fingerprints differ across rules/files and are unique for duplicate lines', () => {
     const dup = 'username admin password x\nusername admin password x\n';
     const results = JSON.parse(
-      generateSarif([failA(0), failA(1)], 'c.cfg', [ruleA], { sourceText: dup })
+      generateSarif([failA(0), failA(1)], 'c.cfg', [ruleA], { maskedLines: maskedOf(dup) })
     ).runs[0].results;
     const [h0, h1] = results.map(
       (r: { partialFingerprints: { primaryLocationLineHash: string } }) =>
@@ -227,7 +253,7 @@ describe('SARIF Code Scanning readiness', () => {
     expect(h1.endsWith(':2')).toBe(true);
 
     const other = JSON.parse(
-      generateSarif([failA(0)], 'other.cfg', [ruleA], { sourceText: dup })
+      generateSarif([failA(0)], 'other.cfg', [ruleA], { maskedLines: maskedOf(dup) })
     ).runs[0].results[0].partialFingerprints.primaryLocationLineHash;
     expect(other).not.toBe(h0);
   });
@@ -235,7 +261,7 @@ describe('SARIF Code Scanning readiness', () => {
   test('multi-file fingerprints are produced from per-file content', () => {
     const run = JSON.parse(
       generateMultiFileSarif(
-        [{ filePath: 'a.cfg', results: [failA(2)], content: source }],
+        [{ filePath: 'a.cfg', results: [failA(2)], maskedLines: maskedOf(source) }],
         [ruleA]
       )
     ).runs[0];
@@ -266,7 +292,7 @@ describe('SARIF Code Scanning readiness', () => {
         suppression: { kind: 'inSource' as const, source: 'inline' as const, justification: 'lab' },
       },
     ];
-    const single = generateSarif([failA(2)], 'c.cfg', [ruleA], { sourceText: source, suppressed });
+    const single = generateSarif([failA(2)], 'c.cfg', [ruleA], { maskedLines: maskedOf(source), suppressed });
     expectValidSarif(single);
     const results = JSON.parse(single).runs[0].results;
     expect(results).toHaveLength(2);
@@ -279,7 +305,7 @@ describe('SARIF Code Scanning readiness', () => {
     // Same fingerprint as when the finding was not suppressed, so Code Scanning
     // dismisses the existing alert instead of opening a new one.
     const unsuppressed = JSON.parse(
-      generateSarif([failA(0)], 'c.cfg', [ruleA], { sourceText: source })
+      generateSarif([failA(0)], 'c.cfg', [ruleA], { maskedLines: maskedOf(source) })
     ).runs[0].results[0];
     expect(results[1].partialFingerprints).toEqual(unsuppressed.partialFingerprints);
 
@@ -288,7 +314,7 @@ describe('SARIF Code Scanning readiness', () => {
         {
           filePath: 'a.cfg',
           results: [],
-          content: source,
+          maskedLines: maskedOf(source),
           suppressed: [
             {
               result: failA(2),
@@ -317,10 +343,10 @@ describe('SARIF Code Scanning readiness', () => {
           ]
         )
       );
-    const before = hashes(generateSarif([failA(0), failA(1)], 'c.cfg', [ruleA], { sourceText: dup }));
+    const before = hashes(generateSarif([failA(0), failA(1)], 'c.cfg', [ruleA], { maskedLines: maskedOf(dup) }));
     const after = hashes(
       generateSarif([failA(1)], 'c.cfg', [ruleA], {
-        sourceText: dup,
+        maskedLines: maskedOf(dup),
         suppressed: [
           {
             result: failA(0),
@@ -364,7 +390,7 @@ describe('SARIF Code Scanning readiness', () => {
     const byLine = (rs: SarifResult[]) =>
       new Map(rs.map((r) => [r.locations[0]?.physicalLocation.region.startLine, r.partialFingerprints.primaryLocationLineHash]));
 
-    const all = generateSarif(results, 'r1.cfg', [perNeighbor], { sourceText: text });
+    const all = generateSarif(results, 'r1.cfg', [perNeighbor], { maskedLines: maskedOf(text) });
     expectValidSarif(all);
     const before = byLine(run(all));
     expect([...before.keys()]).toEqual([2, 3, 4]);
@@ -384,7 +410,7 @@ describe('SARIF Code Scanning readiness', () => {
       inline: parseInlineDirectives(withDirective, getVendor('cisco-ios')),
     });
     expect(kept).toHaveLength(2);
-    const after = run(generateSarif(kept, 'r1.cfg', [perNeighbor], { sourceText: withDirective, suppressed }));
+    const after = run(generateSarif(kept, 'r1.cfg', [perNeighbor], { maskedLines: maskedOf(withDirective), suppressed }));
     expect(after.filter((r) => r.suppressions)).toHaveLength(1);
     expect(new Set(after.map((r) => r.partialFingerprints.primaryLocationLineHash))).toEqual(
       new Set(before.values())
@@ -467,7 +493,7 @@ describe('SARIF fingerprints for several results on one line', () => {
       inline: parseInlineDirectives(text, mikrotik, { document: ConfigDocument.from({ roots: ast, text, vendor: mikrotik }) }),
     });
     const out = generateSarif(kept, 'r1.rsc', [MikrotikDisableUnusedServices], {
-      sourceText: text,
+      maskedLines: maskedOf(text, 'mikrotik-routeros'),
       suppressed,
     });
     expectValidSarif(out);
@@ -514,7 +540,7 @@ describe('SARIF fingerprints for several results on one line', () => {
     // Same line, telnet no longer reported: api keeps its fingerprint because
     // the message, not an occurrence index, tells the two apart.
     const generic = (results: RuleResult[]) =>
-      JSON.parse(generateSarif(results, 'c.cfg', [], { sourceText: 'set telnet,api x\n' })).runs[0]
+      JSON.parse(generateSarif(results, 'c.cfg', [], { maskedLines: maskedOf('set telnet,api x\n', 'mikrotik-routeros') })).runs[0]
         .results as SarifResult[];
     const r = (service: string): RuleResult => ({
       passed: false,
@@ -538,10 +564,10 @@ describe('SARIF fingerprints for several results on one line', () => {
       level: 'error',
       loc: { startLine: 0, endLine: 0 },
     });
-    const one = JSON.parse(generateSarif([r(3)], 'c.cfg', [], { sourceText: 'x\n' })).runs[0].results;
-    const other = JSON.parse(generateSarif([r(4)], 'c.cfg', [], { sourceText: 'x\n' })).runs[0].results;
+    const one = JSON.parse(generateSarif([r(3)], 'c.cfg', [], { maskedLines: maskedOf('x\n') })).runs[0].results;
+    const other = JSON.parse(generateSarif([r(4)], 'c.cfg', [], { maskedLines: maskedOf('x\n') })).runs[0].results;
     expect(one[0].partialFingerprints).toEqual(other[0].partialFingerprints);
-    const dup = JSON.parse(generateSarif([r(3), r(4)], 'c.cfg', [], { sourceText: 'x\n' })).runs[0].results;
+    const dup = JSON.parse(generateSarif([r(3), r(4)], 'c.cfg', [], { maskedLines: maskedOf('x\n') })).runs[0].results;
     expect(dup.map((d: SarifResult) => d.partialFingerprints.primaryLocationLineHash.split(':')[1])).toEqual(['1', '2']);
   });
 

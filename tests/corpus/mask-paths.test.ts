@@ -119,13 +119,10 @@ describe('the differential', () => {
     const other: PathEngine = { ...real, sarif: { ...real.sarif, sarifHashInput: () => 'not what is hashed' } };
     const { counts } = await maskPaths(ROOT, other, { files: FIXTURES }, ['F']);
     expect(counts.F.errors).toBeGreaterThan(0);
-    // the builder's own input, with a secret left in it, is a MASKS-LESS
+    // the builder's own input, from lines left as written, is a MASKS-LESS
     const raw: PathEngine = {
       ...real,
-      sarif: {
-        ...real.sarif,
-        sarifHashInput: (result, lines, path) => `${real.sarif.sarifHashInput(result, lines, path)}\n${result.loc ? (lines?.[result.loc.startLine] ?? '') : ''}`,
-      },
+      sarif: { ...real.sarif, maskedLinesOf: (document) => ({ ...(document?.text ?? '').split('\n') }) },
     };
     const leaked = await maskPaths(ROOT, raw, { files: FIXTURES }, ['F']);
     expect(leaked.counts.F.masksLess).toBeGreaterThan(0);

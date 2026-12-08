@@ -1,4 +1,3 @@
 [
-  {"family": "nested-password", "shapes": ["juniper-junos#1"], "paths": ["F"], "why": "a value on its own line below a bare secret keyword is masked without whole-line context", "until": "SARIF fingerprints from the scan masked lines"},
   {"family": "free-text-secret", "shapes": ["arista-eos#1", "cisco-ios#1", "cisco-ios#2", "cisco-nxos#1"], "paths": ["Z1", "P"], "why": "kept free text holds a secret-shaped line as written", "until": "the sanitiser masks secret-shaped lines inside kept free text"}
 ]

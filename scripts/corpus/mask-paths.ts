@@ -17,10 +17,12 @@
  *   N   the node id of every result
  *   Z0  `sanitizeConfig` with `keepText` false, line by line; Z1 the same with `keepText` true
  *   F   the text the SARIF builder hashes into each failed result's `primaryLocationLineHash`, from the
- *       CLI's own `sarifHashInput` (a checkout without it, such as 0.18.0, gets the 0.18.0 builder's text:
- *       the line's words masked, then the SNMP retry against the node id). Each file's SARIF document is
- *       built too, and its hashes must be the sha256 of those texts, so F is what the builder hashes;
- *       for planted secrets the SARIF document is searched as well
+ *       CLI's own `sarifHashInput`, given the lines the scan masked (`maskedLinesOf` of the scan's
+ *       document) where the CLI has that function, else the source lines (a checkout without
+ *       `sarifHashInput`, such as 0.18.0, gets the 0.18.0 builder's text: the line's words masked, then
+ *       the SNMP retry against the node id). Each file's SARIF document is built too, and its hashes must
+ *       be the sha256 of those texts, so F is what the builder hashes; for planted secrets the SARIF
+ *       document is searched as well
  *   P   the playground: each checkout's bundles built with its scripts/browser-bundle.ts and run in an
  *       empty `vm` context; the `scanConfig` messages and the `sanitizeForShare` text (both modes)
  *
@@ -51,7 +53,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import vm from 'vm';
-import type { ConfigNode, IRule, RuleResult } from '@sentriflow/core';
+import type { ConfigDocument, ConfigNode, IRule, RuleResult } from '@sentriflow/core';
 import { REPO_ROOT, corpusFiles, fixtureFiles, loadEngine, parseFile, type CorpusFile, type Engine } from './full-results';
 import { textLines, PIECE_SEPARATORS } from './invariants';
 import { classify, type MaskClass, type MaskDifference } from './mask-diff';
@@ -258,12 +260,39 @@ const relHashInput = (engine: Engine, result: RuleResult, lines: readonly string
   return `${result.ruleId}\n${normalise(result.message).replace(/\d+/g, '#')}\n${where}\n${fpPath}`;
 };
 
-type HashInput = (result: RuleResult, lines: readonly string[] | undefined, fpPath: string) => string;
+/** A CLI that fingerprints source lines (before it read the scan's masked lines). */
+interface SourceLinesSarif {
+  sarifHashInput?: (result: RuleResult, lines: readonly string[] | undefined, fpPath: string) => string;
+  buildMultiFileSarif: (files: Array<{ filePath: string; results: RuleResult[]; content: string }>) => unknown;
+}
 
-/** The hash input of one failed result, from the checkout's own CLI when it exports the builder's function. */
-const hashInputOf = (engine: PathEngine): ((result: RuleResult, lines: readonly string[]) => string) => {
-  const own = (engine.sarif as unknown as { sarifHashInput?: HashInput }).sarifHashInput;
-  return typeof own === 'function' ? (r, lines) => own(r, lines, SARIF_PATH) : (r, lines) => relHashInput(engine, r, lines, SARIF_PATH);
+/** One file's SARIF hash inputs and document, as the checkout's CLI makes them. */
+interface SarifOf {
+  input: (result: RuleResult) => string;
+  build: () => unknown;
+}
+
+/**
+ * The SARIF hash input of each failed result and the file's SARIF document: from the lines the scan
+ * masked where the CLI reads them (`maskedLinesOf`), else from the source lines with the CLI's own
+ * `sarifHashInput`, else with the 0.18.0 builder's text.
+ */
+const sarifOf = (engine: PathEngine, file: PathFile, document: ConfigDocument | null, failed: RuleResult[]): SarifOf => {
+  const sarif = engine.sarif;
+  if (typeof (sarif as Partial<SarifModule>).maskedLinesOf === 'function') {
+    const maskedLines = sarif.maskedLinesOf(document, failed);
+    return {
+      input: (r) => sarif.sarifHashInput(r, maskedLines, SARIF_PATH),
+      build: () => sarif.buildMultiFileSarif([{ filePath: SARIF_PATH, results: failed, maskedLines }]),
+    };
+  }
+  const old = sarif as unknown as SourceLinesSarif;
+  const lines = file.text.split(/\r\n|\r|\n/);
+  const own = old.sarifHashInput;
+  return {
+    input: typeof own === 'function' ? (r) => own(r, lines, SARIF_PATH) : (r) => relHashInput(engine, r, lines, SARIF_PATH),
+    build: () => old.buildMultiFileSarif([{ filePath: SARIF_PATH, results: failed, content: file.text }]),
+  };
 };
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 32);
@@ -303,23 +332,21 @@ async function fileOutputs(
   if ((paths.has('M') || paths.has('N') || paths.has('F')) && !parsed.crashed) {
     // the product pipeline (scan, vendor given, suppressions off), as full-results.ts --via scan
     const rules = [...(engine.rulesByVendor.get(file.vendor) ?? []), ...probes];
-    out.results = engine.core.scan(file.text, {
+    const scanned = engine.core.scan(file.text, {
       vendor: engine.core.getVendor(file.vendor),
       rules: { forVendor: () => rules },
       engine: new engine.core.RuleEngine(),
       suppressions: false,
-    }).results;
+    });
+    out.results = scanned.results;
     if (paths.has('F')) {
-      const sourceLines = file.text.split(/\r\n|\r|\n/);
-      const input = hashInputOf(engine);
-      const failed: RuleResult[] = [];
+      const failed = out.results.filter((r) => !r.passed);
+      const sarif = sarifOf(engine, file, scanned.document, failed);
       out.results.forEach((r, i) => {
-        if (r.passed) return;
-        failed.push(r);
-        out.F.set(i, input(r, sourceLines));
+        if (!r.passed) out.F.set(i, sarif.input(r));
       });
       try {
-        const document = engine.sarif.buildMultiFileSarif([{ filePath: SARIF_PATH, results: failed, content: file.text }]);
+        const document = sarif.build();
         out.sarif = JSON.stringify(document);
         const emitted = sarifHashes(document).sort();
         const expected = [...out.F.values()].map(sha).sort();
