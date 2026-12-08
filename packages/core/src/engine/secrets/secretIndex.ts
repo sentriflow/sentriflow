@@ -118,14 +118,21 @@ export class SecretIndex {
     const tails = this.#tails;
     const byLine: ConfigNode[][] = [];
     const doc = this.#doc;
-    /** The last statement read as nested because its level is a guess. */
+    /**
+     * The statement the guess below has just read as nested. The walk visits a statement right after asking
+     * about it, and each visit takes the flag and clears it: a guess holds for that visit only, so a node
+     * that also sits inside a section is nested there for certain, and a visit the guess was not made for
+     * is never read as a guess (fail closed).
+     */
     let guessed: ConfigNode | undefined;
     walkSecretScopes(
       doc.roots,
       (node, scope) => {
+        const guess = node === guessed;
+        guessed = undefined;
         places.set(node, nodes.length);
         nodes.push(node);
-        scopes.push(node === guessed ? { ...scope, guessed: true } : scope);
+        scopes.push(guess ? { ...scope, guessed: true } : scope);
         const id = node.id;
         const short = id.length < 3;
         heads.push(node.type === 'virtual_root' || id === '' ? UNLISTED : short ? 0 : trigram(id, 0));
@@ -137,9 +144,8 @@ export class SecretIndex {
       },
       // only a command is ever placed by a guess (`uncertainTopLevel`)
       (node) => {
-        const guess = node.type === 'command' && doc.uncertainTopLevel(node);
-        if (guess) guessed = node;
-        return guess;
+        guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
+        return guessed !== undefined;
       }
     );
     this.#at = places;
