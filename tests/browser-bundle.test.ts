@@ -38,10 +38,10 @@ const GZIP_BUDGET = 250_000;
 // document's secret index is meant to give part of this back.
 // Raised from 64,500 to 65,400 for 0.19 (about 65,396 B measured): the sanitiser now reads the shared secret
 // index's walk and line spans (the light part of the index; its result masking stays out of this chunk).
-// Raised from 65,400 to 65,600 for 0.19 (about 65,566 B measured): a line holding the end of a secret value
+// Raised from 65,400 to 65,600 for 0.19 (about 65,577 B measured): a line holding the end of a secret value
 // that opened on a line above is read whole, and the finder reads more values (an SNMPv3 privacy key with no
-// algorithm, or after its algorithm, key size and `hex` marker), so a line masks what each statement on it
-// masks; the walk and the finder that do it are in this chunk.
+// algorithm, or after its algorithm and key size; a key after a `hex` or `clear` marker), so a line masks
+// what each statement on it masks; the walk and the finder that do it are in this chunk.
 const SANITIZE_GZIP_BUDGET = 65_600;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };

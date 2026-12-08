@@ -117,6 +117,24 @@ const CASES: readonly Case[] = [
     secrets: [S1, LOWER],
   },
   {
+    name: 'an IOS XR SNMPv3 user whose passwords follow a clear marker',
+    vendor: 'cisco-ios',
+    text: `snmp-server user u1 g v3 auth md5 clear ${LOWER} priv des56 clear ${LOWER}x\n`,
+    secrets: [LOWER, `${LOWER}x`],
+  },
+  {
+    name: 'an IOS XR SNMPv3 user whose clear privacy password follows its algorithm and key size',
+    vendor: 'cisco-ios',
+    text: `snmp-server user u1 g v3 auth sha clear ${S1} priv aes 128 clear ${LOWER}\n`,
+    secrets: [S1, LOWER],
+  },
+  {
+    name: 'an IOS XR SNMPv3 user whose passwords follow an encrypted marker',
+    vendor: 'cisco-ios',
+    text: 'snmp-server user u1 g v3 auth sha encrypted 0822455D0A16 priv aes 128 encrypted 1511021F0725\n',
+    secrets: ['0822455D0A16', '1511021F0725'],
+  },
+  {
     name: 'an EXOS SNMPv3 user whose hex privacy key follows its algorithm',
     vendor: 'extreme-exos',
     text: `configure snmpv3 add user u1 authentication sha ${LOWER} privacy des hex ${HEX2}\n`,
