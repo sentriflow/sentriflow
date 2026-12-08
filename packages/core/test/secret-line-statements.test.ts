@@ -99,6 +99,24 @@ const CASES: readonly Case[] = [
     secrets: [HEX1, HEX2],
   },
   {
+    name: 'an EXOS SNMPv3 user whose hex privacy key follows its algorithm and key size',
+    vendor: 'extreme-exos',
+    text: `configure snmpv3 add user u1 authentication sha ${S1} privacy aes 128 hex ${HEX2}\n`,
+    secrets: [S1, HEX2],
+  },
+  {
+    name: 'an EXOS SNMPv3 user whose hex keys both follow a marker, one after a key size',
+    vendor: 'extreme-exos',
+    text: `configure snmpv3 add user u1 authentication md5 hex ${HEX1} privacy aes 256 hex ${HEX2}\n`,
+    secrets: [HEX1, HEX2],
+  },
+  {
+    name: 'an SNMPv3 user whose privacy key follows its algorithm, key size and hex marker',
+    vendor: 'cisco-ios',
+    text: `snmp-server user u1 g v3 auth sha ${S1} priv aes 128 hex ${LOWER}\n`,
+    secrets: [S1, LOWER],
+  },
+  {
     name: 'an EXOS SNMPv3 user whose hex privacy key follows its algorithm',
     vendor: 'extreme-exos',
     text: `configure snmpv3 add user u1 authentication sha ${LOWER} privacy des hex ${HEX2}\n`,
@@ -187,9 +205,9 @@ describe('a line masks what each statement on it masks', () => {
 
   test('a privacy key with no algorithm is a value only after an authentication key', () => {
     const shown = (line: string): string[] => secretSpans(line).map((s) => line.slice(s.start, s.end));
-    // a quoted `auth` is a word of a name, not the keyword
-    expect(shown(`snmp-server user u1 g "auth" md5 ${S1} priv ${LOWER}`)).not.toContain(LOWER);
-    expect(shown(`configure snmpv3 add user u1 'authentication' md5 ${S1} privacy ${LOWER}`)).not.toContain(LOWER);
+    // a quoted `auth` counts too (fail closed)
+    expect(shown(`snmp-server user u1 g "auth" md5 ${S1} priv ${LOWER}`)).toContain(LOWER);
+    expect(shown(`configure snmpv3 add user u1 'authentication' md5 ${S1} privacy ${LOWER}`)).toContain(LOWER);
     // a security level, and an access entry with no key before it
     expect(shown('snmp-server group g v3 priv read v1')).toEqual([]);
     expect(shown('configure snmpv3 add access admin sec-model usm sec-level priv read-view v1')).toEqual([]);

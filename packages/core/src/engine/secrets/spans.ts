@@ -102,22 +102,18 @@ const isAlgorithm = (token: Token | undefined): boolean =>
   token !== undefined && !token.quoted && (AUTH_ALGORITHMS.has(token.word) || PRIV_ALGORITHMS.has(token.word));
 
 /**
- * The key after a `hex` marker at `at` (EXOS `authentication md5 hex <v>`), -1 when `at` is no such marker.
- * The marker is read as the value, as before, and the key is a value too (`LineScan.also`).
+ * The key after a `hex` marker at `at`, or after a key size there (EXOS `authentication md5 hex <v>`,
+ * `privacy aes 128 hex <v>`); -1 when there is no such marker. The marker is read as the value, as
+ * before, and the key is a value too (`LineScan.also`).
  */
 const keyAfterHex = (tokens: readonly Token[], at: number): number => {
-  const token = tokens[at];
-  return token !== undefined && !token.quoted && token.word === 'hex' && at + 1 < tokens.length ? at + 1 : -1;
+  if (isNumber(tokens[at]?.word ?? '')) at += 1;
+  return tokens[at]?.word === 'hex' && at + 1 < tokens.length ? at + 1 : -1;
 };
 
-/** An SNMPv3 authentication key before token `i`: `auth <algorithm>` or `authentication [hash] <algorithm>`, unquoted. */
+/** An SNMPv3 authentication key before token `i`: `auth <algorithm>` or `authentication [hash] <algorithm>`, quoted or not (fail closed). */
 const hasAuthBefore = (tokens: readonly Token[], i: number): boolean =>
-  tokens.some((t, j) => {
-    if (j >= i || t.quoted || (t.word !== 'auth' && t.word !== 'authentication')) return false;
-    const next = tokens[j + 1];
-    const algorithm = t.word === 'authentication' && next?.word === 'hash' ? tokens[j + 2] : next;
-    return algorithm !== undefined && !algorithm.quoted && AUTH_ALGORITHMS.has(algorithm.word);
-  });
+  tokens.some((t, j) => j < i && (t.word === 'auth' || t.word === 'authentication') && AUTH_ALGORITHMS.has(tokens[t.word === 'authentication' && tokens[j + 1]?.word === 'hash' ? j + 2 : j + 1]?.word ?? ''));
 
 /**
  * Index of the token where the secret value starts, after the keyword at
@@ -210,7 +206,7 @@ const valueAfter = (scan: LineScan, i: number): number => {
     from = i + 2;
     also = keyAfterHex(tokens, from);
   } else if (word === 'priv' || word === 'privacy') {
-    // `priv aes 128 <v>`, EXOS `privacy des hex <v>`; with no algorithm (DES) when an authentication key
+    // `priv aes 128 <v>`, EXOS `privacy aes 128 hex <v>`; with no algorithm (DES) when an authentication key
     // comes before it: NX-OS `auth md5 <v> priv <v>`, EXOS `authentication md5 <v> privacy [hex] <v>`
     if (PRIV_ALGORITHMS.has(nextWord)) from = i + 2;
     else if (hasAuthBefore(tokens, i)) from = i + 1;
