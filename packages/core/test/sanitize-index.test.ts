@@ -169,6 +169,23 @@ describe('the sanitiser reads the secret index', () => {
     }
   });
 
+  test('banner text quoted over lines reads its banner keyword in the statement it takes up', () => {
+    // a platform with no banner block: a quoted word on a later line closes the value early
+    const texts: Array<[string, string]> = [
+      ['vyos', 'set system login banner pre-login "Authorized users only.\nContact "NOC" at 555-0100 ext Sx3kq8Rr3Tz"\n'],
+      ['vyos', 'set system login banner post-login "Hello\nline "two" Sx3kq8Rr3Tz done"\nset system host-name r1\n'],
+      ['nokia-sros', 'banner motd "Authorized users only.\nContact "NOC" Sx3kq8Rr3Tz"\n'],
+      ['extreme-voss', 'banner "Authorized users only.\nContact "NOC" Sx3kq8Rr3Tz"\n'],
+      ['juniper-junos', 'banner exec "\nbye " privacy Sx3kq8Rr3Tz\n'],
+    ];
+    for (const [vendor, text] of texts) {
+      const out = sanitizeConfig(text, { vendorId: vendor, keepText: false }).text;
+      expect({ vendor, text: out.includes('Sx3kq8Rr3Tz') || out.includes('NOC') }).toEqual({ vendor, text: false });
+    }
+    // a statement after the close that is no banner text is still read as one
+    expect(sanitizeConfig('set system login banner pre-login "A\nB" password Sx3kq8Rr3Tz\n', { vendorId: 'vyos' }).text).not.toContain('Sx3kq8Rr3Tz');
+  });
+
   test('the value of a secret setting on the next line', () => {
     for (const text of ['/user add password=\\\n    Sx8kq8Rr3Tz group=full\n', '/snmp community add name=\\\n    Sx8kq8Rr3Tz\n', '/ip ipsec peer add secret=\\\n    Sx8kq8Rr3Tz\n']) {
       for (const out of both(text, 'mikrotik-routeros')) {
