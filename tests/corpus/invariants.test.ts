@@ -14,7 +14,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import type { ConfigNode, IRule } from '@sentriflow/core';
 import type { SecretLineContext } from '../../packages/core/src/engine/secrets/spans';
-import { DiffArgsError, diffEntries, diffResults, diffVerdict, parseDiffArgs } from '../../scripts/corpus/diff-results';
+import { DiffArgsError, diffEntries, diffResults, diffVerdict, parseDiffArgs, readOutput } from '../../scripts/corpus/diff-results';
 import {
   CROSS_VENDOR_STEP,
   FullResultsError,
@@ -331,6 +331,14 @@ describe('command lines and outputs', () => {
       expect(run.exitCode).toBe(0);
       expect(run.stdout.toString()).toBe(`3 files, 1 crashed -> ${out}\n`);
       expect(JSON.parse(readFileSync(out, 'utf8'))).toEqual(hashes);
+      // diff-results reads this output: a changed hash is a tree difference, and a crash never compares identical
+      const read = readOutput(readFileSync(out, 'utf8'));
+      expect(read.map((f) => f.key)).toEqual(['fixtures:cisco-ios/a.txt', 'fixtures:cisco-ios/huge.txt', 'fixtures:juniper-junos/b.conf']);
+      expect(diffResults(read, read, 'tree')).toEqual(['fixtures:cisco-ios/huge.txt - 0 crashed']);
+      const changed = read.map((f) => (f.key.endsWith('a.txt') ? { ...f, treeHash: 'x' } : f));
+      expect(diffResults(read, changed, 'tree')).toEqual(['fixtures:cisco-ios/a.txt - 0 tree', 'fixtures:cisco-ios/huge.txt - 0 crashed']);
+      const diff = Bun.spawnSync(['bun', join(REPO_ROOT, 'scripts/corpus/diff-results.ts'), out, out, '--fields', 'tree']);
+      expect(diff.stdout.toString()).toBe('fixtures:cisco-ios/huge.txt - 0 crashed\n1 differences: 3 files, 0 results\n');
       // the core fixtures give the recorded hashes (packages/core/test/fixtures-tree-hashes.json)
       const fixturesDir = join(REPO_ROOT, 'packages/core/test/fixtures');
       const recorded = readFileSync(join(REPO_ROOT, 'packages/core/test/fixtures-tree-hashes.json'), 'utf8');

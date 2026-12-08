@@ -16,10 +16,36 @@
  * hashes compared leave out those fields of every node: each side's `treeHashIgnoring[<fields>]`
  * (`full-results.ts --ignore <fields>`, the same list), or its tree hash when it has none (an output
  * written without the flag, as by an engine whose nodes have none of those fields).
+ *
+ * Either side may also be the JSON object `full-results.ts --files` writes (`{ "<vendor id>/<file>": "<tree
+ * hash>" }`): each entry is then a file with its tree hash and no results, so `--fields tree` compares the
+ * hashes (written with or without `--ignore`, as the run that wrote them chose).
  */
 
 import { readFileSync } from 'fs';
 import { fromJsonl, isCrashHash, isIgnoreList, IGNORABLE_FIELDS, type FileResults } from './full-results';
+
+/**
+ * The files of one output: the JSON lines of a results run, or the JSON object of tree hashes of a
+ * `--files` run, read as files keyed `fixtures:<vendor id>/<file>` with that hash and no results.
+ */
+export function readOutput(text: string): FileResults[] {
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith('{') && !trimmed.startsWith('{"key"')) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = undefined;
+    }
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && Object.values(parsed).every((v) => typeof v === 'string')) {
+      return Object.entries(parsed as Record<string, string>)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([rel, treeHash]) => ({ key: `fixtures:${rel}`, vendor: rel.split('/')[0] ?? '', inputFormat: '', treeHash, warnings: [], results: [] }));
+    }
+  }
+  return fromJsonl(text);
+}
 
 export type DiffFields = 'results' | 'tree' | 'all';
 
@@ -200,8 +226,8 @@ export function parseDiffArgs(argv: string[]): { a: string; b: string; fields: D
 
 function main(): void {
   const args = parseDiffArgs(process.argv.slice(2));
-  const a = fromJsonl(readFileSync(args.a, 'utf8'));
-  const b = fromJsonl(readFileSync(args.b, 'utf8'));
+  const a = readOutput(readFileSync(args.a, 'utf8'));
+  const b = readOutput(readFileSync(args.b, 'utf8'));
   const lines = diffResults(a, b, args.fields, args.respaced, args.ignore);
   for (const line of lines) console.log(line);
   const verdict = diffVerdict(a, b, lines.length);
