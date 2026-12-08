@@ -341,8 +341,9 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('fortinet-fortigate', 'config system snmp user\n    edit "u1"\n        set auth-pwd {S}-auth-key\n        set priv-pwd {S2}-priv-key\n    next\nend'),
     shape('mikrotik-routeros', '/snmp community add name=c1 authentication-password={S}-auth-key encryption-password={S2}-priv-key'),
   ],
-  // an algorithm spelled as the lists do not name it, or a marker, before a key: the key was not found, or was
-  // taken for a word after the value (shown where it reads as an option word)
+  // an algorithm spelled as the lists do not name it, a marker or a key number before a key, and Net-SNMP
+  // `createUser` lines (no keyword at all): the key was not found, or was taken for a word after the value
+  // (shown where it reads as an option word)
   'algorithm-word': [
     shape('cisco-nxos', 'snmp-server user u1 network-admin auth sha-384 {S} priv aes-128 {S2}'),
     shape('cisco-nxos', 'snmp-server user u1 network-admin auth sha-224 {S} priv {S2} localizedkey'),
@@ -351,6 +352,11 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('cisco-ios', 'ntp authentication-key 1 md5 clear {t}\nntp authentication-key 2 md5 encrypted {S}'),
     shape('cisco-ios', 'key chain K1\n key 1\n  key-string clear {t}\n key 2\n  key-string 0 {S}'),
     shape('extreme-voss', 'snmp-server user u1 sha256 {S} aes256 {S2}'),
+    shape('extreme-exos', 'configure ospf vlan v1 authentication encrypted md5 1 {t}\nconfigure ospf vlan v2 authentication md5 1 {S}'),
+    shape('cumulus-linux', 'createUser u1 SHA {S} AES {S2}'),
+    shape('cumulus-linux', 'createUser u2 MD5 {S} DES {S2}'),
+    shape('cumulus-linux', 'createUser -e 0x8000000001020304 u3 SHA-512 {S} AES-256 {S2}'),
+    shape('cumulus-linux', 'createUser u4 SHA-224 {t} AES-128 {t2}\ncreateUser u5 SHA-384 {S} AES-192 {S2}'),
   ],
 };
 

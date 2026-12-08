@@ -209,4 +209,52 @@ describe('an algorithm spelled as the lists do not name it', () => {
     // a mode word with only a listed algorithm still has no value
     expect(maskSecretText('snmp-agent usm-user v3 u1 authentication-mode sha')).toBe('snmp-agent usm-user v3 u1 authentication-mode sha');
   });
+
+  test('a key after a key number that was read as the value (EXOS `authentication encrypted md5 <id> <v>`)', () => {
+    for (const key of [L1, S1, `${S1}-auth-key`]) {
+      const line = `configure ospf vlan v1 authentication encrypted md5 1 ${key}`;
+      expect({ key, showing: showing('extreme-exos', `${line}\n`, [key]) }).toEqual({ key, showing: [] });
+      expect(maskSecretText(line)).toBe(`configure ospf vlan v1 authentication encrypted md5 ${M}`);
+      // the key number read as the value before stays a value
+      expect(secretSpans(line).map((s) => line.slice(s.start, s.end))).toEqual(['1', key]);
+    }
+    // a number after an algorithm with more words behind it is a key, as before
+    expect(maskSecretWords(`ntp authentication-key 1 md5 ${L1} 7`)).toBe(`ntp authentication-key 1 md5 ${M} 7`);
+  });
+});
+
+describe('Net-SNMP `createUser`', () => {
+  test('the authentication and privacy keys after each algorithm Net-SNMP accepts', () => {
+    const algorithms: ReadonlyArray<readonly [string, string]> = [
+      ['MD5', 'DES'],
+      ['SHA', 'AES'],
+      ['SHA-224', 'AES-128'],
+      ['SHA-256', 'AES-192'],
+      ['SHA-384', 'AES-256'],
+      ['SHA-512', 'AES'],
+    ];
+    for (const [auth, priv] of algorithms) {
+      for (const [k, p] of [[S1, S2], [L1, L2], [`${S1}-auth-key`, `${S2}-priv-key`]] as const) {
+        for (const line of [`createUser u1 ${auth} ${k} ${priv} ${p}`, `createUser -e 0x8000000001020304 u1 ${auth} ${k} ${priv} ${p}`, `createuser u1 ${auth} ${k}`]) {
+          expect({ line, showing: showing('cumulus-linux', `${line}\n`, [k, p]) }).toEqual({ line, showing: [] });
+        }
+      }
+    }
+    expect(maskSecretText(`createUser u1 SHA-256 ${S1} AES ${S2}`)).toBe(`createUser u1 SHA-256 ${M}`);
+    expect(maskSecretWords(`createUser u1 SHA-256 ${S1} AES ${S2}`)).toBe(`createUser u1 SHA-256 ${M} AES ${M}`);
+    // a quoted passphrase is one value
+    expect(maskSecretWords(`createUser u1 SHA "${S1} two" AES "${S2} two"`)).toBe(`createUser u1 SHA "${M} ${M}" AES "${M} ${M}"`);
+    // a localized or master key after `-l` or `-m`, also too short to be a blob
+    for (const flag of ['-l', '-m']) {
+      const line = `createUser u1 SHA ${flag} 0xabcd1234 AES ${flag} 0x1234abcd`;
+      expect(maskSecretText(line)).toBe(`createUser u1 SHA ${flag} ${M}`);
+      expect({ line, showing: showing('cumulus-linux', `${line}\n`, ['abcd1234', '1234abcd']) }).toEqual({ line, showing: [] });
+    }
+  });
+
+  test('a user named like an algorithm is a name, and the user statements hold no secret', () => {
+    expect(maskSecretText(`createUser sha SHA ${S1} AES ${S2}`)).toBe(`createUser sha SHA ${M}`);
+    expect(maskSecretText('rouser u1 priv')).toBe('rouser u1 priv');
+    expect(maskSecretText('createUser u1')).toBe('createUser u1');
+  });
 });

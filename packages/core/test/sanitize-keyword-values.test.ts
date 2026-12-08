@@ -69,4 +69,18 @@ describe('sanitizeConfig: algorithms spelled as the lists do not name them', () 
     );
     expect(both('cisco-ios', 'ntp authentication-key 1 md5 clear sxk3j8h2g5d\n')).toEqual(Array(2).fill('ntp authentication-key 1 md5 sfsecret-1 sfsecret-2\n'));
   });
+
+  test('a key after the key number that was read as the value; the number stays replaced', () => {
+    expect(both('extreme-exos', 'configure ospf vlan v1 authentication encrypted md5 1 sxk3j8h2g5d\n')).toEqual(
+      Array(2).fill('configure ospf vlan v1 authentication encrypted md5 sfsecret-1 sfsecret-2\n')
+    );
+  });
+
+  test('Net-SNMP `createUser`: the keys after its algorithms', () => {
+    const input = 'createUser u1 SHA-512 SxQ7m2Lk9Pw AES-256 sxp6w1q7z4r\ncreateUser u2 MD5 Example-Key-1 DES Example-Key-2\nrouser u1 priv\n';
+    for (const out of both('cumulus-linux', input)) {
+      expect(out).toContain('SHA-512 sfsecret-');
+      for (const value of ['SxQ7m2Lk9Pw', 'sxp6w1q7z4r', 'Example-Key-1', 'Example-Key-2']) expect({ value, shown: out.includes(value) }).toEqual({ value, shown: false });
+    }
+  });
 });

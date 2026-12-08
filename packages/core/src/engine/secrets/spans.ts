@@ -118,6 +118,19 @@ const keyAfterMarker = (tokens: readonly Token[], at: number): number => {
   return (word === 'hex' || word === 'clear') && at + 1 < tokens.length ? at + 1 : -1;
 };
 
+/**
+ * The key after the value word at `v`, -1 when that word is not one a key follows; the word stays the value,
+ * as before. A `hex` or `clear` marker, after a key size (EXOS `authentication md5 hex <v>`, IOS XR `auth md5
+ * clear <v>`, `ntp authentication-key 1 md5 clear <v>`); an algorithm the lists do not name (VRP
+ * `authentication-mode sha2-224 [cipher] <v>`, `privacy-mode 3des168 <v>`); a key number after an algorithm,
+ * last but one (EXOS `authentication encrypted md5 1 <v>`).
+ */
+const keyAfterValue = (tokens: readonly Token[], v: number): number => {
+  const word = tokens[v]?.word ?? '';
+  if (isAlgorithm(word)) return skipStorageWords(tokens, v + 1, SKIP_ALWAYS, true, false);
+  return isNumber(word) && v + 2 === tokens.length && isAlgorithm(tokens[v - 1]?.word ?? '') ? v + 1 : keyAfterMarker(tokens, v);
+};
+
 /** An SNMPv3 authentication key before token `i`: `auth <algorithm>` or `authentication [hash] <algorithm>`, quoted or not (fail closed). */
 const hasAuthBefore = (tokens: readonly Token[], i: number): boolean =>
   tokens.some((t, j) => j < i && (t.word === 'auth' || t.word === 'authentication') && isAlgorithm(tokens[t.word === 'authentication' && tokens[j + 1]?.word === 'hash' ? j + 2 : j + 1]?.word ?? ''));
@@ -266,15 +279,14 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     const after = tokens[i + 2];
     if (isListedAlgorithm(next) && (after === undefined || (!after.quoted && isModeWord(after.word) && isListedAlgorithm(tokens[i + 3])))) none = true;
     from = i + 1;
-    // an algorithm the lists do not name is read as the value, as before, and the key after it is one too
-    // (VRP `authentication-mode sha2-224 [cipher] <v>`, `privacy-mode 3des168 <v>`)
-    if (isAlgorithm(nextWord)) also = skipStorageWords(tokens, i + 2, skip, storage, false);
   } else if (word === 'passphrase') {
     if (PASSPHRASE_POLICY.has(nextWord)) return -1;
     from = i + 1;
-  } else if (isAlgorithm(word) && i >= 3 && first === 'snmp-server' && tokens[1]?.word === 'user') {
-    // VOSS `snmp-server user U [group G] md5|sha <v> [aes|des <v>]`, any algorithm (`sha256 <v> aes256 <v>`)
-    from = i + 1;
+  } else if (isAlgorithm(word) && (first === 'createuser' ? i > 1 : i > 2 && first === 'snmp-server' && tokens[1]?.word === 'user')) {
+    // VOSS `snmp-server user U [group G] md5|sha <v> [aes|des <v>]`, any algorithm (`sha256 <v> aes256 <v>`);
+    // Net-SNMP `createUser [-e <engine id>] U MD5|SHA|SHA-224…SHA-512 [-l|-m] <v> [DES|AES|AES-128…AES-256 [-l|-m] <v>]`,
+    // a localized or master key after `-l` or `-m`
+    from = nextWord === '-l' || nextWord === '-m' ? i + 2 : i + 1;
   } else if (word === 'md5') {
     // `message-digest-key 1 md5 <v>`, `authentication-key 1 md5 <v>`, SR OS MD-CLI `md5 <v>` (first word)
     if (i > 0 && !isNumber(tokens[i - 1]?.word ?? '')) return -1;
@@ -286,9 +298,11 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   scan.before = beforeSkip ? skipStorageWords(tokens, from, beforeSkip, looseStorage ?? storage, true) : loose;
   if (none) return -1;
   const v = skipStorageWords(tokens, from, skip, storage, false);
-  // the value read is a `hex` or `clear` marker (after a key size): the key after it is one too (EXOS
-  // `authentication md5 hex <v>`, IOS XR `auth md5 clear <v>`, `ntp authentication-key 1 md5 clear <v>`)
-  if (also < 0) also = keyAfterMarker(tokens, v);
+  if (also < 0) {
+    also = keyAfterValue(tokens, v);
+    // a key number read as the value before stays a secret, never a key number to keep (`SecretSpan.earlier`)
+    if (also > v && isNumber(tokens[v]?.word ?? '')) scan.args.push(v);
+  }
   if (v >= 0 && loose > v) scan.extra.push(loose);
   // The value as it was read before, where the loose reading passes over it (`password manager manager all <v>`)
   if (v >= 0 && scan.before > v && scan.before !== loose) scan.extra.push(scan.before);
