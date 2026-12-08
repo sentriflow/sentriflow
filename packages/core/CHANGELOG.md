@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- A line holding several statements, or a statement whose value is secret only in its section, is masked as each statement on it is masked. Before this, a few Junos lines and the NX-OS `snmp-server user … localizedkey` form could show a value in masked output, the configuration sanitiser and SARIF fingerprints.
+- A Junos value below a bare `secret` keyword is masked on a line that also opens a section, closes one, or is joined to the next by a lone carriage return, and the secret index's masked line also hides a value that a statement on the line reads as a line password (a VyOS `set … password <v>` line). An SNMPv3 privacy key with no algorithm after an authentication key is a value, also behind `hex` (NX-OS `auth md5 <a> priv <p>`, EXOS `authentication md5 [hex] <a> privacy [hex] <p>`). Before this, these values could show in masked output, the configuration sanitiser and SARIF fingerprints.
 
 ## [0.18.0] - 2026-12-07
 

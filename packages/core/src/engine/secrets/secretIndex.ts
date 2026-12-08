@@ -10,7 +10,7 @@ import type { ConfigNode } from '../../types/ConfigNode';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf } from '../document';
 import { type SecretLineContext, type SecretSpan, lineSecrets } from './spans';
-import { type IndexScope, idContextOf, walkSecretScopes } from './contexts';
+import { type IndexScope, idContextOf, isWholeLine, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
 
 const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
@@ -115,9 +115,8 @@ export class SecretLines {
 
   /**
    * The context of a line, by its `loc` number: in an SNMP section when any node that starts on it is,
-   * nested when any is, all part of another secret's value when all are, or when one is part of a value
-   * that opened on a line above (the line starts inside that value: all of it is read as one, so it masks
-   * what that node masks, fail closed). `{}` for a line no node starts on.
+   * nested when any is, all part of another secret's value as `isWholeLine` reads it (so it masks what
+   * each of them masks). `{}` for a line no node starts on.
    */
   lineContext(line: number): SecretLineContext {
     let context = this.#lineContexts.get(line);
@@ -126,19 +125,9 @@ export class SecretLines {
     if (nodes.length === 0) {
       context = {};
     } else {
-      let snmp = false;
-      let nested = false;
-      let whole = true;
-      let continued = false;
-      for (const node of nodes) {
-        const scope = this.scopeOf(node);
-        snmp ||= scope?.snmp === true;
-        nested ||= scope?.nested === true;
-        whole &&= scope?.whole === true;
-        continued ||= scope?.continued === true;
-      }
-      whole ||= continued;
-      context = { ...(snmp ? { snmp: true } : {}), nested, ...(whole ? { whole: true } : {}) };
+      const scopes = nodes.map((node) => this.scopeOf(node));
+      const snmp = scopes.some((scope) => scope?.snmp === true);
+      context = { ...(snmp ? { snmp: true } : {}), nested: scopes.some((scope) => scope?.nested === true), ...(isWholeLine(scopes) ? { whole: true } : {}) };
     }
     Object.freeze(context);
     this.#lineContexts.set(line, context);

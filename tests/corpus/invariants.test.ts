@@ -548,6 +548,10 @@ describe('the separators are the word masker\'s', () => {
   test('shown pieces: the mask separates, what is left of a piece is shown', () => {
     const mask = secretMask.SECRET_MASK;
     expect([...shownPieces(`key Exa${mask} "${mask}" a=${mask}=`, mask)]).toEqual([['key', 1], ['Exa', 1], ['a', 1]]);
+    // the words of a node joined by `|` in one piece of a message: masking a second one masks more
+    const probe = (words: string): string => `snmp-server user u1 [snmp-server|user|u1|${words}|localizedkey]`;
+    expect(classify(probe(`${mask}|priv|pz8rnt4yd`), probe(`${mask}|priv|${mask}`), mask)).toBe('masks-more');
+    expect(classify(probe(`${mask}|priv|${mask}`), probe(`${mask}|priv|pz8rnt4yd`), mask)).toBe('MASKS-LESS');
     expect(wordsMayShow('xxxx')).toBe(true);
     expect(wordsMayShow('42')).toBe(true);
     expect(wordsMayShow('1234')).toBe(false);

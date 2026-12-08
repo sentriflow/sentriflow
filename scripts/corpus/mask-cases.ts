@@ -40,7 +40,12 @@ export interface PlantedCase {
   shape: string;
 }
 
-/** One configuration shape: `{S}` and `{S2}` are secrets, `{N}` a name with a quote inside a word. */
+/**
+ * One configuration shape: `{S}` and `{S2}` are secrets, `{N}` a name with a quote inside a word. `{t}` and
+ * `{t2}` are the nine characters after `Sx` of `{S}` and `{S2}`, in lower case (the secret's own letters
+ * are then lower case): a value in one case, which reads as an option word where nothing says it is a
+ * value. A shape that uses one also holds the whole secret, where it is masked.
+ */
 interface Shape {
   vendor: string;
   text: string;
@@ -109,8 +114,10 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('cisco-ios', 'username admin password 7 {S}'),
     shape('cisco-ios', 'enable password 7 {S}'),
     shape('cisco-nxos', 'snmp-server user admin network-admin auth md5 0x{S} priv 0x{S2} localizedkey'),
-    // the privacy value right after `priv`, with no algorithm and no marker
-    shape('cisco-nxos', 'snmp-server user admin network-admin auth md5 {S} priv {S2} localizedkey'),
+    // a privacy key in one case with no algorithm after an authentication key, also behind `hex`
+    shape('cisco-nxos', 'snmp-server user admin network-admin auth md5 {S} priv {t2} localizedkey\nsnmp-server user u2 network-admin auth md5 {S2}'),
+    shape('extreme-exos', 'configure snmpv3 add user u1 authentication md5 {S} privacy {t2}\nconfigure snmpv3 add user u2 authentication md5 {S2}'),
+    shape('extreme-exos', 'configure snmpv3 add user hex 75:31 authentication md5 hex {t} privacy hex {t2}\nconfigure snmpv3 add user u2 authentication md5 {S} privacy {S2}'),
     shape('fortinet-fortigate', 'config system admin\n    edit "admin"\n        set password ENC {S}\n    next\nend'),
     shape('juniper-junos', 'set system login user u authentication encrypted-password "$9${S}"'),
     shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 secret "$9${S}"; ## SECRET-DATA\n    }\n}'),
@@ -374,12 +381,16 @@ export function* plantedCases(seed: number, count: number): Generator<PlantedCas
     const chosen = shapes[at];
     if (!chosen) continue;
     const shapeId = `${chosen.vendor}#${shapes.slice(0, at + 1).filter((s) => s.vendor === chosen.vendor).length}`;
-    const first = secretFrom(random);
-    const second = secretFrom(random);
+    // a shape with a value in one case takes that secret's letters in lower case
+    const oneCase = (secret: string, token: string): string => (chosen.text.includes(token) ? `Sx${secret.slice(2).toLowerCase()}` : secret);
+    const first = oneCase(secretFrom(random), '{t}');
+    const second = oneCase(secretFrom(random), '{t2}');
     const name = QUOTE_NAMES[Math.floor(random() * QUOTE_NAMES.length)] ?? QUOTE_NAMES[0] ?? 'x';
     const secrets: string[] = [];
     const text = `${chosen.text
       .replaceAll('{N}', name)
+      .replaceAll('{t2}', second.slice(2))
+      .replaceAll('{t}', first.slice(2))
       .replaceAll('{S2}', () => {
         if (!secrets.includes(second)) secrets.push(second);
         return second;

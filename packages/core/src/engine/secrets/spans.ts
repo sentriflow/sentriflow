@@ -100,6 +100,24 @@ const isAlgorithm = (token: Token | undefined): boolean =>
   token !== undefined && !token.quoted && (AUTH_ALGORITHMS.has(token.word) || PRIV_ALGORITHMS.has(token.word));
 
 /**
+ * The key after a `hex` marker at `at` (EXOS `authentication md5 hex <v>`), -1 when `at` is no such marker.
+ * The marker is read as the value, as before, and the key is a value too (`LineScan.also`).
+ */
+const keyAfterHex = (tokens: readonly Token[], at: number): number => {
+  const token = tokens[at];
+  return token !== undefined && !token.quoted && token.word === 'hex' && at + 1 < tokens.length ? at + 1 : -1;
+};
+
+/** An SNMPv3 authentication key before token `i`: `auth <algorithm>` or `authentication [hash] <algorithm>`, unquoted. */
+const hasAuthBefore = (tokens: readonly Token[], i: number): boolean =>
+  tokens.some((t, j) => {
+    if (j >= i || t.quoted || (t.word !== 'auth' && t.word !== 'authentication')) return false;
+    const next = tokens[j + 1];
+    const algorithm = t.word === 'authentication' && next?.word === 'hash' ? tokens[j + 2] : next;
+    return algorithm !== undefined && !algorithm.quoted && AUTH_ALGORITHMS.has(algorithm.word);
+  });
+
+/**
  * Index of the token where the secret value starts, after the keyword at
  * `i` and its storage words; -1 when `tokens[i]` does not start a secret.
  */
@@ -188,12 +206,14 @@ const valueAfter = (scan: LineScan, i: number): number => {
   } else if (word === 'auth') {
     if (!AUTH_ALGORITHMS.has(nextWord)) return -1;
     from = i + 2;
-  } else if (word === 'priv') {
+    also = keyAfterHex(tokens, from);
+  } else if (word === 'priv' || word === 'privacy') {
+    // `priv aes 128 <v>`, EXOS `privacy des hex <v>`; with no algorithm (DES) when an authentication key
+    // comes before it: NX-OS `auth md5 <v> priv <v>`, EXOS `authentication md5 <v> privacy [hex] <v>`
     if (PRIV_ALGORITHMS.has(nextWord)) from = i + 2;
-    // NX-OS `snmp-server user U auth md5 <v> priv <v>`: no algorithm after `priv` (DES), when an
-    // authentication value comes before it
-    else if (tokens.some((t, j) => j < i && t.word === 'auth' && AUTH_ALGORITHMS.has(tokens[j + 1]?.word ?? ''))) from = i + 1;
+    else if (hasAuthBefore(tokens, i)) from = i + 1;
     else return -1;
+    also = keyAfterHex(tokens, from);
   } else if (word === 'authentication') {
     if (tokens.some((t) => t.word === 'key-chain' || t.word === 'keychain')) return -1;
     if (FHRP.has(first) || (first === 'ip' && tokens[1]?.word === 'nhrp')) {
@@ -209,12 +229,9 @@ const valueAfter = (scan: LineScan, i: number): number => {
       if (tokens[a]?.word === 'hash') a += 1;
       if (!AUTH_ALGORITHMS.has(tokens[a]?.word ?? '')) return -1;
       from = a + 1;
+      also = keyAfterHex(tokens, from);
       if (isNumber(tokens[from]?.word ?? '') && from + 1 < tokens.length) from += 1;
     }
-  } else if (word === 'privacy') {
-    // EXOS `privacy aes 128 <v>`
-    if (!PRIV_ALGORITHMS.has(nextWord)) return -1;
-    from = i + 2;
   } else if (isModeWord(word)) {
     if (MODES_WITHOUT_SECRET.has(nextWord)) return -1;
     // VRP `authentication-mode sha` (end of line) or `authentication-mode md5 privacy-mode des56`: only an algorithm

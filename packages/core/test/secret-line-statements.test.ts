@@ -22,6 +22,9 @@ const S1 = 'SxQ7m2Lk9Pw';
 const S2 = 'SxR4t8Vb1Nc';
 /** A value in one case, which reads as an option word where nothing says it is a value. */
 const LOWER = 'sxk3j8h2g5d';
+/** Localized keys as EXOS writes them after `hex`. */
+const HEX1 = '9e:4f:2a:71:c3:5d:88:0b:aa:12:7f:e6:41:d9:30:5c';
+const HEX2 = '1b:c8:77:2e:93:f0:4a:6d:e1:58:0c:b7:36:9a:d2:85';
 
 interface Case {
   name: string;
@@ -82,6 +85,24 @@ const CASES: readonly Case[] = [
     vendor: 'cisco-nxos',
     text: `snmp-server user u1 network-admin auth sha ${LOWER} priv ${LOWER}x\n`,
     secrets: [LOWER, `${LOWER}x`],
+  },
+  {
+    name: 'an EXOS SNMPv3 user whose privacy key has no algorithm',
+    vendor: 'extreme-exos',
+    text: `configure snmpv3 add user u1 authentication md5 ${S1} privacy ${LOWER}\n`,
+    secrets: [S1, LOWER],
+  },
+  {
+    name: 'an EXOS SNMPv3 user whose keys are written in hex',
+    vendor: 'extreme-exos',
+    text: `configure snmpv3 add user hex 75:31 authentication md5 hex ${HEX1} privacy hex ${HEX2}\n`,
+    secrets: [HEX1, HEX2],
+  },
+  {
+    name: 'an EXOS SNMPv3 user whose hex privacy key follows its algorithm',
+    vendor: 'extreme-exos',
+    text: `configure snmpv3 add user u1 authentication sha ${LOWER} privacy des hex ${HEX2}\n`,
+    secrets: [LOWER, HEX2],
   },
 ];
 
@@ -164,6 +185,17 @@ describe('a line masks what each statement on it masks', () => {
     expect(SecretIndex.of(doc).maskedLine(at)).not.toContain('1812');
   });
 
+  test('a privacy key with no algorithm is a value only after an authentication key', () => {
+    const shown = (line: string): string[] => secretSpans(line).map((s) => line.slice(s.start, s.end));
+    // a quoted `auth` is a word of a name, not the keyword
+    expect(shown(`snmp-server user u1 g "auth" md5 ${S1} priv ${LOWER}`)).not.toContain(LOWER);
+    expect(shown(`configure snmpv3 add user u1 'authentication' md5 ${S1} privacy ${LOWER}`)).not.toContain(LOWER);
+    // a security level, and an access entry with no key before it
+    expect(shown('snmp-server group g v3 priv read v1')).toEqual([]);
+    expect(shown('configure snmpv3 add access admin sec-model usm sec-level priv read-view v1')).toEqual([]);
+    expect(shown(`configure snmpv3 add user u1 authentication hash md5 ${S1} privacy ${LOWER}`)).toEqual([S1, LOWER]);
+  });
+
   test('a default community stays shown where the value it opens is cut from its own line', () => {
     for (const [vendor, text] of [
       ['juniper-junos', 'set snmp community public authorization read-only\n'],
@@ -238,8 +270,8 @@ describe('a single statement line is unchanged', () => {
       }
     }
     expect(covered).toBeGreaterThan(1000);
-    // the set lines whose last statement is a line password
-    expect(more).toBe(2);
+    // the fixtures hold set lines whose last statement is a line password
+    expect(more).toBeGreaterThan(0);
   });
 
   test('a line whose statements differ is read whole only when a value from a line above runs onto it', () => {

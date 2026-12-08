@@ -97,29 +97,36 @@ export const walkSecretScopes = (
 };
 
 /**
+ * Whether a line is read as all part of another secret's value, from the scopes of the nodes that start on
+ * it: when all of them are, or when one is part of a value that opened on a line above
+ * (`NodeScope.continued`), so the line starts inside that value and all of it is read as one (fail closed).
+ */
+export const isWholeLine = (scopes: Iterable<NodeScope | undefined>): boolean => {
+  let all = true;
+  for (const scope of scopes) {
+    if (scope?.continued) return true;
+    all &&= scope?.whole === true;
+  }
+  return all;
+};
+
+/**
  * Per 0-based source line: whether it sits in an SNMP section, and whether
  * the whole line is a secret value (below a bare secret keyword). A line is
  * keyed by the nodes that start on it; when several do (a one-line brace
  * document, SR OS lines cut into nodes), it is in an SNMP section when any of
- * them is, and a whole secret value when all of them are, or when one of them
- * is part of a value that opened on a line above (`NodeScope.continued`): the
- * line starts inside that value, so all of it is read as one (fail closed).
+ * them is, and a whole secret value as `isWholeLine` reads it.
  */
 export const lineSecretContexts = (nodes: readonly ConfigNode[]): Map<number, { snmp: boolean; whole: boolean }> => {
-  const lines = new Map<number, { snmp: boolean; whole: boolean; continued: boolean }>();
+  const lines = new Map<number, NodeScope[]>();
   walkSecretScopes(nodes, (node, scope) => {
     if (node.type === 'virtual_root' || !node.loc) return;
     const at = lines.get(node.loc.startLine);
-    if (at) {
-      at.snmp ||= scope.snmp;
-      at.whole &&= scope.whole;
-      at.continued ||= scope.continued === true;
-    } else {
-      lines.set(node.loc.startLine, { snmp: scope.snmp, whole: scope.whole, continued: scope.continued === true });
-    }
+    if (at) at.push(scope);
+    else lines.set(node.loc.startLine, [scope]);
   });
   const out = new Map<number, { snmp: boolean; whole: boolean }>();
-  for (const [line, { snmp, whole, continued }] of lines) out.set(line, { snmp, whole: whole || continued });
+  for (const [line, scopes] of lines) out.set(line, { snmp: scopes.some((s) => s.snmp), whole: isWholeLine(scopes) });
   return out;
 };
 
