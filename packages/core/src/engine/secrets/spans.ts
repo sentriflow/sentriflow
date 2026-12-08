@@ -1213,8 +1213,20 @@ export interface QuoteReading {
   spans: (line: string, context?: SecretLineContext) => SecretSpan[];
 }
 
-/** Both readings at once: `tokenize` and `secretSpans`. @internal */
-export const BOTH_READINGS: QuoteReading = { words: tokenize, spans: secretSpans };
+/**
+ * Both readings at once: `tokenize`, and `secretSpans` without the view of the line that reads its quotes
+ * as blanks (`readingsOf`). That view's spans can stand right before a keyword's own value, and the config
+ * sanitiser reads a small number after another value as a key number, which it keeps.
+ * @internal
+ */
+export const BOTH_READINGS: QuoteReading = {
+  words: tokenize,
+  spans: (line, context = {}) => {
+    // only a line with a quote has that view
+    const readings = line.includes('"') || line.includes("'") ? readingsOf(line, context) : [];
+    return readings.some((r) => r.view) ? secretsIn(line, context, readings.filter((r) => !r.view), false, context.whole === true).spans : secretSpans(line, context);
+  },
+};
 
 /** A quote inside a word is a character of the word, as the line lexer reads it: `secretSpans` in that reading only. @internal */
 export const LEXER_READING: QuoteReading = {

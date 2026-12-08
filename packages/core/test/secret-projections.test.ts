@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Glob } from 'bun';
-import { RuleEngine, SchemaAwareParser, getVendor, isValidVendor, type IRule } from '../src';
+import { RuleEngine, SchemaAwareParser, getVendor, isValidVendor, sanitizeConfig, type IRule } from '../src';
 import type { SecretLineContext } from '../src';
 import { EVERY_QUOTE_READING, LEXER_READING, type SecretSpan, secretSpans } from '../src/engine/secrets/spans';
 import { lineSecretContexts, nestedSecretLines } from '../src/engine/secrets/contexts';
@@ -307,6 +307,20 @@ describe('a blob that runs on over the storage word of the next blob', () => {
     };
     for (const [path, out] of Object.entries(outputs)) {
       expect([path, out.includes('Sx4Rt8Vb2Nz'), out.includes('Zq7Lm3Kp9Wx')]).toEqual([path, false, false]);
+    }
+  });
+});
+
+describe('a quoted string glued to more text, before a keyword and its value', () => {
+  test('the sanitiser replaces the value, a small number too: it is no key number behind another value', () => {
+    // read with its quotes as blanks, `key` inside the string would take the glued text as its value
+    for (const line of ['"Sx1 key";x key 5', '"Sx1 key";<![CDATA[Ab12Cd]]> key 5 ', "'Sx1 password';x password 7"]) {
+      for (const keepText of [false, true]) {
+        const out = sanitizeConfig(`${line}\n`, { vendorId: 'cisco-ios', keepText }).text;
+        expect([line, keepText, / \d\s*$/.test(out)]).toEqual([line, keepText, false]);
+      }
+      // the span finder masks the value as well
+      expect(secretSpans(line).some((s) => /^\d$/.test(line.slice(s.start, s.end)))).toBe(true);
     }
   });
 });
