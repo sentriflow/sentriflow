@@ -27,6 +27,11 @@ export interface SecretLineContext {
    * (`set snmp community public community private` > `community ****`).
    */
   whole?: boolean;
+  /**
+   * The line is nested only because its level is a guess (a top-level statement that may belong to the
+   * section before it): NX-OS `password strength-check` there is the command, as at the top level.
+   */
+  guessed?: boolean;
 }
 
 /** One line being scanned: its tokens and facts worked out once. */
@@ -35,6 +40,8 @@ interface LineScan {
   snmp: boolean | undefined;
   /** The line sits inside a section (`SecretLineContext.nested`). */
   nested: boolean;
+  /** `SecretLineContext.guessed`. */
+  guessed: boolean | undefined;
   /** The line has an `snmp...` word (worked out on first use). */
   snmpLine?: boolean;
   /**
@@ -107,7 +114,8 @@ const valueAfter = (scan: LineScan, i: number): number => {
   /** `LineScan.also`, before it is known that the keyword has a value. */
   let also = -1;
   const topLevel = !scan.nested;
-  if (word === 'password' && topLevel && (i === 0 || (i === 1 && first === 'no')) && isPasswordPolicy(tokens, i)) return -1;
+  // a top-level policy command; NX-OS `password strength-check` also where the line is nested only by a guess
+  if (word === 'password' && (topLevel || (scan.guessed && nextWord === PASSWORD_POLICIES[0])) && (i === 0 || (i === 1 && first === 'no')) && isPasswordPolicy(tokens, i)) return -1;
   if (word === 'password' && i === 0) {
     // `line vty 0 4` > `password all`: inside a section the word is the password
     from = i + 1;
@@ -339,7 +347,7 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
   if (context.snmp !== true && !SECRET_HINT.test(line)) return none;
   const tokens = everyQuote ? tokenizeOpeningEveryQuote(line) : tokenize(line);
   if (tokens.length === 0) return none;
-  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), extra: [], also: -1, args: [], rest: false, before: -1 };
+  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], rest: false, before: -1 };
   const values: ValueStart[] = [];
   /**
    * A community value (from `at` to the end of its token) that is a default name, and not the index of a
@@ -718,7 +726,7 @@ const readingSecrets = (line: string, { text, everyQuote }: Reading, context: Se
     }
     const previous = tokens[i - 1];
     const before = previous?.start ?? -1;
-    const lone = value !== undefined && value.at === token.start && previous !== undefined && isStorageBefore(previous.word);
+    const lone = value?.at === token.start && isStorageBefore(previous?.word ?? '');
     for (const [start, end] of innerParts(line, value ? value.at : token.start, token.end)) {
       const kind: SecretSpanKind = isBlobValue(line, start, end, before) ? 'blob' : owner.community ? 'community' : 'value';
       const span: SecretSpan = { start, end, kind };

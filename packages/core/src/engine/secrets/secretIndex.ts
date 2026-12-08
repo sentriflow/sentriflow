@@ -50,6 +50,15 @@ const piecesOfSpans = (line: string, spans: readonly SecretSpan[], whole: boolea
   return [...all];
 };
 
+/** A node's scope, and whether it is nested only because its level is a guess (`SecretLineContext.guessed`). */
+type Scope = NodeScope & { guessed?: true };
+
+/** The context the index reads a node's lines in: `contextOf` of its scope, and `guessed`. */
+const contextIn = (scope: Scope | undefined): SecretLineContext => (scope?.guessed ? { ...scopeContext(scope), guessed: true } : scopeContext(scope));
+
+/** The context the index reads a node's id in: `idContextOf` of its scope, and `guessed`. */
+const idContextIn = (scope: Scope | undefined): SecretLineContext => (scope?.guessed ? { ...idContextOf(scope), guessed: true } : idContextOf(scope));
+
 /**
  * The secrets of one configuration, by statement and by line. `SecretIndex.of(doc)` gives the index of a
  * document, made on its first request (a fact of the document): one walk of the tree gives each
@@ -68,7 +77,7 @@ export class SecretIndex {
   #at: Map<ConfigNode, number> | undefined;
   /** By place in the walk: the node, its scope, and the hashes of its id's first and last three characters (`trigram`; 0 for a shorter id). */
   readonly #nodes: ConfigNode[] = [];
-  readonly #scopes: NodeScope[] = [];
+  readonly #scopes: Scope[] = [];
   readonly #heads: number[] = [];
   readonly #tails: number[] = [];
   /** By place in the walk: the place of the last line below a node with children (`#runOf`), -1 when it is not in the tree. */
@@ -109,12 +118,14 @@ export class SecretIndex {
     const tails = this.#tails;
     const byLine: ConfigNode[][] = [];
     const doc = this.#doc;
+    /** The last statement read as nested because its level is a guess. */
+    let guessed: ConfigNode | undefined;
     walkSecretScopes(
       doc.roots,
       (node, scope) => {
         places.set(node, nodes.length);
         nodes.push(node);
-        scopes.push(scope);
+        scopes.push(node === guessed ? { ...scope, guessed: true } : scope);
         const id = node.id;
         const short = id.length < 3;
         heads.push(node.type === 'virtual_root' || id === '' ? UNLISTED : short ? 0 : trigram(id, 0));
@@ -125,7 +136,11 @@ export class SecretIndex {
         else byLine[node.loc.startLine] = [node];
       },
       // only a command is ever placed by a guess (`uncertainTopLevel`)
-      (node) => node.type === 'command' && doc.uncertainTopLevel(node)
+      (node) => {
+        const guess = node.type === 'command' && doc.uncertainTopLevel(node);
+        if (guess) guessed = node;
+        return guess;
+      }
     );
     this.#at = places;
     this.#byLine = byLine;
@@ -137,7 +152,7 @@ export class SecretIndex {
     return this.#at?.get(node);
   }
 
-  #scopeOf(node: ConfigNode): NodeScope | undefined {
+  #scopeOf(node: ConfigNode): Scope | undefined {
     const at = this.#placeOf(node);
     return at === undefined ? undefined : this.#scopes[at];
   }
@@ -235,7 +250,7 @@ export class SecretIndex {
   #rawPieces(line: string, context: SecretLineContext, whole: boolean): readonly string[] {
     // the finder reads no secret on such a line (`lineSecrets`)
     if (!whole && context.snmp !== true && !mayHoldSecret(line)) return NO_WORDS;
-    const key = `${context.snmp === true ? 1 : 0}${context.nested === true ? 1 : 0}${whole ? 1 : 0}${line}`;
+    const key = `${context.snmp === true ? 1 : 0}${context.nested === true ? 1 : 0}${whole ? 1 : 0}${context.guessed === true ? 1 : 0}${line}`;
     let pieces = this.#textPieces.get(key);
     if (!pieces) {
       const secrets = lineSecrets(line, context, false, whole);
@@ -256,7 +271,7 @@ export class SecretIndex {
     const pieces = new Set<string>();
     if (node.type !== 'virtual_root') {
       const scope = this.#scopeOf(node);
-      const id = lineSecrets(node.id, idContextOf(scope));
+      const id = lineSecrets(node.id, idContextIn(scope));
       for (const p of piecesOfSpans(node.id, id.spans, id.whole)) pieces.add(p);
       this.#maskedIds.set(node, maskTextOf(node.id, id));
       const raw = node.rawText;
@@ -266,7 +281,7 @@ export class SecretIndex {
       const lines = trimmed !== node.id && !xml ? raw.split('\n') : undefined;
       if (lines) {
         // the node's raw lines in its own context: a default community name on them stays shown
-        const context = scopeContext(scope);
+        const context = contextIn(scope);
         const whole = scope?.whole === true;
         for (const line of lines) for (const p of this.#rawPieces(line, context, whole)) pieces.add(p);
       }
@@ -369,7 +384,7 @@ export class SecretIndex {
   /** `node.id` as `maskSecretText` masks it in the node's context. */
   #maskedIdText(node: ConfigNode): string {
     this.pieces(node);
-    return this.#maskedIds.get(node) ?? maskSecretText(node.id, scopeContext(this.#scopeOf(node)));
+    return this.#maskedIds.get(node) ?? maskSecretText(node.id, contextIn(this.#scopeOf(node)));
   }
 
   /** A node's id as the engine masks a result's `nodeId`: as a configuration line, then by the node's pieces. */
@@ -401,8 +416,8 @@ export class SecretIndex {
     const rawFits = fits(raw);
     const idFits = fits(node.id);
     // the text the offsets index; when that is unclear, both (fail closed)
-    if (rawFits || !idFits) spans.push(...lineSecrets(raw, scopeContext(scope), false, scope?.whole === true).spans);
-    if (idFits || !rawFits) spans.push(...lineSecrets(node.id, idContextOf(scope)).spans);
+    if (rawFits || !idFits) spans.push(...lineSecrets(raw, contextIn(scope), false, scope?.whole === true).spans);
+    if (idFits || !rawFits) spans.push(...lineSecrets(node.id, idContextIn(scope)).spans);
     const out: number[] = [];
     words.forEach((w, i) => {
       if (spans.some((s) => s.start < w.end && w.start < s.end)) out.push(i);
@@ -413,7 +428,7 @@ export class SecretIndex {
   /** Masks text of the engine's logs about `node`: its id as `maskedId`, other text as its lines and by its pieces. */
   maskForNode(node: ConfigNode, text: string): string {
     if (text === node.id) return this.maskedId(node);
-    const context = scopeContext(this.#scopeOf(node));
+    const context = contextIn(this.#scopeOf(node));
     return maskAnywhere(maskMessage(maskSecretText(text, context), this.pieces(node)));
   }
 
@@ -445,7 +460,7 @@ export class SecretIndex {
     }
     let ownId: string | undefined;
     if (!idNode && typeof result.nodeId === 'string') {
-      const read = lineSecrets(result.nodeId, scopeContext(this.#scopeOf(node)));
+      const read = lineSecrets(result.nodeId, contextIn(this.#scopeOf(node)));
       ownId = maskTextOf(result.nodeId, read);
       add(piecesOfSpans(result.nodeId, read.spans, read.whole));
     }

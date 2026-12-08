@@ -41,9 +41,9 @@ export const isXmlText = (raw: string): boolean => raw.trimStart().startsWith('<
  * Visits every node with its scope: whether it sits in an SNMP section, and
  * whether all of it is part of a secret value (below a bare secret keyword,
  * or cut from the source line of a secret's value). `mayBeNested`, asked of
- * each top-level statement not already read as nested, says whether it may
- * belong to the section before it; such a statement is read as nested (fail
- * closed), its body too.
+ * each top-level node not already read as nested, says whether it is a
+ * statement that may belong to the section before it; such a statement is
+ * read as nested (fail closed), its body too.
  */
 export const walkSecretScopes = (
   nodes: readonly ConfigNode[],
@@ -55,7 +55,7 @@ export const walkSecretScopes = (
     let afterLine = false;
     for (const node of list) {
       const inSnmp = snmp || (node.type !== 'comment' && SNMP_SECTION.test(node.id));
-      const here = nested || afterLine || (mayBeNested !== undefined && node.type !== 'comment' && node.type !== 'virtual_root' && mayBeNested(node));
+      const here = nested || afterLine || !!mayBeNested?.(node);
       visit(node, { snmp: inSnmp, whole, nested: here });
       if (!nested && node.type !== 'comment' && LINE_SECTION.test(node.id)) afterLine = true;
       if (node.children.length === 0) continue;

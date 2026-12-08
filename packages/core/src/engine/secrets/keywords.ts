@@ -272,7 +272,9 @@ export const SKIP_NONE: ReadonlySet<string> = new Set();
  * first, or after `no`): NX-OS `password strength-check`, `password secure-mode`,
  * `password prompt username`, AOS-CX `password complexity` (a context),
  * IOS `password encryption aes`. Any other word after them, a quoted word, or
- * the same words inside a section may be a password.
+ * the same words inside a section may be a password. The first, NX-OS
+ * `strength-check`, is the command also on a line nested only because its
+ * level is a guess (`SecretLineContext.guessed`).
  */
 export const PASSWORD_POLICIES: readonly string[] = ['strength-check', 'secure-mode', 'prompt username', 'complexity', 'encryption aes'];
 

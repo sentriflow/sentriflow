@@ -155,6 +155,43 @@ describe('nested passwords', () => {
     expect(banner.isTopLevel(policy) && !banner.uncertainTopLevel(policy)).toBe(true);
     expect(run(banner).find((r) => r.ruleId === 'ECHO-ID' && r.loc?.startLine === 4)?.nodeId).toBe('no password strength-check');
   });
+
+  test('NX-OS password strength-check keeps its words where its level is a guess', () => {
+    // without the vendor, `feature bgp` may take the statements after it: their level is a guess
+    const roots = new SchemaAwareParser({ vendor: getVendor('cisco-nxos') }).parse(
+      'hostname r1\nfeature bgp\n\nno password strength-check\npassword strength-check\npassword secure-mode\n'
+    );
+    const doc = ConfigDocument.of(roots);
+    const policies = doc.byFirstWord('no').concat(doc.byFirstWord('password'));
+    expect(policies.map((p) => doc.uncertainTopLevel(p))).toEqual([true, true, true]);
+    // the statements themselves, not the group of top-level commands that holds them
+    const results = run(roots).filter((r) => !r.nodeId.startsWith('virtual_root'));
+    for (const [line, id] of [
+      [3, 'no password strength-check'],
+      [4, 'password strength-check'],
+    ] as const) {
+      expect(results.filter((r) => r.loc?.startLine === line && r.ruleId !== 'ECHO-CHILDREN').map((r) => [r.ruleId, r.nodeId, r.message])).toEqual([
+        ['ECHO-ID', id, `${id} [${id.split(' ').join('|')}]`],
+        ['ECHO-LAST', id, 'strength-check'],
+      ]);
+    }
+    // the rule is for that command alone: another policy word at a guessed level is still read as a password
+    expect(showing(results, 'secure-mode')).toEqual([]);
+    // with the vendor, after a block that may hold statements
+    const withVendor = run(parse('cisco-nxos', 'vlan 10\nno password strength-check\n'));
+    expect(withVendor.find((r) => r.ruleId === 'ECHO-ID' && r.nodeId.startsWith('no '))?.nodeId).toBe('no password strength-check');
+  });
+
+  test('NX-OS passwords and password hashes where the level is a guess stay masked', () => {
+    const text = 'hostname r1\nfeature bgp\n\npassword Sx5Tg7Yh2Uj\nusername u password 5 $5$Sx3Kd9Lq2Wz$Hd8Fk2Lm9Qp role network-admin\n';
+    const vendorless = new SchemaAwareParser({ vendor: getVendor('cisco-nxos') }).parse(text);
+    for (const results of [run(vendorless), run(parse('cisco-nxos', text))]) {
+      for (const secret of ['Sx5Tg7Yh2Uj', 'Sx3Kd9Lq2Wz', 'Hd8Fk2Lm9Qp']) expect(showing(results, secret)).toEqual([]);
+      const ids = results.filter((r) => r.ruleId === 'ECHO-ID' && !r.nodeId.startsWith('virtual_root')).map((r) => r.nodeId);
+      expect(ids).toContain('password ****');
+      expect(ids).toContain('username u password 5 ****');
+    }
+  });
 });
 
 describe('echoed values and sections that list their children', () => {
