@@ -167,8 +167,11 @@ describe('SARIF Code Scanning readiness', () => {
     expect(where('    "Kk2Pp3"Qx;', '"****"****')).toBe('"****');
     // a string that stands as a word of its own is read one way: the words masked and the rest kept
     expect(where('    secret "$9$Kk2Pp3Qx"; ## SECRET-DATA', 'secret ****')).toBe('secret "****"; ## ****');
-    // a line whose node id is masked from its start is a secret whole
+    // a line whose node id is masked from its start, word for word, is a secret whole
     expect(where('    Kk2Pp3Qx;', '****')).toBe('****');
+    expect(where('    public Kk2Pp3Qx;', '**** ****')).toBe('****');
+    // such a node id that is not the line (the last words of a `set` line) leaves the line to its words
+    expect(where('set snmp community public authorization read-only', '**** ****')).toBe('set snmp community public authorization read-only');
     // without a quote, the words masked and the rest kept
     expect(where('snmp-server community Kk2Pp3Qx RO', 'snmp-server community ****')).toBe('snmp-server community **** RO');
     expect(where('    community Kk2Pp3Qx {', 'community ****')).toBe('community **** {');

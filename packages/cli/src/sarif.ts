@@ -193,6 +193,9 @@ function fingerprintLine(lineText: string, nodeId: string): string {
   const raw = normaliseText(lineText);
   const shown = normaliseText(nodeId.slice(0, at));
   if (!raw.startsWith(shown)) return line;
+  // a node id masked from its start is the line, all of it a secret, when it has as many words; any other
+  // (the last words of a `set` line, a name a rule made) does not say where on the line its secret stands
+  if (shown === '' && !quoted && normaliseText(nodeId).split(' ').length !== raw.split(' ').length) return line;
   const snmp = normaliseText(maskSecretWords(lineText, { snmp: true }));
   if (!quoted) return snmp.includes(SECRET_MASK) ? snmp : normaliseText(`${shown} ${SECRET_MASK}`);
   return maskedByAll(raw, [line, snmp], raw[shown.length] === ' ' ? shown.length + 1 : shown.length);
