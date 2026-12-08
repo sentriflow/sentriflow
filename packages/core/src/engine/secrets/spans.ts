@@ -3,7 +3,7 @@
 // The finder: where the secret values of a line are, and the spans they make.
 
 import { type Token, type Tokenizer, asciiLower, hasQuoteInWord, tokenize, tokenizeOpeningEveryQuote } from './tokens';
-import { AUTH_ALGORITHMS, BLOBS, BLOB_HINT, CDATA_CLOSE, CDATA_OPEN, COMMUNITY_OPTIONS, FHRP, KEY_NOT_SECRET, MIN_NUMBER_PIECE, MIN_PIECE, MODES_WITHOUT_SECRET, NETLOGIN_OPTIONS, OPTION_WORD, PASSPHRASE_POLICY, PASSWORD_POLICIES, PEM_ARMOR, PIECE_SPLIT, PRIV_ALGORITHMS, ROUTEROS_VERBS, SECRET_HINT, SKIP_ALWAYS, SKIP_AOS_PASSWORD, SKIP_AOS_PASSWORD_BEFORE, SKIP_IKE, SKIP_NONE, SKIP_PAIRS, SKIP_TEXT, SKIP_VRP_COMMUNITY, SNMP_ACCESS, SNMP_HOST_FLAGS, SNMP_HOST_NO_SECRET, SNMP_HOST_OPTIONS, STORAGE_WORDS, URL_PASSWORD, VOSS_SNMP_ALGORITHMS, WHOLE_BLOBS, XML_SECRET, isCommunityWord, isDefaultCommunity, isKeyword, isModeWord, isNumber, isSecretSetting, isSnmpWord } from './keywords';
+import { AUTH_ALGORITHMS, BLOBS, BLOB_HINT, CDATA_CLOSE, CDATA_OPEN, CHAR_CLASS, COMMUNITY_OPTIONS, FHRP, KEY_NOT_SECRET, MIN_NUMBER_PIECE, MIN_PIECE, MODES_WITHOUT_SECRET, NETLOGIN_OPTIONS, OPTION_WORD, PASSPHRASE_POLICY, PASSWORD_POLICIES, PEM_ARMOR, PIECE_SPLIT, PRIV_ALGORITHMS, ROUTEROS_VERBS, SECRET_HINT, SKIP_ALWAYS, SKIP_AOS_PASSWORD, SKIP_AOS_PASSWORD_BEFORE, SKIP_IKE, SKIP_NONE, SKIP_PAIRS, SKIP_TEXT, SKIP_VRP_COMMUNITY, SNMP_ACCESS, SNMP_HOST_FLAGS, SNMP_HOST_NO_SECRET, SNMP_HOST_OPTIONS, STORAGE_WORDS, URL_PASSWORD, VOSS_SNMP_ALGORITHMS, WHOLE_BLOBS, XML_SECRET, isCommunityWord, isDefaultCommunity, isKeyword, isModeWord, isNumber, isSecretSetting, isSnmpWord } from './keywords';
 
 /**
  * Context of a line: whether it sits in an SNMP section
@@ -554,6 +554,11 @@ export interface SecretSpan {
    */
   later?: true;
   /**
+   * The span is a piece of a line that is all part of another secret's value (`SecretLineContext.whole`):
+   * the line's words count whole for the pieces of a message, also as they read with their quotes removed.
+   */
+  whole?: true;
+  /**
    * The end of what the word projection also hides beyond `end`: the Junos `## SECRET-DATA` marker
    * behind a value (its words, not `##`), the closing tag a blob pattern runs over (`$1$...</phash>`).
    * Not part of the secret, so the span stops at `end`.
@@ -741,27 +746,87 @@ export const pieceTexts = (line: string): ((start: number, end: number) => strin
   };
 };
 
-/** A run of characters between the characters that separate the pieces of a value (`PIECE_SPLIT`). */
-const PIECE_RUN = new RegExp(PIECE_SPLIT.source.replace('[', '[^'), 'g');
+/** Whether the character at `i` separates the pieces of a value (`PIECE_SPLIT`). */
+export const isSeparatorAt = (text: string, i: number): boolean => {
+  const code = text.charCodeAt(i);
+  return code < 128 ? CHAR_CLASS[code] === 1 : /\s/.test(text[i] ?? '');
+};
+
+const isNameCharAt = (text: string, i: number): boolean => {
+  const code = text.charCodeAt(i);
+  return code < 128 && CHAR_CLASS[code] === 2;
+};
+
+/** A word that starts or ends with punctuation (`s3cret.`). */
+const PUNCTUATION = /^[.:!?/]|[.:!?/]$/;
+
+/** Where `maskPieces` masks `text`: ranges in order, not overlapping. */
+export const pieceSpans = (text: string, pieces: ReadonlySet<string>): Array<[number, number]> => {
+  if (pieces.size === 0 || text === '') return [];
+  const lower = asciiLower(text);
+  const spans: Array<[number, number]> = [];
+  let s = 0;
+  while (s < lower.length) {
+    while (s < lower.length && isSeparatorAt(lower, s)) s++;
+    if (s >= lower.length) break;
+    let e = s;
+    let name = true;
+    while (e < lower.length && !isSeparatorAt(lower, e)) {
+      if (name && !isNameCharAt(lower, e)) name = false;
+      e++;
+    }
+    const segment = lower.slice(s, e);
+    if (pieces.has(segment)) {
+      spans.push([s, e]);
+      s = e;
+      continue;
+    }
+    if (name) {
+      // A word of name characters only: it is its own single run
+      s = e;
+      continue;
+    }
+    const trimmed = PUNCTUATION.test(segment) ? segment.replace(/^[.:!?/]+|[.:!?/]+$/g, '') : segment;
+    if (trimmed !== segment && trimmed !== '' && pieces.has(trimmed)) {
+      const at = s + segment.indexOf(trimmed);
+      spans.push([at, at + trimmed.length]);
+    } else {
+      // Each part of a word of values joined with `|`, else the runs of name characters inside it
+      // (`community s3cret.` -> `s3cret`)
+      let p = s;
+      while (p < e) {
+        let end = p;
+        while (end < e && lower.charCodeAt(end) !== 124) end++;
+        if (end > p && end - p < e - s && pieces.has(lower.slice(p, end))) {
+          spans.push([p, end]);
+        } else {
+          let r = p;
+          while (r < end) {
+            while (r < end && !isNameCharAt(lower, r)) r++;
+            let q = r;
+            while (q < end && isNameCharAt(lower, q)) q++;
+            if (q > r && pieces.has(lower.slice(r, q))) spans.push([r, q]);
+            r = q;
+          }
+        }
+        p = end + 1;
+      }
+    }
+    s = e;
+  }
+  return spans;
+};
 
 /**
  * A line that is all part of another secret's value and has no secret keyword of its own
- * (`SecretLineContext.whole`): each piece of it long enough to be a secret, where it stands (as a message
- * is masked by it: not `ro`, not a keyword, not PEM armour). The separators between them stay
- * (`<****> ****"; ## ****`).
+ * (`SecretLineContext.whole`): each piece of it long enough to be a secret (not `ro`, not a keyword, not
+ * PEM armour), also of its words read without their quotes, where a message is masked by it
+ * (`pieceSpans`). The separators between them stay (`<****> ****"; ## ****`).
  */
 const wholeSpans = (line: string): SecretSpan[] => {
-  const text = line.includes('-----') ? line.replace(PEM_ARMOR, (m) => ' '.repeat(m.length)) : line;
-  const spans: SecretSpan[] = [];
-  for (const m of text.matchAll(PIECE_RUN)) {
-    const pieces = new Set<string>();
-    addPieces(m[0], pieces, false);
-    if (pieces.size === 0) continue;
-    const start = m.index;
-    const end = start + m[0].length;
-    spans.push({ start, end, kind: isBlobValue(line, start, end, -1) ? 'blob' : 'value' });
-  }
-  return spans;
+  const pieces = new Set<string>();
+  addPieces(line.replace(PEM_ARMOR, ' '), pieces, false);
+  return pieceSpans(line, pieces).map(([start, end]) => ({ start, end, kind: isBlobValue(line, start, end, -1) ? 'blob' : 'value', whole: true }));
 };
 
 /** Whether `line` holds a secret value, in either reading of a quote inside a word. */
@@ -870,6 +935,7 @@ const joinSpans = (found: readonly SecretSpan[], values: readonly SecretSpan[]):
     if (group.some((s) => s.earlier)) span.earlier = true;
     if (group.some((s) => s.word)) span.word = true;
     if (group.every((s) => s.later)) span.later = true;
+    if (group.some((s) => s.whole)) span.whole = true;
     const tail = Math.max(...group.map((s) => s.tail ?? 0));
     if (tail > end) span.tail = tail;
     out.push(span);
@@ -897,6 +963,8 @@ interface Reading {
    * the line in length, and this maps an offset in it to one in the line.
    */
   fromOnly?: (at: number) => number;
+  /** A view of the line read for what the line's own readings miss (`readingsOf`). */
+  view?: true;
 }
 
 /** The lexer's reading of the line as written: the one the config sanitiser keeps to. */
@@ -910,7 +978,8 @@ const lexerReading = (line: string): Reading[] => [{ text: line, everyQuote: fal
  */
 const secretsIn = (line: string, context: SecretLineContext, readings: readonly Reading[], firstOnly: boolean, whole: boolean): LineSecrets => {
   const found = readings.map((reading) => readingSecrets(line, reading, context, firstOnly || reading.fromOnly !== undefined));
-  const rest = whole && found.some((r) => !r.any) ? wholeSpans(line) : [];
+  // the views of the line (`Reading.view`) find what the line's own readings do, or less
+  const rest = whole && found.some((r, i) => !r.any && readings[i]?.view !== true && readings[i]?.fromOnly === undefined) ? wholeSpans(line) : [];
   // `joinSpans` joins the spans of readings that overlap
   const values =
     found.length === 1 && rest.length === 0
@@ -921,6 +990,7 @@ const secretsIn = (line: string, context: SecretLineContext, readings: readonly 
     const at = r.from < 0 ? -1 : (readings[i]?.fromOnly?.(r.from) ?? r.from);
     if (at >= 0 && (from < 0 || at < from)) from = at;
   }
+  if (values.length === 0 && !hasPatternHint(line)) return { spans: [], from };
   return { spans: spansWith(line, values), from };
 };
 
@@ -1005,7 +1075,7 @@ const readingsOf = (line: string, context: SecretLineContext): Reading[] => {
     if (unclosed) {
       // PEM armour, which a quoted value held as one word, is no word of a value
       const blank = line.replace(/["']/g, ' ');
-      readings.push({ text: blank.includes('-----') ? blank.replace(PEM_ARMOR, (m) => ' '.repeat(m.length)) : blank, everyQuote: false });
+      readings.push({ text: blank.includes('-----') ? blank.replace(PEM_ARMOR, (m) => ' '.repeat(m.length)) : blank, everyQuote: false, view: true });
     }
   }
   return readings;
@@ -1031,7 +1101,13 @@ export interface LineSecrets {
  * masks a default community name); a node's source line is read so, in its own context.
  */
 export const lineSecrets = (line: string, context: SecretLineContext = {}, firstOnly = false, whole = context.whole === true): LineSecrets =>
-  secretsIn(line, context, readingsOf(line, context), firstOnly, whole);
+  // no reading finds a value without a secret word (or an SNMP context), and no pattern without its hint
+  !whole && context.snmp !== true && !SECRET_HINT.test(line) && !hasPatternHint(line)
+    ? { spans: [], from: -1 }
+    : secretsIn(line, context, readingsOf(line, context), firstOnly, whole);
+
+/** `line` may hold a URL password, an XML element or a blob (what `spansWith` finds without a value). */
+const hasPatternHint = (line: string): boolean => line.includes('://') || line.includes('</') || BLOB_HINT.test(line);
 
 /**
  * Every secret of a line, in line order, not overlapping: the words of each
@@ -1047,8 +1123,8 @@ export const secretSpans = (line: string, context: SecretLineContext = {}): Secr
 /**
  * `secretSpans` with the keyword values `values`. A blob that overlaps a span joins it: the span starts
  * where the blob does when that is earlier (`$1$...-ftp://u:<pw>@h`, `$1$...</description><phash>`) and
- * ends where the blob does when that is later (`$9$...-----BEGIN`), except over a closing tag, which is a
- * `tail` (`<phash>$1$...</phash>`).
+ * ends where the blob does when that is later (`$9$...-----BEGIN`), except over the closing tag of an XML
+ * element whose text it is, which is a `tail` (`<phash>$1$...</phash>`).
  */
 const spansWith = (line: string, values: readonly SecretSpan[]): SecretSpan[] => {
   const found = withoutOverlaps([...urlSpans(line), ...xmlSpans(line)], []);
@@ -1067,8 +1143,9 @@ const spansWith = (line: string, values: readonly SecretSpan[]): SecretSpan[] =>
     if (!span || span.start >= blob.end || span === blob) continue;
     if (blob.start < span.start) span.start = blob.start;
     if (blob.end <= span.end) continue;
-    // a closing tag the blob runs over is a trailer; any other text it runs over is the blob's own
-    if (line.startsWith('</', span.end)) {
+    // the closing tag of the element whose text the blob is runs over is a trailer; any other text it
+    // runs over is the blob's own
+    if (span.kind === 'xml' && line.startsWith('</', span.end)) {
       if (blob.end > (span.tail ?? span.end)) span.tail = blob.end;
     } else {
       span.end = blob.end;
@@ -1094,6 +1171,7 @@ const joinOverlaps = (spans: readonly SecretSpan[]): SecretSpan[] => {
     else delete last.tail;
     if (span.earlier) last.earlier = true;
     if (span.word) last.word = true;
+    if (span.whole) last.whole = true;
     if (!span.later) delete last.later;
   }
   return out;

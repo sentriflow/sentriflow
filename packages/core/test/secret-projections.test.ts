@@ -9,7 +9,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Glob } from 'bun';
-import { SchemaAwareParser, getVendor, isValidVendor } from '../src';
+import { RuleEngine, SchemaAwareParser, getVendor, isValidVendor, type IRule } from '../src';
 import type { SecretLineContext } from '../src';
 import { EVERY_QUOTE_READING, LEXER_READING, type SecretSpan, secretSpans } from '../src/engine/secrets/spans';
 import { lineSecretContexts, nestedSecretLines } from '../src/engine/secrets/contexts';
@@ -316,6 +316,27 @@ describe('a line that is all part of another secret is masked on every line proj
         }
       }
     }
+  });
+
+  test('its words count whole for a message, also as the parser reads them without their quotes', () => {
+    const ECHO: IRule = {
+      id: 'T-ECHO-QUOTE',
+      metadata: { level: 'warning', obu: 'test', owner: 'test' },
+      check: (node) => ({ passed: false, message: `${node.id} [${node.params.join('|')}]`, ruleId: 'T-ECHO-QUOTE', nodeId: node.id, level: 'warning', loc: node.loc }),
+    };
+    for (const value of ['"Sx4Rt8"Vb2Nz;', 'Sx4Rt8"Vb2Nz w";', "Sx4Rt8'Vb2Nz;"]) {
+      const text = `system {\n    radius-server {\n        secret {\n            ${value}\n        }\n    }\n}\n`;
+      const nodes = new SchemaAwareParser({ vendor: getVendor('juniper-junos') }).parse(text);
+      for (const r of new RuleEngine().run(nodes, [ECHO])) {
+        for (const out of [r.message, r.nodeId]) expect([value, out.includes('Sx4Rt8'), out.includes('Vb2Nz')]).toEqual([value, false, false]);
+      }
+    }
+  });
+
+  test('a blob that runs over a closing tag and on is masked to its end', () => {
+    const line = '            %^%#Sx4Rt8Vb2Nz%^%#</password>sha';
+    const spans = secretSpans(line, { whole: true });
+    expect(spans.some((s) => s.start <= line.indexOf('%^%#') && s.end === line.length)).toBe(true);
   });
 
   test('without that context the line is no secret: the tree gives it', () => {

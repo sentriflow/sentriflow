@@ -4,7 +4,7 @@
 
 import type { RuleResult } from '../../types/IRule';
 import type { ConfigNode } from '../../types/ConfigNode';
-import { lineSecrets } from './spans';
+import { type SecretLineContext, lineSecrets } from './spans';
 import { type NodeScope, contextOf, idContextOf, isXmlText, walkSecretScopes } from './contexts';
 import { maskAnywhere, maskMessage, maskPieces, maskSecretText, maskTextOf, spanPieces } from './project';
 
@@ -62,6 +62,19 @@ export class ResultMasker {
     return this.byLine?.get(line) ?? [];
   }
 
+  /** Secret words of a source line in a context, by line: the nodes cut from one line share it. */
+  private readonly piecesByLine = new Map<string, readonly string[]>();
+
+  private linePieces(line: string, context: SecretLineContext, whole: boolean): readonly string[] {
+    const key = `${context.snmp === true ? 1 : 0}${context.nested === true ? 1 : 0}${whole ? 1 : 0}${line}`;
+    let pieces = this.piecesByLine.get(key);
+    if (!pieces) {
+      pieces = spanPieces(line, lineSecrets(line, context, false, whole).spans);
+      this.piecesByLine.set(key, pieces);
+    }
+    return pieces;
+  }
+
   /** Secret words of a node's own line (its id and raw text). */
   private piecesOf(node: ConfigNode): ReadonlySet<string> {
     const cached = this.piecesByNode.get(node);
@@ -77,7 +90,7 @@ export class ResultMasker {
         // the node's source lines in their own context: a default community name on them stays shown
         const context = contextOf(scope);
         const whole = scope?.whole === true;
-        for (const line of raw.split('\n')) for (const p of spanPieces(line, lineSecrets(line, context, false, whole).spans)) pieces.add(p);
+        for (const line of raw.split('\n')) for (const p of this.linePieces(line, context, whole)) pieces.add(p);
       }
     }
     this.piecesByNode.set(node, pieces);

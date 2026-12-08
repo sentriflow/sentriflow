@@ -24,8 +24,8 @@
 
 import { quotedStrings } from '../../parser/lexLine';
 import { asciiLower } from './tokens';
-import { BLOBS, BLOB_HINT, CHAR_CLASS, PIECE_SPLIT, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET } from './keywords';
-import { type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, isXmlSecret, lineSecrets, patternSpans, pieceTexts } from './spans';
+import { BLOBS, BLOB_HINT, PEM_ARMOR, PIECE_SPLIT, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET } from './keywords';
+import { type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, isSeparatorAt, isXmlSecret, lineSecrets, patternSpans, pieceSpans, pieceTexts } from './spans';
 
 /** Replaces a secret value in messages and node ids. */
 export const SECRET_MASK = '****';
@@ -162,16 +162,6 @@ const shown = (param: string): string => (param === '' || /\s/.test(param) ? `"$
 export const maskSecretParams = (params: readonly string[], from: number): string =>
   [...params.slice(0, from).map(shown), SECRET_MASK].join(' ');
 
-const isSeparatorAt = (text: string, i: number): boolean => {
-  const code = text.charCodeAt(i);
-  return code < 128 ? CHAR_CLASS[code] === 1 : /\s/.test(text[i] ?? '');
-};
-
-const isNameCharAt = (text: string, i: number): boolean => {
-  const code = text.charCodeAt(i);
-  return code < 128 && CHAR_CLASS[code] === 2;
-};
-
 /**
  * The secret words of a line's spans, lower case, for masking a message by
  * them: each piece of a span's text long enough to be a secret and not a
@@ -192,11 +182,11 @@ export function spanPieces(line: string, spans: readonly SecretSpan[]): string[]
   }
   // a URL password, XML element or blob a span holds is a piece of its own too (`password=ftp://u:<pw>@h/`)
   if (spans.length > 0) for (const span of patternSpans(line)) addPieces(line.slice(span.start, span.end), pieces, true);
+  // a line that is all part of another secret's value: its words whole, also without their quotes, as a
+  // parameter prints them (`"Ab12"Cd34` is `Ab12Cd34`)
+  if (spans.some((span) => span.whole === true)) addPieces(line.replace(PEM_ARMOR, ' '), pieces, false);
   return [...pieces];
 }
-
-/** A word that starts or ends with punctuation (`s3cret.`). */
-const PUNCTUATION = /^[.:!?/]|[.:!?/]$/;
 
 /**
  * `text` with every listed piece masked where it stands as a whole word
@@ -215,63 +205,6 @@ const maskSpans = (text: string, spans: ReadonlyArray<readonly [number, number]>
     last = b;
   }
   return out + text.slice(last);
-};
-
-/** Where `maskPieces` masks `text`: ranges in order, not overlapping. */
-const pieceSpans = (text: string, pieces: ReadonlySet<string>): Array<[number, number]> => {
-  if (pieces.size === 0 || text === '') return [];
-  const lower = asciiLower(text);
-  const spans: Array<[number, number]> = [];
-  let s = 0;
-  while (s < lower.length) {
-    while (s < lower.length && isSeparatorAt(lower, s)) s++;
-    if (s >= lower.length) break;
-    let e = s;
-    let name = true;
-    while (e < lower.length && !isSeparatorAt(lower, e)) {
-      if (name && !isNameCharAt(lower, e)) name = false;
-      e++;
-    }
-    const segment = lower.slice(s, e);
-    if (pieces.has(segment)) {
-      spans.push([s, e]);
-      s = e;
-      continue;
-    }
-    if (name) {
-      // A word of name characters only: it is its own single run
-      s = e;
-      continue;
-    }
-    const trimmed = PUNCTUATION.test(segment) ? segment.replace(/^[.:!?/]+|[.:!?/]+$/g, '') : segment;
-    if (trimmed !== segment && trimmed !== '' && pieces.has(trimmed)) {
-      const at = s + segment.indexOf(trimmed);
-      spans.push([at, at + trimmed.length]);
-    } else {
-      // Each part of a word of values joined with `|`, else the runs of name characters inside it
-      // (`community s3cret.` -> `s3cret`)
-      let p = s;
-      while (p < e) {
-        let end = p;
-        while (end < e && lower.charCodeAt(end) !== 124) end++;
-        if (end > p && end - p < e - s && pieces.has(lower.slice(p, end))) {
-          spans.push([p, end]);
-        } else {
-          let r = p;
-          while (r < end) {
-            while (r < end && !isNameCharAt(lower, r)) r++;
-            let q = r;
-            while (q < end && isNameCharAt(lower, q)) q++;
-            if (q > r && pieces.has(lower.slice(r, q))) spans.push([r, q]);
-            r = q;
-          }
-        }
-        p = end + 1;
-      }
-    }
-    s = e;
-  }
-  return spans;
 };
 
 /** Whether the text inside a quoted string is made only of `pieces` (ignoring case). */
