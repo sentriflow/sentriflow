@@ -25,7 +25,7 @@ export const textOf = (node: ConfigNode): string => node.id.trim().replace(/\s+/
 /** Words of a statement, lower-cased, quotes removed. */
 export const wordsOf = (node: ConfigNode): string[] => node.params.map((p) => p.toLowerCase());
 
-export const passAt = (ruleId: string, node: ConfigNode, message: string, context?: Context): RuleResult => ({
+export const passAt = (ruleId: string, node: ConfigNode, message: string, context: Context | undefined): RuleResult => ({
   passed: true,
   message,
   ruleId,
@@ -49,7 +49,7 @@ export const failAt = (ruleId: string, at: ConfigNode, message: string, level: L
  * absent. The anchor is often the first statement, which can be a credential
  * line, so its nodeId is masked.
  */
-export const failAbsent = (ruleId: string, anchor: ConfigNode, message: string, level: Level, context?: Context): RuleResult => ({
+export const failAbsent = (ruleId: string, anchor: ConfigNode, message: string, level: Level, context: Context | undefined): RuleResult => ({
   ...failAt(ruleId, anchor, message, level),
   nodeId: maskSecretLine(anchor, context),
   absent: true,

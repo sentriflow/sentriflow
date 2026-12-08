@@ -183,17 +183,17 @@ const credentialsShown = (statements: ConfigNode[]): boolean => {
  */
 const passwordCheck = (id: string, kind: 'manager' | 'operator', level: RuleResult['level']) => {
   const shown = new RegExp(`^(?:encrypted-)?password ${kind}(?: |$)`);
-  return configWide('aosswitch', (all, anchor) => {
+  return configWide('aosswitch', (all, anchor, context: Context) => {
     const statements = unindentedLines(all);
     if (!credentialsShown(statements)) return [];
     const found = statements.find((s) => shown.test(textOf(s)));
     // Anchored at the first statement: the core masks the word after `encrypted-password` in a message.
-    if (found) return passAt(id, anchor, `${kind === 'manager' ? 'Manager' : 'Operator'} password is configured.`);
+    if (found) return passAt(id, anchor, `${kind === 'manager' ? 'Manager' : 'Operator'} password is configured.`, context);
     return failAbsent(
       id,
       anchor,
       `No ${kind} password is configured, although "include-credentials" makes the configuration show the passwords that are set. Set one with "password ${kind}".`,
-      level
+      level, context
     );
   });
 };
@@ -264,7 +264,7 @@ export const AosSwitchSshEnabled: IRule = {
     },
   },
   scope: 'config',
-  check: configWide('aosswitch', (statements, anchor) => {
+  check: configWide('aosswitch', (statements, anchor, context: Context) => {
     const disabled = statements.find((s) => textOf(s) === 'no ip ssh');
     if (disabled) {
       return failAt(
@@ -274,7 +274,7 @@ export const AosSwitchSshEnabled: IRule = {
         'error'
       );
     }
-    return passAt('AOSSW-SEC-003', anchor, 'SSH server is on (the AOS-Switch default).');
+    return passAt('AOSSW-SEC-003', anchor, 'SSH server is on (the AOS-Switch default).', context);
   }),
 };
 
@@ -462,7 +462,7 @@ export const AosSwitchConsoleTimeout: IRule = {
     const inForce = [...last.values()].filter((t) => t.inForce);
     const chosen = inForce[inForce.length - 1] ?? undefined;
     if (chosen) {
-      return passAt('AOSSW-MGMT-002', chosen.statement, `A console timeout is configured ("${textOf(chosen.statement)}").`);
+      return passAt('AOSSW-MGMT-002', chosen.statement, `A console timeout is configured ("${textOf(chosen.statement)}").`, context);
     }
     if (lastLine) {
       return failAt(
@@ -476,7 +476,7 @@ export const AosSwitchConsoleTimeout: IRule = {
       'AOSSW-MGMT-002',
       anchor,
       'No console timeout is configured ("console inactivity-timer" or "console idle-timeout"), so an idle console session may stay open. Set "console inactivity-timer 5".',
-      'warning'
+      'warning', context
     );
   },
 };
@@ -514,23 +514,23 @@ export const AosSwitchTimesync: IRule = {
       'Configure a time server: "sntp server priority 1 <address>" with "timesync sntp" and "sntp unicast", or "ntp server <address>".',
   },
   scope: 'config',
-  check: configWide('aosswitch', (statements, anchor) => {
+  check: configWide('aosswitch', (statements, anchor, context: Context) => {
     // The parser nests the unindented lines after a top-level block such as
     // `timesync ntp` (`ntp server`, `ip timep`) under it, so read one level down.
     const lines = statements.flatMap((s) => [s, ...s.children]);
     const server = lines.find((s) => NTP_SERVER.test(textOf(s)) || SNTP_SERVER.test(textOf(s)));
-    if (server) return passAt('AOSSW-TIME-001', server, 'Time server is configured.');
+    if (server) return passAt('AOSSW-TIME-001', server, 'Time server is configured.', context);
     const sntpMode = statements.some((s) => textOf(s) === 'timesync sntp')
       ? statements.find((s) => SNTP_LEARNED_MODE.test(textOf(s)))
       : undefined;
-    if (sntpMode) return passAt('AOSSW-TIME-001', sntpMode, 'SNTP learns its time server by DHCP or broadcast.');
+    if (sntpMode) return passAt('AOSSW-TIME-001', sntpMode, 'SNTP learns its time server by DHCP or broadcast.', context);
     const timep = lines.find((s) => TIMEP.test(textOf(s)));
-    if (timep) return passAt('AOSSW-TIME-001', timep, 'TimeP time synchronization is configured.');
+    if (timep) return passAt('AOSSW-TIME-001', timep, 'TimeP time synchronization is configured.', context);
     return failAbsent(
       'AOSSW-TIME-001',
       anchor,
       'No time server is configured ("ntp server <address>" or "sntp server priority <n> <address>").',
-      'warning'
+      'warning', context
     );
   }),
 };
@@ -562,9 +562,9 @@ export const HttpDisabled: IRule = {
     tags: generalTags('cleartext', 'web-management'),
   },
   scope: 'config',
-  check: configWide('aosswitch', (statements, anchor) => {
+  check: configWide('aosswitch', (statements, anchor, context: Context) => {
     const disabled = statements.find((s) => ['no web-management', 'no web-management plaintext'].includes(textOf(s)));
-    if (disabled) return passAt('ARU-HTTP-001', disabled, 'Plaintext web management (HTTP) is disabled.');
+    if (disabled) return passAt('ARU-HTTP-001', disabled, 'Plaintext web management (HTTP) is disabled.', context);
     const enabled = statements.find((s) => textOf(s) === 'web-management' || textOf(s) === 'web-management plaintext');
     if (enabled) {
       return failAt('ARU-HTTP-001', enabled, 'Plaintext web management (HTTP) is enabled. Disable it and use HTTPS only.', 'warning');
@@ -573,7 +573,7 @@ export const HttpDisabled: IRule = {
       'ARU-HTTP-001',
       anchor,
       'Plaintext web management (HTTP, port 80) is enabled by default; the configuration does not disable it. Use "no web-management plaintext" and HTTPS.',
-      'warning'
+      'warning', context
     );
   }),
 };
