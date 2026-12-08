@@ -708,6 +708,23 @@ describe('access words are skipped once, before the community name', () => {
     expect(maskSecretWords('configure snmp add community readonly')).toBe(`configure snmp add community ${M}`);
   });
 
+  test('a word after the EXOS access word that starts a value of its own is that value\'s keyword', () => {
+    const value = 'sxk3j8h2g5d';
+    for (const form of ['password', 'key', 'secret', 'community', 'auth md5', 'encrypted', 'encrypted password', 'encrypted 7', 'encrypted encrypted']) {
+      for (const access of ['readonly', 'readwrite']) {
+        const line = `configure snmp add community ${access} ${form} ${value}`;
+        expect({ line, words: maskSecretWords(line).includes(value) }).toEqual({ line, words: false });
+        expect({ line, spans: secretSpans(line).some((s) => line.slice(s.start, s.end).includes(value)) }).toEqual({ line, spans: true });
+        for (const keepText of [false, true]) {
+          expect({ line, keepText, shown: sanitizeConfig(`${line}\n`, { vendorId: 'extreme-exos', keepText }).text.includes(value) }).toEqual({ line, keepText, shown: false });
+        }
+        expect(JSON.stringify(new RuleEngine().run(parse('extreme-exos', `${line}\n`), [echo]))).not.toContain(value);
+      }
+    }
+    // the keyword stays a word of the line, as in 0.18.0
+    expect(maskSecretWords(`configure snmp add community readonly password ${value}`)).toBe(`configure snmp add community ${M} password ${M}`);
+  });
+
   test('the engine masks a VRP community named like its access word', () => {
     const text = JSON.stringify(
       new RuleEngine().run(parse('huawei-vrp', 'snmp-agent community read read acl 2001\nsnmp-agent community "read" acl 2001\n'), [echo])

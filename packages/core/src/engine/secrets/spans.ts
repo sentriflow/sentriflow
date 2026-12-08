@@ -90,9 +90,8 @@ interface LineScan {
   before: number;
   /**
    * Set by `valueAfter`: the value follows an access word that was the value before these rules (EXOS
-   * `community readonly [encrypted] <v>`). It was then read as a word after that value, shown only as an
-   * option word (`public`, not `Private`), or after `encrypted` as that keyword's value, a secret: it is
-   * read so again.
+   * `community readonly <v>`). It was then read as a word after that value, shown only as an option word, so
+   * it is shown as a default name only where it reads as one (`public`, not `Private`).
    */
   access: boolean;
 }
@@ -220,12 +219,13 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     const looseVrp = first === 'snmp-agent' || (i === 0 && snmp === true);
     looseSkip = looseVrp ? SKIP_VRP_COMMUNITY : SKIP_NONE;
     looseStorage = looseVrp;
-    // EXOS `configure snmp add|delete community readonly|readwrite [encrypted] <v>`: the community follows the
-    // access word, which was read as the value before and stays masked with it
+    // EXOS `configure snmp add|delete community readonly|readwrite <v>`: the community follows the access word,
+    // which was read as the value before and stays masked with it. A word there that starts a value of its own
+    // (`readonly password <v>`, `readonly encrypted <v>`) is that value's keyword, read as before this rule.
     const verb = tokens[i - 1]?.word;
-    if ((nextWord === 'readonly' || nextWord === 'readwrite') && (verb === 'add' || verb === 'delete') && tokens[i - 2]?.word === 'snmp' && i + 2 < tokens.length) {
+    if (!inner && (nextWord === 'readonly' || nextWord === 'readwrite') && (verb === 'add' || verb === 'delete') && tokens[i - 2]?.word === 'snmp' && i + 2 < tokens.length && !startsValue(scan, i + 2)) {
       access = i + 1;
-      from = tokens[i + 2]?.word === 'encrypted' && i + 3 < tokens.length ? i + 3 : i + 2;
+      from = i + 2;
     }
   } else if (word === 'encrypted') {
     // EXOS `create account admin NAME encrypted <v>`; not PEM armor (`-----BEGIN ENCRYPTED PRIVATE KEY-----`)
@@ -477,9 +477,8 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
       // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
       const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
       const named = tokens[v];
-      const encrypted = scan.access && tokens[v - 1]?.word === 'encrypted';
       const asBefore = !scan.access || OPTION_WORD.test(line.slice(named?.start ?? 0, named?.end ?? 0).replace(/^["']|["';{]+$/g, ''));
-      add(named?.start ?? 0, v, false, isCommunityKeyword && !encrypted, token.word, now && asBefore);
+      add(named?.start ?? 0, v, false, isCommunityKeyword, token.word, now && asBefore);
       const first = values[values.length - 1];
       if (scan.rest && first) {
         first.word = true;

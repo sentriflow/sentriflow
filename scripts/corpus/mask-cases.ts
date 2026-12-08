@@ -137,6 +137,8 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('extreme-exos', 'configure snmpv3 add user u1 authentication md5 {S} privacy passphrase {t2}\nconfigure snmpv3 add user u2 authentication md5 {S2}'),
     // an EXOS community after its access word
     shape('extreme-exos', 'configure snmp add community readonly {t}\nconfigure snmp add community readwrite encrypted "{S2}"\nconfigure snmp add community readonly {S}'),
+    // a keyword after the EXOS access word: its own value
+    shape('extreme-exos', 'configure snmp add community readonly password {t}\nconfigure snmp add community readwrite encrypted 7 {t2}\nconfigure snmp add community readonly {S}\nconfigure snmp add community readwrite {S2}'),
   ],
   // astral characters before, inside and after a secret; a control character inside a surrogate pair
   surrogate: [
