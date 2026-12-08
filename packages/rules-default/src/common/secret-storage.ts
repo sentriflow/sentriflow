@@ -133,8 +133,11 @@ const firstSecretParam = (node: ConfigNode, context: Context | undefined): numbe
  * the statement's own reading finds a secret there (`SecretIndex.secretWords`). When its words cannot
  * be matched with its parameters, a reading that masks anything leaves only its first word shown.
  */
-export const maskedOwnLine = (node: ConfigNode, from: number, context: Context | undefined, skip = 0): string => {
-  const first = firstSecretParam(node, context);
+export const maskedOwnLine = (node: ConfigNode, from: number, context: Context | undefined, skip = 0): string =>
+  ownLineMasked(node, from, skip, firstSecretParam(node, context));
+
+/** `maskedOwnLine` with the node's `firstSecretParam` given. */
+const ownLineMasked = (node: ConfigNode, from: number, skip: number, first: number | null | undefined): string => {
   const at = Math.min(from, first === null ? skip + 1 : (first ?? from)) - skip;
   return maskSecretParams(node.params.slice(skip), Math.max(at, 0));
 };
@@ -177,6 +180,8 @@ const showsNoMore = (text: string, than: string): boolean => {
  * `maskedOwnLine` for the offending one), but never less than the path masked from its value to the end
  * of the line (as this rule masked it before) and that path as the engine masks a result: where that
  * reading of the whole path hides more, the path is masked from an earlier word to the end of the line.
+ * When no statement above the offending one is masked, the path is the old one masked from the same
+ * word or an earlier one, and is not compared again.
  */
 export const maskedFindingPath = (path: readonly ConfigNode[], skip: number, value: number, context: Context | undefined): string => {
   const node = path[path.length - 1];
@@ -184,6 +189,8 @@ export const maskedFindingPath = (path: readonly ConfigNode[], skip: number, val
   const words: string[] = [];
   const parts: string[] = [];
   let earliest = value;
+  /** Whether the reading of a statement above the offending one masks anything. */
+  let aboveMasked = false;
   let at = 0;
   for (const statement of path) {
     const cut = Math.max(0, skip - at);
@@ -193,15 +200,20 @@ export const maskedFindingPath = (path: readonly ConfigNode[], skip: number, val
     if (cut >= statement.params.length) continue;
     words.push(...statement.params.slice(cut));
     const first = firstSecretParam(statement, context);
-    if (first !== undefined) earliest = Math.min(earliest, Math.max(0, start + (first ?? cut) - cut));
+    if (first !== undefined) {
+      earliest = Math.min(earliest, Math.max(0, start + (first ?? cut) - cut));
+      if (statement !== node) aboveMasked = true;
+    }
     if (statement === node) {
-      parts.push(maskedOwnLine(statement, value - start + cut, context, cut));
+      parts.push(ownLineMasked(statement, value - start + cut, cut, first));
     } else {
       const shown = maskedPath([statement], context)[0] ?? '';
       parts.push(cut > 0 ? (withoutLeadingWords(shown, statement.params, cut) ?? statement.params.slice(cut).map(pathWord).join(' ')) : shown);
     }
   }
   const composed = parts.filter((part) => part !== '').join(' ');
+  // the words above as before, then the offending line's words masked from its value or earlier
+  if (!aboveMasked) return composed;
   const before = maskSecretParams(words, value);
   const index = secretsOf(context);
   const anchor = documentOf(context)?.firstStatement();

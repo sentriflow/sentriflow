@@ -18,6 +18,7 @@ import {
     NokiaSROSSchema,
     PaloAltoPANOSSchema,
     RuleEngine,
+    scan,
     SchemaAwareParser,
     VyOSSchema,
     ArubaAOSCXSchema,
@@ -26,7 +27,6 @@ import type { ConfigNode, Context, IRule, RuleResult, VendorSchema } from '@sent
 import { CiscoSecretStorage, NxosSecretStorage, allCiscoRules } from '../src/cisco/ios-rules';
 import { isPlaceholderSecret, maskSecretLine, maskSecretParams, maskSecretText, NUMBER, quotedOwnWords, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
 import { maskedOwnLine, maskedPath } from '../src/common/secret-storage';
-import { scan } from '@sentriflow/core';
 import { JunosSecretStorage } from '../src/juniper/junos-rules';
 import { HuaweiSecretStorage } from '../src/huawei/vrp-rules';
 import { NokiaSecretStorage } from '../src/nokia/sros-rules';
