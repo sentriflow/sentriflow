@@ -183,6 +183,21 @@ describe('the sanitiser reads the secret index', () => {
     for (const vendor of ['paloalto-panos', 'juniper-junos']) for (const out of both(text, vendor)) expect(out).not.toContain('Sx9kq8Rr3Tz');
   });
 
+  test('a secret element whose text runs on to the next line', () => {
+    for (const text of [
+      '<key>Sx1kq8Rr3Tz\nSx2kq8Rr3Tz</key>\n',
+      '<snmp-community-string>Sx1kq8Rr3Tz\nSx2kq8Rr3Tz</snmp-community-string>\n',
+      '<entry name="a"><phash>Sx1kq8Rr3Tz\nSx2kq8Rr3Tz</phash>\n',
+      '<entry name="a"><password>Sx1kq8Rr3Tz\nSx2kq8Rr3Tz</password>\n',
+      '<entry name="a"><pre-shared-key><key>Sx1kq8Rr3Tz\nSx2kq8Rr3Tz</key></pre-shared-key>\n',
+    ]) {
+      for (const out of both(text, 'paloalto-panos')) {
+        expect(out).not.toContain('Sx1kq8Rr3Tz');
+        expect(out).not.toContain('Sx2kq8Rr3Tz');
+      }
+    }
+  });
+
   test('an element name attribute is not an SNMP community name', () => {
     const text = '<entry name="lab-ro"><snmp-community name="lab-ro"/><snmp-community-string>Sx9kq8Rr3Tz</snmp-community-string></entry>\n';
     for (const out of both(text, 'paloalto-panos')) {

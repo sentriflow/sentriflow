@@ -4,9 +4,8 @@
 // configuration. Nothing is replaced here, and no pattern is built from the input.
 
 import { MAX_LINE_LENGTH } from '../constants';
-import { BOTH_READINGS, type QuoteReading, type SecretLineContext, type SecretSpanKind, isXmlSecretName, patternSpans, secretSpans } from '../engine/secrets/spans';
+import { BOTH_READINGS, type QuoteReading, type SecretLineContext, type SecretSpan, type SecretSpanKind, isXmlSecretName, patternSpans, secretSpans } from '../engine/secrets/spans';
 import { isSecretKeyword } from '../engine/secrets/keywords';
-import { asciiLower } from '../engine/secrets/tokens';
 import { isBlobText } from '../engine/secrets/project';
 import { PEM_BEGIN, PEM_END, armourEnd, isHexDump, isPemBody, openQuoteAt } from './blocks';
 import { bannerText, closingQuoteAt, delimiterAt } from '../parser/freeText';
@@ -209,6 +208,8 @@ export class Analyser {
   #nested = false;
   /** The statement the text being read takes up, begun on a line before (`SecretLineContext.continues`); '' when none. */
   #continuing = '';
+  /** Spans of the index's reading that the statement being read claims after its other values (`#secrets`). */
+  #later: SecretSpan[] = [];
   /** Secret values of the line being analysed that no claim of their own holds (`#heldIn`). */
   readonly #held: Array<{ value: string; category: SanitizeCategory }> = [];
   /** Splits a line into words: one reading of a quote inside a word (`QuoteReading`). */
@@ -419,6 +420,11 @@ export class Analyser {
     for (const v of values) {
       if (v.kind !== 'text') claims.add(v.start, v.end, v.category, v.kind === 'domain' ? 'domain' : v.kind === 'mac' ? 'mac' : 'plain');
     }
+    // the index's own spans, where no claim of the statement already holds all of them: a value a claim
+    // takes in whole stays one value
+    for (const span of this.#later.splice(0)) {
+      if (!claims.list.some((c) => c.start <= span.start && span.end <= c.end)) this.#secret(claims, text, span.start, span.end, span.kind, false);
+    }
   }
 
   /**
@@ -522,11 +528,10 @@ export class Analyser {
     }
     // The spans of the line as the document's secret index reads it (`secretSpans`), also those of the view
     // that reads its quotes as blanks (`username a"b="c " password 0 <v>`): each that no span above meets is
-    // a secret. They decide no key number, so a number they stand beside stays one.
-    if (!markup) {
-      for (const span of secretSpans(text, context)) {
-        if (!spans.some((s) => s.start < span.end && span.start < s.end)) this.#secret(claims, text, span.start, span.end, span.kind, false);
-      }
+    // claimed once the statement's other values are (`#statement`). They decide no key number, so a number
+    // they stand beside stays one. A line without a quote has no such view: its spans are those above.
+    if (!markup && (text.includes('"') || text.includes("'") || continues !== '')) {
+      this.#later = secretSpans(text, context).filter((span) => !spans.some((s) => s.start < span.end && span.start < s.end));
     }
     // Junos marks a line that holds a secret itself: when the tables found none in it, the value before the marker is one
     if (!text.includes('SECRET-DATA')) return;
@@ -565,9 +570,7 @@ export class Analyser {
     for (const span of this.#policy) if (start >= span.start && start < span.end) return;
     // an option of the statement that the tables took for a value
     const [from, to] = wordBefore(text, start);
-    // the first two words of the statement, also when the text takes up one begun before it
-    const lead = this.#continuing === '' ? [] : this.#words(this.#continuing);
-    const head = lead.length >= 2 ? lead : [...lead, ...this.#words(text.length > 200 ? text.slice(0, 200) : text)];
+    const head = this.#words(text.length > 200 ? text.slice(0, 200) : text);
     if (isOptionValue(value, text.slice(from, to).toLowerCase(), head[0]?.word ?? '', head[1]?.word ?? '')) return;
     // a structured secret keeps its scheme whatever found it (ruling A4), with its storage word
     if (!isForeignPlaceholder(value) && (kind === 'blob' || isBlobText(value))) {
@@ -641,12 +644,9 @@ export class Analyser {
       return;
     }
     if (text[at - 1] !== '=') return;
-    // the setting the `\` stands in for: a secret one (`password=\`) has the next line's first word as its value
-    let from = at - 1;
-    while (from > 0 && !isBlankAt(text, from - 1)) from--;
-    const context: SecretLineContext = snmp ? { snmp } : {};
-    if (!isSecretKeyword(asciiLower(text.slice(from, at)), context)) return;
-    const value = secretSpans(text, context).find((s) => s.start === at);
-    this.#carry = value?.kind === 'community' ? 'snmp-community' : 'secret';
+    // the setting the `\` stands in for: when the finder reads the `\` as a secret setting's value
+    // (`password=\`), the next line's first word is that value
+    const value = secretSpans(text, snmp ? { snmp } : {}).find((s) => s.start === at);
+    if (value) this.#carry = value.kind === 'community' ? 'snmp-community' : 'secret';
   }
 }

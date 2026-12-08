@@ -37,6 +37,8 @@ export interface SecretLineContext {
    * up to the value it left open (`/user add ` of `/user add comment="a` > `b" name=c password=d`). The
    * line's words are read after it, so its path and keywords give the line's values their meaning; only
    * spans on the line itself are given. The config sanitiser sets it; the engine never does.
+   * `continues` and `markup` are read only for the configuration sanitiser (`secretSpans` and the quote
+   * readings): `maskSecretText`, `maskSecretWords` and the other projections pass over them.
    */
   continues?: string;
   /**
