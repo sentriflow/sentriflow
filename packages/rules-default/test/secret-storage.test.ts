@@ -1102,7 +1102,7 @@ describe('composed paths are masked line by line', () => {
         expect(maskedPath([server], { getAst: () => quoted })).toEqual(['192.0.2.1']);
     });
 
-    test('the register example: a community above the key is masked (Junos, brace and set)', () => {
+    test('a community above the key in the composed path is masked (Junos, brace and set)', () => {
         for (const config of [
             `snmp {\n    community ${S1} {\n        authentication-key ${S2};\n    }\n}\n`,
             `set snmp community ${S1} authentication-key ${S2}\n`,
@@ -1114,7 +1114,7 @@ describe('composed paths are masked line by line', () => {
         }
     });
 
-    test('the register example: a community above the key is masked (SR OS, classic and MD-CLI)', () => {
+    test('a community above the key in the composed path is masked (SR OS, classic and MD-CLI)', () => {
         const classic = `configure\n    system\n        security\n            snmp\n                community ${S1} r version both\n                    authentication-key ${S2}\n            exit\n        exit\n    exit\nexit\n`;
         expect(ruleFailures(NokiaSecretStorage, classic, NokiaSROSSchema).map((r) => r.nodeId)).toEqual([
             'system security snmp community **** authentication-key ****',
