@@ -12,6 +12,7 @@ import { type SecretLineContext, type SecretSpan, addLonePieces, lineSecrets, ma
 import { isXmlText, readContextOf, readIdContextOf } from './contexts';
 import { maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWords, maskTextOf, spanPieces } from './project';
 import { rememberUnmasked } from './results';
+import { asciiLower } from './tokens';
 import type { SecretLines } from './secretIndex';
 
 const NO_PIECES: ReadonlySet<string> = /* @__PURE__ */ new Set();
@@ -20,6 +21,15 @@ const NO_WORDS: readonly string[] = /* @__PURE__ */ Object.freeze([]);
 /** A hash of the three characters of `text` at `at`, one of 65,536. */
 const trigram = (text: string, at: number): number =>
   (text.charCodeAt(at) * 961 + text.charCodeAt(at + 1) * 31 + text.charCodeAt(at + 2)) & 0xffff;
+
+/** The `pieces` (lower case) that `id` holds: what masking the id by its pieces hides. */
+const idPieces = (id: string, pieces: ReadonlySet<string>): ReadonlySet<string> => {
+  if (pieces.size === 0) return NO_PIECES;
+  const lower = asciiLower(id);
+  let own: Set<string> | undefined;
+  for (const piece of pieces) if (lower.includes(piece)) (own ??= new Set()).add(piece);
+  return own ?? NO_PIECES;
+};
 
 /** The hash of a node that no message lists (a virtual root, a line without an id): no text marks it. */
 const UNLISTED = 65536;
@@ -89,10 +99,21 @@ export class SecretMasks {
     return { heads: this.#heads, tails: this.#tails };
   }
 
-  /** The source line `line` with its secret words masked (`maskSecretWords` in its context); `''` without the text. */
+  /**
+   * The source line `line` with its secret words masked (`maskSecretWords` in its context), then with the
+   * secret words of each statement that starts on it masked, those its masked id hides (`maskedId`): the
+   * statement reads its words in its own context, where a value may be one that the line's words do not
+   * show to be (a set line's `password <v>`, read as a line password). `''` without the text.
+   */
   maskedLine(line: number): string {
     const text = this.#lines.source(line);
-    return text === undefined ? '' : maskSecretWords(text, this.#lines.lineContext(line));
+    if (text === undefined) return '';
+    let masked = maskSecretWords(text, this.#lines.lineContext(line));
+    for (const node of this.#lines.nodesOn(line)) {
+      const own = idPieces(node.id, this.pieces(node));
+      if (own.size > 0) masked = maskPieces(masked, own);
+    }
+    return masked;
   }
 
   /** The pieces of a source line in its context. */

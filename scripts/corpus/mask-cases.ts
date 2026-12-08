@@ -109,6 +109,8 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('cisco-ios', 'username admin password 7 {S}'),
     shape('cisco-ios', 'enable password 7 {S}'),
     shape('cisco-nxos', 'snmp-server user admin network-admin auth md5 0x{S} priv 0x{S2} localizedkey'),
+    // the privacy value right after `priv`, with no algorithm and no marker
+    shape('cisco-nxos', 'snmp-server user admin network-admin auth md5 {S} priv {S2} localizedkey'),
     shape('fortinet-fortigate', 'config system admin\n    edit "admin"\n        set password ENC {S}\n    next\nend'),
     shape('juniper-junos', 'set system login user u authentication encrypted-password "$9${S}"'),
     shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 secret "$9${S}"; ## SECRET-DATA\n    }\n}'),
@@ -152,6 +154,11 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} "Sx1 key";xascii'),
     // the same string glued to the next text by a Unicode space, which separates no words
     ...UNICODE_SPACES.map((space) => shape('cisco-ios', `snmp-server group g v3 priv\n 5 community=name= {S} "Sx1 key";${space}<b>Gh56Jk</b>`)),
+    // a value below a bare secret keyword on a line that holds another statement: inline braces, the
+    // section closed on the same line, lines joined by lone carriage returns
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                {S} { password {S2}; }\n            }\n        }\n    }\n}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                public {S}; } port 1812;\n        }\n    }\n}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                {S};\r            }\r            port 1812;\n        }\n    }\n}'),
   ],
   // default communities beside look-alikes: the defaults stay shown, the look-alikes are secrets
   // (a default below a bare secret keyword is in `nested-password`)

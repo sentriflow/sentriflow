@@ -115,8 +115,9 @@ export class SecretLines {
 
   /**
    * The context of a line, by its `loc` number: in an SNMP section when any node that starts on it is,
-   * nested when any is, all part of another secret's value only when all are. `{}` for a line no node
-   * starts on.
+   * nested when any is, all part of another secret's value when all are, or when one is part of a value
+   * that opened on a line above (the line starts inside that value: all of it is read as one, so it masks
+   * what that node masks, fail closed). `{}` for a line no node starts on.
    */
   lineContext(line: number): SecretLineContext {
     let context = this.#lineContexts.get(line);
@@ -128,12 +129,15 @@ export class SecretLines {
       let snmp = false;
       let nested = false;
       let whole = true;
+      let continued = false;
       for (const node of nodes) {
         const scope = this.scopeOf(node);
         snmp ||= scope?.snmp === true;
         nested ||= scope?.nested === true;
         whole &&= scope?.whole === true;
+        continued ||= scope?.continued === true;
       }
+      whole ||= continued;
       context = { ...(snmp ? { snmp: true } : {}), nested, ...(whole ? { whole: true } : {}) };
     }
     Object.freeze(context);

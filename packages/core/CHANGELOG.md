@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The config sanitiser masks secrets in a statement written after a banner's closing delimiter on the same line, for `^C` and one-character delimiters, with or without kept text.
 
+### Security
+
+- A line holding several statements, or a statement whose value is secret only in its section, is masked as each statement on it is masked. Before this, a few Junos lines and the NX-OS `snmp-server user … localizedkey` form could show a value in masked output, the configuration sanitiser and SARIF fingerprints.
+
 ## [0.18.0] - 2026-12-07
 
 ### Breaking

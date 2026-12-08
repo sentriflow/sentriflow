@@ -22,9 +22,9 @@ export interface SecretLineContext {
   nested?: boolean;
   /**
    * All of the line is part of another secret's value (below a bare secret keyword, `secret {` >
-   * `<value>;`, or cut from the line of a secret's value): where no keyword of the line's own is read,
-   * each of its words is a secret, and a default community name in it is masked like any other word
-   * (`set snmp community public community private` > `community ****`).
+   * `<value>;`, or cut from the line of a secret's value): each of its words is a secret, beside a value
+   * of a keyword of the line's own too (`<value> { password <v2>; }`), and a default community name in
+   * it is masked like any other word (`set snmp community public community private` > `community ****`).
    */
   whole?: boolean;
   /**
@@ -189,8 +189,11 @@ const valueAfter = (scan: LineScan, i: number): number => {
     if (!AUTH_ALGORITHMS.has(nextWord)) return -1;
     from = i + 2;
   } else if (word === 'priv') {
-    if (!PRIV_ALGORITHMS.has(nextWord)) return -1;
-    from = i + 2;
+    if (PRIV_ALGORITHMS.has(nextWord)) from = i + 2;
+    // NX-OS `snmp-server user U auth md5 <v> priv <v>`: no algorithm after `priv` (DES), when an
+    // authentication value comes before it
+    else if (tokens.some((t, j) => j < i && t.word === 'auth' && AUTH_ALGORITHMS.has(tokens[j + 1]?.word ?? ''))) from = i + 1;
+    else return -1;
   } else if (word === 'authentication') {
     if (tokens.some((t) => t.word === 'key-chain' || t.word === 'keychain')) return -1;
     if (FHRP.has(first) || (first === 'ip' && tokens[1]?.word === 'nhrp')) {
@@ -1037,12 +1040,15 @@ const lexerReading = (line: string): Reading[] => [{ text: line, everyQuote: fal
  * The secrets of a line in the given readings: the spans of what any reading finds, and the earliest
  * place a reading masks to the end of the line from. `firstOnly`: what masking to the end of the line
  * needs, the spans before `from` (no keyword value's span is looked for: each starts at `from` or after
- * it). `whole`: where a reading finds no keyword of the line's own, each word is a secret.
+ * it). `whole`: where a reading finds no keyword of the line's own, each word is a secret; with
+ * `context.whole`, also where one does (`<v> { password <v2>; }` below a bare secret keyword).
  */
 const secretsIn = (line: string, context: SecretLineContext, readings: readonly Reading[], firstOnly: boolean, whole: boolean): LineSecrets => {
   const found = readings.map((reading) => readingSecrets(line, reading, context, firstOnly || reading.fromOnly !== undefined));
   // the views of the line (`Reading.view`) find what the line's own readings do, or less
-  const all = whole && found.some((r, i) => !r.any && readings[i]?.view !== true && readings[i]?.fromOnly === undefined);
+  // a line all of which is part of another value (`context.whole`) masks the words beside its own values too
+  const beside = context.whole === true;
+  const all = whole && found.some((r, i) => (beside || !r.any) && readings[i]?.view !== true && readings[i]?.fromOnly === undefined);
   const rest = all ? wholeSpans(line) : [];
   // `joinSpans` joins the spans of readings that overlap
   const values =
@@ -1168,7 +1174,8 @@ export interface LineSecrets {
  * reading finds is a secret. `context` as for `maskSecretText`. `firstOnly`: only what masking from
  * `from` to the end of the line needs (the spans before `from`, and `from`). `whole`: a reading that
  * finds no value of the line's own reads each word as a secret, as `context.whole` does (which also
- * masks a default community name); a node's source line is read so, in its own context.
+ * masks a default community name, and the words beside a value of the line's own); a node's source line
+ * is read so, in its own context.
  */
 export const lineSecrets = (line: string, context: SecretLineContext = {}, firstOnly = false, whole = context.whole === true): LineSecrets =>
   !whole && context.snmp !== true && !mayHoldSecret(line) ? { spans: [], from: -1 } : secretsIn(line, context, readingsOf(line, context), firstOnly, whole);

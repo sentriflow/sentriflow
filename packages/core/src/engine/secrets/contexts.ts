@@ -11,6 +11,11 @@ export interface NodeScope {
   whole: boolean;
   /** Inside a section (`SecretLineContext.nested`). */
   nested: boolean;
+  /**
+   * All part of a secret value that opened on a line above the node's own (below a bare secret keyword
+   * there): its line starts inside that value, whatever else the line holds.
+   */
+  continued?: true;
 }
 
 const SNMP_SECTION = /(?:^|[\s/])snmp/i;
@@ -49,23 +54,26 @@ export const isXmlText = (raw: string): boolean => raw.trimStart().startsWith('<
 /**
  * Visits every node with its scope: whether it sits in an SNMP section, and
  * whether all of it is part of a secret value (below a bare secret keyword,
- * or cut from the source line of a secret's value). `mayBeNested`, asked of
- * each top-level node not already read as nested, says whether it is a
- * statement that may belong to the section before it; such a statement is
- * read as nested (fail closed), its body too.
+ * or cut from the source line of a secret's value), and whether that value
+ * opened on a line above the node's own. `mayBeNested`, asked of each
+ * top-level node not already read as nested, says whether it is a statement
+ * that may belong to the section before it; such a statement is read as
+ * nested (fail closed), its body too.
  */
 export const walkSecretScopes = (
   nodes: readonly ConfigNode[],
   visit: (node: ConfigNode, scope: NodeScope) => void,
   mayBeNested?: (node: ConfigNode) => boolean
 ): void => {
-  const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean, nested: boolean): void => {
+  /** `opened`: the line of the statement whose value the nodes of `list` are all part of (`whole`). */
+  const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean, nested: boolean, opened = -1): void => {
     /** A top-level `line vty` was seen: the statements after it may be its body. */
     let afterLine = false;
     for (const node of list) {
       const inSnmp = snmp || (node.type !== 'comment' && SNMP_SECTION.test(node.id));
       const here = nested || afterLine || !!mayBeNested?.(node);
-      visit(node, { snmp: inSnmp, whole, nested: here });
+      const at = node.loc?.startLine ?? -1;
+      visit(node, whole && opened >= 0 && at > opened ? { snmp: inSnmp, whole, nested: here, continued: true } : { snmp: inSnmp, whole, nested: here });
       if (!nested && node.type !== 'comment' && LINE_SECTION.test(node.id)) afterLine = true;
       if (node.children.length === 0) continue;
       // Children of a real node sit inside a section; the virtual root's are top level
@@ -74,12 +82,12 @@ export const walkSecretScopes = (
         walk(node.children, inSnmp, false, below);
       } else if (whole || isBareKeyword(node.id, inSnmp)) {
         // `secret {` > `<value>`
-        walk(node.children, inSnmp, true, below);
+        walk(node.children, inSnmp, true, below, whole ? opened : at);
       } else if (node.loc && hasValue(node.id, contextOf({ snmp: inSnmp, whole, nested: here }))) {
         // Children cut from the section's own source line belong to its value (SR OS `secret "a" {` > `b"`),
         // also after a default community name (Junos `set snmp community public` > `authorization read-only`)
         const line = node.loc.startLine;
-        for (const child of node.children) walk([child], inSnmp, child.loc?.startLine === line, below);
+        for (const child of node.children) walk([child], inSnmp, child.loc?.startLine === line, below, line);
       } else {
         walk(node.children, inSnmp, false, below);
       }
@@ -93,21 +101,26 @@ export const walkSecretScopes = (
  * the whole line is a secret value (below a bare secret keyword). A line is
  * keyed by the nodes that start on it; when several do (a one-line brace
  * document, SR OS lines cut into nodes), it is in an SNMP section when any of
- * them is, and a whole secret value only when all of them are.
+ * them is, and a whole secret value when all of them are, or when one of them
+ * is part of a value that opened on a line above (`NodeScope.continued`): the
+ * line starts inside that value, so all of it is read as one (fail closed).
  */
 export const lineSecretContexts = (nodes: readonly ConfigNode[]): Map<number, { snmp: boolean; whole: boolean }> => {
-  const lines = new Map<number, { snmp: boolean; whole: boolean }>();
+  const lines = new Map<number, { snmp: boolean; whole: boolean; continued: boolean }>();
   walkSecretScopes(nodes, (node, scope) => {
     if (node.type === 'virtual_root' || !node.loc) return;
     const at = lines.get(node.loc.startLine);
     if (at) {
       at.snmp ||= scope.snmp;
       at.whole &&= scope.whole;
+      at.continued ||= scope.continued === true;
     } else {
-      lines.set(node.loc.startLine, { snmp: scope.snmp, whole: scope.whole });
+      lines.set(node.loc.startLine, { snmp: scope.snmp, whole: scope.whole, continued: scope.continued === true });
     }
   });
-  return lines;
+  const out = new Map<number, { snmp: boolean; whole: boolean }>();
+  for (const [line, { snmp, whole, continued }] of lines) out.set(line, { snmp, whole: whole || continued });
+  return out;
 };
 
 /**
