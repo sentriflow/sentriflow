@@ -131,7 +131,9 @@ const PLAY_SHARE_GZIP_BUDGET = 4096;
 // Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions
 // shared with the incremental parser, the in-word quote masking and the words each statement keeps add about
 // 2.6 KB gzip to the sanitiser path.
-const SANITIZE_GZIP_BUDGET = 60_000;
+// Raised from 60,000 to 66,000 for 0.19 (about 65,901 B measured), as in tests/browser-bundle.test.ts: the sanitiser
+// reads each line's secret context from the engine's shared secret index.
+const SANITIZE_GZIP_BUDGET = 66_000;
 /** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
 const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 
