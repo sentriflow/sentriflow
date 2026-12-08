@@ -713,30 +713,54 @@ const readingSecrets = (line: string, { text, everyQuote }: Reading, context: Se
 };
 
 /**
+ * For `line`, the texts the pieces of a stretch `start`..`end` of it are read from: PEM armour is no
+ * piece, so it is cut out of the stretch as a whole, of each word of it on its own (a word that holds
+ * part of the armour keeps the rest of it), and of the line around the stretch (armour that only part of
+ * the stretch holds). The line is read once; each stretch costs its own length.
+ */
+export const pieceTexts = (line: string): ((start: number, end: number) => string[]) => {
+  if (!line.includes('-----')) return (start, end) => [line.slice(start, end)];
+  const blanked = line.replace(PEM_ARMOR, (m) => ' '.repeat(m.length));
+  const tokens = tokenize(line);
+  return (start, end) => {
+    const out = [line.slice(start, end).replace(PEM_ARMOR, ' '), blanked.slice(start, end)];
+    // the tokens are in line order: find the first that ends after `start`
+    let lo = 0;
+    let hi = tokens.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((tokens[mid]?.end ?? 0) <= start) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let k = lo; k < tokens.length; k++) {
+      const token = tokens[k];
+      if (!token || token.start >= end) break;
+      out.push(line.slice(Math.max(start, token.start), Math.min(end, token.end)).replace(PEM_ARMOR, ' '));
+    }
+    return out;
+  };
+};
+
+/** A run of characters between the characters that separate the pieces of a value (`PIECE_SPLIT`). */
+const PIECE_RUN = new RegExp(PIECE_SPLIT.source.replace('[', '[^'), 'g');
+
+/**
  * A line that is all part of another secret's value and has no secret keyword of its own
- * (`SecretLineContext.whole`): each of its words that holds a piece long enough to be a secret (as a
- * message is masked by it: not `ro`, not a keyword), without a leading quote, trailing quotes, `;` and
- * `{`. PEM armour is no piece, and a Junos `## SECRET-DATA` marker no word (the first span's `tail`
- * reaches over it).
+ * (`SecretLineContext.whole`): each piece of it long enough to be a secret, where it stands (as a message
+ * is masked by it: not `ro`, not a keyword, not PEM armour). The separators between them stay
+ * (`<****> ****"; ## ****`).
  */
 const wholeSpans = (line: string): SecretSpan[] => {
-  const tokens = tokenize(line);
-  const marker = secretDataMarkerAt(line, tokens, 0);
   const text = line.includes('-----') ? line.replace(PEM_ARMOR, (m) => ' '.repeat(m.length)) : line;
   const spans: SecretSpan[] = [];
-  for (let i = 0; i < marker; i++) {
-    const token = tokens[i];
-    if (!token) break;
+  for (const m of text.matchAll(PIECE_RUN)) {
     const pieces = new Set<string>();
-    addPieces(text.slice(token.start, token.end), pieces, false);
+    addPieces(m[0], pieces, false);
     if (pieces.size === 0) continue;
-    for (const [start, end] of innerParts(line, token.start, token.end)) {
-      spans.push({ start, end, kind: isBlobValue(line, start, end, -1) ? 'blob' : 'value' });
-    }
+    const start = m.index;
+    const end = start + m[0].length;
+    spans.push({ start, end, kind: isBlobValue(line, start, end, -1) ? 'blob' : 'value' });
   }
-  const lead = spans[0];
-  const end = tokens[tokens.length - 1];
-  if (lead && end && marker < tokens.length) lead.tail = end.end;
   return spans;
 };
 
@@ -761,7 +785,13 @@ const blobSpans = (line: string): SecretSpan[] => {
  * secret elements and blobs (a blob's run over a closing tag included). `secretSpans` joins one that
  * overlaps a keyword value into the value's span; the word projection masks each whole all the same.
  */
-export const patternSpans = (line: string): SecretSpan[] => [...urlSpans(line), ...xmlSpans(line), ...blobSpans(line)];
+export const patternSpans = (line: string): SecretSpan[] => [...urlSpans(line), ...xmlSpans(line), ...lineBlobs(line)];
+
+/**
+ * The blobs of a line, read with each URL password as one word (`urlView`): a blob that runs into a URL
+ * runs on over its password and host, as it did when URL passwords were masked first.
+ */
+const lineBlobs = (line: string): SecretSpan[] => blobSpans(line.includes('://') ? urlView(line) : line);
 
 /** Spans of URL passwords (`ftp://user:<pw>@host`). */
 const urlSpans = (line: string): SecretSpan[] => {
@@ -973,25 +1003,55 @@ export const secretSpans = (line: string, context: SecretLineContext = {}): Secr
 
 /**
  * `secretSpans` with the keyword values `values`. A blob that overlaps a span joins it: the span starts
- * where the blob does when that is earlier (`$1$...-ftp://u:<pw>@h`, `$1$...</description><phash>`),
- * and a blob that runs on over the span's end gives it a `tail` to the blob's end (`<phash>$1$...</phash>`).
+ * where the blob does when that is earlier (`$1$...-ftp://u:<pw>@h`, `$1$...</description><phash>`) and
+ * ends where the blob does when that is later (`$9$...-----BEGIN`), except over a closing tag, which is a
+ * `tail` (`<phash>$1$...</phash>`).
  */
 const spansWith = (line: string, values: readonly SecretSpan[]): SecretSpan[] => {
   const found = withoutOverlaps([...urlSpans(line), ...xmlSpans(line)], []);
   const spans = joinSpans(found, values);
-  const all = blobSpans(line).sort((a, b) => a.start - b.start);
+  const all = lineBlobs(line).sort((a, b) => a.start - b.start);
   if (all.length === 0) return spans;
   const blobs = withoutOverlaps(all, spans);
   const out = blobs.length === 0 ? spans : [...spans, ...blobs].sort((a, b) => a.start - b.start);
   if (blobs.length === all.length) return out;
   // both lists sorted by start, and the spans do not overlap: one sweep
   let k = 0;
+  let grew = false;
   for (const blob of all) {
     while (k < out.length && (out[k]?.end ?? 0) <= blob.start) k++;
     const span = out[k];
     if (!span || span.start >= blob.end || span === blob) continue;
     if (blob.start < span.start) span.start = blob.start;
-    if (blob.end > (span.tail ?? span.end)) span.tail = blob.end;
+    if (blob.end <= span.end) continue;
+    // a closing tag the blob runs over is a trailer; any other text it runs over is the blob's own
+    if (line.startsWith('</', span.end)) {
+      if (blob.end > (span.tail ?? span.end)) span.tail = blob.end;
+    } else {
+      span.end = blob.end;
+      if (span.tail !== undefined && span.tail <= span.end) delete span.tail;
+      grew = true;
+    }
+  }
+  return grew ? joinOverlaps(out) : out;
+};
+
+/** `spans` (sorted by start) with the spans that overlap joined into one, as `joinSpans` joins them. */
+const joinOverlaps = (spans: readonly SecretSpan[]): SecretSpan[] => {
+  const out: SecretSpan[] = [];
+  for (const span of spans) {
+    const last = out[out.length - 1];
+    if (!last || span.start >= last.end) {
+      out.push(span);
+      continue;
+    }
+    if (span.end > last.end) last.end = span.end;
+    const tail = Math.max(last.tail ?? 0, span.tail ?? 0);
+    if (tail > last.end) last.tail = tail;
+    else delete last.tail;
+    if (span.earlier) last.earlier = true;
+    if (span.word) last.word = true;
+    if (!span.later) delete last.later;
   }
   return out;
 };

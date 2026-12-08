@@ -6,7 +6,7 @@ import type { RuleResult } from '../../types/IRule';
 import type { ConfigNode } from '../../types/ConfigNode';
 import { lineSecrets } from './spans';
 import { type NodeScope, contextOf, idContextOf, isXmlText, walkSecretScopes } from './contexts';
-import { maskAnywhere, maskPieces, maskQuotedPieces, maskSecretText, maskTextOf, maskUrls, spanPieces } from './project';
+import { maskAnywhere, maskMessage, maskPieces, maskSecretText, maskTextOf, spanPieces } from './project';
 
 /** Unmasked messages of masked results, for suppression matching only (never printed). */
 const unmaskedMessages = new WeakMap<RuleResult, string>();
@@ -108,7 +108,7 @@ export class ResultMasker {
   maskForNode(node: ConfigNode, text: string): string {
     if (text === node.id) return this.maskedIdOf(node);
     const context = contextOf(this.scopeOf(node));
-    return maskAnywhere(maskPieces(maskSecretText(text, context), this.piecesOf(node)));
+    return maskAnywhere(maskMessage(maskSecretText(text, context), this.piecesOf(node)));
   }
 
   /** `result` (produced by checking `node`) with its message, nodeId and remediation masked; a new object when anything changed. */
@@ -138,9 +138,8 @@ export class ResultMasker {
     const all: ReadonlySet<string> = pieces ?? new Set();
     // A rule that judges a section may quote a value from a line below it ("community "public" is a default")
     const below = node.type !== 'virtual_root' && node.children.length > 0 ? node : undefined;
-    const quoted = (value: string): string =>
-      below && /["']/.test(value) ? maskQuotedPieces(value, this.descendantPieces(below)) : value;
-    const text = (value: string): string => maskAnywhere(quoted(maskPieces(maskUrls(value), all)));
+    const text = (value: string): string =>
+      maskAnywhere(maskMessage(value, all, below && /["']/.test(value) ? this.descendantPieces(below) : undefined));
     const message = typeof result.message === 'string' ? text(result.message) : result.message;
     const nodeId =
       typeof result.nodeId !== 'string'

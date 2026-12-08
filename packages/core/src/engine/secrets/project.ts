@@ -25,7 +25,7 @@
 import { quotedStrings } from '../../parser/lexLine';
 import { asciiLower } from './tokens';
 import { BLOBS, BLOB_HINT, CHAR_CLASS, PIECE_SPLIT, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET } from './keywords';
-import { type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, isXmlSecret, lineSecrets, patternSpans } from './spans';
+import { type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, isXmlSecret, lineSecrets, patternSpans, pieceTexts } from './spans';
 
 /** Replaces a secret value in messages and node ids. */
 export const SECRET_MASK = '****';
@@ -51,6 +51,43 @@ export const secretValueOffset = (line: string, context: SecretLineContext = {})
 /** `text` with URL passwords masked, for a message: done before anything else, which could cut a URL at its password. */
 export const maskUrls = (text: string): string =>
   text.includes('://') ? text.replace(URL_PASSWORD, (_m, head: string) => `${head}${SECRET_MASK}@`) : text;
+
+/**
+ * A message masked by the secret words of its lines and by the patterns: on the message with its URL
+ * passwords masked, each of `pieces` wherever it stands (`maskPieces`), and each blob (without the storage
+ * word it starts with) and the text of each secret XML element; and, with `quoted`, the pieces inside its
+ * quoted strings (`hideQuotedPieces`). All are found on the same text and masked together, so masking one
+ * never breaks the pattern or the piece another one would find.
+ */
+export const maskMessage = (value: string, pieces: ReadonlySet<string>, quoted?: ReadonlySet<string>): string => {
+  const text = maskUrls(value);
+  const hidden = new Uint8Array(text.length);
+  let any = quoted !== undefined && quoted.size > 0 && hideQuotedPieces(text, quoted, hidden);
+  for (const [a, b] of pieceSpans(text, pieces)) {
+    hidden.fill(1, a, b);
+    any = true;
+  }
+  if (BLOB_HINT.test(text)) {
+    for (const re of BLOBS) {
+      for (const m of text.matchAll(re)) {
+        const word = /^(?:ENC|7)\s+/.exec(m[0]);
+        hidden.fill(1, m.index + (word ? word[0].length : 0), m.index + m[0].length);
+        any = true;
+      }
+    }
+  }
+  if (text.includes('</')) {
+    for (const m of text.matchAll(XML_SECRET)) {
+      const name = m[1] ?? '';
+      const inner = m[3] ?? '';
+      if (!isXmlSecret(name, inner)) continue;
+      const start = m.index + 1 + name.length + (m[2] ?? '').length + 1;
+      hidden.fill(1, start, start + inner.length);
+      any = true;
+    }
+  }
+  return any ? maskRuns(text, hidden) : text;
+};
 
 /** `text` with the blobs and secret XML elements of a message masked wherever they stand. */
 export const maskAnywhere = (text: string): string => {
@@ -142,9 +179,14 @@ const isNameCharAt = (text: string, i: number): boolean => {
  */
 export function spanPieces(line: string, spans: readonly SecretSpan[]): string[] {
   const pieces = new Set<string>();
+  // PEM armour is no piece (`pieceTexts`)
+  const textsOf = pieceTexts(line);
+  const add = (start: number, end: number, value: boolean, every: boolean): void => {
+    for (const text of textsOf(start, end)) addPieces(text, pieces, value, every);
+  };
   for (const span of spans) {
-    addPieces(line.slice(span.start, span.end), pieces, span.later !== true, span.word === true);
-    if (span.tail !== undefined && span.tail > span.end) addPieces(line.slice(span.end, span.tail), pieces, false);
+    add(span.start, span.end, span.later !== true, span.word === true);
+    if (span.tail !== undefined && span.tail > span.end) add(span.end, span.tail, false, false);
   }
   // a URL password, XML element or blob a span holds is a piece of its own too (`password=ftp://u:<pw>@h/`)
   if (spans.length > 0) for (const span of patternSpans(line)) addPieces(line.slice(span.start, span.end), pieces, true);
@@ -238,7 +280,7 @@ const isPiecesOnly = (text: string, pieces: ReadonlySet<string>): boolean => {
 };
 
 /**
- * `text` with the pieces inside its quoted strings masked: a quoted string
+ * Marks in `masked` the pieces inside the quoted strings of `text`, and returns whether it marked any: a quoted string
  * made only of `pieces` (ignoring case) is masked whole inside its quotes,
  * and in any other a piece is masked where it stands as a word. A quote
  * inside a word (`19"`, `l'admin`) can shift which quotes pair up, so the
@@ -246,9 +288,7 @@ const isPiecesOnly = (text: string, pieces: ReadonlySet<string>): boolean => {
  * line lexer reads, and the text between each two neighbouring quotes of one
  * kind on one line. The quotes stay.
  */
-export const maskQuotedPieces = (text: string, pieces: ReadonlySet<string>): string => {
-  if (pieces.size === 0) return text;
-  const masked = new Uint8Array(text.length);
+const hideQuotedPieces = (text: string, pieces: ReadonlySet<string>, masked: Uint8Array): boolean => {
   let any = false;
   const consider = (start: number, end: number): void => {
     // `start` and `end` are the offsets of the two quotes
@@ -280,7 +320,7 @@ export const maskQuotedPieces = (text: string, pieces: ReadonlySet<string>): str
       lastSingle = i;
     }
   }
-  return any ? maskRuns(text, masked) : text;
+  return any;
 };
 
 /**

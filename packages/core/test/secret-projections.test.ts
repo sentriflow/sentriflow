@@ -272,6 +272,30 @@ describe('the in-word quote rule holds in the one finder', () => {
   });
 });
 
+describe('a blob that runs into another secret', () => {
+  test('runs on over a URL password holding a space or a quote, and over its host', () => {
+    for (const line of ['description $9$AbCdEfGh-ftp://u:a b@Sx4host.example/x', 'description $1$ab$cdEF-http://a:b"Q@Sx4host/']) {
+      const spans = secretSpans(line);
+      const at = line.indexOf('Sx4host');
+      expect([line, spans.some((s) => s.start <= at && s.end >= at + 7)]).toEqual([line, true]);
+      for (const out of [maskSecretText(line), maskSecretWords(line)]) expect([line, out.includes('Sx4host')]).toEqual([line, false]);
+      expect(secretValueOffset(line)).toBeLessThanOrEqual(line.indexOf('$'));
+    }
+  });
+
+  test('keeps its own end as the span end; only a closing tag is a tail', () => {
+    const line = '    " key-string $9$AbCd/efgH-----BEGIN RSA PRIVATE KEY----- ascii 15 RO wpa-psk "';
+    const spans = secretSpans(line, { nested: false });
+    const blob = spans.find((s) => line.slice(s.start, s.end).startsWith('$9$'));
+    expect(blob && line.slice(blob.start, blob.end)).toBe('$9$AbCd/efgH-----BEGIN');
+    expect(blob?.tail).toBeUndefined();
+    const tag = '<phash>$1$abcdefgh$ijklmnopqrstuv</phash></entry>';
+    const [xml] = secretSpans(tag);
+    expect(xml && tag.slice(xml.start, xml.end)).toBe('$1$abcdefgh$ijklmnopqrstuv');
+    expect(xml?.tail).toBe(tag.length);
+  });
+});
+
 describe('a line that is all part of another secret is masked on every line projection', () => {
   test('a value on its own line below a bare secret keyword, also beside a default community name', () => {
     const VALUE = 'Sx4Rt8Vb2Nz';
