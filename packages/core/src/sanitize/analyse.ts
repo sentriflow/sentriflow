@@ -415,7 +415,7 @@ export class Analyser {
     const values = identityValues(text, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues });
     for (const v of values) if (v.kind === 'text') claims.add(v.start, v.end, 'text', 'plain');
     // the banner keyword may stand in the statement the text takes up: the text after it is read joined to it
-    const joined = continues + text;
+    const joined = continues === '' ? text : continues + text;
     if (!comment && !this.#keepText && BANNER_HINT.test(joined)) {
       const banner = bannerText(joined, this.#words);
       const at = continues.length;

@@ -94,7 +94,7 @@ interface LineScan {
    * option word (`public`, not `Private`), or after `encrypted` as that keyword's value, a secret: it is
    * read so again.
    */
-  access?: boolean;
+  access: boolean;
 }
 
 const hasSnmpWord = (scan: LineScan): boolean => (scan.snmpLine ??= scan.tokens.some((t) => isSnmpWord(t.word)));
@@ -413,7 +413,7 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
   if (context.snmp !== true && !SECRET_HINT.test(line)) return none;
   const tokens = everyQuote ? tokenizeOpeningEveryQuote(line) : tokenize(line);
   if (tokens.length === 0) return none;
-  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], rest: false, before: -1 };
+  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], rest: false, before: -1, access: false };
   const values: ValueStart[] = [];
   /**
    * A community value (from `at` to the end of its token) that is a default name, and not the index of a
@@ -477,8 +477,8 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
       // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
       const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
       const named = tokens[v];
-      const encrypted = scan.access === true && tokens[v - 1]?.word === 'encrypted';
-      const asBefore = scan.access !== true || OPTION_WORD.test(line.slice(named?.start ?? 0, named?.end ?? 0).replace(/^["']|["';{]+$/g, ''));
+      const encrypted = scan.access && tokens[v - 1]?.word === 'encrypted';
+      const asBefore = !scan.access || OPTION_WORD.test(line.slice(named?.start ?? 0, named?.end ?? 0).replace(/^["']|["';{]+$/g, ''));
       add(named?.start ?? 0, v, false, isCommunityKeyword && !encrypted, token.word, now && asBefore);
       const first = values[values.length - 1];
       if (scan.rest && first) {

@@ -255,11 +255,11 @@ export class SecretMasks {
    */
   #maskListed(node: ConfigNode, run: readonly [number, number] | undefined, value: string): string {
     /** The lines that may be listed, by id: a node whose masked id masks something is the one an id stands for. */
-    const byId = new Map<string, ConfigNode>();
+    let byId: Map<string, ConfigNode> | undefined;
     const holds = (line: ConfigNode): void => {
       const id = line.id;
       if (id === '' || id.length > value.length) return;
-      const known = byId.get(id);
+      const known = (byId ??= new Map()).get(id);
       if (!known || (this.maskedId(known) === id && this.maskedId(line) !== id)) byId.set(id, line);
     };
     if (!run) {
@@ -291,7 +291,8 @@ export class SecretMasks {
         }
       }
     }
-    if (byId.size === 0) return value;
+    if (!byId) return value;
+    const ids = byId;
     const found: Listed[] = [];
     if (byId.size <= SHORT_RUN) {
       for (const id of byId.keys()) for (let at = value.indexOf(id); at >= 0; at = value.indexOf(id, at + 1)) found.push({ start: at, end: at + id.length, id });
@@ -319,7 +320,7 @@ export class SecretMasks {
       }
     }
     if (found.length === 0) return value;
-    const maskedOf = (id: string): string => this.maskedId(byId.get(id) as ConfigNode);
+    const maskedOf = (id: string): string => this.maskedId(ids.get(id) as ConfigNode);
     // What each place masks: from where its id's mask starts to its end. Where that touches a word the id is
     // only part of (`5` in `MH5TF6UF8XH`), the word is masked whole: masking part of it would leave the rest
     // of a secret word that no piece then finds.
