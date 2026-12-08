@@ -144,7 +144,7 @@ To add an example, add the rule's id to `RULE_EXAMPLES` in `packages/rules-defau
 
 ## Engine checks
 
-**Corpus checks.** Seven proofs run over the fetched corpus (`bun scripts/corpus/fetch.ts` first). The first three, and the masking differential of the fourth, compare an engine change with its base. Point `--root` (or `--base` and `--head`) at any engine checkout, such as a `git archive` copy of the base with `bun install` run in it, and write outputs outside the repository. The invariants check one engine and need no base.
+**Corpus checks.** Nine proofs run over the fetched corpus (`bun scripts/corpus/fetch.ts` first). The first three, the masking differential of the fourth and the eighth compare an engine change with its base. Point `--root` (or `--base` and `--head`) at any engine checkout, such as a `git archive` copy of the base with `bun install` run in it, and write outputs outside the repository. The invariants check one engine and need no base.
 
 1. Results as written: `bun scripts/corpus/full-results.ts --root <base> --cache .corpus-cache --out <base.jsonl>`, the same with `--root .` and `<head.jsonl>`, then `bun scripts/corpus/diff-results.ts <base.jsonl> <head.jsonl> --fields results`. It passes when it prints `identical`.
 2. Trees: the same two files with `--fields tree` (tree hash, warnings, input format).
@@ -153,6 +153,8 @@ To add an example, add the rule's id to `RULE_EXAMPLES` in `packages/rules-defau
 5. Size and coverage: `bun scripts/corpus/invariants.ts --cache .corpus-cache --only size,coverage`.
 6. Rule calls: `bun scripts/corpus/rule-calls.ts --root <checkout> --cache .corpus-cache` counts how often rules are called over the corpus (`calls`, `empty`, and the selector-less and config-scope counts), so a change can show that it calls rules no more often than its base; run it on both checkouts and quote the two lines.
 7. Scope equivalence: `bun scripts/corpus/rule-calls.ts --root . --cache .corpus-cache --equivalence` also runs every `scope: 'config'` rule on every node, and prints `equivalent: <rules> config-scope rules, <files> files` when each gave the same results as when it ran on every node, or each difference, with exit 1.
+8. Every masking path: `bun scripts/corpus/mask-paths.ts --base <base> --head . --cache .corpus-cache` compares what each way a secret leaves the engine shows (masked text and words, secret spans, the value offset, result messages and node ids, both modes of `sanitizeConfig`, the SARIF fingerprint input and, with `--files`, the playground) with the base and exits 1 when any path shows a piece of a line that the base masks; `--files <dir> --generated <n> --seed <n>` adds generated cases.
+9. Planted secrets: `bun scripts/corpus/mask-paths.ts --root . --planted <n> --seed <n>` plants secrets in many shapes on every vendor, runs every masking path of the one checkout, and exits 1 when any path shows a planted value that `scripts/corpus/mask-exceptions.json` does not list, or when a listed exception shows nothing any more.
 
 Run `bun scripts/corpus/invariants.ts --cache .corpus-cache` with no `--only` to run all four checks and to catch exceptions that nothing needs any more. The scripts print source ids, paths, rule ids, line numbers and shapes, never configuration text.
 

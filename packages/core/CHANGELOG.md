@@ -7,13 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- `parseInlineDirectives` takes the parsed document as `options.document` in place of the node list `options.ast`.
+- Findings may show `****` where 0.18.0 showed a word that is a secret in context.
+
+### Added
+
+- Statements that open a banner, certificate or other free-text block carry a `block` record (how it ends, its delimiter, whether it was terminated or guessed), and `freeTextOf(node)` returns the text between its delimiters.
+- `ConfigDocument.lineTable()` says of every line whether it is blank, a comment, a statement, free text or other syntax.
+- Statements that the parser placed by its knowledge of the vendor's blocks rather than by indentation carry `placedBy: 'schema'`. `ConfigDocument.uncertainTopLevel(node)` says when a statement's level is a guess: it may belong to a section before it (including the statements after a header without children, up to the next section), or it may be top level although a block holds it; a terminated banner takes no statement after it. `ConfigDocument.hierarchy()` says whether a document was placed by explicit syntax, by indentation, by the vendor's blocks or by both.
+- A statement the parser joins from several lines of `set` or XML input carries `lastLine`, its last line; the line table counts the lines up to it as that statement's.
+- `secretsOf(context)` gives a rule the document's secret index (`SecretIndex.of(doc)`): each line's secret spans and context, and a statement masked as the engine masks it.
+- `SecretLineContext.whole`: the line is all part of another secret's value (below a bare secret keyword); where no keyword of its own is read, each word is masked.
+- `SecretLineContext.guessed` marks a line read as nested only because its level is a guess.
+
+### Changed
+
+- A `sentriflow-` directive inside the text of a one-line banner (ASA, AOS-CX `banner motd <text>`) is now reported as ignored inside a banner, not as part of the command; it was not honoured before either.
+- `secretValueOffset` now gives where a line's first secret starts, also a URL password, an XML secret element or a blob outside a keyword's value, starting at the word that holds it; on such a line `maskSecretText` still masks that secret where it stands, so a value of 0 or more no longer means that the line holds a keyword's value.
+- Masking findings about a section is faster: the lines a message may list are found by their place in the document and the characters they start and end with.
+- `SecretLineContext` gains `continues` and `markup`. Only the configuration sanitiser reads them, and the engine never sets them.
+- `lineSecretContexts` and `nestedSecretLines` are no longer used by the engine or the sanitiser; they stay exported for this release.
+
 ### Fixed
 
+- A control character between the two halves of a surrogate pair no longer makes a statement's id and its words read a following quote differently.
 - The config sanitiser masks secrets in a statement written after a banner's closing delimiter on the same line, for `^C` and one-character delimiters, with or without kept text.
+- A `sentriflow-disable` line written inside a value that `set` commands or an XML export spread over several lines (PAN-OS, Junos) is part of that value and no longer suppresses anything; the CLI warns that it is ignored.
+- On NX-OS, `password strength-check` and `no password strength-check` keep their words in findings where the statement's level is a guess (for example after `feature bgp` when the engine runs without the vendor); a password on such a line is still masked.
 
 ### Security
 
 - A Junos value below a bare `secret` keyword is masked on a line that also opens a section, closes one, or is joined to the next by a lone carriage return, and the secret index's masked line also hides a value that a statement on the line reads as a line password (a VyOS `set … password <v>` line). An SNMPv3 key is a value after a `hex` or `clear` marker, a privacy key also after its algorithm and key size, and with no algorithm when an authentication key comes before it (NX-OS `auth md5 <a> priv <p>`, IOS `priv aes 128 hex <p>`, IOS XR `… clear <p>`, EXOS `authentication md5 [hex] <a> privacy [<alg> [<size>]] [hex] <p>`). Before this, these values could show in masked output, the configuration sanitiser and SARIF fingerprints.
+- Masked text, masked words, secret spans and the value offset now come from one reading of each line, so a short XML secret after a `/key` piece is masked in every output, `secretValueOffset` also covers URL passwords, XML secret elements and blobs, and a value on its own line below a bare secret keyword is masked when its context says so. A user name that holds quotes and `=` no longer hides the password after it from masked text, masked words, secret spans, result messages, node ids or SARIF fingerprints; a blob that runs into a URL password or an XML secret element is masked whole; of two blobs glued so that one runs over the storage word of the next, both are masked; the CDATA section around a secret XML element's text is masked with it in masked text and masked words; a value below a bare secret keyword is masked in result messages also where its only piece long enough to be a secret is the word with its quotes removed; and the sanitiser replaces a keyword's small-number value also behind a quoted string that is glued to more text.
+- A finding about a section, or a group of top-level commands, masks each line below it that its message quotes. A short value or small number standing alone after a storage word such as `7` or `ENC` is masked when a rule repeats it. In flat text, a statement that may belong to the section before it is masked as if nested.
+- The configuration sanitiser takes each line's secret context from the same index as findings, and replaces that index's secrets on statement lines outside XML markup and policy statements: a password after a user name that holds quotes and `=`, and a secret XML element after an element named in an SNMP section, are now replaced.
 
 ## [0.18.0] - 2026-12-07
 
