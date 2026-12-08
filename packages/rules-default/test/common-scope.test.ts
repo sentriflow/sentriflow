@@ -56,7 +56,7 @@ const onceRule: IRule = {
       loc: locOf(s),
     }));
     if (statementsMatching(statements, /^banner\b/i).length === 0) {
-      found.push(absentFinding('T-ONCE', anchor, 'warning', 'no banner'));
+      found.push(absentFinding('T-ONCE', anchor, 'warning', 'no banner', undefined));
     }
     return found;
   }),
@@ -70,7 +70,7 @@ const wholeRule: IRule = {
     const findings: { node: ConfigNode; level: 'warning'; message: string; masked: string }[] = [];
     walkStatements(ast, (node) => {
       if (/\b(?:password|secret|key)\b/i.test(node.id)) {
-        findings.push({ node, level: 'warning', message: 'secret line', masked: maskSecretLine(node) });
+        findings.push({ node, level: 'warning', message: 'secret line', masked: maskSecretLine(node, undefined) });
       }
     });
     return findings;

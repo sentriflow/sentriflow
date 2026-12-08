@@ -52,7 +52,7 @@ import {
   ANY_WORD,
   isPlaceholderSecret,
   judgeWholeConfig,
-  maskSecretParams,
+  maskedFindingPath,
   quotedOwnWords,
   secretValueEnd,
   walkStatements,
@@ -2572,7 +2572,7 @@ export const JunosSecretStorage: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: judgeWholeConfig('JUN-SEC-002', 'No secret is in plain text or in $9$ form without a master password.', (ast, scope) => {
+  check: judgeWholeConfig('JUN-SEC-002', 'No secret is in plain text or in $9$ form without a master password.', (ast, scope, context) => {
     const findings: SecretFinding[] = [];
     const obfuscated: { node: ConfigNode; masked: string }[] = [];
     let masterPassword = false;
@@ -2587,11 +2587,12 @@ export const JunosSecretStorage: IRule = {
       );
       const value = span ? words[span.index] : undefined;
       if (!span || value === undefined || (span.end === span.index + 1 && isPlaceholderSecret(value))) return;
-      const masked = maskSecretParams(words, span.index);
       if (value.startsWith('$8$')) {
         masterPassword = true;
         return;
       }
+      // Each statement of the path masked by its own reading, the offending one from its value
+      const masked = maskedFindingPath([...ancestors, node], 0, span.index, context);
       if (value.startsWith('$9$')) {
         obfuscated.push({ node, masked });
         return;

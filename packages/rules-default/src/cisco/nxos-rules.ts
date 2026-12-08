@@ -54,11 +54,11 @@ const nxosIndexOf = (context: Context | undefined): NxosIndex | undefined => doc
  * (no selector) but judges only at the first statement, so it reports once.
  */
 const judgedOnce =
-  (judge: (index: NxosIndex, anchor: ConfigNode) => RuleResult[]) =>
+  (judge: (index: NxosIndex, anchor: ConfigNode, context: Context) => RuleResult[]) =>
   (node: ConfigNode, context: Context): RuleCheckResult => {
     const index = nxosIndexOf(context);
     if (!index || index.anchor !== node) return [];
-    return judge(index, node);
+    return judge(index, node, context);
   };
 
 const topMatching = (index: NxosIndex, pattern: RegExp): NxosLine[] => index.top.filter((l) => pattern.test(l.text));
@@ -110,20 +110,20 @@ const liveLines = (index: NxosIndex, name: RegExp, key: (words: string[]) => str
   return live.map((x) => x.line);
 };
 
-const passAt = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+const passAt = (ruleId: string, node: ConfigNode, message: string, context: Context | undefined): RuleResult => ({
   passed: true,
   message,
   ruleId,
-  nodeId: maskSecretLine(node),
+  nodeId: maskSecretLine(node, context),
   level: 'info',
   loc: locOf(node),
 });
 
-const failAt = (ruleId: string, node: ConfigNode, level: Level, message: string, absent?: boolean): RuleResult => ({
+const failAt = (ruleId: string, node: ConfigNode, level: Level, message: string, context: Context | undefined, absent?: boolean): RuleResult => ({
   passed: false,
   message,
   ruleId,
-  nodeId: maskSecretLine(node),
+  nodeId: maskSecretLine(node, context),
   level,
   loc: locOf(node),
   ...(absent === true ? { absent: true } : {}),
@@ -170,7 +170,7 @@ export const NxosSshKeyStrength: IRule = {
     security: { cwe: ['CWE-326'] },
     tags: tags('ssh', 'encryption', 'management'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-MGMT-001';
     const keys = lastSettings(index, /ssh\s+key(?:\s|$)/, sshKeyOf).filter((l) => !/\bexport\b/i.test(l.text));
     if (keys.length === 0) {
@@ -182,31 +182,31 @@ export const NxosSshKeyStrength: IRule = {
             id,
             anchor,
             'info',
-            'No "ssh key" line: the switch uses its default server key, RSA 1024 bits.',
+            'No "ssh key" line: the switch uses its default server key, RSA 1024 bits.', context,
             true
           ),
         ];
       }
-      return [passAt(id, anchor, 'No SSH server key is configured here.')];
+      return [passAt(id, anchor, 'No SSH server key is configured here.', context)];
     }
     const results: RuleResult[] = [];
     for (const key of keys) {
       const m = key.text.match(/^ssh\s+key\s+(\S+)(?:\s+(\d+))?/i);
       const type = m?.[1]?.toLowerCase();
       if (type === 'dsa') {
-        results.push(failAt(id, key.node, 'warning', 'The SSH server key is DSA, which is always 1024 bits and deprecated: use RSA of 2048 bits or more, or ECDSA.'));
+        results.push(failAt(id, key.node, 'warning', 'The SSH server key is DSA, which is always 1024 bits and deprecated: use RSA of 2048 bits or more, or ECDSA.', context));
       } else if (type === 'rsa') {
         const bits = m?.[2] === undefined ? null : parseInteger(m[2]);
         if (bits === null || bits < 2048) {
           results.push(
-            failAt(id, key.node, 'warning', `The SSH server key is RSA of ${bits ?? 1024} bits: use 2048 bits or more, or ECDSA.`)
+            failAt(id, key.node, 'warning', `The SSH server key is RSA of ${bits ?? 1024} bits: use 2048 bits or more, or ECDSA.`, context)
           );
         }
       }
     }
     if (results.length > 0) return results;
     const first = keys[0];
-    return [passAt(id, first ? first.node : anchor, 'The SSH server key is RSA of 2048 bits or more, or ECDSA.')];
+    return [passAt(id, first ? first.node : anchor, 'The SSH server key is RSA of 2048 bits or more, or ECDSA.', context)];
   }),
 };
 
@@ -235,14 +235,14 @@ export const NxosSshAlgorithms: IRule = {
     security: { cwe: ['CWE-327'] },
     tags: tags('ssh', 'encryption'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-MGMT-002';
     const weak = lastSettings(index, /ssh\s+(?:ciphers|kexalgos|macs|cipher-mode)(?:\s|$)/, (words) => words[1]?.toLowerCase()).filter((l) =>
       /^ssh\s+(?:(?:ciphers|kexalgos|macs)\s+all|cipher-mode\s+weak)\s*$/i.test(l.text)
     );
-    if (weak.length === 0) return [passAt(id, anchor, 'SSH offers only its default or named algorithms.')];
+    if (weak.length === 0) return [passAt(id, anchor, 'SSH offers only its default or named algorithms.', context)];
     return weak.map((l) =>
-      failAt(id, l.node, 'warning', `"${l.text}" lets SSH negotiate weak algorithms: keep the strong defaults.`)
+      failAt(id, l.node, 'warning', `"${l.text}" lets SSH negotiate weak algorithms: keep the strong defaults.`, context)
     );
   }),
 };
@@ -270,15 +270,15 @@ export const NxosSshLoginAttempts: IRule = {
     security: { cwe: ['CWE-307'] },
     tags: tags('ssh', 'brute-force'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-MGMT-003';
     const line = lastSetting(index, /ssh\s+login-attempts(?:\s|$)/);
-    if (!line) return [passAt(id, anchor, 'SSH login attempts are at the default of 3.')];
+    if (!line) return [passAt(id, anchor, 'SSH login attempts are at the default of 3.', context)];
     const attempts = parseInteger(line.text.match(/^ssh\s+login-attempts\s+(\d+)\s*$/i)?.[1] ?? '');
     if (attempts !== null && attempts > 3) {
-      return [failAt(id, line.node, 'warning', `SSH allows ${attempts} login attempts per session: set 3 or fewer.`)];
+      return [failAt(id, line.node, 'warning', `SSH allows ${attempts} login attempts per session: set 3 or fewer.`, context)];
     }
-    return [passAt(id, line.node, 'SSH allows at most 3 login attempts.')];
+    return [passAt(id, line.node, 'SSH allows at most 3 login attempts.', context)];
   }),
 };
 
@@ -308,23 +308,23 @@ export const NxosLoginBlockFor: IRule = {
     security: { cwe: ['CWE-307'] },
     tags: tags('login', 'brute-force'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-MGMT-004';
     const setting = lastSetting(index, /(?:system\s+)?login\s+block-for(?:\s|$)/);
     const line = setting && /^(?:system\s+)?login\s+block-for\s+\d+\s+attempts\s+\d+\s+within\s+\d+/i.test(setting.text) ? setting : undefined;
-    if (line) return [passAt(id, line.node, 'Repeated failed logins start a quiet period.')];
+    if (line) return [passAt(id, line.node, 'Repeated failed logins start a quiet period.', context)];
     if (index.whole) {
       return [
         failAt(
           id,
           anchor,
           'warning',
-          'No "system login block-for" is configured: repeated failed Telnet and SSH logins are never blocked.',
+          'No "system login block-for" is configured: repeated failed Telnet and SSH logins are never blocked.', context,
           true
         ),
       ];
     }
-    return [passAt(id, anchor, 'Not a whole configuration: the login quiet period is not judged.')];
+    return [passAt(id, anchor, 'Not a whole configuration: the login quiet period is not judged.', context)];
   }),
 };
 
@@ -355,21 +355,21 @@ export const NxosConsoleExecTimeout: IRule = {
     security: { cwe: ['CWE-613'] },
     tags: tags('session-management', 'timeout', 'console'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const id = 'NXOS-MGMT-005';
     if (!LINE_CONSOLE.test(node.id.trim())) return [];
     const timeout = node.children.filter((c) => /^exec-timeout\b/i.test(c.id.trim())).pop();
     if (!timeout) {
-      return failAt(id, node, 'warning', 'The console has no exec-timeout: idle sessions end after the default 30 minutes.');
+      return failAt(id, node, 'warning', 'The console has no exec-timeout: idle sessions end after the default 30 minutes.', context);
     }
     const minutes = parseInteger(timeout.params[1] ?? '');
     if (minutes === 0) {
-      return failAt(id, timeout, 'warning', 'The console exec-timeout is 0, which disables the timeout: set 15 minutes or less.');
+      return failAt(id, timeout, 'warning', 'The console exec-timeout is 0, which disables the timeout: set 15 minutes or less.', context);
     }
     if (minutes !== null && minutes > 15) {
-      return failAt(id, timeout, 'warning', `The console exec-timeout is ${minutes} minutes: set 15 minutes or less.`);
+      return failAt(id, timeout, 'warning', `The console exec-timeout is ${minutes} minutes: set 15 minutes or less.`, context);
     }
-    return passAt(id, timeout, 'The console exec-timeout is 15 minutes or less.');
+    return passAt(id, timeout, 'The console exec-timeout is 15 minutes or less.', context);
   },
 };
 
@@ -400,11 +400,11 @@ export const NxosVtyAccessClass: IRule = {
     security: { cwe: ['CWE-284'] },
     tags: tags('management', 'access-control', 'vty'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const id = 'NXOS-MGMT-006';
     if (!LINE_VTY.test(node.id.trim())) return [];
     const ipv4 = node.children.find((c) => VTY_ACCESS_CLASS_IN.test(c.id.trim()));
-    if (ipv4) return passAt(id, ipv4, 'VTY lines accept connections only from the sources the access class permits.');
+    if (ipv4) return passAt(id, ipv4, 'VTY lines accept connections only from the sources the access class permits.', context);
     const ipv6Only = node.children.some((c) => /^ipv6\s+access-class\s+\S+\s+in\s*$/i.test(c.id.trim()));
     return failAt(
       id,
@@ -412,7 +412,7 @@ export const NxosVtyAccessClass: IRule = {
       'warning',
       ipv6Only
         ? 'VTY lines have only an IPv6 access class: IPv4 management connections are accepted from any source.'
-        : 'VTY lines have no inbound access class: management connections are accepted from any source.'
+        : 'VTY lines have no inbound access class: management connections are accepted from any source.', context
     );
   },
 };
@@ -445,22 +445,22 @@ export const NxosBannerRequired: IRule = {
       'Configure a warning banner with "banner motd #<text>#" that says the system is for authorised use only; agree the wording with legal counsel.',
     tags: tags('banner', 'legal', 'management'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-MGMT-007';
     const banner = lastSetting(index, /banner\s+motd\b/);
-    if (banner) return [passAt(id, banner.node, 'A MOTD banner is configured.')];
+    if (banner) return [passAt(id, banner.node, 'A MOTD banner is configured.', context)];
     if (index.whole) {
       return [
         failAt(
           id,
           anchor,
           'info',
-          'No "banner motd" is configured: logins show the default "User Access Verification" text.',
+          'No "banner motd" is configured: logins show the default "User Access Verification" text.', context,
           true
         ),
       ];
     }
-    return [passAt(id, anchor, 'Not a whole configuration: the MOTD banner is not judged.')];
+    return [passAt(id, anchor, 'Not a whole configuration: the MOTD banner is not judged.', context)];
   }),
 };
 
@@ -487,7 +487,7 @@ export const NxosBannerDisclosure: IRule = {
     security: { cwe: ['CWE-200'] },
     tags: tags('banner', 'information-disclosure'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const id = 'NXOS-MGMT-008';
     if (!/^banner\s+motd\b/i.test(node.id.trim())) return [];
     if (/\b(?:cisco|nexus|nx-os|nxos)\b|\bversion\s+\d+\.\d+/i.test(node.rawText)) {
@@ -495,10 +495,10 @@ export const NxosBannerDisclosure: IRule = {
         id,
         node,
         'warning',
-        'The MOTD banner names the platform or software version: keep it a generic legal warning.'
+        'The MOTD banner names the platform or software version: keep it a generic legal warning.', context
       );
     }
-    return passAt(id, node, 'The MOTD banner does not name the platform or software version.');
+    return passAt(id, node, 'The MOTD banner does not name the platform or software version.', context);
   },
 };
 
@@ -528,11 +528,11 @@ export const NxosNxapiHttp: IRule = {
     security: { cwe: ['CWE-319'] },
     tags: tags('nxapi', 'cleartext', 'management'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-MGMT-009';
     const http = lastSetting(index, /nxapi\s+http(?:\s|$)/);
-    if (!http || !/^nxapi\s+http\s+port\s+\d+/i.test(http.text)) return [passAt(id, anchor, 'NX-API does not listen on HTTP.')];
-    return [failAt(id, http.node, 'error', 'NX-API listens on HTTP: the username and password cross the network in clear text.')];
+    if (!http || !/^nxapi\s+http\s+port\s+\d+/i.test(http.text)) return [passAt(id, anchor, 'NX-API does not listen on HTTP.', context)];
+    return [failAt(id, http.node, 'error', 'NX-API listens on HTTP: the username and password cross the network in clear text.', context)];
   }),
 };
 
@@ -566,7 +566,7 @@ export const NxosNxapiTls: IRule = {
     security: { cwe: ['CWE-327'] },
     tags: tags('nxapi', 'tls', 'encryption'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-MGMT-010';
     const results: RuleResult[] = [];
     const settings = [lastSetting(index, /nxapi\s+ssl[\s-]ciphers\s+weak\s*$/), lastSetting(index, /nxapi\s+ssl[\s-]protocols(?:\s|$)/)]
@@ -574,16 +574,16 @@ export const NxosNxapiTls: IRule = {
       .sort((a, b) => index.top.indexOf(a) - index.top.indexOf(b));
     for (const l of settings) {
       if (/^nxapi\s+ssl[\s-]ciphers\s+weak\s*$/i.test(l.text)) {
-        results.push(failAt(id, l.node, 'warning', 'NX-API allows weak TLS ciphers: remove "nxapi ssl ciphers weak".'));
+        results.push(failAt(id, l.node, 'warning', 'NX-API allows weak TLS ciphers: remove "nxapi ssl ciphers weak".', context));
         continue;
       }
       const list = l.text.match(/^nxapi\s+ssl[\s-]protocols\s+(.+)$/i)?.[1];
       if (list && list.split(/\s+/).some((t) => OLD_TLS.has(t.toLowerCase()))) {
-        results.push(failAt(id, l.node, 'warning', 'NX-API enables TLS 1.0 or 1.1: allow TLSv1.2 and TLSv1.3 only.'));
+        results.push(failAt(id, l.node, 'warning', 'NX-API enables TLS 1.0 or 1.1: allow TLSv1.2 and TLSv1.3 only.', context));
       }
     }
     if (results.length > 0) return results;
-    return [passAt(id, anchor, 'NX-API allows no weak TLS ciphers or versions.')];
+    return [passAt(id, anchor, 'NX-API allows no weak TLS ciphers or versions.', context)];
   }),
 };
 
@@ -616,13 +616,13 @@ export const NxosPasswordStrengthCheck: IRule = {
     security: { cwe: ['CWE-521'] },
     tags: tags('password', 'local-accounts'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-AAA-001';
     const line = topMatching(index, /^(?:no\s+)?password\s+strength-check\s*$/i).pop();
     if (line && /^no\s/i.test(line.text)) {
-      return [failAt(id, line.node, 'warning', 'Password strength checking is disabled: weak local passwords are accepted.')];
+      return [failAt(id, line.node, 'warning', 'Password strength checking is disabled: weak local passwords are accepted.', context)];
     }
-    return [passAt(id, line ? line.node : anchor, 'Password strength checking is enabled.')];
+    return [passAt(id, line ? line.node : anchor, 'Password strength checking is enabled.', context)];
   }),
 };
 
@@ -651,15 +651,15 @@ export const NxosPasswordMinLength: IRule = {
     security: { cwe: ['CWE-521'] },
     tags: tags('password', 'local-accounts'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-AAA-002';
     const line = lastSetting(index, /userpassphrase\b.*\bmin-length\b/);
-    if (!line) return [passAt(id, anchor, 'No minimum password length below 8 is configured.')];
+    if (!line) return [passAt(id, anchor, 'No minimum password length below 8 is configured.', context)];
     const length = parseInteger(line.text.match(/\bmin-length\s+(\d+)/i)?.[1] ?? '');
     if (length !== null && length < 8) {
-      return [failAt(id, line.node, 'warning', `The minimum password length is ${length}: set 8 or more.`)];
+      return [failAt(id, line.node, 'warning', `The minimum password length is ${length}: set 8 or more.`, context)];
     }
-    return [passAt(id, line.node, 'The minimum password length is 8 or more.')];
+    return [passAt(id, line.node, 'The minimum password length is 8 or more.', context)];
   }),
 };
 
@@ -702,22 +702,22 @@ export const NxosRemoteAaaLogin: IRule = {
     security: { cwe: ['CWE-1390'] },
     tags: tags('aaa', 'tacacs', 'radius'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-AAA-003';
     const login = loginGroup(index);
-    if (login) return [passAt(id, login.line.node, `Login authenticates against the "${login.group}" server group.`)];
+    if (login) return [passAt(id, login.line.node, `Login authenticates against the "${login.group}" server group.`, context)];
     if (index.whole) {
       return [
         failAt(
           id,
           anchor,
           'warning',
-          'No "aaa authentication login default group" is configured: login uses only local accounts.',
+          'No "aaa authentication login default group" is configured: login uses only local accounts.', context,
           true
         ),
       ];
     }
-    return [passAt(id, anchor, 'Not a whole configuration: the login method is not judged.')];
+    return [passAt(id, anchor, 'Not a whole configuration: the login method is not judged.', context)];
   }),
 };
 
@@ -746,14 +746,14 @@ export const NxosAaaNoneMethod: IRule = {
     security: { cwe: ['CWE-287'] },
     tags: tags('aaa', 'login'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-AAA-004';
     const offenders = lastSettings(index, /aaa\s+authentication\s+login\s+(?:default|console)\b/, (words) => words[3]?.toLowerCase()).filter((l) =>
       l.text.toLowerCase().split(/\s+/).slice(4).includes('none')
     );
-    if (offenders.length === 0) return [passAt(id, anchor, 'No login method list ends in "none".')];
+    if (offenders.length === 0) return [passAt(id, anchor, 'No login method list ends in "none".', context)];
     return offenders.map((l) =>
-      failAt(id, l.node, 'error', `"${l.text}" lets anyone log in without authentication when the servers do not answer: remove "none".`)
+      failAt(id, l.node, 'error', `"${l.text}" lets anyone log in without authentication when the servers do not answer: remove "none".`, context)
     );
   }),
 };
@@ -784,21 +784,21 @@ export const NxosAaaAccounting: IRule = {
       'Configure "aaa accounting default group <group>" so every command entered is recorded on the AAA servers.',
     tags: tags('aaa', 'accounting'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-AAA-005';
     const login = loginGroup(index);
     if (!login) return [];
     const accounting = lastSetting(index, /aaa\s+accounting\s+default(?:\s|$)/);
     if (accounting && /^aaa\s+accounting\s+default\s+group\s+\S+/i.test(accounting.text)) {
-      return [passAt(id, accounting.node, 'AAA accounting is sent to a server group.')];
+      return [passAt(id, accounting.node, 'AAA accounting is sent to a server group.', context)];
     }
-    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: AAA accounting is not judged.')];
+    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: AAA accounting is not judged.', context)];
     return [
       failAt(
         id,
         login.line.node,
         'warning',
-        `Login uses the "${login.group}" server group but no "aaa accounting default group" is configured: commands entered are not recorded on the AAA servers.`,
+        `Login uses the "${login.group}" server group but no "aaa accounting default group" is configured: commands entered are not recorded on the AAA servers.`, context,
         true
       ),
     ];
@@ -833,7 +833,7 @@ export const NxosAaaCommandAuthorization: IRule = {
     security: { cwe: ['CWE-862'] },
     tags: tags('aaa', 'tacacs', 'authorization'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-AAA-006';
     const login = loginGroup(index);
     if (!login) return [];
@@ -844,14 +844,14 @@ export const NxosAaaCommandAuthorization: IRule = {
     const authz = lastSettings(index, /aaa\s+authorization\s+(?:config-)?commands\s+default(?:\s|$)/, (words) => words[2]?.toLowerCase()).find((l) =>
       /^aaa\s+authorization\s+(?:config-)?commands\s+default\s+group\s+\S+/i.test(l.text)
     );
-    if (authz) return [passAt(id, authz.node, 'Commands are authorised by a server group.')];
-    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: command authorization is not judged.')];
+    if (authz) return [passAt(id, authz.node, 'Commands are authorised by a server group.', context)];
+    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: command authorization is not judged.', context)];
     return [
       failAt(
         id,
         login.line.node,
         'info',
-        `Login uses the TACACS+ group "${login.group}" but no "aaa authorization commands default group" is configured: the TACACS+ server does not authorise each command.`,
+        `Login uses the TACACS+ group "${login.group}" but no "aaa authorization commands default group" is configured: the TACACS+ server does not authorise each command.`, context,
         true
       ),
     ];
@@ -887,7 +887,7 @@ export const NxosAaaServerKey: IRule = {
     security: { cwe: ['CWE-319'] },
     tags: tags('aaa', 'tacacs', 'radius'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-AAA-007';
     const results: RuleResult[] = [];
     for (const protocol of ['tacacs', 'radius'] as const) {
@@ -919,18 +919,18 @@ export const NxosAaaServerKey: IRule = {
                 id,
                 first.node,
                 'error',
-                `The ${name} server ${host} has no key and no global "${protocol}-server key" is set: the switch cannot authenticate to it.`
+                `The ${name} server ${host} has no key and no global "${protocol}-server key" is set: the switch cannot authenticate to it.`, context
               )
             : passAt(
                 id,
                 first.node,
-                `The ${name} server ${host} has no key on its lines, and the global "${protocol}-server key" is not in this text, so it is not judged.`
+                `The ${name} server ${host} has no key on its lines, and the global "${protocol}-server key" is not in this text, so it is not judged.`, context
               )
         );
       }
     }
     if (results.length > 0) return results;
-    return [passAt(id, anchor, 'Every TACACS+ and RADIUS server has a key.')];
+    return [passAt(id, anchor, 'Every TACACS+ and RADIUS server has a key.', context)];
   }),
 };
 
@@ -958,22 +958,22 @@ export const NxosLoginFailureLog: IRule = {
       'Configure "login on-failure log" and "logging level authpriv 6" so failed logins reach the syslog server.',
     tags: tags('aaa', 'logging', 'login'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-AAA-008';
     const line = lastSetting(index, /login\s+on-failure\s+log\s*$/);
-    if (line) return [passAt(id, line.node, 'Failed logins are logged.')];
+    if (line) return [passAt(id, line.node, 'Failed logins are logged.', context)];
     if (index.whole) {
       return [
         failAt(
           id,
           anchor,
           'info',
-          'No "login on-failure log" is configured: failed logins are not logged (it needs "logging level authpriv 6" too).',
+          'No "login on-failure log" is configured: failed logins are not logged (it needs "logging level authpriv 6" too).', context,
           true
         ),
       ];
     }
-    return [passAt(id, anchor, 'Not a whole configuration: failed-login logging is not judged.')];
+    return [passAt(id, anchor, 'Not a whole configuration: failed-login logging is not judged.', context)];
   }),
 };
 
@@ -1010,15 +1010,15 @@ export const NxosSyslogServer: IRule = {
       'Configure "logging server <host> [<severity>] use-vrf <vrf>", for example "logging server 192.0.2.20 6 use-vrf management".',
     tags: tags('logging', 'syslog'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-LOG-001';
     const servers = loggingServers(index);
     const first = servers[0];
-    if (first) return [passAt(id, first.node, 'System messages are sent to a remote syslog server.')];
+    if (first) return [passAt(id, first.node, 'System messages are sent to a remote syslog server.', context)];
     if (index.whole) {
-      return [failAt(id, anchor, 'warning', 'No "logging server" is configured: system messages stay on the switch.', true)];
+      return [failAt(id, anchor, 'warning', 'No "logging server" is configured: system messages stay on the switch.', context, true)];
     }
-    return [passAt(id, anchor, 'Not a whole configuration: the syslog server is not judged.')];
+    return [passAt(id, anchor, 'Not a whole configuration: the syslog server is not judged.', context)];
   }),
 };
 
@@ -1044,18 +1044,18 @@ export const NxosLogTimestamps: IRule = {
     remediation: 'Configure "logging timestamp milliseconds".',
     tags: tags('logging', 'timestamp'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-LOG-002';
     const line = lastSetting(index, /logging\s+timestamp(?:\s|$)/);
     const unit = line?.text.split(/\s+/)[2]?.toLowerCase();
     if (line && (unit === 'milliseconds' || unit === 'microseconds')) {
-      return [passAt(id, line.node, 'Log timestamps have sub-second precision.')];
+      return [passAt(id, line.node, 'Log timestamps have sub-second precision.', context)];
     }
-    if (line) return [failAt(id, line.node, 'info', 'Log timestamps are in seconds: events from different devices cannot be ordered closely.')];
+    if (line) return [failAt(id, line.node, 'info', 'Log timestamps are in seconds: events from different devices cannot be ordered closely.', context)];
     if (index.whole) {
-      return [failAt(id, anchor, 'info', 'No "logging timestamp" is configured: the default is seconds.', true)];
+      return [failAt(id, anchor, 'info', 'No "logging timestamp" is configured: the default is seconds.', context, true)];
     }
-    return [passAt(id, anchor, 'Not a whole configuration: the log timestamp unit is not judged.')];
+    return [passAt(id, anchor, 'Not a whole configuration: the log timestamp unit is not judged.', context)];
   }),
 };
 
@@ -1081,24 +1081,24 @@ export const NxosLogSourceInterface: IRule = {
       'Configure "logging source-interface <interface>", for example "logging source-interface loopback 0".',
     tags: tags('logging', 'syslog', 'source-interface'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-LOG-003';
     const first = loggingServers(index)[0];
     if (!first) return [];
     const line = lastSetting(index, /logging\s+source-interface\b/);
-    if (line) return [passAt(id, line.node, 'Remote logging uses a fixed source interface.')];
+    if (line) return [passAt(id, line.node, 'Remote logging uses a fixed source interface.', context)];
     if (index.whole) {
       return [
         failAt(
           id,
           first.node,
           'info',
-          'No "logging source-interface" is configured: the source address of log messages follows the outgoing interface.',
+          'No "logging source-interface" is configured: the source address of log messages follows the outgoing interface.', context,
           true
         ),
       ];
     }
-    return [passAt(id, anchor, 'Not a whole configuration: the logging source interface is not judged.')];
+    return [passAt(id, anchor, 'Not a whole configuration: the logging source interface is not judged.', context)];
   }),
 };
 
@@ -1152,19 +1152,19 @@ export const NxosNtpServers: IRule = {
     remediation: 'Configure two or more NTP servers, each with "ntp server <ip> use-vrf <vrf>".',
     tags: tags('ntp', 'time'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-NTP-001';
     const sources = ntpSources(index);
     const distinct = new Set(sources.map((l) => l.text.split(/\s+/)[2]?.toLowerCase()));
     const first = sources[0];
-    if (first && distinct.size >= 2) return [passAt(id, first.node, 'Two or more NTP time sources are configured.')];
+    if (first && distinct.size >= 2) return [passAt(id, first.node, 'Two or more NTP time sources are configured.', context)];
     if (first) {
-      return [failAt(id, first.node, 'info', 'Only one NTP time source is configured: there is no redundancy if it fails or is wrong.')];
+      return [failAt(id, first.node, 'info', 'Only one NTP time source is configured: there is no redundancy if it fails or is wrong.', context)];
     }
     if (index.whole) {
-      return [failAt(id, anchor, 'warning', 'No NTP server is configured: the clock, and so the log times, can drift.', true)];
+      return [failAt(id, anchor, 'warning', 'No NTP server is configured: the clock, and so the log times, can drift.', context, true)];
     }
-    return [passAt(id, anchor, 'Not a whole configuration: NTP servers are not judged.')];
+    return [passAt(id, anchor, 'Not a whole configuration: NTP servers are not judged.', context)];
   }),
 };
 
@@ -1193,18 +1193,18 @@ export const NxosNtpAuthenticate: IRule = {
     security: { cwe: ['CWE-345'] },
     tags: tags('ntp', 'authentication'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-NTP-002';
     const first = ntpSources(index)[0];
     if (!first) return [];
     const line = lastSetting(index, /ntp\s+authenticate\s*$/);
     if (!line) {
       if (index.whole) {
-        return [failAt(id, first.node, 'warning', 'NTP authentication is not enabled: any source can set the clock.', true)];
+        return [failAt(id, first.node, 'warning', 'NTP authentication is not enabled: any source can set the clock.', context, true)];
       }
-      return [passAt(id, anchor, 'Not a whole configuration: NTP authentication is not judged.')];
+      return [passAt(id, anchor, 'Not a whole configuration: NTP authentication is not judged.', context)];
     }
-    return [passAt(id, line.node, 'NTP authentication is enabled.')];
+    return [passAt(id, line.node, 'NTP authentication is enabled.', context)];
   }),
 };
 
@@ -1232,7 +1232,7 @@ export const NxosNtpServerKeys: IRule = {
     security: { cwe: ['CWE-345'] },
     tags: tags('ntp', 'authentication', 'keys'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-NTP-003';
     if (!lastSetting(index, /ntp\s+authenticate\s*$/)) return [];
     const sources = ntpSources(index);
@@ -1245,11 +1245,11 @@ export const NxosNtpServerKeys: IRule = {
       if (key === undefined) problem = 'has no "key": it will continue to operate without authentication.';
       else if (index.whole && !trusted.has(key)) problem = `uses key ${key}, which is not named by any "ntp trusted-key".`;
       else if (index.whole && !defined.has(key)) problem = `uses key ${key}, which has no "ntp authentication-key" line.`;
-      if (problem) results.push(failAt(id, l.node, 'warning', `This NTP source ${problem}`));
+      if (problem) results.push(failAt(id, l.node, 'warning', `This NTP source ${problem}`, context));
     }
     const first = sources[0];
     if (results.length > 0) return results;
-    return [passAt(id, first ? first.node : anchor, 'Every NTP source uses a trusted authentication key.')];
+    return [passAt(id, first ? first.node : anchor, 'Every NTP source uses a trusted authentication key.', context)];
   }),
 };
 
@@ -1336,7 +1336,7 @@ export const NxosSnmpUserPriv: IRule = {
     security: { cwe: ['CWE-319'] },
     tags: tags('snmp', 'encryption', 'management'),
   },
-  check: judgedOnce((index) => {
+  check: judgedOnce((index, _p1, context: Context) => {
     const id = 'NXOS-SNMP-001';
     const results: RuleResult[] = [];
     for (const lines of snmpUsers(index).values()) {
@@ -1344,11 +1344,11 @@ export const NxosSnmpUserPriv: IRule = {
       if (!first) continue;
       const levels = lines.map((l) => snmpLevel(l.node));
       if (levels.includes('authpriv')) {
-        results.push(passAt(id, (lines[levels.indexOf('authpriv')] ?? first).node, 'This SNMPv3 user uses authentication and privacy.'));
+        results.push(passAt(id, (lines[levels.indexOf('authpriv')] ?? first).node, 'This SNMPv3 user uses authentication and privacy.', context));
       } else if (levels.includes('auth')) {
-        results.push(failAt(id, first.node, 'warning', SNMP_USER_AUTH_ONLY));
+        results.push(failAt(id, first.node, 'warning', SNMP_USER_AUTH_ONLY, context));
       } else {
-        results.push(failAt(id, first.node, 'warning', SNMP_USER_PRIV_ABSENT));
+        results.push(failAt(id, first.node, 'warning', SNMP_USER_PRIV_ABSENT, context));
       }
     }
     return results;
@@ -1411,7 +1411,7 @@ export const NxosSnmpEnforcePriv: IRule = {
     security: { cwe: ['CWE-319'] },
     tags: tags('snmp', 'encryption', 'management'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-SNMP-002';
     const first = firstLiveSnmpLine(index);
     if (!first) return [];
@@ -1419,7 +1419,7 @@ export const NxosSnmpEnforcePriv: IRule = {
     const globals = topMatching(index, /^(?:no\s+)?snmp-server\s+globalEnforcePriv(?=\s|$)/i);
     const last = globals[globals.length - 1];
     if (last && !/^no\s/i.test(last.text)) {
-      return [passAt(id, last.node, 'Privacy is enforced for every SNMPv3 message ("snmp-server globalEnforcePriv").')];
+      return [passAt(id, last.node, 'Privacy is enforced for every SNMPv3 message ("snmp-server globalEnforcePriv").', context)];
     }
     // with a community, only the global line passes: per-user lines leave the default local users unenforced
     const hasCommunity = snmpCommunities(index).size > 0;
@@ -1437,11 +1437,11 @@ export const NxosSnmpEnforcePriv: IRule = {
       }
       const proof = defined.length > 0 ? enforced.get(defined[0] ?? '') : undefined;
       if (proof && defined.every((name) => enforced.has(name))) {
-        return [passAt(id, proof.node, 'Privacy is enforced for every SNMPv3 user.')];
+        return [passAt(id, proof.node, 'Privacy is enforced for every SNMPv3 user.', context)];
       }
     }
-    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: SNMPv3 privacy enforcement is not judged.')];
-    return [failAt(id, first.node, 'info', SNMP_ENFORCE_FAIL, true)];
+    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: SNMPv3 privacy enforcement is not judged.', context)];
+    return [failAt(id, first.node, 'info', SNMP_ENFORCE_FAIL, context, true)];
   }),
 };
 
@@ -1508,20 +1508,20 @@ export const NxosSnmpCommunityAcl: IRule = {
     security: { cwe: ['CWE-284'] },
     tags: tags('snmp', 'access-control', 'management'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-SNMP-003';
     const communities = snmpCommunities(index);
     const results: RuleResult[] = [];
     for (const { first, restricted } of communities.values()) {
       if (!restricted) {
         results.push(
-          failAt(id, first.node, 'warning', 'This SNMP community is not restricted by an ACL: any host that knows the community string can use it.')
+          failAt(id, first.node, 'warning', 'This SNMP community is not restricted by an ACL: any host that knows the community string can use it.', context)
         );
       }
     }
     if (results.length > 0) return results;
     return [
-      passAt(id, anchor, communities.size === 0 ? 'No SNMP community is configured.' : 'Every SNMP community is restricted by an ACL.'),
+      passAt(id, anchor, communities.size === 0 ? 'No SNMP community is configured.' : 'Every SNMP community is restricted by an ACL.', context),
     ];
   }),
 };
@@ -1557,18 +1557,18 @@ export const NxosCopp: IRule = {
     security: { cwe: ['CWE-400'] },
     tags: tags('copp', 'control-plane', 'dos'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-CTRL-001';
     const profile = lastSetting(index, /copp\s+profile(?:\s|$)/);
-    if (profile && COPP_PROFILE.test(profile.text)) return [passAt(id, profile.node, 'A CoPP policy is applied.')];
+    if (profile && COPP_PROFILE.test(profile.text)) return [passAt(id, profile.node, 'A CoPP policy is applied.', context)];
     const plane = topMatching(index, /^control-plane\s*$/i).find((l) => {
       const policy = l.node.children.filter((c) => /^(?:no\s+)?service-policy\s+input(?:\s|$)/i.test(c.id.trim())).pop();
       return policy !== undefined && CONTROL_PLANE_POLICY.test(policy.id.trim());
     });
-    if (plane) return [passAt(id, plane.node, 'A CoPP policy is applied.')];
-    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: control-plane policing is not judged.')];
+    if (plane) return [passAt(id, plane.node, 'A CoPP policy is applied.', context)];
+    if (!index.whole) return [passAt(id, anchor, 'Not a whole configuration: control-plane policing is not judged.', context)];
     return [
-      failAt(id, anchor, 'warning', 'No CoPP policy is applied: the control plane can be vulnerable to denial-of-service attacks.', true),
+      failAt(id, anchor, 'warning', 'No CoPP policy is applied: the control plane can be vulnerable to denial-of-service attacks.', context, true),
     ];
   }),
 };
@@ -1665,28 +1665,28 @@ export const NxosBpduGuard: IRule = {
     const id = 'NXOS-L2-001';
     const index = nxosIndexOf(context);
     if (!isEdgePort(node, index)) {
-      return passAt(id, node, 'This interface is not an enabled Layer 2 edge port: BPDU Guard is not judged.');
+      return passAt(id, node, 'This interface is not an enabled Layer 2 edge port: BPDU Guard is not judged.', context);
     }
     if (isFexHostInterface(node)) {
-      return passAt(id, node, 'Fabric Extender host interfaces always run BPDU Guard, which cannot be disabled.');
+      return passAt(id, node, 'Fabric Extender host interfaces always run BPDU Guard, which cannot be disabled.', context);
     }
     const setting = childrenMatching(node, /^spanning-tree\s+bpduguard\s+(?:enable|disable)\s*$/i).pop();
     if (setting) {
       return /disable$/i.test(setting.id.trim())
-        ? failAt(id, setting, 'warning', 'BPDU Guard is disabled on this edge port: remove "spanning-tree bpduguard disable" or use "spanning-tree bpduguard enable".')
-        : passAt(id, setting, 'BPDU Guard is enabled on this edge port.');
+        ? failAt(id, setting, 'warning', 'BPDU Guard is disabled on this edge port: remove "spanning-tree bpduguard disable" or use "spanning-tree bpduguard enable".', context)
+        : passAt(id, setting, 'BPDU Guard is enabled on this edge port.', context);
     }
     if (topIsOn(index, EDGE_BPDUGUARD_DEFAULT)) {
-      return passAt(id, node, 'BPDU Guard is enabled on edge ports by "spanning-tree port type edge bpduguard default".');
+      return passAt(id, node, 'BPDU Guard is enabled on edge ports by "spanning-tree port type edge bpduguard default".', context);
     }
     if (index?.whole !== true) {
       return passAt(
         id,
         node,
-        'This edge port has no "spanning-tree bpduguard enable", and the global "spanning-tree port type edge bpduguard default" is not in this text, so BPDU Guard is not judged.'
+        'This edge port has no "spanning-tree bpduguard enable", and the global "spanning-tree port type edge bpduguard default" is not in this text, so BPDU Guard is not judged.', context
       );
     }
-    return failAt(id, node, 'warning', 'This edge port has no BPDU Guard, per interface or by default.');
+    return failAt(id, node, 'warning', 'This edge port has no BPDU Guard, per interface or by default.', context);
   },
 };
 
@@ -1717,19 +1717,19 @@ export const NxosStormControl: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const id = 'NXOS-L2-002';
     if (!isEdgePort(node, nxosIndexOf(context))) {
-      return passAt(id, node, 'This interface is not an enabled Layer 2 edge port: storm control is not judged.');
+      return passAt(id, node, 'This interface is not an enabled Layer 2 edge port: storm control is not judged.', context);
     }
     const levels = childrenMatching(node, /^storm-control\s+(?:broadcast|multicast|unicast)\s+level\b/i);
     // "100 percent means no traffic storm control" ([STORM]); a non-numeric first value (pps, bps) is a limit.
     const unlimited = (c: ConfigNode): boolean => Number(c.id.trim().split(/\s+/)[3]) >= 100;
     const limit = levels.find((c) => !unlimited(c));
-    if (limit) return passAt(id, limit, 'This edge port has a storm-control level.');
+    if (limit) return passAt(id, limit, 'This edge port has a storm-control level.', context);
     if (levels.length > 0) {
       return levels.map((c) =>
-        failAt(id, c, 'info', 'This storm-control level is 100 percent, which means no traffic storm control: set a lower level.')
+        failAt(id, c, 'info', 'This storm-control level is 100 percent, which means no traffic storm control: set a lower level.', context)
       );
     }
-    return failAt(id, node, 'info', 'This edge port has no storm-control level: broadcast, multicast and unicast traffic is not rate limited.');
+    return failAt(id, node, 'info', 'This edge port has no storm-control level: broadcast, multicast and unicast traffic is not rate limited.', context);
   },
 };
 
@@ -1757,16 +1757,16 @@ export const NxosVpcPeerKeepalive: IRule = {
       'Configure "peer-keepalive destination <peer-ip> source <local-ip> vrf <vrf>" under "vpc domain <id>", preferably in a VRF of its own.',
     tags: tags('vpc', 'peer-keepalive', 'high-availability'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const id = 'NXOS-L2-003';
     if (!/^vpc\s+domain\s+\d+/i.test(node.id.trim())) return [];
     const keepalive = childrenMatching(node, /^peer-keepalive\s+destination\s+\S+/i)[0];
-    if (keepalive) return passAt(id, keepalive, 'This vPC domain has a peer-keepalive destination.');
+    if (keepalive) return passAt(id, keepalive, 'This vPC domain has a peer-keepalive destination.', context);
     return failAt(
       id,
       node,
       'warning',
-      'This vPC domain has no peer-keepalive destination: the vPC peer-link cannot come up without the peer-keepalive link.'
+      'This vPC domain has no peer-keepalive destination: the vPC peer-link cannot come up without the peer-keepalive link.', context
     );
   },
 };
@@ -1796,20 +1796,20 @@ export const NxosSourceRoute: IRule = {
     security: { cwe: ['CWE-284'] },
     tags: tags('source-routing', 'hardening'),
   },
-  check: judgedOnce((index, anchor) => {
+  check: judgedOnce((index, anchor, context: Context) => {
     const id = 'NXOS-DATA-001';
     const line = topMatching(index, /^(?:no\s+)?ip\s+source-route\s*$/i).pop();
     if (line) {
       return [
         NO_FORM.test(line.text)
-          ? passAt(id, line.node, 'IP source routing is disabled ("no ip source-route").')
-          : failAt(id, line.node, 'warning', 'IP source routing is enabled: configure "no ip source-route".'),
+          ? passAt(id, line.node, 'IP source routing is disabled ("no ip source-route").', context)
+          : failAt(id, line.node, 'warning', 'IP source routing is enabled: configure "no ip source-route".', context),
       ];
     }
     if (index.whole) {
-      return [failAt(id, anchor, 'warning', 'No "no ip source-route" is configured: IP source routing is enabled by default.', true)];
+      return [failAt(id, anchor, 'warning', 'No "no ip source-route" is configured: IP source routing is enabled by default.', context, true)];
     }
-    return [passAt(id, anchor, 'Not a whole configuration: IP source routing is not judged.')];
+    return [passAt(id, anchor, 'Not a whole configuration: IP source routing is not judged.', context)];
   }),
 };
 
@@ -1840,7 +1840,7 @@ export const NxosIcmpRedirects: IRule = {
     security: { cwe: ['CWE-284'] },
     tags: tags('icmp', 'redirects', 'hardening'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const id = 'NXOS-DATA-002';
     if (
       !isNxosInterfaceEnabled(node) ||
@@ -1851,12 +1851,12 @@ export const NxosIcmpRedirects: IRule = {
       return passAt(
         id,
         node,
-        'This is not an enabled Layer 3 interface (loopback, management and local-proxy-ARP interfaces excluded): ICMP redirects are not judged.'
+        'This is not an enabled Layer 3 interface (loopback, management and local-proxy-ARP interfaces excluded): ICMP redirects are not judged.', context
       );
     }
     const setting = childrenMatching(node, /^(?:no\s+)?ip\s+redirects\s*$/i).pop();
-    if (setting && NO_FORM.test(setting.id.trim())) return passAt(id, setting, 'ICMP redirects are disabled on this interface.');
-    return failAt(id, setting ?? node, 'warning', 'This Layer 3 interface sends ICMP redirects: configure "no ip redirects".');
+    if (setting && NO_FORM.test(setting.id.trim())) return passAt(id, setting, 'ICMP redirects are disabled on this interface.', context);
+    return failAt(id, setting ?? node, 'warning', 'This Layer 3 interface sends ICMP redirects: configure "no ip redirects".', context);
   },
 };
 
@@ -1885,16 +1885,16 @@ export const NxosProxyArp: IRule = {
     security: { cwe: ['CWE-290'] },
     tags: tags('proxy-arp', 'arp', 'hardening'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const id = 'NXOS-DATA-003';
-    if (!isNxosInterfaceEnabled(node)) return passAt(id, node, 'This interface is not enabled: proxy ARP is not judged.');
+    if (!isNxosInterfaceEnabled(node)) return passAt(id, node, 'This interface is not enabled: proxy ARP is not judged.', context);
     const enabled = [/^(?:no\s+)?ip\s+proxy-arp\s*$/i, LOCAL_PROXY_ARP]
       .map((pattern) => childrenMatching(node, pattern).pop())
       .filter((c): c is ConfigNode => c !== undefined && !NO_FORM.test(c.id.trim()))
       .sort((a, b) => node.children.indexOf(a) - node.children.indexOf(b));
-    if (enabled.length === 0) return passAt(id, node, 'Proxy ARP is not enabled on this interface.');
+    if (enabled.length === 0) return passAt(id, node, 'Proxy ARP is not enabled on this interface.', context);
     return enabled.map((c) =>
-      failAt(id, c, 'warning', `"${c.id.trim()}" enables proxy ARP on this interface: remove it (proxy ARP is disabled by default).`)
+      failAt(id, c, 'warning', `"${c.id.trim()}" enables proxy ARP on this interface: remove it (proxy ARP is disabled by default).`, context)
     );
   },
 };
@@ -2076,10 +2076,10 @@ export const NxosOspfAuthentication: IRule = {
   },
   check: (node: ConfigNode, context?: Context): RuleCheckResult => {
     const id = 'NXOS-OSPF-001';
-    if (!isNxosInterfaceEnabled(node) || isLoopbackInterface(node.id)) return passAt(id, node, NOT_JUDGED_DOWN('OSPF authentication'));
+    if (!isNxosInterfaceEnabled(node) || isLoopbackInterface(node.id)) return passAt(id, node, NOT_JUDGED_DOWN('OSPF authentication'), context);
     const instances = matchingChildren(node, OSPF_MEMBERSHIP);
     if (instances.length === 0) {
-      return passAt(id, node, 'This interface is not in an OSPFv2 instance ("ip router ospf <tag> area <area>"): OSPF authentication is not judged.');
+      return passAt(id, node, 'This interface is not in an OSPFv2 instance ("ip router ospf <tag> area <area>"): OSPF authentication is not judged.', context);
     }
     const vrf = interfaceVrf(node);
     const own = ospfInterfaceAuth(node);
@@ -2088,25 +2088,25 @@ export const NxosOspfAuthentication: IRule = {
       const areaText = m[2] ?? '';
       const { router, scope, where, fragment } = processScope(context, 'ospf', tag, vrf);
       if (isOspfPassive(node, scope, router)) {
-        return passAt(id, node, `This interface is passive for OSPF instance ${tag}, so no adjacency forms: authentication is not judged.`);
+        return passAt(id, node, `This interface is passive for OSPF instance ${tag}, so no adjacency forms: authentication is not judged.`, context);
       }
       if (own.state === 'null') {
         return failAt(
           id,
           node,
           'warning',
-          `"ip ospf authentication null" switches OSPF authentication off on this interface (instance ${tag}, area ${areaText}), overriding any area authentication.`
+          `"ip ospf authentication null" switches OSPF authentication off on this interface (instance ${tag}, area ${areaText}), overriding any area authentication.`, context
         );
       }
-      if (own.line) return passAt(id, own.line, 'This interface sets its own OSPF authentication mode (keys are not checked).');
-      if (fragment) return passAt(id, node, `"router ospf ${tag}" is not in this text, so area authentication is not judged.`);
+      if (own.line) return passAt(id, own.line, 'This interface sets its own OSPF authentication mode (keys are not checked).', context);
+      if (fragment) return passAt(id, node, `"router ospf ${tag}" is not in this text, so area authentication is not judged.`, context);
       const set = scope ? areaAuthOf(scope).get(ospfArea(areaText) ?? areaText) : undefined;
-      if (set?.on) return passAt(id, set.line, `Area ${areaText} sets OSPF authentication for this interface under ${where} (keys are not checked).`);
+      if (set?.on) return passAt(id, set.line, `Area ${areaText} sets OSPF authentication for this interface under ${where} (keys are not checked).`, context);
       return failAt(
         id,
         node,
         'warning',
-        `OSPF adjacencies of instance ${tag}, area ${areaText} on this interface are not authenticated: configure "ip ospf authentication message-digest" here or "area ${areaText} authentication message-digest" under ${where}.`
+        `OSPF adjacencies of instance ${tag}, area ${areaText} on this interface are not authenticated: configure "ip ospf authentication message-digest" here or "area ${areaText} authentication message-digest" under ${where}.`, context
       );
     });
   },
@@ -2139,7 +2139,7 @@ export const NxosOspfCleartext: IRule = {
     security: { cwe: ['CWE-319'] },
     tags: tags('ospf', 'clear-text', 'authentication'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const id = 'NXOS-OSPF-002';
     const text = node.id.trim();
     if (/^interface\s+\S/i.test(text)) {
@@ -2149,18 +2149,18 @@ export const NxosOspfCleartext: IRule = {
           id,
           line,
           'warning',
-          'This interface uses clear-text OSPF authentication ("ip ospf authentication" without "message-digest" or "key-chain"): use "ip ospf authentication message-digest" or "ip ospf authentication key-chain <name>".'
+          'This interface uses clear-text OSPF authentication ("ip ospf authentication" without "message-digest" or "key-chain"): use "ip ospf authentication message-digest" or "ip ospf authentication key-chain <name>".', context
         );
       }
-      return passAt(id, node, 'This interface has no clear-text "ip ospf authentication" line.');
+      return passAt(id, node, 'This interface has no clear-text "ip ospf authentication" line.', context);
     }
     if (!ROUTER_OSPF.test(text)) return [];
     const clear = [node, ...node.children.filter((c) => VRF_SECTION.test(c.id.trim()))]
       .flatMap((section) => [...areaAuthOf(section).values()])
       .filter((a) => a.bare);
-    if (clear.length === 0) return passAt(id, node, 'No area of this OSPF instance uses clear-text authentication.');
+    if (clear.length === 0) return passAt(id, node, 'No area of this OSPF instance uses clear-text authentication.', context);
     return clear.map((a) =>
-      failAt(id, a.line, 'warning', `Area ${a.area} uses clear-text OSPF authentication: configure "area ${a.area} authentication message-digest".`)
+      failAt(id, a.line, 'warning', `Area ${a.area} uses clear-text OSPF authentication: configure "area ${a.area} authentication message-digest".`, context)
     );
   },
 };
@@ -2193,8 +2193,8 @@ export const NxosOspfLogAdjacency: IRule = {
     const id = 'NXOS-OSPF-003';
     if (!ROUTER_OSPF.test(node.id.trim()) || !isTopLevel(node, context)) return [];
     const setting = childrenMatching(node, /^(?:no\s+)?log-adjacency-changes(?:\s|$)/i).pop();
-    if (setting && !NO_FORM.test(setting.id.trim())) return passAt(id, setting, 'OSPF adjacency changes are logged.');
-    return failAt(id, node, 'info', `OSPF adjacency changes are not logged: configure "log-adjacency-changes" under "${node.id.trim()}".`);
+    if (setting && !NO_FORM.test(setting.id.trim())) return passAt(id, setting, 'OSPF adjacency changes are logged.', context);
+    return failAt(id, node, 'info', `OSPF adjacency changes are not logged: configure "log-adjacency-changes" under "${node.id.trim()}".`, context);
   },
 };
 
@@ -2247,21 +2247,21 @@ export const NxosEigrpAuthentication: IRule = {
   },
   check: (node: ConfigNode, context?: Context): RuleCheckResult => {
     const id = 'NXOS-EIGRP-001';
-    if (!isNxosInterfaceEnabled(node) || isLoopbackInterface(node.id)) return passAt(id, node, NOT_JUDGED_DOWN('EIGRP authentication'));
+    if (!isNxosInterfaceEnabled(node) || isLoopbackInterface(node.id)) return passAt(id, node, NOT_JUDGED_DOWN('EIGRP authentication'), context);
     const instances = matchingChildren(node, EIGRP_MEMBERSHIP);
     if (instances.length === 0) {
-      return passAt(id, node, 'This interface is not in an EIGRP instance ("ip router eigrp <tag>"): EIGRP authentication is not judged.');
+      return passAt(id, node, 'This interface is not in an EIGRP instance ("ip router eigrp <tag>"): EIGRP authentication is not judged.', context);
     }
     const vrf = interfaceVrf(node);
     return instances.map(({ m }): RuleResult => {
       const tag = m[1] ?? '';
       if (lastForTag(node, EIGRP_IF_PASSIVE, tag)?.on) {
-        return passAt(id, node, `This interface is passive for EIGRP instance ${tag}, so no neighbour forms: authentication is not judged.`);
+        return passAt(id, node, `This interface is passive for EIGRP instance ${tag}, so no neighbour forms: authentication is not judged.`, context);
       }
       const own = lastForTag(node, EIGRP_IF_AUTH, tag);
-      if (own?.on) return passAt(id, own.line, `This interface sets MD5 authentication mode for EIGRP instance ${tag} ("ip authentication mode eigrp ${tag} md5"; the key chain is not checked).`);
+      if (own?.on) return passAt(id, own.line, `This interface sets MD5 authentication mode for EIGRP instance ${tag} ("ip authentication mode eigrp ${tag} md5"; the key chain is not checked).`, context);
       const { scope, where, fragment } = processScope(context, 'eigrp', tag, vrf);
-      if (fragment) return passAt(id, node, `"router eigrp ${tag}" is not in this text, so process authentication is not judged.`);
+      if (fragment) return passAt(id, node, `"router eigrp ${tag}" is not in this text, so process authentication is not judged.`, context);
       // the address family decides when it has a line, else the section itself
       const af = scope?.children.find((c) => EIGRP_IPV4_AF.test(c.id.trim()));
       for (const [section, place] of [
@@ -2271,13 +2271,13 @@ export const NxosEigrpAuthentication: IRule = {
         const setting = section ? childrenMatching(section, EIGRP_MODE).pop() : undefined;
         if (!setting) continue;
         if (NO_FORM.test(setting.id.trim())) break;
-        return passAt(id, setting, `EIGRP instance ${tag} sets MD5 authentication mode ("authentication mode md5") for this interface, under ${place} (the key chain is not checked).`);
+        return passAt(id, setting, `EIGRP instance ${tag} sets MD5 authentication mode ("authentication mode md5") for this interface, under ${place} (the key chain is not checked).`, context);
       }
       return failAt(
         id,
         node,
         'warning',
-        `EIGRP neighbours of instance ${tag} on this interface are not authenticated: configure "authentication mode md5" under ${where}, or "ip authentication mode eigrp ${tag} md5" here.`
+        `EIGRP neighbours of instance ${tag} on this interface are not authenticated: configure "authentication mode md5" under ${where}, or "ip authentication mode eigrp ${tag} md5" here.`, context
       );
     });
   },
@@ -2320,11 +2320,11 @@ export const NxosHsrpMd5: IRule = {
     security: { cwe: ['CWE-306'] },
     tags: tags('hsrp', 'authentication', 'first-hop-redundancy'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const id = 'NXOS-FHRP-001';
-    if (!isNxosInterfaceEnabled(node)) return passAt(id, node, 'This interface is not enabled: its HSRP groups are not judged.');
+    if (!isNxosInterfaceEnabled(node)) return passAt(id, node, 'This interface is not enabled: its HSRP groups are not judged.', context);
     const groups = node.children.filter((c) => HSRP_GROUP.test(c.id.trim()));
-    if (groups.length === 0) return passAt(id, node, 'This interface has no HSRP group.');
+    if (groups.length === 0) return passAt(id, node, 'This interface has no HSRP group.', context);
     return groups.map((group): RuleResult => {
       const from = node.children.indexOf(group) + 1;
       // in text without indentation the group's lines run to the next group of any first-hop protocol
@@ -2338,13 +2338,13 @@ export const NxosHsrpMd5: IRule = {
         else if (HSRP_NO_AUTH.test(text)) setting = undefined;
       }
       const name = group.id.trim();
-      if (setting?.kind === 'md5') return passAt(id, setting.line, `HSRP "${name}" has MD5 authentication configured (the key is not checked).`);
-      if (setting) return failAt(id, setting.line, 'warning', `HSRP "${name}" uses clear-text authentication: configure "authentication md5 key-chain <name>".`);
+      if (setting?.kind === 'md5') return passAt(id, setting.line, `HSRP "${name}" has MD5 authentication configured (the key is not checked).`, context);
+      if (setting) return failAt(id, setting.line, 'warning', `HSRP "${name}" uses clear-text authentication: configure "authentication md5 key-chain <name>".`, context);
       return failAt(
         id,
         group,
         'warning',
-        `HSRP "${name}" has no authentication, so it uses the default clear-text string "cisco": configure "authentication md5 key-chain <name>".`
+        `HSRP "${name}" has no authentication, so it uses the default clear-text string "cisco": configure "authentication md5 key-chain <name>".`, context
       );
     });
   },

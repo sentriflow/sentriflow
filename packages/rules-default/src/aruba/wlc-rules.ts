@@ -580,13 +580,13 @@ export const WlcCpsecEnabled: IRule = {
     },
     tags: generalTags('wireless-security', 'cpsec'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (textOf(node) !== 'control-plane-security') return [];
     const disabled = node.children.find((c) => textOf(c) === 'no cpsec-enable');
     if (disabled) {
       return failAt('ARU-WLC-001', disabled, 'Control Plane Security (CPsec) is disabled. Enable for secure AP communication.', 'warning');
     }
-    return passAt('ARU-WLC-001', node, 'Control Plane Security (CPsec) is enabled.');
+    return passAt('ARU-WLC-001', node, 'Control Plane Security (CPsec) is enabled.', context);
   },
 };
 
@@ -610,7 +610,7 @@ export const WlcUserRoleFirewall: IRule = {
     },
     tags: generalTags('wireless-security', 'access-control'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (node.type !== 'section') return [];
     const name = profileNameOf(node);
     const hasPolicy = node.children.some((c) => {
@@ -620,7 +620,7 @@ export const WlcUserRoleFirewall: IRule = {
     if (!hasPolicy) {
       return failAt('ARU-WLC-004', node, `User role "${name}" has no firewall policy (access-list session) configured.`, 'warning');
     }
-    return passAt('ARU-WLC-004', node, `User role "${name}" has firewall policy configured.`);
+    return passAt('ARU-WLC-004', node, `User role "${name}" has firewall policy configured.`, context);
   },
 };
 
@@ -638,7 +638,7 @@ export const WlcSsidLimit: IRule = {
     owner: 'NetOps',
     remediation: 'Limit SSIDs to 4 or fewer per radio to preserve airtime and reduce complexity.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (node.type !== 'section') return [];
     const name = profileNameOf(node);
     const vaps = new Set(getApGroupVirtualAps(node).map((v) => v.trim().toLowerCase()));
@@ -650,7 +650,7 @@ export const WlcSsidLimit: IRule = {
         'warning'
       );
     }
-    return passAt('ARU-WLC-005', node, `AP group "${name}" has ${vaps.size} virtual-AP(s).`);
+    return passAt('ARU-WLC-005', node, `AP group "${name}" has ${vaps.size} virtual-AP(s).`, context);
   },
 };
 
@@ -689,14 +689,14 @@ export const WlcWpa3Enterprise: IRule = {
     },
     tags: generalTags('wireless-security', 'wpa3', 'encryption'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const name = profileNameOf(node);
     const modes = opmodesOf(node);
     if (modes.length === 0 || modes.every((m) => m === 'opensystem' || m === 'open')) {
-      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" is open; reported by ARUWLC-WLAN-001.`);
+      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" is open; reported by ARUWLC-WLAN-001.`, context);
     }
     if (modes.some(isWpa3OrOwe)) {
-      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" offers WPA3 (${modes.join(', ')}).`);
+      return passAt('ARU-WIFI-001', node, `SSID profile "${name}" offers WPA3 (${modes.join(', ')}).`, context);
     }
     return failAt(
       'ARU-WIFI-001',
@@ -732,7 +732,7 @@ export const WlcWpa3SaePassphrase: IRule = {
     },
     tags: generalTags('wireless-security', 'wpa3', 'password-policy'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (node.type !== 'section') return [];
     if (!opmodesOf(node).some((m) => m.startsWith('wpa3') && m.includes('sae'))) return [];
     const name = profileNameOf(node);
@@ -740,7 +740,7 @@ export const WlcWpa3SaePassphrase: IRule = {
     if (!hasPassphrase) {
       return failAt('ARU-WIFI-002', node, `WPA3-SAE SSID profile "${name}" has no wpa-passphrase configured.`, 'warning');
     }
-    return passAt('ARU-WIFI-002', node, `WPA3-SAE SSID profile "${name}" has a passphrase configured.`);
+    return passAt('ARU-WIFI-002', node, `WPA3-SAE SSID profile "${name}" has a passphrase configured.`, context);
   },
 };
 
@@ -761,7 +761,7 @@ export const WlcSsidMaxClients: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "max-clients <number>" to limit clients per SSID.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const name = profileNameOf(node);
     const maxClients = getMaxClients(node);
     if (maxClients === null) {
@@ -772,7 +772,7 @@ export const WlcSsidMaxClients: IRule = {
         'info'
       );
     }
-    return passAt('ARUWLC-WLAN-004', node, `SSID profile "${name}" has max-clients ${maxClients}.`);
+    return passAt('ARUWLC-WLAN-004', node, `SSID profile "${name}" has max-clients ${maxClients}.`, context);
   },
 };
 

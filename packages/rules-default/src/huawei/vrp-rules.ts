@@ -128,7 +128,7 @@ export const NtpRequired: IRule = {
         'HUAWEI-SYS-002',
         lastToggle,
         'warning',
-        'NTP service is disabled ("ntp-service disable"), so no NTP server is used. Re-enable it with "undo ntp-service disable".'
+        'NTP service is disabled ("ntp-service disable"), so no NTP server is used. Re-enable it with "undo ntp-service disable".', context
       );
     }
     // `ntp-service ...` on VRP, `ntp ...` on YunShan OS; a bare `unicast-server` is nested under `ntp-service`.
@@ -149,10 +149,10 @@ export const NtpRequired: IRule = {
         'warning',
         peers
           ? 'No NTP server is configured ("ntp-service unicast-server <address>"): only "unicast-peer" lines are present, and a peer is not a server. Time synchronization is critical for logging.'
-          : 'No NTP server is configured ("ntp-service unicast-server <address>"). Time synchronization is critical for logging.'
+          : 'No NTP server is configured ("ntp-service unicast-server <address>"). Time synchronization is critical for logging.', context
       );
     }
-    return pass('HUAWEI-SYS-002', first, 'NTP server is configured.');
+    return pass('HUAWEI-SYS-002', first, 'NTP server is configured.', context);
   }, WHOLE_VRP),
 };
 
@@ -173,7 +173,7 @@ export const SnmpCommunityNotDefault: IRule = {
       cwe: ['CWE-798'],
     },
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const defaultCommunities = ['public', 'private'];
     // "community read|write [cipher] <name>", nested under "snmp-agent" or on a
     // flat "snmp-agent community ..." line. Names are compared whole.
@@ -191,7 +191,7 @@ export const SnmpCommunityNotDefault: IRule = {
           passed: false,
           message: `SNMP using default community string "${defaultComm}". Use a strong, unique community string.`,
           ruleId: 'HUAWEI-SYS-003',
-          nodeId: maskSecretLine(cmd),
+          nodeId: maskSecretLine(cmd, context),
           level: 'error',
           loc: locOf(cmd),
         });
@@ -203,7 +203,7 @@ export const SnmpCommunityNotDefault: IRule = {
       passed: true,
       message: 'SNMP community strings are not using default values.',
       ruleId: 'HUAWEI-SYS-003',
-      nodeId: maskSecretLine(node),
+      nodeId: maskSecretLine(node, context),
       level: 'info',
       loc: node.loc,
     };
@@ -276,7 +276,7 @@ export const SnmpV3Recommended: IRule = {
       else if (v3User.test(text)) hasV3User = true;
     }
     if (active.size === 0) {
-      return pass('HUAWEI-SYS-004', anchor, 'No SNMPv1/v2c community string is configured.');
+      return pass('HUAWEI-SYS-004', anchor, 'No SNMPv1/v2c community string is configured.', context);
     }
     const clearText = versions?.some((v) => v === 'v1' || v === 'v2c' || v === 'all') === true;
     const v3Also = hasV3User || versions?.includes('v3') === true;
@@ -286,7 +286,7 @@ export const SnmpV3Recommended: IRule = {
           'HUAWEI-SYS-004',
           node,
           'info',
-          `SNMPv1/v2c community configured (${access}) but "undo snmp-agent" disables the SNMP agent, so it is not served. Remove it: community strings are sent in clear text if the agent is enabled later.`
+          `SNMPv1/v2c community configured (${access}) but "undo snmp-agent" disables the SNMP agent, so it is not served. Remove it: community strings are sent in clear text if the agent is enabled later.`, context
         );
       }
       if (versions && !clearText) {
@@ -294,7 +294,7 @@ export const SnmpV3Recommended: IRule = {
           'HUAWEI-SYS-004',
           node,
           'info',
-          `SNMPv1/v2c community configured (${access}) but "snmp-agent sys-info version" enables SNMPv3 only, so it is not served. Remove it: community strings are sent in clear text if SNMPv1/v2c is enabled later.`
+          `SNMPv1/v2c community configured (${access}) but "snmp-agent sys-info version" enables SNMPv3 only, so it is not served. Remove it: community strings are sent in clear text if SNMPv1/v2c is enabled later.`, context
         );
       }
       if (!versions) {
@@ -302,7 +302,7 @@ export const SnmpV3Recommended: IRule = {
           'HUAWEI-SYS-004',
           node,
           'warning',
-          `SNMPv1/v2c community configured (${access}). Community strings are sent in clear text whenever SNMPv1/v2c is enabled; use SNMPv3 with authentication and encryption.`
+          `SNMPv1/v2c community configured (${access}). Community strings are sent in clear text whenever SNMPv1/v2c is enabled; use SNMPv3 with authentication and encryption.`, context
         );
       }
       return fail(
@@ -311,7 +311,7 @@ export const SnmpV3Recommended: IRule = {
         'warning',
         v3Also
           ? `SNMPv1/v2c community configured (${access}). SNMPv3 is also configured; the communities still travel in clear. Remove them.`
-          : `SNMPv1/v2c community configured (${access}). Community strings travel in clear text; use SNMPv3 with authentication and encryption.`
+          : `SNMPv1/v2c community configured (${access}). Community strings travel in clear text; use SNMPv3 with authentication and encryption.`, context
       );
     });
   }, WHOLE_VRP),
@@ -668,7 +668,7 @@ export const VtyIdleTimeoutRequired: IRule = {
       cwe: ['CWE-613'],
     },
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     // A single-line command, not a line to time out.
     if (/^user-interface\s+maximum-vty\b/i.test(lineOf(node))) return [];
     // The last `idle-timeout` or `undo idle-timeout` line decides.
@@ -677,10 +677,10 @@ export const VtyIdleTimeoutRequired: IRule = {
       if (/^(?:undo\s+)?idle-timeout\b/i.test(lineOf(child))) last = child;
     }
     if (!last) {
-      return pass('HUAWEI-VTY-003', node, "No idle-timeout is configured: VRP's default timeout applies.");
+      return pass('HUAWEI-VTY-003', node, "No idle-timeout is configured: VRP's default timeout applies.", context);
     }
     if (/^undo\s/i.test(lineOf(last))) {
-      return pass('HUAWEI-VTY-003', node, 'idle-timeout is reset by "undo idle-timeout": VRP\'s default timeout applies.');
+      return pass('HUAWEI-VTY-003', node, 'idle-timeout is reset by "undo idle-timeout": VRP\'s default timeout applies.', context);
     }
     const parts = getIdleTimeoutParts(node);
     if (parts) {
@@ -689,7 +689,7 @@ export const VtyIdleTimeoutRequired: IRule = {
           'HUAWEI-VTY-003',
           last,
           'warning',
-          'An idle timeout of 0 disables the timeout, so an idle session is never closed. Set 30 minutes or less.'
+          'An idle timeout of 0 disables the timeout, so an idle session is never closed. Set 30 minutes or less.', context
         );
       }
       if (parts.minutes * 60 + parts.seconds > 30 * 60) {
@@ -697,10 +697,10 @@ export const VtyIdleTimeoutRequired: IRule = {
           parts.seconds === 0
             ? `${parts.minutes} minutes`
             : `${parts.minutes} minutes ${parts.seconds} ${parts.seconds === 1 ? 'second' : 'seconds'}`;
-        return fail('HUAWEI-VTY-003', last, 'warning', `Idle timeout is ${written}. Consider reducing to 30 minutes or less.`);
+        return fail('HUAWEI-VTY-003', last, 'warning', `Idle timeout is ${written}. Consider reducing to 30 minutes or less.`, context);
       }
     }
-    return pass('HUAWEI-VTY-003', node, 'Idle timeout is configured.');
+    return pass('HUAWEI-VTY-003', node, 'Idle timeout is configured.', context);
   },
 };
 
@@ -788,7 +788,7 @@ export const LocalUserEncryptedPassword: IRule = {
         passed: false,
         message: 'Local user has plaintext password. Use "password irreversible-cipher".',
         ruleId: 'HUAWEI-AAA-001',
-        nodeId: maskSecretLine(node),
+        nodeId: maskSecretLine(node, context),
         level: 'error',
         loc: node.loc,
       };
@@ -799,7 +799,7 @@ export const LocalUserEncryptedPassword: IRule = {
         passed: false,
         message: 'Local user does not have a password configured.',
         ruleId: 'HUAWEI-AAA-001',
-        nodeId: maskSecretLine(node),
+        nodeId: maskSecretLine(node, context),
         level: 'warning',
         loc: node.loc,
       };
@@ -809,7 +809,7 @@ export const LocalUserEncryptedPassword: IRule = {
       passed: true,
       message: 'Local user has encrypted password.',
       ruleId: 'HUAWEI-AAA-001',
-      nodeId: maskSecretLine(node),
+      nodeId: maskSecretLine(node, context),
       level: 'info',
       loc: node.loc,
     };
@@ -992,14 +992,14 @@ export const InfoCenterEnabled: IRule = {
         'HUAWEI-LOG-001',
         node,
         'warning',
-        'Info-center (logging) is disabled by "undo info-center enable". Enable it with "info-center enable".'
+        'Info-center (logging) is disabled by "undo info-center enable". Enable it with "info-center enable".', context
       );
     }
     if (/^undo\s/i.test(lineOf(last))) return [];
     return pass(
       'HUAWEI-LOG-001',
       node,
-      'Info-center (logging) is enabled: a later "info-center enable" line overrides this "undo info-center enable".'
+      'Info-center (logging) is enabled: a later "info-center enable" line overrides this "undo info-center enable".', context
     );
   },
 };
@@ -1035,10 +1035,10 @@ export const SyslogServerRequired: IRule = {
         'HUAWEI-LOG-002',
         anchor,
         'warning',
-        'No remote log host is configured ("info-center loghost <address>"). Centralized logging is recommended.'
+        'No remote log host is configured ("info-center loghost <address>"). Centralized logging is recommended.', context
       );
     }
-    return pass('HUAWEI-LOG-002', first, 'Remote syslog server is configured.');
+    return pass('HUAWEI-LOG-002', first, 'Remote syslog server is configured.', context);
   }, WHOLE_VRP),
 };
 
@@ -1085,14 +1085,14 @@ export const TelnetDisabled: IRule = {
         'HUAWEI-SSH-002',
         node,
         'warning',
-        `${label} is enabled ("telnet ${family}server enable"): Telnet sends passwords and sessions in clear text. Use SSH and disable Telnet with "undo telnet ${family}server enable".`
+        `${label} is enabled ("telnet ${family}server enable"): Telnet sends passwords and sessions in clear text. Use SSH and disable Telnet with "undo telnet ${family}server enable".`, context
       );
     }
     if (!/^undo\s/i.test(lineOf(last))) return [];
     return pass(
       'HUAWEI-SSH-002',
       node,
-      `${label} is disabled: a later "undo telnet ${family}server enable" line overrides this line.`
+      `${label} is disabled: a later "undo telnet ${family}server enable" line overrides this line.`, context
     );
   },
 };
@@ -1251,22 +1251,23 @@ const fail = (
   node: ConfigNode,
   level: 'error' | 'warning' | 'info',
   message: string,
+  context: Context | undefined,
   absent?: boolean
 ): RuleResult => ({
   passed: false,
   message,
   ruleId,
-  nodeId: maskSecretLine(node),
+  nodeId: maskSecretLine(node, context),
   level,
   loc: locOf(node),
   ...(absent ? { absent: true } : {}),
 });
 
-const pass = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+const pass = (ruleId: string, node: ConfigNode, message: string, context: Context | undefined): RuleResult => ({
   passed: true,
   message,
   ruleId,
-  nodeId: maskSecretLine(node),
+  nodeId: maskSecretLine(node, context),
   level: 'info',
   loc: node.loc,
 });
@@ -1370,14 +1371,14 @@ const perBgpPeer = (
   ok: (model: BgpModel, peer: BgpPeer) => boolean,
   message: (peer: BgpPeer) => string,
   passMessage: string
-) => (node: ConfigNode): RuleCheckResult => {
+) => (node: ConfigNode, context: Context): RuleCheckResult => {
   if (!isBgpProcess(node)) return [];
   const model = bgpModelOf(node);
   const findings = model.peers
     .filter((peer) => !ebgpOnly || isEbgpPeer(model, peer))
     .filter((peer) => !ok(model, peer))
-    .map((peer) => fail(ruleId, peer.line, level, message(peer)));
-  return findings.length > 0 ? findings : pass(ruleId, node, passMessage);
+    .map((peer) => fail(ruleId, peer.line, level, message(peer), context));
+  return findings.length > 0 ? findings : pass(ruleId, node, passMessage, context);
 };
 
 /**
@@ -1527,13 +1528,13 @@ export const BgpGracefulRestartRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Enable graceful restart using "graceful-restart" command in BGP configuration.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (!isBgpProcess(node)) return [];
     const enabled = subtreeOf(node).some((n) => /^graceful-restart(\s|$)/i.test(lineOf(n)));
     if (!enabled) {
-      return fail('HUAWEI-BGP-007', node, 'info', 'BGP graceful restart is not enabled. Enable for non-disruptive failover.', true);
+      return fail('HUAWEI-BGP-007', node, 'info', 'BGP graceful restart is not enabled. Enable for non-disruptive failover.', context, true);
     }
-    return pass('HUAWEI-BGP-007', node, 'BGP graceful restart is enabled.');
+    return pass('HUAWEI-BGP-007', node, 'BGP graceful restart is enabled.', context);
   },
 };
 
@@ -1662,17 +1663,17 @@ export const OspfAreaAuthenticationRequired: IRule = {
     const areaId = node.id.replace(/^area\s+/i, '').trim();
     const areaMode = node.children.map((c) => authModeOf(lineOf(c), 'authentication-mode')).find((m) => m !== undefined);
     if (isStrongAuthMode(areaMode)) {
-      return pass('HUAWEI-OSPF-003', node, `OSPF area ${areaId} has authentication configured.`);
+      return pass('HUAWEI-OSPF-003', node, `OSPF area ${areaId} has authentication configured.`, context);
     }
     const members = interfacesInArea(node, context);
     if (members.length > 0 && members.every((i) => isStrongAuthMode(i.authMode))) {
-      return pass('HUAWEI-OSPF-003', node, `Every interface in OSPF area ${areaId} has authentication configured.`);
+      return pass('HUAWEI-OSPF-003', node, `Every interface in OSPF area ${areaId} has authentication configured.`, context);
     }
     const message =
       areaMode === 'simple'
         ? `OSPF area ${areaId} uses plain-text (simple) authentication. Use MD5 or HMAC-SHA256.`
         : `OSPF area ${areaId} does not have authentication configured. Enable MD5 or HMAC-SHA256 authentication.`;
-    return fail('HUAWEI-OSPF-003', node, 'warning', message);
+    return fail('HUAWEI-OSPF-003', node, 'warning', message, context);
   },
 };
 
@@ -1684,10 +1685,10 @@ const isisLevelOf = (node: ConfigNode): string =>
   'level-1-2';
 
 const isisAuthCheck = (ruleId: string, keyword: string, kind: string, skipLevel: string) =>
-  (node: ConfigNode): RuleCheckResult => {
+  (node: ConfigNode, context: Context): RuleCheckResult => {
     if (!isIsisProcess(node)) return [];
     if (isisLevelOf(node) === skipLevel) {
-      return pass(ruleId, node, `IS-IS runs at ${skipLevel} only; ${kind} authentication does not apply.`);
+      return pass(ruleId, node, `IS-IS runs at ${skipLevel} only; ${kind} authentication does not apply.`, context);
     }
     // The last mode line decides; `undo` takes it away.
     let mode: string | undefined;
@@ -1709,23 +1710,23 @@ const isisAuthCheck = (ruleId: string, keyword: string, kind: string, skipLevel:
       }
     }
     if (mode === 'simple') {
-      return fail(ruleId, node, 'warning', `IS-IS ${kind} authentication is plain text (simple). Use MD5, HMAC-SHA256 or a keychain.`);
+      return fail(ruleId, node, 'warning', `IS-IS ${kind} authentication is plain text (simple). Use MD5, HMAC-SHA256 or a keychain.`, context);
     }
     if (!isStrongAuthMode(mode)) {
-      return fail(ruleId, node, 'warning', `IS-IS does not have ${kind} authentication configured. Enable MD5 authentication.`);
+      return fail(ruleId, node, 'warning', `IS-IS does not have ${kind} authentication configured. Enable MD5 authentication.`, context);
     }
     if (sendOnly) {
       return fail(
         ruleId,
         node,
         'warning',
-        `IS-IS ${kind} authentication authenticates sent packets only ("all-send-only"); received LSPs and SNPs are not checked. Remove "all-send-only".`
+        `IS-IS ${kind} authentication authenticates sent packets only ("all-send-only"); received LSPs and SNPs are not checked. Remove "all-send-only".`, context
       );
     }
     if (snp) {
-      return pass(ruleId, node, `IS-IS has ${kind} authentication configured; received SNPs are not checked ("snp-packet ${snp}").`);
+      return pass(ruleId, node, `IS-IS has ${kind} authentication configured; received SNPs are not checked ("snp-packet ${snp}").`, context);
     }
-    return pass(ruleId, node, `IS-IS has ${kind} authentication configured.`);
+    return pass(ruleId, node, `IS-IS has ${kind} authentication configured.`, context);
   };
 
 /**
@@ -1809,7 +1810,7 @@ export const VrrpAuthenticationRequired: IRule = {
       { type: 'general', label: 'gateway' },
     ],
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const groups = new Map<string, ConfigNode>();
     const modes = new Map<string, string>();
     for (const child of node.children) {
@@ -1819,18 +1820,18 @@ export const VrrpAuthenticationRequired: IRule = {
       if (!groups.has(vrid[1])) groups.set(vrid[1], child);
       if (equalsIgnoreCase(vrid[2], 'authentication-mode') && vrid[3]) modes.set(vrid[1], vrid[3].toLowerCase());
     }
-    if (groups.size === 0) return pass('HUAWEI-VRRP-001', node, 'No VRRP configured on this interface.');
+    if (groups.size === 0) return pass('HUAWEI-VRRP-001', node, 'No VRRP configured on this interface.', context);
 
     const findings: RuleResult[] = [];
     for (const [vrid, line] of groups) {
       const mode = modes.get(vrid);
       if (mode === 'simple') {
-        findings.push(fail('HUAWEI-VRRP-001', line, 'warning', `VRRP VRID ${vrid} uses plain-text (simple) authentication. Use MD5 or HMAC-SHA256.`));
+        findings.push(fail('HUAWEI-VRRP-001', line, 'warning', `VRRP VRID ${vrid} uses plain-text (simple) authentication. Use MD5 or HMAC-SHA256.`, context));
       } else if (mode === undefined) {
-        findings.push(fail('HUAWEI-VRRP-001', line, 'warning', `VRRP VRID ${vrid} does not have authentication configured. Enable MD5 authentication.`));
+        findings.push(fail('HUAWEI-VRRP-001', line, 'warning', `VRRP VRID ${vrid} does not have authentication configured. Enable MD5 authentication.`, context));
       }
     }
-    return findings.length > 0 ? findings : pass('HUAWEI-VRRP-001', node, 'VRRP groups have authentication configured.');
+    return findings.length > 0 ? findings : pass('HUAWEI-VRRP-001', node, 'VRRP groups have authentication configured.', context);
   },
 };
 
@@ -1867,20 +1868,20 @@ export const InterfaceIcmpRedirectDisabled: IRule = {
   check: (node: ConfigNode, context: Context): RuleResult => {
     const name = interfaceNameOf(node);
     if (!isPhysicalPort(name) || !isActiveL3Interface(node)) {
-      return pass('HUAWEI-IF-005', node, 'Not an active Layer 3 physical interface.');
+      return pass('HUAWEI-IF-005', node, 'Not an active Layer 3 physical interface.', context);
     }
     const own = node.children.map(lineOf);
     if (own.some((t) => equalsIgnoreCase(t, 'icmp redirect send'))) {
-      return fail('HUAWEI-IF-005', node, 'warning', `Interface ${name} sends ICMP redirects. Add "undo icmp redirect send".`);
+      return fail('HUAWEI-IF-005', node, 'warning', `Interface ${name} sends ICMP redirects. Add "undo icmp redirect send".`, context);
     }
     if (own.some((t) => equalsIgnoreCase(t, 'undo icmp redirect send')) || hasGlobalLine(context, node, 'undo icmp redirect send')) {
-      return pass('HUAWEI-IF-005', node, 'ICMP redirect is disabled.');
+      return pass('HUAWEI-IF-005', node, 'ICMP redirect is disabled.', context);
     }
     return fail(
       'HUAWEI-IF-005',
       node,
       'info',
-      `Interface ${name} does not disable ICMP redirects ("undo icmp redirect send" is not configured; the VRP default is not verified). Disable them explicitly.`,
+      `Interface ${name} does not disable ICMP redirects ("undo icmp redirect send" is not configured; the VRP default is not verified). Disable them explicitly.`, context,
       true
     );
   },
@@ -1911,23 +1912,23 @@ export const InterfaceDirectedBroadcastDisabled: IRule = {
       { type: 'general', label: 'dos' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const name = interfaceNameOf(node);
     if (isLoopbackInterface(name) || !isActiveL3Interface(node)) {
-      return pass('HUAWEI-IF-006', node, 'Not an active Layer 3 interface.');
+      return pass('HUAWEI-IF-006', node, 'Not an active Layer 3 interface.', context);
     }
     const own = node.children.map(lineOf);
     if (own.some((t) => /^ip\s+directed-broadcast\s+enable\b/i.test(t))) {
-      return fail('HUAWEI-IF-006', node, 'warning', `Interface ${name} forwards directed broadcasts. Add "undo ip directed-broadcast enable".`);
+      return fail('HUAWEI-IF-006', node, 'warning', `Interface ${name} forwards directed broadcasts. Add "undo ip directed-broadcast enable".`, context);
     }
     if (own.some((t) => /^undo\s+ip\s+directed-broadcast(\s+enable)?$/i.test(t))) {
-      return pass('HUAWEI-IF-006', node, 'Directed broadcast is disabled.');
+      return pass('HUAWEI-IF-006', node, 'Directed broadcast is disabled.', context);
     }
     return fail(
       'HUAWEI-IF-006',
       node,
       'info',
-      `Interface ${name} does not disable directed broadcast explicitly (the VRP default is not verified). Add "undo ip directed-broadcast enable".`,
+      `Interface ${name} does not disable directed broadcast explicitly (the VRP default is not verified). Add "undo ip directed-broadcast enable".`, context,
       true
     );
   },
@@ -1958,23 +1959,23 @@ export const InterfaceArpProxyDisabled: IRule = {
       { type: 'general', label: 'spoofing' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const name = interfaceNameOf(node);
     if ((!isVlanInterface(name) && !isPhysicalPort(name)) || !isActiveL3Interface(node)) {
-      return pass('HUAWEI-IF-007', node, 'Not an active Layer 3 interface.');
+      return pass('HUAWEI-IF-007', node, 'Not an active Layer 3 interface.', context);
     }
     const own = node.children.map(lineOf);
     if (own.some((t) => /^arp[\s-]proxy\s+(\S+\s+)?enable$/i.test(t))) {
-      return fail('HUAWEI-IF-007', node, 'info', `Interface ${name} has ARP proxy enabled. Consider "undo arp proxy enable".`);
+      return fail('HUAWEI-IF-007', node, 'info', `Interface ${name} has ARP proxy enabled. Consider "undo arp proxy enable".`, context);
     }
     if (own.some((t) => /^undo\s+(arp[\s-]proxy(\s+enable)?|proxy-arp)$/i.test(t))) {
-      return pass('HUAWEI-IF-007', node, 'ARP proxy is disabled.');
+      return pass('HUAWEI-IF-007', node, 'ARP proxy is disabled.', context);
     }
     return fail(
       'HUAWEI-IF-007',
       node,
       'info',
-      `Interface ${name} does not disable ARP proxy explicitly (the VRP default is not verified). Consider "undo arp proxy enable".`,
+      `Interface ${name} does not disable ARP proxy explicitly (the VRP default is not verified). Consider "undo arp proxy enable".`, context,
       true
     );
   },
@@ -2002,15 +2003,15 @@ export const InterfaceUrpfRequired: IRule = {
       { type: 'general', label: 'anti-spoofing' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const name = interfaceNameOf(node);
     if (!isPhysicalPort(name) || !isActiveL3Interface(node)) {
-      return pass('HUAWEI-IF-008', node, 'Not an active Layer 3 physical interface.');
+      return pass('HUAWEI-IF-008', node, 'Not an active Layer 3 physical interface.', context);
     }
     if (!node.children.some((c) => /^(ip\s+)?urpf\s+(strict|loose)\b/i.test(lineOf(c)))) {
-      return fail('HUAWEI-IF-008', node, 'info', `Interface ${name} does not have uRPF enabled. Consider adding "urpf strict" or "urpf loose".`);
+      return fail('HUAWEI-IF-008', node, 'info', `Interface ${name} does not have uRPF enabled. Consider adding "urpf strict" or "urpf loose".`, context);
     }
-    return pass('HUAWEI-IF-008', node, 'uRPF is enabled.');
+    return pass('HUAWEI-IF-008', node, 'uRPF is enabled.', context);
   },
 };
 
@@ -2049,19 +2050,19 @@ export const InterfaceLldpDisabled: IRule = {
   check: (node: ConfigNode, context: Context): RuleResult => {
     const name = interfaceNameOf(node);
     if (!isPhysicalPort(name) || node.children.some((c) => equalsIgnoreCase(lineOf(c), 'shutdown'))) {
-      return pass('HUAWEI-IF-009', node, 'Not an active physical interface.');
+      return pass('HUAWEI-IF-009', node, 'Not an active physical interface.', context);
     }
     const external = node.children.some((c) => {
       const description = /^description\s+(.+)$/i.exec(lineOf(c))?.[1];
       return description !== undefined && EXTERNAL_DESCRIPTION.test(description.replace(/[-_]/g, ' '));
     });
-    if (!external) return pass('HUAWEI-IF-009', node, NOT_JUDGED_MESSAGE);
+    if (!external) return pass('HUAWEI-IF-009', node, NOT_JUDGED_MESSAGE, context);
 
     const lldpOff = node.children.some((c) => /^(undo\s+lldp\s+enable|lldp\s+disable|lldp\s+admin-status\s+disable)$/i.test(lineOf(c)));
     if (lldpOff || hasGlobalLine(context, node, 'undo lldp enable')) {
-      return pass('HUAWEI-IF-009', node, 'LLDP is disabled on this interface.');
+      return pass('HUAWEI-IF-009', node, 'LLDP is disabled on this interface.', context);
     }
-    return fail('HUAWEI-IF-009', node, 'info', `External interface ${name} does not have LLDP disabled. Add "undo lldp enable".`);
+    return fail('HUAWEI-IF-009', node, 'info', `External interface ${name} does not have LLDP disabled. Add "undo lldp enable".`, context);
   },
 };
 
@@ -2119,7 +2120,7 @@ export const NtpAuthenticationRequired: IRule = {
     if (ntpNodes[0] !== undefined && ntpNodes[0] !== node) return [];
     const statements = ntpStatementsOf(ntpNodes.length > 0 ? ntpNodes : [node]);
     const servers = statements.filter((s) => /^unicast-(server|peer)\s+\S/i.test(s.text));
-    if (servers.length === 0) return pass('HUAWEI-NTP-001', node, 'No NTP unicast server or peer to authenticate.');
+    if (servers.length === 0) return pass('HUAWEI-NTP-001', node, 'No NTP unicast server or peer to authenticate.', context);
 
     const enabled = statements.some((s) => /^authentication\s+enable$/i.test(s.text));
     const hasKey = statements.some((s) => /^authentication-keyid\s+\d+\s+authentication-mode\s/i.test(s.text));
@@ -2127,12 +2128,12 @@ export const NtpAuthenticationRequired: IRule = {
       const missing = [!enabled ? '"ntp-service authentication enable"' : '', !hasKey ? 'an authentication key' : '']
         .filter(Boolean)
         .join(' and ');
-      return fail('HUAWEI-NTP-001', node, 'warning', `NTP authentication is not configured: ${missing} missing.`, true);
+      return fail('HUAWEI-NTP-001', node, 'warning', `NTP authentication is not configured: ${missing} missing.`, context, true);
     }
     const findings = servers
       .filter((s) => !/\bauthentication-keyid\s+\d+/i.test(s.text))
-      .map((s) => fail('HUAWEI-NTP-001', s.node, 'warning', `NTP ${s.text.split(/\s+/).slice(0, 2).join(' ')} does not use an authentication key.`));
-    return findings.length > 0 ? findings : pass('HUAWEI-NTP-001', node, 'NTP authentication is configured.');
+      .map((s) => fail('HUAWEI-NTP-001', s.node, 'warning', `NTP ${s.text.split(/\s+/).slice(0, 2).join(' ')} does not use an authentication key.`, context));
+    return findings.length > 0 ? findings : pass('HUAWEI-NTP-001', node, 'NTP authentication is configured.', context);
   },
 };
 
@@ -2166,19 +2167,19 @@ export const CpuDefendAutoDefendEnabled: IRule = {
       { type: 'general', label: 'protection' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const lines = node.children.map(lineOf);
     if (lines.some((t) => equalsIgnoreCase(t, 'undo auto-defend enable'))) {
-      return fail('HUAWEI-CTRL-001', node, 'warning', 'CPU-defend policy has auto-defend (attack source tracing) disabled.');
+      return fail('HUAWEI-CTRL-001', node, 'warning', 'CPU-defend policy has auto-defend (attack source tracing) disabled.', context);
     }
     if (lines.some((t) => equalsIgnoreCase(t, 'auto-defend enable'))) {
-      return pass('HUAWEI-CTRL-001', node, 'CPU-defend policy has auto-defend enabled.');
+      return pass('HUAWEI-CTRL-001', node, 'CPU-defend policy has auto-defend enabled.', context);
     }
     return fail(
       'HUAWEI-CTRL-001',
       node,
       'info',
-      'CPU-defend policy does not enable auto-defend explicitly (the default is not verified for every platform). Add "auto-defend enable".',
+      'CPU-defend policy does not enable auto-defend explicitly (the default is not verified for every platform). Add "auto-defend enable".', context,
       true
     );
   },
@@ -2209,7 +2210,7 @@ export const HwtacacsSharedKeyEncrypted: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const findings: RuleResult[] = [];
     let templateKey = false;
     const servers: { node: ConfigNode; ownKey: boolean }[] = [];
@@ -2217,7 +2218,7 @@ export const HwtacacsSharedKeyEncrypted: IRule = {
       const text = lineOf(child);
       const key = /\bshared-key\s+(\S+)/i.exec(text);
       if (key?.[1] && !equalsIgnoreCase(key[1], 'cipher')) {
-        findings.push(fail('HUAWEI-AAA-003', child, 'error', 'HWTACACS shared key is in plain text. Use "shared-key cipher".'));
+        findings.push(fail('HUAWEI-AAA-003', child, 'error', 'HWTACACS shared key is in plain text. Use "shared-key cipher".', context));
       }
       if (/^hwtacacs-server\s+shared-key\s+cipher\s+\S/i.test(text)) templateKey = true;
       if (/^hwtacacs-server\s+(authentication|authorization|accounting)\s+\S/i.test(text)) {
@@ -2227,14 +2228,14 @@ export const HwtacacsSharedKeyEncrypted: IRule = {
     if (!templateKey) {
       const unkeyed = servers.filter((s) => !s.ownKey);
       if (servers.length === 0 || unkeyed.length === servers.length) {
-        findings.push(fail('HUAWEI-AAA-003', node, 'error', 'HWTACACS server template does not have an encrypted shared key configured.'));
+        findings.push(fail('HUAWEI-AAA-003', node, 'error', 'HWTACACS server template does not have an encrypted shared key configured.', context));
       } else {
         for (const s of unkeyed) {
-          findings.push(fail('HUAWEI-AAA-003', s.node, 'error', 'HWTACACS server has no shared key and the template has none.'));
+          findings.push(fail('HUAWEI-AAA-003', s.node, 'error', 'HWTACACS server has no shared key and the template has none.', context));
         }
       }
     }
-    return findings.length > 0 ? findings : pass('HUAWEI-AAA-003', node, 'HWTACACS server template has encrypted shared-key.');
+    return findings.length > 0 ? findings : pass('HUAWEI-AAA-003', node, 'HWTACACS server template has encrypted shared-key.', context);
   },
 };
 
@@ -2252,14 +2253,14 @@ export const HwtacacsSecondaryServer: IRule = {
     owner: 'SecOps',
     remediation: 'Configure secondary HWTACACS server for redundancy.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const hasSecondary = node.children.some((c) =>
       /^hwtacacs-server\s+(authentication|authorization|accounting)\s+\S.*\bsecondary\b/i.test(lineOf(c))
     );
     if (!hasSecondary) {
-      return fail('HUAWEI-AAA-004', node, 'warning', 'HWTACACS server template does not have secondary server configured. Add redundancy.');
+      return fail('HUAWEI-AAA-004', node, 'warning', 'HWTACACS server template does not have secondary server configured. Add redundancy.', context);
     }
-    return pass('HUAWEI-AAA-004', node, 'HWTACACS server template has secondary server configured.');
+    return pass('HUAWEI-AAA-004', node, 'HWTACACS server template has secondary server configured.', context);
   },
 };
 
@@ -2283,9 +2284,9 @@ export const LoginBannerRequired: IRule = {
   check: (node: ConfigNode, context: Context): RuleResult => {
     const banner = nodesMatching(context, node, 'header login', (n) => /^header\s+login\s+\S/i.test(n.id)).length > 0;
     if (!banner) {
-      return fail('HUAWEI-SYS-005', node, 'info', 'Login banner is not configured. Add "header login information" with a legal warning.', true);
+      return fail('HUAWEI-SYS-005', node, 'info', 'Login banner is not configured. Add "header login information" with a legal warning.', context, true);
     }
-    return pass('HUAWEI-SYS-005', node, 'Login banner is configured.');
+    return pass('HUAWEI-SYS-005', node, 'Login banner is configured.', context);
   },
 };
 
@@ -2318,17 +2319,17 @@ export const SnmpV3StrongAuth: IRule = {
       { type: 'general', label: 'authentication' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const text = lineOf(node);
     const auth = /\bauthentication-mode\s+(\S+)/i.exec(text)?.[1]?.toLowerCase();
     const privacy = /\bprivacy-mode\s+(\S+)/i.exec(text)?.[1]?.toLowerCase();
     if (auth !== undefined && WEAK_SNMP_AUTH.has(auth)) {
-      return fail('HUAWEI-SYS-006', node, 'warning', `SNMPv3 user uses weak authentication algorithm ${auth.toUpperCase()}. Use SHA2-256 or SHA2-512.`);
+      return fail('HUAWEI-SYS-006', node, 'warning', `SNMPv3 user uses weak authentication algorithm ${auth.toUpperCase()}. Use SHA2-256 or SHA2-512.`, context);
     }
     if (privacy !== undefined && WEAK_SNMP_PRIVACY.has(privacy)) {
-      return fail('HUAWEI-SYS-006', node, 'warning', `SNMPv3 user uses weak privacy algorithm ${privacy.toUpperCase()}. Use AES128 or AES256.`);
+      return fail('HUAWEI-SYS-006', node, 'warning', `SNMPv3 user uses weak privacy algorithm ${privacy.toUpperCase()}. Use AES128 or AES256.`, context);
     }
-    return pass('HUAWEI-SYS-006', node, 'SNMPv3 user has acceptable security configuration.');
+    return pass('HUAWEI-SYS-006', node, 'SNMPv3 user has acceptable security configuration.', context);
   },
 };
 

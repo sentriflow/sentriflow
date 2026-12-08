@@ -71,3 +71,30 @@ describe('messages mask the secrets beside those words', () => {
         for (const r of found) expect(r.message).not.toContain('S3cret-Example');
     });
 });
+
+describe('messages mask each statement of a composed path by its own reading', () => {
+    test('JUN-SEC-002 masks a community above the key', () => {
+        const config = 'snmp {\n    community Sx7Kp2Lm9Qz {\n        authentication-key Sx4Nb8Vc1Rt;\n    }\n}\n';
+        const message = messageOf('JUN-SEC-002', 'junos', config);
+        expect(message).toContain('"snmp community **** authentication-key ****"');
+        for (const r of results('JUN-SEC-002', 'junos', config)) {
+            expect(JSON.stringify(r)).not.toContain('Sx7Kp2Lm9Qz');
+            expect(JSON.stringify(r)).not.toContain('Sx4Nb8Vc1Rt');
+        }
+    });
+
+    test('NOKIA-SEC-003 masks a community above the key and shows the default community', () => {
+        const at = (community: string) =>
+            `configure\n    system\n        security\n            snmp\n                community ${community} r version both\n                    authentication-key "Sx4Nb8Vc1Rt"\n            exit\n        exit\n    exit\nexit\n`;
+        expect(messageOf('NOKIA-SEC-003', 'nokia', at('"Sx7Kp2Lm9Qz"'))).toContain('"system security snmp community **** authentication-key ****"');
+        const shown = messageOf('NOKIA-SEC-003', 'nokia', at('"public"'));
+        expect(shown).toContain('community "public"');
+        expect(shown).not.toContain('Sx4Nb8Vc1Rt');
+    });
+
+    test('AOSSW-SEC-004 masks a key before the plain-text key', () => {
+        const message = messageOf('AOSSW-SEC-004', 'aosswitch', 'radius-server host 192.0.2.1 encrypted-key Sx7Kp2Lm9Qz key Sx4Nb8Vc1Rt\n');
+        expect(message).toContain('"radius-server host 192.0.2.1 encrypted-key ****"');
+        expect(message).not.toContain('Sx7Kp2Lm9Qz');
+    });
+});
