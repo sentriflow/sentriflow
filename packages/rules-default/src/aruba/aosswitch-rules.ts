@@ -30,7 +30,7 @@ import {
 import {
   isPlaceholderSecret,
   judgeWholeConfig,
-  maskedOwnLine,
+  maskedFindingPath,
   walkStatements,
   type SecretFinding,
 } from '../common/secret-storage';
@@ -676,7 +676,7 @@ export const AosSwitchSecretStorage: IRule = {
       const value = secret ? node.params[secret.index] : undefined;
       if (!secret || value === undefined || isPlaceholderSecret(value)) return;
       // Fail closed: the mask runs from the value (or a secret before it) to the end of the line
-      const masked = maskedOwnLine(node, secret.index, context);
+      const masked = maskedFindingPath([node], 0, secret.index, context);
       findings.push({
         node,
         level: 'error',

@@ -52,8 +52,7 @@ import {
   ANY_WORD,
   isPlaceholderSecret,
   judgeWholeConfig,
-  maskedOwnLine,
-  maskedPath,
+  maskedFindingPath,
   quotedOwnWords,
   secretValueEnd,
   walkStatements,
@@ -2593,7 +2592,7 @@ export const JunosSecretStorage: IRule = {
         return;
       }
       // Each statement of the path masked by its own reading, the offending one from its value
-      const masked = [...maskedPath(ancestors, context), maskedOwnLine(node, span.index - own, context)].filter((s) => s !== '').join(' ');
+      const masked = maskedFindingPath([...ancestors, node], 0, span.index, context);
       if (value.startsWith('$9$')) {
         obfuscated.push({ node, masked });
         return;

@@ -26,6 +26,7 @@ import type { ConfigNode, Context, IRule, RuleResult, VendorSchema } from '@sent
 import { CiscoSecretStorage, NxosSecretStorage, allCiscoRules } from '../src/cisco/ios-rules';
 import { isPlaceholderSecret, maskSecretLine, maskSecretParams, maskSecretText, NUMBER, quotedOwnWords, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
 import { maskedOwnLine, maskedPath } from '../src/common/secret-storage';
+import { scan } from '@sentriflow/core';
 import { JunosSecretStorage } from '../src/juniper/junos-rules';
 import { HuaweiSecretStorage } from '../src/huawei/vrp-rules';
 import { NokiaSecretStorage } from '../src/nokia/sros-rules';
@@ -1187,5 +1188,77 @@ describe('composed paths are masked line by line', () => {
             expect(ruleFailures(AosSwitchSecretStorage, config, ArubaAOSSwitchSchema).map((r) => r.nodeId)).toEqual(['radius-server key ****']);
             expectMasked(AosSwitchSecretStorage, config, ArubaAOSSwitchSchema, [S1, S2, QUOTED]);
         }
+    });
+});
+
+describe('composed paths never mask less than the path read as one line', () => {
+    const S1 = 'Sx7Kp2Lm9Qz';
+    const S2 = 'Sx4Nb8Vc1Rt';
+    const S3 = 'Sx2Hj6Gf3Dw';
+
+    const allNodes = (nodes: ConfigNode[]): ConfigNode[] => nodes.flatMap((n) => [n, ...allNodes(n.children)]);
+
+    /** The failed results of `rule` called directly, through `RuleEngine.run` and through `scan`. */
+    const everyWay = (rule: IRule, config: string, vendor: VendorSchema): Record<string, RuleResult[]> => {
+        const ast = new SchemaAwareParser({ vendor }).parse(config);
+        const context: Context = { getAst: () => ast };
+        const direct = allNodes(ast).flatMap((n) => {
+            const out = rule.check(n, context);
+            return Array.isArray(out) ? out : [out];
+        });
+        const engine = new RuleEngine().run(ast, [rule]);
+        const scanned = scan(config, { vendor, rules: { forVendor: () => [rule] }, engine: new RuleEngine(), suppressions: false }).results;
+        const failed = (rs: RuleResult[]) => rs.filter((r) => r.ruleId === rule.id && !r.passed);
+        return { direct: failed(direct), engine: failed(engine), scan: failed(scanned) };
+    };
+
+    /** Each way gives one failure whose node id is `nodeId` and whose message and node id show none of `hidden`. */
+    const expectEveryWay = (rule: IRule, config: string, vendor: VendorSchema, nodeId: string, hidden: string[]) => {
+        for (const [way, found] of Object.entries(everyWay(rule, config, vendor))) {
+            expect([way, found.map((r) => r.nodeId)]).toEqual([way, [nodeId]]);
+            for (const r of found) for (const h of hidden) {
+                expect([way, r.message.includes(h)]).toEqual([way, false]);
+                expect([way, r.nodeId.includes(h)]).toEqual([way, false]);
+            }
+        }
+    };
+
+    test('a community outside an SNMP section keeps the rest of the path masked (SR OS snippet)', () => {
+        const config = `        community "${S1}" r version both\n            authentication-key "${S2}"\n`;
+        expectEveryWay(NokiaSecretStorage, config, NokiaSROSSchema, 'community ****', [S1, S2, 'authentication-key', 'version']);
+    });
+
+    test('a community outside an SNMP section keeps the offending line masked (SR OS snippet)', () => {
+        const config = `        community "${S1}" r version both\n            radius\n                server 1 address 192.0.2.1 secret "${S2}"\n`;
+        expectEveryWay(NokiaSecretStorage, config, NokiaSROSSchema, 'community ****', [S1, S2, 'radius', '192.0.2.1']);
+    });
+
+    test('a value below a community outside an SNMP section stays masked (SR OS)', () => {
+        const config = `configure\n    system\n        community "${S1}" r version both\n            foo ${S3}\n                authentication-key "${S2}"\n            exit\n        exit\n    exit\nexit\n`;
+        expectEveryWay(NokiaSecretStorage, config, NokiaSROSSchema, 'system community ****', [S1, S2, S3, 'foo']);
+    });
+
+    test('a quoted "configure" is left out of the path (SR OS)', () => {
+        const config = `"configure" system security snmp community "${S1}" r version both\n    authentication-key "${S2}"\nexit\n`;
+        const found = everyWay(NokiaSecretStorage, config, NokiaSROSSchema);
+        expect((found.direct ?? []).map((r) => r.nodeId)).toEqual(['system security snmp community **** authentication-key ****']);
+        for (const rs of Object.values(found)) for (const r of rs) {
+            expect(r.nodeId).not.toContain('configure');
+            expect(r.message).not.toContain(S1);
+            expect(r.message).not.toContain(S2);
+        }
+    });
+
+    test('maskedOwnLine leaves one word shown when the words do not match the parameters', () => {
+        const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(
+            `configure\n    system\n        security\n            radius\n                server 1 address 192.0.2.1 secret "${S1}"\n            exit\n        exit\n    exit\nexit\n`
+        );
+        const context: Context = { getAst: () => ast };
+        const server = allNodes(ast).find((n) => n.id.startsWith('server'));
+        expect(server).toBeDefined();
+        if (!server) return;
+        expect(maskedOwnLine(server, 5, context)).toBe('server 1 address 192.0.2.1 secret ****');
+        // a node whose words were dropped cannot be matched: only its first word stays shown
+        expect(maskedOwnLine({ ...server, words: [] }, 5, context)).toBe('server ****');
     });
 });

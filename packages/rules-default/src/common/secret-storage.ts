@@ -7,11 +7,11 @@
 // everything from the value to the end of the line replaced by one mask
 // (`maskSecretParams` from @sentriflow/core, CWE-532), and each statement of
 // a path built from the lines above or beside it masked by its own reading
-// (`maskedPath`). The engine masks every result of every rule again on the
+// (`maskedFindingPath`). The engine masks every result of every rule again on the
 // way out, so this is the first of two layers, not the only one.
 
 import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
-import { documentOf, isPlaceholderValue, locOf, maskSecretParams, maskSecretText, scanWordsOpeningEveryQuote, secretsOf } from '@sentriflow/core';
+import { documentOf, isPlaceholderValue, locOf, maskSecretParams, maskSecretText, scanWordsOpeningEveryQuote, SECRET_MASK, secretsOf } from '@sentriflow/core';
 
 export { maskSecretParams, maskSecretText, SECRET_MASK } from '@sentriflow/core';
 
@@ -94,8 +94,10 @@ const pathWord = (param: string): string => (param === '' || /\s/.test(param) ? 
 /**
  * The statements of a finding's path (`nodes`, outermost first), each masked by its own reading: its id
  * with any secret masked (`maskSecretLine`), or, when that reading masks nothing, its words as the path
- * shows them. A community or a key on a statement above or beside the offending line is masked as that
- * statement's own line masks it, never shown because the path joins it to other words.
+ * shows them. A value its own line masks (an SNMP community inside an SNMP section, a key) is masked
+ * here too; a value no reading of its line takes for a secret (a community outside an SNMP section, an
+ * `ike-key`) is shown as that line shows it. `maskedFindingPath` builds a finding's path from these and
+ * never masks less than the path read as one line.
  */
 export const maskedPath = (nodes: readonly ConfigNode[], context: Context | undefined): string[] =>
   nodes.map((node) => {
@@ -104,31 +106,122 @@ export const maskedPath = (nodes: readonly ConfigNode[], context: Context | unde
   });
 
 /**
+ * The first parameter of `node` that its own reading finds secret (`SecretIndex.secretWords`):
+ * undefined when the reading masks nothing, null when it masks something but the node's words cannot
+ * be matched with its parameters.
+ */
+const firstSecretParam = (node: ConfigNode, context: Context | undefined): number | null | undefined => {
+  if (maskSecretLine(node, context) === node.id) return undefined;
+  const index = secretsOf(context);
+  // the parameters are the non-empty words, in order
+  const paramOf = new Map<number, number>();
+  node.words.forEach((w, i) => {
+    if (w.text !== '') paramOf.set(i, paramOf.size);
+  });
+  if (!index || paramOf.size !== node.params.length) return null;
+  let first: number | undefined;
+  for (const word of index.secretWords(node)) {
+    const param = paramOf.get(word);
+    if (param !== undefined && (first === undefined || param < first)) first = param;
+  }
+  return first;
+};
+
+/**
  * The offending statement as the last part of a finding's path: its words from `skip` on, masked from
  * `params[from]` (the value the rule found) to the end of the line, and from an earlier word on where
  * the statement's own reading finds a secret there (`SecretIndex.secretWords`). When its words cannot
  * be matched with its parameters, a reading that masks anything leaves only its first word shown.
  */
 export const maskedOwnLine = (node: ConfigNode, from: number, context: Context | undefined, skip = 0): string => {
-  const params = node.params.slice(skip);
-  let at = from - skip;
-  if (maskSecretLine(node, context) !== node.id) {
-    const index = secretsOf(context);
-    // the parameters are the non-empty words, in order
-    const paramOf = new Map<number, number>();
-    node.words.forEach((w, i) => {
-      if (w.text !== '') paramOf.set(i, paramOf.size);
-    });
-    if (index && paramOf.size === node.params.length) {
-      for (const word of index.secretWords(node)) {
-        const param = paramOf.get(word);
-        if (param !== undefined) at = Math.min(at, param - skip);
-      }
+  const first = firstSecretParam(node, context);
+  const at = Math.min(from, first === null ? skip + 1 : (first ?? from)) - skip;
+  return maskSecretParams(node.params.slice(skip), Math.max(at, 0));
+};
+
+/**
+ * `shown` (a statement as `maskedPath` gives it) without its first `count` words, `params[0..count)`
+ * as written or in quotes; null when it does not start with them.
+ */
+const withoutLeadingWords = (shown: string, params: readonly string[], count: number): string | null => {
+  let rest = shown;
+  for (const param of params.slice(0, count)) {
+    const word = [param, `"${param}"`].find((w) => rest.startsWith(w) && (rest.length === w.length || /\s/.test(rest[w.length] ?? '')));
+    if (word === undefined) return null;
+    rest = rest.slice(word.length).trimStart();
+  }
+  return rest;
+};
+
+/** The words a masked text shows, lower case and without quotes: each run between spaces and masks. */
+const shownWords = (text: string): string[] =>
+  text
+    .split(/\s+/)
+    .flatMap((word) => word.split(SECRET_MASK))
+    .map((part) => part.replace(/"/g, '').toLowerCase())
+    .filter((part) => part !== '');
+
+/** True when `text` shows no word, or part of a word, more often than `than` does. */
+const showsNoMore = (text: string, than: string): boolean => {
+  const base = shownWords(than);
+  const counts = new Map<string, number>();
+  for (const part of shownWords(text)) counts.set(part, (counts.get(part) ?? 0) + 1);
+  for (const [part, n] of counts) if (n > base.filter((w) => w.includes(part)).length) return false;
+  return true;
+};
+
+/**
+ * The masked path of a finding on the last statement of `path` (the statements whose words the path
+ * shows, outermost first), leaving out its first `skip` words; `value` is the index of the secret value
+ * in the words that remain. Each statement is masked by its own reading (`maskedPath`, and
+ * `maskedOwnLine` for the offending one), but never less than the path masked from its value to the end
+ * of the line (as this rule masked it before) and that path as the engine masks a result: where that
+ * reading of the whole path hides more, the path is masked from an earlier word to the end of the line.
+ */
+export const maskedFindingPath = (path: readonly ConfigNode[], skip: number, value: number, context: Context | undefined): string => {
+  const node = path[path.length - 1];
+  if (!node) return SECRET_MASK;
+  const words: string[] = [];
+  const parts: string[] = [];
+  let earliest = value;
+  let at = 0;
+  for (const statement of path) {
+    const cut = Math.max(0, skip - at);
+    // where the statement's kept words start in `words`
+    const start = at + cut - skip;
+    at += statement.params.length;
+    if (cut >= statement.params.length) continue;
+    words.push(...statement.params.slice(cut));
+    const first = firstSecretParam(statement, context);
+    if (first !== undefined) earliest = Math.min(earliest, Math.max(0, start + (first ?? cut) - cut));
+    if (statement === node) {
+      parts.push(maskedOwnLine(statement, value - start + cut, context, cut));
     } else {
-      at = Math.min(at, 1);
+      const shown = maskedPath([statement], context)[0] ?? '';
+      parts.push(cut > 0 ? (withoutLeadingWords(shown, statement.params, cut) ?? statement.params.slice(cut).map(pathWord).join(' ')) : shown);
     }
   }
-  return maskSecretParams(params, Math.max(at, 0));
+  const composed = parts.filter((part) => part !== '').join(' ');
+  const before = maskSecretParams(words, value);
+  const index = secretsOf(context);
+  const anchor = documentOf(context)?.firstStatement();
+  const asResult = (text: string): RuleResult => {
+    const result: RuleResult = { ruleId: '', passed: false, level: 'error', message: `"${text}"`, nodeId: text, loc: locOf(node) };
+    return index && anchor ? index.maskResult(result, anchor) : { ...result, message: maskSecretText(result.message), nodeId: maskSecretText(text) };
+  };
+  let engineBefore: RuleResult | undefined;
+  const noLess = (text: string): boolean => {
+    if (!showsNoMore(text, before)) return false;
+    engineBefore ??= asResult(before);
+    const engine = asResult(text);
+    return showsNoMore(engine.nodeId, engineBefore.nodeId) && showsNoMore(engine.message, engineBefore.message);
+  };
+  if (noLess(composed)) return composed;
+  for (let from = Math.min(earliest, value); from > 0; from--) {
+    const masked = maskSecretParams(words, from);
+    if (noLess(masked)) return masked;
+  }
+  return SECRET_MASK;
 };
 
 /**
