@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- A Junos value below a bare `secret` keyword is masked on a line that also opens a section, closes one, or is joined to the next by a lone carriage return, and the secret index's masked line also hides a value that a statement on the line reads as a line password (a VyOS `set … password <v>` line). An SNMPv3 privacy key is a value after its algorithm, key size and `hex` marker, and with no algorithm when an authentication key comes before it (NX-OS `auth md5 <a> priv <p>`, `priv aes 128 hex <p>`, EXOS `authentication md5 [hex] <a> privacy [<alg> [<size>]] [hex] <p>`). Before this, these values could show in masked output, the configuration sanitiser and SARIF fingerprints.
+- A Junos value below a bare `secret` keyword is masked on a line that also opens a section, closes one, or is joined to the next by a lone carriage return, and the secret index's masked line also hides a value that a statement on the line reads as a line password (a VyOS `set … password <v>` line). An SNMPv3 key is a value after a `hex` or `clear` marker, a privacy key also after its algorithm and key size, and with no algorithm when an authentication key comes before it (NX-OS `auth md5 <a> priv <p>`, IOS `priv aes 128 hex <p>`, IOS XR `… clear <p>`, EXOS `authentication md5 [hex] <a> privacy [<alg> [<size>]] [hex] <p>`). Before this, these values could show in masked output, the configuration sanitiser and SARIF fingerprints.
 
 ## [0.18.0] - 2026-12-07
 
