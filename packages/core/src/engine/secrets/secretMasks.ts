@@ -10,7 +10,7 @@ import { MAX_LINE_LENGTH } from '../../constants';
 import type { RuleResult } from '../../types/IRule';
 import { type SecretLineContext, type SecretSpan, addLonePieces, lineSecrets, mayHoldSecret } from './spans';
 import { isXmlText, readContextOf, readIdContextOf } from './contexts';
-import { maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWords, maskTextOf, spanPieces } from './project';
+import { maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, spanPieces } from './project';
 import { rememberUnmasked } from './results';
 import { asciiLower } from './tokens';
 import type { SecretLines } from './secretIndex';
@@ -100,15 +100,17 @@ export class SecretMasks {
   }
 
   /**
-   * The source line `line` with its secret words masked (`maskSecretWords` in its context), then with the
-   * secret words of each statement that starts on it masked, those its masked id hides (`maskedId`): the
-   * statement reads its words in its own context, where a value may be one that the line's words do not
-   * show to be (a set line's `password <v>`, read as a line password). `''` without the text.
+   * The source line `line` with its secret words masked (`maskSecretWords` in its context, and as the line
+   * reads alone, so an indented line is read as nested and `community` beside a quoted name takes it), then
+   * with the secret words of each statement that starts on it masked, those its masked id hides
+   * (`maskedId`): the statement reads its words in its own context, where a value may be one that the line's
+   * words do not show to be (a set line's `password <v>`, read as a line password). `''` without the text.
    */
   maskedLine(line: number): string {
     const text = this.#lines.source(line);
     if (text === undefined) return '';
-    let masked = maskSecretWords(text, this.#lines.lineContext(line));
+    const context = this.#lines.lineContext(line);
+    let masked = maskSecretWordsIn(text, [context, {}]);
     for (const node of this.#lines.nodesOn(line)) {
       const own = idPieces(node.id, this.pieces(node));
       if (own.size > 0) masked = maskPieces(masked, own);

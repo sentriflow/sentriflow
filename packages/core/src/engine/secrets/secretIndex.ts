@@ -209,7 +209,10 @@ export class SecretIndex {
     return this.#lines.lineSpans(line);
   }
 
-  /** The source line `line` with its secret words masked (`maskSecretWords` in its context); `''` without the text. */
+  /**
+   * The source line `line` with its secret words masked (`maskSecretWords` in its context and as the line
+   * reads alone), and with those each statement that starts on it hides in its masked id; `''` without the text.
+   */
   maskedLine(line: number): string {
     return this.#masks.maskedLine(line);
   }

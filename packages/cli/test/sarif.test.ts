@@ -286,6 +286,24 @@ describe('SARIF fingerprints from the scan\'s masked lines', () => {
     }
   });
 
+  test('a line whose words hold no value is cut after the value, and a line is read alone too', () => {
+    // a value whose first word has one or two characters: the words after it read as options, and none is hashed
+    expect(inputAt('username admin password 0 my dog barks\n', 'cisco-ios', 0)).toBe('username admin password 0 ****');
+    expect(inputAt('key chain K\n key 1\n  key-string 0 xy longerword\n', 'cisco-ios', 2)).toBe('key-string 0 ****');
+    expect(inputAt('aaa\n local-user admin password cipher ab secondword\n', 'huawei-vrp', 1)).toBe('local-user admin password cipher ****');
+    // where the words hold a value, the words after it stay apart as before
+    expect(inputAt('username admin password 0 Sx4Hq9Lm2Pz barks\n', 'cisco-ios', 0)).toBe('username admin password 0 **** barks');
+    // an indented line the parser leaves at the top level is read as indented too: a line password, every word
+    expect(inputAt('local-engine\n community public\n    password Sx4Hq9Lm2Pz sxk3j8h2g5d\n', 'aruba-aosswitch', 2)).toBe('password **** ****');
+    // a community named like its keyword in an SNMP section: the value the line holds read alone is masked too
+    const named = 'snmp {\n    community community "Sx4Hq9Lm2Pz" {\n        authorization read-only;\n    }\n}\n';
+    expect(inputAt(named, 'juniper-junos', 1)).not.toContain('Sx4Hq9Lm2Pz');
+    // a word the node id masks and the line's words do not (after a Unicode line separator): the line is cut
+    // where the node id's mask starts
+    const nxos = 'line console\npassword sxh8tz6mt7x\nexec-timeout 5\nsnmp-server user ops network-admin auth md5   sx68858442 priv sxj3kn2ca3x localizedkey\n';
+    expect(inputAt(nxos, 'cisco-nxos', 3)).toBe('snmp-server user ops network-admin auth md5 ****');
+  });
+
   test('a reported line without a masked line fails closed', () => {
     const result: RuleResult = { passed: false, message: 'm', ruleId: 'R', nodeId: 'username admin password ****', level: 'error', loc: { startLine: 3, endLine: 3 } };
     expect(fingerprintInput(undefined, result)).toBe(SECRET_MASK);

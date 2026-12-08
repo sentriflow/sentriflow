@@ -12,7 +12,7 @@ import type {
   SuppressedResult,
   SuppressionInfo,
 } from '@sentriflow/core';
-import { SECRET_MASK, SecretIndex } from '@sentriflow/core';
+import { SECRET_MASK, SecretIndex, maskSecretWords } from '@sentriflow/core';
 import { builtInRuleDocsUrl } from '@sentriflow/rules-default';
 import { relative } from 'path';
 import { createHash } from 'crypto';
@@ -172,7 +172,8 @@ function holdsPiece(text: string, pieces: ReadonlySet<string>): boolean {
  * secret only in its own context (a value below a bare `secret {` followed
  * by `} port 1812;`). So each statement that starts on the line is checked:
  * if the line still holds one of its secret words, the index masks the line
- * again for that statement (`SecretIndex.maskForNode`).
+ * again for that statement (`SecretIndex.maskForNode`). A line whose words
+ * hold no value is then cut after its first value ({@link cutAfterValue}).
  */
 export function maskedLinesOf(
   document: ConfigDocument | null,
@@ -182,10 +183,14 @@ export function maskedLinesOf(
 ): Record<number, string> {
   const lines: Record<number, string> = {};
   if (!document) return lines;
-  const wanted = new Set<number>();
+  /** The node ids of the results reported on each line. */
+  const wanted = new Map<number, string[]>();
   const add = (result: RuleResult): void => {
     const line = result.loc?.startLine;
-    if (line !== undefined && !result.absent) wanted.add(line);
+    if (line === undefined || result.absent) return;
+    const ids = wanted.get(line);
+    if (ids) ids.push(result.nodeId);
+    else wanted.set(line, [result.nodeId]);
   };
   for (const result of results) if (includePassed || !result.passed) add(result);
   for (const { result } of suppressed) add(result);
@@ -205,14 +210,42 @@ export function maskedLinesOf(
   };
   walk(document.roots);
   const index = SecretIndex.of(document);
-  for (const line of wanted) {
+  const source = document.lines();
+  for (const [line, ids] of wanted) {
     let text = index.maskedLine(line);
     for (const node of nodesOn.get(line) ?? []) {
       if (holdsPiece(text, index.pieces(node))) text = index.maskForNode(node, text);
     }
-    lines[line] = text;
+    lines[line] = cutAfterValue(text, source[line - document.startLine], ids);
   }
   return lines;
+}
+
+/**
+ * A reported line whose words hold no value, read alone or in an SNMP
+ * section (`maskSecretWords`), but which the scan masked: the mask stands for
+ * a value too short to be a word's secret (`password 0 my dog barks`, where
+ * the value is the rest of the line) or one only a statement's own context
+ * finds. Such a line is cut at its first mask, or where a reported node id's
+ * first mask stands when the line starts with the words before it, whichever
+ * comes first, and the rest is masked: no word after the value is hashed. A
+ * line whose words hold a value is kept as masked.
+ */
+function cutAfterValue(masked: string, source: string | undefined, nodeIds: readonly string[]): string {
+  if (source === undefined || !masked.includes(SECRET_MASK)) return masked;
+  if (maskSecretWords(source).includes(SECRET_MASK) || maskSecretWords(source, { snmp: true }).includes(SECRET_MASK)) return masked;
+  const line = normaliseText(masked);
+  let end = line.indexOf(SECRET_MASK);
+  let cut = `${line.slice(0, end)}${SECRET_MASK}`;
+  for (const id of nodeIds) {
+    const at = id.indexOf(SECRET_MASK);
+    const shown = at < 0 ? '' : normaliseText(id.slice(0, at));
+    if (shown !== '' && shown.length < end && line.startsWith(shown)) {
+      end = shown.length;
+      cut = `${shown} ${SECRET_MASK}`;
+    }
+  }
+  return cut;
 }
 
 /** A quote, backtick or backslash: a line holding one may pair its quotes in more than one way. */
@@ -237,8 +270,10 @@ const QUOTING = /["'`\\]/;
  * - the node id holds a mask, and `shown` is not empty;
  * - the masked line starts with `shown`;
  * - the masked line masks nothing (`ntp server 192.0.2.1 key 1`, where the
- *   id masks the value), or holds a quote, backtick or backslash (a reading
- *   of the quotes may take a later word for a value).
+ *   id masks the value), holds a quote, backtick or backslash (a reading
+ *   of the quotes may take a later word for a value), or holds a word
+ *   between `shown` and its own first mask (a value the node id reads and
+ *   the line's words do not).
  * A line whose node id is rebuilt (the last words of a `set` line) does not
  * start with `shown` and is not cut.
  * @internal
@@ -250,9 +285,11 @@ export function fingerprintInput(maskedLine: string | undefined, result: RuleRes
   const line = normaliseText(maskedLine);
   if (line === '') return normaliseText(result.nodeId);
   const at = result.nodeId.indexOf(SECRET_MASK);
-  if (at < 0 || (line.includes(SECRET_MASK) && !QUOTING.test(line))) return line;
+  if (at < 0) return line;
   const shown = normaliseText(result.nodeId.slice(0, at));
-  return shown !== '' && line.startsWith(shown) ? `${shown} ${SECRET_MASK}` : line;
+  if (shown === '' || !line.startsWith(shown)) return line;
+  const first = line.indexOf(SECRET_MASK);
+  return first < 0 || first > shown.length + 1 || QUOTING.test(line) ? `${shown} ${SECRET_MASK}` : line;
 }
 
 /**

@@ -293,6 +293,14 @@ export const maskSecretWords = (text: string, context: SecretLineContext = {}): 
   eachLine(text, (line) => maskWordsOf(line, lineSecrets(line, context).spans));
 
 /**
+ * One line as the word projection masks it in each of `contexts` at once: every word that any of the
+ * readings hides is hidden.
+ * @internal
+ */
+export const maskSecretWordsIn = (line: string, contexts: readonly SecretLineContext[]): string =>
+  maskWordsOf(line, contexts.flatMap((context) => lineSecrets(line, context).spans));
+
+/**
  * True when `text` is one blob, whole (`$9$...`, `%^%#...`, `-AQ==...`, `0x...`): the config sanitiser
  * keeps the scheme of such a value whatever its span kind.
  * @internal
