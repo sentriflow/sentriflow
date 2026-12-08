@@ -917,7 +917,7 @@ const isUnclosed = (line: string, token: Token): boolean => {
  * (`username a"b="c " password 0 <v>`), the line with every quote (and PEM armour) read as blanks of the
  * same length.
  */
-const readingsOf = (line: string): Reading[] => {
+const readingsOf = (line: string, context: SecretLineContext): Reading[] => {
   const quoteInWord = hasQuoteInWord(line);
   const readings: Reading[] = [{ text: line, everyQuote: false }];
   if (quoteInWord) readings.push({ text: line, everyQuote: true });
@@ -926,7 +926,8 @@ const readingsOf = (line: string): Reading[] => {
     readings.push({ text: url, everyQuote: false, fromOnly: true });
     if (hasQuoteInWord(url)) readings.push({ text: url, everyQuote: true, fromOnly: true });
   }
-  if (quoteInWord || line.includes('"') || line.includes("'")) {
+  // a reading finds a value only on a line with a secret word (`findValues`)
+  if ((quoteInWord || line.includes('"') || line.includes("'")) && (context.snmp === true || SECRET_HINT.test(line))) {
     const unclosed = tokenize(line).some((t) => isUnclosed(line, t)) || (quoteInWord && tokenizeOpeningEveryQuote(line).some((t) => isUnclosed(line, t)));
     if (unclosed) {
       // PEM armour, which a quoted value held as one word, is no word of a value
@@ -957,7 +958,7 @@ export interface LineSecrets {
  * masks a default community name); a node's source line is read so, in its own context.
  */
 export const lineSecrets = (line: string, context: SecretLineContext = {}, firstOnly = false, whole = context.whole === true): LineSecrets =>
-  secretsIn(line, context, readingsOf(line), firstOnly, whole);
+  secretsIn(line, context, readingsOf(line, context), firstOnly, whole);
 
 /**
  * Every secret of a line, in line order, not overlapping: the words of each
