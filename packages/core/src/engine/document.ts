@@ -113,9 +113,11 @@ const EXPLICIT_FORMATS: ReadonlySet<ParseInputFormat> = new Set<ParseInputFormat
  * Whether the statements after a top-level section may belong to it: its body was placed by the
  * vendor's blocks (a child indented no deeper than the header), or it has no children and its kind
  * of block may have a body (anything but a `BlockStarterDef.body` of `false`; without the vendor,
- * any kind may).
+ * any kind may). A statement that opens a free-text block (a banner) takes nothing after it: the
+ * block's end is known.
  */
 const mayTakeNext = (section: ConfigNode, vendor: VendorSchema | undefined): boolean => {
+  if (section.block) return false;
   const first = section.children[0];
   if (first) return first.indent <= section.indent;
   return !vendor || vendor.blockStarters[blockKindOf(vendor, section.id)]?.body !== false;
@@ -268,6 +270,9 @@ export class ConfigDocument {
    * tree, and for brace, `set`, XML and full-path input.
    */
   uncertainTopLevel(node: ConfigNode): boolean {
+    if (this.memo(uncertainTopFact).has(node)) return true;
+    // any other statement is uncertain only inside a block, with `placedBy`
+    if (node.placedBy === undefined) return false;
     const ancestors = this.ancestors(node)?.filter((parent) => parent.type !== 'virtual_root');
     if (ancestors === undefined) return false;
     const top = ancestors[0];

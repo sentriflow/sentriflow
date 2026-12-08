@@ -31,11 +31,12 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { sanitizeText, type ConfigNode, type VendorSchema } from '@sentriflow/core';
-import * as secretMask from '../../packages/core/src/engine/secretMask';
+import type { SecretLineContext } from '../../packages/core/src/engine/secrets/spans';
 import { diffEntries, type DiffEntry } from './diff-results';
 import {
   REPO_ROOT,
   corpusFiles,
+  currentSecretMask as secretMask,
   fileResults,
   fixtureFiles,
   loadEngine,
@@ -341,7 +342,7 @@ export interface MaskingDisagreement {
 /**
  * The characters between the pieces the word masker masks one by one (whitespace, quotes, `\`, `;`, `,`,
  * brackets, `<`, `>`, `=`): a value's piece is masked, the separators around it are kept. A copy of the
- * class of `PIECE_SPLIT` in packages/core/src/engine/secretMask.ts, which a test compares with it; one
+ * class of `PIECE_SPLIT` in packages/core/src/engine/secrets/keywords.ts, which a test compares with it; one
  * constant for every corpus script.
  */
 export const PIECE_SEPARATOR_CLASS = String.raw`\s"'` + '`' + String.raw`\\;,{}[\]()<>=`;
@@ -371,7 +372,7 @@ const SECRET_NAME = /^(?:password|passwd|secret)$|-(?:secret|password|passwd|pas
 
 /**
  * Whether the word masker may show a piece of a secret value, by the allowances its design documents
- * (engine/secretMask.ts, `addPieces` and `isNotSecretPiece`), stated here and not asked of the masker:
+ * (engine/secrets/keywords.ts, `addPieces` and `isNotSecretPiece`), stated here and not asked of the masker:
  * a piece shorter than three characters; a number shorter than four digits; a placeholder (`xxx`, `***`);
  * a word that is never a value (`community`, `passphrase`, `removed`, ...); a word that names a secret
  * (`password`, `secret`, a word ending in `-secret`, `-password` or `-key`).
@@ -412,7 +413,9 @@ const expectedWords = (line: string, spans: ReadonlyArray<{ start: number; end: 
  * `maskSecretWords` (W) must show no piece, or part of a piece, that the spans of `secretSpans` (S) hide,
  * and hide no piece that is not a piece of some span. `maskSecretText` (T) must keep the line before the
  * first span and mask from there, to the end of the line when the line holds a keyword's value
- * (`secretValueOffset`, whatever the value is: a word, a hash, a blob); with no span it must leave the line unchanged. Allowed by design, and not reported:
+ * (`secretValueOffset`, whatever the value is: a word, a hash, a blob; not on a line whose only secrets are
+ * URL passwords and XML elements, which the offset covers too); with no span it must leave the line
+ * unchanged. Allowed by design, and not reported:
  * - W works piece by piece: it keeps the separators inside a value (`****=`, `"****{x}"`), shows the
  *   pieces `wordsMayShow` allows, and masks a secret piece wherever it occurs on the line, also outside
  *   the span it was found in.
@@ -472,7 +475,10 @@ export function maskingDisagreements(
     const from = (quote === '"' || quote === "'") && !masked.startsWith(line.slice(0, first.start)) ? first.start - 1 : first.start;
     if (!masked.startsWith(line.slice(0, from))) report('text-before-span');
     else if (!masked.slice(from).startsWith(mask)) report('text-after-span');
-    if (masker.secretValueOffset(line, context) >= 0 && !masked.endsWith(mask)) report('text-not-to-end');
+    // a line whose secrets are all URL passwords and XML elements holds no keyword's value: T masks each where it
+    // stands, and the value offset, which covers every secret, starts at the first
+    const found = spans.every((s) => s.kind === 'url-password' || s.kind === 'xml');
+    if (!found && masker.secretValueOffset(line, context) >= 0 && !masked.endsWith(mask)) report('text-not-to-end');
   }
   return out;
 }

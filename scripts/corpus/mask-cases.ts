@@ -24,7 +24,10 @@ export type MaskFamily =
   | 'wrong-schema-key-value'
   | 'free-text-secret'
   | 'quote-equals-name'
-  | 'banner-trailer';
+  | 'banner-trailer'
+  | 'blob-into-pattern'
+  | 'url-space'
+  | 'marker-only';
 
 export interface PlantedCase {
   family: MaskFamily;
@@ -57,6 +60,8 @@ export const DEFAULT_COMMUNITIES: readonly string[] = ['public', 'PRIVATE'];
 const ASTRAL = ['\u{10000}', '\u{1F511}'];
 /** A control character between the two halves of a surrogate pair. */
 const SPLIT_PAIR = '\uD83D\u0007\uDE00';
+/** Unicode spaces: no-break, em, ideographic, line separator, zero-width no-break. */
+const UNICODE_SPACES = ['\u00A0', '\u2003', '\u3000', '\u2028', '\uFEFF'];
 
 const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
   // user, SNMP, BGP and IKE lines whose secret came after a name holding a quote inside a word
@@ -137,6 +142,16 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                {S};\n            }\n        }\n    }\n}'),
     shape('juniper-junos', 'system {\n    root-authentication {\n        encrypted-password {\n            {S};\n        }\n    }\n}'),
     shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                public {S};\n            }\n        }\n    }\n}'),
+    // lines whose secret only their section shows, and on which a quote makes a later word read as a
+    // value: the closing tag after `PassWord`, the `ascii` before a quote that is never closed
+    shape('juniper-junos', 'system {\n    root-authentication {\n        encrypted-password {\n            "{S}"Ef34 " wpa-psk " PassWord</entry> authentication-key\n        }\n    }\n}'),
+    shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} key ascii " '),
+    // a quoted string glued to more text by `;`: one reading closes it there, another reads on
+    shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} "Sx1 key";<b>Gh56Jk</b>'),
+    shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} " wpa-psk ";, <x>Gh56Jk</x>'),
+    shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} "Sx1 key";xascii'),
+    // the same string glued to the next text by a Unicode space, which separates no words
+    ...UNICODE_SPACES.map((space) => shape('cisco-ios', `snmp-server group g v3 priv\n 5 community=name= {S} "Sx1 key";${space}<b>Gh56Jk</b>`)),
   ],
   // default communities beside look-alikes: the defaults stay shown, the look-alikes are secrets
   // (a default below a bare secret keyword is in `nested-password`)
@@ -191,6 +206,10 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 secret {S};\n    }\n}'),
     shape('huawei-vrp', 'aaa\n local-user admin password simple {S}'),
     shape('arista-eos', 'router bgp 65000\n   neighbor 192.0.2.1 password 0 {S}'),
+    // a child's id inside a sibling's id: the longer one is masked whole
+    shape('cisco-ios', 'line vty 0 4\n password Ab\n password Ab{S}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 secret Ab;\n        192.0.2.1 secret Ab{S};\n    }\n}'),
+    shape('cisco-ios', 'enable secret 0 Ab1\nenable secret 0 Ab1{S}'),
   ],
   // text of one platform read under another's schema: the schema-free forms still mask
   'wrong-schema-key-value': [
@@ -228,7 +247,74 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('arista-eos', 'banner login\nhello\nEOF username admin secret 0 {S}'),
     shape('cisco-ios', 'banner motd c Sec enable secret 0 {S}'),
   ],
+  // a blob that runs on into a URL password or an XML secret element
+  'blob-into-pattern': [
+    shape('cisco-ios', 'interface Gi1\n description $1${S}$ab-x://u:{S2}@h y'),
+    shape('cisco-ios', 'archive\n path $9${S}-ftp://u:{S2}@192.0.2.1/cfg'),
+    shape('juniper-junos', 'set system login message "$9${S}-ftp://u:{S2}@h/x"'),
+    shape('paloalto-panos', '<entry name="u"><description>$1${S}$ab</description><phash>{S2}</phash></entry>'),
+    shape('paloalto-panos', '<config><x>$9${S}<phash>{S2}</phash></x></config>'),
+    // the URL password holds a space or a quote: the blob runs on over the password and the host
+    shape('cisco-ios', 'interface Gi1\n description $9${S}-ftp://u:a b@{S2}.example/x'),
+    shape('cisco-ios', 'interface Gi1\n description $1$ab${S}-http://a:b"Q@{S2}/'),
+    // a blob that runs on over the storage word of the next blob, which runs on over that of a third
+    shape('cisco-ios', 'interface Gi1\n description %^%#abcdEF%^%#ENC {S}AAAAAA==ENC {S2}AAAAAA=='),
+  ],
+  // a URL password that holds whitespace, after an option that takes an argument
+  'url-space': [
+    shape('cisco-ios', 'encrypted-password user-name http://a:{S} {S2}@d/x'),
+    shape('cisco-ios', 'snmp-server community http://a:{S} {S2}@d/x rw'),
+    shape('juniper-junos', 'set system login user u authentication encrypted-password user-name http://a:{S} {S2}@d/x'),
+  ],
+  // a Junos secret marker behind a keyword with no value word: the marker's word is masked as the value's
+  'marker-only': [
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret ; ## SECRET-DATA\n            port 1812;\n        }\n        192.0.2.2 secret {S};\n    }\n}'),
+    shape('juniper-junos', 'set system radius-server 192.0.2.1 secret ; ## SECRET-DATA\nset system radius-server 192.0.2.2 secret {S}'),
+  ],
 };
+
+/**
+ * Shapes the base-against-head differential plants (mask-paths.ts `--generated`) and the planted-secret
+ * run does not, by family:
+ * - `url-in-value`: a URL inside a keyword value whose password is repeated later on the line. The word
+ *   and message masking mask the repeat; the spans mark where each secret stands and hold no repeat, so
+ *   the repeat shows in the spans projection at every version, by design.
+ * - `short-pieces`: a value on its own line below a bare secret keyword whose pieces are each too short
+ *   to be a secret as they stand, and long enough once a parameter prints them joined, with the quotes
+ *   removed (`x="y Zq"9` prints `x=y Zq9`). A planted secret is too long to be cut so.
+ * - `glued-string`: a quoted string glued to more text by `;`, before a keyword whose value is a small
+ *   number, which no planted secret is.
+ * - `blob-before-element`: a blob glued before a secret XML element or a URL password, whose value is
+ *   repeated on a line of its own. The sanitiser replaces the blob and the value in it as one, and still
+ *   replaces the repeat; the repeat stands outside every span, so the other paths show it at every
+ *   version, by design.
+ */
+const DIFFERENTIAL_SHAPES: ReadonlyArray<readonly [family: string, shape: Shape]> = [
+  ['url-in-value', shape('mikrotik-routeros', '/tool fetch password=ftp://u:{S}@h/ comment={S}')],
+  ['url-in-value', shape('mikrotik-routeros', '/tool fetch url=ftp://u:{S}@h/ password=ftp://u:{S2}@h/ comment={S2}')],
+  ['url-in-value', shape('mikrotik-routeros', '/tool e-mail set password=ftp://u:{S}@h/ user={S}')],
+  ['short-pieces', shape('juniper-junos', 'system {\n    radius-server {\n        secret {\n            x="y Zq"9;\n        }\n    }\n}')],
+  ['short-pieces', shape('juniper-junos', 'system {\n    root-authentication {\n        encrypted-password {\n            x="y simple Qa"b;\n        }\n    }\n}')],
+  ['glued-string', shape('cisco-ios', '"Sx1 key";<![CDATA[Ab12Cd]]> key 5 ')],
+  ['blob-before-element', shape('cisco-nxos', 'x $9$AbCd/efgH<password>{S}</password>\nlogging host {S}')],
+  ['blob-before-element', shape('cisco-nxos', 'x $9$AbCd/efgH<password><![CDATA[{S}]]></password>\nlogging host {S}\n<x>{S}</x>')],
+  ['blob-before-element', shape('cisco-ios', 'x $9$AbCd/efgH<community>{S}</community>\nlogging host {S}')],
+  ['blob-before-element', shape('paloalto-panos', '<config>\n  <x>$9$AbCd/efgH<phash>{S}</phash></x>\n  <y>{S}</y>\n</config>')],
+  ['blob-before-element', shape('cisco-ios', 'x $9$AbCd/efgH<password>{S}</password>-ftp://u:{S2}@h/x\nlogging host {S}\nlogging host {S2}')],
+  ['blob-before-element', shape('cisco-ios', 'archive\n path $9$AbCd/efgH-ftp://u:{S}@192.0.2.1/cfg\nlogging host {S}')],
+];
+
+/** `count` differential-only cases from `seed`, round robin over their shapes: the family, the text and the vendor it is read as. */
+export function* differentialCases(seed: number, count: number): Generator<{ family: string; vendor: string; text: string }> {
+  const random = generator(seed);
+  for (let i = 0; i < count; i++) {
+    const [family, chosen] = DIFFERENTIAL_SHAPES[i % DIFFERENTIAL_SHAPES.length] ?? [];
+    if (!family || !chosen) return;
+    const first = secretFrom(random);
+    const second = secretFrom(random);
+    yield { family, vendor: chosen.parseAs ?? chosen.vendor, text: `${chosen.text.replaceAll('{S2}', second).replaceAll('{S}', first)}\n` };
+  }
+}
 
 /** The families, in the order the cases go round. */
 export const MASK_FAMILIES: readonly MaskFamily[] = Object.keys(SHAPES) as MaskFamily[];

@@ -17,9 +17,9 @@ import {
   parseInlineDirectives,
 } from '../src';
 import type { ConfigNode, IRule, RuleResult } from '../src';
-import { maskError } from '../src/engine/secretMask';
+import { maskError } from '../src/engine/secrets/results';
 import { sanitizeConfig } from '../src';
-import { secretSpans } from '../src/engine/secretMask';
+import { secretSpans } from '../src/engine/secrets/spans';
 import { countBuiltinWork, expectLinearWork } from './helpers/work-counter';
 
 const M = SECRET_MASK;

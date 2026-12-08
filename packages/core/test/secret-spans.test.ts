@@ -8,7 +8,9 @@ import { describe, expect, test } from 'bun:test';
 import * as core from '../src';
 import { SchemaAwareParser, getVendor, maskSecretWords } from '../src';
 import type { SecretLineContext } from '../src';
-import { lineSecretContexts, secretSpans, tokenize } from '../src/engine/secretMask';
+import { tokenize } from '../src/engine/secrets/tokens';
+import { secretSpans } from '../src/engine/secrets/spans';
+import { lineSecretContexts } from '../src/engine/secrets/contexts';
 import { SECRET_LINES } from './helpers/secret-lines';
 
 const cut = (line: string, ctx?: SecretLineContext) => secretSpans(line, ctx).map((s) => `${s.kind}:${line.slice(s.start, s.end)}`);

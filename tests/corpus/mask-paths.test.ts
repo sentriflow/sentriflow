@@ -138,7 +138,7 @@ describe('planted secrets', () => {
     expect(cases).toHaveLength(120);
     const seen = new Set<MaskFamily>(cases.map((c) => c.family));
     for (const family of MASK_FAMILIES) expect(seen.has(family)).toBe(true);
-    expect(MASK_FAMILIES).toHaveLength(14);
+    expect(MASK_FAMILIES).toHaveLength(17);
     for (const c of cases) {
       expect(c.secrets.length).toBeGreaterThan(0);
       for (const s of c.secrets) {
@@ -174,15 +174,18 @@ describe('planted secrets', () => {
   }, 120_000);
 
   test('an exception covers its own shapes only', async () => {
-    // a W that shows every line: the Junos shapes of nested-password are excepted on W, the others are not
+    // a W that shows every line: three Junos shapes of nested-password are excepted on W, the others are not
     const blind = await blindEngine();
     const nested = [...plantedCases(19, MIN_CASES_FOR_EVERY_SHAPE)].filter((c) => c.family === 'nested-password');
-    const outcome = await plantedReveals(blind, nested, ['W']);
+    const junos = { family: 'nested-password' as const, shapes: ['juniper-junos#1', 'juniper-junos#2', 'juniper-junos#3'], paths: ['W' as const], why: 'a test', until: 'a test' };
+    const outcome = await plantedReveals(blind, nested, ['W'], [junos]);
     const shown = new Set(outcome.reveals.map((r) => r.shape));
     expect(shown.has('cisco-ios#1')).toBe(true);
     expect(shown.has('cisco-nxos#1')).toBe(true);
     expect(shown.has('nokia-sros#1')).toBe(true);
-    expect([...shown].some((s) => s.startsWith('juniper-junos'))).toBe(false);
+    expect(junos.shapes.some((s) => shown.has(s))).toBe(false);
+    // a Junos shape of the family that the exception does not list
+    expect(shown.has('juniper-junos#4')).toBe(true);
     expect(outcome.excepted.length).toBeGreaterThan(0);
     // another leak planted in a family the exceptions name, under a shape they do not list
     const secret = 'SxQ7bannerZ';

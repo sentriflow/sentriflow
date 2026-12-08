@@ -10,15 +10,9 @@
 
 import { describe, expect, test } from 'bun:test';
 import { RuleEngine, SchemaAwareParser, getVendor, sanitizeConfig, type IRule, type RuleResult } from '../../packages/core/src/index';
-import {
-  SECRET_MASK,
-  lineSecretContexts,
-  maskSecretText,
-  maskSecretWords,
-  nestedSecretLines,
-  secretSpans,
-  secretValueOffset,
-} from '../../packages/core/src/engine/secretMask';
+import { secretSpans } from '../../packages/core/src/engine/secrets/spans';
+import { lineSecretContexts, nestedSecretLines } from '../../packages/core/src/engine/secrets/contexts';
+import { SECRET_MASK, maskSecretText, maskSecretWords, secretValueOffset } from '../../packages/core/src/engine/secrets/project';
 import { getRulesByVendor } from '../../packages/rules-default/src/index';
 import { buildMultiFileSarif, sarifHashInput } from '../../packages/cli/src/sarif';
 import { scanConfig } from '../../scripts/browser-entry';
@@ -42,7 +36,7 @@ const ECHO: IRule = {
 const runsOf = (secrets: readonly string[]): string[] =>
   secrets.flatMap((s) => Array.from({ length: s.length - 8 }, (_, i) => s.slice(i, i + 9)));
 
-const spansMasked = (line: string, context: { snmp: boolean; nested: boolean }): string => {
+const spansMasked = (line: string, context: { snmp: boolean; nested: boolean; whole?: boolean }): string => {
   let out = '';
   let at = 0;
   for (const span of secretSpans(line, context)) {
@@ -62,7 +56,7 @@ function outputs(c: PlantedCase): Record<string, string> {
   for (const [index, scope] of scopes) {
     const line = lines[index];
     if (line === undefined) continue;
-    const context = { snmp: scope.snmp, nested: nested.has(index) };
+    const context = { snmp: scope.snmp, nested: nested.has(index), ...(scope.whole ? { whole: true } : {}) };
     const offset = secretValueOffset(line, context);
     masked.T.push(maskSecretText(line, context));
     masked.W.push(maskSecretWords(line, context));

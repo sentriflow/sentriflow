@@ -4,7 +4,9 @@ import type { ConfigNode } from '../types/ConfigNode';
 import type { IRule, RuleResult, Context } from '../types/IRule';
 import { toRuleResults } from '../types/IRule';
 import { RULE_PER_NODE_TIMEOUT_MS } from '../constants';
-import { maskError, maskSecretText } from './secretMask';
+import { maskSecretText } from './secrets/project';
+import { maskError } from './secrets/results';
+import { secretsOf } from './secrets/secretIndex';
 
 /**
  * Options for rule execution.
@@ -85,8 +87,9 @@ export class RuleExecutor {
    * @param node The configuration node to check
    * @param context The execution context
    * @param maskLine Masks the secrets of a node id or error text for the
-   *        callbacks (default: `maskSecretText`); the engine passes one that
-   *        also knows the checked node's secret values
+   *        callbacks (default: as the document's secret index masks text about
+   *        the node, `secretsOf(context)`, else `maskSecretText`); the engine
+   *        passes the index's
    * @returns The rule's results, flattened (a check may return one result or
    *          one per finding); empty if the rule is disabled or returned none
    */
@@ -94,7 +97,7 @@ export class RuleExecutor {
     rule: IRule,
     node: ConfigNode,
     context: Context,
-    maskLine: (text: string) => string = maskSecretText
+    maskLine: (text: string) => string = (text) => secretsOf(context)?.maskForNode(node, text) ?? maskSecretText(text)
   ): RuleResult[] {
     // Skip disabled rules
     if (this.disabledRules.has(rule.id)) {

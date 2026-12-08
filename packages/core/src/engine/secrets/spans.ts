@@ -1,0 +1,1265 @@
+// packages/core/src/engine/secrets/spans.ts
+//
+// The finder: where the secret values of a line are, and the spans they make.
+
+import { type Token, type Tokenizer, asciiLower, hasQuoteInWord, tokenize, tokenizeOpeningEveryQuote } from './tokens';
+import { AUTH_ALGORITHMS, BLOBS, BLOB_HINT, CDATA_CLOSE, CDATA_OPEN, CHAR_CLASS, COMMUNITY_OPTIONS, FHRP, KEY_NOT_SECRET, MIN_NUMBER_PIECE, MIN_PIECE, MODES_WITHOUT_SECRET, NETLOGIN_OPTIONS, OPTION_WORD, PASSPHRASE_POLICY, PASSWORD_POLICIES, PEM_ARMOR, PIECE_SPLIT, PRIV_ALGORITHMS, ROUTEROS_VERBS, SECRET_HINT, SKIP_ALWAYS, SKIP_AOS_PASSWORD, SKIP_AOS_PASSWORD_BEFORE, SKIP_IKE, SKIP_NONE, SKIP_PAIRS, SKIP_TEXT, SKIP_VRP_COMMUNITY, SNMP_ACCESS, SNMP_HOST_FLAGS, SNMP_HOST_NO_SECRET, SNMP_HOST_OPTIONS, STORAGE_WORDS, URL_PASSWORD, VOSS_SNMP_ALGORITHMS, WHOLE_BLOBS, XML_SECRET, isCommunityWord, isDefaultCommunity, isKeyword, isModeWord, isNumber, isSecretSetting, isSnmpWord } from './keywords';
+
+/**
+ * Context of a line: whether it sits in an SNMP section
+ * (`snmp { community x }`). Unknown (the default), `community` is a secret
+ * keyword on a line with an `snmp...` word or before a quoted value; known
+ * not to be SNMP, only on a line with an `snmp...` word.
+ *
+ * `nested`: whether the line sits inside a section. The top-level password
+ * commands (`password complexity`, `password all`, `password encryption aes`)
+ * have no value; inside a section (`line vty 0 4` > `password all`) the word
+ * after `password` is the password. Unknown, a line that starts with
+ * whitespace is nested.
+ */
+export interface SecretLineContext {
+  snmp?: boolean;
+  nested?: boolean;
+  /**
+   * All of the line is part of another secret's value (below a bare secret keyword, `secret {` >
+   * `<value>;`, or cut from the line of a secret's value): where no keyword of the line's own is read,
+   * each of its words is a secret, and a default community name in it is masked like any other word
+   * (`set snmp community public community private` > `community ****`).
+   */
+  whole?: boolean;
+}
+
+/** One line being scanned: its tokens and facts worked out once. */
+interface LineScan {
+  tokens: readonly Token[];
+  snmp: boolean | undefined;
+  /** The line sits inside a section (`SecretLineContext.nested`). */
+  nested: boolean;
+  /** The line has an `snmp...` word (worked out on first use). */
+  snmpLine?: boolean;
+  /**
+   * Set by `valueAfter`: where the value of the current keyword starts when read as before these rules
+   * (an own skip word at any position, quoted or not; the VRP community form only on `snmp-agent` lines
+   * or first in a section). When that is further on, it is a value too, so a line is never masked less
+   * than before (`community cipher acl`, `password plaintext manager <v>`, `community "read" <v>`).
+   */
+  extra: number[];
+  /**
+   * Set by `valueAfter`: one more value of the current keyword, -1 when none. After `undo`/`no`, a word
+   * other than the access word is the community name, as before; the name the VRP form would give
+   * (`undo snmp-agent community cipher <v>`) is masked too, and never shown as a default name.
+   */
+  also: number;
+  /**
+   * Set by `valueAfter`: the arguments of `user-name`, `type`, `address`, `hostname` and `level` between the
+   * word that was the value before these rules and the value now (`password all user-name <x> plaintext <v>`).
+   * They were masked with that value and still are; never shown as a default name.
+   */
+  args: number[];
+  /**
+   * Set by `valueAfter`: the current keyword is a line password (`password` first, inside a section). Its
+   * value may hold spaces (`line vty 0 4` > `password operator 52`), so every word from the value on is one.
+   */
+  rest: boolean;
+  /**
+   * Set by `valueAfter`: where the value of the current keyword started before these rules, -1 when it had
+   * none. Scanning went on after that word, so a keyword behind it is still read (`findValues`).
+   */
+  before: number;
+}
+
+const hasSnmpWord = (scan: LineScan): boolean => (scan.snmpLine ??= scan.tokens.some((t) => isSnmpWord(t.word)));
+
+const isPasswordPolicy = (tokens: readonly Token[], i: number): boolean => {
+  const after = tokens.slice(i + 1);
+  return !after.some((t) => t.quoted) && PASSWORD_POLICIES.includes(after.map((t) => t.word).join(' '));
+};
+
+/** An authentication or privacy algorithm named without quotes. */
+const isAlgorithm = (token: Token | undefined): boolean =>
+  token !== undefined && !token.quoted && (AUTH_ALGORITHMS.has(token.word) || PRIV_ALGORITHMS.has(token.word));
+
+/**
+ * Index of the token where the secret value starts, after the keyword at
+ * `i` and its storage words; -1 when `tokens[i]` does not start a secret.
+ */
+const valueAfter = (scan: LineScan, i: number): number => {
+  const { tokens, snmp } = scan;
+  scan.before = -1;
+  scan.also = -1;
+  scan.args = [];
+  scan.rest = false;
+  const word = tokens[i]?.word ?? '';
+  const next = tokens[i + 1];
+  if (!next) return -1;
+  const nextWord = next.word;
+  const first = tokens[0]?.word ?? '';
+  let from: number;
+  let skip: ReadonlySet<string> = SKIP_ALWAYS;
+  let storage = true;
+  /** The skip words and storage reading of the earlier rules (see `LineScan.extra`); the same unless set. */
+  let looseSkip: ReadonlySet<string> | undefined;
+  let looseStorage: boolean | undefined;
+  /** The skip words `LineScan.before` is read with, when they are not those of the loose reading. */
+  let beforeSkip: ReadonlySet<string> | undefined;
+  /** The keyword has no value by these rules (a mode word with only an algorithm); it had one before. */
+  let none = false;
+  /** `LineScan.also`, before it is known that the keyword has a value. */
+  let also = -1;
+  const topLevel = !scan.nested;
+  if (word === 'password' && topLevel && (i === 0 || (i === 1 && first === 'no')) && isPasswordPolicy(tokens, i)) return -1;
+  if (word === 'password' && i === 0) {
+    // `line vty 0 4` > `password all`: inside a section the word is the password
+    from = i + 1;
+    skip = topLevel ? SKIP_AOS_PASSWORD : SKIP_ALWAYS;
+    looseSkip = SKIP_AOS_PASSWORD;
+    beforeSkip = SKIP_AOS_PASSWORD_BEFORE;
+    scan.rest = !topLevel;
+  } else if (word === 'pre-shared-key') {
+    from = i + 1;
+    skip = SKIP_IKE;
+  } else if (word === 'psk') {
+    // FortiOS `set psk <v>`; not VyOS `authentication psk <name> secret <v>`
+    if (tokens[i - 1]?.word !== 'set') return -1;
+    from = i + 1;
+  } else if (isKeyword(word)) {
+    from = i + 1;
+  } else if (word === 'key') {
+    if (KEY_NOT_SECRET.has(nextWord)) return -1;
+    // `key 1` alone opens a key chain entry
+    if (i === 0 && tokens.length === 2 && isNumber(nextWord)) return -1;
+    from = i + 1;
+  } else if (word === 'community' || isCommunityWord(word)) {
+    const snmpLine = word !== 'community' || hasSnmpWord(scan);
+    // Unknown context: `community "x"` or `community x r|version|authorization ...` (SR OS, Junos)
+    const guess = snmp === undefined && word === 'community' && (next.quoted || SNMP_ACCESS.has(tokens[i + 2]?.word ?? ''));
+    if (snmp !== true && !snmpLine && !guess) return -1;
+    if (ROUTEROS_VERBS.has(nextWord)) return -1; // the value is a `name=` word
+    from = i + 1;
+    // Only Huawei `snmp-agent community read|write [cipher|simple] <v>` (or `community read <v>` in its
+    // `snmp-agent` section) puts words before the community, also after `undo` or `no`
+    const lead = first === 'undo' || first === 'no' ? 1 : 0;
+    const vrp =
+      lead === 0
+        ? first === 'snmp-agent' || (i === 0 && snmp === true)
+        : word === 'community' && ((i === 1 && snmp === true) || (i === 2 && tokens[1]?.word === 'snmp-agent'));
+    // `read|write` is the name when quoted, before an option (`community read acl 2001`, `community read ro`),
+    // or alone after `undo`/`no` (`undo snmp-agent community read`). Where the earlier reading took the word
+    // after it as the name (`community read view`), that word is a value too (`LineScan.extra`).
+    const option = COMMUNITY_OPTIONS.has(tokens[i + 2]?.word ?? '');
+    const name = next.quoted || option || (lead === 1 && i + 2 >= tokens.length);
+    // After `undo`/`no` the form starts with the access word. Any other word there is the name, as before
+    // (`undo snmp-agent community cipher <v>`); the value the form would give is one too (`LineScan.also`).
+    const accessFirst = lead === 0 || nextWord === 'read' || nextWord === 'write';
+    if (vrp && !name && accessFirst) skip = SKIP_VRP_COMMUNITY;
+    else {
+      skip = SKIP_NONE;
+      storage = false;
+      if (vrp && !name) also = skipStorageWords(tokens, from, SKIP_VRP_COMMUNITY, true, false);
+    }
+    const looseVrp = first === 'snmp-agent' || (i === 0 && snmp === true);
+    looseSkip = looseVrp ? SKIP_VRP_COMMUNITY : SKIP_NONE;
+    looseStorage = looseVrp;
+  } else if (word === 'encrypted') {
+    // EXOS `create account admin NAME encrypted <v>`; not PEM armor (`-----BEGIN ENCRYPTED PRIVATE KEY-----`)
+    if (tokens.some((t) => t.word.includes('-----'))) return -1;
+    from = i + 1;
+  } else if (word === 'auth') {
+    if (!AUTH_ALGORITHMS.has(nextWord)) return -1;
+    from = i + 2;
+  } else if (word === 'priv') {
+    if (!PRIV_ALGORITHMS.has(nextWord)) return -1;
+    from = i + 2;
+  } else if (word === 'authentication') {
+    if (tokens.some((t) => t.word === 'key-chain' || t.word === 'keychain')) return -1;
+    if (FHRP.has(first) || (first === 'ip' && tokens[1]?.word === 'nhrp')) {
+      // `standby 1 authentication [text | md5 key-string [7]] <v>`, `ip nhrp authentication <v>`
+      from = i + 1;
+      skip = SKIP_TEXT;
+    } else if (nextWord === 'text') {
+      // NX-OS `vrrp 1` > `authentication text <v>`
+      from = i + 2;
+    } else {
+      // EXOS/SR OS SNMPv3 `authentication [hash] sha <v>`, EXOS `authentication md5 <id> <v>`, Junos `authentication md5 1 key <v>`
+      let a = i + 1;
+      if (tokens[a]?.word === 'hash') a += 1;
+      if (!AUTH_ALGORITHMS.has(tokens[a]?.word ?? '')) return -1;
+      from = a + 1;
+      if (isNumber(tokens[from]?.word ?? '') && from + 1 < tokens.length) from += 1;
+    }
+  } else if (word === 'privacy') {
+    // EXOS `privacy aes 128 <v>`
+    if (!PRIV_ALGORITHMS.has(nextWord)) return -1;
+    from = i + 2;
+  } else if (isModeWord(word)) {
+    if (MODES_WITHOUT_SECRET.has(nextWord)) return -1;
+    // VRP `authentication-mode sha` (end of line) or `authentication-mode md5 privacy-mode des56`: only an algorithm
+    const after = tokens[i + 2];
+    if (isAlgorithm(next) && (after === undefined || (!after.quoted && isModeWord(after.word) && isAlgorithm(tokens[i + 3])))) none = true;
+    from = i + 1;
+  } else if (word === 'passphrase') {
+    if (PASSPHRASE_POLICY.has(nextWord)) return -1;
+    from = i + 1;
+  } else if (VOSS_SNMP_ALGORITHMS.has(word) && i >= 3 && first === 'snmp-server' && tokens[1]?.word === 'user') {
+    from = i + 1;
+  } else if (word === 'md5') {
+    // `message-digest-key 1 md5 <v>`, `authentication-key 1 md5 <v>`, SR OS MD-CLI `md5 <v>` (first word)
+    if (i > 0 && !isNumber(tokens[i - 1]?.word ?? '')) return -1;
+    from = i + 1;
+  } else {
+    return -1;
+  }
+  const loose = skipStorageWords(tokens, from, looseSkip ?? skip, looseStorage ?? storage, true);
+  scan.before = beforeSkip ? skipStorageWords(tokens, from, beforeSkip, looseStorage ?? storage, true) : loose;
+  if (none) return -1;
+  const v = skipStorageWords(tokens, from, skip, storage, false);
+  if (v >= 0 && loose > v) scan.extra.push(loose);
+  // The value as it was read before, where the loose reading passes over it (`password manager manager all <v>`)
+  if (v >= 0 && scan.before > v && scan.before !== loose) scan.extra.push(scan.before);
+  if (v >= 0 && also > v) scan.also = also;
+  if (scan.before >= 0) for (let k = scan.before + 2; k < v; k++) if (SKIP_PAIRS.has(tokens[k - 1]?.word ?? '')) scan.args.push(k);
+  return v;
+};
+
+/** A key number sits before a storage word, an algorithm or another keyword (`1 md5 <v>`, `1 7 <v>`, `1 key-string <v>`). */
+const isKeyNumberBefore = (next: string): boolean => STORAGE_WORDS.has(next) || isKeyword(next) || SKIP_ALWAYS.has(next) || next === 'type';
+
+/**
+ * Skips storage words, chained keywords (`pre-shared-key key <v>`,
+ * `auth-pass plaintext <v>`), `level <n>`, `user-name <x>`, the skip words
+ * of the keyword and a key number before an algorithm, while a value still
+ * follows. A skip word of the keyword's own (`manager`, `read`) counts only
+ * right after the keyword and never quoted: after it, the same word is the
+ * value (`password manager manager`, `community read read acl 2001`). -1 when
+ * the keyword is followed by one skip word only (`password manager`, which
+ * prompts for the password). `loose`: the earlier reading, where a skip word
+ * counts at any position, quoted or not (`LineScan.extra`).
+ */
+const skipStorageWords = (tokens: readonly Token[], from: number, skip: ReadonlySet<string>, storage: boolean, loose: boolean): number => {
+  let v = from;
+  for (;;) {
+    const token = tokens[v];
+    if (token === undefined) return v;
+    const w = token.word;
+    const rest = tokens.length - v;
+    const ownSkip = (loose || (v === from && !token.quoted)) && skip.has(w) && !SKIP_ALWAYS.has(w);
+    if (rest === 1 && ownSkip) return -1;
+    if (!storage) return v;
+    if (rest >= 3 && SKIP_PAIRS.has(w) && (w !== 'level' || isNumber(tokens[v + 1]?.word ?? ''))) {
+      v += 2;
+    } else if (rest >= 2 && tokens[v + 1]?.word !== '' && (STORAGE_WORDS.has(w) || isKeyword(w) || ownSkip || ((loose || !token.quoted) && SKIP_ALWAYS.has(w)))) {
+      v += 1;
+    } else if (rest >= 3 && isNumber(w) && isKeyNumberBefore(tokens[v + 1]?.word ?? '')) {
+      v += 1;
+    } else {
+      return v;
+    }
+  }
+};
+
+/** Value of `snmp-server host <h> [vrf X] [traps] [version 2c] <community>`; -1 when none. */
+const snmpHostValue = (tokens: readonly Token[]): number => {
+  const first = tokens[0]?.word ?? '';
+  if (!isSnmpWord(first) || tokens[1]?.word !== 'host' || tokens.length < 4) return -1;
+  let v = 3;
+  for (;;) {
+    const w = tokens[v]?.word;
+    if (w === undefined) return -1;
+    if (SNMP_HOST_NO_SECRET.has(w)) return -1;
+    if (SNMP_HOST_OPTIONS.has(w)) v += 2;
+    else if (SNMP_HOST_FLAGS.has(w)) v += 1;
+    else return v;
+  }
+};
+
+/**
+ * Lines whose value is positional: ArubaOS `mgmt-user <name> <role> <hash>`,
+ * `localip|masterip <ip> ... ipsec <psk>`, EXOS `create account <level> <user> <pw>`
+ * and `create netlogin local-user <user> <pw>`.
+ */
+const positionalValue = (tokens: readonly Token[]): number => {
+  const first = tokens[0]?.word ?? '';
+  if (first === 'mgmt-user' && tokens.length >= 4) return 3;
+  if (first === 'localip' || first === 'masterip') {
+    const at = tokens.findIndex((t, i) => i >= 2 && t.word === 'ipsec');
+    return at > 0 && at + 1 < tokens.length ? at + 1 : -1;
+  }
+  if (first === 'create') {
+    const second = tokens[1]?.word;
+    if (second === 'account' && tokens.length >= 5 && tokens[4]?.word !== 'encrypted') return 4;
+    if (second === 'netlogin' && tokens[2]?.word === 'local-user' && tokens.length >= 5 && !NETLOGIN_OPTIONS.has(tokens[4]?.word ?? '')) return 4;
+  }
+  return -1;
+};
+
+/** A statement that is only a secret keyword (`secret`, `community` in SNMP), whose value sits below it. */
+export const isBareKeyword = (text: string, snmp: boolean): boolean => {
+  const tokens = tokenize(text);
+  const word = tokens[0]?.word ?? '';
+  return tokens.length === 1 && (isKeyword(word) || word === 'key' || (snmp && word === 'community'));
+};
+
+/** A word `valueAfter` may accept (a cheap test before it). */
+const mayStartSecret = (word: string): boolean => SECRET_HINT.test(word) || VOSS_SNMP_ALGORITHMS.has(word);
+
+/** `name=` names an SNMP community: in an SNMP section, or on a RouterOS `/snmp community add|set` line. */
+const snmpCommunity = (tokens: readonly Token[], snmp: boolean | undefined): boolean =>
+  snmp === true || tokens.some((t, i) => t.word === 'community' && isSnmpWord(tokens[i - 1]?.word ?? ''));
+
+/** Where a secret value starts in a line. */
+export interface ValueStart {
+  /** Offset in the line. */
+  at: number;
+  /** Index of the token holding it. */
+  token: number;
+  /** A `name=value` setting: the value is one word, the next words are other settings. */
+  setting: boolean;
+  /** The value is an SNMP community. */
+  community?: boolean;
+  /**
+   * The value is a default community name (`public`, `private`): that word alone is shown; every other
+   * word of the line is masked as for any other value.
+   */
+  shown?: boolean;
+  /**
+   * The value is there so that no line is masked less than before these rules: the earlier reading's
+   * value, a word of a line password. A number there is a secret, not a key number (`SecretSpan.earlier`).
+   */
+  earlier?: boolean;
+  /** The value is a word of a line password (`LineScan.rest`): every piece of it is masked, however short or keyword-like. */
+  word?: boolean;
+}
+
+/**
+ * Every secret value of a line, in line order: the value of each secret
+ * keyword (`snmp-server user U auth sha <v> priv aes <v>` has two).
+ */
+export const findValues = (line: string, context: SecretLineContext, firstOnly = false, everyQuote = false): { tokens: Token[]; values: ValueStart[] } => {
+  const none = { tokens: [], values: [] };
+  if (context.snmp !== true && !SECRET_HINT.test(line)) return none;
+  const tokens = everyQuote ? tokenizeOpeningEveryQuote(line) : tokenize(line);
+  if (tokens.length === 0) return none;
+  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), extra: [], also: -1, args: [], rest: false, before: -1 };
+  const values: ValueStart[] = [];
+  /**
+   * A community value (from `at` to the end of its token) that is a default name, and not the index of a
+   * community whose string follows (EXOS `snmpv3 add community <index> name <v>`, Junos
+   * `snmp-community <index> community-name <v>`).
+   */
+  const isShown = (community: boolean, token: number, at: number, keyword: string): boolean =>
+    community &&
+    context.whole !== true &&
+    keyword !== 'snmp-community' &&
+    isDefaultCommunity(line.slice(at, tokens[token]?.end ?? at)) &&
+    !tokens.some((t, k) => k > token && !t.quoted && (t.word === 'name' || t.word === 'community-name'));
+  const add = (at: number, token: number, setting: boolean, community: boolean, keyword = '', mayShow = true, earlier = !mayShow): void => {
+    const value: ValueStart = { at, token, setting, community };
+    if (earlier) value.earlier = true;
+    if (mayShow && isShown(community, token, at, keyword)) value.shown = true;
+    values.push(value);
+  };
+  const host = snmpHostValue(tokens);
+  const fixed = [host, positionalValue(tokens)].filter((v) => v >= 0);
+  for (const v of fixed) add(tokens[v]?.start ?? 0, v, false, v === host);
+  let community: boolean | undefined;
+  // Scanning goes on after a keyword's value. Where the value started earlier before these rules (`password
+  // all <keyword> <v>`, `undo snmp-agent community read <keyword> <v>`), scanning went on from there, and a
+  // keyword it then read is still read: a word is passed over only when both ways of scanning pass over it.
+  // A value found only that way is there to be masked: it is never shown as a default name.
+  /** The next word to read after the value found by these rules, and after the value as it was read before. */
+  let next = 0;
+  let nextBefore = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (!token) break;
+    // Only the first value is wanted: a keyword from here on has its value further on
+    if (firstOnly && values.some((v) => v.token < i)) break;
+    const now = i >= next;
+    const before = i >= nextBefore;
+    if (!now && !before) continue;
+    if (fixed.includes(i)) continue;
+    // MikroTik and similar `name=value` words: `password=<v>`, `wpa2-pre-shared-key=<v>`
+    const eq = token.word.indexOf('=');
+    if (eq > 0 && !token.quoted) {
+      const name = token.word.slice(0, eq);
+      const isCommunity = name === 'community' || name === 'name' ? (community ??= snmpCommunity(tokens, scan.snmp)) : isCommunityWord(name);
+      if (isCommunity || isSecretSetting(name)) {
+        const at = line.indexOf('=', token.start) + 1;
+        if (at > 0 && at < token.end) add(at, i, true, isCommunity, '', now);
+      }
+      continue;
+    }
+    if (scan.snmp === true && token.word === 'name' && tokens[i - 1]?.word === 'set' && tokens[i + 1]) {
+      // FortiGate `config system snmp community` > `edit 1` > `set name "public"`
+      add(tokens[i + 1]?.start ?? 0, i + 1, false, true, '', now);
+      if (now) next = i + 2;
+      if (before) nextBefore = i + 2;
+      continue;
+    }
+    if (!mayStartSecret(token.word)) continue;
+    scan.extra = [];
+    const v = valueAfter(scan, i);
+    if (v >= 0 && v < tokens.length) {
+      // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
+      const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
+      add(tokens[v]?.start ?? 0, v, false, isCommunityKeyword, token.word, now);
+      const first = values[values.length - 1];
+      if (scan.rest && first) {
+        first.word = true;
+        first.earlier = true;
+      }
+      // The earlier reading's value (`LineScan.extra`)
+      for (const m of scan.extra) if (m > v && m < tokens.length) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, now, true);
+      if (scan.also < tokens.length && scan.also > v) add(tokens[scan.also]?.start ?? 0, scan.also, false, isCommunityKeyword, token.word, false);
+      for (const m of scan.args) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, false);
+      // A line password: every word behind its first is part of it, never a community, an option or a key number
+      if (scan.rest) {
+        // from a storage word in front of it on, when that word stands in the password again (`password secret manager secret`)
+        const inValue = new Set<string>();
+        for (let m = v; m < tokens.length; m++) inValue.add(tokens[m]?.word ?? '');
+        let from = i + 1;
+        while (from < v && !inValue.has(tokens[from]?.word ?? '')) from++;
+        for (let m = from; m < tokens.length; m++) {
+          if (m === v) continue;
+          add(tokens[m]?.start ?? 0, m, false, false, token.word, false);
+          const last = values[values.length - 1];
+          if (last) last.word = true;
+        }
+      }
+      // Behind the name the VRP form would give, where the reading that took it as the name went on
+      if (now) next = Math.max(v, scan.also) + 1;
+    }
+    if (before && scan.before >= 0 && scan.before < tokens.length) nextBefore = scan.before + 1;
+  }
+  // Where another reading takes the same word as a password or key (`mgmt-user admin trap-community public`,
+  // ` password manager user-name community "public"`), that reading wins: the word is not a community, so it
+  // is never shown as a default name
+  const secretTokens = new Set(values.filter((v) => !v.community).map((v) => v.token));
+  if (secretTokens.size > 0 && values.some((v) => v.community && secretTokens.has(v.token))) {
+    const kept = values.filter((v) => !(v.community && secretTokens.has(v.token)));
+    values.length = 0;
+    values.push(...kept);
+  }
+  // Two community readings of one word (`snmp-server host snmp-community public`: the host's community and the
+  // index of `snmp-community`): the word is shown only when every reading shows it, so all paths agree
+  if (values.some((v) => v.shown)) {
+    const masked = new Set(values.filter((v) => !v.shown).map((v) => v.token));
+    if (masked.size > 0) for (const v of values) if (v.shown && masked.has(v.token)) delete v.shown;
+  }
+  // A word with such a reading is a secret in each of its readings
+  if (values.some((v) => v.earlier)) {
+    const earlier = new Set(values.filter((v) => v.earlier).map((v) => v.token));
+    const words = new Set(values.filter((v) => v.word).map((v) => v.token));
+    for (const v of values) {
+      if (earlier.has(v.token)) v.earlier = true;
+      if (words.has(v.token)) v.word = true;
+    }
+  }
+  values.sort((a, b) => a.at - b.at);
+  return { tokens, values };
+};
+
+/**
+ * The values of a line by their token. Where a token has two readings (a whole word after a keyword and
+ * the value of its own `name=`), the one that starts first stands, so the whole word is masked.
+ */
+const byToken = (values: readonly ValueStart[]): Map<number, ValueStart> => {
+  const starts = new Map<number, ValueStart>();
+  for (const v of values) if (!starts.has(v.token)) starts.set(v.token, v);
+  return starts;
+};
+
+const isXmlSecretName = (name: string): boolean => {
+  const w = asciiLower(name);
+  return isKeyword(w) || w === 'key' || w === 'passphrase' || w === 'community' || isCommunityWord(w);
+};
+
+/** An XML element whose text is a secret: not a community element holding a default community (`<snmp-community-string>public</...>`). */
+export const isXmlSecret = (name: string, text: string): boolean => {
+  if (!isXmlSecretName(name)) return false;
+  const w = asciiLower(name);
+  return !((w === 'community' || isCommunityWord(w)) && isDefaultCommunity(text.trim()));
+};
+
+/**
+ * Pieces never masked as secret values: the keywords themselves and
+ * placeholders left by a sanitiser (`cak "secret"; ## SECRET-DATA`,
+ * `<removed>`), which would otherwise mask every "secret" in a message.
+ */
+const isNotSecretPiece = (piece: string): boolean =>
+  isKeyword(piece) ||
+  ['key', 'community', 'passphrase', 'auth', 'priv', 'redacted', 'removed', 'hidden', 'sanitized', 'sanitised'].includes(piece) ||
+  /^(?:x{3,}|\*+)$/.test(piece);
+
+/** The value's quoting is unclear (an escaped or unbalanced quote, a `;`, `{` or `#` inside it): every word is secret. */
+const isAmbiguousValue = (value: string): boolean => {
+  const inner = value.replace(/[\s;{]+$/, '');
+  return (
+    inner.includes('\\') ||
+    (inner.match(/"/g) ?? []).length % 2 === 1 ||
+    (inner.match(/'/g) ?? []).length % 2 === 1 ||
+    /[;{}#]/.test(inner.replace(/"[^"]*"|'[^']*'/g, ''))
+  );
+};
+
+/**
+ * Adds the pieces of `text` that are long enough to be masked. A storage
+ * word (`simple`, `cipher`) counts only as the first word of a value, where
+ * nothing followed it (`enable password simple`).
+ */
+export const addPieces = (text: string, into: Set<string>, value: boolean, every = false): void => {
+  addPiecesOf(text, into, value, every);
+  // a parameter is the word without the quotes that open or close a string (`C-"x y"` prints `C-x y`)
+  if (text.includes('"') || text.includes("'")) addPiecesOf(text.replace(/["']/g, ''), into, value, every);
+};
+
+/** `addPieces` of `text` as it is. */
+const addPiecesOf = (text: string, into: Set<string>, value: boolean, every: boolean): void => {
+  for (const p of text.split(PIECE_SPLIT)) {
+    const piece = asciiLower(p);
+    if (every) {
+      // a word of a line password: masked whatever it looks like
+      if (piece !== '') into.add(piece);
+      continue;
+    }
+    if (piece.length < MIN_PIECE || into.has(piece) || (isNumber(piece) && piece.length < MIN_NUMBER_PIECE)) continue;
+    if (isNotSecretPiece(piece) || (!value && STORAGE_WORDS.has(piece))) continue;
+    into.add(piece);
+  }
+};
+
+/** What a secret span holds. */
+export type SecretSpanKind = 'value' | 'community' | 'blob' | 'url-password' | 'xml';
+
+/**
+ * Offsets in `line`; the span excludes surrounding quotes, a trailing `;` or `{`, and a `name=` prefix.
+ * Kind: 'url-password' and 'xml' by where the value was found; else 'blob' when the value matches one of
+ * BLOBS (the storage word such as `7` or `ENC` stays outside the span); else 'community' for an SNMP
+ * community; else 'value'.
+ */
+export interface SecretSpan {
+  start: number;
+  end: number;
+  kind: SecretSpanKind;
+  /**
+   * The span is a word of a line password, or the value of a keyword as it was read before the current
+   * rules: a small number there is the secret, not a key number.
+   */
+  earlier?: true;
+  /** The span is a word of a line password: every piece of it is secret, however short or keyword-like. */
+  word?: true;
+  /**
+   * The span is a word after a value, not where a value starts: a storage word in it (`cipher`, `simple`)
+   * is not a secret piece of a message.
+   */
+  later?: true;
+  /**
+   * The span is a piece of a line that is all part of another secret's value (`SecretLineContext.whole`):
+   * the line's words count whole for the pieces of a message, also as they read with their quotes removed.
+   */
+  whole?: true;
+  /**
+   * The span is a value standing as a word of its own right after a storage word that is not an algorithm
+   * (`key-string 7 <v>`, `set password ENC <v>`; not `md5 1`, a key number): a rule may echo it alone, so
+   * every piece of it counts however short it is (`addLonePieces`).
+   */
+  lone?: true;
+  /**
+   * The end of what the word projection also hides beyond `end`: the Junos `## SECRET-DATA` marker
+   * behind a value (its words, not `##`), the closing tag a blob pattern runs over (`$1$...</phash>`).
+   * Not part of the secret, so the span stops at `end`.
+   */
+  tail?: number;
+}
+
+/** The storage word a blob pattern starts with (`ENC <base64>`, `7 <hex>`); it is not part of the secret. */
+const BLOB_STORAGE_WORD = /^(?:ENC|7)\s+/;
+
+/**
+ * The value at `start`..`end` is one blob: alone (`$9$...`, `%^%#...`), or
+ * with the storage word before it (`ENC <base64>`, `7 <hex>`), which starts
+ * at `before`.
+ */
+const isBlobValue = (line: string, start: number, end: number, before: number): boolean => {
+  const text = line.slice(start, end);
+  if (WHOLE_BLOBS.some((re) => re.test(text))) return true;
+  return before >= 0 && before < start && WHOLE_BLOBS.some((re) => re.test(line.slice(before, end)));
+};
+
+const isQuoteCode = (c: number): boolean => c === 34 || c === 39;
+
+const isSpaceCode = (c: number): boolean => c === 32 || (c >= 9 && c <= 13);
+
+/** `start`..`end` holds a character other than braces, `;`, whitespace and quotes: a brace-only word is structure, not a secret. */
+const hasSecretText = (line: string, start: number, end: number): boolean => {
+  for (let i = start; i < end; i++) {
+    const c = line.charCodeAt(i);
+    if (c !== 123 && c !== 125 && c !== 59 && !isSpaceCode(c) && !isQuoteCode(c)) return true;
+  }
+  return false;
+};
+
+/**
+ * The parts of `start`..`end` that are a secret: without a leading quote and
+ * trailing quotes, `;` or `{` (as a word is read for its pieces), and
+ * without PEM armour, which is not the secret. None when only braces, `;`,
+ * whitespace and quotes are left (`}` in a one-line brace document).
+ */
+const innerParts = (line: string, start: number, end: number): Array<[number, number]> => {
+  let s = start;
+  let e = end;
+  while (e > s && (isQuoteCode(line.charCodeAt(e - 1)) || line.charCodeAt(e - 1) === 59 || line.charCodeAt(e - 1) === 123)) e--;
+  if (s < e && isQuoteCode(line.charCodeAt(s))) s++;
+  if (!hasSecretText(line, s, e)) return [];
+  const text = line.slice(s, e);
+  if (!text.includes('-----')) return [[s, e]];
+  const parts: Array<[number, number]> = [];
+  let from = 0;
+  const keep = (a: number, b: number): void => {
+    while (a < b && (isSpaceCode(text.charCodeAt(a)) || isQuoteCode(text.charCodeAt(a)))) a++;
+    while (b > a && (isSpaceCode(text.charCodeAt(b - 1)) || isQuoteCode(text.charCodeAt(b - 1)))) b--;
+    if (hasSecretText(text, a, b)) parts.push([s + a, s + b]);
+  };
+  for (const m of text.matchAll(PEM_ARMOR)) {
+    keep(from, m.index);
+    from = m.index + m[0].length;
+  }
+  keep(from, text.length);
+  return parts;
+};
+
+/**
+ * Index of the token that starts the Junos marker `## SECRET-DATA` (any case)
+ * when it ends the line after a word ending in `;` (`"$9$..."; ## SECRET-DATA`),
+ * past the token `from`. `tokens.length` when the line has no such marker: any
+ * other `##` text stays part of the value.
+ */
+const secretDataMarkerAt = (line: string, tokens: readonly Token[], from: number): number => {
+  const k = tokens.length - 2;
+  const before = tokens[k - 1];
+  if (k <= from || !before || line.charCodeAt(before.end - 1) !== 59) return tokens.length;
+  const hashes = tokens[k];
+  const marker = tokens[k + 1];
+  if (!hashes || !marker || line.slice(hashes.start, hashes.end) !== '##' || line.slice(marker.start, marker.end).toLowerCase() !== 'secret-data') {
+    return tokens.length;
+  }
+  return k;
+};
+
+/** A storage word that is not an algorithm (`7`, `enc`, `cipher`): what stands right before a lone value. */
+const isStorageBefore = (word: string): boolean => STORAGE_WORDS.has(word) && !AUTH_ALGORITHMS.has(word) && !PRIV_ALGORITHMS.has(word);
+
+/**
+ * Adds the pieces of a lone value (`SecretSpan.lone`) that `addPieces` leaves out for their length: each
+ * piece shorter than `MIN_PIECE`, and each number however few digits it has (`7 Zq`, `ENC 123`).
+ */
+export const addLonePieces = (text: string, into: Set<string>): void => {
+  const every = new Set<string>();
+  addPieces(text, every, true, true);
+  for (const piece of every) if (piece.length < MIN_PIECE || isNumber(piece)) into.add(piece);
+};
+
+/** The keyword values of a line in one reading of its quotes. */
+interface ReadingSecrets {
+  spans: SecretSpan[];
+  /** Where the text projection masks to the end of the line (`maskStart`), -1 when nowhere. */
+  from: number;
+  /** A value was found (also a default community name, which has no span). */
+  any: boolean;
+}
+
+/**
+ * Where masking to the end of the line starts: the first value, or right after it when it is a default
+ * community name (`snmp-server community public ****`); -1 when only punctuation (`{`, `;`) or nothing
+ * follows a default name. It fails closed: the quote that opens the value, PEM armour in it and the
+ * options after a default name are masked with the value, though no span holds them.
+ */
+const maskStart = (tokens: readonly Token[], values: readonly ValueStart[]): number => {
+  const first = values[0];
+  if (!first) return -1;
+  if (!first.shown) return first.at;
+  const rest = tokens.slice(first.token + 1);
+  return rest.some((t) => t.word !== '') ? (rest[0]?.start ?? -1) : -1;
+};
+
+/**
+ * The keyword values of a line in one reading of its quotes (`findValues`), as spans word by word: the
+ * first word of each value, and the later words unless they read as options (every word when the
+ * quoting is ambiguous). No word is let through for looking like a keyword or placeholder. A Junos
+ * `## SECRET-DATA` marker after the value is no part of it (it would make the quoting look ambiguous);
+ * the first span's `tail` reaches over it, as the word projection hides its words.
+ */
+const readingSecrets = (line: string, { text, everyQuote }: Reading, context: SecretLineContext, firstOnly: boolean): ReadingSecrets => {
+  const { tokens, values } = findValues(text, context, firstOnly, everyQuote);
+  const first = values[0];
+  if (!first) return { spans: [], from: -1, any: false };
+  // every value span starts at `from` or after it
+  if (firstOnly) return { spans: [], from: maskStart(tokens, values), any: true };
+  const starts = byToken(values);
+  const comment = secretDataMarkerAt(line, tokens, first.token);
+  const head = text.slice(first.at, tokens[comment]?.start ?? line.length);
+  const ambiguous = isAmbiguousValue(head.includes('-----') ? head.replace(PEM_ARMOR, ' ') : head);
+  const spans: SecretSpan[] = [];
+  let owner = first;
+  for (let i = first.token; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (!token) break;
+    const value = starts.get(i);
+    if (value) {
+      owner = value;
+      if (value.shown) continue; // a default community name is the one word shown
+    } else if (i >= comment) {
+      continue;
+    } else if (!ambiguous) {
+      // `name=value` settings: the words after the value are other settings
+      if (first.setting && text.slice(token.start, token.end).includes('=')) continue;
+      const bare = text.slice(token.start, token.end).replace(/^["']|["';{]+$/g, '');
+      if (OPTION_WORD.test(bare)) continue;
+    }
+    const previous = tokens[i - 1];
+    const before = previous?.start ?? -1;
+    const lone = value !== undefined && value.at === token.start && previous !== undefined && isStorageBefore(previous.word);
+    for (const [start, end] of innerParts(line, value ? value.at : token.start, token.end)) {
+      const kind: SecretSpanKind = isBlobValue(line, start, end, before) ? 'blob' : owner.community ? 'community' : 'value';
+      const span: SecretSpan = { start, end, kind };
+      if (value?.earlier) span.earlier = true;
+      if (value?.word) span.word = true;
+      if (!value) span.later = true;
+      if (lone) span.lone = true;
+      spans.push(span);
+    }
+  }
+  const marker = tokens[tokens.length - 1];
+  if (marker && comment < tokens.length) {
+    // no word of the value holds a secret (`secret ; ## SECRET-DATA`): the marker's word is masked as the value's
+    const lead = spans[0] ?? { start: marker.start, end: marker.end, kind: 'value', later: true };
+    if (lead === spans[0]) lead.tail = marker.end;
+    else spans.push(lead);
+  }
+  return { spans, from: maskStart(tokens, values), any: true };
+};
+
+/**
+ * For `line`, the texts the pieces of a stretch `start`..`end` of it are read from: PEM armour is no
+ * piece, so it is cut out of the stretch as a whole, of each word of it on its own (a word that holds
+ * part of the armour keeps the rest of it), and of the line around the stretch (armour that only part of
+ * the stretch holds). The line is read once; each stretch costs its own length.
+ */
+export const pieceTexts = (line: string): ((start: number, end: number) => string[]) => {
+  if (!line.includes('-----')) return (start, end) => [line.slice(start, end)];
+  const blanked = line.replace(PEM_ARMOR, (m) => ' '.repeat(m.length));
+  const tokens = tokenize(line);
+  return (start, end) => {
+    const out = [line.slice(start, end).replace(PEM_ARMOR, ' '), blanked.slice(start, end)];
+    // the tokens are in line order: find the first that ends after `start`
+    let lo = 0;
+    let hi = tokens.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((tokens[mid]?.end ?? 0) <= start) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let k = lo; k < tokens.length; k++) {
+      const token = tokens[k];
+      if (!token || token.start >= end) break;
+      out.push(line.slice(Math.max(start, token.start), Math.min(end, token.end)).replace(PEM_ARMOR, ' '));
+    }
+    return out;
+  };
+};
+
+/** Whether the character at `i` separates the pieces of a value (`PIECE_SPLIT`). */
+export const isSeparatorAt = (text: string, i: number): boolean => {
+  const code = text.charCodeAt(i);
+  return code < 128 ? CHAR_CLASS[code] === 1 : /\s/.test(text[i] ?? '');
+};
+
+const isNameCharAt = (text: string, i: number): boolean => {
+  const code = text.charCodeAt(i);
+  return code < 128 && CHAR_CLASS[code] === 2;
+};
+
+/** A word that starts or ends with punctuation (`s3cret.`). */
+const PUNCTUATION = /^[.:!?/]|[.:!?/]$/;
+
+/** Where `maskPieces` masks `text`: ranges in order, not overlapping. */
+export const pieceSpans = (text: string, pieces: ReadonlySet<string>): Array<[number, number]> => {
+  if (pieces.size === 0 || text === '') return [];
+  const lower = asciiLower(text);
+  const spans: Array<[number, number]> = [];
+  let s = 0;
+  while (s < lower.length) {
+    while (s < lower.length && isSeparatorAt(lower, s)) s++;
+    if (s >= lower.length) break;
+    let e = s;
+    let name = true;
+    while (e < lower.length && !isSeparatorAt(lower, e)) {
+      if (name && !isNameCharAt(lower, e)) name = false;
+      e++;
+    }
+    const segment = lower.slice(s, e);
+    if (pieces.has(segment)) {
+      spans.push([s, e]);
+      s = e;
+      continue;
+    }
+    if (name) {
+      // A word of name characters only: it is its own single run
+      s = e;
+      continue;
+    }
+    const trimmed = PUNCTUATION.test(segment) ? segment.replace(/^[.:!?/]+|[.:!?/]+$/g, '') : segment;
+    if (trimmed !== segment && trimmed !== '' && pieces.has(trimmed)) {
+      const at = s + segment.indexOf(trimmed);
+      spans.push([at, at + trimmed.length]);
+    } else {
+      // Each part of a word of values joined with `|`, else the runs of name characters inside it
+      // (`community s3cret.` -> `s3cret`)
+      let p = s;
+      while (p < e) {
+        let end = p;
+        while (end < e && lower.charCodeAt(end) !== 124) end++;
+        if (end > p && end - p < e - s && pieces.has(lower.slice(p, end))) {
+          spans.push([p, end]);
+        } else {
+          let r = p;
+          while (r < end) {
+            while (r < end && !isNameCharAt(lower, r)) r++;
+            let q = r;
+            while (q < end && isNameCharAt(lower, q)) q++;
+            if (q > r && pieces.has(lower.slice(r, q))) spans.push([r, q]);
+            r = q;
+          }
+        }
+        p = end + 1;
+      }
+    }
+    s = e;
+  }
+  return spans;
+};
+
+/**
+ * A line that is all part of another secret's value and has no secret keyword of its own
+ * (`SecretLineContext.whole`): each piece of it long enough to be a secret (not `ro`, not a keyword, not
+ * PEM armour), also of its words read without their quotes, where a message is masked by it
+ * (`pieceSpans`). The separators between them stay (`<****> ****"; ## ****`).
+ */
+const wholeSpans = (line: string): SecretSpan[] => {
+  const pieces = new Set<string>();
+  addPieces(line.replace(PEM_ARMOR, ' '), pieces, false);
+  return pieceSpans(line, pieces).map(([start, end]) => ({ start, end, kind: isBlobValue(line, start, end, -1) ? 'blob' : 'value', whole: true }));
+};
+
+/** Whether `line` holds a secret value, in either reading of a quote inside a word. */
+export const hasValue = (line: string, context: SecretLineContext): boolean =>
+  findValues(line, context, true).values.length > 0 || (hasQuoteInWord(line) && findValues(line, context, true, true).values.length > 0);
+
+/**
+ * The blobs of `line`, each without its storage word: every match of each pattern on the line as written,
+ * and on the line with the matches of the patterns before it blanked, as the patterns read it when they
+ * were applied one after the other. A blob that runs on over the storage word of the next
+ * (`%^%#...ENC <base64>ENC <base64>`) hides the second blob from the one reading and the first from the
+ * other.
+ */
+export const blobSpans = (line: string): SecretSpan[] => {
+  if (!BLOB_HINT.test(line)) return [];
+  const spans: SecretSpan[] = [];
+  let view = line;
+  for (const re of BLOBS) {
+    const from = spans.length;
+    const seen = view === line ? undefined : new Set<string>();
+    for (const text of seen ? [line, view] : [line]) {
+      for (const m of text.matchAll(re)) {
+        const word = BLOB_STORAGE_WORD.exec(m[0]);
+        const start = m.index + (word ? word[0].length : 0);
+        const end = m.index + m[0].length;
+        const key = `${start}:${end}`;
+        if (seen?.has(key)) continue;
+        seen?.add(key);
+        spans.push({ start, end, kind: 'blob' });
+      }
+    }
+    if (spans.length > from) view = view.replace(re, (m) => '*'.repeat(m.length));
+  }
+  return spans;
+};
+
+/**
+ * What the patterns find in a line wherever it stands, each whole and overlaps kept: URL passwords, XML
+ * secret elements and blobs (a blob's run over a closing tag included). `secretSpans` joins one that
+ * overlaps a keyword value into the value's span; the word projection masks each whole all the same.
+ */
+export const patternSpans = (line: string): SecretSpan[] => [...urlSpans(line), ...xmlSpans(line), ...lineBlobs(line)];
+
+/**
+ * The blobs of a line, and where a URL password holds whitespace or a quote, also those read with each
+ * URL password as one word (`urlView`): a blob that runs into such a URL runs on over its password and
+ * host, as it did when URL passwords were masked first.
+ */
+const lineBlobs = (line: string): SecretSpan[] => {
+  const raw = blobSpans(line);
+  const view = line.includes('://') ? urlView(line) : line;
+  if (view === line) return raw;
+  return [...raw, ...blobSpans(view).filter((b) => !raw.some((r) => r.start === b.start && r.end === b.end))];
+};
+
+/** Spans of URL passwords (`ftp://user:<pw>@host`). */
+const urlSpans = (line: string): SecretSpan[] => {
+  if (!line.includes('://')) return [];
+  const spans: SecretSpan[] = [];
+  for (const m of line.matchAll(URL_PASSWORD)) {
+    const start = m.index + (m[1] ?? '').length;
+    const end = m.index + m[0].length - 1; // before the `@`
+    if (end > start) spans.push({ start, end, kind: 'url-password' });
+  }
+  return spans;
+};
+
+/** Spans of the text of XML secret elements (`<phash>...</phash>`), inside a CDATA section, without surrounding whitespace. */
+const xmlSpans = (line: string): SecretSpan[] => {
+  if (!line.includes('</')) return [];
+  const spans: SecretSpan[] = [];
+  for (const m of line.matchAll(XML_SECRET)) {
+    const name = m[1] ?? '';
+    const inner = m[3] ?? '';
+    if (!isXmlSecret(name, inner)) continue;
+    let start = m.index + 1 + name.length + (m[2] ?? '').length + 1;
+    let end = start + inner.length;
+    if (inner.startsWith(CDATA_OPEN) && inner.endsWith(CDATA_CLOSE)) {
+      start += CDATA_OPEN.length;
+      end -= CDATA_CLOSE.length;
+    }
+    while (start < end && isSpaceCode(line.charCodeAt(start))) start++;
+    while (end > start && isSpaceCode(line.charCodeAt(end - 1))) end--;
+    if (end > start) spans.push({ start, end, kind: 'xml' });
+  }
+  return spans;
+};
+
+/**
+ * `spans` sorted by start, without a span that overlaps one of `kept`
+ * (sorted, not overlapping) or one before it in `spans`: the span found
+ * first wins.
+ */
+const withoutOverlaps = (spans: readonly SecretSpan[], kept: readonly SecretSpan[]): SecretSpan[] => {
+  const out: SecretSpan[] = [];
+  let k = 0;
+  let lastEnd = -1;
+  for (const span of [...spans].sort((a, b) => a.start - b.start)) {
+    while (k < kept.length && (kept[k]?.end ?? 0) <= span.start) k++;
+    const next = kept[k];
+    if ((next && next.start < span.end) || span.start < lastEnd) continue;
+    out.push(span);
+    lastEnd = span.end;
+  }
+  return out;
+};
+
+/**
+ * Value spans joined with the URL and XML spans they overlap: one span over
+ * all of them, with the kind of a span that covers it all (the whole value
+ * word holding a URL), else of the URL or XML span. Both lists are sorted
+ * and do not overlap.
+ */
+const joinSpans = (found: readonly SecretSpan[], values: readonly SecretSpan[]): SecretSpan[] => {
+  const out: SecretSpan[] = [];
+  let group: SecretSpan[] = [];
+  let end = -1;
+  const close = (): void => {
+    const head = group[0];
+    if (!head) return;
+    const start = head.start;
+    const kind = (group.find((s) => s.start === start && s.end === end) ?? group.find((s) => s.kind === 'url-password' || s.kind === 'xml') ?? head).kind;
+    const span: SecretSpan = { start, end, kind };
+    if (group.some((s) => s.earlier)) span.earlier = true;
+    if (group.some((s) => s.word)) span.word = true;
+    if (group.every((s) => s.later)) span.later = true;
+    if (group.some((s) => s.whole)) span.whole = true;
+    if (group.some((s) => s.lone)) span.lone = true;
+    const tail = Math.max(...group.map((s) => s.tail ?? 0));
+    if (tail > end) span.tail = tail;
+    out.push(span);
+  };
+  for (const span of [...values, ...found].sort((a, b) => a.start - b.start)) {
+    if (group.length > 0 && span.start < end) {
+      group.push(span);
+      end = Math.max(end, span.end);
+      continue;
+    }
+    close();
+    group = [span];
+    end = span.end;
+  }
+  close();
+  return out;
+};
+
+/** One reading of a line: the text its words are read from (the line, or a view of it) and how its quotes pair. */
+interface Reading {
+  text: string;
+  everyQuote: boolean;
+  /**
+   * Only where the reading masks to the end of the line from counts, not its spans; `text` may differ from
+   * the line in length, and this maps an offset in it to one in the line.
+   */
+  fromOnly?: (at: number) => number;
+  /** A view of the line read for what the line's own readings miss (`readingsOf`). */
+  view?: true;
+}
+
+/** The lexer's reading of the line as written: the one the config sanitiser keeps to. */
+const lexerReading = (line: string): Reading[] => [{ text: line, everyQuote: false }];
+
+/**
+ * The secrets of a line in the given readings: the spans of what any reading finds, and the earliest
+ * place a reading masks to the end of the line from. `firstOnly`: what masking to the end of the line
+ * needs, the spans before `from` (no keyword value's span is looked for: each starts at `from` or after
+ * it). `whole`: where a reading finds no keyword of the line's own, each word is a secret.
+ */
+const secretsIn = (line: string, context: SecretLineContext, readings: readonly Reading[], firstOnly: boolean, whole: boolean): LineSecrets => {
+  const found = readings.map((reading) => readingSecrets(line, reading, context, firstOnly || reading.fromOnly !== undefined));
+  // the views of the line (`Reading.view`) find what the line's own readings do, or less
+  const all = whole && found.some((r, i) => !r.any && readings[i]?.view !== true && readings[i]?.fromOnly === undefined);
+  const rest = all ? wholeSpans(line) : [];
+  // `joinSpans` joins the spans of readings that overlap
+  const values =
+    found.length === 1 && rest.length === 0
+      ? (found[0]?.spans ?? [])
+      : [...found.flatMap((r, i) => (readings[i]?.fromOnly ? [] : r.spans)), ...rest].sort((a, b) => a.start - b.start);
+  let from = -1;
+  for (const [i, r] of found.entries()) {
+    const at = r.from < 0 ? -1 : (readings[i]?.fromOnly?.(r.from) ?? r.from);
+    if (at >= 0 && (from < 0 || at < from)) from = at;
+  }
+  const spans = values.length === 0 && !hasPatternHint(line) ? [] : spansWith(line, values);
+  return all ? { spans, from, whole: true } : { spans, from };
+};
+
+const isBlankable = (c: number): boolean => isSpaceCode(c) || isQuoteCode(c);
+
+/**
+ * `line` with each URL password replaced by the mask (`ftp://u:****@h`), as the text projection read it
+ * before its spans, and a map from an offset in that text to one in the line (an offset inside a mask
+ * maps to where the password starts); undefined when the line has no URL password.
+ */
+const maskedUrlView = (line: string): { text: string; at: (v: number) => number } | undefined => {
+  const urls = urlSpans(line);
+  if (urls.length === 0) return undefined;
+  let text = '';
+  let last = 0;
+  const marks: Array<{ view: number; start: number; end: number }> = [];
+  for (const span of urls) {
+    if (span.start < last) continue;
+    text += line.slice(last, span.start);
+    marks.push({ view: text.length, start: span.start, end: span.end });
+    text += '****';
+    last = span.end;
+  }
+  text += line.slice(last);
+  const at = (v: number): number => {
+    let shift = 0;
+    for (const m of marks) {
+      if (v < m.view) break;
+      if (v < m.view + 4) return m.start;
+      shift = m.end - (m.view + 4);
+    }
+    return v + shift;
+  };
+  return { text, at };
+};
+
+/**
+ * `line` with the whitespace and quotes inside each URL password replaced by a word character, so the URL
+ * is one word (`http://a:b c@d` reads as `http://a:bxc@d`); `line` itself when none holds any.
+ */
+const urlView = (line: string): string => {
+  let out = '';
+  let at = 0;
+  for (const span of urlSpans(line)) {
+    for (let i = Math.max(at, span.start); i < span.end; i++) {
+      if (!isBlankable(line.charCodeAt(i))) continue;
+      out += `${line.slice(at, i)}x`;
+      at = i + 1;
+    }
+  }
+  return at === 0 ? line : out + line.slice(at);
+};
+
+/** A quoted word that runs to the end of the line without its closing quote. */
+const isUnclosed = (line: string, token: Token): boolean => {
+  if (!token.quoted) return false;
+  let end = token.end;
+  while (end > token.start + 1 && (line.charCodeAt(end - 1) === 59 || line.charCodeAt(end - 1) === 123)) end--;
+  return end - token.start < 2 || line.charCodeAt(end - 1) !== line.charCodeAt(token.start);
+};
+
+/**
+ * Every reading of a line that `lineSecrets` takes the union of: the lexer's; where a quote stands inside
+ * a word (`l'admin`), the one where every quote opens a string; on a line with a URL password, both again
+ * with each password masked, for where masking to the end of the line starts (the URL is then one word
+ * however its password reads, as the text projection read it before its spans); and where some reading leaves a quote never closed
+ * (`username a"b="c " password 0 <v>`), the line with every quote (and PEM armour) read as blanks of the
+ * same length.
+ */
+const readingsOf = (line: string, context: SecretLineContext): Reading[] => {
+  const quoteInWord = hasQuoteInWord(line);
+  const readings: Reading[] = [{ text: line, everyQuote: false }];
+  if (quoteInWord) readings.push({ text: line, everyQuote: true });
+  const url = line.includes('://') ? maskedUrlView(line) : undefined;
+  if (url) {
+    readings.push({ text: url.text, everyQuote: false, fromOnly: url.at });
+    if (hasQuoteInWord(url.text)) readings.push({ text: url.text, everyQuote: true, fromOnly: url.at });
+  }
+  // a reading finds a value only on a line with a secret word (`findValues`)
+  if ((quoteInWord || line.includes('"') || line.includes("'")) && (context.snmp === true || SECRET_HINT.test(line))) {
+    const unclosed = tokenize(line).some((t) => isUnclosed(line, t)) || (quoteInWord && tokenizeOpeningEveryQuote(line).some((t) => isUnclosed(line, t)));
+    if (unclosed) {
+      // PEM armour, which a quoted value held as one word, is no word of a value
+      const blank = line.replace(/["']/g, ' ');
+      readings.push({ text: blank.includes('-----') ? blank.replace(PEM_ARMOR, (m) => ' '.repeat(m.length)) : blank, everyQuote: false, view: true });
+    }
+  }
+  return readings;
+};
+
+/** The secrets of a line: what every projection masks. */
+export interface LineSecrets {
+  /** `secretSpans`. */
+  spans: SecretSpan[];
+  /**
+   * Where the text projection masks to the end of the line: the first keyword value, failing closed
+   * (`maskStart`); -1 when the line holds none.
+   */
+  from: number;
+  /**
+   * The line was read as all part of another secret's value: its words are pieces of a message whole,
+   * also as they read with their quotes removed, whether or not a span stands on the line (`x="y Zq"9`
+   * prints as `x=y Zq9`, and no piece of it stands on the line long enough to be a span).
+   */
+  whole?: true;
+}
+
+/**
+ * The one reading of the secrets of a line that every masking output projects: `secretSpans` and where
+ * a value starts. A line with a quote inside a word (`l'admin`) is read both ways, and what either
+ * reading finds is a secret. `context` as for `maskSecretText`. `firstOnly`: only what masking from
+ * `from` to the end of the line needs (the spans before `from`, and `from`). `whole`: a reading that
+ * finds no value of the line's own reads each word as a secret, as `context.whole` does (which also
+ * masks a default community name); a node's source line is read so, in its own context.
+ */
+export const lineSecrets = (line: string, context: SecretLineContext = {}, firstOnly = false, whole = context.whole === true): LineSecrets =>
+  // no reading finds a value without a secret word (or an SNMP context), and no pattern without its hint
+  !whole && context.snmp !== true && !SECRET_HINT.test(line) && !hasPatternHint(line)
+    ? { spans: [], from: -1 }
+    : secretsIn(line, context, readingsOf(line, context), firstOnly, whole);
+
+/** `line` may hold a URL password, an XML element or a blob (what `spansWith` finds without a value). */
+const hasPatternHint = (line: string): boolean => line.includes('://') || line.includes('</') || BLOB_HINT.test(line);
+
+/**
+ * Every secret of a line, in line order, not overlapping: the words of each
+ * keyword value (word by word, with the options between and after them
+ * kept), URL passwords, XML secret elements and blobs anywhere; on a line
+ * with a quote inside a word, what either reading of it finds. A trailing
+ * Junos `## SECRET-DATA` marker after a `;` is not part of a value. On a
+ * line that is all part of another secret's value (`whole`) with no keyword
+ * of its own, each word is a secret. `context` as for `maskSecretText`.
+ */
+export const secretSpans = (line: string, context: SecretLineContext = {}): SecretSpan[] => lineSecrets(line, context).spans;
+
+/**
+ * `secretSpans` with the keyword values `values`. A blob that overlaps a span joins it: the span starts
+ * where the blob does when that is earlier (`$1$...-ftp://u:<pw>@h`, `$1$...</description><phash>`) and
+ * ends where the blob does when that is later (`$9$...-----BEGIN`), except over the closing tag of an XML
+ * element whose text it is, which is a `tail` (`<phash>$1$...</phash>`).
+ */
+const spansWith = (line: string, values: readonly SecretSpan[]): SecretSpan[] => {
+  const found = withoutOverlaps([...urlSpans(line), ...xmlSpans(line)], []);
+  const spans = joinSpans(found, values);
+  const all = lineBlobs(line).sort((a, b) => a.start - b.start);
+  if (all.length === 0) return spans;
+  const blobs = withoutOverlaps(all, spans);
+  const out = blobs.length === 0 ? spans : [...spans, ...blobs].sort((a, b) => a.start - b.start);
+  if (blobs.length === all.length) return out;
+  // both lists sorted by start, and the spans do not overlap: one sweep
+  let k = 0;
+  let grew = false;
+  for (const blob of all) {
+    while (k < out.length && (out[k]?.end ?? 0) <= blob.start) k++;
+    const span = out[k];
+    if (!span || span.start >= blob.end || span === blob) continue;
+    if (blob.start < span.start) span.start = blob.start;
+    if (blob.end <= span.end) continue;
+    // the closing tag of the element whose text the blob is runs over is a trailer; any other text it
+    // runs over is the blob's own
+    if (span.kind === 'xml' && line.startsWith('</', span.end)) {
+      if (blob.end > (span.tail ?? span.end)) span.tail = blob.end;
+    } else {
+      span.end = blob.end;
+      if (span.tail !== undefined && span.tail <= span.end) delete span.tail;
+      grew = true;
+    }
+  }
+  return grew ? joinOverlaps(out) : out;
+};
+
+/** `spans` (sorted by start) with the spans that overlap joined into one, as `joinSpans` joins them. */
+const joinOverlaps = (spans: readonly SecretSpan[]): SecretSpan[] => {
+  const out: SecretSpan[] = [];
+  for (const span of spans) {
+    const last = out[out.length - 1];
+    if (!last || span.start >= last.end) {
+      out.push(span);
+      continue;
+    }
+    if (span.end > last.end) last.end = span.end;
+    const tail = Math.max(last.tail ?? 0, span.tail ?? 0);
+    if (tail > last.end) last.tail = tail;
+    else delete last.tail;
+    if (span.earlier) last.earlier = true;
+    if (span.word) last.word = true;
+    if (span.whole) last.whole = true;
+    if (span.lone) last.lone = true;
+    if (!span.later) delete last.later;
+  }
+  return out;
+};
+
+/**
+ * One reading of the quotes of a line: how it splits into words, and the
+ * secret spans found that way. The config sanitiser reads a line that holds
+ * a quote inside a word (`l'admin`) both ways and keeps what either finds.
+ * @internal
+ */
+export interface QuoteReading {
+  words: Tokenizer;
+  spans: (line: string, context?: SecretLineContext) => SecretSpan[];
+}
+
+/**
+ * Both readings at once: `tokenize`, and `secretSpans` without the view of the line that reads its quotes
+ * as blanks (`readingsOf`). That view's spans can stand right before a keyword's own value, and the config
+ * sanitiser reads a small number after another value as a key number, which it keeps.
+ * @internal
+ */
+export const BOTH_READINGS: QuoteReading = {
+  words: tokenize,
+  spans: (line, context = {}) => {
+    // only a line with a quote has that view
+    const readings = line.includes('"') || line.includes("'") ? readingsOf(line, context) : [];
+    return readings.some((r) => r.view) ? secretsIn(line, context, readings.filter((r) => !r.view), false, context.whole === true).spans : secretSpans(line, context);
+  },
+};
+
+/** A quote inside a word is a character of the word, as the line lexer reads it: `secretSpans` in that reading only. @internal */
+export const LEXER_READING: QuoteReading = {
+  words: tokenize,
+  spans: (line, context = {}) => secretsIn(line, context, lexerReading(line), false, context.whole === true).spans,
+};
+
+/** Every quote outside a quoted string opens one, also a quote inside a word: `secretSpans` in that reading only. @internal */
+export const EVERY_QUOTE_READING: QuoteReading = {
+  words: tokenizeOpeningEveryQuote,
+  spans: (line, context = {}) => secretsIn(line, context, [{ text: line, everyQuote: true }], false, context.whole === true).spans,
+};
