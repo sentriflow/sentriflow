@@ -169,8 +169,13 @@ function maskedByAll(raw: string, forms: readonly string[], end: number): string
   return out;
 }
 
-/** A quoted string that stands as a word of its own, or as all of a `name=` value: every reading pairs its quotes alike. */
-const WORD_STRING = /(^|[\s=])(?:"[^"']*"|'[^"']*')(?=[\s;]|$)/g;
+/**
+ * A quoted string that stands as a word of its own: white space or the line's start before it, and after
+ * it white space, the line's end, or a `;` that one of those follows. It holds no quote, backtick or
+ * backslash. Every reading pairs its quotes alike; a string glued to other text (`name="x"`, `"x";<b>`)
+ * may be read another way.
+ */
+const WORD_STRING = /(^|\s)(?:"[^"'`\\]*"|'[^"'`\\]*')(?=\s|$|;(?:\s|$))/g;
 
 /**
  * The reported line as fingerprinted: its secret words masked and the rest
@@ -180,15 +185,15 @@ const WORD_STRING = /(^|[\s=])(?:"[^"']*"|'[^"']*')(?=[\s;]|$)/g;
  * is masked as the engine masked the result's node id: as its words read
  * below `snmp` when that masks any, else up to the node id's first mask.
  * A quote can pair up in more than one way, and these forms may read it
- * differently, so on a line with a quote that does not open or close a
- * string standing as a word of its own (`secret "x y";`), whatever any of
- * them masks is masked.
+ * differently, so on a line with a quote, backtick or backslash outside
+ * a string standing as a word of its own (`secret "x y";`), whatever any
+ * of them masks is masked.
  */
 function fingerprintLine(lineText: string, nodeId: string): string {
   const line = normaliseText(maskSecretWords(lineText));
   const at = nodeId.indexOf(SECRET_MASK);
   if (at < 0) return line;
-  const quoted = /["']/.test(lineText.replace(WORD_STRING, '$1'));
+  const quoted = /["'`\\]/.test(lineText.replace(WORD_STRING, '$1'));
   if (!quoted && line.includes(SECRET_MASK)) return line;
   const raw = normaliseText(lineText);
   const shown = normaliseText(nodeId.slice(0, at));

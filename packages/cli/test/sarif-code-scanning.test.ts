@@ -165,6 +165,13 @@ describe('SARIF Code Scanning readiness', () => {
     expect(where('x="y"z password=Aa1Bb2Cc3 secret Kk2Pp3Qx RO', 'x="y"z password=Aa1Bb2Cc3 secret ****')).toBe('x="y"z password=**** secret ****');
     // a quote inside a word and nothing the words mask: up to the node id's first mask
     expect(where('    "Kk2Pp3"Qx;', '"****"****')).toBe('"****');
+    // a string glued to more text, also by `;`, or holding a backslash, is no word of its own
+    expect(where(' 5 community=name= Kk2Pp3Qx "Sx1 key";<b>Gh56Jk</b>', '5 community=****')).toBe('5 community=****');
+    expect(where(' 5 community=name= Kk2Pp3Qx " wpa-psk ";, <x>Gh56Jk</x>', '5 community=****')).toBe('5 community=****');
+    expect(where('"Sx1 key";<![CDATA[Ab12Cd]]> key 5 ', '"Sx1 key"****')).toBe('"Sx1 key"****');
+    expect(where(' 5 community=name= Kk2Pp3Qx name="a b" key', '5 community=****')).toBe('5 community=****');
+    expect(where(' 5 community=name= Kk2Pp3Qx "a\\" key "b"', '5 community=****')).toBe('5 community=****');
+    expect(where(' 5 community=name= Kk2Pp3Qx `a b` key', '5 community=****')).toBe('5 community=****');
     // a string that stands as a word of its own is read one way: the words masked and the rest kept
     expect(where('    secret "$9$Kk2Pp3Qx"; ## SECRET-DATA', 'secret ****')).toBe('secret "****"; ## ****');
     // a line whose node id is masked from its start, word for word, is a secret whole
