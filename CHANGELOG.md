@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `@sentriflow/core`: A `sentriflow-` directive inside the text of a one-line banner (ASA, AOS-CX `banner motd <text>`) is now reported as ignored inside a banner, not as part of the command; it was not honoured before either.
 - `@sentriflow/core`: `SecretLineContext` gains `continues` and `markup`. Only the configuration sanitiser reads them, and the engine never sets them.
+- `@sentriflow/cli`: the release builds the standalone CLI for Linux and Windows only. On macOS, install `@sentriflow/cli` from npm or use the Docker image.
 
 ### Fixed
 
