@@ -254,6 +254,64 @@ describe('echoed values and sections that list their children', () => {
     const nested = run(parse('cisco-ios', 'line vty 0 4\n password Ab\n password AbSx5Tg7Yh2Uj\n')).find((r) => r.ruleId === 'ECHO-CHILDREN');
     expect(nested?.message).toBe('password ****; password ****');
   });
+
+  /**
+   * A `line vty` section of `count` lines below it: a password, the same password again, a password whose
+   * id holds another's, one that shares a prefix with it, and plain lines; with the listing the echo rule
+   * should give (each password line masked, every other line as it is).
+   */
+  const longSection = (count: number): { text: string; listed: string } => {
+    const secrets = ['password Sx5Tg7Yh2Uj', 'password Ab', 'password AbSx5Tg7Yh2Uj', 'password Sx5Tg7Yh2Uj', 'password Sx5Tg7Yh2UjQ'];
+    const lines = Array.from({ length: count }, (_, i) => secrets[i % 4 === 1 ? (i >> 2) % secrets.length : -1] ?? `exec-timeout ${i} 0`);
+    return {
+      text: `line vty 0 4\n${lines.map((l) => ` ${l}`).join('\n')}\n`,
+      listed: lines.map((l) => (l.startsWith('password ') ? 'password ****' : l)).join('; '),
+    };
+  };
+
+  test('a section of more than 16 lines lists its children masked (the trigram filter), and one of 16 or fewer too', () => {
+    for (const count of [5, 16, 17, 20, 40]) {
+      const { text, listed } = longSection(count);
+      const results = run(parse('cisco-ios', text));
+      expect({ count, shown: showing(results, 'Sx5Tg7Yh2Uj') }).toEqual({ count, shown: [] });
+      expect({ count, message: results.find((r) => r.ruleId === 'ECHO-CHILDREN' && r.nodeId === 'line vty 0 4')?.message }).toEqual({ count, message: listed });
+    }
+  });
+
+  test('a long section that shares a line with another section, or holds one line twice, lists it masked in each', () => {
+    const plain = (n: number, from: number): ConfigNode[] => Array.from({ length: n }, (_, i) => node(`exec-timeout ${from + i} 0`, from + i));
+    const shared = node('password Sx5Tg7Yh2Uj', 100);
+    const first = node('line vty 0 4', 0, 'section', [...plain(20, 1), shared, shared]);
+    const second = node('line vty 5 15', 50, 'section', [shared, ...plain(20, 51)]);
+    const roots = [first, second];
+    const results = run(roots);
+    expect(showing(results, 'Sx5Tg7Yh2Uj')).toEqual([]);
+    for (const section of roots) {
+      const listed = results.find((r) => r.ruleId === 'ECHO-CHILDREN' && r.nodeId === section.id)?.message ?? '';
+      expect(listed.split('; ').filter((id) => id.startsWith('password'))).toEqual(section === first ? ['password ****', 'password ****'] : ['password ****']);
+    }
+  });
+
+  test('a section that is not in the tree lists its children masked', () => {
+    const doc = ConfigDocument.of([node('hostname r1', 0)]);
+    for (const count of [2, 20]) {
+      const lines = [node('password Sx5Tg7Yh2Uj', 2), ...Array.from({ length: count - 1 }, (_, i) => node(`exec-timeout ${i} 0`, 3 + i))];
+      const outside = node('line vty 0 4', 1, 'section', lines);
+      const message = lines.map((l) => l.id).join('; ');
+      const result: RuleResult = { passed: false, message, ruleId: 'ECHO-CHILDREN', nodeId: outside.id, level: 'warning', loc: outside.loc };
+      expect(SecretIndex.of(doc).maskResult(result, outside).message).toBe(message.replace('password Sx5Tg7Yh2Uj', 'password ****'));
+    }
+  });
+
+  test('a node that is both a guessed top-level statement and a line inside a section is nested there for certain', () => {
+    // one node object under the roots, where its level is a guess, and inside a section
+    const policy: ConfigNode = { ...node('password strength-check', 0), placedBy: 'schema' };
+    const roots = [policy, node('interface Ethernet1/1', 1, 'section', [policy])];
+    expect(ConfigDocument.of(roots).uncertainTopLevel(policy)).toBe(true);
+    const results = run(roots);
+    expect(showing(results, 'strength-check')).toEqual([]);
+    expect(results.filter((r) => r.ruleId === 'ECHO-ID').map((r) => r.nodeId)).toEqual(['password ****', 'interface Ethernet1/1', 'password ****']);
+  });
 });
 
 describe('documents not parsed from a whole file', () => {
