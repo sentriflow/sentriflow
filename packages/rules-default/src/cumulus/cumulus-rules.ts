@@ -1899,7 +1899,7 @@ export const CumulusSnmpDefaultCommunity: IRule = {
     ],
   },
   scope: 'config',
-  check: judgeWholeConfig('CUM-SNMP-001', 'No SNMP community uses a well-known name.', (ast) => {
+  check: judgeWholeConfig('CUM-SNMP-001', 'No SNMP community uses a well-known name.', (ast, _scope, context) => {
     const findings: SecretFinding[] = [];
     walkStatements(ast, (node) => {
       const value = NVUE_READONLY_COMMUNITY.exec(node.id)?.[1];
@@ -1911,7 +1911,7 @@ export const CumulusSnmpDefaultCommunity: IRule = {
         node,
         level: 'error',
         message: `SNMP community "${name}" is a well-known default (NVUE "readonly-community"). Use a unique string restricted with "access <prefix>", or SNMPv3.`,
-        masked: maskSecretLine(node),
+        masked: maskSecretLine(node, context),
       });
     });
     return findings;

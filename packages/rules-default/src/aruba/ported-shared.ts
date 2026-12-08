@@ -25,11 +25,11 @@ export const textOf = (node: ConfigNode): string => node.id.trim().replace(/\s+/
 /** Words of a statement, lower-cased, quotes removed. */
 export const wordsOf = (node: ConfigNode): string[] => node.params.map((p) => p.toLowerCase());
 
-export const passAt = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+export const passAt = (ruleId: string, node: ConfigNode, message: string, context?: Context): RuleResult => ({
   passed: true,
   message,
   ruleId,
-  nodeId: maskSecretLine(node),
+  nodeId: maskSecretLine(node, context),
   level: 'info',
   loc: locOf(node),
 });
@@ -49,9 +49,9 @@ export const failAt = (ruleId: string, at: ConfigNode, message: string, level: L
  * absent. The anchor is often the first statement, which can be a credential
  * line, so its nodeId is masked.
  */
-export const failAbsent = (ruleId: string, anchor: ConfigNode, message: string, level: Level): RuleResult => ({
+export const failAbsent = (ruleId: string, anchor: ConfigNode, message: string, level: Level, context?: Context): RuleResult => ({
   ...failAt(ruleId, anchor, message, level),
-  nodeId: maskSecretLine(anchor),
+  nodeId: maskSecretLine(anchor, context),
   absent: true,
 });
 
@@ -156,20 +156,20 @@ export const statementsStarting = (statements: ConfigNode[], prefix: string): Co
 export const configWideOn =
   (
     platforms: readonly ArubaPlatform[],
-    judge: (platform: ArubaPlatform, statements: ConfigNode[], anchor: ConfigNode) => RuleCheckResult
+    judge: (platform: ArubaPlatform, statements: ConfigNode[], anchor: ConfigNode, context: Context) => RuleCheckResult
   ) =>
   (node: ConfigNode, context: Context): RuleCheckResult => {
     const index = indexOf(context);
     const anchor = index?.statements[0];
     if (!index?.platform || anchor !== node || !platforms.includes(index.platform)) return [];
-    return judge(index.platform, index.statements, anchor);
+    return judge(index.platform, index.statements, anchor, context);
   };
 
 /** `configWideOn` for a single platform. */
 export const configWide = (
   platform: ArubaPlatform,
-  judge: (statements: ConfigNode[], anchor: ConfigNode) => RuleCheckResult
-) => configWideOn([platform], (_platform, statements, anchor) => judge(statements, anchor));
+  judge: (statements: ConfigNode[], anchor: ConfigNode, context: Context) => RuleCheckResult
+) => configWideOn([platform], (_platform, statements, anchor, context) => judge(statements, anchor, context));
 
 /** All descendants of `node` (depth first), not including `node`. */
 export const descendantsOf = (node: ConfigNode): ConfigNode[] => {

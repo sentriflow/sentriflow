@@ -10,7 +10,7 @@
 // of two layers, not the only one.
 
 import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
-import { documentOf, isPlaceholderValue, locOf, maskSecretText, scanWordsOpeningEveryQuote } from '@sentriflow/core';
+import { documentOf, isPlaceholderValue, locOf, maskSecretText, scanWordsOpeningEveryQuote, secretsOf } from '@sentriflow/core';
 
 export { maskSecretParams, maskSecretText, SECRET_MASK } from '@sentriflow/core';
 
@@ -79,8 +79,13 @@ export const quotedOwnWords = (node: ConfigNode, own: number): ((i: number) => b
   return (i) => !aligned || (flags[i - own] ?? false);
 };
 
-/** `node.id` with any secret masked (see `maskSecretText` in @sentriflow/core). */
-export const maskSecretLine = (node: ConfigNode): string => maskSecretText(node.id);
+/**
+ * `node.id` with any secret masked, read from the document's secret index
+ * when the rule's context carries one, else masked from the text alone (see
+ * `secretsOf` and `maskSecretText` in @sentriflow/core).
+ */
+export const maskSecretLine = (node: ConfigNode, context: Context | undefined): string =>
+  secretsOf(context)?.maskedId(node) ?? maskSecretText(node.id);
 
 /**
  * True when a secret value is a template variable or a placeholder left by a
@@ -131,14 +136,14 @@ export interface JudgeScope {
  * one failed result per finding, or a single pass at the first statement.
  */
 export const judgeWholeConfig =
-  (ruleId: string, passMessage: string, judge: (ast: ConfigNode[], scope: JudgeScope) => SecretFinding[]) =>
+  (ruleId: string, passMessage: string, judge: (ast: ConfigNode[], scope: JudgeScope, context: Context) => SecretFinding[]) =>
   (node: ConfigNode, context: Context): RuleCheckResult => {
     const doc = documentOf(context);
     if (!doc || doc.firstStatement() !== node) return [];
-    const findings = judge(doc.roots, { snippet: node.source === 'snippet' });
+    const findings = judge(doc.roots, { snippet: node.source === 'snippet' }, context);
     if (findings.length === 0) {
       // The anchor can itself be a secret line (a type 6 key, a hashed password)
-      return { passed: true, message: passMessage, ruleId, nodeId: maskSecretLine(node), level: 'info', loc: locOf(node) };
+      return { passed: true, message: passMessage, ruleId, nodeId: maskSecretLine(node, context), level: 'info', loc: locOf(node) };
     }
     return findings.map((f) => ({
       passed: false,

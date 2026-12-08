@@ -797,7 +797,7 @@ export const NoHttpServer: IRule = {
       { type: 'general', label: 'hardening' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const cmd = node.id;
 
     if (cmd.toLowerCase() === 'ip http server') {
@@ -805,7 +805,7 @@ export const NoHttpServer: IRule = {
         passed: false,
         message: 'HTTP server is enabled. Disable with "no ip http server".',
         ruleId: 'NET-MGMT-005',
-        nodeId: maskSecretLine(node),
+        nodeId: maskSecretLine(node, context),
         level: 'warning',
         loc: node.loc,
       };
@@ -816,13 +816,13 @@ export const NoHttpServer: IRule = {
         passed: false,
         message: 'HTTPS server is enabled. Disable with "no ip http secure-server".',
         ruleId: 'NET-MGMT-005',
-        nodeId: maskSecretLine(node),
+        nodeId: maskSecretLine(node, context),
         level: 'warning',
         loc: node.loc,
       };
     }
 
-    return { passed: true, message: 'HTTP check passed.', ruleId: 'NET-MGMT-005', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
+    return { passed: true, message: 'HTTP check passed.', ruleId: 'NET-MGMT-005', nodeId: maskSecretLine(node, context), level: 'info', loc: node.loc };
   },
 };
 
@@ -1758,7 +1758,7 @@ export const NoIpSourceRoute: IRule = {
     ],
   },
   check: judgeOnce(
-    (statements, anchor) => {
+    (statements, anchor, context: Context) => {
       const last = statementsMatching(statements, /^(?:no\s+)?ip\s+source-route$/i).pop();
       if (last && !/^no\s/i.test(last.id.trim())) {
         return {
@@ -1781,7 +1781,7 @@ export const NoIpSourceRoute: IRule = {
         'NET-SVC-002',
         anchor,
         'warning',
-        'No "no ip source-route" line: IOS enables IP source routing by default, so the device forwards packets that carry a source route. Configure "no ip source-route".'
+        'No "no ip source-route" line: IOS enables IP source routing by default, so the device forwards packets that carry a source route. Configure "no ip source-route".', context
       );
     },
     {
@@ -1843,7 +1843,7 @@ export const EnableSecretStrong: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const cmd = node.id;
 
     if (startsWithIgnoreCase(cmd, 'enable password')) {
@@ -1853,7 +1853,7 @@ export const EnableSecretStrong: IRule = {
           passed: false,
           message: 'Enable password uses weak type 7 encryption. Use "enable secret" with strong algorithm.',
           ruleId: 'NET-AAA-003',
-          nodeId: maskSecretLine(node),
+          nodeId: maskSecretLine(node, context),
           level: 'error',
           loc: node.loc,
         };
@@ -1862,7 +1862,7 @@ export const EnableSecretStrong: IRule = {
         passed: false,
         message: 'Enable password is configured. Use "enable secret" instead.',
         ruleId: 'NET-AAA-003',
-        nodeId: maskSecretLine(node),
+        nodeId: maskSecretLine(node, context),
         level: 'error',
         loc: node.loc,
       };
@@ -1875,7 +1875,7 @@ export const EnableSecretStrong: IRule = {
         message:
           'Enable secret uses type 4, a single unsalted SHA-256 pass that Cisco has deprecated. Use type 9 ("enable algorithm-type scrypt secret") or type 8.',
         ruleId: 'NET-AAA-003',
-        nodeId: maskSecretLine(node),
+        nodeId: maskSecretLine(node, context),
         level: 'error',
         loc: node.loc,
       };
@@ -1886,13 +1886,13 @@ export const EnableSecretStrong: IRule = {
         message:
           'Enable secret uses type 5 (MD5). Use type 9 ("enable algorithm-type scrypt secret") or type 8 ("enable algorithm-type sha256 secret").',
         ruleId: 'NET-AAA-003',
-        nodeId: maskSecretLine(node),
+        nodeId: maskSecretLine(node, context),
         level: 'warning',
         loc: node.loc,
       };
     }
 
-    const pass = (message: string): RuleResult => ({ passed: true, message, ruleId: 'NET-AAA-003', nodeId: maskSecretLine(node), level: 'info', loc: node.loc });
+    const pass = (message: string): RuleResult => ({ passed: true, message, ruleId: 'NET-AAA-003', nodeId: maskSecretLine(node, context), level: 'info', loc: node.loc });
     if (type === '0') {
       return pass(
         'Enable secret is written in clear text (no type, or type 0): the device keeps only a hash of it, but which hash type it stores depends on the release. Use "enable algorithm-type scrypt secret" to get type 9.'
@@ -1940,7 +1940,10 @@ interface PasswordContext {
   args: string[];
 }
 
-const evaluatePasswordStorage = ({ ruleId, node, label, fix, args }: PasswordContext): RuleResult => {
+const evaluatePasswordStorage = (
+  { ruleId, node, label, fix, args }: PasswordContext,
+  context: Context | undefined
+): RuleResult => {
   const storage = classifyPasswordArgs(args);
   if (storage === 'cleartext' || storage === 'type7') {
     const problem =
@@ -1951,7 +1954,7 @@ const evaluatePasswordStorage = ({ ruleId, node, label, fix, args }: PasswordCon
       passed: false,
       message: `${problem} ${fix}`,
       ruleId,
-      nodeId: maskSecretLine(node),
+      nodeId: maskSecretLine(node, context),
       level: 'error',
       loc: node.loc,
     };
@@ -1960,7 +1963,7 @@ const evaluatePasswordStorage = ({ ruleId, node, label, fix, args }: PasswordCon
     passed: true,
     message: storage === 'ok' ? `Password in ${label} is hashed.` : 'No password to evaluate.',
     ruleId,
-    nodeId: maskSecretLine(node),
+    nodeId: maskSecretLine(node, context),
     level: 'info',
     loc: node.loc,
   };
@@ -2034,7 +2037,7 @@ export const CiscoNoPlaintextPasswords: IRule = {
       passed: true,
       message: 'Global password configuration.',
       ruleId: 'NET-SEC-001',
-      nodeId: maskSecretLine(node),
+      nodeId: maskSecretLine(node, context),
       level: 'info',
       loc: node.loc,
     };
@@ -2067,7 +2070,7 @@ export const CiscoNoPlaintextPasswords: IRule = {
         ? 'Line passwords cannot use strong storage: use "login local" with "username <name> secret" (type 8/9) or AAA instead.'
         : `Use "secret" with ${STRONG_STORAGE_HINT} where the platform supports it.`,
       args: params.slice(1),
-    });
+    }, context);
     // The shared mask leaves a policy phrase as it is; under a line section it is a password, so mask it here.
     if (onLine && NXOS_PASSWORD_POLICIES.has(params.slice(1).join(' ').toLowerCase())) {
       return { ...result, nodeId: 'password ****' };
@@ -2181,16 +2184,16 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
     const params = node.params;
     const userName = usernameOf(params).name;
     if (params[0]?.toLowerCase() !== 'username' || userName === undefined) {
-      return { passed: true, message: 'Not a username line.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc };
+      return { passed: true, message: 'Not a username line.', ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node, context), level: 'info', loc: node.loc };
     }
-    const pass = (message: string): RuleResult => ({ passed: true, message, ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node), level: 'info', loc: node.loc });
+    const pass = (message: string): RuleResult => ({ passed: true, message, ruleId: 'NET-SEC-004', nodeId: maskSecretLine(node, context), level: 'info', loc: node.loc });
     const credential = usernameCredential(params);
     if (credential?.keyword === 'nopassword') {
       return {
         passed: false,
         message: `Local user "${userName}" is configured with "nopassword": it logs in without any password. Give it "algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
         ruleId: 'NET-SEC-004',
-        nodeId: maskSecretLine(node),
+        nodeId: maskSecretLine(node, context),
         level: 'error',
         loc: node.loc,
       };
@@ -2212,7 +2215,7 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
         passed: false,
         message: `Local user "${userName}" has neither a "secret" nor a "password" on any of its lines. Give it "algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
         ruleId: 'NET-SEC-004',
-        nodeId: maskSecretLine(node),
+        nodeId: maskSecretLine(node, context),
         level: 'warning',
         loc: node.loc,
       };
@@ -2224,7 +2227,7 @@ export const CiscoNoPlaintextUsernamePasswords: IRule = {
       label: `username "${userName}"`,
       fix: `Use "username ${userName} algorithm-type scrypt secret <password>" (${STRONG_STORAGE_HINT}).`,
       args: params.slice(idx + 1),
-    });
+    }, context);
   },
 };
 
@@ -2389,7 +2392,7 @@ export const CiscoSshVersion2: IRule = {
       { type: 'general', label: 'protocol' },
     ],
   },
-  check: judgeOnce((statements, anchor) => {
+  check: judgeOnce((statements, anchor, context: Context) => {
     const versions = statementsMatching(statements, /^ip\s+ssh\s+version\s/i);
     const v1 = versions.filter((v) => v.params[3] === '1');
     if (v1.length > 0) {
@@ -2420,7 +2423,7 @@ export const CiscoSshVersion2: IRule = {
       'CISCO-MGMT-004',
       anchor,
       'error',
-      'SSH is in use and there is no "ip ssh version 2" line: IOS then runs SSH 1.99, which also accepts SSH version 1 connections. Configure "ip ssh version 2".'
+      'SSH is in use and there is no "ip ssh version 2" line: IOS then runs SSH 1.99, which also accepts SSH version 1 connections. Configure "ip ssh version 2".', context
     );
   }, {
     wholeMarker: IOS_MARKER,
@@ -3411,7 +3414,7 @@ const judgedOnSymbols =
     if (!symbols) return [];
     const findings = judge(symbols);
     // The anchor is the first statement, which can be a secret line
-    return findings.length > 0 ? findings : { ...passResult(ruleId, node, passMessage), nodeId: maskSecretLine(node) };
+    return findings.length > 0 ? findings : { ...passResult(ruleId, node, passMessage), nodeId: maskSecretLine(node, context) };
   };
 
 const SYMBOL_KIND_LABELS: Record<SymbolKind, string> = {

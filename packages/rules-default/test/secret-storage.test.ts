@@ -22,14 +22,16 @@ import {
     VyOSSchema,
     ArubaAOSCXSchema,
 } from '@sentriflow/core';
-import type { ConfigNode, IRule, RuleResult, VendorSchema } from '@sentriflow/core';
+import type { ConfigNode, Context, IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { CiscoSecretStorage, NxosSecretStorage, allCiscoRules } from '../src/cisco/ios-rules';
-import { isPlaceholderSecret, maskSecretParams, maskSecretText, NUMBER, quotedOwnWords, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
+import { isPlaceholderSecret, maskSecretLine, maskSecretParams, maskSecretText, NUMBER, quotedOwnWords, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
 import { JunosSecretStorage } from '../src/juniper/junos-rules';
 import { HuaweiSecretStorage } from '../src/huawei/vrp-rules';
 import { NokiaSecretStorage } from '../src/nokia/sros-rules';
 import { AosSwitchSecretStorage } from '../src/aruba/aosswitch-rules';
-import { CumulusSecretEncryption } from '../src/cumulus/cumulus-rules';
+import { CumulusSecretEncryption, CumulusSnmpDefaultCommunity } from '../src/cumulus/cumulus-rules';
+import { VyosNoPlaintextPassword } from '../src/vyos/vyos-rules';
+import { RadiusKeyConfigured } from '../src/aruba/common-rules';
 import { EosSecretStorage } from '../src/arista/eos-rules';
 import { allRules, getRulesByVendor } from '../src/index';
 import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
@@ -991,5 +993,61 @@ describe('fail-closed masking helpers', () => {
         expect(maskSecretText('enable secret level 15 5 $1$abc')).toBe('enable secret level 15 5 ****');
         expect(maskSecretText('snmp-server community "my comm" RO')).toBe('snmp-server community ****');
         expect(maskSecretText('hostname r1')).toBe('hostname r1');
+    });
+});
+
+describe('maskSecretLine', () => {
+    test("maskSecretLine reads the document's index", () => {
+        const ast = new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(
+            'snmp {\n    community Sx7Kp2Lm9Qz {\n        authorization read-only;\n    }\n}\n'
+        );
+        const community = ast[0]?.children[0];
+        expect(community).toBeDefined();
+        if (!community) return;
+        const context: Context = { getAst: () => ast };
+        expect(maskSecretLine(community, context)).toBe('community ****');
+        expect(maskSecretLine(community, undefined)).toBe(maskSecretText(community.id));
+        expect(maskSecretLine(community, undefined)).toBe('community Sx7Kp2Lm9Qz');
+    });
+
+    const everyNode = (nodes: ConfigNode[]): ConfigNode[] => nodes.flatMap((n) => [n, ...everyNode(n.children)]);
+
+    const sameWithoutTheEngine: [string, IRule, string, VendorSchema | undefined][] = [
+        ['cisco ios', CiscoSecretStorage, 'username admin password 0 Sx7Kp2Lm9Qz\n', undefined],
+        ['cisco nxos', NxosSecretStorage, 'radius-server host 192.0.2.3 key rawkey\n', undefined],
+        ['arista', EosSecretStorage, 'tacacs-server host 192.0.2.1 key 0 tacplain\n', AristaEOSSchema],
+        ['huawei', HuaweiSecretStorage, 'snmp-agent community read simple Sx7Kp2Lm9Qz\n', HuaweiVRPSchema],
+        [
+            'nokia',
+            NokiaSecretStorage,
+            'configure\n    system\n        security\n            radius\n                server 4 address 192.0.2.4 secret "Sx7Kp2Lm9Qz"\n            exit\n        exit\n    exit\nexit\n',
+            NokiaSROSSchema,
+        ],
+        ['cumulus', CumulusSnmpDefaultCommunity, 'nv set service snmp-server readonly-community public access any\n', CumulusLinuxSchema],
+        [
+            'vyos',
+            VyosNoPlaintextPassword,
+            'system {\n    login {\n        user vyos {\n            authentication {\n                plaintext-password Sx7Kp2Lm9Qz\n            }\n        }\n    }\n}\n',
+            VyOSSchema,
+        ],
+        ['aruba', RadiusKeyConfigured, 'hostname "SW1"\nradius-server host 192.0.2.5\n', ArubaAOSSwitchSchema],
+    ];
+
+    test.each(sameWithoutTheEngine)('a check called without the engine still works (%s)', (_name, rule, config, vendor) => {
+        const ast = (vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser()).parse(config);
+        const engine = new RuleEngine()
+            .run(ast, [rule])
+            .filter((r) => r.ruleId === rule.id)
+            .map((r) => ({ passed: r.passed, nodeId: r.nodeId, line: r.loc?.startLine }));
+        expect(engine.length).toBeGreaterThan(0);
+        const selector = rule.selector?.toLowerCase();
+        const direct = everyNode(ast)
+            .filter((n) => selector === undefined || n.id.toLowerCase().startsWith(selector))
+            .flatMap((n) => {
+                const out = rule.check(n, { getAst: () => ast });
+                return Array.isArray(out) ? out : [out];
+            })
+            .map((r) => ({ passed: r.passed, nodeId: r.nodeId, line: r.loc?.startLine }));
+        expect(direct).toEqual(engine);
     });
 });

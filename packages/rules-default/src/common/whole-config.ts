@@ -145,7 +145,7 @@ export const judgeOnce =
         passed: true,
         message: options.notWholeMessage ?? FRAGMENT_MESSAGE,
         ruleId: first?.ruleId ?? '',
-        nodeId: maskSecretLine(anchor),
+        nodeId: maskSecretLine(anchor, context),
         level: 'info',
         loc: locOf(anchor),
       },
@@ -161,12 +161,13 @@ export const absentFinding = (
   ruleId: string,
   anchor: ConfigNode,
   level: 'error' | 'warning' | 'info',
-  message: string
+  message: string,
+  context: Context | undefined
 ): RuleResult => ({
   passed: false,
   message,
   ruleId,
-  nodeId: maskSecretLine(anchor),
+  nodeId: maskSecretLine(anchor, context),
   level,
   loc: locOf(anchor),
   absent: true,

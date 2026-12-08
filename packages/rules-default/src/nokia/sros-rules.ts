@@ -281,7 +281,7 @@ export const NtpRequired: IRule = {
           'warning',
           sntp
             ? 'NTP is not configured ("system time ntp" is missing); the "system time sntp" block is SNTP, which this rule does not count as NTP. Time synchronization is critical for logging and security.'
-            : 'NTP is not configured ("system time ntp" is missing). Time synchronization is critical for logging and security.'
+            : 'NTP is not configured ("system time ntp" is missing). Time synchronization is critical for logging and security.', context
         );
       }
       // The last administrative state line decides, else the MD-CLI default (disable)
@@ -292,13 +292,13 @@ export const NtpRequired: IRule = {
           'NOKIA-SYS-003',
           first,
           'warning',
-          'NTP is configured but not enabled: "admin-state enable" (classic CLI: "no shutdown") is not set under "time ntp", so the node does not synchronise its clock.'
+          'NTP is configured but not enabled: "admin-state enable" (classic CLI: "no shutdown") is not set under "time ntp", so the node does not synchronise its clock.', context
         );
       }
       if (!ntpBlocks.some((block) => kidsOf(tree, block).some((c) => wordOf(c) === 'server'))) {
-        return nfail('NOKIA-SYS-003', first, 'warning', 'NTP is enabled but no "server" is configured under "time ntp", so it has no time source.');
+        return nfail('NOKIA-SYS-003', first, 'warning', 'NTP is enabled but no "server" is configured under "time ntp", so it has no time source.', context);
       }
-      return npass('NOKIA-SYS-003', first, 'NTP is enabled and a server is configured.');
+      return npass('NOKIA-SYS-003', first, 'NTP is enabled and a server is configured.', context);
     },
     {
       wholeMarker: /^name\s+\S/i,
@@ -1500,22 +1500,23 @@ const nfail = (
   node: ConfigNode,
   level: 'error' | 'warning' | 'info',
   message: string,
+  context: Context | undefined,
   absent?: boolean
 ): RuleResult => ({
   passed: false,
   message,
   ruleId,
-  nodeId: maskSecretLine(node),
+  nodeId: maskSecretLine(node, context),
   level,
   loc: locOf(node),
   ...(absent ? { absent: true } : {}),
 });
 
-const npass = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+const npass = (ruleId: string, node: ConfigNode, message: string, context: Context | undefined): RuleResult => ({
   passed: true,
   message,
   ruleId,
-  nodeId: maskSecretLine(node),
+  nodeId: maskSecretLine(node, context),
   level: 'info',
   loc: node.loc,
 });
@@ -1557,15 +1558,15 @@ export const AaaWithTacacsRequired: IRule = {
     const tree = treeOf(context, node);
     if (!isSystemSecurity(tree, node)) return [];
     const words = new Set(descendantsOf(tree, node).map(wordOf));
-    if (words.has('tacplus')) return npass('NOKIA-MGMT-001', node, 'TACACS+ authentication is configured.');
+    if (words.has('tacplus')) return npass('NOKIA-MGMT-001', node, 'TACACS+ authentication is configured.', context);
     if (words.has('radius') || words.has('ldap')) {
-      return npass('NOKIA-MGMT-001', node, 'RADIUS or LDAP is configured. Consider TACACS+ for command-level authorization.');
+      return npass('NOKIA-MGMT-001', node, 'RADIUS or LDAP is configured. Consider TACACS+ for command-level authorization.', context);
     }
     return nfail(
       'NOKIA-MGMT-001',
       node,
       'warning',
-      'AAA remote authentication (TACACS+, RADIUS or LDAP) is not configured. Use TACACS+ for command authorization.',
+      'AAA remote authentication (TACACS+, RADIUS or LDAP) is not configured. Use TACACS+ for command authorization.', context,
       true
     );
   },
@@ -1643,7 +1644,7 @@ export const SshV2Required: IRule = {
           'NOKIA-MGMT-002',
           node,
           'warning',
-          `No SSH server cipher list is configured ("system security" has no "ssh" block); ${SSH_DEFAULT_LIST}`,
+          `No SSH server cipher list is configured ("system security" has no "ssh" block); ${SSH_DEFAULT_LIST}`, context,
           true
         )
       );
@@ -1651,20 +1652,20 @@ export const SshV2Required: IRule = {
     // The last `version` line of all ssh blocks decides; a cipher list in any ssh block is the list in use
     const version = sshBlocks.flatMap((ssh) => kidsOf(tree, ssh).filter((c) => wordOf(c) === 'version')).pop();
     if (version && /^version\s+1(-2)?$/i.test(keyOf(version))) {
-      findings.push(nfail('NOKIA-MGMT-002', version, 'error', 'SSH version 1 is enabled. SSHv1 is insecure and must be disabled.'));
+      findings.push(nfail('NOKIA-MGMT-002', version, 'error', 'SSH version 1 is enabled. SSHv1 is insecure and must be disabled.', context));
     }
     const lists = sshBlocks.flatMap((ssh) => kidsOf(tree, ssh).filter((c) => /^server-cipher-list(-v2)?$/.test(wordOf(c))));
     const firstSsh = sshBlocks[0];
     if (firstSsh && lists.length === 0) {
       findings.push(
-        nfail('NOKIA-MGMT-002', firstSsh, 'warning', `No SSH server cipher list is configured; ${SSH_DEFAULT_LIST}`, true)
+        nfail('NOKIA-MGMT-002', firstSsh, 'warning', `No SSH server cipher list is configured; ${SSH_DEFAULT_LIST}`, context, true)
       );
     }
     for (const list of lists) {
       for (const cipher of kidsOf(tree, list).filter((c) => wordOf(c) === 'cipher')) {
         const name = (/\bname\s+(\S+)/i.exec(keyOf(cipher))?.[1] ?? childValue(tree, cipher, 'name'))?.toLowerCase();
         if (name !== undefined && WEAK_SSH_CIPHERS.has(name)) {
-          findings.push(nfail('NOKIA-MGMT-002', cipher, 'error', `Weak SSH cipher ${name} is in the server cipher list. Remove it.`));
+          findings.push(nfail('NOKIA-MGMT-002', cipher, 'error', `Weak SSH cipher ${name} is in the server cipher list. Remove it.`, context));
         }
       }
     }
@@ -1675,10 +1676,10 @@ export const SshV2Required: IRule = {
       return npass(
         'NOKIA-MGMT-002',
         node,
-        'The SSH server is disabled ("server-admin-state disable" or "server-shutdown"), so no cipher list is in use.'
+        'The SSH server is disabled ("server-admin-state disable" or "server-shutdown"), so no cipher list is in use.', context
       );
     }
-    return npass('NOKIA-MGMT-002', node, 'SSH v2 is configured with appropriate ciphers.');
+    return npass('NOKIA-MGMT-002', node, 'SSH v2 is configured with appropriate ciphers.', context);
   },
 };
 
@@ -1742,15 +1743,15 @@ export const SnmpV3Required: IRule = {
     const tree = treeOf(context, node);
     if (parentWord(tree, node) !== 'snmp') return [];
     const { snmpDisabled, privacy } = docOf(context, node).memo(snmpStateFact);
-    if (snmpDisabled) return npass('NOKIA-MGMT-003', node, 'SNMP agent is disabled.');
+    if (snmpDisabled) return npass('NOKIA-MGMT-003', node, 'SNMP agent is disabled.', context);
     const name = nameOf(node);
     if (!isHashedCommunity(node) && /^(public|private)$/i.test(name)) {
-      return nfail('NOKIA-MGMT-003', node, 'error', `Default SNMP community string "${name}" is configured. Remove it and use SNMPv3.`);
+      return nfail('NOKIA-MGMT-003', node, 'error', `Default SNMP community string "${name}" is configured. Remove it and use SNMPv3.`, context);
     }
     if (!privacy) {
-      return nfail('NOKIA-MGMT-003', node, 'warning', 'SNMPv1/v2c community is configured without SNMPv3 privacy. Configure security-level privacy for auth+encryption.');
+      return nfail('NOKIA-MGMT-003', node, 'warning', 'SNMPv1/v2c community is configured without SNMPv3 privacy. Configure security-level privacy for auth+encryption.', context);
     }
-    return npass('NOKIA-MGMT-003', node, 'SNMP is configured with appropriate security.');
+    return npass('NOKIA-MGMT-003', node, 'SNMP is configured with appropriate security.', context);
   },
 };
 
@@ -1783,23 +1784,23 @@ export const NtpAuthenticationRequired: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const tree = treeOf(context, node);
     if (keyOf(node).toLowerCase() !== 'ntp' || parentWord(tree, node) !== 'time') return [];
-    if (!adminEnabled(tree, node, false)) return npass('NOKIA-MGMT-004', node, 'NTP is not enabled.');
+    if (!adminEnabled(tree, node, false)) return npass('NOKIA-MGMT-004', node, 'NTP is not enabled.', context);
     const findings: RuleResult[] = [];
     for (const child of kidsOf(tree, node)) {
       const text = keyOf(child);
       if (/^(authentication-check\s+false|no\s+authentication-check)$/i.test(text)) {
-        findings.push(nfail('NOKIA-MGMT-004', child, 'warning', 'NTP authentication-check is disabled; unauthenticated NTP packets are accepted.'));
+        findings.push(nfail('NOKIA-MGMT-004', child, 'warning', 'NTP authentication-check is disabled; unauthenticated NTP packets are accepted.', context));
       }
       if (wordOf(child) === 'server') {
         const keyed =
           /\bkey(-id)?\s+\d+/i.test(text) ||
           kidsOf(tree, child).some((k) => ['key-id', 'authentication-keychain'].includes(wordOf(k)));
         if (!keyed) {
-          findings.push(nfail('NOKIA-MGMT-004', child, 'warning', `NTP server ${nameOf(child)} does not use an authentication key.`));
+          findings.push(nfail('NOKIA-MGMT-004', child, 'warning', `NTP server ${nameOf(child)} does not use an authentication key.`, context));
         }
       }
     }
-    return findings.length > 0 ? findings : npass('NOKIA-MGMT-004', node, 'NTP authentication is configured.');
+    return findings.length > 0 ? findings : npass('NOKIA-MGMT-004', node, 'NTP authentication is configured.', context);
   },
 };
 
@@ -1843,11 +1844,11 @@ export const ManagementAccessFilterRequired: IRule = {
         'NOKIA-MGMT-005',
         maf ?? node,
         'warning',
-        'Management access filter is not configured (or has no entries). Restrict management access to authorized sources.',
+        'Management access filter is not configured (or has no entries). Restrict management access to authorized sources.', context,
         maf === undefined
       );
     }
-    return npass('NOKIA-MGMT-005', node, 'Management access filter is configured.');
+    return npass('NOKIA-MGMT-005', node, 'Management access filter is configured.', context);
   },
 };
 
@@ -1883,15 +1884,15 @@ export const OspfAuthenticationRequired: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const tree = treeOf(context, node);
     if (!/^ospf(\s+\d+)?$/i.test(keyOf(node))) return [];
-    if (!adminEnabled(tree, node, false)) return npass('NOKIA-CTRL-001', node, 'OSPF is not enabled.');
+    if (!adminEnabled(tree, node, false)) return npass('NOKIA-CTRL-001', node, 'OSPF is not enabled.', context);
     const interfaces = kidsOf(tree, node)
       .filter((a) => wordOf(a) === 'area')
       .flatMap((a) => kidsOf(tree, a).filter((i) => wordOf(i) === 'interface'));
     const findings = interfaces
       .filter((i) => !/^system$/i.test(nameOf(i)) && !flagSet(tree, i, 'passive') && adminEnabled(tree, i, true))
       .filter((i) => !hasAuthChild(tree, i) && !hasAuthChild(tree, node))
-      .map((i) => nfail('NOKIA-CTRL-001', i, 'warning', `OSPF interface "${nameOf(i)}" has no authentication. Configure an authentication keychain or message-digest key.`));
-    return findings.length > 0 ? findings : npass('NOKIA-CTRL-001', node, 'OSPF interfaces have authentication configured.');
+      .map((i) => nfail('NOKIA-CTRL-001', i, 'warning', `OSPF interface "${nameOf(i)}" has no authentication. Configure an authentication keychain or message-digest key.`, context));
+    return findings.length > 0 ? findings : npass('NOKIA-CTRL-001', node, 'OSPF interfaces have authentication configured.', context);
   },
 };
 
@@ -1906,13 +1907,13 @@ const instanceAuthCheck = (
 ) => (node: ConfigNode, context: Context): RuleCheckResult => {
   const tree = treeOf(context, node);
   if (!pattern.test(keyOf(node))) return [];
-  if (!adminEnabled(tree, node, defaultEnabled)) return npass(ruleId, node, `${protocol} is not enabled.`);
-  if (applies && !applies(tree, node)) return npass(ruleId, node, `${protocol} has no sessions configured.`);
+  if (!adminEnabled(tree, node, defaultEnabled)) return npass(ruleId, node, `${protocol} is not enabled.`, context);
+  if (applies && !applies(tree, node)) return npass(ruleId, node, `${protocol} has no sessions configured.`, context);
   const words = new Set([...AUTH_WORDS, ...extraWords]);
   if (!descendantsOf(tree, node).some((n) => words.has(wordOf(n)))) {
-    return nfail(ruleId, node, 'warning', `${protocol} is enabled without authentication. Configure an authentication key or keychain.`);
+    return nfail(ruleId, node, 'warning', `${protocol} is enabled without authentication. Configure an authentication key or keychain.`, context);
   }
-  return npass(ruleId, node, `${protocol} authentication is configured.`);
+  return npass(ruleId, node, `${protocol} authentication is configured.`, context);
 };
 
 /**
@@ -1995,12 +1996,12 @@ export const RsvpAuthenticationRequired: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const tree = treeOf(context, node);
     if (keyOf(node).toLowerCase() !== 'rsvp') return [];
-    if (!adminEnabled(tree, node, false)) return npass('NOKIA-CTRL-004', node, 'RSVP is not enabled.');
+    if (!adminEnabled(tree, node, false)) return npass('NOKIA-CTRL-004', node, 'RSVP is not enabled.', context);
     const findings = kidsOf(tree, node)
       .filter((i) => wordOf(i) === 'interface' && !/^system$/i.test(nameOf(i)) && adminEnabled(tree, i, true))
       .filter((i) => !hasAuthChild(tree, i))
-      .map((i) => nfail('NOKIA-CTRL-004', i, 'warning', `RSVP interface "${nameOf(i)}" has no authentication. Configure an authentication key or keychain.`));
-    return findings.length > 0 ? findings : npass('NOKIA-CTRL-004', node, 'RSVP interfaces have authentication configured.');
+      .map((i) => nfail('NOKIA-CTRL-004', i, 'warning', `RSVP interface "${nameOf(i)}" has no authentication. Configure an authentication key or keychain.`, context));
+    return findings.length > 0 ? findings : npass('NOKIA-CTRL-004', node, 'RSVP interfaces have authentication configured.', context);
   },
 };
 
@@ -2066,18 +2067,18 @@ const isExternalNeighbor = (tree: IndentTree, bgp: ConfigNode, neighbor: BgpNeig
 
 const perNeighbor = (
   ruleId: string,
-  judge: (tree: IndentTree, bgp: ConfigNode, neighbor: BgpNeighbor) => RuleResult | undefined,
+  judge: (tree: IndentTree, bgp: ConfigNode, neighbor: BgpNeighbor, context: Context) => RuleResult | undefined,
   passMessage: string
 ) => (node: ConfigNode, context: Context): RuleCheckResult => {
   const tree = treeOf(context, node);
   if (!isBgpInstance(tree, node)) return [];
-  if (!adminEnabled(tree, node, true)) return npass(ruleId, node, 'BGP is not enabled.');
+  if (!adminEnabled(tree, node, true)) return npass(ruleId, node, 'BGP is not enabled.', context);
   // A shut-down neighbor, or one in a shut-down group, has no session.
   const findings = bgpNeighborsOf(tree, node)
     .filter((n) => adminEnabled(tree, n.node, true) && (!n.group || adminEnabled(tree, n.group, true)))
-    .map((n) => judge(tree, node, n))
+    .map((n) => judge(tree, node, n, context))
     .filter((r): r is RuleResult => r !== undefined);
-  return findings.length > 0 ? findings : npass(ruleId, node, passMessage);
+  return findings.length > 0 ? findings : npass(ruleId, node, passMessage, context);
 };
 
 /**
@@ -2097,11 +2098,11 @@ export const BgpGracefulRestartRecommended: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const tree = treeOf(context, node);
     if (!isBgpInstance(tree, node)) return [];
-    if (!adminEnabled(tree, node, true)) return npass('NOKIA-BGP-005', node, 'BGP is not enabled.');
+    if (!adminEnabled(tree, node, true)) return npass('NOKIA-BGP-005', node, 'BGP is not enabled.', context);
     if (!descendantsOf(tree, node).some((n) => wordOf(n) === 'graceful-restart')) {
-      return nfail('NOKIA-BGP-005', node, 'info', 'BGP graceful restart is not configured. Consider enabling for high availability.', true);
+      return nfail('NOKIA-BGP-005', node, 'info', 'BGP graceful restart is not configured. Consider enabling for high availability.', context, true);
     }
-    return npass('NOKIA-BGP-005', node, 'BGP graceful restart is configured.');
+    return npass('NOKIA-BGP-005', node, 'BGP graceful restart is configured.', context);
   },
 };
 
@@ -2131,14 +2132,14 @@ export const BgpAuthenticationRequired: IRule = {
   },
   check: perNeighbor(
     'NOKIA-BGP-006',
-    (tree, bgp, n) => {
+    (tree, bgp, n, context: Context) => {
       if (bgpLevels(bgp, n).some((l) => hasAuthChild(tree, l))) return undefined;
       const external = isExternalNeighbor(tree, bgp, n);
       return nfail(
         'NOKIA-BGP-006',
         n.node,
         external ? 'warning' : 'info',
-        `${external ? 'External' : 'Internal'} BGP neighbor ${n.address} has no authentication at neighbor, group or BGP level.`
+        `${external ? 'External' : 'Internal'} BGP neighbor ${n.address} has no authentication at neighbor, group or BGP level.`, context
       );
     },
     'BGP neighbors have authentication configured.'
@@ -2169,10 +2170,10 @@ export const BgpTtlSecurityRequired: IRule = {
   },
   check: perNeighbor(
     'NOKIA-BGP-007',
-    (tree, bgp, n) => {
+    (tree, bgp, n, context: Context) => {
       if (!isExternalNeighbor(tree, bgp, n)) return undefined;
       if (bgpSetting(tree, bgpLevels(bgp, n).slice(0, 2), 'ttl-security')) return undefined;
-      return nfail('NOKIA-BGP-007', n.node, 'warning', `External BGP neighbor ${n.address} does not have TTL security (GTSM) configured.`);
+      return nfail('NOKIA-BGP-007', n.node, 'warning', `External BGP neighbor ${n.address} does not have TTL security (GTSM) configured.`, context);
     },
     'External BGP neighbors have TTL security configured.'
   ),
@@ -2207,7 +2208,7 @@ export const BgpPrefixFilteringRequired: IRule = {
   },
   check: perNeighbor(
     'NOKIA-BGP-008',
-    (tree, bgp, n) => {
+    (tree, bgp, n, context: Context) => {
       if (!isExternalNeighbor(tree, bgp, n)) return undefined;
       const levels = bgpLevels(bgp, n);
       if (bgpSetting(tree, levels, 'import')) return undefined;
@@ -2216,12 +2217,12 @@ export const BgpPrefixFilteringRequired: IRule = {
         reject !== undefined &&
         (/\bimport\s+false\b/i.test(keyOf(reject)) || kidsOf(tree, reject).some((c) => /^import\s+false$/i.test(keyOf(c))));
       return rejectOff
-        ? nfail('NOKIA-BGP-008', n.node, 'warning', `External BGP neighbor ${n.address} has no import policy and the default reject policy is off: all received prefixes are accepted.`)
+        ? nfail('NOKIA-BGP-008', n.node, 'warning', `External BGP neighbor ${n.address} has no import policy and the default reject policy is off: all received prefixes are accepted.`, context)
         : nfail(
             'NOKIA-BGP-008',
             n.node,
             'info',
-            `External BGP neighbor ${n.address} has no import policy. SR OS 19.5.R1 and later reject its routes by default; earlier releases accept all. Configure an import policy that filters prefixes.`,
+            `External BGP neighbor ${n.address} has no import policy. SR OS 19.5.R1 and later reject its routes by default; earlier releases accept all. Configure an import policy that filters prefixes.`, context,
             true
           );
     },
@@ -2253,10 +2254,10 @@ export const BgpMaxPrefixRequired: IRule = {
   },
   check: perNeighbor(
     'NOKIA-BGP-009',
-    (tree, bgp, n) => {
+    (tree, bgp, n, context: Context) => {
       if (!isExternalNeighbor(tree, bgp, n)) return undefined;
       if (bgpSetting(tree, bgpLevels(bgp, n).slice(0, 2), 'prefix-limit')) return undefined;
-      return nfail('NOKIA-BGP-009', n.node, 'warning', `External BGP neighbor ${n.address} does not have prefix-limit configured. Protect against route table exhaustion.`);
+      return nfail('NOKIA-BGP-009', n.node, 'warning', `External BGP neighbor ${n.address} does not have prefix-limit configured. Protect against route table exhaustion.`, context);
     },
     'External BGP neighbors have prefix limits.'
   ),
@@ -2296,12 +2297,12 @@ export const CpmFilterRequired: IRule = {
     if (!isSystemSecurity(tree, node)) return [];
     const cpm = childWithWord(tree, node, 'cpm-filter');
     if (!cpm) {
-      return nfail('NOKIA-CPM-001', node, 'warning', 'CPM filter is not configured. Protect the control plane from unauthorized access.', true);
+      return nfail('NOKIA-CPM-001', node, 'warning', 'CPM filter is not configured. Protect the control plane from unauthorized access.', context, true);
     }
     if (!kidsOf(tree, cpm).some((f) => FILTER_WORDS.has(wordOf(f)) && filterEffective(tree, f, false))) {
-      return nfail('NOKIA-CPM-001', cpm, 'warning', 'CPM filter has no enabled filter with entries (a CPM filter is disabled by default).');
+      return nfail('NOKIA-CPM-001', cpm, 'warning', 'CPM filter has no enabled filter with entries (a CPM filter is disabled by default).', context);
     }
-    return npass('NOKIA-CPM-001', node, 'CPM filter is configured.');
+    return npass('NOKIA-CPM-001', node, 'CPM filter is configured.', context);
   },
 };
 
@@ -2331,12 +2332,12 @@ export const CpmFilterDefaultDrop: IRule = {
     if (keyOf(node).toLowerCase() !== 'cpm-filter') return [];
     const action = childWithWord(tree, node, 'default-action');
     if (action && /^default-action\s+drop$/i.test(keyOf(action))) {
-      return npass('NOKIA-CPM-003', node, 'CPM filter has default-action drop configured.');
+      return npass('NOKIA-CPM-003', node, 'CPM filter has default-action drop configured.', context);
     }
     if (action) {
-      return nfail('NOKIA-CPM-003', action, 'warning', 'CPM filter default-action is accept. Configure an explicit deny-all policy (default-action drop).');
+      return nfail('NOKIA-CPM-003', action, 'warning', 'CPM filter default-action is accept. Configure an explicit deny-all policy (default-action drop).', context);
     }
-    return nfail('NOKIA-CPM-003', node, 'warning', 'CPM filter has no default-action, so the default (accept) applies. Configure default-action drop.', true);
+    return nfail('NOKIA-CPM-003', node, 'warning', 'CPM filter has no default-action, so the default (accept) applies. Configure default-action drop.', context, true);
   },
 };
 
@@ -2372,9 +2373,9 @@ export const ProtocolProtectionRecommended: IRule = {
     const tree = treeOf(context, node);
     if (!isTransitInterface(tree, node)) return [];
     if (!childWithWord(tree, node, 'cpu-protection')) {
-      return nfail('NOKIA-CPM-002', node, 'info', `Interface "${nameOf(node)}" has no CPU protection policy. Consider applying cpu-protection.`);
+      return nfail('NOKIA-CPM-002', node, 'info', `Interface "${nameOf(node)}" has no CPU protection policy. Consider applying cpu-protection.`, context);
     }
-    return npass('NOKIA-CPM-002', node, `Interface "${nameOf(node)}" has a CPU protection policy.`);
+    return npass('NOKIA-CPM-002', node, `Interface "${nameOf(node)}" has a CPU protection policy.`, context);
   },
 };
 
@@ -2407,9 +2408,9 @@ export const IpFilterRequired: IRule = {
       ingress !== undefined &&
       descendantsOf(tree, ingress).some((n) => /^filter\s+ipv?6?\s+\S/i.test(keyOf(n)) || (/^ipv?6?\s+\S/i.test(keyOf(n)) && parentWord(tree, n) === 'filter'));
     if (!filtered) {
-      return nfail('NOKIA-DATA-001', node, 'info', `Interface "${nameOf(node)}" does not have an ingress IP filter. Consider adding ACLs for traffic filtering.`);
+      return nfail('NOKIA-DATA-001', node, 'info', `Interface "${nameOf(node)}" does not have an ingress IP filter. Consider adding ACLs for traffic filtering.`, context);
     }
-    return npass('NOKIA-DATA-001', node, `Interface "${nameOf(node)}" has an ingress IP filter.`);
+    return npass('NOKIA-DATA-001', node, `Interface "${nameOf(node)}" has an ingress IP filter.`, context);
   },
 };
 
@@ -2438,9 +2439,9 @@ export const UrpfRequired: IRule = {
     const tree = treeOf(context, node);
     if (!isTransitInterface(tree, node)) return [];
     if (!descendantsOf(tree, node).some((n) => wordOf(n) === 'urpf-check')) {
-      return nfail('NOKIA-URPF-001', node, 'info', `Interface "${nameOf(node)}" does not have uRPF configured. Consider enabling for anti-spoofing.`);
+      return nfail('NOKIA-URPF-001', node, 'info', `Interface "${nameOf(node)}" does not have uRPF configured. Consider enabling for anti-spoofing.`, context);
     }
-    return npass('NOKIA-URPF-001', node, `Interface "${nameOf(node)}" has uRPF enabled.`);
+    return npass('NOKIA-URPF-001', node, `Interface "${nameOf(node)}" has uRPF enabled.`, context);
   },
 };
 
@@ -2476,9 +2477,9 @@ export const VprnIsolationRequired: IRule = {
       ['vrf-target', 'vrf-import', 'vrf-export'].some((w) => words.has(w)) ? '' : 'vrf-target',
     ].filter(Boolean);
     if (missing.length > 0) {
-      return nfail('NOKIA-VPRN-001', node, 'warning', `VPRN ${nameOf(node)} does not have ${missing.join(' or ')} configured.`);
+      return nfail('NOKIA-VPRN-001', node, 'warning', `VPRN ${nameOf(node)} does not have ${missing.join(' or ')} configured.`, context);
     }
-    return npass('NOKIA-VPRN-001', node, `VPRN ${nameOf(node)} has proper isolation configured.`);
+    return npass('NOKIA-VPRN-001', node, `VPRN ${nameOf(node)} has proper isolation configured.`, context);
   },
 };
 
@@ -2501,9 +2502,9 @@ export const VprnGrtLeakingWarning: IRule = {
     if (!isVprnService(tree, node)) return [];
     const leaking = descendantsOf(tree, node).find((n) => wordOf(n) === 'grt-leaking');
     if (leaking && !descendantsOf(tree, leaking).some((n) => wordOf(n) === 'export-grt')) {
-      return nfail('NOKIA-VPRN-002', leaking, 'info', `VPRN ${nameOf(node)} leaks routes to/from the GRT without an export-grt policy. Ensure policy controls are in place.`);
+      return nfail('NOKIA-VPRN-002', leaking, 'info', `VPRN ${nameOf(node)} leaks routes to/from the GRT without an export-grt policy. Ensure policy controls are in place.`, context);
     }
-    return npass('NOKIA-VPRN-002', node, `VPRN ${nameOf(node)} has no uncontrolled GRT leaking.`);
+    return npass('NOKIA-VPRN-002', node, `VPRN ${nameOf(node)} has no uncontrolled GRT leaking.`, context);
   },
 };
 
@@ -2532,11 +2533,11 @@ export const McLagAuthenticationRequired: IRule = {
     const tree = treeOf(context, node);
     if (parentWord(tree, node) !== 'multi-chassis') return [];
     // MD-CLI default: admin-state disable.
-    if (!adminEnabled(tree, node, false)) return npass('NOKIA-HA-001', node, 'Multi-chassis peer is disabled.');
+    if (!adminEnabled(tree, node, false)) return npass('NOKIA-HA-001', node, 'Multi-chassis peer is disabled.', context);
     if (!childWithWord(tree, node, 'authentication-key')) {
-      return nfail('NOKIA-HA-001', node, 'warning', `Multi-chassis peer ${nameOf(node)} does not have authentication configured. Configure authentication-key.`);
+      return nfail('NOKIA-HA-001', node, 'warning', `Multi-chassis peer ${nameOf(node)} does not have authentication configured. Configure authentication-key.`, context);
     }
-    return npass('NOKIA-HA-001', node, 'Multi-chassis peer authentication is configured.');
+    return npass('NOKIA-HA-001', node, 'Multi-chassis peer authentication is configured.', context);
   },
 };
 
@@ -2557,14 +2558,14 @@ export const BfdRecommended: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const tree = treeOf(context, node);
     if (!isBgpInstance(tree, node)) return [];
-    if (!adminEnabled(tree, node, true)) return npass('NOKIA-HA-002', node, 'BGP is not enabled.');
+    if (!adminEnabled(tree, node, true)) return npass('NOKIA-HA-002', node, 'BGP is not enabled.', context);
     const bfd = descendantsOf(tree, node).some(
       (n) => wordOf(n) === 'bfd-enable' || (wordOf(n) === 'bfd-liveness' && !/\sfalse$/i.test(keyOf(n)))
     );
     if (!bfd) {
-      return nfail('NOKIA-HA-002', node, 'info', 'BFD is not configured for BGP. Consider enabling for fast failure detection.', true);
+      return nfail('NOKIA-HA-002', node, 'info', 'BFD is not configured for BGP. Consider enabling for fast failure detection.', context, true);
     }
-    return npass('NOKIA-HA-002', node, 'BFD is configured for BGP.');
+    return npass('NOKIA-HA-002', node, 'BFD is configured for BGP.', context);
   },
 };
 
@@ -2576,8 +2577,8 @@ const logBlockCheck = (ruleId: string, words: readonly string[], missing: string
   (node: ConfigNode, context: Context): RuleCheckResult => {
     const tree = treeOf(context, node);
     if (!isLogBlock(tree, node)) return [];
-    if (!kidsOf(tree, node).some((c) => words.includes(wordOf(c)))) return nfail(ruleId, node, 'info', missing, true);
-    return npass(ruleId, node, present);
+    if (!kidsOf(tree, node).some((c) => words.includes(wordOf(c)))) return nfail(ruleId, node, 'info', missing, context, true);
+    return npass(ruleId, node, present, context);
   };
 
 /**
@@ -2661,11 +2662,11 @@ export const LagLacpRequired: IRule = {
     if (kidsOf(tree, node).length === 0) return [];
     const lagId = nameOf(node);
     // MD-CLI default: admin-state disable.
-    if (!adminEnabled(tree, node, false)) return npass('NOKIA-LAG-003', node, 'LAG is disabled.');
+    if (!adminEnabled(tree, node, false)) return npass('NOKIA-LAG-003', node, 'LAG is disabled.', context);
     if (!childWithWord(tree, node, 'lacp')) {
-      return nfail('NOKIA-LAG-003', node, 'warning', `LAG ${lagId} does not have LACP configured (static LAG).`);
+      return nfail('NOKIA-LAG-003', node, 'warning', `LAG ${lagId} does not have LACP configured (static LAG).`, context);
     }
-    return npass('NOKIA-LAG-003', node, `LAG ${lagId} has LACP configured.`);
+    return npass('NOKIA-LAG-003', node, `LAG ${lagId} has LACP configured.`, context);
   },
 };
 
