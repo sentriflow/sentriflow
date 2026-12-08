@@ -12,8 +12,9 @@
  *   W   `maskSecretWords` of the same lines
  *   S   the same lines with the spans of `secretSpans` masked
  *   O   the same lines masked from `secretValueOffset` to their end
- *   M   the message of every result of `scan()` (every rule that applies to the vendor, and three probe rules
- *       that echo a node's id and words, its last word, and its children's ids)
+ *   M   the message and remediation of every result of `scan()` (every rule that applies to the vendor, and
+ *       probe rules that echo a node's id and words, its last word and its children's ids, and one that
+ *       quotes a node's id in its remediation alone)
  *   N   the node id of every result
  *   Z0  `sanitizeConfig` with `keepText` false, line by line; Z1 the same with `keepText` true
  *   F   the text the SARIF builder hashes into each failed result's `primaryLocationLineHash`, from the
@@ -176,10 +177,24 @@ const probe = (id: string, message: (node: ConfigNode) => string | null): IRule 
   },
 });
 
+/**
+ * A rule that masks its own node id and message and quotes the node's line in its remediation only, as a
+ * rule that masks what it prints but not its advice would: the remediation is masked alone.
+ */
+const REMEDIATION_PROBE: IRule = {
+  id: 'MASK-PROBE-REMEDIATION',
+  metadata: { level: 'warning', obu: 'mask-paths', owner: 'mask-paths' },
+  check: (node) =>
+    node.params.length < 2
+      ? { passed: true, message: '', ruleId: 'MASK-PROBE-REMEDIATION', nodeId: node.type, level: 'warning', loc: node.loc }
+      : { passed: false, message: 'Store the value as a secret.', remediation: `Replace "${node.id}".`, ruleId: 'MASK-PROBE-REMEDIATION', nodeId: node.type, level: 'warning', loc: node.loc },
+};
+
 export const PROBE_RULES: readonly IRule[] = [
   probe('MASK-PROBE-ID', (node) => `${node.id} [${node.params.join('|')}]`),
   probe('MASK-PROBE-LAST', (node) => node.params[node.params.length - 1] ?? null),
   probe('MASK-PROBE-CHILDREN', (node) => (node.children.length > 0 ? node.children.map((c) => c.id).join('; ') : null)),
+  REMEDIATION_PROBE,
 ];
 
 // ---------------------------------------------------------------------------
@@ -502,9 +517,10 @@ async function compareFile(tally: Tally, base: PathEngine, head: PathEngine, fil
     const ho = h.lines.get(index) ?? lineOutputs(head, line, {});
     for (const path of ['T', 'W', 'S', 'O'] as const) if (paths.has(path)) tally.pair(file.key, index + 1, path, bo[path], ho[path], mask);
   }
+  // a message is read with its remediation, which is masked as the message is
   const keyed = (out: FileOutputs, field: 'message' | 'nodeId'): Keyed => {
     const keys = resultKeys(out.results);
-    return out.results.map((r, i) => ({ k: keys[i] ?? '', line: r.loc?.startLine ?? -1, text: String(r[field]) }));
+    return out.results.map((r, i) => ({ k: keys[i] ?? '', line: r.loc?.startLine ?? -1, text: field === 'message' ? `${r.message}\n${r.remediation ?? ''}` : String(r.nodeId) }));
   };
   if (paths.has('M')) compareKeyed(tally, file.key, 'M', keyed(b, 'message'), keyed(h, 'message'), mask);
   if (paths.has('N')) compareKeyed(tally, file.key, 'N', keyed(b, 'nodeId'), keyed(h, 'nodeId'), mask);

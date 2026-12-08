@@ -132,6 +132,11 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('paloalto-panos', 'set mgt-config users admin phash -AQ=={S}'),
     shape('mikrotik-routeros', "/user add name=admin comment=SFsfo'neil password={S} x' group=full"),
     shape('arista-eos', 'username admin secret 0x{S}'),
+    // a word after a privacy word with no algorithm that starts a value of its own: that value is its own
+    shape('cisco-ios', 'snmp-server user u1 g v3 auth md5 {S} priv community {t2}\nsnmp-server user u2 g v3 auth md5 {S2}'),
+    shape('extreme-exos', 'configure snmpv3 add user u1 authentication md5 {S} privacy passphrase {t2}\nconfigure snmpv3 add user u2 authentication md5 {S2}'),
+    // an EXOS community after its access word
+    shape('extreme-exos', 'configure snmp add community readonly {t}\nconfigure snmp add community readwrite encrypted "{S2}"\nconfigure snmp add community readonly {S}'),
   ],
   // astral characters before, inside and after a secret; a control character inside a surrogate pair
   surrogate: [
@@ -307,6 +312,18 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
  *   repeated on a line of its own. The sanitiser replaces the blob and the value in it as one, and still
  *   replaces the repeat; the repeat stands outside every span, so the other paths show it at every
  *   version, by design.
+ * - `banner-quoted-word`: banner text quoted over lines on a platform with no banner block, with a quoted
+ *   word on a later line. The text is free text (every path but the sanitiser shows it at every version);
+ *   the sanitiser's default mode replaces all of it.
+ * - `marker-on-close`: a Junos `## SECRET-DATA` marker on the line that closes a value quoted over lines,
+ *   after a name holding a quote inside a word, or on a line a value runs on to (a `\` at the end of the
+ *   line above). The sanitiser replaces the value before the marker; the line read alone shows it at every
+ *   version.
+ * - `short-first-word`, `indented-top-level`, `community-named-community`, `id-only-value`: a value whose
+ *   first word has one or two characters, an indented line the parser leaves at the top level, a community
+ *   named like its keyword in an SNMP section, and a value only the node id reads (after a Unicode line
+ *   separator). Words after a value that read as options, and values only a reading in context, alone or
+ *   of the node id finds, show on the line paths at every version; the SARIF fingerprint hides them.
  */
 const DIFFERENTIAL_SHAPES: ReadonlyArray<readonly [family: string, shape: Shape]> = [
   ['url-in-value', shape('mikrotik-routeros', '/tool fetch password=ftp://u:{S}@h/ comment={S}')],
@@ -321,6 +338,18 @@ const DIFFERENTIAL_SHAPES: ReadonlyArray<readonly [family: string, shape: Shape]
   ['blob-before-element', shape('paloalto-panos', '<config>\n  <x>$9$AbCd/efgH<phash>{S}</phash></x>\n  <y>{S}</y>\n</config>')],
   ['blob-before-element', shape('cisco-ios', 'x $9$AbCd/efgH<password>{S}</password>-ftp://u:{S2}@h/x\nlogging host {S}\nlogging host {S2}')],
   ['blob-before-element', shape('cisco-ios', 'archive\n path $9$AbCd/efgH-ftp://u:{S}@192.0.2.1/cfg\nlogging host {S}')],
+  ['banner-quoted-word', shape('vyos', 'set system login banner pre-login "Authorized users only.\nContact "NOC" at {S} ext {t}"')],
+  ['banner-quoted-word', shape('nokia-sros', 'banner motd "Authorized users only.\nContact "NOC" {S}"')],
+  ['banner-quoted-word', shape('extreme-voss', 'banner "Authorized users only.\nContact "NOC" {S}"')],
+  ['marker-on-close', shape('juniper-junos', `set snmp v3 usm local-engine user o'neil authentication-sha authentication-password "{S2}\n<![CDATA[x]]> secret "{S}"; ## SECRET-DATA`)],
+  ['marker-on-close', shape('juniper-junos', 'set system login user 19" authentication plain-text-password-value "{S2}\n19" {S}"; ## SECRET-DATA')],
+  ['marker-on-close', shape('arista-eos', 'username u1 secret 0 "{S2}\nend of text" quit secret 0 \'{t2} \\\ncommunity {S} ## SECRET-DATA')],
+  ['short-first-word', shape('cisco-ios', 'username admin password 0 my {t} {t2}')],
+  ['short-first-word', shape('cisco-ios', 'key chain K\n key 1\n  key-string 0 xy {t}')],
+  ['short-first-word', shape('huawei-vrp', 'aaa\n local-user admin password cipher ab {t}')],
+  ['indented-top-level', shape('aruba-aosswitch', 'local-engine\n community public\n    password {S} {t}')],
+  ['community-named-community', shape('juniper-junos', 'snmp {\n    community community "{S}" {\n        authorization read-only;\n    }\n}')],
+  ['id-only-value', shape('cisco-nxos', 'line console\npassword {S}\nexec-timeout 5\nsnmp-server user ops network-admin auth md5 \u2028 {t} priv {t2} localizedkey\nsnmp-server user u2 network-admin auth md5 {S2}')],
 ];
 
 /** `count` differential-only cases from `seed`, round robin over their shapes: the family, the text and the vendor it is read as. */
@@ -331,7 +360,13 @@ export function* differentialCases(seed: number, count: number): Generator<{ fam
     if (!family || !chosen) return;
     const first = secretFrom(random);
     const second = secretFrom(random);
-    yield { family, vendor: chosen.parseAs ?? chosen.vendor, text: `${chosen.text.replaceAll('{S2}', second).replaceAll('{S}', first)}\n` };
+    // `{t}` and `{t2}`: the nine characters after `Sx`, in lower case, as in the planted cases
+    const text = chosen.text
+      .replaceAll('{t2}', second.slice(2).toLowerCase())
+      .replaceAll('{t}', first.slice(2).toLowerCase())
+      .replaceAll('{S2}', second)
+      .replaceAll('{S}', first);
+    yield { family, vendor: chosen.parseAs ?? chosen.vendor, text: `${text}\n` };
   }
 }
 
