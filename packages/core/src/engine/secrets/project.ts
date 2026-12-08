@@ -61,6 +61,8 @@ export const maskUrls = (text: string): string =>
  */
 export const maskMessage = (value: string, pieces: ReadonlySet<string>, quoted?: ReadonlySet<string>): string => {
   const text = maskUrls(value);
+  // most messages hold no secret word and no pattern
+  if (pieces.size === 0 && (quoted === undefined || quoted.size === 0) && !BLOB_HINT.test(text) && !text.includes('</')) return text;
   const hidden = new Uint8Array(text.length);
   let any = quoted !== undefined && quoted.size > 0 && hideQuotedPieces(text, quoted, hidden);
   for (const [a, b] of pieceSpans(text, pieces)) {
