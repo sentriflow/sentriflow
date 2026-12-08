@@ -22,9 +22,9 @@ export interface SecretLineContext {
   nested?: boolean;
   /**
    * All of the line is part of another secret's value (below a bare secret keyword, `secret {` >
-   * `<value>;`, or cut from the line of a secret's value): where no keyword of the line's own is read,
-   * each of its words is a secret, and a default community name in it is masked like any other word
-   * (`set snmp community public community private` > `community ****`).
+   * `<value>;`, or cut from the line of a secret's value): each of its words is a secret, beside a value
+   * of a keyword of the line's own too (`<value> { password <v2>; }`), and a default community name in
+   * it is masked like any other word (`set snmp community public community private` > `community ****`).
    */
   whole?: boolean;
   /**
@@ -100,6 +100,24 @@ const isPasswordPolicy = (tokens: readonly Token[], i: number): boolean => {
 /** An authentication or privacy algorithm named without quotes. */
 const isAlgorithm = (token: Token | undefined): boolean =>
   token !== undefined && !token.quoted && (AUTH_ALGORITHMS.has(token.word) || PRIV_ALGORITHMS.has(token.word));
+
+/**
+ * The key after a `hex` marker at `at` (EXOS `authentication md5 hex <v>`), -1 when `at` is no such marker.
+ * The marker is read as the value, as before, and the key is a value too (`LineScan.also`).
+ */
+const keyAfterHex = (tokens: readonly Token[], at: number): number => {
+  const token = tokens[at];
+  return token !== undefined && !token.quoted && token.word === 'hex' && at + 1 < tokens.length ? at + 1 : -1;
+};
+
+/** An SNMPv3 authentication key before token `i`: `auth <algorithm>` or `authentication [hash] <algorithm>`, unquoted. */
+const hasAuthBefore = (tokens: readonly Token[], i: number): boolean =>
+  tokens.some((t, j) => {
+    if (j >= i || t.quoted || (t.word !== 'auth' && t.word !== 'authentication')) return false;
+    const next = tokens[j + 1];
+    const algorithm = t.word === 'authentication' && next?.word === 'hash' ? tokens[j + 2] : next;
+    return algorithm !== undefined && !algorithm.quoted && AUTH_ALGORITHMS.has(algorithm.word);
+  });
 
 /**
  * Index of the token where the secret value starts, after the keyword at
@@ -190,9 +208,14 @@ const valueAfter = (scan: LineScan, i: number): number => {
   } else if (word === 'auth') {
     if (!AUTH_ALGORITHMS.has(nextWord)) return -1;
     from = i + 2;
-  } else if (word === 'priv') {
-    if (!PRIV_ALGORITHMS.has(nextWord)) return -1;
-    from = i + 2;
+    also = keyAfterHex(tokens, from);
+  } else if (word === 'priv' || word === 'privacy') {
+    // `priv aes 128 <v>`, EXOS `privacy des hex <v>`; with no algorithm (DES) when an authentication key
+    // comes before it: NX-OS `auth md5 <v> priv <v>`, EXOS `authentication md5 <v> privacy [hex] <v>`
+    if (PRIV_ALGORITHMS.has(nextWord)) from = i + 2;
+    else if (hasAuthBefore(tokens, i)) from = i + 1;
+    else return -1;
+    also = keyAfterHex(tokens, from);
   } else if (word === 'authentication') {
     if (tokens.some((t) => t.word === 'key-chain' || t.word === 'keychain')) return -1;
     if (FHRP.has(first) || (first === 'ip' && tokens[1]?.word === 'nhrp')) {
@@ -208,12 +231,9 @@ const valueAfter = (scan: LineScan, i: number): number => {
       if (tokens[a]?.word === 'hash') a += 1;
       if (!AUTH_ALGORITHMS.has(tokens[a]?.word ?? '')) return -1;
       from = a + 1;
+      also = keyAfterHex(tokens, from);
       if (isNumber(tokens[from]?.word ?? '') && from + 1 < tokens.length) from += 1;
     }
-  } else if (word === 'privacy') {
-    // EXOS `privacy aes 128 <v>`
-    if (!PRIV_ALGORITHMS.has(nextWord)) return -1;
-    from = i + 2;
   } else if (isModeWord(word)) {
     if (MODES_WITHOUT_SECRET.has(nextWord)) return -1;
     // VRP `authentication-mode sha` (end of line) or `authentication-mode md5 privacy-mode des56`: only an algorithm
@@ -1039,12 +1059,15 @@ const lexerReading = (line: string): Reading[] => [{ text: line, everyQuote: fal
  * The secrets of a line in the given readings: the spans of what any reading finds, and the earliest
  * place a reading masks to the end of the line from. `firstOnly`: what masking to the end of the line
  * needs, the spans before `from` (no keyword value's span is looked for: each starts at `from` or after
- * it). `whole`: where a reading finds no keyword of the line's own, each word is a secret.
+ * it). `whole`: where a reading finds no keyword of the line's own, each word is a secret; with
+ * `context.whole`, also where one does (`<v> { password <v2>; }` below a bare secret keyword).
  */
 const secretsIn = (line: string, context: SecretLineContext, readings: readonly Reading[], firstOnly: boolean, whole: boolean): LineSecrets => {
   const found = readings.map((reading) => readingSecrets(line, reading, context, firstOnly || reading.fromOnly !== undefined));
   // the views of the line (`Reading.view`) find what the line's own readings do, or less
-  const all = whole && found.some((r, i) => !r.any && readings[i]?.view !== true && readings[i]?.fromOnly === undefined);
+  // a line all of which is part of another value (`context.whole`) masks the words beside its own values too
+  const beside = context.whole === true;
+  const all = whole && found.some((r, i) => (beside || !r.any) && readings[i]?.view !== true && readings[i]?.fromOnly === undefined);
   const rest = all ? wholeSpans(line) : [];
   // `joinSpans` joins the spans of readings that overlap
   const values =
@@ -1170,7 +1193,8 @@ export interface LineSecrets {
  * reading finds is a secret. `context` as for `maskSecretText`. `firstOnly`: only what masking from
  * `from` to the end of the line needs (the spans before `from`, and `from`). `whole`: a reading that
  * finds no value of the line's own reads each word as a secret, as `context.whole` does (which also
- * masks a default community name); a node's source line is read so, in its own context.
+ * masks a default community name, and the words beside a value of the line's own); a node's source line
+ * is read so, in its own context.
  */
 export const lineSecrets = (line: string, context: SecretLineContext = {}, firstOnly = false, whole = context.whole === true): LineSecrets =>
   !whole && context.snmp !== true && !mayHoldSecret(line) ? { spans: [], from: -1 } : secretsIn(line, context, readingsOf(line, context), firstOnly, whole);

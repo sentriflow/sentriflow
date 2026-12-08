@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The config sanitiser masks secrets in a statement written after a banner's closing delimiter on the same line, for `^C` and one-character delimiters, with or without kept text.
 
+### Security
+
+- A Junos value below a bare `secret` keyword is masked on a line that also opens a section, closes one, or is joined to the next by a lone carriage return, and the secret index's masked line also hides a value that a statement on the line reads as a line password (a VyOS `set … password <v>` line). An SNMPv3 privacy key with no algorithm after an authentication key is a value, also behind `hex` (NX-OS `auth md5 <a> priv <p>`, EXOS `authentication md5 [hex] <a> privacy [hex] <p>`). Before this, these values could show in masked output, the configuration sanitiser and SARIF fingerprints.
+
 ## [0.18.0] - 2026-12-07
 
 ### Breaking

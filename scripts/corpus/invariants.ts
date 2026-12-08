@@ -353,12 +353,16 @@ const piecesOf = (text: string): string[] => text.split(PIECE_SEPARATORS).filter
 
 /**
  * How often each piece of `text` is shown. The mask is a separator too: what is left of a piece around it
- * is shown (`Exa****` shows `Exa`), so a masker that keeps part of a secret shows that part.
+ * is shown (`Exa****` shows `Exa`), so a masker that keeps part of a secret shows that part. So is `|`,
+ * which joins a node's words in one piece of a message (`[a|****|priv|b]`): masking a second word there
+ * leaves the same words shown, not a new piece `|priv|`.
  */
 export const shownPieces = (text: string, mask: string): Map<string, number> => {
   const counts = new Map<string, number>();
   for (const piece of piecesOf(text)) {
-    for (const part of piece.split(mask)) if (part !== '') counts.set(part, (counts.get(part) ?? 0) + 1);
+    for (const part of piece.split(mask)) {
+      for (const word of part.split('|')) if (word !== '') counts.set(word, (counts.get(word) ?? 0) + 1);
+    }
   }
   return counts;
 };
