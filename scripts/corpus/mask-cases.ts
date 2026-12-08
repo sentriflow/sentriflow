@@ -60,6 +60,8 @@ export const DEFAULT_COMMUNITIES: readonly string[] = ['public', 'PRIVATE'];
 const ASTRAL = ['\u{10000}', '\u{1F511}'];
 /** A control character between the two halves of a surrogate pair. */
 const SPLIT_PAIR = '\uD83D\u0007\uDE00';
+/** Unicode spaces: no-break, em, ideographic, line separator, zero-width no-break. */
+const UNICODE_SPACES = [' ', ' ', '　', ' ', '﻿'];
 
 const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
   // user, SNMP, BGP and IKE lines whose secret came after a name holding a quote inside a word
@@ -148,6 +150,8 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} "Sx1 key";<b>Gh56Jk</b>'),
     shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} " wpa-psk ";, <x>Gh56Jk</x>'),
     shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} "Sx1 key";xascii'),
+    // the same string glued to the next text by a Unicode space, which separates no words
+    ...UNICODE_SPACES.map((space) => shape('cisco-ios', `snmp-server group g v3 priv\n 5 community=name= {S} "Sx1 key";${space}<b>Gh56Jk</b>`)),
   ],
   // default communities beside look-alikes: the defaults stay shown, the look-alikes are secrets
   // (a default below a bare secret keyword is in `nested-password`)

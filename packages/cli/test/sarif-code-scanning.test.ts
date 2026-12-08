@@ -172,6 +172,12 @@ describe('SARIF Code Scanning readiness', () => {
     expect(where(' 5 community=name= Kk2Pp3Qx name="a b" key', '5 community=****')).toBe('5 community=****');
     expect(where(' 5 community=name= Kk2Pp3Qx "a\\" key "b"', '5 community=****')).toBe('5 community=****');
     expect(where(' 5 community=name= Kk2Pp3Qx `a b` key', '5 community=****')).toBe('5 community=****');
+    // a Unicode space separates no words the masking reads: a string next to one is glued to it
+    for (const space of ['\u00A0', '\u2003', '\u3000', '\u2028', '\uFEFF']) {
+      expect(where(` 5 community=name= Kk2Pp3Qx "Sx1 key";${space}<b>Gh56Jk</b>`, '5 community=****')).toBe('5 community=****');
+      expect(where(` 5 community=name= Kk2Pp3Qx "Sx1 key"${space}<b>Gh56Jk</b>`, '5 community=****')).toBe('5 community=****');
+      expect(where(` 5 community=name= Kk2Pp3Qx${space}"Sx1 key" <b>Gh56Jk</b>`, '5 community=****')).toBe('5 community=****');
+    }
     // a string that stands as a word of its own is read one way: the words masked and the rest kept
     expect(where('    secret "$9$Kk2Pp3Qx"; ## SECRET-DATA', 'secret ****')).toBe('secret "****"; ## ****');
     // a line whose node id is masked from its start, word for word, is a secret whole

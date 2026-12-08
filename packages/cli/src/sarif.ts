@@ -171,11 +171,13 @@ function maskedByAll(raw: string, forms: readonly string[], end: number): string
 
 /**
  * A quoted string that stands as a word of its own: white space or the line's start before it, and after
- * it white space, the line's end, or a `;` that one of those follows. It holds no quote, backtick or
- * backslash. Every reading pairs its quotes alike; a string glued to other text (`name="x"`, `"x";<b>`)
- * may be read another way.
+ * it white space, the line's end, or a `;` that one of those follows. White space is what separates the
+ * words the masking reads (space, tab, line feed, vertical tab, form feed, carriage return); a Unicode
+ * space does not, so a string next to one is glued. It holds no quote, backtick or backslash. Every
+ * reading pairs its quotes alike; a string glued to other text (`name="x"`, `"x";<b>`) may be read
+ * another way.
  */
-const WORD_STRING = /(^|\s)(?:"[^"'`\\]*"|'[^"'`\\]*')(?=\s|$|;(?:\s|$))/g;
+const WORD_STRING = /(^|[ \t\n\v\f\r])(?:"[^"'`\\]*"|'[^"'`\\]*')(?=[ \t\n\v\f\r]|$|;(?:[ \t\n\v\f\r]|$))/g;
 
 /**
  * The reported line as fingerprinted: its secret words masked and the rest
