@@ -33,7 +33,10 @@ const GZIP_BUDGET = 250_000;
 // Raised from 60,000 to 62,500 for 0.19: the sanitiser chunk holds the parser and the secret masker, which
 // grow by design as free text and layout become records the parser keeps and secrets are found once per
 // document; moving the sanitiser's own copies of that reading onto the parser's records gives part back.
-const SANITIZE_GZIP_BUDGET = 62_500;
+// Raised from 62,500 to 64,500 for 0.19: one secret-span finder and the document's free-text and line records
+// both join the sanitiser chunk (about 64,494 B measured once merged); moving the sanitiser onto the
+// document's secret index is meant to give part of this back.
+const SANITIZE_GZIP_BUDGET = 64_500;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
