@@ -9,6 +9,7 @@ import { readFileSync, readdirSync, statSync } from 'fs';
 import { join, relative } from 'path';
 import { ConfigDocument, RuleEngine, SchemaAwareParser, SecretIndex, getVendor, lexLine, secretsOf } from '../src';
 import type { ConfigNode, Context, IRule, RuleResult } from '../src';
+import { countBuiltinWork, expectLinearWork } from './helpers/work-counter';
 
 const SRC = join(import.meta.dir, '..', 'src');
 
@@ -290,6 +291,46 @@ describe('echoed values and sections that list their children', () => {
       const listed = results.find((r) => r.ruleId === 'ECHO-CHILDREN' && r.nodeId === section.id)?.message ?? '';
       expect(listed.split('; ').filter((id) => id.startsWith('password'))).toEqual(section === first ? ['password ****', 'password ****'] : ['password ****']);
     }
+  });
+
+  test('ids that overlap in a message leave no part of a secret shown', () => {
+    // `secret Sx5Tg7Yh2Uj` and the value below a bare `secret` keyword, `Uj Sx6kq8Rr3Tz`, share `Uj`
+    const value = node('Uj Sx6kq8Rr3Tz', 3);
+    const section = node('system', 0, 'section', [node('secret Sx5Tg7Yh2Uj', 1), node('secret', 2, 'section', [value])]);
+    const doc = ConfigDocument.of([section]);
+    const index = SecretIndex.of(doc);
+    expect(index.maskedId(value)).toBe('Uj ****');
+    for (const message of ['secret Sx5Tg7Yh2Uj Sx6kq8Rr3Tz', 'x secret Sx5Tg7Yh2Uj Sx6kq8Rr3Tz y']) {
+      const result: RuleResult = { passed: false, message, ruleId: 'ECHO-MERGED', nodeId: section.id, level: 'warning', loc: section.loc };
+      const masked = index.maskResult(result, section).message;
+      expect({ message, shown: ['Sx5Tg7Yh2Uj', 'Sx6kq8Rr3Tz'].filter((s) => masked.includes(s)) }).toEqual({ message, shown: [] });
+    }
+  });
+
+  test('a listed id that stands inside a word masks that word whole', () => {
+    // SR OS cuts `password } 5` into statements: `5` is a value of its own, and it stands inside the community
+    const text = 'configure {\n    system {\n        security {\n            snmp {\n                community "Sx5Tg7Yh2Uj" {\n                    access-permissions r\n                password\t}\t5\n            }\n        }\n    }\n}\n';
+    const params = echo('ECHO-CHILD-PARAMS', (n) => (n.children.length > 0 ? n.children.map((c) => `"${c.params.join(' ')}"`).join(', ') : null));
+    const results = run(parse('nokia-sros', text), [params]);
+    expect(results.length).toBeGreaterThan(0);
+    for (const r of results) expect({ message: r.message, shown: ['Sx5', 'Tg7Yh2Uj'].some((part) => r.message.includes(part)) }).toEqual({ message: r.message, shown: false });
+  });
+
+  test('masking a listing of the lines below a section is linear in the listing', () => {
+    // ids of a few lengths: the listing is read once per length of id
+    const listing = (n: number) => {
+      const lines = Array.from({ length: n }, (_, i) => node(i % 2 === 0 ? `password Sx${String(i).padStart(9, '0')}` : `exec-timeout ${String(i).padStart(6, '0')} 0`, i + 1));
+      const section = node('line vty 0 4', 0, 'section', lines);
+      const index = SecretIndex.of(ConfigDocument.of([section]));
+      const result: RuleResult = { passed: false, message: lines.map((l) => l.id).join('; '), ruleId: 'ECHO-CHILDREN', nodeId: section.id, level: 'warning', loc: section.loc };
+      return { index, section, lines, result };
+    };
+    const { index, section, lines, result } = listing(2000);
+    expect(index.maskResult(result, section).message).toBe(lines.map((l) => (l.id.startsWith('password') ? 'password ****' : l.id)).join('; '));
+    expectLinearWork((n) => {
+      const one = listing(n);
+      return countBuiltinWork(() => one.index.maskResult(one.result, one.section)).work;
+    }, 400);
   });
 
   test('a section that is not in the tree lists its children masked', () => {

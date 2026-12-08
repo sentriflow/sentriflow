@@ -8,9 +8,9 @@
 import type { ConfigNode } from '../../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../../constants';
 import type { RuleResult } from '../../types/IRule';
-import { type SecretLineContext, type SecretSpan, addLonePieces, lineSecrets, mayHoldSecret } from './spans';
+import { type SecretLineContext, type SecretSpan, addLonePieces, isSeparatorAt, lineSecrets, mayHoldSecret } from './spans';
 import { isXmlText, readContextOf, readIdContextOf } from './contexts';
-import { maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, spanPieces } from './project';
+import { SECRET_MASK, maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, spanPieces } from './project';
 import { rememberUnmasked } from './results';
 import { asciiLower } from './tokens';
 import type { SecretLines } from './secretIndex';
@@ -36,6 +36,35 @@ const UNLISTED = 65536;
 
 /** Up to this many lines, each id is looked for in the text directly. */
 const SHORT_RUN = 16;
+
+/** The multiplier of the rolling hash `#maskListed` finds ids by. */
+const ROLL = 0x01000193;
+
+/** The rolling hash of `text[at, at + length)`. */
+const rollingHash = (text: string, at: number, length: number): number => {
+  let h = 0;
+  for (let i = at; i < at + length; i++) h = (Math.imul(h, ROLL) + text.charCodeAt(i)) | 0;
+  return h;
+};
+
+/** The length of what `id` and `masked` share at their start, back to before any `*`: where a mask may start. */
+const shownLength = (id: string, masked: string): number => {
+  let n = 0;
+  while (n < id.length && n < masked.length && id.charCodeAt(n) === masked.charCodeAt(n)) n++;
+  while (n > 0 && id.charCodeAt(n - 1) === 42) n--;
+  return n;
+};
+
+/** Where an id stands in a text: its range and the id, and what of the range its masked id masks. */
+interface Listed {
+  start: number;
+  end: number;
+  id: string;
+  /** Where the mask starts, when the id masks anything. */
+  from?: number;
+  /** The range reaches past the id over the word it stands in, which is masked whole. */
+  whole?: boolean;
+}
 
 /**
  * The hashes of the three-character runs of the text `#maskListed` reads: a hash is in it when its slot
@@ -214,21 +243,30 @@ export class SecretMasks {
 
   /**
    * `value` with the id of each line below `node` that it holds replaced by that line's masked node id
-   * (`maskedId`): a message that lists the ids of a section's lines. The longest ids go first, so an id
-   * inside another one masks no part of it. `run`: where those lines stand in the walk (`#runOf`).
+   * (`maskedId`): a message that lists the ids of a section's lines. `run`: where those lines stand in the walk
+   * (`#runOf`). Every place each id stands is found first, then the text is built in one pass: a place that
+   * no other overlaps is replaced by its masked id; where places overlap (an id inside another, or two that
+   * share words), or an id that masks something stands inside a longer word, the text from the first place
+   * any of them masks to the end of the last is one mask, so no part of a secret is left.
    *
-   * Over many lines, an id is looked for only where `value` holds its first and last three characters.
+   * Over many lines, an id is looked for only where `value` holds its first and last three characters, and
+   * then by a rolling hash of each id length, so a long listing is read in time linear in its length per
+   * length of id.
    */
   #maskListed(node: ConfigNode, run: readonly [number, number] | undefined, value: string): string {
-    let found: ConfigNode[] | undefined;
+    /** The lines that may be listed, by id: a node whose masked id masks something is the one an id stands for. */
+    const byId = new Map<string, ConfigNode>();
     const holds = (line: ConfigNode): void => {
-      if (line.id.length <= value.length && value.includes(line.id)) (found ??= []).push(line);
+      const id = line.id;
+      if (id === '' || id.length > value.length) return;
+      const known = byId.get(id);
+      if (!known || (this.maskedId(known) === id && this.maskedId(line) !== id)) byId.set(id, line);
     };
     if (!run) {
       // a node that is not in the tree
       const visit = (list: readonly ConfigNode[]): void => {
         for (const line of list) {
-          if (line.type !== 'virtual_root' && line.id !== '') holds(line);
+          if (line.type !== 'virtual_root' && value.includes(line.id)) holds(line);
           visit(line.children);
         }
       };
@@ -238,7 +276,7 @@ export class SecretMasks {
       const nodes = this.#lines.nodes;
       const { heads, tails } = this.#hashes();
       if (end - start <= SHORT_RUN) {
-        for (let i = start; i < end; i++) if (heads[i] !== UNLISTED) holds(nodes[i] as ConfigNode);
+        for (let i = start; i < end; i++) if (heads[i] !== UNLISTED && value.includes((nodes[i] as ConfigNode).id)) holds(nodes[i] as ConfigNode);
       } else {
         const marks = (seen ??= new Uint32Array(UNLISTED + 1));
         if (++marked > 0xffffffff) {
@@ -253,14 +291,74 @@ export class SecretMasks {
         }
       }
     }
-    if (!found) return value;
-    if (found.length > 1) found.sort((a, b) => b.id.length - a.id.length);
-    let out = value;
-    for (const line of found) {
-      const masked = this.maskedId(line);
-      if (masked !== line.id) out = out.replaceAll(line.id, masked);
+    if (byId.size === 0) return value;
+    const found: Listed[] = [];
+    if (byId.size <= SHORT_RUN) {
+      for (const id of byId.keys()) for (let at = value.indexOf(id); at >= 0; at = value.indexOf(id, at + 1)) found.push({ start: at, end: at + id.length, id });
+    } else {
+      // by length: the hash of each id, then of each run of that length in the text
+      const lengths = new Map<number, Map<number, string[]>>();
+      for (const id of byId.keys()) {
+        let table = lengths.get(id.length);
+        if (!table) lengths.set(id.length, (table = new Map()));
+        const h = rollingHash(id, 0, id.length);
+        const same = table.get(h);
+        if (same) same.push(id);
+        else table.set(h, [id]);
+      }
+      for (const [length, table] of lengths) {
+        let out = 1;
+        for (let k = 1; k < length; k++) out = Math.imul(out, ROLL);
+        let h = rollingHash(value, 0, length);
+        for (let at = 0; ; at++) {
+          const ids = table.get(h);
+          if (ids) for (const id of ids) if (value.startsWith(id, at)) found.push({ start: at, end: at + length, id });
+          if (at + length >= value.length) break;
+          h = (Math.imul((h - Math.imul(value.charCodeAt(at), out)) | 0, ROLL) + value.charCodeAt(at + length)) | 0;
+        }
+      }
     }
-    return out;
+    if (found.length === 0) return value;
+    const maskedOf = (id: string): string => this.maskedId(byId.get(id) as ConfigNode);
+    // What each place masks: from where its id's mask starts to its end. Where that touches a word the id is
+    // only part of (`5` in `MH5TF6UF8XH`), the word is masked whole: masking part of it would leave the rest
+    // of a secret word that no piece then finds.
+    for (const at of found) {
+      const masked = maskedOf(at.id);
+      if (masked === at.id) continue;
+      const shown = shownLength(at.id, masked);
+      let from = at.start + shown;
+      let to = at.end;
+      if (shown === 0) while (from > 0 && !isSeparatorAt(value, from - 1)) from--;
+      if (masked.endsWith(SECRET_MASK)) while (to < value.length && !isSeparatorAt(value, to)) to++;
+      at.from = from;
+      at.whole = from < at.start + shown || to > at.end;
+      at.start = Math.min(at.start, from);
+      at.end = to;
+    }
+    found.sort((a, b) => a.start - b.start || b.end - a.end);
+    let text = '';
+    let last = 0;
+    for (let i = 0; i < found.length; ) {
+      const first = found[i] as Listed;
+      // the places that overlap it, also through one another
+      let end = first.end;
+      let j = i + 1;
+      for (; j < found.length && (found[j] as Listed).start < end; j++) end = Math.max(end, (found[j] as Listed).end);
+      if (j === i + 1 && first.whole !== true) {
+        text += value.slice(last, first.start) + maskedOf(first.id);
+      } else {
+        let from = end;
+        for (let k = i; k < j; k++) {
+          const at = found[k] as Listed;
+          if (at.from !== undefined) from = Math.min(from, at.from);
+        }
+        text += from < end ? `${value.slice(last, from)}${SECRET_MASK}` : value.slice(last, end);
+      }
+      last = end;
+      i = j;
+    }
+    return text + value.slice(last);
   }
 
   /** `node.id` as `maskSecretText` masks it in the node's context. */
