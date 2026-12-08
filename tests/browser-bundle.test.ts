@@ -42,7 +42,11 @@ const GZIP_BUDGET = 250_000;
 // that opened on a line above is read whole, and the finder reads more values (an SNMPv3 privacy key with no
 // algorithm, or after its algorithm and key size; a key after a `hex` or `clear` marker), so a line masks
 // what each statement on it masks; the walk and the finder that do it are in this chunk.
-const SANITIZE_GZIP_BUDGET = 65_600;
+// Raised from 65,600 to 65,800 for 0.19 (about 65,787 B measured): banner text quoted over lines is read with
+// the statement it takes up, a Junos secret marker is read past the value a line above opened or continued,
+// and the finder reads a keyword after a privacy word with no algorithm as its own and an EXOS community after
+// its access word; the readers that do it are in this chunk.
+const SANITIZE_GZIP_BUDGET = 65_800;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
