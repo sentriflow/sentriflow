@@ -4,7 +4,7 @@
 // configuration. Nothing is replaced here, and no pattern is built from the input.
 
 import { MAX_LINE_LENGTH } from '../constants';
-import { BOTH_READINGS, type QuoteReading } from '../engine/secrets/spans';
+import { BOTH_READINGS, type QuoteReading, patternSpans } from '../engine/secrets/spans';
 import { isBlobText } from '../engine/secrets/project';
 import type { SecretSpan, SecretSpanKind } from '../engine/secrets/spans';
 import { PEM_BEGIN, PEM_END, armourEnd, isHexDump, isPemBody, openQuoteAt } from './blocks';
@@ -282,6 +282,8 @@ export class Analyser {
   #statementLine = false;
   /** The line being analysed sits inside a section, as the result masker reads it (`nestedSecretLines`). */
   #nested = false;
+  /** Secret values of the line being analysed that no claim of their own holds (`#heldIn`). */
+  readonly #held: Array<{ value: string; category: SanitizeCategory }> = [];
   /** Splits a line into words: one reading of a quote inside a word (`QuoteReading`). */
   readonly #words: QuoteReading['words'];
   /** The secret spans of a line in the same reading. */
@@ -330,6 +332,8 @@ export class Analyser {
       }
       this.#statementLine = false;
       const line = this.#analyse(i, text);
+      // a value a blob claim took in is still replaced wherever else it stands
+      for (const { value, category } of this.#held.splice(0)) if (!canon.has(value)) canon.set(value, { category, how: 'plain' });
       // only a statement makes a word a configuration word: a banner line or a comment does not
       const statement = this.#statementLine;
       if (statement) {
@@ -612,11 +616,29 @@ export class Analyser {
     // a structured secret keeps its scheme whatever found it (ruling A4), with its storage word
     if (!isForeignPlaceholder(value) && (kind === 'blob' || isBlobText(value))) {
       claims.add(withStorageWord(text, start, end), end, 'secret', 'blob');
+      this.#heldIn(text, start, end);
       return;
     }
     const community = kind === 'community' || (kind === 'xml' && xmlNameBefore(text, start).includes('community'));
     if (community && isKeptCommunity(value)) return;
     claims.add(start, end, community ? 'snmp-community' : 'secret', 'plain');
+  }
+
+  /**
+   * Records the URL passwords and secret XML texts inside `start`..`end`, a range replaced as one blob
+   * (`$9$...<password>v</password>`, `$9$...-ftp://u:v@h`): the blob's replacement hides them on this
+   * line, and each is a value of its own, replaced wherever else it stands.
+   */
+  #heldIn(text: string, start: number, end: number): void {
+    if (!text.includes('://') && !text.includes('</')) return;
+    for (const span of patternSpans(text)) {
+      if (span.kind === 'blob' || span.start < start || span.end > end || (span.start === start && span.end === end)) continue;
+      const value = text.slice(span.start, span.end);
+      if (isOwnValue(value) || isKeptValue(value) || isSecretDataMarker(value)) continue;
+      const community = span.kind === 'xml' && xmlNameBefore(text, span.start).includes('community');
+      if (community && isKeptCommunity(value)) continue;
+      this.#held.push({ value, category: community ? 'snmp-community' : 'secret' });
+    }
   }
 
   /** A statement that leaves a value open: the lines up to its closing quote or tag are that value (rule 4). */

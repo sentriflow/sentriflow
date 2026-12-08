@@ -373,6 +373,24 @@ describe('sanitizeConfig: secrets (D3 rules 1 and 2, D4)', () => {
     expect(ios('some-vendor-word $9$abcDEFghiJKL more\n').text).toMatch(/^some-vendor-word \$9\$SFsf[A-Za-z0-9./-]{12} more\n$/);
   });
 
+  test('a value a blob runs into is still replaced wherever else it stands', () => {
+    // the blob runs on into a secret XML element (also in a CDATA section, also a community) or a URL password
+    for (const [vendor, text] of [
+      ['cisco-nxos', 'x $9$AbCd/efgH<password>Ab12CdQq</password>\nlogging host Ab12CdQq\n'],
+      ['cisco-nxos', 'x $9$AbCd/efgH<password><![CDATA[Ab12CdQq]]></password>\nlogging host Ab12CdQq\n<x>Ab12CdQq</x>\n'],
+      ['cisco-ios', 'x $9$AbCd/efgH<community>Ab12CdQq</community>\nlogging host Ab12CdQq\n'],
+      ['paloalto-panos', '<config>\n  <x>$9$AbCd/efgH<phash>Ab12CdQq</phash></x>\n  <y>Ab12CdQq</y>\n</config>\n'],
+      ['cisco-ios', 'x $9$AbCd/efgH<password>Ab12CdQq</password>-ftp://u:Kk2Pp3Qx@h/x\nlogging host Ab12CdQq\nlogging host Kk2Pp3Qx\n'],
+      ['cisco-ios', 'archive\n path $9$AbCd/efgH-ftp://u:Ab12CdQq@192.0.2.1/cfg\nlogging host Ab12CdQq\n'],
+    ] as const) {
+      for (const keepText of [false, true]) {
+        const sanitised = sanitizeConfig(text, { vendorId: vendor, keepText }).text;
+        expect({ vendor, keepText, shown: ['Ab12CdQq', 'Kk2Pp3Qx'].filter((v) => sanitised.includes(v)) }).toEqual({ vendor, keepText, shown: [] });
+        expect(sanitizeConfig(sanitised, { vendorId: vendor, keepText }).text).toBe(sanitised);
+      }
+    }
+  });
+
   test('kept SNMP communities, also in an XML element (ruling C4)', () => {
     expect(ios('snmp-server community Public RO\nsnmp-server community PRIVATE RW\nsnmp-server community s3cr3tRW RW\n').text).toBe(
       'snmp-server community Public RO\nsnmp-server community PRIVATE RW\nsnmp-server community sfcommunity-1 RW\n'

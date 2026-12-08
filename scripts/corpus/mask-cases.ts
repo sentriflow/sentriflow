@@ -61,7 +61,7 @@ const ASTRAL = ['\u{10000}', '\u{1F511}'];
 /** A control character between the two halves of a surrogate pair. */
 const SPLIT_PAIR = '\uD83D\u0007\uDE00';
 /** Unicode spaces: no-break, em, ideographic, line separator, zero-width no-break. */
-const UNICODE_SPACES = [' ', ' ', '　', ' ', '﻿'];
+const UNICODE_SPACES = ['\u00A0', '\u2003', '\u3000', '\u2028', '\uFEFF'];
 
 const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
   // user, SNMP, BGP and IKE lines whose secret came after a name holding a quote inside a word
@@ -280,6 +280,10 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
  *   removed (`x="y Zq"9` prints `x=y Zq9`). A planted secret is too long to be cut so.
  * - `glued-string`: a quoted string glued to more text by `;`, before a keyword whose value is a small
  *   number, which no planted secret is.
+ * - `blob-before-element`: a blob glued before a secret XML element or a URL password, whose value is
+ *   repeated on a line of its own. The sanitiser replaces the blob and the value in it as one, and still
+ *   replaces the repeat; the repeat stands outside every span, so the other paths show it at every
+ *   version, by design.
  */
 const DIFFERENTIAL_SHAPES: ReadonlyArray<readonly [family: string, shape: Shape]> = [
   ['url-in-value', shape('mikrotik-routeros', '/tool fetch password=ftp://u:{S}@h/ comment={S}')],
@@ -288,6 +292,12 @@ const DIFFERENTIAL_SHAPES: ReadonlyArray<readonly [family: string, shape: Shape]
   ['short-pieces', shape('juniper-junos', 'system {\n    radius-server {\n        secret {\n            x="y Zq"9;\n        }\n    }\n}')],
   ['short-pieces', shape('juniper-junos', 'system {\n    root-authentication {\n        encrypted-password {\n            x="y simple Qa"b;\n        }\n    }\n}')],
   ['glued-string', shape('cisco-ios', '"Sx1 key";<![CDATA[Ab12Cd]]> key 5 ')],
+  ['blob-before-element', shape('cisco-nxos', 'x $9$AbCd/efgH<password>{S}</password>\nlogging host {S}')],
+  ['blob-before-element', shape('cisco-nxos', 'x $9$AbCd/efgH<password><![CDATA[{S}]]></password>\nlogging host {S}\n<x>{S}</x>')],
+  ['blob-before-element', shape('cisco-ios', 'x $9$AbCd/efgH<community>{S}</community>\nlogging host {S}')],
+  ['blob-before-element', shape('paloalto-panos', '<config>\n  <x>$9$AbCd/efgH<phash>{S}</phash></x>\n  <y>{S}</y>\n</config>')],
+  ['blob-before-element', shape('cisco-ios', 'x $9$AbCd/efgH<password>{S}</password>-ftp://u:{S2}@h/x\nlogging host {S}\nlogging host {S2}')],
+  ['blob-before-element', shape('cisco-ios', 'archive\n path $9$AbCd/efgH-ftp://u:{S}@192.0.2.1/cfg\nlogging host {S}')],
 ];
 
 /** `count` differential-only cases from `seed`, round robin over their shapes: the family, the text and the vendor it is read as. */
