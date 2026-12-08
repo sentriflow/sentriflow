@@ -69,7 +69,8 @@ export class ResultMasker {
     const key = `${context.snmp === true ? 1 : 0}${context.nested === true ? 1 : 0}${whole ? 1 : 0}${line}`;
     let pieces = this.piecesByLine.get(key);
     if (!pieces) {
-      pieces = spanPieces(line, lineSecrets(line, context, false, whole).spans);
+      const secrets = lineSecrets(line, context, false, whole);
+      pieces = spanPieces(line, secrets.spans, secrets.whole);
       this.piecesByLine.set(key, pieces);
     }
     return pieces;
@@ -83,7 +84,7 @@ export class ResultMasker {
     const scope = this.scopeOf(node);
     if (node.type !== 'virtual_root') {
       const id = lineSecrets(node.id, idContextOf(scope));
-      for (const p of spanPieces(node.id, id.spans)) pieces.add(p);
+      for (const p of spanPieces(node.id, id.spans, id.whole)) pieces.add(p);
       this.maskedIds.set(node, maskTextOf(node.id, id));
       const raw = node.rawText;
       if (raw.trim() !== node.id && !isXmlText(raw)) {
@@ -146,7 +147,7 @@ export class ResultMasker {
     if (!idNode && typeof result.nodeId === 'string') {
       const own = lineSecrets(result.nodeId, contextOf(this.scopeOf(node)));
       ownId = maskTextOf(result.nodeId, own);
-      add(new Set(spanPieces(result.nodeId, own.spans)));
+      add(new Set(spanPieces(result.nodeId, own.spans, own.whole)));
     }
     const all: ReadonlySet<string> = pieces ?? new Set();
     // A rule that judges a section may quote a value from a line below it ("community "public" is a default")

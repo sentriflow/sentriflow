@@ -833,14 +833,32 @@ const wholeSpans = (line: string): SecretSpan[] => {
 export const hasValue = (line: string, context: SecretLineContext): boolean =>
   findValues(line, context, true).values.length > 0 || (hasQuoteInWord(line) && findValues(line, context, true, true).values.length > 0);
 
-const blobSpans = (line: string): SecretSpan[] => {
+/**
+ * The blobs of `line`, each without its storage word: every match of each pattern on the line as written,
+ * and on the line with the matches of the patterns before it blanked, as the patterns read it when they
+ * were applied one after the other. A blob that runs on over the storage word of the next
+ * (`%^%#...ENC <base64>ENC <base64>`) hides the second blob from the one reading and the first from the
+ * other.
+ */
+export const blobSpans = (line: string): SecretSpan[] => {
   if (!BLOB_HINT.test(line)) return [];
   const spans: SecretSpan[] = [];
+  let view = line;
   for (const re of BLOBS) {
-    for (const m of line.matchAll(re)) {
-      const word = BLOB_STORAGE_WORD.exec(m[0]);
-      spans.push({ start: m.index + (word ? word[0].length : 0), end: m.index + m[0].length, kind: 'blob' });
+    const from = spans.length;
+    const seen = view === line ? undefined : new Set<string>();
+    for (const text of seen ? [line, view] : [line]) {
+      for (const m of text.matchAll(re)) {
+        const word = BLOB_STORAGE_WORD.exec(m[0]);
+        const start = m.index + (word ? word[0].length : 0);
+        const end = m.index + m[0].length;
+        const key = `${start}:${end}`;
+        if (seen?.has(key)) continue;
+        seen?.add(key);
+        spans.push({ start, end, kind: 'blob' });
+      }
     }
+    if (spans.length > from) view = view.replace(re, (m) => '*'.repeat(m.length));
   }
   return spans;
 };
@@ -979,7 +997,8 @@ const lexerReading = (line: string): Reading[] => [{ text: line, everyQuote: fal
 const secretsIn = (line: string, context: SecretLineContext, readings: readonly Reading[], firstOnly: boolean, whole: boolean): LineSecrets => {
   const found = readings.map((reading) => readingSecrets(line, reading, context, firstOnly || reading.fromOnly !== undefined));
   // the views of the line (`Reading.view`) find what the line's own readings do, or less
-  const rest = whole && found.some((r, i) => !r.any && readings[i]?.view !== true && readings[i]?.fromOnly === undefined) ? wholeSpans(line) : [];
+  const all = whole && found.some((r, i) => !r.any && readings[i]?.view !== true && readings[i]?.fromOnly === undefined);
+  const rest = all ? wholeSpans(line) : [];
   // `joinSpans` joins the spans of readings that overlap
   const values =
     found.length === 1 && rest.length === 0
@@ -990,8 +1009,8 @@ const secretsIn = (line: string, context: SecretLineContext, readings: readonly 
     const at = r.from < 0 ? -1 : (readings[i]?.fromOnly?.(r.from) ?? r.from);
     if (at >= 0 && (from < 0 || at < from)) from = at;
   }
-  if (values.length === 0 && !hasPatternHint(line)) return { spans: [], from };
-  return { spans: spansWith(line, values), from };
+  const spans = values.length === 0 && !hasPatternHint(line) ? [] : spansWith(line, values);
+  return all ? { spans, from, whole: true } : { spans, from };
 };
 
 const isBlankable = (c: number): boolean => isSpaceCode(c) || isQuoteCode(c);
@@ -1090,6 +1109,12 @@ export interface LineSecrets {
    * (`maskStart`); -1 when the line holds none.
    */
   from: number;
+  /**
+   * The line was read as all part of another secret's value: its words are pieces of a message whole,
+   * also as they read with their quotes removed, whether or not a span stands on the line (`x="y Zq"9`
+   * prints as `x=y Zq9`, and no piece of it stands on the line long enough to be a span).
+   */
+  whole?: true;
 }
 
 /**

@@ -24,8 +24,8 @@
 
 import { quotedStrings } from '../../parser/lexLine';
 import { asciiLower } from './tokens';
-import { BLOBS, BLOB_HINT, PEM_ARMOR, PIECE_SPLIT, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET } from './keywords';
-import { type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, isSeparatorAt, isXmlSecret, lineSecrets, patternSpans, pieceSpans, pieceTexts } from './spans';
+import { BLOBS, BLOB_HINT, CDATA_OPEN, PEM_ARMOR, PIECE_SPLIT, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET } from './keywords';
+import { type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, blobSpans, isSeparatorAt, isXmlSecret, lineSecrets, patternSpans, pieceSpans, pieceTexts } from './spans';
 
 /** Replaces a secret value in messages and node ids. */
 export const SECRET_MASK = '****';
@@ -69,26 +69,29 @@ export const maskMessage = (value: string, pieces: ReadonlySet<string>, quoted?:
     hidden.fill(1, a, b);
     any = true;
   }
-  if (BLOB_HINT.test(text)) {
-    for (const re of BLOBS) {
-      for (const m of text.matchAll(re)) {
-        const word = /^(?:ENC|7)\s+/.exec(m[0]);
-        hidden.fill(1, m.index + (word ? word[0].length : 0), m.index + m[0].length);
-        any = true;
-      }
-    }
+  for (const blob of blobSpans(text)) {
+    hidden.fill(1, blob.start, blob.end);
+    any = true;
   }
-  if (text.includes('</')) {
-    for (const m of text.matchAll(XML_SECRET)) {
-      const name = m[1] ?? '';
-      const inner = m[3] ?? '';
-      if (!isXmlSecret(name, inner)) continue;
-      const start = m.index + 1 + name.length + (m[2] ?? '').length + 1;
-      hidden.fill(1, start, start + inner.length);
-      any = true;
-    }
-  }
+  if (text.includes('</') && hideXmlTexts(text, hidden)) any = true;
   return any ? maskRuns(text, hidden) : text;
+};
+
+/**
+ * Marks in `hidden` all the text of each secret XML element of `text`, with the CDATA section around it
+ * (an element's span is the text inside the section), and returns whether it marked any.
+ */
+const hideXmlTexts = (text: string, hidden: Uint8Array): boolean => {
+  let any = false;
+  for (const m of text.matchAll(XML_SECRET)) {
+    const name = m[1] ?? '';
+    const inner = m[3] ?? '';
+    if (!isXmlSecret(name, inner)) continue;
+    const start = m.index + 1 + name.length + (m[2] ?? '').length + 1;
+    hidden.fill(1, start, start + inner.length);
+    any = true;
+  }
+  return any;
 };
 
 /** `text` with the blobs and secret XML elements of a message masked wherever they stand. */
@@ -121,6 +124,7 @@ export const maskTextOf = (line: string, { spans, from }: LineSecrets): string =
   if (spans.length === 0 && from < 0) return line;
   const hidden = new Uint8Array(line.length);
   for (const span of spans) hidden.fill(1, span.start, span.tail ?? span.end);
+  if (line.includes(CDATA_OPEN)) hideXmlTexts(line, hidden);
   if (from >= 0) hidden.fill(1, from);
   return maskRuns(line, hidden);
 };
@@ -169,7 +173,7 @@ export const maskSecretParams = (params: readonly string[], from: number): strin
  * storage word only where a value starts), the pieces of its tail, and those
  * of each URL password, XML element and blob on the line.
  */
-export function spanPieces(line: string, spans: readonly SecretSpan[]): string[] {
+export function spanPieces(line: string, spans: readonly SecretSpan[], whole = false): string[] {
   const pieces = new Set<string>();
   // PEM armour is no piece (`pieceTexts`)
   const textsOf = pieceTexts(line);
@@ -182,9 +186,9 @@ export function spanPieces(line: string, spans: readonly SecretSpan[]): string[]
   }
   // a URL password, XML element or blob a span holds is a piece of its own too (`password=ftp://u:<pw>@h/`)
   if (spans.length > 0) for (const span of patternSpans(line)) addPieces(line.slice(span.start, span.end), pieces, true);
-  // a line that is all part of another secret's value: its words whole, also without their quotes, as a
-  // parameter prints them (`"Ab12"Cd34` is `Ab12Cd34`)
-  if (spans.some((span) => span.whole === true)) addPieces(line.replace(PEM_ARMOR, ' '), pieces, false);
+  // a line that is all part of another secret's value (`LineSecrets.whole`): its words whole, also without
+  // their quotes, as a parameter prints them (`"Ab12"Cd34` is `Ab12Cd34`), with or without a span
+  if (whole || spans.some((span) => span.whole === true)) addPieces(line.replace(PEM_ARMOR, ' '), pieces, false);
   return [...pieces];
 }
 
@@ -274,6 +278,7 @@ const maskWordsOf = (line: string, spans: readonly SecretSpan[]): string => {
   // each URL password, XML element and blob whole, also inside a keyword value's span (`name="a"><phash>b="c</phash>`)
   // and with what a blob pattern runs on over (`$1$...</phash>`)
   for (const span of patternSpans(line)) hidden.fill(1, span.start, span.end);
+  if (line.includes(CDATA_OPEN)) hideXmlTexts(line, hidden);
   return maskRuns(line, hidden);
 };
 

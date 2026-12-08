@@ -13,7 +13,7 @@ import { RuleEngine, SchemaAwareParser, getVendor, isValidVendor, type IRule } f
 import type { SecretLineContext } from '../src';
 import { EVERY_QUOTE_READING, LEXER_READING, type SecretSpan, secretSpans } from '../src/engine/secrets/spans';
 import { lineSecretContexts, nestedSecretLines } from '../src/engine/secrets/contexts';
-import { SECRET_MASK, maskPieces, maskSecretText, maskSecretWords, secretValueOffset, spanPieces } from '../src/engine/secrets/project';
+import { SECRET_MASK, maskMessage, maskPieces, maskSecretText, maskSecretWords, secretValueOffset, spanPieces } from '../src/engine/secrets/project';
 import { STORAGE_WORDS, isKeyword } from '../src/engine/secrets/keywords';
 import { plantedCases } from '../../../scripts/corpus/mask-cases';
 
@@ -296,6 +296,21 @@ describe('a blob that runs into another secret', () => {
   });
 });
 
+describe('a blob that runs on over the storage word of the next blob', () => {
+  test('hides neither: each pattern is read on the line as written and after the patterns before it', () => {
+    const line = ' description %^%#abcdEF%^%#ENC Sx4Rt8Vb2NzAAAAAA==ENC Zq7Lm3Kp9WxAAAAAA==';
+    const outputs = {
+      T: maskSecretText(line),
+      W: maskSecretWords(line),
+      S: secretSpans(line).reduceRight((out, s) => `${out.slice(0, Math.min(s.start, out.length))}${SECRET_MASK}${out.slice(s.end)}`, line),
+      M: maskMessage(line, new Set()),
+    };
+    for (const [path, out] of Object.entries(outputs)) {
+      expect([path, out.includes('Sx4Rt8Vb2Nz'), out.includes('Zq7Lm3Kp9Wx')]).toEqual([path, false, false]);
+    }
+  });
+});
+
 describe('a line that is all part of another secret is masked on every line projection', () => {
   test('a value on its own line below a bare secret keyword, also beside a default community name', () => {
     const VALUE = 'Sx4Rt8Vb2Nz';
@@ -333,6 +348,27 @@ describe('a line that is all part of another secret is masked on every line proj
     }
   });
 
+  test('also where no piece on the line is long enough to be a secret until its quotes are removed', () => {
+    const ECHO: IRule = {
+      id: 'T-ECHO-SHORT',
+      metadata: { level: 'warning', obu: 'test', owner: 'test' },
+      check: (node) => ({ passed: false, message: `[${node.params.join('|')}]`, ruleId: 'T-ECHO-SHORT', nodeId: node.id, level: 'warning', loc: node.loc }),
+    };
+    for (const [value, joined, masked] of [
+      ['x="y Zq"9;', 'Zq9', `[x=y ${SECRET_MASK}]`],
+      ['x="y simple Qa"b;', 'Qab', `[x=y simple ${SECRET_MASK}]`],
+    ] as const) {
+      // no span stands on the line: the parameter's word is a piece all the same
+      expect([value, secretSpans(`            ${value}`, { whole: true })]).toEqual([value, []]);
+      for (const keyword of ['secret', 'encrypted-password']) {
+        const text = `system {\n    radius-server {\n        ${keyword} {\n            ${value}\n        }\n    }\n}\n`;
+        const nodes = new SchemaAwareParser({ vendor: getVendor('juniper-junos') }).parse(text);
+        const messages = new RuleEngine().run(nodes, [ECHO]).map((r) => r.message);
+        expect([value, keyword, messages.some((m) => m.includes(joined)), messages.includes(masked)]).toEqual([value, keyword, false, true]);
+      }
+    }
+  });
+
   test('a blob that runs over a closing tag and on is masked to its end', () => {
     const line = '            %^%#Sx4Rt8Vb2Nz%^%#</password>sha';
     const spans = secretSpans(line, { whole: true });
@@ -342,6 +378,18 @@ describe('a line that is all part of another secret is masked on every line proj
   test('without that context the line is no secret: the tree gives it', () => {
     expect(secretSpans('                Sx4Rt8Vb2Nz;')).toEqual([]);
     expect(maskSecretText('                Sx4Rt8Vb2Nz;', { whole: true })).toBe(`                ${SECRET_MASK};`);
+  });
+});
+
+describe('the text of a secret XML element in a CDATA section', () => {
+  test('is masked with the section around it in the masked text and the masked words; the span is the text inside', () => {
+    const line = '<secret><![CDATA[Mn4bV7Ef34]]></secret> <phash><![CDATA[ Sx4Rt8Vb2Nz ]]></phash> x';
+    const masked = `<secret>${SECRET_MASK}</secret> <phash>${SECRET_MASK}</phash> x`;
+    expect(maskSecretText(line)).toBe(masked);
+    expect(maskSecretWords(line)).toBe(masked);
+    expect(secretSpans(line).map((s) => line.slice(s.start, s.end))).toEqual(['Mn4bV7Ef34', 'Sx4Rt8Vb2Nz']);
+    // before a keyword's value as well, from where the text is masked to its end
+    expect(maskSecretText(`${line} password Sx4Rt8Vb2Nz`)).toBe(`${masked} password ${SECRET_MASK}`);
   });
 });
 
