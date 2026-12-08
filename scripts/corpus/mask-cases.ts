@@ -144,6 +144,10 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     // value: the closing tag after `PassWord`, the `ascii` before a quote that is never closed
     shape('juniper-junos', 'system {\n    root-authentication {\n        encrypted-password {\n            "{S}"Ef34 " wpa-psk " PassWord</entry> authentication-key\n        }\n    }\n}'),
     shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} key ascii " '),
+    // a quoted string glued to more text by `;`: one reading closes it there, another reads on
+    shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} "Sx1 key";<b>Gh56Jk</b>'),
+    shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} " wpa-psk ";, <x>Gh56Jk</x>'),
+    shape('cisco-ios', 'snmp-server group g v3 priv\n 5 community=name= {S} "Sx1 key";xascii'),
   ],
   // default communities beside look-alikes: the defaults stay shown, the look-alikes are secrets
   // (a default below a bare secret keyword is in `nested-password`)
@@ -270,6 +274,8 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
  * - `short-pieces`: a value on its own line below a bare secret keyword whose pieces are each too short
  *   to be a secret as they stand, and long enough once a parameter prints them joined, with the quotes
  *   removed (`x="y Zq"9` prints `x=y Zq9`). A planted secret is too long to be cut so.
+ * - `glued-string`: a quoted string glued to more text by `;`, before a keyword whose value is a small
+ *   number, which no planted secret is.
  */
 const DIFFERENTIAL_SHAPES: ReadonlyArray<readonly [family: string, shape: Shape]> = [
   ['url-in-value', shape('mikrotik-routeros', '/tool fetch password=ftp://u:{S}@h/ comment={S}')],
@@ -277,6 +283,7 @@ const DIFFERENTIAL_SHAPES: ReadonlyArray<readonly [family: string, shape: Shape]
   ['url-in-value', shape('mikrotik-routeros', '/tool e-mail set password=ftp://u:{S}@h/ user={S}')],
   ['short-pieces', shape('juniper-junos', 'system {\n    radius-server {\n        secret {\n            x="y Zq"9;\n        }\n    }\n}')],
   ['short-pieces', shape('juniper-junos', 'system {\n    root-authentication {\n        encrypted-password {\n            x="y simple Qa"b;\n        }\n    }\n}')],
+  ['glued-string', shape('cisco-ios', '"Sx1 key";<![CDATA[Ab12Cd]]> key 5 ')],
 ];
 
 /** `count` differential-only cases from `seed`, round robin over their shapes: the family, the text and the vendor it is read as. */
