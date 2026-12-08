@@ -32,6 +32,19 @@ export interface SecretLineContext {
    * section before it): NX-OS `password strength-check` there is the command, as at the top level.
    */
   guessed?: boolean;
+  /**
+   * The line takes up a statement that an earlier line began: `continues` is that statement as written,
+   * up to the value it left open (`/user add ` of `/user add comment="a` > `b" name=c password=d`). The
+   * line's words are read after it, so its path and keywords give the line's values their meaning; only
+   * spans on the line itself are given. The config sanitiser sets it; the engine never does.
+   */
+  continues?: string;
+  /**
+   * An XML line read as the config sanitiser reads it: secret elements as written, and keyword values from
+   * the line without its markup, each cut to what its quotes hold, and a `name="…"` attribute the name of
+   * an element, not an SNMP community. The engine never sets it.
+   */
+  markup?: boolean;
 }
 
 /** One line being scanned: its tokens and facts worked out once. */
@@ -477,7 +490,8 @@ const byToken = (values: readonly ValueStart[]): Map<number, ValueStart> => {
   return starts;
 };
 
-const isXmlSecretName = (name: string): boolean => {
+/** An XML element name that holds a secret as its text (`phash`, `key`, `passphrase`, a community element), whatever the text. */
+export const isXmlSecretName = (name: string): boolean => {
   const w = asciiLower(name);
   return isKeyword(w) || w === 'key' || w === 'passphrase' || w === 'community' || isCommunityWord(w);
 };
@@ -1170,17 +1184,6 @@ const hasPatternHint = (line: string): boolean => line.includes('://') || line.i
 export const mayHoldSecret = (line: string): boolean => SECRET_HINT.test(line) || hasPatternHint(line);
 
 /**
- * Every secret of a line, in line order, not overlapping: the words of each
- * keyword value (word by word, with the options between and after them
- * kept), URL passwords, XML secret elements and blobs anywhere; on a line
- * with a quote inside a word, what either reading of it finds. A trailing
- * Junos `## SECRET-DATA` marker after a `;` is not part of a value. On a
- * line that is all part of another secret's value (`whole`) with no keyword
- * of its own, each word is a secret. `context` as for `maskSecretText`.
- */
-export const secretSpans = (line: string, context: SecretLineContext = {}): SecretSpan[] => lineSecrets(line, context).spans;
-
-/**
  * `secretSpans` with the keyword values `values`. A blob that overlaps a span joins it: the span starts
  * where the blob does when that is earlier (`$1$...-ftp://u:<pw>@h`, `$1$...</description><phash>`) and
  * ends where the blob does when that is later (`$9$...-----BEGIN`), except over the closing tag of an XML
@@ -1238,6 +1241,126 @@ const joinOverlaps = (spans: readonly SecretSpan[]): SecretSpan[] => {
   return out;
 };
 
+/** A function that finds the secret spans of a line in a context. */
+type SpanReader = (line: string, context: SecretLineContext) => SecretSpan[];
+
+/** No blank in `start`..`end` of `text`. */
+const isBare = (text: string, start: number, end: number): boolean => {
+  for (let i = start; i < end; i++) if (isSpaceCode(text.charCodeAt(i))) return false;
+  return true;
+};
+
+/**
+ * The line with its markup blanked out, offsets kept: tag delimiters (`<`, `</`, `>`, `/>`) and the text of
+ * each element become spaces, and so does a closing tag, or a tag that is only a name (`<phash>`), whole.
+ * What is left is what the keyword tables read as words: the names and attributes of opening tags, and
+ * text after a closing tag; a tag alone never reads as a keyword with the next tag as its value.
+ */
+const markupView = (text: string): string => {
+  let out = '';
+  let inTag = false;
+  /** The tag being read is a closing one. */
+  let closing = false;
+  /** The tag being read goes whole. */
+  let whole = false;
+  let elementText = false;
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i] ?? '';
+    let keep = true;
+    if (inTag) {
+      if (quote !== '') {
+        if (c === quote) quote = '';
+      } else if (c === '"' || c === "'") {
+        quote = c;
+      } else if (c === '>' || (c === '/' && text[i + 1] === '>')) {
+        keep = false;
+        if (c === '>') {
+          inTag = false;
+          elementText = !closing && text[i - 1] !== '/';
+        }
+      }
+      if (whole) keep = false;
+    } else if (c === '<') {
+      inTag = true;
+      closing = text[i + 1] === '/';
+      const end = text.indexOf('>', i);
+      whole = closing || (end > i && isBare(text, i + 1, end));
+      elementText = false;
+      keep = false;
+    } else {
+      keep = !elementText;
+    }
+    out += keep ? c : ' ';
+  }
+  return out;
+};
+
+/** The value at `start` is that of a `name="…"` attribute (any case). */
+const isNameAttribute = (line: string, start: number): boolean => /(?:^|[\s=])name=["']?$/i.test(line.slice(Math.max(0, start - 7), start));
+
+/**
+ * The spans `read` finds on an XML line (`SecretLineContext.markup`): secret elements from the line as it
+ * is (also where a keyword value read from it runs over one), and keyword values from the line without its markup (`markupView`), so a value never takes in the
+ * `"`, `>` or `/>` that closes a tag. A value that is a whole attribute (`<snmp-community name="c"/>`) is
+ * cut to what its quotes hold, and a community read from a `name="…"` attribute is the name of an element.
+ */
+const markupSpans = (line: string, context: SecretLineContext, read: SpanReader): SecretSpan[] => {
+  const elements = read(line, context).filter((s) => s.kind === 'xml');
+  // an element that a keyword value read from the line as it is runs over is still an element (in an SNMP
+  // section, `<snmp-community name="c"/><snmp-community-string>v</snmp-community-string>`)
+  for (const e of xmlSpans(line)) if (!elements.some((s) => s.start < e.end && e.start < s.end)) elements.push(e);
+  const out = [...elements];
+  for (const span of read(markupView(line), context)) {
+    if (span.kind === 'xml' || elements.some((e) => e.start < span.end && span.start < e.end)) continue;
+    let { start, end } = span;
+    let at = start;
+    while (at < end && line[at] !== '=' && !isQuoteCode(line.charCodeAt(at)) && !isSpaceCode(line.charCodeAt(at))) at++;
+    if (at > start && line[at] === '=' && isQuoteCode(line.charCodeAt(at + 1))) {
+      const close = line.indexOf(line[at + 1] ?? '"', at + 2);
+      start = at + 2;
+      if (close >= start && close < end) end = close;
+    }
+    if (end > start && !(span.kind === 'community' && isNameAttribute(line, start))) out.push({ start, end, kind: span.kind });
+  }
+  return out.sort((a, b) => a.start - b.start);
+};
+
+/**
+ * `read` with the parts of the context it does not read itself: on an XML line (`markup`) as `markupSpans`
+ * reads it; on a line that takes up a statement begun before it (`continues`), after that statement, with
+ * the spans on the line alone, from where it starts. The readers pass over both fields.
+ */
+const inContext =
+  (read: SpanReader) =>
+  (line: string, context: SecretLineContext = {}): SecretSpan[] => {
+    const head = context.continues ?? '';
+    const text = head + line;
+    const spans = context.markup ? markupSpans(text, context, read) : read(text, context);
+    if (head === '') return spans;
+    const out: SecretSpan[] = [];
+    for (const span of spans) {
+      if (span.end <= head.length) continue;
+      span.start = Math.max(span.start, head.length) - head.length;
+      span.end -= head.length;
+      if (span.tail !== undefined) span.tail -= head.length;
+      out.push(span);
+    }
+    return out;
+  };
+
+/**
+ * Every secret of a line, in line order, not overlapping: the words of each
+ * keyword value (word by word, with the options between and after them
+ * kept), URL passwords, XML secret elements and blobs anywhere; on a line
+ * with a quote inside a word, what either reading of it finds. A trailing
+ * Junos `## SECRET-DATA` marker after a `;` is not part of a value. On a
+ * line that is all part of another secret's value (`whole`) with no keyword
+ * of its own, each word is a secret. `context` as for `maskSecretText`, with
+ * `continues` and `markup` as the config sanitiser reads a line.
+ */
+export const secretSpans = inContext((line, context) => lineSecrets(line, context).spans);
+
 /**
  * One reading of the quotes of a line: how it splits into words, and the
  * secret spans found that way. The config sanitiser reads a line that holds
@@ -1257,21 +1380,21 @@ export interface QuoteReading {
  */
 export const BOTH_READINGS: QuoteReading = {
   words: tokenize,
-  spans: (line, context = {}) => {
+  spans: inContext((line, context) => {
     // only a line with a quote has that view
     const readings = line.includes('"') || line.includes("'") ? readingsOf(line, context) : [];
-    return readings.some((r) => r.view) ? secretsIn(line, context, readings.filter((r) => !r.view), false, context.whole === true).spans : secretSpans(line, context);
-  },
+    return readings.some((r) => r.view) ? secretsIn(line, context, readings.filter((r) => !r.view), false, context.whole === true).spans : lineSecrets(line, context).spans;
+  }),
 };
 
 /** A quote inside a word is a character of the word, as the line lexer reads it: `secretSpans` in that reading only. @internal */
 export const LEXER_READING: QuoteReading = {
   words: tokenize,
-  spans: (line, context = {}) => secretsIn(line, context, lexerReading(line), false, context.whole === true).spans,
+  spans: inContext((line, context) => secretsIn(line, context, lexerReading(line), false, context.whole === true).spans),
 };
 
 /** Every quote outside a quoted string opens one, also a quote inside a word: `secretSpans` in that reading only. @internal */
 export const EVERY_QUOTE_READING: QuoteReading = {
   words: tokenizeOpeningEveryQuote,
-  spans: (line, context = {}) => secretsIn(line, context, [{ text: line, everyQuote: true }], false, context.whole === true).spans,
+  spans: inContext((line, context) => secretsIn(line, context, [{ text: line, everyQuote: true }], false, context.whole === true).spans),
 };

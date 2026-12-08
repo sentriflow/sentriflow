@@ -1,5 +1,4 @@
 [
-  {"family": "quote-equals-name", "shapes": ["arista-eos#1", "cisco-ios#1", "cisco-ios#2", "cisco-ios#3", "cisco-ios#4", "cisco-ios#5", "cisco-nxos#1", "huawei-vrp#1"], "paths": ["Z0", "Z1", "P"], "why": "a user name holding quotes and = hides the password keyword from every reader", "until": "the sanitiser reads the document secret index"},
   {"family": "nested-password", "shapes": ["juniper-junos#1"], "paths": ["F"], "why": "a value on its own line below a bare secret keyword is masked without whole-line context", "until": "SARIF fingerprints from the scan masked lines"},
   {"family": "free-text-secret", "shapes": ["arista-eos#1", "cisco-ios#1", "cisco-ios#2", "cisco-nxos#1"], "paths": ["Z1", "P"], "why": "kept free text holds a secret-shaped line as written", "until": "the sanitiser masks secret-shaped lines inside kept free text"}
 ]

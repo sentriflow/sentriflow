@@ -103,8 +103,8 @@ export const lineSecretContexts = (nodes: readonly ConfigNode[]): Map<number, { 
 
 /**
  * The 0-based source lines that sit inside a section (`SecretLineContext.nested`): a line is nested when
- * any node that starts on it is. A view of the same walk as the secret index (`secretIndex.ts`), for the
- * config sanitiser; the index also reads a top-level statement whose level is a guess as nested.
+ * any node that starts on it is. A view of the same walk as the secret index (`secretIndex.ts`), which
+ * also reads a top-level statement whose level is a guess as nested; the config sanitiser reads the index.
  */
 export const nestedSecretLines = (nodes: readonly ConfigNode[]): Set<number> => {
   const lines = new Set<number>();

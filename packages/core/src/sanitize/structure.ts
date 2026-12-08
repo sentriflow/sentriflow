@@ -1,8 +1,10 @@
 // What the parsed document tells the config sanitiser about each line: where a
-// statement stands, whether it sits in an SNMP section or below a bare secret keyword, and which
-// lines are the body of a free-text block the parser recorded (a banner, a certificate hex dump).
+// statement stands, its secret context as the document's secret index reads it (an SNMP section,
+// inside a section, below a bare secret keyword), and which lines are the body of a free-text block
+// the parser recorded (a banner, a certificate hex dump).
 
-import { lineSecretContexts, nestedSecretLines } from '../engine/secrets/contexts';
+import { SecretIndex } from '../engine/secrets/secretIndex';
+import type { SecretLineContext } from '../engine/secrets/spans';
 import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
 import type { FreeTextBlock } from '../parser/freeText';
@@ -23,10 +25,13 @@ export interface OpaqueLine {
 export interface Structure {
   /** Per line where a statement starts: the ids of the enclosing statements, outermost first. */
   parents: Map<number, readonly string[]>;
-  /** Per line: SNMP section, and whole line a secret (`lineSecretContexts`). A missing line is neither. */
-  contexts: Map<number, { snmp: boolean; whole: boolean }>;
-  /** Lines inside a section (`nestedSecretLines`): a password policy or user-level word there is a password. */
-  nested: ReadonlySet<number>;
+  /**
+   * The secret context of a line, from the document's secret index (`SecretIndex.lineContext`): in an
+   * SNMP section, inside a section (a password policy or user-level word there is a password), all of it
+   * part of another secret's value. Each is set only when true: a line not known to be inside a section
+   * counts as inside one when it is indented (`SecretLineContext.nested`).
+   */
+  context: (line: number) => SecretLineContext;
   opaque: Map<number, OpaqueLine>;
 }
 
@@ -36,7 +41,7 @@ const HEX: OpaqueLine = { kind: 'hex' };
 const TEXT: OpaqueLine = { kind: 'text' };
 
 /** Nothing known: the parse failed (D2.4). */
-export const emptyStructure = (): Structure => ({ parents: new Map(), contexts: new Map(), nested: new Set(), opaque: new Map() });
+export const emptyStructure = (): Structure => ({ parents: new Map(), context: () => ({}), opaque: new Map() });
 
 /**
  * Whether the opening line of `block` holds a control character the parser removed before matching
@@ -79,10 +84,14 @@ const opaqueLine = (node: ConfigNode, block: FreeTextBlock, texts: readonly stri
  */
 export const readStructure = (doc: ConfigDocument, texts: readonly string[], pathInLine: boolean): Structure => {
   const nodes = doc.roots;
-  const structure: Structure = { parents: new Map(), contexts: lineSecretContexts(nodes), nested: nestedSecretLines(nodes), opaque: new Map() };
-  // a set or full-path line names its own keywords: it is never the bare value of a keyword above it,
-  // whatever tree the parser builds from the shared path
-  if (pathInLine) for (const context of structure.contexts.values()) context.whole = false;
+  const index = SecretIndex.of(doc);
+  const context = (line: number): SecretLineContext => {
+    const read = index.lineContext(line);
+    // a set or full-path line names its own keywords: it is never the bare value of a keyword above it,
+    // whatever tree the parser builds from the shared path
+    return { ...(read.snmp ? { snmp: true } : {}), ...(read.nested ? { nested: true } : {}), ...(read.whole && !pathInLine ? { whole: true } : {}) };
+  };
+  const structure: Structure = { parents: new Map(), context, opaque: new Map() };
   const walk = (list: readonly ConfigNode[], parents: readonly string[]): void => {
     for (const node of list) {
       const real = node.type !== 'virtual_root';

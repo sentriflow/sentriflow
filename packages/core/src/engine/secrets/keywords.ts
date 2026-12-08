@@ -235,6 +235,35 @@ export const isKeyword = (w: string): boolean => {
 export const isSecretSetting = (name: string): boolean =>
   isKeyword(name) || name === 'key' || name === 'passphrase' || name === 'secrets' || name === 'pin' || /^static-key-[0-3]$/.test(name);
 
+/** What `isSecretKeyword` reads of a line's context (`SecretLineContext`): whether the line sits in an SNMP section. */
+interface KeywordContext {
+  snmp?: boolean;
+}
+
+/**
+ * Whether the value that follows `word` is a secret, as the finder reads a line that holds `word` and then
+ * a value: a secret keyword (`password`, `secret`, `key`, `md5`, a mode word, an SNMP community word, and
+ * `community` in an SNMP section), or a `name=` setting with its value still to come (`password=`, and
+ * `name=` or `community=` in an SNMP section). `word` is a word as the tokenizer gives it, in lower case. A
+ * word that holds its own value (`password=x`) names nothing after it, and neither does a word whose value
+ * follows another word (`auth sha <v>`, `set psk <v>`).
+ */
+export function isSecretKeyword(word: string, context?: KeywordContext): boolean {
+  const snmp = context?.snmp === true;
+  const eq = word.indexOf('=');
+  if (eq >= 0) {
+    if (eq === 0 || eq !== word.length - 1) return false;
+    const name = word.slice(0, eq);
+    return isSecretSetting(name) || isCommunityWord(name) || (snmp && (name === 'community' || name === 'name'));
+  }
+  if (!SECRET_HINT.test(word)) return false;
+  if (word === 'password' || word === 'pre-shared-key') return true;
+  if (word === 'psk') return false;
+  if (isKeyword(word) || word === 'key') return true;
+  if (word === 'community') return snmp;
+  return isCommunityWord(word) || word === 'encrypted' || isModeWord(word) || word === 'passphrase' || word === 'md5';
+}
+
 /** SNMP access words after a community (`community "x" r version both`, `community x authorization read-only`). */
 export const SNMP_ACCESS: ReadonlySet<string> = new Set(['r', 'rw', 'rwa', 'ro', 'read', 'write', 'read-only', 'read-write', 'version', 'access-permissions', 'authorization', 'view', 'clients']);
 
