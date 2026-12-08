@@ -121,6 +121,30 @@ describe('RuleExecutor', () => {
 
       expect(results.map((r) => r.message)).toEqual(['finding 1', 'finding 2']);
     });
+
+    test('a rule that throws is reported failed when the context cannot give its document', () => {
+      const errors: string[] = [];
+      const withLog = new RuleExecutor({ onError: (ruleId, nodeId) => errors.push(`${ruleId} ${nodeId}`) });
+      const rule: IRule = {
+        id: 'TEST-THROWS',
+        selector: 'username',
+        metadata: { level: 'error', obu: 'test', owner: 'test' },
+        check: () => {
+          throw new Error('rule failed');
+        },
+      };
+      const context: Context = {
+        getAst: () => {
+          throw new Error('no tree');
+        },
+      };
+      const node = createNode('username admin password 0 S3cret-Example');
+      expect(withLog.execute(rule, node, context)).toEqual([
+        { passed: false, message: 'Rule TEST-THROWS failed to execute. Check rule implementation.', ruleId: 'TEST-THROWS', nodeId: node.id, level: 'error', loc: node.loc },
+      ]);
+      // the node id is masked as a configuration line alone
+      expect(errors).toEqual(['TEST-THROWS username admin password 0 ****']);
+    });
   });
 
   describe('Timeout Detection', () => {

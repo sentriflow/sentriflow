@@ -8,7 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync, readdirSync, statSync } from 'fs';
 import { join, relative } from 'path';
 import { ConfigDocument, RuleEngine, SchemaAwareParser, SecretIndex, getVendor, lexLine, secretsOf } from '../src';
-import type { ConfigNode, Context, IRule, RuleResult } from '../src';
+import type { ConfigNode, Context, IRule, RuleResult, SecretSpan } from '../src';
 import { countBuiltinWork, expectLinearWork } from './helpers/work-counter';
 
 const SRC = join(import.meta.dir, '..', 'src');
@@ -429,5 +429,19 @@ describe('default communities in messages and node ids', () => {
     const below = run(parse('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                public Sx5Tg7Yh2Uj;\n            }\n        }\n    }\n}\n'));
     expect(showing(below, 'public')).toEqual([]);
     expect(showing(below, 'Sx5Tg7Yh2Uj')).toEqual([]);
+  });
+});
+
+describe('what the index hands out and how it reads a statement', () => {
+  test('the spans of a line are frozen, each span too', () => {
+    const doc = parse('cisco-ios', 'username admin password 0 Sx5Tg7Yh2Uj\n');
+    const index = SecretIndex.of(doc);
+    const spans = index.lineSpans(0);
+    expect(spans.length).toBe(1);
+    expect(Object.isFrozen(spans)).toBe(true);
+    expect(spans.every((span) => Object.isFrozen(span))).toBe(true);
+    expect(() => (spans as SecretSpan[]).pop()).toThrow();
+    expect(index.lineSpans(0)).toBe(spans);
+    expect(index.maskedLine(0)).toBe('username admin password 0 ****');
   });
 });

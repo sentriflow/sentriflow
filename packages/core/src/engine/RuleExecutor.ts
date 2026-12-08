@@ -6,7 +6,21 @@ import { toRuleResults } from '../types/IRule';
 import { RULE_PER_NODE_TIMEOUT_MS } from '../constants';
 import { maskSecretText } from './secrets/project';
 import { maskError } from './secrets/results';
-import { secretsOf } from './secrets/secretIndex';
+import { type SecretIndex, secretsOf } from './secrets/secretIndex';
+
+/**
+ * The secret index of a rule's document, or undefined when the context gives
+ * none or cannot give it (`getAst` throws, say, as a failing rule's may): the
+ * text is then masked as a configuration line alone, and the rule's failure
+ * is still reported.
+ */
+function indexOf(context: Context): SecretIndex | undefined {
+  try {
+    return secretsOf(context);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Options for rule execution.
@@ -88,8 +102,8 @@ export class RuleExecutor {
    * @param context The execution context
    * @param maskLine Masks the secrets of a node id or error text for the
    *        callbacks (default: as the document's secret index masks text about
-   *        the node, `secretsOf(context)`, else `maskSecretText`); the engine
-   *        passes the index's
+   *        the node, `secretsOf(context)`, else `maskSecretText`, also when the
+   *        context cannot give the document); the engine passes the index's
    * @returns The rule's results, flattened (a check may return one result or
    *          one per finding); empty if the rule is disabled or returned none
    */
@@ -97,7 +111,7 @@ export class RuleExecutor {
     rule: IRule,
     node: ConfigNode,
     context: Context,
-    maskLine: (text: string) => string = (text) => secretsOf(context)?.maskForNode(node, text) ?? maskSecretText(text)
+    maskLine: (text: string) => string = (text) => indexOf(context)?.maskForNode(node, text) ?? maskSecretText(text)
   ): RuleResult[] {
     // Skip disabled rules
     if (this.disabledRules.has(rule.id)) {

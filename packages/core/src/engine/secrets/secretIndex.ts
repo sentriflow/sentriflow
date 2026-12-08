@@ -155,12 +155,18 @@ export class SecretLines {
     return text.slice(start, end);
   }
 
-  /** The secret spans of the source line `line` (a `loc` number), in its context; `[]` without the text. */
+  /** The secret spans of the source line `line` (a `loc` number), in its context; `[]` without the text. Frozen, with each span. */
   lineSpans(line: number): readonly SecretSpan[] {
     let spans = this.#spanCache.get(line);
     if (spans) return spans;
     const text = this.source(line);
-    spans = text === undefined ? NO_SPANS : lineSecrets(text, this.lineContext(line)).spans;
+    if (text === undefined) spans = NO_SPANS;
+    else {
+      // shared by every reader of the line: no reader may change them
+      const read = lineSecrets(text, this.lineContext(line)).spans;
+      for (const span of read) Object.freeze(span);
+      spans = Object.freeze(read);
+    }
     this.#spanCache.set(line, spans);
     return spans;
   }
@@ -204,7 +210,7 @@ export class SecretIndex {
     return this.#lines.lineContext(line);
   }
 
-  /** `SecretLines.lineSpans`. */
+  /** `SecretLines.lineSpans`: frozen, with each span, as every reader of the line shares them. */
   lineSpans(line: number): readonly SecretSpan[] {
     return this.#lines.lineSpans(line);
   }
