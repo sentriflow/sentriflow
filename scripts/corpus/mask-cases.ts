@@ -118,6 +118,9 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('cisco-nxos', 'snmp-server user admin network-admin auth md5 {S} priv {t2} localizedkey\nsnmp-server user u2 network-admin auth md5 {S2}'),
     shape('extreme-exos', 'configure snmpv3 add user u1 authentication md5 {S} privacy {t2}\nconfigure snmpv3 add user u2 authentication md5 {S2}'),
     shape('extreme-exos', 'configure snmpv3 add user hex 75:31 authentication md5 hex {t} privacy hex {t2}\nconfigure snmpv3 add user u2 authentication md5 {S} privacy {S2}'),
+    // the same after a privacy algorithm and its key size
+    shape('extreme-exos', 'configure snmpv3 add user u1 authentication sha {S} privacy aes 128 hex {t2}\nconfigure snmpv3 add user u2 authentication md5 {S2}'),
+    shape('cisco-ios', 'snmp-server user u1 g v3 auth sha {S} priv aes 128 hex {t2}\nsnmp-server user u2 g v3 auth sha {S2}'),
     shape('fortinet-fortigate', 'config system admin\n    edit "admin"\n        set password ENC {S}\n    next\nend'),
     shape('juniper-junos', 'set system login user u authentication encrypted-password "$9${S}"'),
     shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 secret "$9${S}"; ## SECRET-DATA\n    }\n}'),
