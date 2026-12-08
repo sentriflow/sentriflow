@@ -1365,13 +1365,24 @@ const isNameAttribute = (line: string, start: number): boolean => /(?:^|[\s=])na
  * cut to what its quotes hold, and a community read from a `name="…"` attribute is the name of an element.
  */
 const markupSpans = (line: string, context: SecretLineContext, read: SpanReader): SecretSpan[] => {
-  const elements = read(line, context).filter((s) => s.kind === 'xml');
+  const own = read(line, context).filter((s) => s.kind === 'xml');
   // an element that a keyword value read from the line as it is runs over is still an element (in an SNMP
   // section, `<snmp-community name="c"/><snmp-community-string>v</snmp-community-string>`)
-  for (const e of xmlSpans(line)) if (!elements.some((s) => s.start < e.end && e.start < s.end)) elements.push(e);
-  const out = [...elements];
+  const added: SecretSpan[] = [];
+  for (const e of xmlSpans(line)) if (!own.some((s) => s.start < e.end && e.start < s.end)) added.push(e);
+  let out = [...own, ...added];
   for (const span of read(markupView(line), context)) {
-    if (span.kind === 'xml' || elements.some((e) => e.start < span.end && span.start < e.end)) continue;
+    const meets = (e: SecretSpan): boolean => e.start < span.end && span.start < e.end;
+    if (span.kind === 'xml' || own.some(meets)) continue;
+    // a value that runs on over an added element from before it (`password 'v <key>w</key>`) takes it in, as
+    // when the element was not read: the value is one secret
+    const over = added.filter(meets);
+    if (over.length > 0) {
+      if (over.some((e) => e.start <= span.start)) continue;
+      out = out.filter((e) => !over.includes(e));
+      out.push({ start: span.start, end: Math.max(span.end, ...over.map((e) => e.end)), kind: span.kind });
+      continue;
+    }
     let { start, end } = span;
     let at = start;
     while (at < end && line[at] !== '=' && !isQuoteCode(line.charCodeAt(at)) && !isSpaceCode(line.charCodeAt(at))) at++;

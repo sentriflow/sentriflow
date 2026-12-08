@@ -48,7 +48,9 @@ const GZIP_BUDGET = 250_000;
 // its access word; the readers that do it are in this chunk.
 // Raised from 65,800 to 65,900 for 0.19 (about 65,854 B measured): a default community name after the EXOS
 // access word is shown only where it was before, as an option word and not after `encrypted`.
-const SANITIZE_GZIP_BUDGET = 65_900;
+// Raised from 65,900 to 66,000 for 0.19 (about 65,901 B measured): on a line that starts with markup, a value
+// runs over the elements after it, and a value a quote runs on to a trailing `\` is carried to the next line.
+const SANITIZE_GZIP_BUDGET = 66_000;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };

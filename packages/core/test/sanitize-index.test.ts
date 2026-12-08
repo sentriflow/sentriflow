@@ -234,6 +234,21 @@ describe('the sanitiser reads the secret index', () => {
     }
   });
 
+  test('on a line that starts with markup, a value runs over the elements after it', () => {
+    const cases: Array<[string, string, string[]]> = [
+      // a value in an open quote that runs over a secret element
+      ['cisco-ios', "interface x\n <b>t</b> password 'Sx1kq8Rr3Tz <key>Sx2kq8Rr3Tz</key>\n", ['Sx1kq8Rr3Tz', 'Sx2kq8Rr3Tz']],
+      ['cisco-ios', 'interface x\n <b>t</b> secret "Sx1kq8Rr3Tz <phash>Sx2kq8Rr3Tz</phash><password>Sx3kq8Rr3Tz</password>\n', ['Sx1kq8Rr3Tz', 'Sx2kq8Rr3Tz', 'Sx3kq8Rr3Tz']],
+      // a word after an open quote that runs over elements
+      ['paloalto-panos', `<config><mgt-config><users><entry key=Sx1kq8Rr3Tz name=""quoted 'name""><phash>Sx2kq8Rr3Tz</phash></entry></users></mgt-config></config> Sx3kq8Rr3Tz\n`, ['Sx1kq8Rr3Tz', 'Sx2kq8Rr3Tz', 'Sx3kq8Rr3Tz']],
+    ];
+    for (const [vendor, text, secrets] of cases) {
+      for (const out of both(text, vendor)) expect({ text, shown: secrets.filter((s) => out.includes(s)) }).toEqual({ text, shown: [] });
+    }
+    // an element the line's own reading finds stays an element of its own
+    expect(both('<entry name="a"><phash>Sx2kq8Rr3Tz</phash></entry>\n', 'paloalto-panos')[0]).toMatch(/<phash>[^<]+<\/phash>/);
+  });
+
   test('an element name attribute is not an SNMP community name', () => {
     const text = '<entry name="lab-ro"><snmp-community name="lab-ro"/><snmp-community-string>Sx9kq8Rr3Tz</snmp-community-string></entry>\n';
     for (const out of both(text, 'paloalto-panos')) {
