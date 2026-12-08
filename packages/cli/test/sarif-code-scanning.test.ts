@@ -211,8 +211,9 @@ describe('SARIF Code Scanning readiness', () => {
     expect(belowSecret('public Kk2Pp3Qx;')).toBe('**** ****;');
     expectHidden(belowSecret('"Kk2Pp3"Qx;'));
     expectHidden(belowSecret('"Kk2Pp3Qx" ## SECRET-DATA'));
-    // a default community stays shown; without a quote, the words masked and the rest kept
-    expect(where('set snmp community public authorization read-only\n', 0, 'juniper-junos')).toBe('set snmp community public authorization read-only');
+    // a default community stays shown, and the words after it are hidden as each statement on the line hides
+    // them (as masked text output hides them); without a quote, the words masked and the rest kept
+    expect(where('set snmp community public authorization read-only\n', 0, 'juniper-junos')).toBe('set snmp community public **** ****');
     expect(where('snmp-server community Kk2Pp3Qx RO\n', 0)).toBe('snmp-server community **** RO');
     expect(where('snmp {\n    community Kk2Pp3Qx {\n    }\n}\n', 1, 'juniper-junos')).toBe('community **** {');
   });
