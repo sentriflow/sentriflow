@@ -13,8 +13,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { ConfigNode, IRule } from '@sentriflow/core';
-import * as secretMask from '../../packages/core/src/engine/secretMask';
-import { DiffArgsError, diffEntries, diffResults, diffVerdict, parseDiffArgs } from '../../scripts/corpus/diff-results';
+import type { SecretLineContext } from '../../packages/core/src/engine/secrets/spans';
+import { DiffArgsError, diffEntries, diffResults, diffVerdict, parseDiffArgs, readOutput } from '../../scripts/corpus/diff-results';
 import {
   CROSS_VENDOR_STEP,
   FullResultsError,
@@ -25,6 +25,7 @@ import {
   fromJsonl,
   fullResultsSummary,
   loadEngine,
+  currentSecretMask as secretMask,
   parseFile,
   parseFullResultsArgs,
   toJsonl,
@@ -330,6 +331,14 @@ describe('command lines and outputs', () => {
       expect(run.exitCode).toBe(0);
       expect(run.stdout.toString()).toBe(`3 files, 1 crashed -> ${out}\n`);
       expect(JSON.parse(readFileSync(out, 'utf8'))).toEqual(hashes);
+      // diff-results reads this output: a changed hash is a tree difference, and a crash never compares identical
+      const read = readOutput(readFileSync(out, 'utf8'));
+      expect(read.map((f) => f.key)).toEqual(['fixtures:cisco-ios/a.txt', 'fixtures:cisco-ios/huge.txt', 'fixtures:juniper-junos/b.conf']);
+      expect(diffResults(read, read, 'tree')).toEqual(['fixtures:cisco-ios/huge.txt - 0 crashed']);
+      const changed = read.map((f) => (f.key.endsWith('a.txt') ? { ...f, treeHash: 'x' } : f));
+      expect(diffResults(read, changed, 'tree')).toEqual(['fixtures:cisco-ios/a.txt - 0 tree', 'fixtures:cisco-ios/huge.txt - 0 crashed']);
+      const diff = Bun.spawnSync(['bun', join(REPO_ROOT, 'scripts/corpus/diff-results.ts'), out, out, '--fields', 'tree']);
+      expect(diff.stdout.toString()).toBe('fixtures:cisco-ios/huge.txt - 0 crashed\n1 differences: 3 files, 0 results\n');
       // the core fixtures give the recorded hashes (packages/core/test/fixtures-tree-hashes.json)
       const fixturesDir = join(REPO_ROOT, 'packages/core/test/fixtures');
       const recorded = readFileSync(join(REPO_ROOT, 'packages/core/test/fixtures-tree-hashes.json'), 'utf8');
@@ -419,26 +428,33 @@ describe('command lines and outputs', () => {
     for (const f of cross) expect(f.treeHashIgnoring?.words).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  test('diff-results --ignore words compares the hashes without words, and falls back to the full hash', () => {
+  test('diff-results --ignore compares the hashes without those fields, and falls back to the full hash', () => {
     const base = fileResults(engine, 'k', 'cisco-ios', 'hostname r1\n', undefined, true, 'words');
     // a side whose nodes hold words differs only in the full hash
     const head: FileResults = { ...base, treeHash: 'with-words' };
     expect(diffResults([base], [head], 'tree')).toEqual(['k - 0 tree']);
-    expect(diffResults([base], [head], 'tree', false, true)).toEqual([]);
-    expect(diffResults([base], [head], 'all', false, true)).toEqual([]);
+    expect(diffResults([base], [head], 'tree', false, 'words')).toEqual([]);
+    expect(diffResults([base], [head], 'all', false, 'words')).toEqual([]);
     // a tree that differs in anything else still differs
     const other: FileResults = { ...head, treeHashIgnoring: { words: 'other' } };
-    expect(diffResults([base], [other], 'tree', false, true)).toEqual(['k - 0 tree']);
+    expect(diffResults([base], [other], 'tree', false, 'words')).toEqual(['k - 0 tree']);
     // an output written without the flag (an engine with no words) is compared by its full hash
     const plain: FileResults = { key: 'k', vendor: base.vendor, inputFormat: base.inputFormat, treeHash: base.treeHashIgnoring?.words ?? '', warnings: base.warnings, results: base.results };
-    expect(diffResults([base], [plain], 'tree', false, true)).toEqual([]);
-    expect(diffResults([plain], [head], 'tree', false, true)).toEqual([]);
-    expect(diffResults([plain], [{ ...plain, treeHash: 'x' }], 'tree', false, true)).toEqual(['k - 0 tree']);
+    expect(diffResults([base], [plain], 'tree', false, 'words')).toEqual([]);
+    expect(diffResults([plain], [head], 'tree', false, 'words')).toEqual([]);
+    expect(diffResults([plain], [{ ...plain, treeHash: 'x' }], 'tree', false, 'words')).toEqual(['k - 0 tree']);
     // the verdict of a words-blind comparison of equal trees is identical
     expect(diffVerdict([base], [head], 0).code).toBe(0);
+    // a list of fields reads the hash keyed by that list, as full-results.ts writes it
+    const listed: FileResults = { ...base, treeHash: 'with-block', treeHashIgnoring: { 'block,placedBy': base.treeHash } };
+    expect(diffResults([base], [listed], 'tree', false, 'block,placedBy')).toEqual([]);
+    expect(diffResults([base], [listed], 'tree', false, 'words')).toEqual(['k - 0 tree']);
+    expect(diffResults([base], [{ ...listed, treeHashIgnoring: { 'block,placedBy': 'other' } }], 'tree', false, 'block,placedBy')).toEqual(['k - 0 tree']);
     // arguments
-    expect(parseDiffArgs(['a', 'b', '--ignore', 'words'])).toEqual({ a: 'a', b: 'b', fields: 'all', respaced: false, ignoreWords: true });
-    expect(parseDiffArgs(['a', 'b']).ignoreWords).toBeUndefined();
+    expect(parseDiffArgs(['a', 'b', '--ignore', 'words'])).toEqual({ a: 'a', b: 'b', fields: 'all', respaced: false, ignore: 'words' });
+    expect(parseDiffArgs(['a', 'b', '--ignore', 'block,placedBy']).ignore).toBe('block,placedBy');
+    expect(parseDiffArgs(['a', 'b']).ignore).toBeUndefined();
+    expect(() => parseDiffArgs(['a', 'b', '--ignore', 'block,params'])).toThrow(DiffArgsError);
     expect(() => parseDiffArgs(['a', 'b', '--ignore', 'params'])).toThrow(DiffArgsError);
     expect(() => parseDiffArgs(['a', 'b', '--ignore'])).toThrow(DiffArgsError);
   });
@@ -458,7 +474,7 @@ describe('faults the checks must catch', () => {
   /** A word masker that keeps part of each span, or a whole span, where `keep` says. */
   const wordsKeeping = (keep: (text: string) => string) => ({
     ...real,
-    maskSecretWords: (line: string, context: secretMask.SecretLineContext = {}): string => {
+    maskSecretWords: (line: string, context: SecretLineContext = {}): string => {
       let out = '';
       let at = 0;
       for (const span of real.secretSpans(line, context)) {
@@ -493,7 +509,7 @@ describe('faults the checks must catch', () => {
     const { ast, lines } = ios('snmp-server community S3cret-Example RO 5\nusername admin secret Example-Key-1 extra\n');
     const firstWordOnly = {
       ...real,
-      maskSecretText: (line: string, context: secretMask.SecretLineContext = {}): string => {
+      maskSecretText: (line: string, context: SecretLineContext = {}): string => {
         const at = real.secretValueOffset(line, context);
         return at < 0 ? line : `${line.slice(0, at)}${mask}${line.slice(at).replace(/^\S+/, '')}`;
       },
@@ -530,8 +546,8 @@ describe('faults the checks must catch', () => {
 });
 
 describe('the separators are the word masker\'s', () => {
-  test('PIECE_SEPARATORS has the class of PIECE_SPLIT in engine/secretMask.ts', () => {
-    const source = readFileSync(join(import.meta.dir, '..', '..', 'packages', 'core', 'src', 'engine', 'secretMask.ts'), 'utf8');
+  test('PIECE_SEPARATORS has the class of PIECE_SPLIT in engine/secrets/keywords.ts', () => {
+    const source = readFileSync(join(import.meta.dir, '..', '..', 'packages', 'core', 'src', 'engine', 'secrets', 'keywords.ts'), 'utf8');
     const literal = /const PIECE_SPLIT = \/(.+)\/;/.exec(source)?.[1];
     expect(literal).toBeDefined();
     expect(PIECE_SEPARATORS.source).toBe(literal ?? '');
@@ -540,6 +556,10 @@ describe('the separators are the word masker\'s', () => {
   test('shown pieces: the mask separates, what is left of a piece is shown', () => {
     const mask = secretMask.SECRET_MASK;
     expect([...shownPieces(`key Exa${mask} "${mask}" a=${mask}=`, mask)]).toEqual([['key', 1], ['Exa', 1], ['a', 1]]);
+    // the words of a node joined by `|` in one piece of a message: masking a second one masks more
+    const probe = (words: string): string => `snmp-server user u1 [snmp-server|user|u1|${words}|localizedkey]`;
+    expect(classify(probe(`${mask}|priv|pz8rnt4yd`), probe(`${mask}|priv|${mask}`), mask)).toBe('masks-more');
+    expect(classify(probe(`${mask}|priv|${mask}`), probe(`${mask}|priv|pz8rnt4yd`), mask)).toBe('MASKS-LESS');
     expect(wordsMayShow('xxxx')).toBe(true);
     expect(wordsMayShow('42')).toBe(true);
     expect(wordsMayShow('1234')).toBe(false);
@@ -696,13 +716,13 @@ describe('the runner the command line and CI use', () => {
     const mask = secretMask.SECRET_MASK;
     const partial: Engine = {
       ...engine,
-      secretMask: { ...secretMask, maskSecretWords: (line: string, c?: secretMask.SecretLineContext) => secretMask.maskSecretWords(line, c).replace(mask, `Exa${mask}`) },
+      secretMask: { ...secretMask, maskSecretWords: (line: string, c?: SecretLineContext) => secretMask.maskSecretWords(line, c).replace(mask, `Exa${mask}`) },
     };
     const f = file('hostname r1\nusername admin secret Example-Key-1\n');
     expect(fileMaskDiff(engine, engine, f)).toEqual({ lines: 2, differences: [] });
     expect(fileMaskDiff(engine, partial, f).differences).toEqual([{ key: 'test:t', line: 2, output: 'W', kind: 'MASKS-LESS' }]);
     expect(fileMaskDiff(partial, engine, f).differences).toEqual([{ key: 'test:t', line: 2, output: 'W', kind: 'masks-more' }]);
-    const lateText: Engine = { ...engine, secretMask: { ...secretMask, maskSecretText: (line: string, c?: secretMask.SecretLineContext) => secretMask.maskSecretText(line, c).replace(mask, `E${mask}`) } };
+    const lateText: Engine = { ...engine, secretMask: { ...secretMask, maskSecretText: (line: string, c?: SecretLineContext) => secretMask.maskSecretText(line, c).replace(mask, `E${mask}`) } };
     expect(fileMaskDiff(engine, lateText, f).differences).toEqual([{ key: 'test:t', line: 2, output: 'T', kind: 'MASKS-LESS' }]);
     expect(maskingAgreement(parseFile(engine, 'cisco-ios', f.text).ast, textLines(f.text), lateText.secretMask)).toEqual(['2 text-after-span']);
   });
@@ -803,7 +823,7 @@ describe('three more faults', () => {
     expect(maskingAgreement(ast, lines)).toEqual([]);
     const firstWordOnly = {
       ...secretMask,
-      maskSecretText: (line: string, context: secretMask.SecretLineContext = {}): string => {
+      maskSecretText: (line: string, context: SecretLineContext = {}): string => {
         const at = secretMask.secretValueOffset(line, context);
         return at < 0 ? line : `${line.slice(0, at)}${mask}${line.slice(at).replace(/^\S+/, '')}`;
       },

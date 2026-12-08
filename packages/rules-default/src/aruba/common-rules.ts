@@ -51,14 +51,14 @@ export const SshEnabled: IRule = {
     ],
   },
   scope: 'config',
-  check: configWide('aoscx', (statements, anchor) => {
+  check: configWide('aoscx', (statements, anchor, context: Context) => {
     const enabled = statements.find((s) => /^ssh server vrf \S+$/.test(textOf(s)));
-    if (enabled) return passAt('ARU-SEC-001', enabled, 'SSH server is enabled on a VRF.');
+    if (enabled) return passAt('ARU-SEC-001', enabled, 'SSH server is enabled on a VRF.', context);
     return failAbsent(
       'ARU-SEC-001',
       anchor,
       'SSH server is not enabled on any VRF (no "ssh server vrf <vrf>"). Enable it on the management VRF.',
-      'warning'
+      'warning', context
     );
   }),
 };
@@ -153,7 +153,7 @@ export const TelnetDisabled: IRule = {
       return failAt('ARU-SEC-003', node, 'Telnet is enabled. Consider disabling and using SSH instead.', 'warning');
     }
     if (/^no telnet-server\b/.test(text)) {
-      return passAt('ARU-SEC-003', node, 'Telnet server is disabled.');
+      return passAt('ARU-SEC-003', node, 'Telnet server is disabled.', context);
     }
 
     // AOS-Switch default: judged once, at the first statement, when neither
@@ -166,7 +166,7 @@ export const TelnetDisabled: IRule = {
       'ARU-SEC-003',
       node,
       'Telnet is enabled by default on AOS-Switch; the configuration does not disable it. Use "no telnet-server" and SSH.',
-      'warning'
+      'warning', context
     );
   },
 };
@@ -200,10 +200,10 @@ export const NtpConfigured: IRule = {
     ],
   },
   scope: 'config',
-  check: configWideOn(['aoscx', 'wlc'], (_platform, statements, anchor) => {
+  check: configWideOn(['aoscx', 'wlc'], (_platform, statements, anchor, context: Context) => {
     const server = statements.find((s) => NTP_SERVER.test(textOf(s)));
-    if (server) return passAt('ARU-NTP-001', server, 'NTP server is configured.');
-    return failAbsent('ARU-NTP-001', anchor, 'No NTP server is configured ("ntp server <address>").', 'warning');
+    if (server) return passAt('ARU-NTP-001', server, 'NTP server is configured.', context);
+    return failAbsent('ARU-NTP-001', anchor, 'No NTP server is configured ("ntp server <address>").', 'warning', context);
   }),
 };
 
@@ -227,11 +227,11 @@ export const SntpConfigured: IRule = {
     remediation: 'Add "timesync sntp" and "sntp unicast" so the configured SNTP servers are used.',
   },
   scope: 'config',
-  check: configWide('aosswitch', (statements) => {
+  check: configWide('aosswitch', (statements, _p1, context: Context) => {
     const server = statements.find((s) => SNTP_SERVER.test(textOf(s)));
     if (!server) return [];
     const has = (text: string): boolean => statements.some((s) => textOf(s) === text);
-    if (has('timesync sntp') && has('sntp unicast')) return passAt('ARU-NTP-002', server, 'SNTP servers are in use.');
+    if (has('timesync sntp') && has('sntp unicast')) return passAt('ARU-NTP-002', server, 'SNTP servers are in use.', context);
     return failAt(
       'ARU-NTP-002',
       server,
@@ -271,10 +271,10 @@ export const LoggingConfigured: IRule = {
     ],
   },
   scope: 'config',
-  check: configWideOn(['aoscx', 'aosswitch', 'wlc'], (_platform, statements, anchor) => {
+  check: configWideOn(['aoscx', 'aosswitch', 'wlc'], (_platform, statements, anchor, context: Context) => {
     const server = statements.find((s) => /^logging \S*[.:]/.test(textOf(s)));
-    if (server) return passAt('ARU-LOG-001', server, 'Remote syslog server is configured.');
-    return failAbsent('ARU-LOG-001', anchor, 'No remote syslog server is configured ("logging <address>").', 'warning');
+    if (server) return passAt('ARU-LOG-001', server, 'Remote syslog server is configured.', context);
+    return failAbsent('ARU-LOG-001', anchor, 'No remote syslog server is configured ("logging <address>").', 'warning', context);
   }),
 };
 
@@ -324,14 +324,14 @@ export const AaaConfigured: IRule = {
     ],
   },
   scope: 'config',
-  check: configWideOn(['aoscx', 'aosswitch', 'wlc'], (platform, statements, anchor) => {
+  check: configWideOn(['aoscx', 'aosswitch', 'wlc'], (platform, statements, anchor, context: Context) => {
     const remote = statements.find(platform === 'wlc' ? isWlcManagementServerGroup : isRemoteAuthentication);
-    if (remote) return passAt('ARU-AAA-001', remote, 'Management logins use a remote authentication server.');
+    if (remote) return passAt('ARU-AAA-001', remote, 'Management logins use a remote authentication server.', context);
     return failAbsent(
       'ARU-AAA-001',
       anchor,
       'Management logins use local accounts only; configure RADIUS or TACACS+ authentication.',
-      'warning'
+      'warning', context
     );
   }),
 };
@@ -390,7 +390,7 @@ export const RadiusKeyConfigured: IRule = {
   check: (node: ConfigNode, context: Context): RuleResult => {
     const missing = serverKeyMissing(node, context, 'radius');
     if (missing === undefined) {
-      return passAt('ARU-RAD-001', node, 'Not a RADIUS server host statement.');
+      return passAt('ARU-RAD-001', node, 'Not a RADIUS server host statement.', context);
     }
 
     if (missing) {
@@ -398,7 +398,7 @@ export const RadiusKeyConfigured: IRule = {
         passed: false,
         message: 'RADIUS server missing shared secret key.',
         ruleId: 'ARU-RAD-001',
-        nodeId: maskSecretLine(node),
+        nodeId: maskSecretLine(node, context),
         level: 'error',
         loc: node.loc,
       };
@@ -408,7 +408,7 @@ export const RadiusKeyConfigured: IRule = {
       passed: true,
       message: 'RADIUS server has key configured.',
       ruleId: 'ARU-RAD-001',
-      nodeId: maskSecretLine(node),
+      nodeId: maskSecretLine(node, context),
       level: 'info',
       loc: node.loc,
     };
@@ -440,7 +440,7 @@ export const TacacsKeyConfigured: IRule = {
   check: (node: ConfigNode, context: Context): RuleResult => {
     const missing = serverKeyMissing(node, context, 'tacacs');
     if (missing === undefined) {
-      return passAt('ARU-TAC-001', node, 'Not a TACACS+ server host statement.');
+      return passAt('ARU-TAC-001', node, 'Not a TACACS+ server host statement.', context);
     }
 
     if (missing) {
@@ -448,7 +448,7 @@ export const TacacsKeyConfigured: IRule = {
         passed: false,
         message: 'TACACS+ server missing shared secret key.',
         ruleId: 'ARU-TAC-001',
-        nodeId: maskSecretLine(node),
+        nodeId: maskSecretLine(node, context),
         level: 'error',
         loc: node.loc,
       };
@@ -458,7 +458,7 @@ export const TacacsKeyConfigured: IRule = {
       passed: true,
       message: 'TACACS+ server has key configured.',
       ruleId: 'ARU-TAC-001',
-      nodeId: maskSecretLine(node),
+      nodeId: maskSecretLine(node, context),
       level: 'info',
       loc: node.loc,
     };
@@ -504,7 +504,7 @@ export const AaaAccountingEnabled: IRule = {
     if (!index?.platform || !isRemoteAuthentication(node)) return [];
     if (index.statements.find(isRemoteAuthentication) !== node) return [];
     const accounting = index.statements.find(isRemoteAccounting);
-    if (accounting) return passAt('ARU-AAA-003', accounting, 'AAA accounting is sent to a server.');
+    if (accounting) return passAt('ARU-AAA-003', accounting, 'AAA accounting is sent to a server.', context);
     return failAt(
       'ARU-AAA-003',
       node,

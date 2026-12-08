@@ -51,11 +51,15 @@ const NAME_CHAR = /[\p{L}\p{M}\p{N}]/u;
 const isNameChar = (c: number): boolean =>
     (c >= 48 && c <= 57) || ((c | 32) >= 97 && (c | 32) <= 122) || (c >= 128 && NAME_CHAR.test(String.fromCodePoint(c)));
 
-/** The code point that ends at offset `at` of `text`: a surrogate pair is read whole. */
-const codePointEndingAt = (text: string, at: number): number => {
+/**
+ * The code point that ends at offset `at` of `text`: a surrogate pair is read
+ * whole. `before`: offset of the character read before `at` (by default
+ * `at - 1`; further back when the characters between are skipped), or -1.
+ */
+const codePointEndingAt = (text: string, at: number, before = at - 1): number => {
     const c = text.charCodeAt(at);
-    if (c >= 0xdc00 && c <= 0xdfff && at > 0) {
-        const high = text.charCodeAt(at - 1);
+    if (c >= 0xdc00 && c <= 0xdfff && before >= 0) {
+        const high = text.charCodeAt(before);
         if (high >= 0xd800 && high <= 0xdbff) return (high - 0xd800) * 0x400 + (c - 0xdc00) + 0x10000;
     }
     return c;
@@ -135,6 +139,7 @@ const scan = (text: string, from: number, to: number, mode: Mode, everyQuote = f
     const words: Word[] = [];
     let start = -1; // start of the current word, or -1
     let end = -1; // offset after the word's last character that is not skipped
+    let kept = -1; // offset of the word's character before the one at `end - 1` (skipped characters left out), or -1
     let quoted = false;
     let quote = 0;
     let closed = -1; // offset of the last closing quote
@@ -164,11 +169,13 @@ const scan = (text: string, from: number, to: number, mode: Mode, everyQuote = f
         const atWordStart = start < 0;
         // offset of the word's character before `c` (skipped characters left out)
         const last = end - 1;
+        const beforeLast = kept;
         if (atWordStart) {
             start = i;
             quoted = opensQuote(c, true, -1, false);
             quoteInWord = false;
         }
+        kept = atWordStart ? -1 : last;
         end = i + 1;
         const isQuote = c === DOUBLE_QUOTE || c === SINGLE_QUOTE;
         if (
@@ -177,7 +184,7 @@ const scan = (text: string, from: number, to: number, mode: Mode, everyQuote = f
                   opensQuote(
                       c,
                       atWordStart || everyQuote,
-                      atWordStart || last === closed ? -1 : codePointEndingAt(text, last),
+                      atWordStart || last === closed ? -1 : codePointEndingAt(text, last, beforeLast),
                       quoteInWord
                   )
                 : c === quote

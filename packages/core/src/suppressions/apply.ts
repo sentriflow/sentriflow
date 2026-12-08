@@ -1,7 +1,7 @@
 // packages/core/src/suppressions/apply.ts
 
 import type { RuleResult } from '../types/IRule';
-import { unmaskedMessageOf } from '../engine/secretMask';
+import { unmaskedMessageOf } from '../engine/secrets/results';
 import { matchSuppressionGlob } from './glob';
 import { idsClosedByEnable } from './inline';
 import type {

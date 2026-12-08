@@ -3,8 +3,8 @@
 // words and by string scanning. No pattern here is built from config text, every scan is linear in
 // the line length, and nothing thrown or returned holds an input value except as offsets.
 
-import { tokenize, type Tokenizer } from '../engine/secretMask';
-import type { Token } from '../engine/secretMask';
+import { tokenize, type Tokenizer } from '../engine/secrets/tokens';
+import type { Token } from '../engine/secrets/tokens';
 import { isHexCode } from './chars';
 import { commentValues } from './comments';
 import { xmlLineValues } from './xml-values';
@@ -30,7 +30,24 @@ export interface IdentityOptions {
   parents?: readonly string[];
   /** Splits a line into words: one reading of a quote inside a word (`tokenize` by default). */
   words?: Tokenizer;
+  /**
+   * The statement the line takes up, begun on a line before it, as written up to the value it left open
+   * (`SecretLineContext.continues`): the line is read after it, and only values on the line are returned.
+   */
+  continues?: string;
 }
+
+/**
+ * What `read` finds in `line` read after `head`, the statement it takes up: each range on the line, from
+ * where the line starts, at offsets of the line.
+ */
+const readAfter = <T extends Span>(head: string, line: string, read: (text: string) => readonly T[]): T[] => {
+  const out: T[] = [];
+  for (const found of read(head + line)) {
+    if (found.end > head.length) out.push({ ...found, start: Math.max(found.start, head.length) - head.length, end: found.end - head.length });
+  }
+  return out;
+};
 
 // ---------------------------------------------------------------------------
 // Kept values
@@ -121,7 +138,8 @@ const NO_SPANS: readonly Span[] = [];
  * statement unless it is a one-line brace document, where each statement is judged on its own, so a
  * policy statement never hides the secrets of the statements beside it.
  */
-export const notASecretSpans = (line: string, parents: readonly string[], words: Tokenizer = tokenize): readonly Span[] => {
+export const notASecretSpans = (line: string, parents: readonly string[], words: Tokenizer = tokenize, continues = ''): readonly Span[] => {
+  if (continues !== '') return readAfter(continues, line, (text) => notASecretSpans(text, parents, words));
   // most lines match no pattern and stand in no such section: nothing to split
   let section = false;
   for (const parent of parents) if (parent.includes('policy-options') || parent.includes('password')) section = true;
@@ -861,6 +879,8 @@ const statementsOf = (line: string, all: readonly Token[], parents: Words): { al
 
 /** Identity and free-text values of one line (D3 rules 3 and 4, D8). `vendorId` undefined applies every platform's rows. */
 export const identityValues = (line: string, vendorId: string | undefined, options: IdentityOptions): FoundValue[] => {
+  const { continues } = options;
+  if (continues) return readAfter(continues, line, (text) => identityValues(text, vendorId, { ...options, continues: '' }));
   const settleAll = (values: readonly FoundValue[]): FoundValue[] =>
     ordered(values.map((v) => settle(line, v, options.keepText)).filter((v): v is FoundValue => v !== undefined));
 

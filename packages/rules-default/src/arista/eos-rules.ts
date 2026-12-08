@@ -133,7 +133,7 @@ export const NtpRequired: IRule = {
     remediation: 'Configure NTP server: ntp server <ip-address>',
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor) => {
+  check: judgeOnce((statements, anchor, context: Context) => {
     // "ntp server <host>" or "ntp server vrf <name> <host>"
     const first = statementsMatching(statements, /^ntp\s+server\s/i)[0];
     if (!first) {
@@ -141,10 +141,10 @@ export const NtpRequired: IRule = {
         'ARI-SYS-002',
         anchor,
         'warning',
-        'No NTP server is configured: EOS synchronizes its clock only when the configuration has an "ntp server" line. Time synchronization is critical for logging and certificates.'
+        'No NTP server is configured: EOS synchronizes its clock only when the configuration has an "ntp server" line. Time synchronization is critical for logging and certificates.', context
       );
     }
-    return passResult('ARI-SYS-002', first, 'NTP server is configured.');
+    return passResult('ARI-SYS-002', first, 'NTP server is configured.', context);
   }),
 };
 
@@ -164,7 +164,7 @@ export const LoggingRequired: IRule = {
     remediation: 'Configure logging host: logging host <ip-address>',
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor) => {
+  check: judgeOnce((statements, anchor, context: Context) => {
     // "logging host <ip>" or "logging vrf <name> host <ip>"
     const first = statementsMatching(statements, /^logging\s+(vrf\s+\S+\s+)?host\s/i)[0];
     if (!first) {
@@ -172,10 +172,10 @@ export const LoggingRequired: IRule = {
         'ARI-SYS-003',
         anchor,
         'warning',
-        'No remote logging host is configured ("logging host" or "logging vrf <name> host"): EOS sends its syslog messages to no remote host. Centralized logging is recommended.'
+        'No remote logging host is configured ("logging host" or "logging vrf <name> host"): EOS sends its syslog messages to no remote host. Centralized logging is recommended.', context
       );
     }
-    return passResult('ARI-SYS-003', first, 'Logging host is configured.');
+    return passResult('ARI-SYS-003', first, 'Logging host is configured.', context);
   }),
 };
 
@@ -195,17 +195,17 @@ export const BannerRequired: IRule = {
     remediation: 'Configure login banner: banner login / banner motd',
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor) => {
+  check: judgeOnce((statements, anchor, context: Context) => {
     const first = statementsMatching(statements, /^banner\s+(login|motd)\b/i)[0];
     if (!first) {
       return absentFinding(
         'ARI-SYS-004',
         anchor,
         'info',
-        'No login or MOTD banner is configured: EOS shows none unless "banner login" or "banner motd" is set. Consider adding a legal warning banner.'
+        'No login or MOTD banner is configured: EOS shows none unless "banner login" or "banner motd" is set. Consider adding a legal warning banner.', context
       );
     }
-    return passResult('ARI-SYS-004', first, 'Banner is configured.');
+    return passResult('ARI-SYS-004', first, 'Banner is configured.', context);
   }),
 };
 
@@ -868,11 +868,11 @@ export const VrfDescription: IRule = {
 // They keep their original ids. Rules carry no framework control mappings.
 // ============================================================================
 
-const passResult = (ruleId: string, node: ConfigNode, message: string): RuleResult => ({
+const passResult = (ruleId: string, node: ConfigNode, message: string, context: Context | undefined): RuleResult => ({
   passed: true,
   message,
   ruleId,
-  nodeId: maskSecretLine(node),
+  nodeId: maskSecretLine(node, context),
   level: 'info',
   loc: node.loc,
 });
@@ -881,12 +881,13 @@ const failResult = (
   ruleId: string,
   node: ConfigNode,
   message: string,
-  level: RuleResult['level']
+  level: RuleResult['level'],
+  context: Context | undefined
 ): RuleResult => ({
   passed: false,
   message,
   ruleId,
-  nodeId: maskSecretLine(node),
+  nodeId: maskSecretLine(node, context),
   level,
   loc: node.loc,
 });
@@ -1099,18 +1100,18 @@ export const EosUsernamePasswordEncryption: IRule = {
     },
     tags: generalTags('authentication', 'password-storage'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const words = node.params.map((p) => p.toLowerCase());
     // "username X ssh-key ..." and "username X nopassword" lines store no password.
     if (words[0] !== 'username' || !(words.includes('secret') || words.includes('password'))) {
-      return passResult('ARISTA-MGMT-001', node, 'No password on this username line.');
+      return passResult('ARISTA-MGMT-001', node, 'No password on this username line.', context);
     }
     if (hasPlaintextPassword(node)) {
       return failResult(
         'ARISTA-MGMT-001',
         node,
         'Username has plaintext or weakly encrypted password. Use SHA-512 encryption.',
-        'error'
+        'error', context
       );
     }
     if (!hasStrongPasswordEncryption(node)) {
@@ -1118,10 +1119,10 @@ export const EosUsernamePasswordEncryption: IRule = {
         'ARISTA-MGMT-001',
         node,
         'Username password should use SHA-512 encryption for maximum security.',
-        'warning'
+        'warning', context
       );
     }
-    return passResult('ARISTA-MGMT-001', node, 'Username uses SHA-512 password encryption.');
+    return passResult('ARISTA-MGMT-001', node, 'Username uses SHA-512 password encryption.', context);
   },
 };
 
@@ -1145,19 +1146,19 @@ export const EosEnableSecretEncryption: IRule = {
     },
     tags: generalTags('authentication', 'privilege-escalation'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (!/^enable\s+(secret|password)\s/i.test(node.id)) {
-      return passResult('ARISTA-MGMT-002', node, 'Not enable password configuration.');
+      return passResult('ARISTA-MGMT-002', node, 'Not enable password configuration.', context);
     }
     // EOS stores "enable password" hashed ("enable password sha512 $6$..."), so the
     // keyword alone is not a weakness; the stored form is.
     if (hasPlaintextPassword(node)) {
-      return failResult('ARISTA-MGMT-002', node, 'Enable password is stored in plaintext. Use SHA-512.', 'error');
+      return failResult('ARISTA-MGMT-002', node, 'Enable password is stored in plaintext. Use SHA-512.', 'error', context);
     }
     if (!hasStrongPasswordEncryption(node)) {
-      return failResult('ARISTA-MGMT-002', node, 'Enable password should use SHA-512 encryption.', 'error');
+      return failResult('ARISTA-MGMT-002', node, 'Enable password should use SHA-512 encryption.', 'error', context);
     }
-    return passResult('ARISTA-MGMT-002', node, 'Enable password uses SHA-512 encryption.');
+    return passResult('ARISTA-MGMT-002', node, 'Enable password uses SHA-512 encryption.', context);
   },
 };
 
@@ -1181,16 +1182,16 @@ export const EosHttpServerDisabled: IRule = {
     },
     tags: generalTags('network-services', 'unencrypted-transport'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (/^ip\s+http\s+server(\s|$)/i.test(node.id)) {
       return failResult(
         'ARISTA-MGMT-003',
         node,
         'HTTP server is enabled. Disable it or use HTTPS only: no ip http server',
-        'error'
+        'error', context
       );
     }
-    return passResult('ARISTA-MGMT-003', node, 'HTTP server configuration is acceptable.');
+    return passResult('ARISTA-MGMT-003', node, 'HTTP server configuration is acceptable.', context);
   },
 };
 
@@ -1217,7 +1218,7 @@ export const EosSshStrongCiphers: IRule = {
     },
     tags: generalTags('ssh', 'cryptography', 'weak-cipher'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     // EOS sets SSH ciphers with "cipher ..." under "management ssh".
     const words = node.children
       .filter((child) => /^cipher\s/i.test(child.id))
@@ -1228,10 +1229,10 @@ export const EosSshStrongCiphers: IRule = {
         'ARISTA-MGMT-005',
         node,
         `Weak SSH ciphers detected: ${weak.join(', ')}. Use CTR or GCM mode ciphers.`,
-        'error'
+        'error', context
       );
     }
-    return passResult('ARISTA-MGMT-005', node, 'SSH ciphers are acceptable.');
+    return passResult('ARISTA-MGMT-005', node, 'SSH ciphers are acceptable.', context);
   },
 };
 
@@ -1255,7 +1256,7 @@ export const EosTelnetDisabled: IRule = {
     },
     tags: generalTags('telnet', 'unencrypted-transport'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     // Telnet is shut down by default on EOS; only "no shutdown" turns it on, under
     // "management telnet" itself or inside a "vrf <name>" sub-section.
     const enabled: Array<{ line: ConfigNode; vrf: string | undefined }> = [];
@@ -1273,7 +1274,7 @@ export const EosTelnetDisabled: IRule = {
     };
     scan(node, undefined);
     if (enabled.length === 0) {
-      return passResult('ARISTA-MGMT-006', node, 'No "no shutdown" under management telnet: Telnet stays disabled.');
+      return passResult('ARISTA-MGMT-006', node, 'No "no shutdown" under management telnet: Telnet stays disabled.', context);
     }
     return enabled
       .sort((a, b) => a.line.loc.startLine - b.line.loc.startLine)
@@ -1284,7 +1285,7 @@ export const EosTelnetDisabled: IRule = {
           vrf === undefined
             ? 'Telnet management is enabled. Disable it for security.'
             : `Telnet management is enabled in VRF ${vrf}. Disable it for security.`,
-          'error'
+          'error', context
         )
       );
   },
@@ -1319,7 +1320,7 @@ export const EosAaaCentralAuthentication: IRule = {
     tags: generalTags('authentication', 'aaa'),
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor) => {
+  check: judgeOnce((statements, anchor, context: Context) => {
     const id = 'ARISTA-MGMT-007';
     const lists = statementsMatching(statements, /^aaa\s+authentication\s+login\s+default\s/i);
     const list = lists[lists.length - 1];
@@ -1328,7 +1329,7 @@ export const EosAaaCentralAuthentication: IRule = {
         id,
         anchor,
         'warning',
-        'No "aaa authentication login default" line: EOS then authenticates logins against local accounts only. Configure centralized authentication (TACACS+/RADIUS).'
+        'No "aaa authentication login default" line: EOS then authenticates logins against local accounts only. Configure centralized authentication (TACACS+/RADIUS).', context
       );
     }
     const words = list.params.slice(4).map((p) => p.toLowerCase());
@@ -1337,7 +1338,7 @@ export const EosAaaCentralAuthentication: IRule = {
         id,
         list,
         'The default login list is "none", which EOS counts as success for every access attempt: any user gets in without credentials being checked. Name a real method first, for example "group tacacs+ local".',
-        'error'
+        'error', context
       );
     }
     const central = words.some((w) => w === 'tacacs+' || w === 'radius' || w === 'group');
@@ -1347,7 +1348,7 @@ export const EosAaaCentralAuthentication: IRule = {
         id,
         list,
         'The default login list has "none" after a server group: when the servers do not answer, EOS lets every login attempt in without checking credentials. Remove "none" and keep "local" as the fallback.',
-        'warning'
+        'warning', context
       );
     }
     if (words.includes('local') && !central) {
@@ -1357,10 +1358,10 @@ export const EosAaaCentralAuthentication: IRule = {
         noneFallback
           ? 'AAA uses local-only authentication and ends in "none", a method that lets every login attempt in once the earlier methods are passed over. Configure centralized authentication (TACACS+/RADIUS) and remove "none".'
           : 'AAA uses local-only authentication. Configure centralized authentication (TACACS+/RADIUS).',
-        'warning'
+        'warning', context
       );
     }
-    return passResult(id, list, 'The default login authentication list is not local-only.');
+    return passResult(id, list, 'The default login authentication list is not local-only.', context);
   }),
 };
 
@@ -1404,15 +1405,15 @@ export const EosAaaAccounting: IRule = {
   // accounting is configured. Local-only AAA and dot1x RADIUS do not trigger it.
   check: (node: ConfigNode, context: Context): RuleResult => {
     const { lines, first, centralAaa, accounting } = docOf(context, node).memo(aaaLinesFact);
-    if (!lines.has(node)) return passResult('ARISTA-MGMT-008', node, 'Not a global command.');
-    if (!centralAaa) return passResult('ARISTA-MGMT-008', node, 'No server-based login AAA configured.');
-    if (accounting) return passResult('ARISTA-MGMT-008', node, 'AAA accounting is configured.');
-    if (first !== node) return passResult('ARISTA-MGMT-008', node, 'Already reported for this configuration.');
+    if (!lines.has(node)) return passResult('ARISTA-MGMT-008', node, 'Not a global command.', context);
+    if (!centralAaa) return passResult('ARISTA-MGMT-008', node, 'No server-based login AAA configured.', context);
+    if (accounting) return passResult('ARISTA-MGMT-008', node, 'AAA accounting is configured.', context);
+    if (first !== node) return passResult('ARISTA-MGMT-008', node, 'Already reported for this configuration.', context);
     return failResult(
       'ARISTA-MGMT-008',
       node,
       'AAA uses a TACACS+/RADIUS server group without command or exec accounting. Configure "aaa accounting commands ...".',
-      'warning'
+      'warning', context
     );
   },
 };
@@ -1423,7 +1424,7 @@ export const EosAaaAccounting: IRule = {
  * Returns the failure, or a pass for a host the line does not make unsafe.
  */
 // EOS 4.20.1F manual, snmp-server host: "VERSION ... <no parameter> SNMPv2c (default)".
-const snmpHostResult = (node: ConfigNode, words: string[]): RuleResult => {
+const snmpHostResult = (node: ConfigNode, words: string[], context: Context): RuleResult => {
   const host = node.params[2] ?? '';
   let version: string | undefined;
   let level: string | undefined;
@@ -1447,16 +1448,16 @@ const snmpHostResult = (node: ConfigNode, words: string[]): RuleResult => {
     }
   }
   if (version === '3') {
-    if (level === 'priv') return passResult('ARISTA-MGMT-009', node, 'SNMP configuration checked.');
+    if (level === 'priv') return passResult('ARISTA-MGMT-009', node, 'SNMP configuration checked.', context);
     return failResult(
       'ARISTA-MGMT-009',
       node,
       `SNMP host ${host} uses SNMPv3 without privacy ("version 3${level ? ` ${level}` : ''}"). Use "version 3 priv".`,
-      'error'
+      'error', context
     );
   }
   if (version !== undefined && version !== '1' && version !== '2' && version !== '2c') {
-    return passResult('ARISTA-MGMT-009', node, 'SNMP configuration checked.');
+    return passResult('ARISTA-MGMT-009', node, 'SNMP configuration checked.', context);
   }
   const community = words[i];
   if (community === 'public' || community === 'private') {
@@ -1464,7 +1465,7 @@ const snmpHostResult = (node: ConfigNode, words: string[]): RuleResult => {
       'ARISTA-MGMT-009',
       node,
       `Default SNMP community "${community}" detected on host ${host}. Use SNMPv3 with auth and priv.`,
-      'error'
+      'error', context
     );
   }
   const sends =
@@ -1475,7 +1476,7 @@ const snmpHostResult = (node: ConfigNode, words: string[]): RuleResult => {
     'ARISTA-MGMT-009',
     node,
     `SNMP host ${host} ${sends}. Migrate to SNMPv3 with authentication and privacy.`,
-    'error'
+    'error', context
   );
 };
 
@@ -1499,7 +1500,7 @@ export const EosSnmpV3Required: IRule = {
     },
     tags: generalTags('snmp', 'unencrypted-transport'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const words = node.params.map((p) => p.toLowerCase());
     if (words[1] === 'community') {
       const community = words[2];
@@ -1508,28 +1509,28 @@ export const EosSnmpV3Required: IRule = {
           'ARISTA-MGMT-009',
           node,
           `Default SNMP community "${community}" detected. Use SNMPv3 with auth and priv.`,
-          'error'
+          'error', context
         );
       }
       return failResult(
         'ARISTA-MGMT-009',
         node,
         'SNMPv1/v2c community string detected. Migrate to SNMPv3 with authentication and privacy.',
-        'error'
+        'error', context
       );
     }
     if (words[1] === 'host' && node.params[2] !== undefined) {
-      return snmpHostResult(node, words);
+      return snmpHostResult(node, words, context);
     }
     if (words[1] === 'group' && words[3] === 'v3' && !words.slice(4).includes('priv')) {
       return failResult(
         'ARISTA-MGMT-009',
         node,
         'SNMPv3 group should use "priv" mode for encryption. Current configuration lacks privacy.',
-        'error'
+        'error', context
       );
     }
-    return passResult('ARISTA-MGMT-009', node, 'SNMP configuration checked.');
+    return passResult('ARISTA-MGMT-009', node, 'SNMP configuration checked.', context);
   },
 };
 
@@ -1553,7 +1554,7 @@ export const EosNtpAuthentication: IRule = {
     },
     tags: generalTags('ntp', 'time-synchronization'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const words = node.params.map((p) => p.toLowerCase());
     const keyAt = words.indexOf('key');
     if (keyAt < 2 || !/^\d+$/.test(words[keyAt + 1] ?? '')) {
@@ -1561,10 +1562,10 @@ export const EosNtpAuthentication: IRule = {
         'ARISTA-MGMT-010',
         node,
         'NTP server configured without authentication key. Add "key <id>" for authenticated NTP.',
-        'warning'
+        'warning', context
       );
     }
-    return passResult('ARISTA-MGMT-010', node, 'NTP server has authentication key configured.');
+    return passResult('ARISTA-MGMT-010', node, 'NTP server has authentication key configured.', context);
   },
 };
 
@@ -1588,9 +1589,9 @@ export const EosManagementVrf: IRule = {
     },
     tags: generalTags('network-segmentation', 'management-plane'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (!isManagementInterface(node)) {
-      return passResult('ARISTA-MGMT-011', node, 'Not a management interface.');
+      return passResult('ARISTA-MGMT-011', node, 'Not a management interface.', context);
     }
     const vrf = getInterfaceVrf(node);
     if (!vrf) {
@@ -1598,10 +1599,10 @@ export const EosManagementVrf: IRule = {
         'ARISTA-MGMT-011',
         node,
         'Management interface should be in a dedicated VRF for isolation.',
-        'warning'
+        'warning', context
       );
     }
-    return passResult('ARISTA-MGMT-011', node, `Management interface is in VRF ${vrf}.`);
+    return passResult('ARISTA-MGMT-011', node, `Management interface is in VRF ${vrf}.`, context);
   },
 };
 
@@ -1625,9 +1626,9 @@ export const EosBannerNoInfoDisclosure: IRule = {
     },
     tags: generalTags('information-disclosure'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (!/^banner\s+(login|motd)/i.test(node.id)) {
-      return passResult('ARISTA-MGMT-012', node, 'Not a banner configuration.');
+      return passResult('ARISTA-MGMT-012', node, 'Not a banner configuration.', context);
     }
     const text = node.rawText || node.id;
     const disclosures: string[] = [];
@@ -1641,10 +1642,10 @@ export const EosBannerNoInfoDisclosure: IRule = {
         'ARISTA-MGMT-012',
         node,
         `Banner reveals sensitive information: ${disclosures.join(', ')}. Use generic warning only.`,
-        'warning'
+        'warning', context
       );
     }
-    return passResult('ARISTA-MGMT-012', node, 'Banner does not reveal sensitive system information.');
+    return passResult('ARISTA-MGMT-012', node, 'Banner does not reveal sensitive system information.', context);
   },
 };
 
@@ -1672,7 +1673,7 @@ export const EosConsoleIdleTimeout: IRule = {
     tags: generalTags('session-management'),
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor) => {
+  check: judgeOnce((statements, anchor, context: Context) => {
     const id = 'ARISTA-MGMT-013';
     const sections = statements.filter((s) => /^management\s+console$/i.test(s.id.trim()));
     if (sections.length === 0) {
@@ -1680,7 +1681,7 @@ export const EosConsoleIdleTimeout: IRule = {
         id,
         anchor,
         'warning',
-        'No "management console" section: the console idle timeout keeps its default of 0, which never closes an idle session. Set a timeout (e.g., 5 minutes).'
+        'No "management console" section: the console idle timeout keeps its default of 0, which never closes an idle session. Set a timeout (e.g., 5 minutes).', context
       );
     }
     return sections.map((node) => {
@@ -1693,23 +1694,23 @@ export const EosConsoleIdleTimeout: IRule = {
           id,
           node,
           'Console idle timeout is not configured: it keeps its default of 0, which never closes an idle session. Set a timeout (e.g., 5 minutes).',
-          'warning'
+          'warning', context
         );
       }
       for (const timeout of timeouts) {
         if (timeout === 0) {
-          return failResult(id, node, 'Console idle timeout is disabled (0). Set a timeout.', 'warning');
+          return failResult(id, node, 'Console idle timeout is disabled (0). Set a timeout.', 'warning', context);
         }
         if (timeout !== null && timeout > 15) {
           return failResult(
             id,
             node,
             `Console idle timeout of ${timeout} minutes is too long. Recommend 5-10 minutes.`,
-            'warning'
+            'warning', context
           );
         }
       }
-      return passResult(id, node, 'Console idle timeout is configured.');
+      return passResult(id, node, 'Console idle timeout is configured.', context);
     });
   }),
 };
@@ -1745,7 +1746,7 @@ export const EosControlPlaneAcl: IRule = {
     tags: generalTags('access-control', 'control-plane'),
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor) => {
+  check: judgeOnce((statements, anchor, context: Context) => {
     const id = 'ARISTA-CTRL-001';
     // The section can nest under a preceding empty section ("system
     // control-plane" is not a parser block starter), so look at any depth.
@@ -1763,7 +1764,7 @@ export const EosControlPlaneAcl: IRule = {
     const named = (l: { text: string }) => l.text.split(' ')[2]?.toLowerCase();
     const custom = defaultVrf.find((l) => named(l) !== DEFAULT_CP_ACL);
     if (custom) {
-      return passResult(id, custom.line, 'A custom IPv4 control-plane ACL is applied in the default VRF.');
+      return passResult(id, custom.line, 'A custom IPv4 control-plane ACL is applied in the default VRF.', context);
     }
     const risk = 'which permits SSH, Telnet, HTTP(S), SNMP and BGP from any source. Apply an ACL that limits them to trusted sources.';
     const explicitDefault = defaultVrf[0];
@@ -1772,7 +1773,7 @@ export const EosControlPlaneAcl: IRule = {
         id,
         explicitDefault.line,
         `"${explicitDefault.text}" applies the default ACL: the default VRF's IPv4 control plane uses default-control-plane-acl, ${risk}`,
-        'warning'
+        'warning', context
       );
     }
     const vrfOnly = lines.filter((l) => /^ip access-group \S+ vrf \S+ in$/i.test(l.text));
@@ -1783,7 +1784,7 @@ export const EosControlPlaneAcl: IRule = {
         id,
         firstVrf.section,
         `The IPv4 control-plane ACL is applied only in VRF ${vrfs}: the default VRF's IPv4 control plane uses default-control-plane-acl, ${risk}`,
-        'warning'
+        'warning', context
       );
     }
     const ipv6 = lines.find((l) => /^ipv6 access-group \S+ (vrf \S+ )?in$/i.test(l.text));
@@ -1792,13 +1793,13 @@ export const EosControlPlaneAcl: IRule = {
         id,
         ipv6.section,
         `Only an IPv6 control-plane ACL is applied: the default VRF's IPv4 control plane uses default-control-plane-acl, ${risk}`,
-        'warning'
+        'warning', context
       );
     }
     const message = `No custom control-plane ACL: EOS applies default-control-plane-acl, ${risk}`;
     const section = sections[0];
-    if (section) return failResult(id, section, message, 'warning');
-    return absentFinding(id, anchor, 'warning', message);
+    if (section) return failResult(id, section, message, 'warning', context);
+    return absentFinding(id, anchor, 'warning', message, context);
   }),
 };
 
@@ -1828,22 +1829,22 @@ export const EosNoIcmpRedirects: IRule = {
     },
     tags: generalTags('icmp', 'routing-manipulation'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (isShutdown(node)) {
-      return passResult('ARISTA-CTRL-002', node, 'Interface is shutdown.');
+      return passResult('ARISTA-CTRL-002', node, 'Interface is shutdown.', context);
     }
     if (!isExternalInterface(node)) {
-      return passResult('ARISTA-CTRL-002', node, NOT_JUDGED_MESSAGE);
+      return passResult('ARISTA-CTRL-002', node, NOT_JUDGED_MESSAGE, context);
     }
     if (!hasNoIpRedirects(node)) {
       return failResult(
         'ARISTA-CTRL-002',
         node,
         'External interface should have ICMP redirects disabled: no ip redirects',
-        'warning'
+        'warning', context
       );
     }
-    return passResult('ARISTA-CTRL-002', node, 'ICMP redirects are disabled.');
+    return passResult('ARISTA-CTRL-002', node, 'ICMP redirects are disabled.', context);
   },
 };
 
@@ -2007,7 +2008,7 @@ const ospfFindings = (process: ConfigNode, context: Context): RuleResult[] => {
             : auth.kind === 'other'
               ? `${where} does not use message-digest authentication ("${auth.via}"). ${fix}`
               : `${where} has no authentication. Configure "ip ospf authentication message-digest" with "ip ospf message-digest-key <id> md5 <key>" on the interface.`;
-    if (message !== undefined) results.push(failResult('ARISTA-CTRL-003', iface, message, 'error'));
+    if (message !== undefined) results.push(failResult('ARISTA-CTRL-003', iface, message, 'error', context));
   }
   if (results.length > 0) return results;
   if (judged === 0) {
@@ -2015,11 +2016,11 @@ const ospfFindings = (process: ConfigNode, context: Context): RuleResult[] => {
       passResult(
         'ARISTA-CTRL-003',
         process,
-        `No non-passive interface joins OSPF process ${label} ("ip ospf area" or a matching "network" statement), so there is nothing to authenticate.`
+        `No non-passive interface joins OSPF process ${label} ("ip ospf area" or a matching "network" statement), so there is nothing to authenticate.`, context
       ),
     ];
   }
-  return [passResult('ARISTA-CTRL-003', process, `All ${judged} OSPF interface(s) of process ${label} use message-digest authentication.`)];
+  return [passResult('ARISTA-CTRL-003', process, `All ${judged} OSPF interface(s) of process ${label} use message-digest authentication.`, context)];
 };
 
 /** IS-IS authentication per level: none, plain text, or a keyed mode. */
@@ -2112,7 +2113,7 @@ const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
     } else if (kinds.includes('text')) {
       message = `${where} uses plain text authentication ("${vias[kinds.indexOf('text')]}"): the key is sent unprotected. Use "isis authentication mode sha key-id <id>" or md5.`;
     }
-    if (message !== undefined) results.push(failResult('ARISTA-CTRL-004', iface, message, 'error'));
+    if (message !== undefined) results.push(failResult('ARISTA-CTRL-004', iface, message, 'error', context));
   }
   if (results.length > 0) return results;
   if (judged === 0) {
@@ -2124,13 +2125,13 @@ const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
           'ARISTA-CTRL-004',
           line,
           `IS-IS instance ${name} uses plain text authentication ("${line.params.join(' ')}"): the key is sent unprotected. Use "authentication mode sha key-id <id>" or md5.`,
-          'error'
+          'error', context
         ),
       ];
     }
-    return [passResult('ARISTA-CTRL-004', instance, `No non-passive interface enables IS-IS instance ${name}, so there is nothing to authenticate.`)];
+    return [passResult('ARISTA-CTRL-004', instance, `No non-passive interface enables IS-IS instance ${name}, so there is nothing to authenticate.`, context)];
   }
-  return [passResult('ARISTA-CTRL-004', instance, `All ${judged} IS-IS interface(s) of instance ${name} have "authentication mode" set, on the interface or on the instance.`)];
+  return [passResult('ARISTA-CTRL-004', instance, `All ${judged} IS-IS interface(s) of instance ${name} have "authentication mode" set, on the interface or on the instance.`, context)];
 };
 
 /**
@@ -2200,12 +2201,12 @@ export const EosBgpBfd: IRule = {
     remediation: 'Enable BFD for BGP neighbors: neighbor <ip|peer-group> bfd',
     tags: generalTags('availability', 'failover'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const hasBfd = node.children.some((child) => /^neighbor\s+\S+\s+(fall-over\s+)?bfd\b/i.test(child.id));
     if (!hasBfd) {
-      return failResult('ARISTA-CTRL-005', node, 'Consider enabling BFD for BGP neighbors for faster convergence.', 'info');
+      return failResult('ARISTA-CTRL-005', node, 'Consider enabling BFD for BGP neighbors for faster convergence.', 'info', context);
     }
-    return passResult('ARISTA-CTRL-005', node, 'BFD is configured for BGP.');
+    return passResult('ARISTA-CTRL-005', node, 'BFD is configured for BGP.', context);
   },
 };
 
@@ -2223,18 +2224,18 @@ export const EosStormControl: IRule = {
     owner: 'NetOps',
     remediation: 'Configure storm control: storm-control broadcast level <percent> / storm-control multicast level <percent>',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (isShutdown(node) || !isAccessPort(node)) {
-      return passResult('ARISTA-DATA-001', node, 'Not an active access port.');
+      return passResult('ARISTA-DATA-001', node, 'Not an active access port.', context);
     }
     const storm = getStormControlStatus(node);
     const missing: string[] = [];
     if (!storm.broadcast) missing.push('broadcast');
     if (!storm.multicast) missing.push('multicast');
     if (missing.length > 0) {
-      return failResult('ARISTA-DATA-001', node, `Access port missing storm control for: ${missing.join(', ')}`, 'warning');
+      return failResult('ARISTA-DATA-001', node, `Access port missing storm control for: ${missing.join(', ')}`, 'warning', context);
     }
-    return passResult('ARISTA-DATA-001', node, 'Storm control is configured.');
+    return passResult('ARISTA-DATA-001', node, 'Storm control is configured.', context);
   },
 };
 
@@ -2294,20 +2295,20 @@ export const EosPortSecurity: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const mode = switchportMode(node, docOf(context).memo(routedDefaultFact).value);
-    if (mode === 'other') return passResult('ARISTA-DATA-004', node, 'Not an access port.');
-    if (isShutdown(node)) return passResult('ARISTA-DATA-004', node, 'Interface is shut down.');
+    if (mode === 'other') return passResult('ARISTA-DATA-004', node, 'Not an access port.', context);
+    if (isShutdown(node)) return passResult('ARISTA-DATA-004', node, 'Interface is shut down.', context);
     if (mode === 'member') {
-      return passResult('ARISTA-DATA-004', node, 'Channel-group member: its switchport mode comes from the Port-Channel.');
+      return passResult('ARISTA-DATA-004', node, 'Channel-group member: its switchport mode comes from the Port-Channel.', context);
     }
     if (!hasPortSecurity(node)) {
       return failResult(
         'ARISTA-DATA-004',
         node,
         'Consider enabling port security on access port to prevent MAC flooding.',
-        'info'
+        'info', context
       );
     }
-    return passResult('ARISTA-DATA-004', node, 'Port security is configured.');
+    return passResult('ARISTA-DATA-004', node, 'Port security is configured.', context);
   },
 };
 
@@ -2388,7 +2389,7 @@ export const EosBgpNeighborAuthentication: IRule = {
     },
     tags: generalTags('bgp', 'authentication', 'routing'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     // "password <key>" (TCP MD5) or "password shared-secret profile <p> algorithm <a>" (TCP-AO);
     // a password set on the peer group covers its members.
     const peers = bgpPeers(node);
@@ -2424,12 +2425,12 @@ export const EosBgpNeighborAuthentication: IRule = {
     if (findings.length > 0) return findings;
     const judged = peers.length + dynamic.length;
     if (judged === 0) {
-      return passResult('ARISTA-BGP-001', node, 'No BGP neighbor with a remote AS, listen range or interface peer to judge.');
+      return passResult('ARISTA-BGP-001', node, 'No BGP neighbor with a remote AS, listen range or interface peer to judge.', context);
     }
     return passResult(
       'ARISTA-BGP-001',
       node,
-      `Authentication is configured on all ${judged} BGP peer(s) judged (neighbors, listen ranges and interface peers).`
+      `Authentication is configured on all ${judged} BGP peer(s) judged (neighbors, listen ranges and interface peers).`, context
     );
   },
 };
@@ -2454,7 +2455,7 @@ export const EosBgpTtlSecurity: IRule = {
     },
     tags: generalTags('bgp', 'spoofing', 'gtsm'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     // Single-hop eBGP only: iBGP and "ebgp-multihop" sessions (such as an EVPN overlay
     // between loopbacks) cannot use a one-hop TTL check.
     const findings = bgpPeers(node)
@@ -2464,7 +2465,7 @@ export const EosBgpTtlSecurity: IRule = {
         neighborResult('ARISTA-BGP-002', node, p.id, p.lines, `eBGP neighbor ${p.id} has no TTL security (GTSM).`, 'warning')
       );
     if (findings.length > 0) return findings;
-    return passResult('ARISTA-BGP-002', node, 'eBGP neighbors have TTL security configured.');
+    return passResult('ARISTA-BGP-002', node, 'eBGP neighbors have TTL security configured.', context);
   },
 };
 
@@ -2508,7 +2509,7 @@ export const EosBgpMaxRoutes: IRule = {
         )
       );
     if (findings.length > 0) return findings;
-    return passResult('ARISTA-BGP-003', node, 'All BGP neighbors have a maximum-routes limit.');
+    return passResult('ARISTA-BGP-003', node, 'All BGP neighbors have a maximum-routes limit.', context);
   },
 };
 
@@ -2530,7 +2531,7 @@ export const EosBgpLogNeighborChanges: IRule = {
     },
     tags: generalTags('logging', 'bgp'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     // EOS logs neighbor changes by default and leaves the default out of
     // running-config, so only an explicit "no bgp log-neighbor-changes" turns it off.
     if (node.children.some((child) => /^no\s+bgp\s+log-neighbor-changes\b/i.test(child.id))) {
@@ -2538,10 +2539,10 @@ export const EosBgpLogNeighborChanges: IRule = {
         'ARISTA-BGP-005',
         node,
         'BGP neighbor change logging is disabled ("no bgp log-neighbor-changes"). Re-enable it for visibility.',
-        'info'
+        'info', context
       );
     }
-    return passResult('ARISTA-BGP-005', node, 'BGP log-neighbor-changes is enabled (EOS default).');
+    return passResult('ARISTA-BGP-005', node, 'BGP log-neighbor-changes is enabled (EOS default).', context);
   },
 };
 
@@ -2559,11 +2560,11 @@ export const EosBgpGracefulRestart: IRule = {
     owner: 'NetOps',
     remediation: 'Enable graceful restart: graceful-restart',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (!hasBgpGracefulRestart(node)) {
-      return failResult('ARISTA-BGP-006', node, 'Consider enabling BGP graceful restart for hitless failover.', 'info');
+      return failResult('ARISTA-BGP-006', node, 'Consider enabling BGP graceful restart for hitless failover.', 'info', context);
     }
-    return passResult('ARISTA-BGP-006', node, 'BGP graceful restart is enabled.');
+    return passResult('ARISTA-BGP-006', node, 'BGP graceful restart is enabled.', context);
   },
 };
 
@@ -2598,25 +2599,25 @@ export const EosRpkiOriginValidation: IRule = {
     },
     tags: generalTags('bgp', 'rpki', 'route-hijacking'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     // Origin validation matters for routes learned from the Internet: only routers
     // with an eBGP peer in a public AS are checked (not private-AS fabrics).
     const localAs = node.params[2];
     if (!bgpPeers(node).some((p) => p.remoteAs !== localAs && isPublicAsn(p.remoteAs))) {
-      return passResult('ARISTA-RPKI-001', node, 'No eBGP peer in a public AS.');
+      return passResult('ARISTA-RPKI-001', node, 'No eBGP peer in a public AS.', context);
     }
     if (!hasRpkiConfiguration(node)) {
       return failResult(
         'ARISTA-RPKI-001',
         node,
         'Consider configuring RPKI for BGP route origin validation (MANRS).',
-        'info'
+        'info', context
       );
     }
     if (!hasRpkiOriginValidation(node)) {
-      return failResult('ARISTA-RPKI-001', node, 'RPKI cache configured but origin validation not enabled.', 'warning');
+      return failResult('ARISTA-RPKI-001', node, 'RPKI cache configured but origin validation not enabled.', 'warning', context);
     }
-    return passResult('ARISTA-RPKI-001', node, 'RPKI origin validation is configured.');
+    return passResult('ARISTA-RPKI-001', node, 'RPKI origin validation is configured.', context);
   },
 };
 
@@ -2640,12 +2641,12 @@ export const EosExternalUrpf: IRule = {
     },
     tags: generalTags('spoofing', 'urpf'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (isShutdown(node)) {
-      return passResult('ARISTA-SPOOF-001', node, 'Interface is shutdown.');
+      return passResult('ARISTA-SPOOF-001', node, 'Interface is shutdown.', context);
     }
     if (!isExternalInterface(node)) {
-      return passResult('ARISTA-SPOOF-001', node, NOT_JUDGED_MESSAGE);
+      return passResult('ARISTA-SPOOF-001', node, NOT_JUDGED_MESSAGE, context);
     }
     const urpf = getUrpfMode(node);
     if (!urpf.enabled) {
@@ -2653,10 +2654,10 @@ export const EosExternalUrpf: IRule = {
         'ARISTA-SPOOF-001',
         node,
         'External interface should have uRPF (unicast RPF) configured for anti-spoofing.',
-        'warning'
+        'warning', context
       );
     }
-    return passResult('ARISTA-SPOOF-001', node, `uRPF is enabled in ${urpf.mode ?? 'unknown'} mode.`);
+    return passResult('ARISTA-SPOOF-001', node, `uRPF is enabled in ${urpf.mode ?? 'unknown'} mode.`, context);
   },
 };
 
@@ -2675,7 +2676,7 @@ export const EosMlagDualPrimaryDetection: IRule = {
     remediation:
       'Configure a heartbeat and dual-primary detection: peer-address heartbeat <ip> vrf <vrf> / dual-primary detection delay <seconds> action errdisable all-interfaces',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (!hasMlagDualPrimaryDetection(node)) {
       // Detection needs a heartbeat path ("peer-address heartbeat"). Without one the
       // finding is advice (info); with one, enabling detection is a one-line fix (warning).
@@ -2686,10 +2687,10 @@ export const EosMlagDualPrimaryDetection: IRule = {
         hasHeartbeat
           ? 'MLAG dual-primary detection is not configured although a heartbeat peer-address is. This protects against split-brain scenarios.'
           : 'MLAG dual-primary detection is not configured (it needs "peer-address heartbeat"). This protects against split-brain scenarios.',
-        hasHeartbeat ? 'warning' : 'info'
+        hasHeartbeat ? 'warning' : 'info', context
       );
     }
-    return passResult('ARISTA-MLAG-002', node, 'MLAG dual-primary detection is configured.');
+    return passResult('ARISTA-MLAG-002', node, 'MLAG dual-primary detection is configured.', context);
   },
 };
 
@@ -2712,7 +2713,7 @@ export const EosMlagReloadDelays: IRule = {
     owner: 'NetOps',
     remediation: 'Set reload delays for the platform (non-mlag at least the mlag value), e.g. on fixed switches: reload-delay mlag 300 / reload-delay non-mlag 330',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const delays = getMlagReloadDelays(node);
     const missing: string[] = [];
     if (!delays.mlag) missing.push('reload-delay mlag');
@@ -2722,10 +2723,10 @@ export const EosMlagReloadDelays: IRule = {
         'ARISTA-MLAG-003',
         node,
         `MLAG reload delay not configured: ${missing.join(', ')}. EOS uses the platform default (reload-delay mlag: 300 s on fixed switches, longer on modular ones; non-MLAG links use the mlag delay). Set both explicitly for your platform.`,
-        'info'
+        'info', context
       );
     }
-    return passResult('ARISTA-MLAG-003', node, 'MLAG reload delays are configured.');
+    return passResult('ARISTA-MLAG-003', node, 'MLAG reload delays are configured.', context);
   },
 };
 
@@ -2750,7 +2751,7 @@ export const EosEvpnPeerAuthentication: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const activated = evpnActivated(node, context);
     if (!hasEvpnAddressFamily(node) && activated.size === 0) {
-      return passResult('ARISTA-VXLAN-002', node, 'EVPN not configured.');
+      return passResult('ARISTA-VXLAN-002', node, 'EVPN not configured.', context);
     }
     const table = resolveBgpNeighbors(node);
     const findings: RuleResult[] = [];
@@ -2763,7 +2764,7 @@ export const EosEvpnPeerAuthentication: IRule = {
       }
     }
     if (findings.length > 0) return findings;
-    return passResult('ARISTA-VXLAN-002', node, 'EVPN peers have authentication configured.');
+    return passResult('ARISTA-VXLAN-002', node, 'EVPN peers have authentication configured.', context);
   },
 };
 
@@ -2794,7 +2795,7 @@ export const EosLoggingLevel: IRule = {
     owner: 'SecOps',
     remediation: 'Configure logging level: logging buffered informational / logging trap informational',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const words = node.params.map((p) => p.toLowerCase());
     if (words[1] === 'buffered' || words[1] === 'trap') {
       // "logging buffered [size] [severity]": the size is not a severity.
@@ -2804,11 +2805,11 @@ export const EosLoggingLevel: IRule = {
           'ARISTA-LOG-002',
           node,
           `Logging level "${severity}" may miss important events. Use "informational" or more verbose.`,
-          'info'
+          'info', context
         );
       }
     }
-    return passResult('ARISTA-LOG-002', node, 'Logging level is acceptable.');
+    return passResult('ARISTA-LOG-002', node, 'Logging level is acceptable.', context);
   },
 };
 
@@ -2841,15 +2842,15 @@ export const EosLoggingSourceInterface: IRule = {
   // when a remote logging host is configured without a source interface.
   check: (node: ConfigNode, context: Context): RuleResult => {
     const { lines, first, host, sourceInterface } = docOf(context, node).memo(loggingLinesFact);
-    if (!lines.has(node)) return passResult('ARISTA-LOG-003', node, 'Not a global command.');
-    if (!host) return passResult('ARISTA-LOG-003', node, 'No remote logging host configured.');
-    if (sourceInterface) return passResult('ARISTA-LOG-003', node, 'Logging source-interface is configured.');
-    if (first !== node) return passResult('ARISTA-LOG-003', node, 'Already reported for this configuration.');
+    if (!lines.has(node)) return passResult('ARISTA-LOG-003', node, 'Not a global command.', context);
+    if (!host) return passResult('ARISTA-LOG-003', node, 'No remote logging host configured.', context);
+    if (sourceInterface) return passResult('ARISTA-LOG-003', node, 'Logging source-interface is configured.', context);
+    if (first !== node) return passResult('ARISTA-LOG-003', node, 'Already reported for this configuration.', context);
     return failResult(
       'ARISTA-LOG-003',
       node,
       'Remote logging is configured without a source interface; syslog messages may leave from any interface address.',
-      'info'
+      'info', context
     );
   },
 };
@@ -2872,14 +2873,14 @@ export const EosVrrpAuthentication: IRule = {
     },
     tags: generalTags('vrrp', 'authentication', 'ha'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     if (!node.children.some((child) => /^vrrp\s+\d+/i.test(child.id))) {
-      return passResult('ARISTA-HA-001', node, 'No VRRP configured on interface.');
+      return passResult('ARISTA-HA-001', node, 'No VRRP configured on interface.', context);
     }
     if (!hasVrrpAuthentication(node)) {
-      return failResult('ARISTA-HA-001', node, 'VRRP is configured without authentication. Enable authentication.', 'warning');
+      return failResult('ARISTA-HA-001', node, 'VRRP is configured without authentication. Enable authentication.', 'warning', context);
     }
-    return passResult('ARISTA-HA-001', node, 'VRRP authentication is configured.');
+    return passResult('ARISTA-HA-001', node, 'VRRP authentication is configured.', context);
   },
 };
 
@@ -2901,17 +2902,17 @@ export const EosVirtualRouterMac: IRule = {
     const usesVarp =
       hasVirtualRouterAddress(node) || node.children.some((child) => /^ip\s+address\s+virtual\s/i.test(child.id));
     if (!usesVarp) {
-      return passResult('ARISTA-HA-002', node, 'No virtual-router address on interface.');
+      return passResult('ARISTA-HA-002', node, 'No virtual-router address on interface.', context);
     }
     if (!hasVirtualRouterMac(context.getAst?.() ?? [])) {
       return failResult(
         'ARISTA-HA-002',
         node,
         'Interface uses a virtual-router address but "ip virtual-router mac-address" is not configured.',
-        'info'
+        'info', context
       );
     }
-    return passResult('ARISTA-HA-002', node, 'Virtual-router MAC is configured.');
+    return passResult('ARISTA-HA-002', node, 'Virtual-router MAC is configured.', context);
   },
 };
 
@@ -3064,17 +3065,17 @@ export const EosEapiHttpWithHttps: IRule = {
     },
     tags: generalTags('api', 'unencrypted-transport'),
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const httpNode = eapiPlainHttpLine(node);
     if (httpNode && hasHttpsTransport(node)) {
       return failResult(
         'ARISTA-MGMT-014',
         httpNode,
         'eAPI HTTP (insecure) is enabled alongside HTTPS. Disable with "no protocol http" and use HTTPS only.',
-        'error'
+        'error', context
       );
     }
-    return passResult('ARISTA-MGMT-014', node, 'eAPI does not serve HTTP alongside HTTPS.');
+    return passResult('ARISTA-MGMT-014', node, 'eAPI does not serve HTTP alongside HTTPS.', context);
   },
 };
 

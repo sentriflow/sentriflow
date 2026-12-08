@@ -176,6 +176,32 @@ Built-in facts:
 | `parentOf(node)` | The node's parent: `null` for a root, `undefined` for a node that is not in the tree |
 | `enclosing(node)` | The nearest parent that is not a `virtual_root` |
 | `ancestors(node)` | The enclosing blocks, outermost first (what `ancestorsOf` returns) |
+| `hierarchy()` | How the statements were placed in the tree: `'explicit'`, `'indentation'`, `'schema'` or `'mixed'` (see below) |
+| `uncertainTopLevel(node)` | Whether the node's level is a guess: it may belong to a section before it, or be top level (see below) |
+
+`uncertainTopLevel(node)` is true when the node's level is a guess:
+
+- a top-level statement after a section that may take the statements after it, up to the next top-level section. A section may take them when the parser placed its body by what it knows of the vendor's blocks (a child indented no deeper than the header), or when it has no children and its kind of block may have a body: in `line vty 0 4` / `login` / `password all`, both statements after the header may belong to it, even in a file that indents its other blocks. A kind of block that never has a body (NX-OS `feature ssh`) takes nothing, and neither does a statement that opens a banner or another free-text block, whose end is known;
+- any top-level statement with `placedBy` (see [ConfigNode](/api/config-node#placedby));
+- a statement with `placedBy` kept in a top-level block although it is indented no deeper than the block's header: it may be top level.
+
+It is false for every other node, for a node that is not in the tree, and for brace, `set`, XML and full-path input. Without its vendor, a document takes every kind of block to have a body.
+
+`hierarchy()` is `'explicit'` for brace, `set`, XML and full-path input, where the syntax says where every statement belongs. For text read by indentation it is `'indentation'` when no statement has `placedBy` and none is `uncertainTopLevel`, `'schema'` when some are and no statement is indented under another, and `'mixed'` when both happened. A document without its input format, such as `ConfigDocument.of(roots)`, is read from its nodes the same way. `'schema'` means the vendor's blocks placed the statements, not that the nesting is wrong: MikroTik `/path` sections, Extreme VOSS bodies closed by `exit`, and FortiGate or Nokia SR OS text without indentation report `'schema'` although their syntax fixes the nesting.
+
+A rule that judges whether a statement is at the top level can treat the uncertain ones as either:
+
+```typescript
+import { ConfigDocument, SchemaAwareParser, getVendor } from '@sentriflow/core';
+
+const text = 'line vty 0 4\nexec-timeout 5 0\nservice password-encryption\n';
+const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
+const doc = ConfigDocument.from({ roots: parser.parse(text), text, inputFormat: parser.getInputFormat() });
+doc.hierarchy(); // 'schema'
+const service = doc.byFirstWord('service')[0]!;
+doc.isTopLevel(service); // false: the parser kept it in `line vty 0 4`
+doc.uncertainTopLevel(service); // true: it may be top level
+```
 
 A rule family adds its own fact with `defineFact`. Define it once, at module level: a fact is identified by its object, and its name, `<family>/<what>`, is for reading.
 
@@ -239,10 +265,10 @@ An `absent` finding does not describe its anchor line, so SARIF output leaves th
 
 ### Secret masking
 
-`run()` masks secrets in every result before returning it, whichever rule produced it, with `****`:
+`run()` masks secrets in every result before returning it, whichever rule produced it, with `****`. It reads them from the document's [secret index](#secret-index), so each line's secrets are found once per configuration:
 
 - **`nodeId`** is masked as a configuration line, fail closed: from the value of the first secret keyword to the end of the line, so `snmp-server community S3cret RO 99` becomes `snmp-server community ****`. Only storage and algorithm words right after the keyword (`0`, `7`, `sha512`, `cipher`, `simple`, `md5`) stay visible, and only while a value follows them.
-- **`message` and `remediation`** are masked by the secret values of the lines the result reports on: the node the rule checked, the nodes that start on the result's `loc` line, and the result's own `nodeId`. Each value word of those lines (at least 3 characters; a number at least 4) is masked wherever it appears as a whole word, so `Community "S3cret" is weak` becomes `Community "****" is weak`. Words after the value stay visible when they read as options (`RO`, `port 49`, `hash2`, `level-1`: one-case ASCII words and numbers); with an escaped or unbalanced quote, or a `;`, `{` or `#` inside the value, every word after it is masked. When the rule checked a section (not the whole file), a quoted string in the message that is exactly a secret value of a line below that section is masked too (`community "****" is a default`). Other text about other lines, and the rule's own wording, is never changed: a password `router` elsewhere in the file does not touch `router bgp 65000` in another finding. A result about the secret line itself may lose a word of its own text that equals the secret (`username "****"` for `username cisco password cisco`).
+- **`message` and `remediation`** are masked by the secret values of the lines the result reports on: the node the rule checked, the nodes that start on the result's `loc` line, and the result's own `nodeId`. A node's lines are its id, every line of its raw text and the source line it starts on (which differs from the id for a `set` or XML statement, a line cut into several nodes, or a line the parser shortened). Each value word of those lines (at least 3 characters; a number at least 4) is masked wherever it appears as a whole word, so `Community "S3cret" is weak` becomes `Community "****" is weak`; a value that stands alone after a storage word (`key-string 7 Zq`, `set password ENC 123`) is masked however short it is. Words after the value stay visible when they read as options (`RO`, `port 49`, `hash2`, `level-1`: one-case ASCII words and numbers); with an escaped or unbalanced quote, or a `;`, `{` or `#` inside the value, every word after it is masked. When the rule checked a section, or a group of top-level commands, the message also masks each line below it that it quotes by node id, as that line's node id is masked (`password ****; transport input ssh`), and a quoted string that is exactly a secret value of a line below it (`community "****" is a default`). Other text about other lines, and the rule's own wording, is never changed: a password `router` elsewhere in the file does not touch `router bgp 65000` in another finding. A result about the secret line itself may lose a word of its own text that equals the secret (`username "****"` for `username cisco password cisco`).
 - **Anywhere** in a node id, message or remediation: crypt hashes and encrypted values (`$1$`, `$5$`, `$6$`, `$8$`, `$9$`, `$2y$`, Huawei `%^%#...`, `%$%$...`, `@%@%...`, FortiOS `ENC ...`, PAN-OS `-AQ==...`, Cisco type 7 hex after `7`, `0x...` localized keys), the password of a URL (`ftp://user:****@host`) and the text of an XML element named after a secret keyword (PAN-OS `<phash>****</phash>`). For PAN-OS XML a node's own line is its node id (`phash ...`), not the one-line document in its raw text.
 
 Secret keywords (a value follows, after optional storage words):
@@ -256,9 +282,41 @@ Secret keywords (a value follows, after optional storage words):
 | Positional | ArubaOS `mgmt-user <name> <role> <v>` and `localip\|masterip <ip> ... ipsec <v>`; EXOS `create account <level> <user> <v>` and `create netlogin local-user <user> <v>` |
 | `name=value` (RouterOS) | a keyword above, `key`, `passphrase`, `secrets`, `pin`, `static-key-0`..`static-key-3`, and `name` of an SNMP community |
 
-The node ids passed to `onTimeout` and `onError` are masked as node ids, and the error's message and stack (or a thrown non-`Error` value, written as text) as the checked node's lines. `maskSecretText(line)` (fail closed), `maskSecretWords(line)` (only the secret words, the rest kept; SARIF fingerprints use it) and `SECRET_MASK` are exported for rules that build their own messages. A node id holds no indentation, so code outside the engine that masks a statement taken from inside a section (a `password` line under `line vty 0 4`, say) must pass `{ nested: true }` as the second argument, as in `maskSecretText(node.id, { nested: true })`; without it the line is read as a top-level statement and some password words stay visible.
+The node ids passed to `onTimeout` and `onError` are masked as node ids, and the error's message and stack (or a thrown non-`Error` value, written as text) as the checked node's lines. `maskSecretText(line)` (fail closed), `maskSecretWords(line)` (only the secret words, the rest kept) and `SECRET_MASK` are exported for rules that build their own messages. A node id holds no indentation, so code outside the engine that masks a statement taken from inside a section (a `password` line under `line vty 0 4`, say) must pass `{ nested: true }` as the second argument, as in `maskSecretText(node.id, { nested: true })`; without it the line is read as a top-level statement and some password words stay visible. The secret index passes the right context itself.
+
+A statement is read as nested when it sits inside a section, and also, failing closed, when it is a top-level statement whose level is a guess (`uncertainTopLevel(node)`: it may be the body of the section before it, as in flat text) or follows a top-level `line` section. There a word such as `all` in `password all` is masked as the password it is inside a section.
 
 Masking only changes text: the same rules fire on the same lines. Suppressions match the message as the rule wrote it, so a suppression written against a secret word keeps working.
+
+### Secret index
+
+`SecretIndex.of(doc)` gives the secret index of a document, a fact computed on its first request and kept with the document (`secretsOf(context)` gives the index of a rule's document, as `documentOf(context)` finds it, or `undefined` without one). One walk of the tree gives each statement's context; the secrets of a line or a statement are read the first time they are asked for. The engine masks every result through it.
+
+| Method | What it gives |
+|--------|---------------|
+| `contextOf(node)` | The node's context: in an SNMP section (`snmp`), inside a section (`nested`, also when its level is a guess), all part of another secret's value (`whole`, below a bare `secret {`) |
+| `lineContext(line)` | The context of a line, by its `loc` number: SNMP when any node that starts there is, nested when any is, `whole` when all are or when one continues a value opened on a line above; `{}` for a line no node starts on |
+| `lineSpans(line)` | The secret spans of the source line (`start`, `end`, `kind`), in its context, frozen; `[]` without the text |
+| `maskedLine(line)` | The source line with its secret words masked and the rest kept: as `maskSecretWords` reads it in its context and alone (an indented line as nested), and the words each statement on it hides in its masked id; `''` without the text |
+| `maskedId(node)` | The node id as the engine masks a result's `nodeId` |
+| `pieces(node)` | The secret words of the node's id, raw text and source line, lower case: what a message about the node is masked by |
+| `secretWords(node)` | The indexes of `node.words` that hold a secret |
+| `maskForNode(node, text)` | `text` masked as the engine masks its logs about the node |
+| `maskResult(result, node)` | The result masked as `run()` masks a result of a check on `node` |
+
+A document built from nodes alone (`ConfigDocument.of(roots)` in a rule test) has no text: `lineSpans` and `maskedLine` give nothing, and the masking reads the node ids and raw text. Line numbers follow `loc`, so a snippet parsed with `startLine: 40` gives the same contexts and spans for its lines as the whole file.
+
+```typescript
+import { ConfigDocument, SchemaAwareParser, SecretIndex, getVendor } from '@sentriflow/core';
+
+const text = 'line vty 0 4\n password S3cret-Example\n login\n';
+const parser = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
+const doc = ConfigDocument.from({ roots: parser.parse(text), text, inputFormat: parser.getInputFormat() });
+const secrets = SecretIndex.of(doc);
+secrets.lineContext(1); // { nested: true }
+secrets.maskedLine(1); // ' password ****'
+secrets.maskedId(doc.byFirstWord('password')[0]!); // 'password ****'
+```
 
 ## Timeout Protection and RuleExecutor
 

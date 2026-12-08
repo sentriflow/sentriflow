@@ -3,6 +3,8 @@
 declare const __VERSION__: string;
 
 import type {
+  ConfigDocument,
+  ConfigNode,
   RuleResult,
   IRule,
   IPSummary,
@@ -10,7 +12,7 @@ import type {
   SuppressedResult,
   SuppressionInfo,
 } from '@sentriflow/core';
-import { SECRET_MASK, maskSecretWords } from '@sentriflow/core';
+import { SECRET_MASK, SecretIndex, maskSecretWords } from '@sentriflow/core';
 import { builtInRuleDocsUrl } from '@sentriflow/rules-default';
 import { relative } from 'path';
 import { createHash } from 'crypto';
@@ -60,10 +62,12 @@ export interface SarifOptions {
    */
   includePassed?: boolean;
   /**
-   * Source text of the scanned file (single-file generation). Used to derive
-   * stable partial fingerprints from the reported line.
+   * The reported lines of the scanned file (single-file generation), each
+   * masked by the scan in its section's context ({@link maskedLinesOf}), by
+   * 0-based line number. A result's partial fingerprint is built from its
+   * line here; a reported line missing here is fingerprinted fully masked.
    */
-  sourceText?: string;
+  maskedLines?: Readonly<Record<number, string>>;
   /**
    * Suppressed findings of the scanned file (single-file generation). Emitted
    * as results carrying a SARIF `suppressions` array, which GitHub Code
@@ -83,8 +87,8 @@ export interface FileResults {
   ipSummary?: IPSummary;
   /** Set when the file was not scanned (e.g. vendor could not be auto-detected) */
   skipped?: { reason: string };
-  /** Source text of the file, used for stable partial fingerprints */
-  content?: string;
+  /** The file's reported lines, masked by the scan (see {@link SarifOptions.maskedLines}) */
+  maskedLines?: Readonly<Record<number, string>>;
   /** Findings suppressed by inline directives or the suppression file */
   suppressed?: SuppressedResult[];
 }
@@ -139,23 +143,6 @@ function normaliseText(text: string): string {
 }
 
 /**
- * The reported line as fingerprinted: its secret words masked and the rest
- * kept, so two lines that differ only outside their secret
- * (`snmp-server community **** RO` and `... **** RW`) stay apart. A line
- * whose secret only its section shows (Junos `community X {` under `snmp`)
- * is masked as the engine masked the result's node id.
- */
-function fingerprintLine(lineText: string, nodeId: string): string {
-  const line = normaliseText(maskSecretWords(lineText));
-  const at = nodeId.indexOf(SECRET_MASK);
-  if (at < 0 || line.includes(SECRET_MASK)) return line;
-  const shown = normaliseText(nodeId.slice(0, at));
-  if (shown === '' || !line.startsWith(shown)) return line;
-  const snmp = normaliseText(maskSecretWords(lineText, { snmp: true }));
-  return snmp.includes(SECRET_MASK) ? snmp : `${shown} ${SECRET_MASK}`;
-}
-
-/**
  * Message as fingerprinted: whitespace collapsed and digit runs ignored, so a
  * count or other number in the message does not open a new alert when it
  * changes.
@@ -164,12 +151,170 @@ function normaliseMessage(message: string): string {
   return normaliseText(message).replace(/\d+/g, '#');
 }
 
+/** Whether `text` still holds one of a statement's secret words (`SecretIndex.pieces`, lower case). */
+function holdsPiece(text: string, pieces: ReadonlySet<string>): boolean {
+  if (pieces.size === 0) return false;
+  const lower = text.toLowerCase();
+  for (const piece of pieces) if (piece !== '' && lower.includes(piece)) return true;
+  return false;
+}
+
+/**
+ * The lines that the SARIF results of a scan report, each masked by the
+ * scan's secret index, by 0-based line number: the lines of the failed
+ * results (and of the passed ones with `includePassed`) and of the
+ * suppressed findings. An `absent` finding's line is only an anchor and is
+ * left out. Without a document there are none, and every reported line is
+ * fingerprinted fully masked.
+ *
+ * A line is first masked in its context (`SecretIndex.maskedLine`). A line
+ * can hold several statements, and one of them can hold a value that is a
+ * secret only in its own context (a value below a bare `secret {` followed
+ * by `} port 1812;`). So each statement that starts on the line is checked:
+ * if the line still holds one of its secret words, the index masks the line
+ * again for that statement (`SecretIndex.maskForNode`). A line whose words
+ * hold no value is then cut after its first value ({@link cutAfterValue}).
+ */
+export function maskedLinesOf(
+  document: ConfigDocument | null,
+  results: readonly RuleResult[],
+  suppressed: readonly SuppressedResult[] = [],
+  includePassed = false
+): Record<number, string> {
+  const lines: Record<number, string> = {};
+  if (!document) return lines;
+  /** The node ids of the results reported on each line. */
+  const wanted = new Map<number, string[]>();
+  const add = (result: RuleResult): void => {
+    const line = result.loc?.startLine;
+    if (line === undefined || result.absent) return;
+    const ids = wanted.get(line);
+    if (ids) ids.push(result.nodeId);
+    else wanted.set(line, [result.nodeId]);
+  };
+  for (const result of results) if (includePassed || !result.passed) add(result);
+  for (const { result } of suppressed) add(result);
+  if (wanted.size === 0) return lines;
+  // the statements that start on each reported line
+  const nodesOn = new Map<number, ConfigNode[]>();
+  const walk = (nodes: readonly ConfigNode[]): void => {
+    for (const node of nodes) {
+      const line = node.loc?.startLine;
+      if (node.type !== 'virtual_root' && line !== undefined && wanted.has(line)) {
+        const at = nodesOn.get(line);
+        if (at) at.push(node);
+        else nodesOn.set(line, [node]);
+      }
+      walk(node.children);
+    }
+  };
+  walk(document.roots);
+  const index = SecretIndex.of(document);
+  const source = document.lines();
+  for (const [line, ids] of wanted) {
+    let text = index.maskedLine(line);
+    for (const node of nodesOn.get(line) ?? []) {
+      if (holdsPiece(text, index.pieces(node))) text = index.maskForNode(node, text);
+    }
+    lines[line] = cutAfterValue(text, source[line - document.startLine], ids);
+  }
+  return lines;
+}
+
+/**
+ * A reported line whose words hold no value, read alone or in an SNMP
+ * section (`maskSecretWords`), but which the scan masked: the mask stands for
+ * a value too short to be a word's secret (`password 0 my dog barks`, where
+ * the value is the rest of the line) or one only a statement's own context
+ * finds. Such a line is cut at its first mask, or where a reported node id's
+ * first mask stands when the line starts with the words before it, whichever
+ * comes first, and the rest is masked: no word after the value is hashed. A
+ * line whose words hold a value is kept as masked.
+ */
+function cutAfterValue(masked: string, source: string | undefined, nodeIds: readonly string[]): string {
+  if (source === undefined || !masked.includes(SECRET_MASK)) return masked;
+  if (maskSecretWords(source).includes(SECRET_MASK) || maskSecretWords(source, { snmp: true }).includes(SECRET_MASK)) return masked;
+  const line = normaliseText(masked);
+  let end = line.indexOf(SECRET_MASK);
+  let cut = `${line.slice(0, end)}${SECRET_MASK}`;
+  for (const id of nodeIds) {
+    const at = id.indexOf(SECRET_MASK);
+    const shown = at < 0 ? '' : normaliseText(id.slice(0, at));
+    if (shown !== '' && shown.length < end && line.startsWith(shown)) {
+      end = shown.length;
+      cut = `${shown} ${SECRET_MASK}`;
+    }
+  }
+  return cut;
+}
+
+/** A quote, backtick or backslash: a line holding one may pair its quotes in more than one way. */
+const QUOTING = /["'`\\]/;
+
+/**
+ * The reported line as fingerprinted: the line as the scan masked it
+ * (`maskedLinesOf`), with whitespace collapsed. SARIF masks no line itself.
+ * Two lines that differ only outside their secret
+ * (`snmp-server community **** RO` and `... **** RW`) stay apart, and
+ * rotating a secret keeps the alert.
+ *
+ * - An `absent` finding gives undefined: its line is only an anchor.
+ * - A result without a line, or on a blank one, gives its node id (masked by
+ *   the engine).
+ * - A reported line with no masked line gives the mask alone: it fails
+ *   closed and is never hashed as written.
+ *
+ * The cut: the engine masks a node id from a secret value to its end. Let
+ * `shown` be the node id up to its first mask. The line is cut after `shown`,
+ * and the rest masked, when all of these hold:
+ * - the node id holds a mask, and `shown` is not empty;
+ * - the masked line starts with `shown`;
+ * - the masked line masks nothing (`ntp server 192.0.2.1 key 1`, where the
+ *   id masks the value), holds a quote, backtick or backslash (a reading
+ *   of the quotes may take a later word for a value), or holds a word
+ *   between `shown` and its own first mask (a value the node id reads and
+ *   the line's words do not).
+ * A line whose node id is rebuilt (the last words of a `set` line) does not
+ * start with `shown` and is not cut.
+ * @internal
+ */
+export function fingerprintInput(maskedLine: string | undefined, result: RuleResult): string | undefined {
+  if (result.absent) return undefined;
+  if (!result.loc) return normaliseText(result.nodeId);
+  if (maskedLine === undefined) return SECRET_MASK;
+  const line = normaliseText(maskedLine);
+  if (line === '') return normaliseText(result.nodeId);
+  const at = result.nodeId.indexOf(SECRET_MASK);
+  if (at < 0) return line;
+  const shown = normaliseText(result.nodeId.slice(0, at));
+  if (shown === '' || !line.startsWith(shown)) return line;
+  const first = line.indexOf(SECRET_MASK);
+  return first < 0 || first > shown.length + 1 || QUOTING.test(line) ? `${shown} ${SECRET_MASK}` : line;
+}
+
+/**
+ * The text whose sha256 is a result's `primaryLocationLineHash` (before the
+ * occurrence suffix): the rule id, the normalised message, the reported line
+ * as fingerprinted ({@link fingerprintInput}; empty for an `absent` finding)
+ * and the fingerprint path. The SARIF builder hashes exactly this; it is
+ * exported so masking checks read what is hashed.
+ * @internal
+ */
+export function sarifHashInput(
+  result: RuleResult,
+  maskedLines: Readonly<Record<number, string>> | undefined,
+  fpPath: string
+): string {
+  const line = result.loc ? maskedLines?.[result.loc.startLine] : undefined;
+  return `${result.ruleId}\n${normaliseMessage(result.message)}\n${fingerprintInput(line, result) ?? ''}\n${fpPath}`;
+}
+
 /**
  * Builds SARIF results for one file. Each result carries a
  * `primaryLocationLineHash` partial fingerprint derived from the rule id, the
- * normalised message, the normalised text of the reported line (with its
- * secret words masked, so the hash neither depends on nor confirms a secret)
- * and the relative file path, so alerts survive line shifts and absolute-path
+ * normalised message, the normalised text of the reported line as the scan
+ * masked it (so the hash neither depends on nor confirms a secret) and the
+ * relative file path, so alerts survive line shifts and absolute-path
  * differences, and several results of one rule on one line (one per service,
  * say) are told apart by their messages. A finding about absent configuration
  * (`absent`) leaves out the line text: its line is only an anchor. Only
@@ -181,14 +326,13 @@ function normaliseMessage(message: string): string {
 function buildSarifResults(
   results: RuleResult[],
   filePath: string,
-  sourceText: string | undefined,
+  maskedLines: Readonly<Record<number, string>> | undefined,
   ruleIndexById: Map<string, number>,
   options: SarifOptions,
   suppressed: SuppressedResult[] = []
 ) {
   const uri = toUri(filePath, options);
   const fpPath = fingerprintPath(filePath, options);
-  const lines = sourceText?.split(/\r\n|\r|\n/);
   const occurrences = new Map<string, number>();
 
   const items: Array<{ result: RuleResult; suppression?: SuppressionInfo }> = [
@@ -198,18 +342,9 @@ function buildSarifResults(
     ...suppressed,
   ];
 
-  const hashes = items.map(({ result }) => {
-    const lineText = result.loc ? lines?.[result.loc.startLine] : undefined;
-    const where = result.absent
-      ? ''
-      : lineText !== undefined && lineText.trim() !== ''
-        ? fingerprintLine(lineText, result.nodeId)
-        : normaliseText(result.nodeId);
-    return createHash('sha256')
-      .update(`${result.ruleId}\n${normaliseMessage(result.message)}\n${where}\n${fpPath}`)
-      .digest('hex')
-      .slice(0, 32);
-  });
+  const hashes = items.map(({ result }) =>
+    createHash('sha256').update(sarifHashInput(result, maskedLines, fpPath)).digest('hex').slice(0, 32)
+  );
 
   // Occurrence suffixes are numbered in line order (not output order), so
   // suppressing one of several identical findings does not renumber the rest.
@@ -397,7 +532,7 @@ export function buildSarif(
   const sarifResults = buildSarifResults(
     results,
     filePath,
-    options.sourceText,
+    options.maskedLines,
     ruleIndexById,
     options,
     options.suppressed
@@ -518,8 +653,8 @@ export function buildMultiFileSarif(
     buildRulesAndTaxonomy(rules);
 
   // Aggregate all results from all files
-  const allSarifResults = fileResults.flatMap(({ filePath, results, content, suppressed }) =>
-    buildSarifResults(results, filePath, content, ruleIndexById, options, suppressed)
+  const allSarifResults = fileResults.flatMap(({ filePath, results, maskedLines, suppressed }) =>
+    buildSarifResults(results, filePath, maskedLines, ruleIndexById, options, suppressed)
   );
 
   // Files that were not scanned are reported as tool execution notifications

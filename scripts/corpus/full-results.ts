@@ -4,8 +4,9 @@
  *
  *   bun scripts/corpus/full-results.ts [--root <engine checkout>] [--cache .corpus-cache] --out <file.jsonl>
  *                                      [--respace double|tab|mixed] [--only id1,id2] [--cross-vendor]
- *                                      [--ignore words] [--via engine|scan]
- *   bun scripts/corpus/full-results.ts --files <dir> [--root <engine checkout>] [--out <file.json>] [--ignore words]
+ *                                      [--ignore words,block,placedBy,lastLine] [--via engine|scan]
+ *   bun scripts/corpus/full-results.ts --files <dir> [--root <engine checkout>] [--out <file.json>]
+ *                                      [--ignore words,block,placedBy,lastLine]
  *
  * The engine (packages/core and packages/rules-default) is loaded from `--root`, by default this
  * repository, so the same script measures any checkout; the corpus files and their expected vendors come
@@ -25,9 +26,11 @@
  * `--files <dir>` parses every `<dir>/<vendor id>/<file>` with its directory's vendor and writes
  * `{ "<vendor id>/<file>": "<tree hash>" }` as JSON, sorted by key, to `--out` or to standard output.
  *
- * `--ignore words` also records each tree's hash with every node's `words` left out
- * (`treeHashIgnoring.words`), to compare trees with an engine whose nodes have no words
- * (`diff-results.ts --ignore words`); with `--files` it writes those hashes instead.
+ * `--ignore <fields>` (a comma list of `words`, `block`, `placedBy` and `lastLine`) also records each tree's hash with
+ * those fields of every node left out, keyed by the list as given (`treeHashIgnoring.words`,
+ * `treeHashIgnoring.block`), to compare trees with an engine whose nodes do not have them
+ * (`diff-results.ts --ignore <fields>`, with the same list, reads them); with `--files` it writes those hashes
+ * instead.
  *
  * `--via scan` takes each file's results from the engine's `scan()` (vendor given, suppressions off,
  * one engine and one rule list per vendor for the whole run) instead of a new `RuleEngine` per file
@@ -39,6 +42,11 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { Glob } from 'bun';
 import type { ConfigNode, IRule } from '@sentriflow/core';
+import * as contextsModule from '../../packages/core/src/engine/secrets/contexts';
+import * as projectModule from '../../packages/core/src/engine/secrets/project';
+import * as resultsModule from '../../packages/core/src/engine/secrets/results';
+import * as spansModule from '../../packages/core/src/engine/secrets/spans';
+import * as tokensModule from '../../packages/core/src/engine/secrets/tokens';
 import { parseManifest, sourceFiles, sourceRoot, type CorpusManifest } from './manifest';
 import { isRespaceMode, respace as respaceText, type RespaceMode } from './respace';
 
@@ -46,7 +54,16 @@ export const REPO_ROOT = join(import.meta.dir, '..', '..');
 
 /** The engine's public module, its secret masker and its rules, as loaded from one checkout. */
 export type CoreModule = typeof import('../../packages/core/src/index');
-export type SecretMaskModule = typeof import('../../packages/core/src/engine/secretMask');
+type MaskModules = [
+  typeof import('../../packages/core/src/engine/secrets/tokens'),
+  typeof import('../../packages/core/src/engine/secrets/spans'),
+  typeof import('../../packages/core/src/engine/secrets/contexts'),
+  typeof import('../../packages/core/src/engine/secrets/project'),
+  typeof import('../../packages/core/src/engine/secrets/results'),
+];
+type Intersect<T extends readonly unknown[]> = T extends readonly [infer A, ...infer R] ? A & Intersect<R> : unknown;
+/** The masking functions of one checkout, as one module: the per-role modules of the current layout, or the single module of an older one. */
+export type SecretMaskModule = Intersect<MaskModules>;
 type RulesModule = typeof import('../../packages/rules-default/src/index');
 
 export interface Engine {
@@ -87,6 +104,27 @@ export function loadEngine(root: string = REPO_ROOT): Promise<Engine> {
   return engine;
 }
 
+/** The masking functions of the checkout at `root`: from `engine/secretMask.ts` when it has one, else from `engine/secrets/`. */
+async function importSecretMask(root: string): Promise<SecretMaskModule> {
+  const engineDir = join(root, 'packages', 'core', 'src', 'engine');
+  const single = join(engineDir, 'secretMask.ts');
+  if (existsSync(single)) return (await import(single)) as SecretMaskModule;
+  const parts = await Promise.all(
+    ['tokens', 'spans', 'contexts', 'project', 'results'].map((name) => import(join(engineDir, 'secrets', `${name}.ts`)) as Promise<object>)
+  );
+  return Object.assign({}, ...parts) as SecretMaskModule;
+}
+
+/** The masking functions of this checkout. */
+export const currentSecretMask: SecretMaskModule = Object.assign(
+  {},
+  tokensModule,
+  spansModule,
+  contextsModule,
+  projectModule,
+  resultsModule
+) as SecretMaskModule;
+
 async function importEngine(root: string): Promise<Engine> {
   const coreIndex = join(root, 'packages', 'core', 'src', 'index.ts');
   const rulesIndex = join(root, 'packages', 'rules-default', 'src', 'index.ts');
@@ -94,7 +132,7 @@ async function importEngine(root: string): Promise<Engine> {
     throw new FullResultsError(`${root} is not an engine checkout (packages/core and packages/rules-default)`);
   }
   const core = (await import(coreIndex)) as CoreModule;
-  const secretMask = (await import(join(root, 'packages', 'core', 'src', 'engine', 'secretMask.ts'))) as SecretMaskModule;
+  const secretMask = await importSecretMask(root);
   const rules = (await import(rulesIndex)) as RulesModule;
 
   const srcDir = join(root, 'packages', 'rules-default', 'src');
@@ -198,8 +236,8 @@ export interface FileResults {
   vendor: string;
   inputFormat: string;
   treeHash: string;
-  /** With --ignore words: the tree hash with every node's `words` left out. */
-  treeHashIgnoring?: { words: string };
+  /** With --ignore <fields>: the tree hash with those node fields left out, keyed by the list as given. */
+  treeHashIgnoring?: Record<string, string>;
   warnings: string[];
   results: Array<{
     ruleId: string;
@@ -231,16 +269,23 @@ export function parseFile(engine: Engine, vendor: string, text: string): Parsed 
   }
 }
 
-/** A field of every node that a tree hash can leave out (--ignore). */
-export type IgnoredField = 'words';
+/** The node fields a tree hash can leave out (--ignore). */
+export const IGNORABLE_FIELDS: readonly string[] = ['words', 'block', 'placedBy', 'lastLine'];
 
-/** The sha256 of a parse's tree, or `crashed:<error name>`; `ignore`: a node field left out. */
-export const treeHashOf = (parsed: Parsed, ignore?: IgnoredField): string =>
-  parsed.crashed
-    ? `crashed:${parsed.crashed}`
-    : createHash('sha256')
-        .update(JSON.stringify(parsed.ast, ignore ? (key, value: unknown) => (key === ignore ? undefined : value) : undefined))
-        .digest('hex');
+/** Node fields a tree hash leaves out: a comma list of `IGNORABLE_FIELDS` (`words`, `block,placedBy`). */
+export type IgnoredField = string;
+
+/** Whether `list` is a comma list of node fields a tree hash can leave out. */
+export const isIgnoreList = (list: string): boolean => list.split(',').every((field) => IGNORABLE_FIELDS.includes(field));
+
+/** The sha256 of a parse's tree, or `crashed:<error name>`; `ignore`: the node fields left out, a comma list. */
+export const treeHashOf = (parsed: Parsed, ignore?: IgnoredField): string => {
+  if (parsed.crashed) return `crashed:${parsed.crashed}`;
+  const left = new Set(ignore?.split(','));
+  return createHash('sha256')
+    .update(JSON.stringify(parsed.ast, ignore ? (key, value: unknown) => (left.has(key) ? undefined : value) : undefined))
+    .digest('hex');
+};
 
 /** How a run takes its results: a new RuleEngine per file, or the engine's scan() (--via). */
 export type ResultsVia = 'engine' | 'scan';
@@ -301,7 +346,7 @@ export function fileResults(
     }
   }
   const out: FileResults = { key, vendor, inputFormat: parsed.inputFormat, treeHash, warnings, results };
-  if (ignore) out.treeHashIgnoring = { words: treeHashOf(parsed, ignore) };
+  if (ignore) out.treeHashIgnoring = { [ignore]: treeHashOf(parsed, ignore) };
   return out;
 }
 
@@ -402,7 +447,7 @@ export interface FullResultsArgs {
   crossVendor?: boolean;
   /** --files <dir>: tree hashes of the files of <dir>/<vendor id>/ instead of the corpus. */
   files?: string;
-  /** --ignore words: also hash each tree without its nodes' `words` (with --files, instead). */
+  /** --ignore <fields>: also hash each tree without those node fields (with --files, instead). */
   ignore?: IgnoredField;
   /** --via engine|scan: where the results come from. */
   via?: ResultsVia;
@@ -434,7 +479,7 @@ export function parseFullResultsArgs(argv: string[]): FullResultsArgs {
     if (flag === '--root') args.root = value;
     else if (flag === '--files') args.files = value;
     else if (flag === '--ignore') {
-      if (value !== 'words') throw new FullResultsError('--ignore takes only words');
+      if (!isIgnoreList(value)) throw new FullResultsError(`--ignore takes a comma list of ${IGNORABLE_FIELDS.join(', ')}`);
       args.ignore = value;
     }
     else if (flag === '--via') {

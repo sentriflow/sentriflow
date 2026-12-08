@@ -12,7 +12,7 @@ import {
 } from '../src/sanitize/statements';
 import type { FoundValue } from '../src/sanitize/statements';
 import { TOKEN_MIN_ENTROPY, TOKEN_MIN_LENGTH, isUnknownSecretToken } from '../src/sanitize/tokens';
-import { tokenize } from '../src/engine/secretMask';
+import { tokenize } from '../src/engine/secrets/tokens';
 
 interface Options {
   keepText?: boolean;

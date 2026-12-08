@@ -177,7 +177,7 @@ export const AosCxAccessVlanAssigned: IRule = {
     owner: 'NetOps',
     remediation: 'Configure "vlan access <vlan-id>" with a non-default VLAN.',
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     const ifName = getInterfaceName(node);
     if (!ifName) {
       return { passed: true, message: 'Not an interface.', ruleId: 'AOSCX-L2-002', nodeId: node.id, level: 'info', loc: node.loc };
@@ -223,7 +223,7 @@ export const AosCxAccessVlanAssigned: IRule = {
         'AOSCX-L2-002',
         node,
         `Port ${ifName} has no "routing", "no routing" or "vlan access" line; its mode is the platform default (layer 2 on 6300/6400, routed on 83xx/9300/10000). Set "no routing" with "vlan access <vlan-id>", or "routing".`,
-        'info'
+        'info', context
       );
     }
     if (vlanId === null) {
@@ -673,9 +673,9 @@ export const AosCxUsbDisabled: IRule = {
     tags: generalTags('physical-security', 'hardening'),
   },
   scope: 'config',
-  check: configWide('aoscx', (statements, anchor) => {
+  check: configWide('aoscx', (statements, anchor, context: Context) => {
     const disabled = statements.find((s) => textOf(s) === 'no usb');
-    if (disabled) return passAt('ARU-HARD-001', disabled, 'USB auxiliary port is disabled.');
+    if (disabled) return passAt('ARU-HARD-001', disabled, 'USB auxiliary port is disabled.', context);
     const enabled = statements.find((s) => textOf(s) === 'usb');
     if (enabled) {
       return failAt('ARU-HARD-001', enabled, 'USB auxiliary port is enabled. Disable with "no usb" when not in use.', 'warning');
@@ -684,7 +684,7 @@ export const AosCxUsbDisabled: IRule = {
       'ARU-HARD-001',
       anchor,
       'USB auxiliary port is enabled (the default; no "no usb" in the configuration). Disable it when not in use.',
-      'warning'
+      'warning', context
     );
   }),
 };
@@ -714,14 +714,14 @@ export const AosCxPasswordComplexity: IRule = {
     tags: generalTags('authentication', 'password-policy'),
   },
   scope: 'config',
-  check: configWide('aoscx', (statements, anchor) => {
+  check: configWide('aoscx', (statements, anchor, context: Context) => {
     const block = statements.find((s) => textOf(s) === 'password complexity');
     if (!block) {
       return failAbsent(
         'ARU-HARD-002',
         anchor,
         'Password complexity is not configured; it is disabled by default. Configure "password complexity" with "enable".',
-        'error'
+        'error', context
       );
     }
     if (!block.children.some((c) => textOf(c) === 'enable')) {
@@ -760,7 +760,7 @@ export const AosCxPasswordComplexity: IRule = {
         );
       }
     }
-    return results.length > 0 ? results : passAt('ARU-HARD-002', block, 'Password complexity is properly configured.');
+    return results.length > 0 ? results : passAt('ARU-HARD-002', block, 'Password complexity is properly configured.', context);
   }),
 };
 
@@ -782,16 +782,16 @@ export const AosCxHostname: IRule = {
     remediation: 'Configure a descriptive hostname for identification.',
   },
   scope: 'config',
-  check: configWide('aoscx', (statements, anchor) => {
+  check: configWide('aoscx', (statements, anchor, context: Context) => {
     const statement = statements.find((s) => wordsOf(s)[0] === 'hostname');
     const hostname = statement?.params[1];
     if (!statement || hostname === undefined) {
-      return failAbsent('ARU-HARD-003', anchor, 'Hostname is not configured; the switch uses the default name "switch".', 'warning');
+      return failAbsent('ARU-HARD-003', anchor, 'Hostname is not configured; the switch uses the default name "switch".', 'warning', context);
     }
     if (GENERIC_HOSTNAME.test(hostname)) {
       return failAt('ARU-HARD-003', statement, `Generic hostname "${hostname}" detected. Use a descriptive hostname.`, 'warning');
     }
-    return passAt('ARU-HARD-003', statement, `Hostname "${hostname}" is configured.`);
+    return passAt('ARU-HARD-003', statement, `Hostname "${hostname}" is configured.`, context);
   }),
 };
 
@@ -836,7 +836,7 @@ export const AosCxNtpAuthentication: IRule = {
         'info'
       );
     }
-    return passAt('ARU-HARD-004', node, 'NTP server uses an authentication key.');
+    return passAt('ARU-HARD-004', node, 'NTP server uses an authentication key.', context);
   },
 };
 
@@ -855,14 +855,14 @@ export const AosCxBanner: IRule = {
     tags: generalTags('compliance', 'legal'),
   },
   scope: 'config',
-  check: configWide('aoscx', (statements, anchor) => {
+  check: configWide('aoscx', (statements, anchor, context: Context) => {
     const banner = statements.find((s) => /^banner (motd|exec)\b/.test(textOf(s)));
-    if (banner) return passAt('ARU-HARD-006', banner, 'Login banner is configured.');
+    if (banner) return passAt('ARU-HARD-006', banner, 'Login banner is configured.', context);
     return failAbsent(
       'ARU-HARD-006',
       anchor,
       'No login banner is configured ("banner motd" or "banner exec"). Add a legal warning banner.',
-      'info'
+      'info', context
     );
   }),
 };
@@ -885,13 +885,13 @@ export const AosCxSshVrfMgmt: IRule = {
     },
     tags: generalTags('access-control', 'network-segmentation'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const vrf = wordsOf(node)[3];
     if (vrf === undefined) return [];
     if (vrf === 'default') {
       return failAt('ARU-MGMT-001', node, 'SSH is enabled on default VRF. Restrict to management VRF for security.', 'warning');
     }
-    return passAt('ARU-MGMT-001', node, `SSH is enabled on VRF ${node.params[3] ?? vrf}.`);
+    return passAt('ARU-MGMT-001', node, `SSH is enabled on VRF ${node.params[3] ?? vrf}.`, context);
   },
 };
 
@@ -917,14 +917,14 @@ export const AosCxLoginLockout: IRule = {
     tags: generalTags('brute-force', 'authentication'),
   },
   scope: 'config',
-  check: configWide('aoscx', (statements, anchor) => {
+  check: configWide('aoscx', (statements, anchor, context: Context) => {
     const statement = statements.find((s) => wordsOf(s).slice(0, 3).join(' ') === 'aaa authentication limit-login-attempts');
     if (!statement) {
       return failAbsent(
         'ARU-MGMT-004',
         anchor,
         'Login attempts are not limited (aaa authentication limit-login-attempts is not set by default).',
-        'warning'
+        'warning', context
       );
     }
     const attempts = parseInteger(statement.params[3] ?? '');
@@ -936,7 +936,7 @@ export const AosCxLoginLockout: IRule = {
         'warning'
       );
     }
-    return passAt('ARU-MGMT-004', statement, `Login attempt limit set to ${attempts}.`);
+    return passAt('ARU-MGMT-004', statement, `Login attempt limit set to ${attempts}.`, context);
   }),
 };
 
@@ -961,12 +961,12 @@ export const AosCxSessionTimeout: IRule = {
     tags: generalTags('session-management'),
   },
   scope: 'config',
-  check: configWide('aoscx', (statements, anchor) => {
+  check: configWide('aoscx', (statements, anchor, context: Context) => {
     const cliSession = statements.find((s) => textOf(s) === 'cli-session');
     const timeoutCmd =
       (cliSession && childStarting(cliSession, 'timeout')) ?? statements.find((s) => wordsOf(s)[0] === 'session-timeout');
     if (!timeoutCmd) {
-      return passAt('ARU-MGMT-005', anchor, 'CLI session idle timeout is the default of 30 minutes.');
+      return passAt('ARU-MGMT-005', anchor, 'CLI session idle timeout is the default of 30 minutes.', context);
     }
     const timeout = parseInteger(timeoutCmd.params[1] ?? '');
     if (timeout === 0) {
@@ -980,7 +980,7 @@ export const AosCxSessionTimeout: IRule = {
         'warning'
       );
     }
-    return passAt('ARU-MGMT-005', timeoutCmd, 'Session timeout is configured.');
+    return passAt('ARU-MGMT-005', timeoutCmd, 'Session timeout is configured.', context);
   }),
 };
 
@@ -1008,16 +1008,16 @@ export const AosCxDhcpSnooping: IRule = {
     tags: generalTags('layer2-security', 'spoofing'),
   },
   scope: 'config',
-  check: configWide('aoscx', (statements, anchor) => {
+  check: configWide('aoscx', (statements, anchor, context: Context) => {
     const vlans = accessVlansOf(statements);
-    if (vlans.size === 0) return passAt('ARU-L2-001', anchor, 'No active access ports.');
+    if (vlans.size === 0) return passAt('ARU-L2-001', anchor, 'No active access ports.', context);
     const global = statements.find((s) => isDhcpSnoopingOn(textOf(s)));
     if (!global) {
       return failAbsent(
         'ARU-L2-001',
         anchor,
         'DHCP snooping is not enabled ("dhcpv4-snooping" / "dhcp-snooping"; off by default) on a switch with access ports.',
-        'warning'
+        'warning', context
       );
     }
     const results: RuleResult[] = [];
@@ -1028,7 +1028,7 @@ export const AosCxDhcpSnooping: IRule = {
         failAt('ARU-L2-001', block ?? port, `DHCP snooping is not enabled in access VLAN ${vlan}.`, 'warning')
       );
     }
-    return results.length > 0 ? results : passAt('ARU-L2-001', global, 'DHCP snooping is enabled on every access VLAN.');
+    return results.length > 0 ? results : passAt('ARU-L2-001', global, 'DHCP snooping is enabled on every access VLAN.', context);
   }),
 };
 
@@ -1053,9 +1053,9 @@ export const AosCxArpInspection: IRule = {
     tags: generalTags('layer2-security', 'arp-spoofing'),
   },
   scope: 'config',
-  check: configWide('aoscx', (statements, anchor) => {
+  check: configWide('aoscx', (statements, anchor, context: Context) => {
     const vlans = accessVlansOf(statements);
-    if (vlans.size === 0) return passAt('ARU-L2-002', anchor, 'No active access ports.');
+    if (vlans.size === 0) return passAt('ARU-L2-002', anchor, 'No active access ports.', context);
     const results: RuleResult[] = [];
     for (const [vlan, port] of vlans) {
       const block = vlanBlockOf(statements, vlan);
@@ -1064,7 +1064,7 @@ export const AosCxArpInspection: IRule = {
         failAt('ARU-L2-002', block ?? port, `Dynamic ARP inspection is not enabled in access VLAN ${vlan} ("arp inspection").`, 'info')
       );
     }
-    return results.length > 0 ? results : passAt('ARU-L2-002', anchor, 'ARP inspection is enabled on every access VLAN.');
+    return results.length > 0 ? results : passAt('ARU-L2-002', anchor, 'ARP inspection is enabled on every access VLAN.', context);
   }),
 };
 
@@ -1089,10 +1089,10 @@ export const AosCxPortSecurity: IRule = {
     },
     tags: generalTags('layer2-security', 'mac-flooding'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
-    if (!isActiveAccessPort(node)) return passAt('ARU-L2-003', node, 'Not an active access port.');
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isActiveAccessPort(node)) return passAt('ARU-L2-003', node, 'Not an active access port.', context);
     if (hasAosCxPortSecurity(node) || hasAosCxDot1x(node) || hasAosCxMacAuth(node)) {
-      return passAt('ARU-L2-003', node, 'Port security or port-access authentication is enabled.');
+      return passAt('ARU-L2-003', node, 'Port security or port-access authentication is enabled.', context);
     }
     return failAt('ARU-L2-003', node, `Access port ${getInterfaceName(node) ?? ''} should have port security enabled.`, 'warning');
   },
@@ -1116,13 +1116,13 @@ export const AosCxMstpRegion: IRule = {
     remediation: 'Configure MSTP region: "spanning-tree config-name <name>" and "spanning-tree config-revision <num>".',
   },
   scope: 'config',
-  check: configWide('aoscx', (statements, anchor) => {
+  check: configWide('aoscx', (statements, anchor, context: Context) => {
     const enabled = statements.find((s) => textOf(s) === 'spanning-tree');
-    if (!enabled) return passAt('ARU-STP-001', anchor, 'Spanning tree is not enabled.');
+    if (!enabled) return passAt('ARU-STP-001', anchor, 'Spanning tree is not enabled.', context);
     const mode = statements.find((s) => wordsOf(s).slice(0, 2).join(' ') === 'spanning-tree mode')?.params[2]?.toLowerCase();
-    if (mode !== undefined && mode !== 'mstp') return passAt('ARU-STP-001', enabled, `Spanning tree runs in ${mode} mode.`);
+    if (mode !== undefined && mode !== 'mstp') return passAt('ARU-STP-001', enabled, `Spanning tree runs in ${mode} mode.`, context);
     const name = statements.find((s) => wordsOf(s).slice(0, 2).join(' ') === 'spanning-tree config-name');
-    if (name) return passAt('ARU-STP-001', name, 'MSTP region name is configured.');
+    if (name) return passAt('ARU-STP-001', name, 'MSTP region name is configured.', context);
     return failAt(
       'ARU-STP-001',
       enabled,
@@ -1150,12 +1150,12 @@ export const AosCxRootGuard: IRule = {
     },
     tags: generalTags('layer2-security', 'spanning-tree'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const ifName = getInterfaceName(node);
     if (!ifName || !(isAosCxPhysicalPort(ifName) || isAosCxLag(ifName)) || !isAosCxTrunk(node) || !isActive(node)) {
-      return passAt('ARU-STP-003', node, 'Not an active trunk port.');
+      return passAt('ARU-STP-003', node, 'Not an active trunk port.', context);
     }
-    if (hasAosCxRootGuard(node)) return passAt('ARU-STP-003', node, 'Root guard is enabled.');
+    if (hasAosCxRootGuard(node)) return passAt('ARU-STP-003', node, 'Root guard is enabled.', context);
     return failAt('ARU-STP-003', node, `Trunk port ${ifName} should consider root-guard for downstream switch protection.`, 'info');
   },
 };
@@ -1178,9 +1178,9 @@ export const AosCxLoopProtect: IRule = {
     },
     tags: generalTags('layer2-security', 'loop-prevention'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
-    if (!isActiveAccessPort(node)) return passAt('ARU-STP-004', node, 'Not an active access port.');
-    if (hasAosCxLoopProtect(node)) return passAt('ARU-STP-004', node, 'Loop protection is enabled.');
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isActiveAccessPort(node)) return passAt('ARU-STP-004', node, 'Not an active access port.', context);
+    if (hasAosCxLoopProtect(node)) return passAt('ARU-STP-004', node, 'Loop protection is enabled.', context);
     return failAt('ARU-STP-004', node, `Access port ${getInterfaceName(node) ?? ''} should have loop-protect enabled.`, 'warning');
   },
 };
@@ -1207,12 +1207,12 @@ export const AosCxStormControl: IRule = {
     },
     tags: generalTags('layer2-security', 'dos-prevention'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const ifName = getInterfaceName(node);
     if (!ifName || !isAosCxPhysicalPort(ifName) || !(isAosCxAccess(node) || isAosCxTrunk(node)) || !isActive(node)) {
-      return passAt('ARU-STP-005', node, 'Not an active layer 2 port.');
+      return passAt('ARU-STP-005', node, 'Not an active layer 2 port.', context);
     }
-    if (hasAosCxStormControl(node)) return passAt('ARU-STP-005', node, 'Storm control is configured.');
+    if (hasAosCxStormControl(node)) return passAt('ARU-STP-005', node, 'Storm control is configured.', context);
     return failAt('ARU-STP-005', node, `Interface ${ifName} should have storm control (rate-limit) configured.`, 'warning');
   },
 };
@@ -1235,10 +1235,10 @@ export const AosCxDot1xOnAccess: IRule = {
     },
     tags: generalTags('authentication', 'network-access-control'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
-    if (!isActiveAccessPort(node)) return passAt('ARU-DOT1X-001', node, 'Not an active access port.');
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    if (!isActiveAccessPort(node)) return passAt('ARU-DOT1X-001', node, 'Not an active access port.', context);
     if (hasAosCxDot1x(node) || hasAosCxMacAuth(node)) {
-      return passAt('ARU-DOT1X-001', node, 'Port access authentication is enabled.');
+      return passAt('ARU-DOT1X-001', node, 'Port access authentication is enabled.', context);
     }
     return failAt(
       'ARU-DOT1X-001',
@@ -1287,7 +1287,7 @@ export const AosCxOspfAuth: IRule = {
     const ifName = getInterfaceName(node) ?? '';
     const ospf = node.children.map(wordsOf).find((w) => w[0] === 'ip' && w[1] === 'ospf' && /^\d+$/.test(w[2] ?? '') && w[3] === 'area');
     if (!ospf || /^loopback/i.test(ifName) || node.children.some((c) => textOf(c) === 'ip ospf passive')) {
-      return passAt('ARU-RTG-001', node, 'No active OSPF adjacency on this interface.');
+      return passAt('ARU-RTG-001', node, 'No active OSPF adjacency on this interface.', context);
     }
 
     let type = node.children.map(wordsOf).map((w) => (w[0] === 'ip' && w[1] === 'ospf' ? ospfAuthType(w, 2) : undefined)).find((t) => t !== undefined);
@@ -1311,7 +1311,7 @@ export const AosCxOspfAuth: IRule = {
     if (type === 'simple-text') {
       return failAt('ARU-RTG-001', node, 'OSPF uses simple-text authentication, which sends the key in clear text. Use message-digest or keychain.', 'warning');
     }
-    return passAt('ARU-RTG-001', node, 'OSPF authentication is configured.');
+    return passAt('ARU-RTG-001', node, 'OSPF authentication is configured.', context);
   },
 };
 
@@ -1345,7 +1345,7 @@ export const AosCxBgpAuth: IRule = {
     },
     tags: generalTags('routing-security', 'authentication'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const neighbors = new Map<string, BgpNeighbor>();
     const visit = (list: ConfigNode[], vrf: string): void => {
       for (const child of list) {
@@ -1378,7 +1378,7 @@ export const AosCxBgpAuth: IRule = {
       const name = key.split(' ')[1] ?? key;
       results.push(failAt('ARU-RTG-002', entry.peer, `BGP neighbor ${name} has no password configured.`, 'warning'));
     }
-    return results.length > 0 ? results : passAt('ARU-RTG-002', node, 'BGP authentication is configured.');
+    return results.length > 0 ? results : passAt('ARU-RTG-002', node, 'BGP authentication is configured.', context);
   },
 };
 
@@ -1400,7 +1400,7 @@ export const AosCxVsxKeepaliveVrf: IRule = {
     remediation: 'Configure VSX keepalive in dedicated VRF: "keepalive peer <ip> source <ip> vrf keepalive".',
     tags: generalTags('high-availability', 'vsx'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (textOf(node) !== 'vsx') return [];
     const keepalive = node.children.find((c) => wordsOf(c)[0] === 'keepalive' && wordsOf(c)[1] === 'peer');
     if (!keepalive) return failAt('ARU-HA-001', node, 'VSX keepalive is not configured.', 'warning');
@@ -1414,7 +1414,7 @@ export const AosCxVsxKeepaliveVrf: IRule = {
         'warning'
       );
     }
-    return passAt('ARU-HA-001', keepalive, `VSX keepalive is configured in VRF ${vrf}.`);
+    return passAt('ARU-HA-001', keepalive, `VSX keepalive is configured in VRF ${vrf}.`, context);
   },
 };
 
@@ -1438,9 +1438,9 @@ export const AosCxMacsecCipher: IRule = {
     },
     tags: generalTags('encryption', 'layer2-security'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const cipher = childStarting(node, 'cipher-suite');
-    if (!cipher) return passAt('ARU-MACSEC-001', node, 'MACsec uses the default cipher suite gcm-aes-xpn-256.');
+    if (!cipher) return passAt('ARU-MACSEC-001', node, 'MACsec uses the default cipher suite gcm-aes-xpn-256.', context);
     const weak = wordsOf(cipher).slice(1).filter((suite) => suite.endsWith('-128'));
     if (weak.length > 0) {
       return failAt(
@@ -1450,7 +1450,7 @@ export const AosCxMacsecCipher: IRule = {
         'warning'
       );
     }
-    return passAt('ARU-MACSEC-001', cipher, 'MACsec is using 256-bit encryption.');
+    return passAt('ARU-MACSEC-001', cipher, 'MACsec is using 256-bit encryption.', context);
   },
 };
 
@@ -1481,16 +1481,16 @@ export const AosCxSnmpv3Required: IRule = {
     tags: generalTags('snmp', 'cleartext'),
   },
   scope: 'config',
-  check: configWide('aoscx', (statements, anchor) => {
+  check: configWide('aoscx', (statements, anchor, context: Context) => {
     const agent = statements.find((s) => wordsOf(s).slice(0, 2).join(' ') === 'snmp-server vrf');
-    if (!agent) return passAt('ARU-LOG-003', anchor, 'SNMP is not enabled (no snmp-server vrf).');
+    if (!agent) return passAt('ARU-LOG-003', anchor, 'SNMP is not enabled (no snmp-server vrf).', context);
     const communities = statements.filter((s) => wordsOf(s).slice(0, 2).join(' ') === 'snmp-server community');
     if (communities.length === 0) {
       return failAbsent(
         'ARU-LOG-003',
         anchor,
         'SNMP is enabled with no community configured, so the default SNMPv2c community "public" is in effect. Configure SNMPv3 and replace the community.',
-        'error'
+        'error', context
       );
     }
     const results = communities
@@ -1503,7 +1503,7 @@ export const AosCxSnmpv3Required: IRule = {
           'warning'
         )
       );
-    return results.length > 0 ? results : passAt('ARU-LOG-003', agent, 'Only default-named communities, reported by ARU-SEC-002.');
+    return results.length > 0 ? results : passAt('ARU-LOG-003', agent, 'Only default-named communities, reported by ARU-SEC-002.', context);
   }),
 };
 
@@ -1525,13 +1525,13 @@ export const AosCxSnmpv3AuthPriv: IRule = {
     },
     tags: generalTags('snmp', 'authentication', 'encryption'),
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const words = wordsOf(node).slice(3);
     if (!words.includes('auth')) return failAt('ARU-LOG-002', node, 'SNMPv3 user has no authentication configured.', 'warning');
     if (!words.includes('priv')) {
       return failAt('ARU-LOG-002', node, 'SNMPv3 user has authentication but no privacy (encryption).', 'warning');
     }
-    return passAt('ARU-LOG-002', node, 'SNMPv3 user has authentication and privacy enabled.');
+    return passAt('ARU-LOG-002', node, 'SNMPv3 user has authentication and privacy enabled.', context);
   },
 };
 

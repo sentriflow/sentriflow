@@ -5,6 +5,8 @@ import type { ConfigNode } from '../types/ConfigNode';
 import type { Context } from '../types/IRule';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser';
+import { buildLineTable, type LineTable } from '../parser/lines';
+import { blockKindOf } from '../parser/lineClass';
 import { selectorText } from './selector';
 import { SentriflowError } from '../errors';
 
@@ -31,6 +33,8 @@ export interface ConfigDocumentInit {
   vendor?: VendorSchema;
   inputFormat?: ParseInputFormat;
   warnings?: readonly ParseWarning[];
+  /** The number of the text's first line, as the parser was given it (`ParserOptions.startLine`); 0 by default. */
+  startLine?: number;
 }
 
 /** Where a node was read: its parent (null for a root) and its index in the parent's children (or the roots). */
@@ -91,6 +95,69 @@ const firstWordsFact = defineFact('document/first-words', (doc) => {
   return groups;
 });
 
+const lineTableFact = defineFact('document/line-table', (doc): LineTable | undefined => {
+  const { text, vendor } = doc;
+  return text === undefined || vendor === undefined ? undefined : buildLineTable(doc.roots, doc.lines(), vendor, doc.startLine);
+});
+
+/**
+ * How a document's statements were placed in its tree (see {@link ConfigDocument.hierarchy}):
+ * `explicit` by braces, `set` paths, XML or full paths; `indentation` by indentation alone; `schema`
+ * by the vendor's blocks, with no statement indented under another; `mixed` by both.
+ */
+export type Hierarchy = 'explicit' | 'indentation' | 'schema' | 'mixed';
+
+const EXPLICIT_FORMATS: ReadonlySet<ParseInputFormat> = new Set<ParseInputFormat>(['brace', 'set', 'xml', 'flat']);
+
+/**
+ * Whether the statements after a top-level section may belong to it: its body was placed by the
+ * vendor's blocks (a child indented no deeper than the header), or it has no children and its kind
+ * of block may have a body (anything but a `BlockStarterDef.body` of `false`; without the vendor,
+ * any kind may). A statement that opens a free-text block (a banner) takes nothing after it: the
+ * block's end is known.
+ */
+const mayTakeNext = (section: ConfigNode, vendor: VendorSchema | undefined): boolean => {
+  if (section.block) return false;
+  const first = section.children[0];
+  if (first) return first.indent <= section.indent;
+  return !vendor || vendor.blockStarters[blockKindOf(vendor, section.id)]?.body !== false;
+};
+
+/**
+ * The top-level statements whose place is a guess: after a section that may take them (mayTakeNext),
+ * every statement up to the next top-level section, and any top-level statement with `placedBy`.
+ * Empty for brace, `set`, XML and full-path input.
+ */
+const uncertainTopFact = defineFact('document/uncertain-top-level', (doc) => {
+  const out = new Set<ConfigNode>();
+  const format = doc.inputFormat;
+  if (format !== undefined && EXPLICIT_FORMATS.has(format)) return out;
+  let open = false;
+  for (const node of doc.topLevel()) {
+    if (node.type === 'section') open = mayTakeNext(node, doc.vendor);
+    else if (open || node.placedBy !== undefined) out.add(node);
+  }
+  return out;
+});
+
+const hierarchyFact = defineFact('document/hierarchy', (doc): Hierarchy => {
+  const format = doc.inputFormat;
+  if (format !== undefined && EXPLICIT_FORMATS.has(format)) return 'explicit';
+  let guessed = doc.memo(uncertainTopFact).size > 0;
+  let indented = false;
+  const visit = (list: readonly ConfigNode[], header: ConfigNode | undefined): void => {
+    for (const node of list) {
+      if (node.type === 'comment') continue;
+      if (node.placedBy !== undefined) guessed = true;
+      else if (header && node.indent > header.indent) indented = true;
+      visit(node.children, node.type === 'virtual_root' ? undefined : node);
+    }
+  };
+  visit(doc.roots, undefined);
+  if (!guessed) return 'indentation';
+  return indented ? 'mixed' : 'schema';
+});
+
 const NO_WARNINGS: readonly ParseWarning[] = Object.freeze([]);
 
 /** What computing a fact gave: its value, or the error it threw. */
@@ -147,6 +214,7 @@ export class ConfigDocument {
     info.vendor ??= init.vendor;
     info.inputFormat ??= init.inputFormat;
     info.warnings ??= init.warnings && Object.freeze([...init.warnings]);
+    info.startLine ??= init.startLine;
     return doc;
   }
 
@@ -162,11 +230,54 @@ export class ConfigDocument {
   get warnings(): readonly ParseWarning[] {
     return this.info.warnings ?? NO_WARNINGS;
   }
+  /** The number of the text's first line (a snippet's line in the file it was cut from); 0 by default. */
+  get startLine(): number {
+    return this.info.startLine ?? 0;
+  }
 
   /** The text split at line ends (`[]` without text). */
   lines(): readonly string[] {
     const text = this.info.text;
     return text === undefined ? [] : (this.lineCache ??= Object.freeze(text.split(/\r?\n/)));
+  }
+
+  /**
+   * What each line of the text is (blank, comment, statement, free text or other), numbered from
+   * {@link startLine} as `loc` numbers lines. Undefined without the text or the vendor: a document
+   * built from nodes alone has no line table.
+   */
+  lineTable(): LineTable | undefined {
+    return this.memo(lineTableFact);
+  }
+
+  /**
+   * How the statements were placed in the tree: `explicit` for brace, `set`, XML and full-path
+   * input. Otherwise (text read by indentation, or a document without its input format):
+   * `indentation` when no statement has `placedBy` and none is {@link uncertainTopLevel}; `schema`
+   * when some are and no statement is indented under the statement above it; `mixed` otherwise.
+   */
+  hierarchy(): Hierarchy {
+    return this.memo(hierarchyFact);
+  }
+
+  /**
+   * Whether the level of `node` is a guess, so that it may belong to a section before it or be top
+   * level although a block holds it. At the top level: a statement after a section that may take the
+   * statements after it (one whose body the parser placed by the vendor's blocks, or one without
+   * children whose kind of block may have a body), up to the next top-level section, and any
+   * top-level statement with `placedBy`. Below a top-level block: a statement with `placedBy`
+   * indented no deeper than the block's header. False for any other node, for a node not in the
+   * tree, and for brace, `set`, XML and full-path input.
+   */
+  uncertainTopLevel(node: ConfigNode): boolean {
+    if (this.memo(uncertainTopFact).has(node)) return true;
+    // any other statement is uncertain only inside a block, with `placedBy`
+    if (node.placedBy === undefined) return false;
+    const ancestors = this.ancestors(node)?.filter((parent) => parent.type !== 'virtual_root');
+    if (ancestors === undefined) return false;
+    const top = ancestors[0];
+    if (top) return node.placedBy !== undefined && node.indent <= top.indent;
+    return this.memo(uncertainTopFact).has(node);
   }
 
   /** The top-level statements: the roots, each virtual root replaced by its children, comment nodes left out. */

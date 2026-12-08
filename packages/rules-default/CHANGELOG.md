@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-08
+
+### Security
+
+- NOKIA-SEC-003, JUN-SEC-002 and AOSSW-SEC-004 mask each statement of a finding's path by its own reading, and never less than the whole path read as one line, so a community in an SNMP section or a key on a line above the clear-text secret is no longer shown. Two readings stay as in 0.18.0: a value after `ike-key`, which core does not take for a secret keyword, and a Junos community outside an `snmp` section.
+
 ## [0.18.0] - 2026-12-07
 
 ### Changed

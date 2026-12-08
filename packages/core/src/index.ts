@@ -10,16 +10,19 @@ export * from './parser/vendors';
 export * from './engine/Runner';
 export * from './engine/RuleExecutor';
 export { ancestorsOf } from './engine/ancestors';
-export { ConfigDocument, defineFact, documentOf, type Fact, type ConfigDocumentInit } from './engine/document';
+export { ConfigDocument, defineFact, documentOf, type Fact, type ConfigDocumentInit, type Hierarchy } from './engine/document';
 export { scan, scanDocument, RuleSet, type RuleSource, type ScanOptions, type ScanResult, type ScanSuppressions } from './scan';
-export { SECRET_MASK, maskSecretText, maskSecretWords, maskSecretParams, secretValueOffset } from './engine/secretMask';
-export type { SecretLineContext } from './engine/secretMask';
+export { SECRET_MASK, maskSecretText, maskSecretWords, maskSecretParams, secretValueOffset } from './engine/secrets/project';
+export type { SecretLineContext, SecretSpan, SecretSpanKind } from './engine/secrets/spans';
+export { SecretIndex, secretsOf } from './engine/secrets/secretIndex';
 export { isPlaceholderValue } from './sanitize/placeholder-values';
 
 // Config sanitiser: secrets and identity replaced by stable placeholders (shared by the CLI and the playground)
 export * from './sanitize';
 export * from './parser/Sanitizer';
 export { lexLine, scanWords, scanWordsOpeningEveryQuote, paramsOf, type Word, type LexedLine } from './parser/lexLine';
+export { freeTextOf, type FreeTextBlock } from './parser/freeText';
+export type { LineKind, LineTable } from './parser/lines';
 export * from './constants';
 export * from './errors';
 

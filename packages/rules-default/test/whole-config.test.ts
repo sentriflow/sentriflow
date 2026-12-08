@@ -33,7 +33,7 @@ describe('judgeOnce', () => {
         let calls = 0;
         const check = judgeOnce((_s, anchor) => {
             calls++;
-            return absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+            return absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined);
         });
         const results = statements.map((node) => check(node, contextOf(ast)));
         expect(calls).toBe(1);
@@ -68,13 +68,13 @@ describe('judgeOnce', () => {
     });
 
     test('reports at the first statement once in the engine', () => {
-        const results = run((_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing'), THREE);
+        const results = run((_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined), THREE);
         expect(results.map((r) => [r.passed, r.absent, r.loc?.startLine, r.nodeId])).toEqual([[false, true, 0, 'hostname sw1']]);
     });
 
     test('a fragment (no hostname line) gets a pass instead of an absent finding', () => {
         const fragment = 'interface Ethernet1\n   description access\n';
-        const results = run((_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing'), fragment);
+        const results = run((_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined), fragment);
         expect(results).toEqual([
             {
                 passed: true,
@@ -88,19 +88,19 @@ describe('judgeOnce', () => {
     });
 
     test('a marker line needs a value: a bare "hostname" does not make a whole configuration', () => {
-        const results = run((_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing'), 'hostname\ninterface Ethernet1\n');
+        const results = run((_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined), 'hostname\ninterface Ethernet1\n');
         expect(results.map((r) => [r.passed, r.message])).toEqual([[true, FRAGMENT_MESSAGE]]);
     });
 
     test('the stand-in pass message can be set per rule', () => {
-        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined);
         const rule: IRule = { ...ruleWith(judge), check: judgeOnce(judge, { wholeMarker: /^sysname\s+\S/i, notWholeMessage: 'no platform marker' }) };
         const results = new RuleEngine().run(parseExample('arista', 'hostname sw1\n'), [rule]);
         expect(results.map((r) => [r.passed, r.level, r.message])).toEqual([[true, 'info', 'no platform marker']]);
     });
 
     test('the marker can be set per rule', () => {
-        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined);
         const rule: IRule = { ...ruleWith(judge), check: judgeOnce(judge, { wholeMarker: /^sysname\s+\S/i }) };
         const engine = new RuleEngine();
         expect(engine.run(parseExample('arista', 'sysname sw1\n'), [rule]).map((r) => r.passed)).toEqual([false]);
@@ -108,7 +108,7 @@ describe('judgeOnce', () => {
     });
 
     test('searchNested finds a marker that the parser nested under the line before', () => {
-        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined);
         const nested: IRule = {
             ...ruleWith(judge),
             check: judgeOnce(judge, { wholeMarker: /^sysname\s+\S/i, searchNested: true }),
@@ -122,7 +122,7 @@ describe('judgeOnce', () => {
     });
 
     test('markerParent: the marker counts only directly under a matching statement (needs searchNested)', () => {
-        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined);
         const rule = (options: Parameters<typeof judgeOnce>[1]): IRule => ({
             ...ruleWith(judge),
             vendor: 'nokia-sros',
@@ -140,7 +140,7 @@ describe('judgeOnce', () => {
     });
 
     test('alsoMarkers: any one marker with its parent makes the input whole', () => {
-        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined);
         const rule: IRule = {
             ...ruleWith(judge),
             vendor: 'nokia-sros',
@@ -158,7 +158,7 @@ describe('judgeOnce', () => {
     });
 
     test('alsoMarkers: a grandparent, when given, must hold the parent', () => {
-        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing');
+        const judge: WholeConfigJudge = (_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined);
         const rule: IRule = {
             ...ruleWith(judge),
             vendor: 'nokia-sros',
@@ -180,7 +180,7 @@ describe('judgeOnce', () => {
         const fragment = 'interface Ethernet1\n   description access\n';
         const results = run(
             (_s, anchor) => [
-                absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing'),
+                absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined),
                 { passed: false, ruleId: 'TEST-WHOLE-001', nodeId: anchor.id, level: 'warning', message: 'present but wrong', loc: anchor.loc },
             ],
             fragment
@@ -197,7 +197,7 @@ describe('judgeOnce', () => {
             }
         };
         mark(ast);
-        const results = new RuleEngine().run(ast, [ruleWith((_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing'))]);
+        const results = new RuleEngine().run(ast, [ruleWith((_s, anchor) => absentFinding('TEST-WHOLE-001', anchor, 'warning', 'missing', undefined))]);
         expect(results.map((r) => r.passed)).toEqual([true]);
     });
 });
@@ -208,7 +208,7 @@ describe('absentFinding', () => {
             n.type === 'virtual_root' ? n.children : [n]
         );
         if (!node) throw new Error('no node');
-        const r = absentFinding('TEST-WHOLE-001', node, 'info', 'missing');
+        const r = absentFinding('TEST-WHOLE-001', node, 'info', 'missing', undefined);
         expect(r).toMatchObject({ passed: false, absent: true, level: 'info', message: 'missing', ruleId: 'TEST-WHOLE-001' });
         expect(r.nodeId).not.toContain('Cleartext1');
     });

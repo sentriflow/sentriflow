@@ -17,9 +17,9 @@ import {
   parseInlineDirectives,
 } from '../src';
 import type { ConfigNode, IRule, RuleResult } from '../src';
-import { maskError } from '../src/engine/secretMask';
+import { maskError } from '../src/engine/secrets/results';
 import { sanitizeConfig } from '../src';
-import { secretSpans } from '../src/engine/secretMask';
+import { secretSpans } from '../src/engine/secrets/spans';
 import { countBuiltinWork, expectLinearWork } from './helpers/work-counter';
 
 const M = SECRET_MASK;
@@ -301,7 +301,7 @@ describe('RuleEngine masks every result', () => {
     const text = '! sentriflow-disable-next-line ECHO-001:S3cretComm\nsnmp-server community S3cretComm RO 99\nsnmp-server community Other1234 RO 98\n';
     const nodes = parse('cisco-ios', text);
     const results = new RuleEngine().run(nodes, [echo]);
-    const inline = parseInlineDirectives(text, getVendor('cisco-ios'), { ast: nodes });
+    const inline = parseInlineDirectives(text, getVendor('cisco-ios'));
     const { kept, suppressed } = applySuppressions(results, {
       inline,
       file: [{ file: '**', ruleId: 'ECHO-001', message: 'Other1234', reason: 'test' }],
@@ -680,6 +680,49 @@ describe('access words are skipped once, before the community name', () => {
     expect(maskSecretWords('snmp-agent usm-user v3 admin authentication-mode sha')).toBe('snmp-agent usm-user v3 admin authentication-mode sha');
     expect(secretSpans('password complexity')).toEqual([]);
     expect(secretSpans('password all').length).toBe(0);
+  });
+
+  test('an EXOS community after its access word is the value, and the access word stays masked as before', () => {
+    const value = 'sxk3j8h2g5d';
+    for (const line of [
+      `configure snmp add community readonly ${value}`,
+      `configure snmp add community readwrite "${value}"`,
+      `configure snmp add community readonly encrypted ${value}`,
+      `configure snmp delete community readwrite ${value}`,
+      `config snmp add community readonly ${value}`,
+      `CONFIGURE SNMP ADD COMMUNITY READONLY ${value}`,
+    ]) {
+      expect(maskSecretText(line)).not.toContain(value);
+      expect(maskSecretWords(line)).not.toContain(value);
+      expect(maskSecretWords(line)).not.toMatch(/read(?:only|write) /i);
+      for (const keepText of [false, true]) expect(sanitizeConfig(`${line}\n`, { vendorId: 'extreme-exos', keepText }).text).not.toContain(value);
+      expect(JSON.stringify(new RuleEngine().run(parse('extreme-exos', `${line}\n`), [echo]))).not.toContain(value);
+    }
+    // a default community there stays shown where 0.18.0 showed it: as an option word, not mixed case or after `encrypted`
+    expect(maskSecretWords('configure snmp add community readonly public')).toBe(`configure snmp add community ${M} public`);
+    expect(maskSecretWords('configure snmp add community readonly Private')).toBe(`configure snmp add community ${M} ${M}`);
+    expect(maskSecretWords('configure snmp add community readwrite encrypted public')).toBe(`configure snmp add community ${M} encrypted ${M}`);
+    expect(sanitizeConfig('configure snmp add community readwrite encrypted public\n', { vendorId: 'extreme-exos' }).text).not.toContain(' public');
+    // elsewhere the word names the community, as before (`snmp-server community readonly RO`)
+    expect(maskSecretWords('snmp-server community readonly RO')).toBe(`snmp-server community ${M} RO`);
+    expect(maskSecretWords('configure snmp add community readonly')).toBe(`configure snmp add community ${M}`);
+  });
+
+  test('a word after the EXOS access word that starts a value of its own is that value\'s keyword', () => {
+    const value = 'sxk3j8h2g5d';
+    for (const form of ['password', 'key', 'secret', 'community', 'auth md5', 'encrypted', 'encrypted password', 'encrypted 7', 'encrypted encrypted']) {
+      for (const access of ['readonly', 'readwrite']) {
+        const line = `configure snmp add community ${access} ${form} ${value}`;
+        expect({ line, words: maskSecretWords(line).includes(value) }).toEqual({ line, words: false });
+        expect({ line, spans: secretSpans(line).some((s) => line.slice(s.start, s.end).includes(value)) }).toEqual({ line, spans: true });
+        for (const keepText of [false, true]) {
+          expect({ line, keepText, shown: sanitizeConfig(`${line}\n`, { vendorId: 'extreme-exos', keepText }).text.includes(value) }).toEqual({ line, keepText, shown: false });
+        }
+        expect(JSON.stringify(new RuleEngine().run(parse('extreme-exos', `${line}\n`), [echo]))).not.toContain(value);
+      }
+    }
+    // the keyword stays a word of the line, as in 0.18.0
+    expect(maskSecretWords(`configure snmp add community readonly password ${value}`)).toBe(`configure snmp add community ${M} password ${M}`);
   });
 
   test('the engine masks a VRP community named like its access word', () => {

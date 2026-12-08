@@ -305,7 +305,7 @@ export const VyosNoPlaintextPassword: IRule = {
       cwe: ['CWE-256'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode, context: Context): RuleResult => {
     // Check if plaintext-password appears in the config
     // This shouldn't happen in a properly saved config
     // VyOS exports an empty `plaintext-password ""` next to `encrypted-password`;
@@ -321,7 +321,7 @@ export const VyosNoPlaintextPassword: IRule = {
           'Plaintext password found in configuration. VyOS should store hashed passwords only.',
           'error'
         ),
-        nodeId: maskSecretLine(plaintext),
+        nodeId: maskSecretLine(plaintext, context),
       };
     }
 

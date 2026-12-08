@@ -18,18 +18,22 @@ import {
     NokiaSROSSchema,
     PaloAltoPANOSSchema,
     RuleEngine,
+    scan,
     SchemaAwareParser,
     VyOSSchema,
     ArubaAOSCXSchema,
 } from '@sentriflow/core';
-import type { ConfigNode, IRule, RuleResult, VendorSchema } from '@sentriflow/core';
+import type { ConfigNode, Context, IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import { CiscoSecretStorage, NxosSecretStorage, allCiscoRules } from '../src/cisco/ios-rules';
-import { isPlaceholderSecret, maskSecretParams, maskSecretText, NUMBER, quotedOwnWords, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
+import { isPlaceholderSecret, maskSecretLine, maskSecretParams, maskSecretText, NUMBER, quotedOwnWords, SECRET_MASK, secretValueEnd } from '../src/common/secret-storage';
+import { maskedOwnLine, maskedPath } from '../src/common/secret-storage';
 import { JunosSecretStorage } from '../src/juniper/junos-rules';
 import { HuaweiSecretStorage } from '../src/huawei/vrp-rules';
 import { NokiaSecretStorage } from '../src/nokia/sros-rules';
 import { AosSwitchSecretStorage } from '../src/aruba/aosswitch-rules';
-import { CumulusSecretEncryption } from '../src/cumulus/cumulus-rules';
+import { CumulusSecretEncryption, CumulusSnmpDefaultCommunity } from '../src/cumulus/cumulus-rules';
+import { VyosNoPlaintextPassword } from '../src/vyos/vyos-rules';
+import { RadiusKeyConfigured } from '../src/aruba/common-rules';
 import { EosSecretStorage } from '../src/arista/eos-rules';
 import { allRules, getRulesByVendor } from '../src/index';
 import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
@@ -991,5 +995,270 @@ describe('fail-closed masking helpers', () => {
         expect(maskSecretText('enable secret level 15 5 $1$abc')).toBe('enable secret level 15 5 ****');
         expect(maskSecretText('snmp-server community "my comm" RO')).toBe('snmp-server community ****');
         expect(maskSecretText('hostname r1')).toBe('hostname r1');
+    });
+});
+
+describe('maskSecretLine', () => {
+    test("maskSecretLine reads the document's index", () => {
+        const ast = new SchemaAwareParser({ vendor: JuniperJunOSSchema }).parse(
+            'snmp {\n    community Sx7Kp2Lm9Qz {\n        authorization read-only;\n    }\n}\n'
+        );
+        const community = ast[0]?.children[0];
+        expect(community).toBeDefined();
+        if (!community) return;
+        const context: Context = { getAst: () => ast };
+        expect(maskSecretLine(community, context)).toBe('community ****');
+        expect(maskSecretLine(community, undefined)).toBe(maskSecretText(community.id));
+        expect(maskSecretLine(community, undefined)).toBe('community Sx7Kp2Lm9Qz');
+    });
+
+    const everyNode = (nodes: ConfigNode[]): ConfigNode[] => nodes.flatMap((n) => [n, ...everyNode(n.children)]);
+
+    const sameWithoutTheEngine: [string, IRule, string, VendorSchema | undefined][] = [
+        ['cisco ios', CiscoSecretStorage, 'username admin password 0 Sx7Kp2Lm9Qz\n', undefined],
+        ['cisco nxos', NxosSecretStorage, 'radius-server host 192.0.2.3 key rawkey\n', undefined],
+        ['arista', EosSecretStorage, 'tacacs-server host 192.0.2.1 key 0 tacplain\n', AristaEOSSchema],
+        ['huawei', HuaweiSecretStorage, 'snmp-agent community read simple Sx7Kp2Lm9Qz\n', HuaweiVRPSchema],
+        [
+            'nokia',
+            NokiaSecretStorage,
+            'configure\n    system\n        security\n            radius\n                server 4 address 192.0.2.4 secret "Sx7Kp2Lm9Qz"\n            exit\n        exit\n    exit\nexit\n',
+            NokiaSROSSchema,
+        ],
+        ['cumulus', CumulusSnmpDefaultCommunity, 'nv set service snmp-server readonly-community public access any\n', CumulusLinuxSchema],
+        [
+            'vyos',
+            VyosNoPlaintextPassword,
+            'system {\n    login {\n        user vyos {\n            authentication {\n                plaintext-password Sx7Kp2Lm9Qz\n            }\n        }\n    }\n}\n',
+            VyOSSchema,
+        ],
+        ['aruba', RadiusKeyConfigured, 'hostname "SW1"\nradius-server host 192.0.2.5\n', ArubaAOSSwitchSchema],
+    ];
+
+    test.each(sameWithoutTheEngine)('a check called without the engine still works (%s)', (_name, rule, config, vendor) => {
+        const ast = (vendor ? new SchemaAwareParser({ vendor }) : new SchemaAwareParser()).parse(config);
+        const engine = new RuleEngine()
+            .run(ast, [rule])
+            .filter((r) => r.ruleId === rule.id)
+            .map((r) => ({ passed: r.passed, nodeId: r.nodeId, line: r.loc?.startLine }));
+        expect(engine.length).toBeGreaterThan(0);
+        const selector = rule.selector?.toLowerCase();
+        const direct = everyNode(ast)
+            .filter((n) => selector === undefined || n.id.toLowerCase().startsWith(selector))
+            .flatMap((n) => {
+                const out = rule.check(n, { getAst: () => ast });
+                return Array.isArray(out) ? out : [out];
+            })
+            .map((r) => ({ passed: r.passed, nodeId: r.nodeId, line: r.loc?.startLine }));
+        expect(direct).toEqual(engine);
+    });
+});
+
+describe('composed paths are masked line by line', () => {
+    const S1 = 'Sx7Kp2Lm9Qz';
+    const S2 = 'Sx4Nb8Vc1Rt';
+    /** A secret with a quote inside a word. */
+    const QUOTED = "Sx3Qw'5Er7Ty";
+
+    const allNodes = (nodes: ConfigNode[]): ConfigNode[] => nodes.flatMap((n) => [n, ...allNodes(n.children)]);
+
+    const parse = (config: string, vendor: VendorSchema) => new SchemaAwareParser({ vendor }).parse(config);
+
+    /** The rule's own failed results, called without the engine and so without its second masking layer. */
+    const ruleFailures = (rule: IRule, config: string, vendor: VendorSchema): RuleResult[] => {
+        const ast = parse(config, vendor);
+        const context: Context = { getAst: () => ast };
+        return allNodes(ast)
+            .flatMap((n) => {
+                const out = rule.check(n, context);
+                return Array.isArray(out) ? out : [out];
+            })
+            .filter((r) => !r.passed);
+    };
+
+    /** Neither the rule's own failures nor the engine's results show any of `secrets`. */
+    const expectMasked = (rule: IRule, config: string, vendor: VendorSchema, secrets: string[]) => {
+        const own = ruleFailures(rule, config, vendor);
+        expect(own.length).toBeGreaterThan(0);
+        expectNoLeak(own, secrets);
+        expectNoLeak(run(rule, config, vendor), secrets);
+    };
+
+    test('maskedPath masks each statement by its own reading', () => {
+        const ast = parse(`snmp {\n    community ${S1} {\n        authentication-key ${S2};\n    }\n}\n`, JuniperJunOSSchema);
+        const context: Context = { getAst: () => ast };
+        const snmp = ast[0];
+        const community = snmp?.children[0];
+        const key = community?.children[0];
+        expect(key).toBeDefined();
+        if (!snmp || !community || !key) return;
+        expect(maskedPath([snmp, community, key], context).join(' ')).toBe('snmp community **** authentication-key ****');
+        expect(maskedOwnLine(key, 1, context)).toBe('authentication-key ****');
+        // a statement its reading leaves as written shows its words, as the path did before
+        const quoted = parse('system {\n    radius-server {\n        "192.0.2.1" {\n            secret x;\n        }\n    }\n}\n', JuniperJunOSSchema);
+        const server = quoted[0]?.children[0]?.children[0];
+        expect(server).toBeDefined();
+        if (!server) return;
+        expect(maskedPath([server], { getAst: () => quoted })).toEqual(['192.0.2.1']);
+    });
+
+    test('a community above the key in the composed path is masked (Junos, brace and set)', () => {
+        for (const config of [
+            `snmp {\n    community ${S1} {\n        authentication-key ${S2};\n    }\n}\n`,
+            `set snmp community ${S1} authentication-key ${S2}\n`,
+        ]) {
+            const own = ruleFailures(JunosSecretStorage, config, JuniperJunOSSchema);
+            expect(own.map((r) => r.nodeId)).toEqual(['snmp community **** authentication-key ****']);
+            expect(own[0]?.message).toContain('"snmp community **** authentication-key ****"');
+            expectMasked(JunosSecretStorage, config, JuniperJunOSSchema, [S1, S2]);
+        }
+    });
+
+    test('a community above the key in the composed path is masked (SR OS, classic and MD-CLI)', () => {
+        const classic = `configure\n    system\n        security\n            snmp\n                community ${S1} r version both\n                    authentication-key ${S2}\n            exit\n        exit\n    exit\nexit\n`;
+        expect(ruleFailures(NokiaSecretStorage, classic, NokiaSROSSchema).map((r) => r.nodeId)).toEqual([
+            'system security snmp community **** authentication-key ****',
+        ]);
+        expectMasked(NokiaSecretStorage, classic, NokiaSROSSchema, [S1, S2]);
+        const mdcli = `configure {\n    system {\n        security {\n            snmp {\n                community ${S1} {\n                    secret ${S2}\n                }\n            }\n        }\n    }\n}\n`;
+        expect(ruleFailures(NokiaSecretStorage, mdcli, NokiaSROSSchema).map((r) => r.nodeId)).toEqual([
+            'system security snmp community **** secret ****',
+        ]);
+        expectMasked(NokiaSecretStorage, mdcli, NokiaSROSSchema, [S1, S2]);
+    });
+
+    test('a community with a quote inside a word above the key is masked', () => {
+        for (const community of [QUOTED, `"o'neil${S1}"`, `"${QUOTED}"`]) {
+            const secrets = [S1, S2, QUOTED, QUOTED.replace("'", '')];
+            expectMasked(
+                JunosSecretStorage,
+                `snmp {\n    community ${community} {\n        authentication-key ${S2};\n    }\n}\n`,
+                JuniperJunOSSchema,
+                secrets
+            );
+            expectMasked(
+                NokiaSecretStorage,
+                `configure\n    system\n        security\n            snmp\n                community ${community} r version both\n                    authentication-key "${S2}"\n            exit\n        exit\n    exit\nexit\n`,
+                NokiaSROSSchema,
+                secrets
+            );
+        }
+    });
+
+    test('each statement above the key is shown as its own line masks it (an ike-key)', () => {
+        const cases: [IRule, VendorSchema, string][] = [
+            [JunosSecretStorage, JuniperJunOSSchema, `security {\n    ike {\n        ike-key Example-Key-1 {\n            pre-shared-key ascii-text ${S2};\n        }\n    }\n}\n`],
+            [NokiaSecretStorage, NokiaSROSSchema, `configure\n    ipsec\n        ike-key Example-Key-1\n            pre-shared-key "${S2}"\n        exit\n    exit\nexit\n`],
+        ];
+        for (const [rule, vendor, config] of cases) {
+            const ast = parse(config, vendor);
+            const context: Context = { getAst: () => ast };
+            const ike = allNodes(ast).find((n) => n.id.startsWith('ike-key'));
+            expect(ike).toBeDefined();
+            if (!ike) return;
+            const own = ruleFailures(rule, config, vendor);
+            expect(own).toHaveLength(1);
+            expect(own[0]?.nodeId).toContain(` ${maskSecretLine(ike, context)} pre-shared-key `);
+            expectMasked(rule, config, vendor, [S2]);
+        }
+    });
+
+    test('a default community in the path stays shown', () => {
+        const junos = ruleFailures(JunosSecretStorage, `snmp {\n    community public {\n        authentication-key ${S2};\n    }\n}\n`, JuniperJunOSSchema);
+        expect(junos.map((r) => r.nodeId)).toEqual(['snmp community public authentication-key ****']);
+        const nokia = ruleFailures(
+            NokiaSecretStorage,
+            `configure\n    system\n        security\n            snmp\n                community "public" r version both\n                    authentication-key "${S2}"\n            exit\n        exit\n    exit\nexit\n`,
+            NokiaSROSSchema
+        );
+        expect(nokia.map((r) => r.nodeId)).toEqual(['system security snmp community "public" **** authentication-key ****']);
+        expectNoLeak(nokia, [S2]);
+    });
+
+    test('a secret before the value on the offending line is masked (AOS-Switch)', () => {
+        const own = ruleFailures(AosSwitchSecretStorage, `radius-server host 192.0.2.1 encrypted-key ${S1} key ${S2}\n`, ArubaAOSSwitchSchema);
+        expect(own.map((r) => r.nodeId)).toEqual(['radius-server host 192.0.2.1 encrypted-key ****']);
+        expectMasked(AosSwitchSecretStorage, `radius-server host 192.0.2.1 encrypted-key ${S1} key ${S2}\n`, ArubaAOSSwitchSchema, [S1, S2]);
+        expectMasked(AosSwitchSecretStorage, `radius-server host 192.0.2.1 encrypted-key ${QUOTED} key ${S2}\n`, ArubaAOSSwitchSchema, [QUOTED, S2]);
+    });
+
+    test('a community beside the key is not part of its path (AOS-Switch)', () => {
+        for (const community of [`"${S1}"`, `"${QUOTED}"`, '"public"']) {
+            const config = `snmp-server community ${community} operator\nradius-server key ${S2}\n`;
+            expect(ruleFailures(AosSwitchSecretStorage, config, ArubaAOSSwitchSchema).map((r) => r.nodeId)).toEqual(['radius-server key ****']);
+            expectMasked(AosSwitchSecretStorage, config, ArubaAOSSwitchSchema, [S1, S2, QUOTED]);
+        }
+    });
+});
+
+describe('composed paths never mask less than the path read as one line', () => {
+    const S1 = 'Sx7Kp2Lm9Qz';
+    const S2 = 'Sx4Nb8Vc1Rt';
+    const S3 = 'Sx2Hj6Gf3Dw';
+
+    const allNodes = (nodes: ConfigNode[]): ConfigNode[] => nodes.flatMap((n) => [n, ...allNodes(n.children)]);
+
+    /** The failed results of `rule` called directly, through `RuleEngine.run` and through `scan`. */
+    const everyWay = (rule: IRule, config: string, vendor: VendorSchema): Record<string, RuleResult[]> => {
+        const ast = new SchemaAwareParser({ vendor }).parse(config);
+        const context: Context = { getAst: () => ast };
+        const direct = allNodes(ast).flatMap((n) => {
+            const out = rule.check(n, context);
+            return Array.isArray(out) ? out : [out];
+        });
+        const engine = new RuleEngine().run(ast, [rule]);
+        const scanned = scan(config, { vendor, rules: { forVendor: () => [rule] }, engine: new RuleEngine(), suppressions: false }).results;
+        const failed = (rs: RuleResult[]) => rs.filter((r) => r.ruleId === rule.id && !r.passed);
+        return { direct: failed(direct), engine: failed(engine), scan: failed(scanned) };
+    };
+
+    /** Each way gives one failure whose node id is `nodeId` and whose message and node id show none of `hidden`. */
+    const expectEveryWay = (rule: IRule, config: string, vendor: VendorSchema, nodeId: string, hidden: string[]) => {
+        for (const [way, found] of Object.entries(everyWay(rule, config, vendor))) {
+            expect([way, found.map((r) => r.nodeId)]).toEqual([way, [nodeId]]);
+            for (const r of found) for (const h of hidden) {
+                expect([way, r.message.includes(h)]).toEqual([way, false]);
+                expect([way, r.nodeId.includes(h)]).toEqual([way, false]);
+            }
+        }
+    };
+
+    test('a community outside an SNMP section keeps the rest of the path masked (SR OS snippet)', () => {
+        const config = `        community "${S1}" r version both\n            authentication-key "${S2}"\n`;
+        expectEveryWay(NokiaSecretStorage, config, NokiaSROSSchema, 'community ****', [S1, S2, 'authentication-key', 'version']);
+    });
+
+    test('a community outside an SNMP section keeps the offending line masked (SR OS snippet)', () => {
+        const config = `        community "${S1}" r version both\n            radius\n                server 1 address 192.0.2.1 secret "${S2}"\n`;
+        expectEveryWay(NokiaSecretStorage, config, NokiaSROSSchema, 'community ****', [S1, S2, 'radius', '192.0.2.1']);
+    });
+
+    test('a value below a community outside an SNMP section stays masked (SR OS)', () => {
+        const config = `configure\n    system\n        community "${S1}" r version both\n            foo ${S3}\n                authentication-key "${S2}"\n            exit\n        exit\n    exit\nexit\n`;
+        expectEveryWay(NokiaSecretStorage, config, NokiaSROSSchema, 'system community ****', [S1, S2, S3, 'foo']);
+    });
+
+    test('a quoted "configure" is left out of the path (SR OS)', () => {
+        const config = `"configure" system security snmp community "${S1}" r version both\n    authentication-key "${S2}"\nexit\n`;
+        const found = everyWay(NokiaSecretStorage, config, NokiaSROSSchema);
+        expect((found.direct ?? []).map((r) => r.nodeId)).toEqual(['system security snmp community **** authentication-key ****']);
+        for (const rs of Object.values(found)) for (const r of rs) {
+            expect(r.nodeId).not.toContain('configure');
+            expect(r.message).not.toContain(S1);
+            expect(r.message).not.toContain(S2);
+        }
+    });
+
+    test('maskedOwnLine leaves one word shown when the words do not match the parameters', () => {
+        const ast = new SchemaAwareParser({ vendor: NokiaSROSSchema }).parse(
+            `configure\n    system\n        security\n            radius\n                server 1 address 192.0.2.1 secret "${S1}"\n            exit\n        exit\n    exit\nexit\n`
+        );
+        const context: Context = { getAst: () => ast };
+        const server = allNodes(ast).find((n) => n.id.startsWith('server'));
+        expect(server).toBeDefined();
+        if (!server) return;
+        expect(maskedOwnLine(server, 5, context)).toBe('server 1 address 192.0.2.1 secret ****');
+        // a node whose words were dropped cannot be matched: only its first word stays shown
+        expect(maskedOwnLine({ ...server, words: [] }, 5, context)).toBe('server ****');
     });
 });
