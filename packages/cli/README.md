@@ -12,7 +12,7 @@ npm install -g @sentriflow/cli
 bun add -g @sentriflow/cli
 ```
 
-**Requirements:** Node.js 22+ or Bun 1.0+. The standalone binaries on [GitHub Releases](https://github.com/sentriflow/sentriflow/releases) and the Docker image (`ghcr.io/sentriflow/cli`) need neither.
+**Requirements:** Node.js 22+ or Bun 1.0+. The standalone binaries for Linux and Windows on [GitHub Releases](https://github.com/sentriflow/sentriflow/releases) and the Docker image (`ghcr.io/sentriflow/cli`) need neither.
 
 ## Quick Start
 
