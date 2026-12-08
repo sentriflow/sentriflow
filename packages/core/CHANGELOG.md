@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking
 
-- `parseInlineDirectives` takes the parsed document as `options.document` in place of the node list `options.ast`.
+- `parseInlineDirectives` takes the parsed document as `options.document` in place of the node list `options.ast`, and throws a `SentriflowError` with the code `SCAN_NO_TEXT` for a document without its text.
+- `secretValueOffset` now gives where a line's first secret starts, also a URL password, an XML secret element or a blob outside a keyword's value, starting at the word that holds it, so a value of 0 or more no longer means that the line holds a keyword's value; on such a line `maskSecretText` still masks that secret where it stands.
 - Findings may show `****` where 0.18.0 showed a word that is a secret in context.
 
 ### Added
@@ -21,14 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `secretsOf(context)` gives a rule the document's secret index (`SecretIndex.of(doc)`): each line's secret spans and context, and a statement masked as the engine masks it.
 - `SecretLineContext.whole`: the line is all part of another secret's value (below a bare secret keyword); where no keyword of its own is read, each word is masked.
 - `SecretLineContext.guessed` marks a line read as nested only because its level is a guess.
+- `ConfigDocument.startLine`, and `startLine` in `ConfigDocumentInit`: the number of the text's first line (a snippet's line in the file it was cut from), from which the line table and the secret index number lines as `loc` does.
+- The `SecretSpan` and `SecretSpanKind` types are exported: the spans `SecretIndex.lineSpans` gives, frozen.
 
 ### Changed
 
 - A `sentriflow-` directive inside the text of a one-line banner (ASA, AOS-CX `banner motd <text>`) is now reported as ignored inside a banner, not as part of the command; it was not honoured before either.
-- `secretValueOffset` now gives where a line's first secret starts, also a URL password, an XML secret element or a blob outside a keyword's value, starting at the word that holds it; on such a line `maskSecretText` still masks that secret where it stands, so a value of 0 or more no longer means that the line holds a keyword's value.
-- Masking findings about a section is faster: the lines a message may list are found by their place in the document and the characters they start and end with.
 - `SecretLineContext` gains `continues` and `markup`. Only the configuration sanitiser reads them, and the engine never sets them.
-- `lineSecretContexts` and `nestedSecretLines` are no longer used by the engine or the sanitiser; they stay exported for this release.
 
 ### Fixed
 
@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Masked text, masked words, secret spans and the value offset now come from one reading of each line, so a short XML secret after a `/key` piece is masked in every output, `secretValueOffset` also covers URL passwords, XML secret elements and blobs, and a value on its own line below a bare secret keyword is masked when its context says so. A user name that holds quotes and `=` no longer hides the password after it from masked text, masked words, secret spans, result messages, node ids or SARIF fingerprints; a blob that runs into a URL password or an XML secret element is masked whole; of two blobs glued so that one runs over the storage word of the next, both are masked; the CDATA section around a secret XML element's text is masked with it in masked text and masked words; a value below a bare secret keyword is masked in result messages also where its only piece long enough to be a secret is the word with its quotes removed; and the sanitiser replaces a keyword's small-number value also behind a quoted string that is glued to more text.
 - A finding about a section, or a group of top-level commands, masks each line below it that its message quotes. A short value or small number standing alone after a storage word such as `7` or `ENC` is masked when a rule repeats it. In flat text, a statement that may belong to the section before it is masked as if nested.
 - The configuration sanitiser takes each line's secret context from the same index as findings, and replaces that index's secrets on statement lines outside XML markup and policy statements: a password after a user name that holds quotes and `=`, and a secret XML element after an element named in an SNMP section, are now replaced.
+- An EXOS community after its access word (`configure snmp add community readonly|readwrite [encrypted] <name>`, and `delete`) is masked in masked text, masked words, secret spans, findings, the configuration sanitiser and SARIF fingerprints; 0.18.0 showed it everywhere but masked text and node ids. The access word, which 0.18.0 took for the community, stays masked.
+- Not changed in this release: a line inside banner text that the configuration sanitiser keeps (`keepText`, and the playground's shared text with text kept) is kept as written, also when it looks like a secret statement (`enable password <value>` typed into a banner), as in 0.18.0. Findings and masked output mask it.
 
 ## [0.18.0] - 2026-12-07
 

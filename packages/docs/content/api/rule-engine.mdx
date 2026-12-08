@@ -282,7 +282,7 @@ Secret keywords (a value follows, after optional storage words):
 | Positional | ArubaOS `mgmt-user <name> <role> <v>` and `localip\|masterip <ip> ... ipsec <v>`; EXOS `create account <level> <user> <v>` and `create netlogin local-user <user> <v>` |
 | `name=value` (RouterOS) | a keyword above, `key`, `passphrase`, `secrets`, `pin`, `static-key-0`..`static-key-3`, and `name` of an SNMP community |
 
-The node ids passed to `onTimeout` and `onError` are masked as node ids, and the error's message and stack (or a thrown non-`Error` value, written as text) as the checked node's lines. `maskSecretText(line)` (fail closed), `maskSecretWords(line)` (only the secret words, the rest kept; SARIF fingerprints use it) and `SECRET_MASK` are exported for rules that build their own messages. A node id holds no indentation, so code outside the engine that masks a statement taken from inside a section (a `password` line under `line vty 0 4`, say) must pass `{ nested: true }` as the second argument, as in `maskSecretText(node.id, { nested: true })`; without it the line is read as a top-level statement and some password words stay visible. The secret index passes the right context itself.
+The node ids passed to `onTimeout` and `onError` are masked as node ids, and the error's message and stack (or a thrown non-`Error` value, written as text) as the checked node's lines. `maskSecretText(line)` (fail closed), `maskSecretWords(line)` (only the secret words, the rest kept) and `SECRET_MASK` are exported for rules that build their own messages. A node id holds no indentation, so code outside the engine that masks a statement taken from inside a section (a `password` line under `line vty 0 4`, say) must pass `{ nested: true }` as the second argument, as in `maskSecretText(node.id, { nested: true })`; without it the line is read as a top-level statement and some password words stay visible. The secret index passes the right context itself.
 
 A statement is read as nested when it sits inside a section, and also, failing closed, when it is a top-level statement whose level is a guess (`uncertainTopLevel(node)`: it may be the body of the section before it, as in flat text) or follows a top-level `line` section. There a word such as `all` in `password all` is masked as the password it is inside a section.
 
@@ -295,9 +295,9 @@ Masking only changes text: the same rules fire on the same lines. Suppressions m
 | Method | What it gives |
 |--------|---------------|
 | `contextOf(node)` | The node's context: in an SNMP section (`snmp`), inside a section (`nested`, also when its level is a guess), all part of another secret's value (`whole`, below a bare `secret {`) |
-| `lineContext(line)` | The context of a line, by its `loc` number: SNMP when any node that starts there is, nested when any is, `whole` only when all are; `{}` for a line no node starts on |
-| `lineSpans(line)` | The secret spans of the source line (`start`, `end`, `kind`), in its context; `[]` without the text |
-| `maskedLine(line)` | The source line with its secret words masked and the rest kept, as `maskSecretWords` in its context; `''` without the text |
+| `lineContext(line)` | The context of a line, by its `loc` number: SNMP when any node that starts there is, nested when any is, `whole` when all are or when one continues a value opened on a line above; `{}` for a line no node starts on |
+| `lineSpans(line)` | The secret spans of the source line (`start`, `end`, `kind`), in its context, frozen; `[]` without the text |
+| `maskedLine(line)` | The source line with its secret words masked and the rest kept: as `maskSecretWords` reads it in its context and alone (an indented line as nested), and the words each statement on it hides in its masked id; `''` without the text |
 | `maskedId(node)` | The node id as the engine masks a result's `nodeId` |
 | `pieces(node)` | The secret words of the node's id, raw text and source line, lower case: what a message about the node is masked by |
 | `secretWords(node)` | The indexes of `node.words` that hold a secret |
