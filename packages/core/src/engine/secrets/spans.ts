@@ -788,10 +788,16 @@ const blobSpans = (line: string): SecretSpan[] => {
 export const patternSpans = (line: string): SecretSpan[] => [...urlSpans(line), ...xmlSpans(line), ...lineBlobs(line)];
 
 /**
- * The blobs of a line, read with each URL password as one word (`urlView`): a blob that runs into a URL
- * runs on over its password and host, as it did when URL passwords were masked first.
+ * The blobs of a line, and where a URL password holds whitespace or a quote, also those read with each
+ * URL password as one word (`urlView`): a blob that runs into such a URL runs on over its password and
+ * host, as it did when URL passwords were masked first.
  */
-const lineBlobs = (line: string): SecretSpan[] => blobSpans(line.includes('://') ? urlView(line) : line);
+const lineBlobs = (line: string): SecretSpan[] => {
+  const raw = blobSpans(line);
+  const view = line.includes('://') ? urlView(line) : line;
+  if (view === line) return raw;
+  return [...raw, ...blobSpans(view).filter((b) => !raw.some((r) => r.start === b.start && r.end === b.end))];
+};
 
 /** Spans of URL passwords (`ftp://user:<pw>@host`). */
 const urlSpans = (line: string): SecretSpan[] => {
@@ -882,12 +888,15 @@ const joinSpans = (found: readonly SecretSpan[], values: readonly SecretSpan[]):
   return out;
 };
 
-/** One reading of a line: the text its words are read from (the line, or a view of it of the same length) and how its quotes pair. */
+/** One reading of a line: the text its words are read from (the line, or a view of it) and how its quotes pair. */
 interface Reading {
   text: string;
   everyQuote: boolean;
-  /** Only where the reading masks to the end of the line from counts, not its spans. */
-  fromOnly?: true;
+  /**
+   * Only where the reading masks to the end of the line from counts, not its spans; `text` may differ from
+   * the line in length, and this maps an offset in it to one in the line.
+   */
+  fromOnly?: (at: number) => number;
 }
 
 /** The lexer's reading of the line as written: the one the config sanitiser keeps to. */
@@ -900,7 +909,7 @@ const lexerReading = (line: string): Reading[] => [{ text: line, everyQuote: fal
  * it). `whole`: where a reading finds no keyword of the line's own, each word is a secret.
  */
 const secretsIn = (line: string, context: SecretLineContext, readings: readonly Reading[], firstOnly: boolean, whole: boolean): LineSecrets => {
-  const found = readings.map((reading) => readingSecrets(line, reading, context, firstOnly));
+  const found = readings.map((reading) => readingSecrets(line, reading, context, firstOnly || reading.fromOnly !== undefined));
   const rest = whole && found.some((r) => !r.any) ? wholeSpans(line) : [];
   // `joinSpans` joins the spans of readings that overlap
   const values =
@@ -908,11 +917,45 @@ const secretsIn = (line: string, context: SecretLineContext, readings: readonly 
       ? (found[0]?.spans ?? [])
       : [...found.flatMap((r, i) => (readings[i]?.fromOnly ? [] : r.spans)), ...rest].sort((a, b) => a.start - b.start);
   let from = -1;
-  for (const r of found) if (r.from >= 0 && (from < 0 || r.from < from)) from = r.from;
+  for (const [i, r] of found.entries()) {
+    const at = r.from < 0 ? -1 : (readings[i]?.fromOnly?.(r.from) ?? r.from);
+    if (at >= 0 && (from < 0 || at < from)) from = at;
+  }
   return { spans: spansWith(line, values), from };
 };
 
 const isBlankable = (c: number): boolean => isSpaceCode(c) || isQuoteCode(c);
+
+/**
+ * `line` with each URL password replaced by the mask (`ftp://u:****@h`), as the text projection read it
+ * before its spans, and a map from an offset in that text to one in the line (an offset inside a mask
+ * maps to where the password starts); undefined when the line has no URL password.
+ */
+const maskedUrlView = (line: string): { text: string; at: (v: number) => number } | undefined => {
+  const urls = urlSpans(line);
+  if (urls.length === 0) return undefined;
+  let text = '';
+  let last = 0;
+  const marks: Array<{ view: number; start: number; end: number }> = [];
+  for (const span of urls) {
+    if (span.start < last) continue;
+    text += line.slice(last, span.start);
+    marks.push({ view: text.length, start: span.start, end: span.end });
+    text += '****';
+    last = span.end;
+  }
+  text += line.slice(last);
+  const at = (v: number): number => {
+    let shift = 0;
+    for (const m of marks) {
+      if (v < m.view) break;
+      if (v < m.view + 4) return m.start;
+      shift = m.end - (m.view + 4);
+    }
+    return v + shift;
+  };
+  return { text, at };
+};
 
 /**
  * `line` with the whitespace and quotes inside each URL password replaced by a word character, so the URL
@@ -941,9 +984,9 @@ const isUnclosed = (line: string, token: Token): boolean => {
 
 /**
  * Every reading of a line that `lineSecrets` takes the union of: the lexer's; where a quote stands inside
- * a word (`l'admin`), the one where every quote opens a string; where a URL password holds whitespace or a
- * quote, both again with the URL as one word, for where masking to the end of the line starts (the URL
- * password is masked as one, so a keyword's value is read on the line as if it were); and where some reading leaves a quote never closed
+ * a word (`l'admin`), the one where every quote opens a string; on a line with a URL password, both again
+ * with each password masked, for where masking to the end of the line starts (the URL is then one word
+ * however its password reads, as the text projection read it before its spans); and where some reading leaves a quote never closed
  * (`username a"b="c " password 0 <v>`), the line with every quote (and PEM armour) read as blanks of the
  * same length.
  */
@@ -951,10 +994,10 @@ const readingsOf = (line: string, context: SecretLineContext): Reading[] => {
   const quoteInWord = hasQuoteInWord(line);
   const readings: Reading[] = [{ text: line, everyQuote: false }];
   if (quoteInWord) readings.push({ text: line, everyQuote: true });
-  const url = line.includes('://') ? urlView(line) : line;
-  if (url !== line) {
-    readings.push({ text: url, everyQuote: false, fromOnly: true });
-    if (hasQuoteInWord(url)) readings.push({ text: url, everyQuote: true, fromOnly: true });
+  const url = line.includes('://') ? maskedUrlView(line) : undefined;
+  if (url) {
+    readings.push({ text: url.text, everyQuote: false, fromOnly: url.at });
+    if (hasQuoteInWord(url.text)) readings.push({ text: url.text, everyQuote: true, fromOnly: url.at });
   }
   // a reading finds a value only on a line with a secret word (`findValues`)
   if ((quoteInWord || line.includes('"') || line.includes("'")) && (context.snmp === true || SECRET_HINT.test(line))) {
