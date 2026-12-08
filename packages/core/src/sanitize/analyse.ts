@@ -210,6 +210,11 @@ export class Analyser {
   #continuing = '';
   /** Spans of the index's reading that the statement being read claims after its other values (`#secrets`). */
   #later: SecretSpan[] = [];
+  /**
+   * Where the value an earlier line left open, or continued onto this one (`key=\`), ends on the line being
+   * read: a claim before it is that value's, not one the statement's own readers found.
+   */
+  #closes = 0;
   /** Secret values of the line being analysed that no claim of their own holds (`#heldIn`). */
   readonly #held: Array<{ value: string; category: SanitizeCategory }> = [];
   /** Splits a line into words: one reading of a quote inside a word (`QuoteReading`). */
@@ -289,6 +294,7 @@ export class Analyser {
 
   #analyse(i: number, text: string): LineClaims {
     const claims = new LineClaims(text);
+    this.#closes = 0;
     if (this.#carry) {
       // the first word continues the value of the line before
       let start = 0;
@@ -296,7 +302,10 @@ export class Analyser {
       let end = start;
       while (end < text.length && !isBlankAt(text, end)) end++;
       const value = tokenValue(text, start, end);
-      if (value) claims.add(value[0], value[1], this.#carry, 'plain');
+      if (value) {
+        claims.add(value[0], value[1], this.#carry, 'plain');
+        this.#closes = value[1];
+      }
       this.#carry = undefined;
     }
 
@@ -439,7 +448,11 @@ export class Analyser {
     const rest = claims.text.slice(at);
     if (rest.trim() === '') return;
     const tail = new LineClaims(rest);
+    // the rest is read on its own claims: none of them is a value an earlier line opened
+    const closes = this.#closes;
+    this.#closes = 0;
     this.#statement(tail, rest, parents, snmp, false, false, head);
+    this.#closes = closes;
     this.#continuing = '';
     for (const c of tail.list) claims.add(c.start + at, c.end + at, c.category, c.how);
   }
@@ -470,6 +483,7 @@ export class Analyser {
         return true;
       }
     }
+    this.#closes = Math.max(this.#closes, end);
     this.#statement(claims, text, parents, snmp, false, isComment(text));
     if (close < 0) this.#keepBackslash(claims, text);
     return true;
@@ -536,13 +550,14 @@ export class Analyser {
     if (!markup && (text.includes('"') || text.includes("'") || continues !== '')) {
       this.#later = secretSpans(text, context).filter((span) => !spans.some((s) => s.start < span.end && span.start < s.end));
     }
-    // Junos marks a line that holds a secret itself: when the tables found none in it, the value before the marker is one
+    // Junos marks a line that holds a secret itself: when the tables found none in it, the value before the marker is
+    // one (the claim of a value an earlier line opened or continued, `#closes`, is not found in it)
     if (!text.includes('SECRET-DATA')) return;
     const tokens = this.#words(text);
     const marker = tokens[tokens.length - 2];
     const before = tokens[tokens.length - 3];
     if (!marker || !before || text.slice(marker.start, marker.end) !== '##' || tokens[tokens.length - 1]?.word !== 'secret-data') return;
-    if (claims.list.some((c) => c.end <= marker.start && SECRET_CATEGORIES.includes(c.category))) return;
+    if (claims.list.some((c) => c.start >= this.#closes && c.end <= marker.start && SECRET_CATEGORIES.includes(c.category))) return;
     const value = tokenValue(text, before.start, before.end);
     if (value) this.#secret(claims, text, value[0], value[1], 'value', false);
   }

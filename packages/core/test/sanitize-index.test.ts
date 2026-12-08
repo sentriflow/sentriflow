@@ -186,6 +186,25 @@ describe('the sanitiser reads the secret index', () => {
     expect(sanitizeConfig('set system login banner pre-login "A\nB" password Sx3kq8Rr3Tz\n', { vendorId: 'vyos' }).text).not.toContain('Sx3kq8Rr3Tz');
   });
 
+  test('a Junos secret marker on the line that closes a value quoted over lines marks the value before it', () => {
+    const texts = [
+      `set snmp v3 usm local-engine user o'neil authentication-sha authentication-password "Sx5kq8Rr3Tz\n<![CDATA[x]]> secret "Sx4kq8Rr3Tz"; ## SECRET-DATA\n`,
+      'set system login user 19" authentication plain-text-password-value "Sx5kq8Rr3Tz\n19" Sx4kq8Rr3Tz"; ## SECRET-DATA\n',
+    ];
+    for (const text of texts) {
+      for (const out of both(text, 'juniper-junos')) {
+        expect(out).not.toContain('Sx4kq8Rr3Tz');
+        expect(out).toContain('## SECRET-DATA');
+      }
+    }
+    // the same on a line a value from the line above runs on to (a `\` at its end)
+    const continued: Array<[string, string]> = [
+      ['arista-eos', 'username u1 secret 0 "Sx1kq8Rr3Tz\nend of text" quit secret 0 \'sxk3j8h2g5d \\\ncommunity Sx4kq8Rr3Tz ## SECRET-DATA\n'],
+      ['mikrotik-routeros', 'user admin password plaintext "Sx9A4k5gt5d\nend of text" key-string \'sx47748562 \\\n</phash> name=Sx4kq8Rr3Tz; ## SECRET-DATA\n'],
+    ];
+    for (const [vendor, text] of continued) for (const out of both(text, vendor)) expect(out).not.toContain('Sx4kq8Rr3Tz');
+  });
+
   test('the value of a secret setting on the next line', () => {
     for (const text of ['/user add password=\\\n    Sx8kq8Rr3Tz group=full\n', '/snmp community add name=\\\n    Sx8kq8Rr3Tz\n', '/ip ipsec peer add secret=\\\n    Sx8kq8Rr3Tz\n']) {
       for (const out of both(text, 'mikrotik-routeros')) {
