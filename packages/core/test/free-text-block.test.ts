@@ -191,4 +191,26 @@ describe('one free-text reader', () => {
     expect(multi.blocks.map((b) => [b.loc, b.terminated, b.text])).toEqual([[{ startLine: 1, endLine: 3 }, true, 'Text']]);
     expect(multi.kinds).toEqual(['statement', 'statement', 'free-text', 'free-text']);
   });
+
+  test('a word right after the banner keyword is one line of text, whatever letter or digit starts it', () => {
+    // the ends of each range a word starts with: a digit, an upper-case and a lower-case letter
+    for (const word of ['0800', '9am', 'Authorized', 'Zone', 'authorized', 'zone']) {
+      const text = `banner motd ${word} maintenance window\nhostname r1\n`;
+      expect({ word, delimiter: read(CiscoIOSSchema, text)?.block.delimiter }).toEqual({ word, delimiter: '' });
+      expect({ word, delimiter: bannerText(`banner motd ${word} maintenance window`)?.delimiter }).toEqual({ word, delimiter: '' });
+      expect({ word, statement: nodes(parse(text)).some((n) => n.id === 'hostname r1') }).toEqual({ word, statement: true });
+    }
+    // one character before a space is a delimiter, a letter or a digit too
+    for (const delimiter of ['0', '9', 'A', 'Z', 'a', 'z']) {
+      expect({ delimiter, read: read(CiscoIOSSchema, `banner motd ${delimiter} text ${delimiter}\n`)?.block.delimiter }).toEqual({ delimiter, read: delimiter });
+    }
+  });
+
+  test('a banner opened on the last line of a guessed text is not guessed again', () => {
+    // `banner login #` holds nothing after its delimiter and has no end: its text is guessed, up to the line
+    // before `hostname`; the banner opened on its last line is read as written
+    const roots = nodes(parse('banner login #\nAuthorized access only\n  BANNER EXEC ^C\nhostname r1\n'));
+    expect(roots.find((n) => n.id === 'banner login #')?.block).toMatchObject({ guessed: true, terminated: false });
+    expect(roots.find((n) => n.id === 'BANNER EXEC ^C')?.block).toMatchObject({ guessed: false, terminated: false });
+  });
 });

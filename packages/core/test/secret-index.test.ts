@@ -444,4 +444,43 @@ describe('what the index hands out and how it reads a statement', () => {
     expect(index.lineSpans(0)).toBe(spans);
     expect(index.maskedLine(0)).toBe('username admin password 0 ****');
   });
+
+  test('a remediation that alone quotes a secret is masked', () => {
+    // the rule masks its own node id and message, and quotes the line in its remediation only
+    const quoting: IRule = {
+      id: 'T-REMEDIATION',
+      selector: 'username',
+      metadata: { level: 'warning', obu: 'test', owner: 'test' },
+      check: (n) => ({ passed: false, message: 'Store the password as a secret.', remediation: `Replace "${n.id}" with a secret.`, ruleId: 'T-REMEDIATION', nodeId: 'username admin password 0 ****', level: 'warning', loc: n.loc }),
+    };
+    const [result] = run(parse('cisco-ios', 'username admin password 0 Sx5Tg7Yh2Uj\n'), [quoting]);
+    expect(result?.remediation).toBe('Replace "username admin password 0 ****" with a secret.');
+    expect(result?.nodeId).toBe('username admin password 0 ****');
+  });
+
+  test('the secret words of a node whose word offsets fit neither its line nor its id are read in both', () => {
+    // the id and the raw line hold their secrets at different offsets, and no word stands where the text says
+    const id = 'username a password Sx5Tg7Yh2Uj';
+    const raw = 'snmp-server community Sx6kq8Rr3Tz RO';
+    const words = [
+      { text: 'zz', start: 0, end: 2, quoted: false },
+      { text: 'zz', start: 20, end: 21, quoted: false },
+      { text: 'zz', start: 32, end: 33, quoted: false },
+    ];
+    const both: ConfigNode = { ...node(id, 0), rawText: raw, words };
+    const index = SecretIndex.of(ConfigDocument.of([both]));
+    // the second word holds the id's secret only, the third the line's only
+    expect(index.secretWords(both)).toEqual([1, 2]);
+  });
+
+  test("a statement whose source line is its id reads it in its own context only", () => {
+    // two statements start on line 0: the SNMP section's context reads `community` as taking a value, the
+    // statement's own does not, and the line is its id
+    const own = node('community Sx5Tg7Yh2Uj', 0);
+    const section = node('snmp', 0, 'section', [node('contact noc', 1)]);
+    const doc = ConfigDocument.from({ roots: [own, section], text: 'community Sx5Tg7Yh2Uj\ncontact noc\n' });
+    const index = SecretIndex.of(doc);
+    expect(index.lineContext(0)).toMatchObject({ snmp: true });
+    expect([...index.pieces(own)]).toEqual([]);
+  });
 });
