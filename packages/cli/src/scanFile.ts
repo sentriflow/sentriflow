@@ -21,7 +21,7 @@ import {
   scan,
 } from '@sentriflow/core';
 import type { RuleEngine, RuleResult, RuleSource, ScanResult, VendorSchema } from '@sentriflow/core';
-import type { FileResults } from './sarif';
+import { maskedLinesOf, type FileResults } from './sarif';
 import type { CliSuppressor } from './suppressions';
 import { formatParseWarnings } from './parseWarnings';
 import { validateInputFilePath } from './security/pathValidator';
@@ -111,6 +111,12 @@ export interface ScanSettings {
   filterSpecialIps: boolean;
   /** SEC-011: allowed base directories (undefined with --allow-external). */
   allowedBaseDirs?: string[];
+  /**
+   * Which results' lines the scan masks for SARIF fingerprints
+   * (`FileResults.maskedLines`): those of failed and suppressed findings, or
+   * of passed results too; none when unset (other output formats).
+   */
+  maskedLines?: 'failed' | 'all';
 }
 
 /** What scanning one file produced. */
@@ -186,7 +192,7 @@ export async function scanOneFile(
     }
 
     // The rule source gives one rule list per vendor, so the engine indexes each vendor once
-    const { results: kept, suppressed } = scanText(content, vendor, rules, suppressor, filePath, engine);
+    const { results: kept, suppressed, document } = scanText(content, vendor, rules, suppressor, filePath, engine);
     let results = kept;
 
     // Filter to failures only if quiet mode
@@ -208,8 +214,11 @@ export async function scanOneFile(
         results,
         vendor: { id: vendor.id, name: vendor.name },
         ipSummary: fileIpSummary,
-        content,
         suppressed,
+        // masked where the document is (this thread or a worker), so the text never leaves it
+        ...(settings.maskedLines && {
+          maskedLines: maskedLinesOf(document, results, suppressed, settings.maskedLines === 'all'),
+        }),
       },
       undetected: false,
     };

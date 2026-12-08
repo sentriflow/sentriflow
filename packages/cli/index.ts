@@ -20,7 +20,7 @@ import { readFile } from 'fs/promises';
 import { statSync } from 'fs';
 import { basename } from 'path';
 import { isMainThread, parentPort, workerData } from 'worker_threads';
-import { buildSarif, buildMultiFileSarif } from './src/sarif';
+import { buildSarif, buildMultiFileSarif, maskedLinesOf } from './src/sarif';
 import { formatHuman, formatMultiFileHuman } from './src/human';
 import { formatParseWarnings } from './src/parseWarnings';
 import {
@@ -595,6 +595,9 @@ program
           quiet: !!options.quiet,
           filterSpecialIps,
           allowedBaseDirs,
+          ...(options.format === 'sarif' && {
+            maskedLines: options.includePassed ? ('all' as const) : ('failed' as const),
+          }),
         };
         return {
           settings,
@@ -1008,7 +1011,7 @@ program
           return;
         }
 
-        const { results: stdinKept, suppressed: stdinSuppressed } = scanText(
+        const { results: stdinKept, suppressed: stdinSuppressed, document: stdinDocument } = scanText(
           content,
           vendor,
           new RuleSet(stdinRules),
@@ -1054,7 +1057,7 @@ program
             relativePaths: options.relativePaths,
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
-            sourceText: content,
+            maskedLines: maskedLinesOf(stdinDocument, results, stdinSuppressed, !!options.includePassed),
             suppressed: stdinSuppressed,
           };
           await stdout().writeJson(buildSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
@@ -1253,7 +1256,7 @@ program
         return;
       }
 
-      const { results: kept, suppressed } = scanText(
+      const { results: kept, suppressed, document } = scanText(
         content,
         vendor,
         new RuleSet(singleFileRules),
@@ -1292,7 +1295,7 @@ program
           relativePaths: options.relativePaths,
           baseDir: process.cwd(),
           includePassed: !!options.includePassed,
-          sourceText: content,
+          maskedLines: maskedLinesOf(document, results, suppressed, !!options.includePassed),
           suppressed,
         };
         await stdout().writeJson(
