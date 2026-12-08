@@ -1149,13 +1149,17 @@ export interface LineSecrets {
  * masks a default community name); a node's source line is read so, in its own context.
  */
 export const lineSecrets = (line: string, context: SecretLineContext = {}, firstOnly = false, whole = context.whole === true): LineSecrets =>
-  // no reading finds a value without a secret word (or an SNMP context), and no pattern without its hint
-  !whole && context.snmp !== true && !SECRET_HINT.test(line) && !hasPatternHint(line)
-    ? { spans: [], from: -1 }
-    : secretsIn(line, context, readingsOf(line, context), firstOnly, whole);
+  !whole && context.snmp !== true && !mayHoldSecret(line) ? { spans: [], from: -1 } : secretsIn(line, context, readingsOf(line, context), firstOnly, whole);
 
 /** `line` may hold a URL password, an XML element or a blob (what `spansWith` finds without a value). */
 const hasPatternHint = (line: string): boolean => line.includes('://') || line.includes('</') || BLOB_HINT.test(line);
+
+/**
+ * Whether `line` holds a secret word or a pattern's hint. No reading finds a value without a secret word
+ * (or an SNMP context), and no pattern without its hint: without either, `lineSecrets` finds nothing
+ * unless the line is all part of another secret's value.
+ */
+export const mayHoldSecret = (line: string): boolean => SECRET_HINT.test(line) || hasPatternHint(line);
 
 /**
  * Every secret of a line, in line order, not overlapping: the words of each

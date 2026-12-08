@@ -9,7 +9,7 @@ import type { ConfigNode } from '../../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../../constants';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, defineFact, documentOf } from '../document';
-import { type SecretLineContext, type SecretSpan, addLonePieces, lineSecrets } from './spans';
+import { type SecretLineContext, type SecretSpan, addLonePieces, lineSecrets, mayHoldSecret } from './spans';
 import { type NodeScope, contextOf as scopeContext, idContextOf, isXmlText, walkSecretScopes } from './contexts';
 import { maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWords, maskTextOf, spanPieces } from './project';
 import { rememberUnmasked } from './results';
@@ -19,11 +19,22 @@ const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
 const NO_NODES: readonly ConfigNode[] = Object.freeze([]);
 const NO_WORDS: readonly string[] = Object.freeze([]);
 
-/** The lines below a node that a message about it may list, and their ids (the same order). */
-interface Listing {
-  lines: readonly ConfigNode[];
-  ids: readonly string[];
-}
+/** A hash of the three characters of `text` at `at`, one of 65,536. */
+const trigram = (text: string, at: number): number =>
+  (text.charCodeAt(at) * 961 + text.charCodeAt(at + 1) * 31 + text.charCodeAt(at + 2)) & 0xffff;
+
+/** The hash of a node that no message lists (a virtual root, a line without an id): no text marks it. */
+const UNLISTED = 65536;
+
+/** Up to this many lines, each id is looked for in the text directly. */
+const SHORT_RUN = 16;
+
+/**
+ * The hashes of the three-character runs of the text `#maskListed` reads: a hash is in it when its slot
+ * holds `marked`. An id can be in the text only when its first and last three characters are.
+ */
+let seen: Uint32Array | undefined;
+let marked = 0;
 
 /**
  * The secret words of a line's spans, for masking a message by them (`spanPieces`), and the pieces of
@@ -53,8 +64,17 @@ export class SecretIndex {
   static readonly #fact = defineFact('core/secrets', (doc) => new SecretIndex(doc));
 
   readonly #doc: ConfigDocument;
-  #scopes: Map<ConfigNode, NodeScope> | undefined;
-  #byLine: Map<number, ConfigNode[]> | undefined;
+  /** Where each node stands in the walk (document order, a node before the nodes below it). */
+  #at: Map<ConfigNode, number> | undefined;
+  /** By place in the walk: the node, its scope, and the hashes of its id's first and last three characters (`trigram`; 0 for a shorter id). */
+  readonly #nodes: ConfigNode[] = [];
+  readonly #scopes: NodeScope[] = [];
+  readonly #heads: number[] = [];
+  readonly #tails: number[] = [];
+  /** By place in the walk: the place of the last line below a node with children (`#runOf`), -1 when it is not in the tree. */
+  readonly #ends: number[] = [];
+  /** The nodes that start on each line, by `loc` number. */
+  #byLine: ConfigNode[][] | undefined;
   /** Where each line of the text starts (`#source`). */
   #starts: number[] | undefined;
   readonly #lineContexts = new Map<number, SecretLineContext>();
@@ -66,8 +86,6 @@ export class SecretIndex {
   readonly #pieceCache = new Map<ConfigNode, ReadonlySet<string>>();
   /** A node's id masked as `maskSecretText` masks it, worked out with its pieces. */
   readonly #maskedIds = new Map<ConfigNode, string>();
-  /** The lines below a node (`#listOf`). */
-  readonly #listings = new Map<ConfigNode, Listing>();
   /** `maskedId` of a node. */
   readonly #maskedFull = new Map<ConfigNode, string>();
   /** The pieces of every line below a node. */
@@ -84,33 +102,49 @@ export class SecretIndex {
 
   /** The one walk: every node's scope, and the nodes that start on each line. */
   #walk(): void {
-    const scopes = new Map<ConfigNode, NodeScope>();
-    const byLine = new Map<number, ConfigNode[]>();
+    const places = new Map<ConfigNode, number>();
+    const nodes = this.#nodes;
+    const scopes = this.#scopes;
+    const heads = this.#heads;
+    const tails = this.#tails;
+    const byLine: ConfigNode[][] = [];
     const doc = this.#doc;
     walkSecretScopes(
       doc.roots,
       (node, scope) => {
-        scopes.set(node, scope);
+        places.set(node, nodes.length);
+        nodes.push(node);
+        scopes.push(scope);
+        const id = node.id;
+        const short = id.length < 3;
+        heads.push(node.type === 'virtual_root' || id === '' ? UNLISTED : short ? 0 : trigram(id, 0));
+        tails.push(short ? 0 : trigram(id, id.length - 3));
         if (node.type === 'virtual_root' || !node.loc) return;
-        const at = byLine.get(node.loc.startLine);
-        if (at) at.push(node);
-        else byLine.set(node.loc.startLine, [node]);
+        const on = byLine[node.loc.startLine];
+        if (on) on.push(node);
+        else byLine[node.loc.startLine] = [node];
       },
       // only a command is ever placed by a guess (`uncertainTopLevel`)
       (node) => node.type === 'command' && doc.uncertainTopLevel(node)
     );
-    this.#scopes = scopes;
+    this.#at = places;
     this.#byLine = byLine;
   }
 
+  /** Where `node` stands in the walk; undefined for a node that is not in the tree. */
+  #placeOf(node: ConfigNode): number | undefined {
+    if (!this.#at) this.#walk();
+    return this.#at?.get(node);
+  }
+
   #scopeOf(node: ConfigNode): NodeScope | undefined {
-    if (!this.#scopes) this.#walk();
-    return this.#scopes?.get(node);
+    const at = this.#placeOf(node);
+    return at === undefined ? undefined : this.#scopes[at];
   }
 
   #nodesOn(line: number): readonly ConfigNode[] {
     if (!this.#byLine) this.#walk();
-    return this.#byLine?.get(line) ?? NO_NODES;
+    return this.#byLine?.[line] ?? NO_NODES;
   }
 
   /**
@@ -199,6 +233,8 @@ export class SecretIndex {
 
   /** The pieces of a node's raw text line in the node's own context. */
   #rawPieces(line: string, context: SecretLineContext, whole: boolean): readonly string[] {
+    // the finder reads no secret on such a line (`lineSecrets`)
+    if (!whole && context.snmp !== true && !mayHoldSecret(line)) return NO_WORDS;
     const key = `${context.snmp === true ? 1 : 0}${context.nested === true ? 1 : 0}${whole ? 1 : 0}${line}`;
     let pieces = this.#textPieces.get(key);
     if (!pieces) {
@@ -237,7 +273,7 @@ export class SecretIndex {
       // the source line it starts on, where the id and the raw text may not be that line: a line cut into
       // several nodes or holding a one-line document, an XML statement, a line the parser shortened
       const at = node.loc?.startLine;
-      if (at !== undefined && ((lines?.[0] ?? raw).length >= MAX_LINE_LENGTH || xml || this.#nodesOn(at).length > 1)) {
+      if (at !== undefined && this.#doc.text !== undefined && ((lines?.[0] ?? raw).length >= MAX_LINE_LENGTH || xml || this.#nodesOn(at).length > 1)) {
         const source = this.#source(at)?.trim();
         if (source !== undefined && source.replace(/[ \t]+/g, ' ') !== node.id && !lines?.some((line) => line.trim() === source)) {
           for (const p of this.#piecesAt(at)) pieces.add(p);
@@ -261,38 +297,64 @@ export class SecretIndex {
     return pieces;
   }
 
-  /** The lines below `node`, in document order, but virtual roots and lines without an id, with their ids; read once per node. */
-  #listOf(node: ConfigNode): Listing {
-    let listing = this.#listings.get(node);
-    if (listing) return listing;
-    const lines: ConfigNode[] = [];
-    const ids: string[] = [];
-    const visit = (list: readonly ConfigNode[]): void => {
-      for (const child of list) {
-        if (child.type !== 'virtual_root' && child.id !== '') {
-          lines.push(child);
-          ids.push(child.id);
-        }
-        if (child.children.length > 0) visit(child.children);
-      }
-    };
-    visit(node.children);
-    listing = { lines, ids };
-    this.#listings.set(node, listing);
-    return listing;
+  /**
+   * Where the lines below `node` stand in the walk: they follow it, up to its last line (the last line
+   * below its last child, and so on). Undefined for a node that is not in the tree; read once per node.
+   */
+  #runOf(node: ConfigNode): readonly [number, number] | undefined {
+    const at = this.#placeOf(node);
+    if (at === undefined) return undefined;
+    let end = this.#ends[at];
+    if (end === undefined) {
+      let last = node;
+      for (let n = last.children.length; n > 0; n = last.children.length) last = last.children[n - 1] as ConfigNode;
+      end = this.#placeOf(last) ?? -1;
+      this.#ends[at] = end;
+    }
+    return end < 0 ? undefined : [at + 1, end + 1];
   }
 
   /**
    * `value` with the id of each line below `node` that it holds replaced by that line's masked node id
    * (`maskedId`): a message that lists the ids of a section's lines. The longest ids go first, so an id
-   * inside another one masks no part of it.
+   * inside another one masks no part of it. `run`: where those lines stand in the walk (`#runOf`).
+   *
+   * Over many lines, an id is looked for only where `value` holds its first and last three characters.
    */
-  #maskListed(node: ConfigNode, value: string): string {
-    const { lines, ids } = this.#listOf(node);
+  #maskListed(node: ConfigNode, run: readonly [number, number] | undefined, value: string): string {
     let found: ConfigNode[] | undefined;
-    for (let i = 0; i < ids.length; i++) {
-      const id = ids[i] as string;
-      if (id.length <= value.length && value.includes(id)) (found ??= []).push(lines[i] as ConfigNode);
+    const holds = (line: ConfigNode): void => {
+      if (line.id.length <= value.length && value.includes(line.id)) (found ??= []).push(line);
+    };
+    if (!run) {
+      // a node that is not in the tree
+      const visit = (list: readonly ConfigNode[]): void => {
+        for (const line of list) {
+          if (line.type !== 'virtual_root' && line.id !== '') holds(line);
+          visit(line.children);
+        }
+      };
+      visit(node.children);
+    } else {
+      const [start, end] = run;
+      const nodes = this.#nodes;
+      const heads = this.#heads;
+      if (end - start <= SHORT_RUN) {
+        for (let i = start; i < end; i++) if (heads[i] !== UNLISTED) holds(nodes[i] as ConfigNode);
+      } else {
+        const marks = (seen ??= new Uint32Array(UNLISTED + 1));
+        if (++marked > 0xffffffff) {
+          marks.fill(0);
+          marked = 1;
+        }
+        const mark = marked;
+        marks[0] = mark;
+        for (let i = 0; i + 2 < value.length; i++) marks[trigram(value, i)] = mark;
+        const tails = this.#tails;
+        for (let i = start; i < end; i++) {
+          if (marks[heads[i] as number] === mark && marks[tails[i] as number] === mark) holds(nodes[i] as ConfigNode);
+        }
+      }
     }
     if (!found) return value;
     if (found.length > 1) found.sort((a, b) => b.id.length - a.id.length);
@@ -391,8 +453,9 @@ export class SecretIndex {
     // a rule that judges a section may list the lines below it or quote a value of one ("community "public" is a default")
     const section = node.children.length > 0;
     const quotes = section && node.type !== 'virtual_root';
+    const run = section ? this.#runOf(node) : undefined;
     const text = (value: string): string => {
-      const listed = section ? this.#maskListed(node, value) : value;
+      const listed = section ? this.#maskListed(node, run, value) : value;
       return maskAnywhere(maskMessage(listed, all, quotes && /["']/.test(listed) ? this.#piecesBelow(node) : undefined));
     };
     const message = typeof result.message === 'string' ? text(result.message) : result.message;
