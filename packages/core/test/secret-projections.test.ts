@@ -128,7 +128,7 @@ describe('one span function behind every masking output', () => {
       const source = readFileSync(join(SECRETS, file), 'utf8');
       // the projections take the secrets of a line from the one finder, and read no words or keywords of their own
       expect([file, /\blineSecrets\(/.test(source)]).toEqual([file, true]);
-      for (const name of ['findValues', 'hasValue', 'tokenize', 'tokenizeOpeningEveryQuote', 'hasQuoteInWord', 'isKeyword', 'valueAfter']) {
+      for (const name of ['findValues', 'hasValue', 'tokenize', 'tokenizeOpeningEveryQuote', 'hasQuoteInWord', 'isKeyword', 'valueAfter', 'STORAGE_WORDS', 'AUTH_ALGORITHMS', 'PRIV_ALGORITHMS']) {
         expect([file, name, new RegExp(`\\b${name}\\b`).test(source)]).toEqual([file, name, false]);
       }
     }

@@ -9,9 +9,7 @@ import type { ConfigNode } from '../../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../../constants';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, defineFact, documentOf } from '../document';
-import { AUTH_ALGORITHMS, MIN_PIECE, PRIV_ALGORITHMS, STORAGE_WORDS, isNumber } from './keywords';
-import { asciiLower } from './tokens';
-import { type SecretLineContext, type SecretSpan, addPieces, lineSecrets } from './spans';
+import { type SecretLineContext, type SecretSpan, addLonePieces, lineSecrets } from './spans';
 import { type NodeScope, contextOf as scopeContext, idContextOf, isXmlText, walkSecretScopes } from './contexts';
 import { maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWords, maskTextOf, spanPieces } from './project';
 import { rememberUnmasked } from './results';
@@ -21,48 +19,24 @@ const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
 const NO_NODES: readonly ConfigNode[] = Object.freeze([]);
 const NO_WORDS: readonly string[] = Object.freeze([]);
 
-const isBlankCode = (c: number): boolean => c === 32 || (c >= 9 && c <= 13);
-const isQuoteCode = (c: number): boolean => c === 34 || c === 39;
-
-/**
- * Whether a span of `line` is its last word, with or without quotes and a closing `;`, right after a
- * storage word that is not an algorithm (`key-string 7 <v>`, `set password ENC <v>`): a lone value,
- * which a rule may echo as it stands.
- */
-const isLoneValue = (line: string, start: number, end: number): boolean => {
-  let from = start;
-  if (from > 0 && isQuoteCode(line.charCodeAt(from - 1))) from--;
-  if (from === 0 || !isBlankCode(line.charCodeAt(from - 1))) return false;
-  let to = end;
-  if (to < line.length && isQuoteCode(line.charCodeAt(to))) to++;
-  while (to < line.length && line.charCodeAt(to) === 59) to++;
-  while (to < line.length && isBlankCode(line.charCodeAt(to))) to++;
-  if (to < line.length) return false;
-  let wordEnd = from;
-  while (wordEnd > 0 && isBlankCode(line.charCodeAt(wordEnd - 1))) wordEnd--;
-  let wordStart = wordEnd;
-  while (wordStart > 0 && !isBlankCode(line.charCodeAt(wordStart - 1))) wordStart--;
-  const word = asciiLower(line.slice(wordStart, wordEnd));
-  // an algorithm (`md5 1`) may be followed by a key number, not a value
-  return wordEnd > wordStart && STORAGE_WORDS.has(word) && !AUTH_ALGORITHMS.has(word) && !PRIV_ALGORITHMS.has(word);
-};
+/** The lines below a node that a message about it may list, and their ids (the same order). */
+interface Listing {
+  lines: readonly ConfigNode[];
+  ids: readonly string[];
+}
 
 /**
  * The secret words of a line's spans, for masking a message by them (`spanPieces`), and the pieces of
- * a lone value after a storage word (`isLoneValue`) however short they are, a number however few digits
- * it has: a rule that echoes that value alone (`7 Zq`, `7 123`) prints a secret.
+ * each lone value however short they are (`addLonePieces`): a rule that echoes that value alone
+ * (`7 Zq`, `ENC 123`) prints a secret.
  */
 const piecesOfSpans = (line: string, spans: readonly SecretSpan[], whole: boolean | undefined): readonly string[] => {
   if (spans.length === 0 && whole !== true) return NO_WORDS;
   const pieces = spanPieces(line, spans, whole === true);
-  let lone: Set<string> | undefined;
-  for (const span of spans) {
-    if (span.kind === 'url-password' || span.kind === 'xml' || !isLoneValue(line, span.start, span.end)) continue;
-    const value = new Set<string>();
-    addPieces(line.slice(span.start, span.end), value, true, true);
-    for (const piece of value) if (piece.length < MIN_PIECE || isNumber(piece)) (lone ??= new Set(pieces)).add(piece);
-  }
-  return lone ? [...lone] : pieces;
+  if (!spans.some((span) => span.lone)) return pieces;
+  const all = new Set(pieces);
+  for (const span of spans) if (span.lone) addLonePieces(line.slice(span.start, span.end), all);
+  return [...all];
 };
 
 /**
@@ -81,6 +55,8 @@ export class SecretIndex {
   readonly #doc: ConfigDocument;
   #scopes: Map<ConfigNode, NodeScope> | undefined;
   #byLine: Map<number, ConfigNode[]> | undefined;
+  /** Where each line of the text starts (`#source`). */
+  #starts: number[] | undefined;
   readonly #lineContexts = new Map<number, SecretLineContext>();
   readonly #spanCache = new Map<number, readonly SecretSpan[]>();
   /** The pieces of a source line in its context (`lineContext`), by `loc` number. */
@@ -90,8 +66,8 @@ export class SecretIndex {
   readonly #pieceCache = new Map<ConfigNode, ReadonlySet<string>>();
   /** A node's id masked as `maskSecretText` masks it, worked out with its pieces. */
   readonly #maskedIds = new Map<ConfigNode, string>();
-  /** The lines below a node (`linesBelow`). */
-  readonly #lineCache = new Map<ConfigNode, readonly ConfigNode[]>();
+  /** The lines below a node (`#listOf`). */
+  readonly #listings = new Map<ConfigNode, Listing>();
   /** `maskedId` of a node. */
   readonly #maskedFull = new Map<ConfigNode, string>();
   /** The pieces of every line below a node. */
@@ -174,9 +150,24 @@ export class SecretIndex {
     return context;
   }
 
-  /** The source line with the `loc` number `line` (`ConfigDocument.lines()`); undefined without the text or past its end. */
+  /**
+   * The source line with the `loc` number `line`, as `ConfigDocument.lines()` splits the text (at `\n`,
+   * without a `\r` before it); undefined without the text or past its end. Only where lines start is kept.
+   */
   #source(line: number): string | undefined {
-    return this.#doc.lines()[line - this.#doc.startLine];
+    const text = this.#doc.text;
+    if (text === undefined) return undefined;
+    if (!this.#starts) {
+      const starts = [0];
+      for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) starts.push(at + 1);
+      this.#starts = starts;
+    }
+    const at = line - this.#doc.startLine;
+    const start = this.#starts[at];
+    if (start === undefined) return undefined;
+    const next = this.#starts[at + 1];
+    const end = next === undefined ? text.length : text.charCodeAt(next - 2) === 13 && next - 2 >= start ? next - 2 : next - 1;
+    return text.slice(start, end);
   }
 
   /** The secret spans of the source line `line` (a `loc` number), in its context; `[]` without the text. */
@@ -184,7 +175,7 @@ export class SecretIndex {
     let spans = this.#spanCache.get(line);
     if (spans) return spans;
     const text = this.#source(line);
-    spans = text === undefined ? NO_SPANS : Object.freeze(lineSecrets(text, this.lineContext(line)).spans);
+    spans = text === undefined ? NO_SPANS : lineSecrets(text, this.lineContext(line)).spans;
     this.#spanCache.set(line, spans);
     return spans;
   }
@@ -270,35 +261,45 @@ export class SecretIndex {
     return pieces;
   }
 
-  /** The lines below `node`, in document order, but virtual roots and lines without an id. */
-  #linesBelow(node: ConfigNode): readonly ConfigNode[] {
-    let below = this.#lineCache.get(node);
-    if (below) return below;
-    const out: ConfigNode[] = [];
+  /** The lines below `node`, in document order, but virtual roots and lines without an id, with their ids; read once per node. */
+  #listOf(node: ConfigNode): Listing {
+    let listing = this.#listings.get(node);
+    if (listing) return listing;
+    const lines: ConfigNode[] = [];
+    const ids: string[] = [];
     const visit = (list: readonly ConfigNode[]): void => {
       for (const child of list) {
-        if (child.type !== 'virtual_root' && child.id !== '') out.push(child);
+        if (child.type !== 'virtual_root' && child.id !== '') {
+          lines.push(child);
+          ids.push(child.id);
+        }
         if (child.children.length > 0) visit(child.children);
       }
     };
     visit(node.children);
-    below = out;
-    this.#lineCache.set(node, below);
-    return below;
+    listing = { lines, ids };
+    this.#listings.set(node, listing);
+    return listing;
   }
 
   /**
    * `value` with the id of each line below `node` that it holds replaced by that line's masked node id
-   * (`maskedId`): a message that lists the ids of a section's lines. Only the lines whose id it holds are
-   * read.
+   * (`maskedId`): a message that lists the ids of a section's lines. The longest ids go first, so an id
+   * inside another one masks no part of it.
    */
   #maskListed(node: ConfigNode, value: string): string {
+    const { lines, ids } = this.#listOf(node);
+    let found: ConfigNode[] | undefined;
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i] as string;
+      if (id.length <= value.length && value.includes(id)) (found ??= []).push(lines[i] as ConfigNode);
+    }
+    if (!found) return value;
+    if (found.length > 1) found.sort((a, b) => b.id.length - a.id.length);
     let out = value;
-    for (const line of this.#linesBelow(node)) {
-      const id = line.id;
-      if (id.length > out.length || !out.includes(id)) continue;
+    for (const line of found) {
       const masked = this.maskedId(line);
-      if (masked !== id) out = out.replaceAll(id, masked);
+      if (masked !== line.id) out = out.replaceAll(line.id, masked);
     }
     return out;
   }

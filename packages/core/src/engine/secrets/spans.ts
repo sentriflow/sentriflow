@@ -559,6 +559,12 @@ export interface SecretSpan {
    */
   whole?: true;
   /**
+   * The span is a value standing as a word of its own right after a storage word that is not an algorithm
+   * (`key-string 7 <v>`, `set password ENC <v>`; not `md5 1`, a key number): a rule may echo it alone, so
+   * every piece of it counts however short it is (`addLonePieces`).
+   */
+  lone?: true;
+  /**
    * The end of what the word projection also hides beyond `end`: the Junos `## SECRET-DATA` marker
    * behind a value (its words, not `##`), the closing tag a blob pattern runs over (`$1$...</phash>`).
    * Not part of the secret, so the span stops at `end`.
@@ -640,6 +646,19 @@ const secretDataMarkerAt = (line: string, tokens: readonly Token[], from: number
   return k;
 };
 
+/** A storage word that is not an algorithm (`7`, `enc`, `cipher`): what stands right before a lone value. */
+const isStorageBefore = (word: string): boolean => STORAGE_WORDS.has(word) && !AUTH_ALGORITHMS.has(word) && !PRIV_ALGORITHMS.has(word);
+
+/**
+ * Adds the pieces of a lone value (`SecretSpan.lone`) that `addPieces` leaves out for their length: each
+ * piece shorter than `MIN_PIECE`, and each number however few digits it has (`7 Zq`, `ENC 123`).
+ */
+export const addLonePieces = (text: string, into: Set<string>): void => {
+  const every = new Set<string>();
+  addPieces(text, every, true, true);
+  for (const piece of every) if (piece.length < MIN_PIECE || isNumber(piece)) into.add(piece);
+};
+
 /** The keyword values of a line in one reading of its quotes. */
 interface ReadingSecrets {
   spans: SecretSpan[];
@@ -697,13 +716,16 @@ const readingSecrets = (line: string, { text, everyQuote }: Reading, context: Se
       const bare = text.slice(token.start, token.end).replace(/^["']|["';{]+$/g, '');
       if (OPTION_WORD.test(bare)) continue;
     }
-    const before = tokens[i - 1]?.start ?? -1;
+    const previous = tokens[i - 1];
+    const before = previous?.start ?? -1;
+    const lone = value !== undefined && value.at === token.start && previous !== undefined && isStorageBefore(previous.word);
     for (const [start, end] of innerParts(line, value ? value.at : token.start, token.end)) {
       const kind: SecretSpanKind = isBlobValue(line, start, end, before) ? 'blob' : owner.community ? 'community' : 'value';
       const span: SecretSpan = { start, end, kind };
       if (value?.earlier) span.earlier = true;
       if (value?.word) span.word = true;
       if (!value) span.later = true;
+      if (lone) span.lone = true;
       spans.push(span);
     }
   }
@@ -954,6 +976,7 @@ const joinSpans = (found: readonly SecretSpan[], values: readonly SecretSpan[]):
     if (group.some((s) => s.word)) span.word = true;
     if (group.every((s) => s.later)) span.later = true;
     if (group.some((s) => s.whole)) span.whole = true;
+    if (group.some((s) => s.lone)) span.lone = true;
     const tail = Math.max(...group.map((s) => s.tail ?? 0));
     if (tail > end) span.tail = tail;
     out.push(span);
@@ -1197,6 +1220,7 @@ const joinOverlaps = (spans: readonly SecretSpan[]): SecretSpan[] => {
     if (span.earlier) last.earlier = true;
     if (span.word) last.word = true;
     if (span.whole) last.whole = true;
+    if (span.lone) last.lone = true;
     if (!span.later) delete last.later;
   }
   return out;

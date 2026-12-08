@@ -163,20 +163,27 @@ describe('echoed values and sections that list their children', () => {
       ['cisco-ios', 'key chain K\n key 1\n  key-string 7 Zq\n', 'Zq'],
       ['cisco-ios', 'interface Gi1\n ip ospf authentication-key 7 ab\n', 'ab'],
       ['cisco-ios', 'username u password 7 x1\n', 'x1'],
+      ['cisco-ios', 'username u password 7 Zq privilege 15\n', 'Zq'],
       ['cisco-ios', 'enable password 7 007\n', '007'],
       ['fortinet-fortigate', 'config system admin\n    edit "admin"\n        set password ENC ab1\n    next\nend\n', 'ab1'],
       ['cisco-ios', 'key chain K\n key 1\n  key-string 7 Sx5Tg7Yh2Uj\n', 'Sx5Tg7Yh2Uj'],
       ['fortinet-fortigate', 'config user local\n    edit "u"\n        set passwd ENC Sx5Tg7Yh2Uj\n    next\nend\n', 'Sx5Tg7Yh2Uj'],
     ];
     for (const [vendor, text, value] of cases) {
-      const last = run(parse(vendor, text)).filter((r) => r.ruleId === 'ECHO-LAST' && r.message.includes(value));
-      expect({ text, shown: last.map((r) => r.message) }).toEqual({ text, shown: [] });
+      // the value as a word of a message that echoes the node's words or its last word
+      const word = new RegExp(`(?:^|[^A-Za-z0-9])${value}(?:[^A-Za-z0-9]|$)`);
+      const echoed = run(parse(vendor, text)).filter((r) => (r.ruleId === 'ECHO-LAST' || r.ruleId === 'ECHO-ID') && word.test(r.message));
+      expect({ text, shown: echoed.map((r) => r.message) }).toEqual({ text, shown: [] });
     }
     // a placeholder a sanitiser left, or a keyword, is no piece, also as a lone value: the rule's own words stay
     const kept = run(parse('cisco-ios', 'username xxxxxxx password 7 xxxxxxx\n')).find((r) => r.ruleId === 'ECHO-ID' && r.nodeId.startsWith('username'));
     expect(kept?.nodeId).toBe('username xxxxxxx password 7 ****');
     const wording = echo('WORDING', (n) => (n.id.startsWith('username') ? 'Username uses "secret", not "password".' : null));
     expect(run(parse('cisco-ios', 'username root secret 5 password\n'), [wording])[0]?.message).toBe('Username uses "secret", not "password".');
+    // a number after an algorithm is a key number, not a lone value
+    const rip = 'interfaces {\n    ethernet eth0 {\n        ip {\n            rip {\n                authentication {\n                    md5 1 {\n                        password Sx5Tg7Yh2Uj\n                    }\n                }\n            }\n        }\n    }\n}\n';
+    const keyNumber = run(parse('vyos', rip)).find((r) => r.ruleId === 'ECHO-LAST' && r.loc?.startLine === 5);
+    expect(keyNumber?.message).toBe('1');
     // a storage word with no value after it is no value, and an option after a value stays shown
     const results = run(parse('cisco-ios', 'snmp-server user u g v3 auth md5 Sx5Tg7Yh2Uj priv des Sx9Lp3Mn6Bv\nservice password-encryption\n'));
     expect(showing(results, 'Sx5Tg7Yh2Uj')).toEqual([]);
@@ -193,6 +200,10 @@ describe('echoed values and sections that list their children', () => {
       ['arista-eos', 'router bgp 65000\n   neighbor 192.0.2.1 password 0 Sx5Tg7Yh2Uj\n'],
       // the top-level commands after a section, as one group
       ['cisco-ios', 'line vty 0 4\n login\nusername u password 0 Sx5Tg7Yh2Uj\nhostname r1\n'],
+      // a line's id inside a sibling's id
+      ['cisco-ios', 'line vty 0 4\n password Ab\n password AbSx5Tg7Yh2Uj\n'],
+      ['juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 secret Ab;\n        192.0.2.1 secret AbSx5Tg7Yh2Uj;\n    }\n}\n'],
+      ['cisco-ios', 'enable secret 0 Ab1\nenable secret 0 Ab1Sx5Tg7Yh2Uj\n'],
     ];
     for (const [vendor, text] of cases) {
       const results = run(parse(vendor, text));
@@ -203,6 +214,8 @@ describe('echoed values and sections that list their children', () => {
     const listed = run(parse('cisco-ios', 'line vty 0 4\n password Sx5Tg7Yh2Uj\n transport input ssh\n')).find((r) => r.ruleId === 'ECHO-CHILDREN');
     expect(listed?.message).toBe('password ****; transport input ssh');
     expect(listed?.nodeId).toBe('line vty 0 4');
+    const nested = run(parse('cisco-ios', 'line vty 0 4\n password Ab\n password AbSx5Tg7Yh2Uj\n')).find((r) => r.ruleId === 'ECHO-CHILDREN');
+    expect(nested?.message).toBe('password ****; password ****');
   });
 });
 

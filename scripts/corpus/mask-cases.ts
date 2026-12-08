@@ -206,6 +206,10 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 secret {S};\n    }\n}'),
     shape('huawei-vrp', 'aaa\n local-user admin password simple {S}'),
     shape('arista-eos', 'router bgp 65000\n   neighbor 192.0.2.1 password 0 {S}'),
+    // a child's id inside a sibling's id: the longer one is masked whole
+    shape('cisco-ios', 'line vty 0 4\n password Ab\n password Ab{S}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 secret Ab;\n        192.0.2.1 secret Ab{S};\n    }\n}'),
+    shape('cisco-ios', 'enable secret 0 Ab1\nenable secret 0 Ab1{S}'),
   ],
   // text of one platform read under another's schema: the schema-free forms still mask
   'wrong-schema-key-value': [
