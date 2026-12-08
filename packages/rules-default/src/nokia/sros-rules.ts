@@ -38,8 +38,9 @@ import {
   ANY_WORD,
   isPlaceholderSecret,
   judgeWholeConfig,
+  maskedOwnLine,
+  maskedPath,
   maskSecretLine,
-  maskSecretParams,
   NUMBER,
   quotedOwnWords,
   secretValueEnd,
@@ -2782,6 +2783,19 @@ const nokiaSecretSpan = (
 };
 
 /**
+ * `shown` (a statement of a path, as `maskedPath` gives it) without its first `count` words, which are
+ * `params[0..count)` as written ("configure"); unchanged when it does not start with them.
+ */
+const withoutLeadingWords = (shown: string, params: readonly string[], count: number): string => {
+  let rest = shown;
+  for (const word of params.slice(0, count)) {
+    if (!rest.startsWith(word) || (rest.length > word.length && !/\s/.test(rest[word.length] ?? ''))) return shown;
+    rest = rest.slice(word.length).trimStart();
+  }
+  return rest;
+};
+
+/**
  * NOKIA-SEC-003: secrets must be saved hashed (hash, hash2 or custom), not in
  * clear text (Nokia SR OS).
  *
@@ -2811,7 +2825,7 @@ export const NokiaSecretStorage: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: judgeWholeConfig('NOKIA-SEC-003', 'Every secret is saved hashed.', (ast) => {
+  check: judgeWholeConfig('NOKIA-SEC-003', 'Every secret is saved hashed.', (ast, _scope, context) => {
     const findings: SecretFinding[] = [];
     walkStatements(ast, (node, ancestors) => {
       const lower = node.params.map((w) => w.toLowerCase());
@@ -2840,7 +2854,19 @@ export const NokiaSecretStorage: IRule = {
       if (single && isPlaceholderSecret(value)) return;
       // Classic CLI: the suffix follows the quoted value; MD-CLI: it is inside the quotes
       if ((single && NOKIA_SUFFIXES.has(lowerWords[span.index + 1] ?? '')) || NOKIA_HASHED_VALUE.test(value)) return;
-      const masked = maskSecretParams(words, span.index);
+      // Each statement of the path masked by its own reading, the offending one from its value; the
+      // leading "configure" words are left out as above
+      let at = 0;
+      const parts: string[] = [];
+      for (const a of ancestors) {
+        const skip = start - at;
+        at += a.params.length;
+        if (skip >= a.params.length) continue;
+        const shown = maskedPath([a], context)[0] ?? '';
+        parts.push(skip > 0 ? withoutLeadingWords(shown, a.params, skip) : shown);
+      }
+      parts.push(maskedOwnLine(node, span.index - ownAt, context, Math.max(0, -ownAt)));
+      const masked = parts.filter((s) => s !== '').join(' ');
       findings.push({
         node,
         level: 'error',

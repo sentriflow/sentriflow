@@ -30,7 +30,7 @@ import {
 import {
   isPlaceholderSecret,
   judgeWholeConfig,
-  maskSecretParams,
+  maskedOwnLine,
   walkStatements,
   type SecretFinding,
 } from '../common/secret-storage';
@@ -664,7 +664,7 @@ export const AosSwitchSecretStorage: IRule = {
     tags: generalTags('password-storage', 'cleartext', 'encryption'),
   },
   scope: 'config',
-  check: judgeWholeConfig('AOSSW-SEC-004', 'No credential is stored in plain text.', (ast, scope) => {
+  check: judgeWholeConfig('AOSSW-SEC-004', 'No credential is stored in plain text.', (ast, scope, context) => {
     const findings: SecretFinding[] = [];
     let encrypted = false;
     walkStatements(ast, (node, ancestors) => {
@@ -675,8 +675,8 @@ export const AosSwitchSecretStorage: IRule = {
       const secret = aosSwitchPlainSecret(node, ancestors);
       const value = secret ? node.params[secret.index] : undefined;
       if (!secret || value === undefined || isPlaceholderSecret(value)) return;
-      // Fail closed: the mask runs from the value to the end of the line
-      const masked = maskSecretParams(node.params, secret.index);
+      // Fail closed: the mask runs from the value (or a secret before it) to the end of the line
+      const masked = maskedOwnLine(node, secret.index, context);
       findings.push({
         node,
         level: 'error',

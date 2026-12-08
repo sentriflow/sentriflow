@@ -5,12 +5,13 @@
 // its first statement, and reports one finding per offending line. A finding
 // never repeats the secret: its message and nodeId carry the command with
 // everything from the value to the end of the line replaced by one mask
-// (`maskSecretParams` from @sentriflow/core, CWE-532). The engine masks every
-// result of every rule again on the way out, so this is the first
-// of two layers, not the only one.
+// (`maskSecretParams` from @sentriflow/core, CWE-532), and each statement of
+// a path built from the lines above or beside it masked by its own reading
+// (`maskedPath`). The engine masks every result of every rule again on the
+// way out, so this is the first of two layers, not the only one.
 
 import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
-import { documentOf, isPlaceholderValue, locOf, maskSecretText, scanWordsOpeningEveryQuote, secretsOf } from '@sentriflow/core';
+import { documentOf, isPlaceholderValue, locOf, maskSecretParams, maskSecretText, scanWordsOpeningEveryQuote, secretsOf } from '@sentriflow/core';
 
 export { maskSecretParams, maskSecretText, SECRET_MASK } from '@sentriflow/core';
 
@@ -86,6 +87,49 @@ export const quotedOwnWords = (node: ConfigNode, own: number): ((i: number) => b
  */
 export const maskSecretLine = (node: ConfigNode, context: Context | undefined): string =>
   secretsOf(context)?.maskedId(node) ?? maskSecretText(node.id);
+
+/** A word of a statement as a finding's path shows it: in quotes when it is empty or holds whitespace. */
+const pathWord = (param: string): string => (param === '' || /\s/.test(param) ? `"${param}"` : param);
+
+/**
+ * The statements of a finding's path (`nodes`, outermost first), each masked by its own reading: its id
+ * with any secret masked (`maskSecretLine`), or, when that reading masks nothing, its words as the path
+ * shows them. A community or a key on a statement above or beside the offending line is masked as that
+ * statement's own line masks it, never shown because the path joins it to other words.
+ */
+export const maskedPath = (nodes: readonly ConfigNode[], context: Context | undefined): string[] =>
+  nodes.map((node) => {
+    const masked = maskSecretLine(node, context);
+    return masked === node.id ? node.params.map(pathWord).join(' ') : masked;
+  });
+
+/**
+ * The offending statement as the last part of a finding's path: its words from `skip` on, masked from
+ * `params[from]` (the value the rule found) to the end of the line, and from an earlier word on where
+ * the statement's own reading finds a secret there (`SecretIndex.secretWords`). When its words cannot
+ * be matched with its parameters, a reading that masks anything leaves only its first word shown.
+ */
+export const maskedOwnLine = (node: ConfigNode, from: number, context: Context | undefined, skip = 0): string => {
+  const params = node.params.slice(skip);
+  let at = from - skip;
+  if (maskSecretLine(node, context) !== node.id) {
+    const index = secretsOf(context);
+    // the parameters are the non-empty words, in order
+    const paramOf = new Map<number, number>();
+    node.words.forEach((w, i) => {
+      if (w.text !== '') paramOf.set(i, paramOf.size);
+    });
+    if (index && paramOf.size === node.params.length) {
+      for (const word of index.secretWords(node)) {
+        const param = paramOf.get(word);
+        if (param !== undefined) at = Math.min(at, param - skip);
+      }
+    } else {
+      at = Math.min(at, 1);
+    }
+  }
+  return maskSecretParams(params, Math.max(at, 0));
+};
 
 /**
  * True when a secret value is a template variable or a placeholder left by a
