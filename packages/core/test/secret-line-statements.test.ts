@@ -232,6 +232,29 @@ describe('a line masks what each statement on it masks', () => {
     expect(shown(`configure snmpv3 add user u1 authentication hash md5 ${S1} privacy ${LOWER}`)).toEqual([S1, LOWER]);
   });
 
+  test('a word after a privacy word with no algorithm that starts a value of its own is that value\'s keyword', () => {
+    const lines: Array<[string, string]> = [
+      ['cisco-ios', `snmp-server user u1 g v3 auth md5 ${S1} priv community ${LOWER}`],
+      ['cisco-ios', `snmp-server user u1 g v3 auth md5 ${S1} priv trap-community ${LOWER}`],
+      ['cisco-ios', `snmp-server user u1 g v3 auth md5 ${S1} priv priv ${LOWER}`],
+      ['extreme-exos', `configure snmpv3 add user u1 authentication md5 ${S1} privacy passphrase ${LOWER}`],
+      ['cisco-nxos', `snmp-server user u1 network-admin auth md5 ${S1} priv auth sha ${LOWER}`],
+    ];
+    for (const [vendor, line] of lines) {
+      const keyword = line.split(' ').at(-2) ?? '';
+      // the keyword stays a word of the line, and its value is masked as the keyword's on every path
+      expect(maskSecretWords(line)).toContain(` ${keyword} ${SECRET_MASK}`);
+      for (const out of [maskSecretWords(line), maskSecretText(line), ...[false, true].map((keepText) => sanitizeConfig(`${line}\n`, { vendorId: vendor, keepText }).text)]) {
+        expect({ line, shows: out.includes(LOWER) || out.includes(S1) }).toEqual({ line, shows: false });
+      }
+      const doc = documentOf(vendor, `${line}\n`);
+      expect(SecretIndex.of(doc).maskedLine(0)).not.toContain(LOWER);
+    }
+    // a word that starts no value of its own (`community` at the end of the line) is the privacy key, as before
+    const end = `snmp-server user u1 g v3 auth md5 ${S1} priv community`;
+    expect(secretSpans(end).map((s) => end.slice(s.start, s.end))).toEqual([S1, 'community']);
+  });
+
   test('a default community stays shown where the value it opens is cut from its own line', () => {
     for (const [vendor, text] of [
       ['juniper-junos', 'set snmp community public authorization read-only\n'],

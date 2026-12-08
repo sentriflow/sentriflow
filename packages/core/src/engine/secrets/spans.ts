@@ -117,10 +117,23 @@ const hasAuthBefore = (tokens: readonly Token[], i: number): boolean =>
   tokens.some((t, j) => j < i && (t.word === 'auth' || t.word === 'authentication') && AUTH_ALGORITHMS.has(tokens[t.word === 'authentication' && tokens[j + 1]?.word === 'hash' ? j + 2 : j + 1]?.word ?? ''));
 
 /**
+ * The word at `j` starts a value of its own (`community <v>`, `auth sha <v>`, `password <v>`): it is read as
+ * that value's keyword, never as the value of the word before it. `valueAfter` is asked on a copy of the scan,
+ * with no such test inside it, so the test never recurses.
+ */
+const startsValue = (scan: LineScan, j: number): boolean => {
+  if (!mayStartSecret(scan.tokens[j]?.word ?? '')) return false;
+  const v = valueAfter({ ...scan, extra: [] }, j, true);
+  return v >= 0 && v < scan.tokens.length;
+};
+
+/**
  * Index of the token where the secret value starts, after the keyword at
  * `i` and its storage words; -1 when `tokens[i]` does not start a secret.
+ * `inner`: asked by `startsValue`.
  */
-const valueAfter = (scan: LineScan, i: number): number => {
+const valueAfter = (scan: LineScan, i: number, inner = false): number => {
+
   const { tokens, snmp } = scan;
   scan.before = -1;
   scan.also = -1;
@@ -208,9 +221,10 @@ const valueAfter = (scan: LineScan, i: number): number => {
     also = keyAfterMarker(tokens, from);
   } else if (word === 'priv' || word === 'privacy') {
     // `priv aes 128 <v>`, EXOS `privacy aes 128 hex <v>`; with no algorithm (DES) when an authentication key
-    // comes before it: NX-OS `auth md5 <v> priv <v>`, EXOS `authentication md5 <v> privacy [hex] <v>`
+    // comes before it: NX-OS `auth md5 <v> priv <v>`, EXOS `authentication md5 <v> privacy [hex] <v>`. A word
+    // there that starts a value of its own is that value's keyword (`priv community <v>`), as without the rule.
     if (PRIV_ALGORITHMS.has(nextWord)) from = i + 2;
-    else if (hasAuthBefore(tokens, i)) from = i + 1;
+    else if (hasAuthBefore(tokens, i) && (inner || !startsValue(scan, i + 1))) from = i + 1;
     else return -1;
     also = keyAfterMarker(tokens, from);
   } else if (word === 'authentication') {
