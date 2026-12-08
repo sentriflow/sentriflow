@@ -63,9 +63,12 @@ function outputs(c: PlantedCase): Record<string, string> {
     masked.S.push(spansMasked(line, context));
     masked.O.push(offset < 0 ? line : line.slice(0, offset) + SECRET_MASK);
   }
+  // the document the engine runs on, with its text and vendor, as a scan builds it
+  const document = ConfigDocument.from({ roots: nodes, text: c.text, vendor: getVendor(c.parseAs) });
   const results: RuleResult[] = new RuleEngine().run(nodes, [...getRulesByVendor(c.parseAs), ECHO]);
   const failed = results.filter((r) => !r.passed);
-  const sarif = buildMultiFileSarif([{ filePath: 'case.cfg', results: failed, maskedLines: maskedLinesOf(ConfigDocument.from({ roots: nodes, text: c.text }), failed) }]);
+  const maskedLines = maskedLinesOf(document, failed);
+  const sarif = buildMultiFileSarif([{ filePath: 'case.cfg', results: failed, maskedLines }]);
   return {
     T: masked.T.join('\n'),
     W: masked.W.join('\n'),
@@ -77,7 +80,7 @@ function outputs(c: PlantedCase): Record<string, string> {
     Z1: sanitizeConfig(c.text, { vendorId: c.parseAs, keepText: true }).text,
     sarif: JSON.stringify(sarif),
     // the text each result's SARIF fingerprint is the hash of
-    fingerprint: failed.map((r) => sarifHashInput(r, maskedLinesOf(ConfigDocument.from({ roots: nodes, text: c.text }), failed), '<case>')).join('\n'),
+    fingerprint: failed.map((r) => sarifHashInput(r, maskedLines, '<case>')).join('\n'),
     scanConfig: JSON.stringify(scanConfig(c.text, c.parseAs)),
     sanitizeForShare: `${sanitizeForShare(c.text, c.parseAs, false).text}\n${sanitizeForShare(c.text, c.parseAs, true).text}`,
   };

@@ -4,6 +4,7 @@ declare const __VERSION__: string;
 
 import type {
   ConfigDocument,
+  ConfigNode,
   RuleResult,
   IRule,
   IPSummary,
@@ -150,14 +151,28 @@ function normaliseMessage(message: string): string {
   return normaliseText(message).replace(/\d+/g, '#');
 }
 
+/** Whether `text` still holds one of a statement's secret words (`SecretIndex.pieces`, lower case). */
+function holdsPiece(text: string, pieces: ReadonlySet<string>): boolean {
+  if (pieces.size === 0) return false;
+  const lower = text.toLowerCase();
+  for (const piece of pieces) if (piece !== '' && lower.includes(piece)) return true;
+  return false;
+}
+
 /**
- * The lines that the SARIF results of a scan report, each masked once by the
- * scan in its section's context (`SecretIndex.maskedLine` of the scan's
- * document), by 0-based line number: the lines of the failed results (and of
- * the passed ones with `includePassed`) and of the suppressed findings. An
- * `absent` finding's line is only an anchor and is left out. Without a
- * document there are none, and every reported line is fingerprinted fully
- * masked.
+ * The lines that the SARIF results of a scan report, each masked by the
+ * scan's secret index, by 0-based line number: the lines of the failed
+ * results (and of the passed ones with `includePassed`) and of the
+ * suppressed findings. An `absent` finding's line is only an anchor and is
+ * left out. Without a document there are none, and every reported line is
+ * fingerprinted fully masked.
+ *
+ * A line is first masked in its context (`SecretIndex.maskedLine`). A line
+ * can hold several statements, and one of them can hold a value that is a
+ * secret only in its own context (a value below a bare `secret {` followed
+ * by `} port 1812;`). So each statement that starts on the line is checked:
+ * if the line still holds one of its secret words, the index masks the line
+ * again for that statement (`SecretIndex.maskForNode`).
  */
 export function maskedLinesOf(
   document: ConfigDocument | null,
@@ -167,14 +182,36 @@ export function maskedLinesOf(
 ): Record<number, string> {
   const lines: Record<number, string> = {};
   if (!document) return lines;
-  const index = SecretIndex.of(document);
+  const wanted = new Set<number>();
   const add = (result: RuleResult): void => {
     const line = result.loc?.startLine;
-    if (line === undefined || result.absent || Object.hasOwn(lines, line)) return;
-    lines[line] = index.maskedLine(line);
+    if (line !== undefined && !result.absent) wanted.add(line);
   };
   for (const result of results) if (includePassed || !result.passed) add(result);
   for (const { result } of suppressed) add(result);
+  if (wanted.size === 0) return lines;
+  // the statements that start on each reported line
+  const nodesOn = new Map<number, ConfigNode[]>();
+  const walk = (nodes: readonly ConfigNode[]): void => {
+    for (const node of nodes) {
+      const line = node.loc?.startLine;
+      if (node.type !== 'virtual_root' && line !== undefined && wanted.has(line)) {
+        const at = nodesOn.get(line);
+        if (at) at.push(node);
+        else nodesOn.set(line, [node]);
+      }
+      walk(node.children);
+    }
+  };
+  walk(document.roots);
+  const index = SecretIndex.of(document);
+  for (const line of wanted) {
+    let text = index.maskedLine(line);
+    for (const node of nodesOn.get(line) ?? []) {
+      if (holdsPiece(text, index.pieces(node))) text = index.maskForNode(node, text);
+    }
+    lines[line] = text;
+  }
   return lines;
 }
 
@@ -182,23 +219,28 @@ export function maskedLinesOf(
 const QUOTING = /["'`\\]/;
 
 /**
- * The reported line as fingerprinted: the line as the scan masked it, in its
- * section's context, with whitespace collapsed. SARIF masks no line itself.
+ * The reported line as fingerprinted: the line as the scan masked it
+ * (`maskedLinesOf`), with whitespace collapsed. SARIF masks no line itself.
  * Two lines that differ only outside their secret
  * (`snmp-server community **** RO` and `... **** RW`) stay apart, and
- * rotating a secret keeps the alert. Undefined for an `absent` finding: its
- * line is only an anchor. A result without a line, or on a blank one, is
- * fingerprinted by its node id (masked by the engine). A reported line with
- * no masked line fails closed: it is fingerprinted fully masked, never as
- * written.
+ * rotating a secret keeps the alert.
  *
- * The engine masks a node id from a secret value to its end. Where the
- * result's node id is masked and the masked line starts with what the id
- * shows before its first mask, the line is cut there and the rest masked
- * when the masked line masks nothing (its words hold no secret word, but the
- * id masks a value: `ntp server 192.0.2.1 key ****`) or holds a quote,
- * backtick or backslash (a reading of the quotes may take a later word for a
- * value): the fingerprint then shows no more than the node id does.
+ * - An `absent` finding gives undefined: its line is only an anchor.
+ * - A result without a line, or on a blank one, gives its node id (masked by
+ *   the engine).
+ * - A reported line with no masked line gives the mask alone: it fails
+ *   closed and is never hashed as written.
+ *
+ * The cut: the engine masks a node id from a secret value to its end. Let
+ * `shown` be the node id up to its first mask. The line is cut after `shown`,
+ * and the rest masked, when all of these hold:
+ * - the node id holds a mask, and `shown` is not empty;
+ * - the masked line starts with `shown`;
+ * - the masked line masks nothing (`ntp server 192.0.2.1 key 1`, where the
+ *   id masks the value), or holds a quote, backtick or backslash (a reading
+ *   of the quotes may take a later word for a value).
+ * A line whose node id is rebuilt (the last words of a `set` line) does not
+ * start with `shown` and is not cut.
  * @internal
  */
 export function fingerprintInput(maskedLine: string | undefined, result: RuleResult): string | undefined {

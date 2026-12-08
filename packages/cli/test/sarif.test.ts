@@ -387,3 +387,34 @@ describe('SARIF fingerprints from the scan\'s masked lines', () => {
     }, 60_000);
   });
 });
+
+// A line can hold several statements; one may hold a value that is a secret only in its own context
+// (below a bare `secret {`). The line is hashed only after every statement on it is masked.
+describe('SARIF fingerprints of a line holding several statements', () => {
+  const hashedLines = (text: string): string[] => {
+    const rules = getRulesByVendor('juniper-junos');
+    const out = scan(text, { vendor: getVendor('juniper-junos'), rules: { forVendor: () => rules }, suppressions: false });
+    const failed = out.results.filter((r) => !r.passed);
+    const maskedLines = maskedLinesOf(out.document, failed);
+    expect(failed.length).toBeGreaterThan(0);
+    return [...Object.values(maskedLines), ...failed.map((r) => sarifHashInput(r, maskedLines, 'c.cfg'))];
+  };
+  const below = (line: string): string =>
+    `system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                ${line}\n        }\n    }\n}\n`;
+
+  test.each([
+    ['inline braces', below('Sx4Hq9Lm2Pz { password Sx7Rt5Wn3Kd; }\n            }')],
+    ['the section closed on the same line', below('Sx4Hq9Lm2Pz; } port 1812;')],
+    ['a default name before it', below('public Sx4Hq9Lm2Pz; } port 1812;')],
+    ['lines joined by lone carriage returns', below('Sx4Hq9Lm2Pz;\r            }\r            port 1812;')],
+  ])('%s: the value is never hashed', (_name, text) => {
+    for (const hashed of hashedLines(text)) {
+      expect([hashed, hashed.includes('Sx4Hq9Lm2Pz') || hashed.includes('Sx7Rt5Wn3Kd')]).toEqual([hashed, false]);
+    }
+  });
+
+  test('after a lone carriage return, the reported line is the one the parser numbers', () => {
+    const text = 'system {\r    host-name r1;\n}\nsnmp {\n    community Sx4Hq9Lm2Pz {\n        authorization read-only;\n    }\n}\n';
+    for (const hashed of hashedLines(text)) expect([hashed, hashed.includes('Sx4Hq9Lm2Pz')]).toEqual([hashed, false]);
+  });
+});
