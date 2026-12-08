@@ -238,6 +238,9 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('juniper-junos', 'set system login message "$9${S}-ftp://u:{S2}@h/x"'),
     shape('paloalto-panos', '<entry name="u"><description>$1${S}$ab</description><phash>{S2}</phash></entry>'),
     shape('paloalto-panos', '<config><x>$9${S}<phash>{S2}</phash></x></config>'),
+    // the URL password holds a space or a quote: the blob runs on over the password and the host
+    shape('cisco-ios', 'interface Gi1\n description $9${S}-ftp://u:a b@{S2}.example/x'),
+    shape('cisco-ios', 'interface Gi1\n description $1$ab${S}-http://a:b"Q@{S2}/'),
   ],
   // a URL password that holds whitespace, after an option that takes an argument
   'url-space': [
