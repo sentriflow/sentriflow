@@ -46,7 +46,9 @@ const GZIP_BUDGET = 250_000;
 // the statement it takes up, a Junos secret marker is read past the value a line above opened or continued,
 // and the finder reads a keyword after a privacy word with no algorithm as its own and an EXOS community after
 // its access word; the readers that do it are in this chunk.
-const SANITIZE_GZIP_BUDGET = 65_800;
+// Raised from 65,800 to 65,900 for 0.19 (about 65,854 B measured): a default community name after the EXOS
+// access word is shown only where it was before, as an option word and not after `encrypted`.
+const SANITIZE_GZIP_BUDGET = 65_900;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };

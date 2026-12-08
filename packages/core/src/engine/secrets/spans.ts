@@ -88,6 +88,13 @@ interface LineScan {
    * none. Scanning went on after that word, so a keyword behind it is still read (`findValues`).
    */
   before: number;
+  /**
+   * Set by `valueAfter`: the value follows an access word that was the value before these rules (EXOS
+   * `community readonly [encrypted] <v>`). It was then read as a word after that value, shown only as an
+   * option word (`public`, not `Private`), or after `encrypted` as that keyword's value, a secret: it is
+   * read so again.
+   */
+  access?: boolean;
 }
 
 const hasSnmpWord = (scan: LineScan): boolean => (scan.snmpLine ??= scan.tokens.some((t) => isSnmpWord(t.word)));
@@ -138,6 +145,7 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   scan.also = -1;
   scan.args = [];
   scan.rest = false;
+  scan.access = false;
   const word = tokens[i]?.word ?? '';
   const next = tokens[i + 1];
   if (!next) return -1;
@@ -280,7 +288,10 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   if (v >= 0 && scan.before > v && scan.before !== loose) scan.extra.push(scan.before);
   if (v >= 0 && also > v) scan.also = also;
   if (scan.before >= 0) for (let k = scan.before + 2; k < v; k++) if (SKIP_PAIRS.has(tokens[k - 1]?.word ?? '')) scan.args.push(k);
-  if (access >= 0 && v >= 0) scan.args.push(access);
+  if (access >= 0 && v >= 0) {
+    scan.args.push(access);
+    scan.access = true;
+  }
   return v;
 };
 
@@ -465,7 +476,10 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
     if (v >= 0 && v < tokens.length) {
       // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
       const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
-      add(tokens[v]?.start ?? 0, v, false, isCommunityKeyword, token.word, now);
+      const named = tokens[v];
+      const encrypted = scan.access === true && tokens[v - 1]?.word === 'encrypted';
+      const asBefore = scan.access !== true || OPTION_WORD.test(line.slice(named?.start ?? 0, named?.end ?? 0).replace(/^["']|["';{]+$/g, ''));
+      add(named?.start ?? 0, v, false, isCommunityKeyword && !encrypted, token.word, now && asBefore);
       const first = values[values.length - 1];
       if (scan.rest && first) {
         first.word = true;

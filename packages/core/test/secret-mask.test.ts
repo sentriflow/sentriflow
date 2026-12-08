@@ -698,8 +698,11 @@ describe('access words are skipped once, before the community name', () => {
       for (const keepText of [false, true]) expect(sanitizeConfig(`${line}\n`, { vendorId: 'extreme-exos', keepText }).text).not.toContain(value);
       expect(JSON.stringify(new RuleEngine().run(parse('extreme-exos', `${line}\n`), [echo]))).not.toContain(value);
     }
-    // a default community there stays shown
+    // a default community there stays shown where 0.18.0 showed it: as an option word, not mixed case or after `encrypted`
     expect(maskSecretWords('configure snmp add community readonly public')).toBe(`configure snmp add community ${M} public`);
+    expect(maskSecretWords('configure snmp add community readonly Private')).toBe(`configure snmp add community ${M} ${M}`);
+    expect(maskSecretWords('configure snmp add community readwrite encrypted public')).toBe(`configure snmp add community ${M} encrypted ${M}`);
+    expect(sanitizeConfig('configure snmp add community readwrite encrypted public\n', { vendorId: 'extreme-exos' }).text).not.toContain(' public');
     // elsewhere the word names the community, as before (`snmp-server community readonly RO`)
     expect(maskSecretWords('snmp-server community readonly RO')).toBe(`snmp-server community ${M} RO`);
     expect(maskSecretWords('configure snmp add community readonly')).toBe(`configure snmp add community ${M}`);
