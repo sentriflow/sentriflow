@@ -57,6 +57,11 @@ const KEYWORDS: ReadonlySet<string> = new Set([
   // ArubaOS
   'wpa-hexkey',
   'ikepsk',
+  // Where another keyword's value starts, only as syntax (`isSpelledKeyword`): EOS `password encryption-key
+  // <v>`, SR OS `privacy des-key|aes-128-cfb-key <v>`
+  'encryption-key',
+  'des-key',
+  'aes-128-cfb-key',
 ]);
 
 /** Suffixes of words followed by a secret (`authentication-key`, `encrypted-password`, `trap-community`). */
@@ -165,6 +170,14 @@ export const PRIV_ALGORITHMS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * An authentication or privacy algorithm, listed or by its spelling (NX-OS `sha-384`, VRP `sha2-224` and
+ * `3des168`, `aes-cfb-192`): where one stands before a key, the key is found after it. The lists alone stay
+ * the storage words, so a word only the spelling names is read as before and finds a key besides.
+ */
+export const isAlgorithm = (w: string): boolean =>
+  AUTH_ALGORITHMS.has(w) || PRIV_ALGORITHMS.has(w) || /^(?:md5|sha|sm3|3?des|aes)[\d-]*$/.test(w);
+
+/**
  * Storage type and algorithm words that may sit between a keyword and its
  * value. They stay visible while a value follows them.
  */
@@ -211,9 +224,6 @@ export const SNMP_HOST_NO_SECRET: ReadonlySet<string> = new Set(['use-vrf', 'fil
 /** First-hop redundancy protocols: `standby 1 authentication [text|md5 key-string] <v>`, `vrrp 1 [peer] authentication text <v>`. */
 export const FHRP: ReadonlySet<string> = new Set(['standby', 'vrrp', 'glbp', 'hsrp']);
 
-/** VOSS `snmp-server user U [group G] md5|sha <v> [aes|des <v>]`. */
-export const VOSS_SNMP_ALGORITHMS: ReadonlySet<string> = new Set(['md5', 'sha', 'aes', 'des', '3des']);
-
 export const isNumber = (w: string): boolean => /^\d+$/.test(w);
 
 export const isSnmpWord = (w: string): boolean => w.startsWith('snmp') || w.startsWith('/snmp');
@@ -230,6 +240,14 @@ export const isKeyword = (w: string): boolean => {
   if (w.endsWith('-key')) return SECRET_KEY_WORD.test(w);
   return KEYWORD_SUFFIXES.some((s) => w.length > s.length && w.endsWith(s));
 };
+
+/**
+ * A keyword by its spelling only, which a value may be spelled like (`example-auth-key`, `my-secret`): not a
+ * listed keyword. Where a value starts, such a word is the value (`spans.ts`), and its pieces are secret
+ * pieces; a listed keyword stands there only as syntax (`auth sha auth-pass plaintext <v>`, `md5 key-string
+ * <v>`, EOS `password encryption-key <v>`), as it always has.
+ */
+export const isSpelledKeyword = (w: string): boolean => !KEYWORDS.has(w) && isKeyword(w);
 
 /** Names of RouterOS-style `name=value` settings that hold a secret, besides the keywords. */
 export const isSecretSetting = (name: string): boolean =>

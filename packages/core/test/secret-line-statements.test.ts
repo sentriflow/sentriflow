@@ -329,8 +329,10 @@ describe('a single statement line is unchanged', () => {
       }
     }
     expect(covered).toBeGreaterThan(1000);
-    // the fixtures hold set lines whose last statement is a line password
-    expect(more).toBeGreaterThan(0);
+    // the fixtures' set lines whose last statement is a line password spelled like a keyword (`pppoe 0 password
+    // <v>-secret`) were the lines whose words showed what the statement hides; the words hide that value too now
+    // (a line whose statement still hides more, a short line password, is in secret-keyword-values.test.ts)
+    expect(more).toBe(0);
   });
 
   test('a line whose statements differ is read whole only when a value from a line above runs onto it', () => {
