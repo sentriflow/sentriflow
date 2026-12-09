@@ -5,6 +5,7 @@
 
 import { MAX_LINE_LENGTH } from '../constants';
 import { BOTH_READINGS, type QuoteReading, type SecretLineContext, type SecretSpan, type SecretSpanKind, isXmlSecretName, patternSpans, secretSpans } from '../engine/secrets/spans';
+import type { Token } from '../engine/secrets/tokens';
 import { isSecretKeyword } from '../engine/secrets/keywords';
 import { isBlobText } from '../engine/secrets/project';
 import { PEM_BEGIN, PEM_END, armourEnd, isHexDump, isPemBody, openQuoteAt } from './blocks';
@@ -218,7 +219,12 @@ export class Analyser {
   #closes = 0;
   /** Secret values of the line being analysed that no claim of their own holds (`#heldIn`). */
   readonly #held: Array<{ value: string; category: SanitizeCategory }> = [];
-  /** Splits a line into words: one reading of a quote inside a word (`QuoteReading`). */
+  /** The enclosing statements of the statement being read (`Structure.parents`). */
+  #parents: readonly string[] = NO_PARENTS;
+  /**
+   * Splits a line into words: one reading of a quote inside a word (`QuoteReading`). The words of an
+   * enclosing statement are kept, so a section's name is split once and not again for every line below it.
+   */
   readonly #words: QuoteReading['words'];
   /** The secret spans of a line in the same reading. */
   readonly #spans: QuoteReading['spans'];
@@ -231,7 +237,13 @@ export class Analyser {
     keepText: boolean,
     reading: QuoteReading = BOTH_READINGS
   ) {
-    this.#words = reading.words;
+    const above = new Map<string, Token[]>();
+    this.#words = (line) => {
+      if (!this.#parents.includes(line)) return reading.words(line);
+      let tokens = above.get(line);
+      if (!tokens) above.set(line, (tokens = reading.words(line)));
+      return tokens;
+    };
     this.#spans = reading.spans;
     this.#texts = texts;
     this.#structure = structure;
@@ -439,6 +451,7 @@ export class Analyser {
    */
   #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean, continues = ''): void {
     this.#continuing = continues;
+    this.#parents = parents;
     const values = identityValues(text, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues });
     for (const v of values) if (v.kind === 'text') claims.add(v.start, v.end, 'text', 'plain');
     // the banner keyword may stand in the statement the text takes up: the text after it is read joined to it
