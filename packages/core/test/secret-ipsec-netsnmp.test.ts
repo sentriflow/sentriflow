@@ -12,7 +12,9 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { isAlgorithm } from '../src/engine/secrets/keywords';
-import { RuleEngine, type IRule } from '../src';
+import { RuleEngine, sanitizeConfig, type IRule } from '../src';
+import { secretSpans } from '../src/engine/secrets/spans';
+import { countBuiltinWork } from './helpers/work-counter';
 import { type CorePath, K1, K2, coreOutputs, expectHiddenEverywhere, parsedDocument, revealsIn } from './helpers/every-path';
 
 describe('OSPFv3 IPsec keys', () => {
@@ -156,6 +158,86 @@ describe('Net-SNMP forms', () => {
       const options = `${directive} -s 192.0.2.2 -tag example-tag ${host}`;
       expect(coreOutputs('cumulus-linux', `${options} ${K1} 162`).S).toBe(`${options} **** 162`);
     }
+  });
+
+  test('Net-SNMP slots preserve the earlier ambiguous separated option tail', () => {
+    const primary = 'example-Key5p8z';
+    const middle = 'example-Mid7x2r';
+    const tail = 'example-Tail9v4q';
+    const source = `trapsess -Aexample-abc' -X ${primary}' "${middle} ${tail}" 192.0.2.1`;
+    expectHiddenEverywhere('cumulus-linux', source, [primary, middle, tail]);
+  });
+
+  test('Net-SNMP slots preserve the raw range of an escaped-space credential', () => {
+    const tail = 'example-Pt9z7k4x';
+    const credential = `${K1}\\ ${tail}`;
+    const before = 'trapsess -v 3 -A';
+    const source = `${before}${credential} -X${K2} 192.0.2.1`;
+    const first = secretSpans(source)[0];
+    expect([first?.start, first?.end]).toEqual([before.length, before.length + credential.length]);
+    const outputs = coreOutputs('cumulus-linux', source);
+    expect(revealsIn(outputs, [K1, tail, K2])).toEqual([]);
+    expect(outputs.S).toBe('trapsess -v 3 -A**** -X**** 192.0.2.1');
+    for (const vendorId of ['cumulus-linux', 'auto']) for (const keepText of [false, true]) {
+      const options = { vendorId, keepText };
+      const initial = sanitizeConfig(`${source}\r\ninterface eth0\r\n`, options).text;
+      expect(initial).not.toContain(tail);
+      expect(initial).toContain(' -X');
+      expect(sanitizeConfig(initial, options).text).toBe(initial);
+    }
+  });
+
+  test('Net-SNMP slots consume metadata and context arguments at their own flag', () => {
+    const name = 'example-Q7v2m9x';
+    const secret = 'example-R9j3k6z';
+    const scenarios = [
+      `-name -A${name} -v 3`,
+      `-tag "-A${name}" -v 3`,
+      `-profile '-A${name}' -v 3`,
+      `-v 3 -3n -A${name}`,
+      `-v 3 "-3n -A${name}"`,
+    ];
+    for (const args of scenarios) {
+      const source = `trapsess ${args} -A${secret} 192.0.2.1`;
+      const outputs = coreOutputs('cumulus-linux', source);
+      for (const path of ['W', 'S', 'L', 'Z0', 'Z1'] as const) expect([args, path, outputs[path].includes(`-A${name}`)]).toEqual([args, path, true]);
+      expect(revealsIn(outputs, [secret])).toEqual([]);
+    }
+  });
+
+  test('Net-SNMP slots preserve mixed quote delimiters and following options', () => {
+    const privacy = 'example-H5q6j8m';
+    const source = `trapsess -tag '-Aexample-label' -v 3 -A "${K1} ${K2}" "-X${privacy}" -l authPriv 192.0.2.1`;
+    const outputs = coreOutputs('cumulus-linux', source);
+    expect(outputs.S).toBe(`trapsess -tag '-Aexample-label' -v 3 -A "****" "-X****" -l authPriv 192.0.2.1`);
+    expect(revealsIn(outputs, [K1, K2, privacy])).toEqual([]);
+    // Quoting the flag itself sends it to the getopt pass as -n with an attached context name.
+    expectHiddenEverywhere('cumulus-linux', `trapsess "-name" -A${K1} 192.0.2.1`, [K1]);
+  });
+
+  test('Net-SNMP slots preserve defaults whose comments have a name word', () => {
+    for (const source of [
+      'com2sec sample 192.0.2.0/24 public # name',
+      'trap2sink 192.0.2.1 public # name',
+      'trapsess -v 2c -cpublic 192.0.2.1 # name',
+    ]) {
+      const outputs = coreOutputs('cumulus-linux', source);
+      for (const path of ['T', 'W', 'S', 'O', 'L', 'M', 'N', 'Z0', 'Z1'] as const) expect([source, path, outputs[path].includes('public')]).toEqual([source, path, true]);
+    }
+    expect(coreOutputs('cumulus-linux', 'com2sec sample 192.0.2.0/24 public # name').S).toBe('com2sec sample 192.0.2.0/24 public # ****');
+  });
+
+  test('Net-SNMP slots read repeated attached defaults with linear work', () => {
+    const counts = [64, 256, 1024].map((n) => {
+      const source = `trapsess -v 2c ${'-cpublic '.repeat(n)}192.0.2.1`;
+      const { work, result } = countBuiltinWork(() => secretSpans(source));
+      expect(result).toEqual([]);
+      return work;
+    });
+    const [small, medium, large] = counts;
+    expect(small).toBeGreaterThan(0);
+    expect(medium).toBeLessThanOrEqual(4.5 * (small ?? 0));
+    expect(large).toBeLessThanOrEqual(4.5 * (medium ?? 0));
   });
 
   test('the -C privacy spellings are algorithms and other words are not', () => {
