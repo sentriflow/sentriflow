@@ -100,6 +100,9 @@ const ROUTING_POLICY_SET = /^\s*(?:set|delete|activate|deactivate)\s+policy-opti
 /** NX-OS `password strength-check`: a policy at the top level; inside a section (`line vty`) it is the password. */
 const STRENGTH_CHECK = /^\s*(?:no\s+)?password\s+strength-check\b/i;
 
+/** Huawei password policy: days, counts and the alert words. Policy on Huawei, or where the platform is not known. */
+const HUAWEI_PASSWORD_POLICY = /^\s*(?:undo\s+)?password\s+(?:expire(?:\s+\d+)?|history\s+record\s+number(?:\s+\d+)?|alert\s+(?:original|before-expire(?:\s+\d+)?))\b/i;
+
 /**
  * Statements that hold a policy word where the engine's tables expect a secret (D3 rule 2), each
  * pattern naming the words of its statement that are policy. Seeded from the corpus, and extended from
@@ -116,8 +119,7 @@ export const NOT_A_SECRET: readonly RegExp[] = [
   /(?:^|\s)login\s+password\s+(?:minimum-|maximum-|change-type\b|format\b)\S*\s*\S*/i,
   /(?:^|\s)authentication-key\s+\d+\s+type\s+\S+\s*;?\s*$/i, // Junos NTP key type
   ROUTING_POLICY_SET, // Junos routing policy, set form
-  // Huawei password policy: days, counts and the alert words
-  /^\s*(?:undo\s+)?password\s+(?:expire(?:\s+\d+)?|history\s+record\s+number(?:\s+\d+)?|alert\s+(?:original|before-expire(?:\s+\d+)?))\b/i,
+  HUAWEI_PASSWORD_POLICY,
   /^\s*local-aaa-user\s+password\s+policy\b/i, // Huawei
   /^\s*mpls\s+ldp\s+password\s+(?:required|rollover)\b/i, // IOS (`option <n> for <acl> <password>` holds one)
   /^\s*crypto\s+key\s+(?:pubkey-chain|param)\b/i, // IOS, NX-OS
@@ -145,10 +147,11 @@ const NO_SPANS: readonly PolicySpan[] = [];
  * holds its start), a statement of the Junos `login` > `password` section whole, and a routing-policy
  * statement whole (`routing`: only a community there is policy, a BGP one). Any other value the tables find
  * in the statement is a secret. A line is one statement unless it is a one-line brace document, where each
- * statement is judged on its own.
+ * statement is judged on its own. The Huawei password policy is policy only when `vendor` is Huawei VRP or
+ * not known (every platform's statements are read then, D2.4).
  */
-export const notASecretSpans = (line: string, parents: readonly string[], words: Tokenizer = tokenize, continues = ''): readonly PolicySpan[] => {
-  if (continues !== '') return readAfter(continues, line, (text) => notASecretSpans(text, parents, words));
+export const notASecretSpans = (line: string, parents: readonly string[], words: Tokenizer = tokenize, continues = '', vendor?: string): readonly PolicySpan[] => {
+  if (continues !== '') return readAfter(continues, line, (text) => notASecretSpans(text, parents, words, '', vendor));
   // most lines match no pattern and stand in no such section: nothing to split
   let section = false;
   for (const parent of parents) if (parent.includes('policy-options') || parent.includes('password')) section = true;
@@ -164,7 +167,7 @@ export const notASecretSpans = (line: string, parents: readonly string[], words:
     const routing = up.some((p) => p[0] === 'policy-options') || ROUTING_POLICY_SET.test(text);
     if (routing || isPasswordPolicy(up)) out.push({ start: first.start, end: last.end, routing });
     for (const re of NOT_A_SECRET) {
-      const m = (up.length < 1 || re !== STRENGTH_CHECK) && re.exec(text);
+      const m = (up.length < 1 || re !== STRENGTH_CHECK) && (re !== HUAWEI_PASSWORD_POLICY || !vendor || vendor === 'huawei-vrp') && re.exec(text);
       if (m) out.push({ start: first.start + m.index, end: first.start + m.index + m[0].length });
     }
   }

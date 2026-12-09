@@ -80,6 +80,13 @@ const NESTED_PASSWORD: readonly Case[] = [
   { where: 'a line password spelled like a policy word, then a word', vendor: 'cisco-nxos', text: `line vty\n password strength-check ${K2}` },
 ];
 
+/** A line password spelled like a Huawei password-policy word, on another platform: the word is the password. */
+const HUAWEI_WORDS_ELSEWHERE: readonly Case[] = ['expire', 'history', 'alert'].map((word) => ({
+  where: `a line password spelled ${word}`,
+  vendor: 'cisco-ios',
+  text: `line vty 0 4\n password ${word}`,
+}));
+
 const AUTHENTICATION_ORDER: Case = { where: 'an authentication order', vendor: 'juniper-junos', text: 'system {\n    authentication-order [ password radius ];\n}' };
 
 const ROUTING_POLICY: Case = {
@@ -218,9 +225,9 @@ const LIST_WORDS: ReadonlySet<string> = new Set(['authentication-order', 'permis
 
 /**
  * Why the sanitiser keeps the index span `part` at `start` of `line` (kind `kind`, with `others` more
- * spans on the line), or undefined when no documented rule of it keeps the span.
+ * spans on the line, in a configuration of `vendor`), or undefined when no documented rule of it keeps the span.
  */
-const keptBecause = (line: string, part: string, start: number, kind: string, others: number): string | undefined => {
+const keptBecause = (line: string, part: string, start: number, kind: string, others: number, vendor: string): string | undefined => {
   const before = wordBefore(line, start);
   const words = wordsOf(line);
   if (/^\d{1,3}$/.test(part) && (others > 0 || before === 'trusted-key' || before === 'key-id')) return 'key number';
@@ -236,7 +243,7 @@ const keptBecause = (line: string, part: string, start: number, kind: string, ot
   const close = words[list + 1]?.word.startsWith('[') ? line.indexOf(']', listStart) : -1;
   if (list >= 0 && start >= listStart && (close < 0 ? words[list + 1]?.end === start + part.length : start < close + 1)) return 'method list';
   // a password-policy word that the finder reads as the password (`password expire 90`)
-  if (before === 'password' && ['expire', 'history', 'alert'].includes(part.toLowerCase())) return 'password policy word';
+  if (vendor === 'huawei-vrp' && before === 'password' && ['expire', 'history', 'alert'].includes(part.toLowerCase())) return 'password policy word';
   return undefined;
 };
 
@@ -264,7 +271,7 @@ const survivors = (c: Case, keepText: boolean, checked: { spans: number; kept: M
       checked.spans++;
       const rest = `${text.slice(0, span.start)}\u0000${text.slice(span.end)}`;
       if (count(out[line] ?? '', part) <= count(rest, part)) continue;
-      const why = keptBecause(text, part, span.start, span.kind, spans.length - 1);
+      const why = keptBecause(text, part, span.start, span.kind, spans.length - 1, c.vendor);
       if (why) checked.kept.set(why, (checked.kept.get(why) ?? 0) + 1);
       else found.push(`${c.where}:${line + 1} ${span.kind} keepText=${keepText}`);
     }
@@ -320,8 +327,17 @@ describe('the sanitiser takes every index span on markup and policy lines', () =
     for (const out of Object.values(both('cisco-nxos', top))) expect(out.split('\n').slice(2)).toEqual(['password strength-check', 'no password strength-check', '']);
   });
 
+  test('a Huawei password-policy word is policy on Huawei only', () => {
+    for (const c of HUAWEI_WORDS_ELSEWHERE) {
+      const word = c.text.slice(c.text.lastIndexOf(' ') + 1);
+      expect([c.where, shown(c.vendor, c.text, [word])]).toEqual([c.where, []]);
+    }
+    const huawei = 'aaa\n local-aaa-user password policy administrator\n  password expire 0\n  password history record number 0\n  undo password alert original';
+    expect(both('huawei-vrp', huawei)).toEqual({ Z0: huawei, Z1: huawei });
+  });
+
   test("the sanitiser's spans are the index's spans on markup and policy lines", () => {
-    const cases = [...MARKUP, KEPT_ELEMENT, CARRY, ...POLICY_VALUES, ...NESTED_PASSWORD, AUTHENTICATION_ORDER, ROUTING_POLICY, ...fixtures()];
+    const cases = [...MARKUP, KEPT_ELEMENT, CARRY, ...POLICY_VALUES, ...NESTED_PASSWORD, ...HUAWEI_WORDS_ELSEWHERE, AUTHENTICATION_ORDER, ROUTING_POLICY, ...fixtures()];
     expect(cases.every((c) => getVendor(c.vendor) !== undefined)).toBe(true);
     const found: string[] = [];
     const checked = { spans: 0, kept: new Map<string, number>() };
