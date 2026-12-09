@@ -213,9 +213,6 @@ const wordBefore = (line: string, start: number): string => {
   return before.toLowerCase();
 };
 
-/** Policy words the finder still reads as a value when another value follows them (`password strength-check <v>`). */
-const POLICY_WORDS_SPANNED: ReadonlySet<string> = new Set(['strength-check', 'new-format']);
-
 /** The words that name a list of methods or permissions, not secrets (`authentication-order [ password radius ]`). */
 const LIST_WORDS: ReadonlySet<string> = new Set(['authentication-order', 'permissions']);
 
@@ -240,8 +237,6 @@ const keptBecause = (line: string, part: string, start: number, kind: string, ot
   if (list >= 0 && start >= listStart && (close < 0 ? words[list + 1]?.end === start + part.length : start < close + 1)) return 'method list';
   // a password-policy word that the finder reads as the password (`password expire 90`)
   if (before === 'password' && ['expire', 'history', 'alert'].includes(part.toLowerCase())) return 'password policy word';
-  // until the finder no longer spans a policy word with a value after it
-  if (POLICY_WORDS_SPANNED.has(part.toLowerCase())) return 'policy word';
   return undefined;
 };
 
@@ -305,6 +300,11 @@ describe('the sanitiser takes every index span on markup and policy lines', () =
 
   test('a policy statement keeps its policy words and gives up any other secret', () => {
     for (const c of POLICY_VALUES) expect([c.where, shown(c.vendor, c.text, [K2])]).toEqual([c.where, []]);
+    // the policy word stays, the value after it is replaced
+    const [strength, newFormat] = POLICY_VALUES;
+    if (!strength || !newFormat) throw new Error('the policy cases are missing');
+    expect(both(strength.vendor, strength.text)).toEqual({ Z0: 'password strength-check sfsecret-1', Z1: 'password strength-check sfsecret-1' });
+    expect(both(newFormat.vendor, newFormat.text)).toEqual({ Z0: 'ip bgp-community new-format sfcommunity-1', Z1: 'ip bgp-community new-format sfcommunity-1' });
     const order = both(AUTHENTICATION_ORDER.vendor, AUTHENTICATION_ORDER.text);
     expect(order).toEqual({ Z0: AUTHENTICATION_ORDER.text, Z1: AUTHENTICATION_ORDER.text });
     expect(shown(ROUTING_POLICY.vendor, ROUTING_POLICY.text, [K1])).toEqual([]);
