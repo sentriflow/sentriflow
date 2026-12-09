@@ -37,6 +37,12 @@ const UNLISTED = 65536;
 /** Up to this many lines, each id is looked for in the text directly. */
 const SHORT_RUN = 16;
 
+/** Both readers need matching quotes with room for content. The lexer can pair them across lines. */
+const mayQuote = (text: string, quote: string): boolean => {
+  const first = text.indexOf(quote);
+  return first >= 0 && text.lastIndexOf(quote) - first >= 2;
+};
+
 /** The multiplier of the rolling hash `#maskListed` finds ids by. */
 const ROLL = 0x01000193;
 
@@ -471,7 +477,8 @@ export class SecretMasks {
     const run = section ? this.#runOf(node) : undefined;
     const text = (value: string): string => {
       const listed = section ? this.#maskListed(node, run, value) : value;
-      return maskAnywhere(maskMessage(listed, all, quotes && /["']/.test(listed) ? this.#piecesBelow(node) : undefined));
+      const below = quotes && (mayQuote(listed, '"') || mayQuote(listed, "'")) ? this.#piecesBelow(node) : undefined;
+      return maskAnywhere(maskMessage(listed, all, below));
     };
     const message = typeof result.message === 'string' ? text(result.message) : result.message;
     let nodeId = result.nodeId;

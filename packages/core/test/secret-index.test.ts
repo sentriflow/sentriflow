@@ -303,7 +303,37 @@ describe('echoed values and sections that list their children', () => {
       expect(mask('password example-listing-key; transport input ssh')).toBe('password ****; transport input ssh');
       expect(reads() - before).toBeLessThanOrEqual(64);
     });
+
+    test(`an apostrophe alone avoids collecting pieces from ${count} other children`, () => {
+      const { mask, reads } = countedListing(count, true);
+      mask('no match'); // warm the long listing's hash table
+      const before = reads();
+      expect(mask("can't use transport")).toBe("can't use transport");
+      expect(reads() - before).toBeLessThanOrEqual(64);
+      const after = reads();
+      expect(mask(`empty "" and ''`)).toBe(`empty "" and ''`);
+      expect(reads() - after).toBeLessThanOrEqual(64);
+      expect(mask('use "example-listing-key"')).toBe('use "****"');
+    });
   }
+
+  test('nonempty quotes in a message or its separate remediation mask descendant pieces', () => {
+    const section = node('line vty 0 4', 0, 'section', [node('password example-listing-key', 1)]);
+    const index = SecretIndex.of(ConfigDocument.of([section]));
+    const cases = [
+      ['use "example-listing-key"', 'use "****"'],
+      ["use 'example-listing-key'", "use '****'"],
+      [`empty "" and ''`, `empty "" and ''`],
+      [`can't use "example-listing-key"`, `can't use "****"`],
+      [`use '' then 'example-listing-key'`, `use '' then '****'`],
+      ['use "before\\" example-listing-key after"', 'use "before\\" **** after"'],
+      ['use "before\nexample-listing-key\nafter"', 'use "before\n****\nafter"'],
+    ] as const;
+    for (const [message, expected] of cases) {
+      const result = { ...listingResult(section, message), remediation: "replace 'example-listing-key'" };
+      expect(index.maskResult(result, section)).toEqual({ ...result, message: expected, remediation: "replace '****'" });
+    }
+  });
 
   test('a listed duplicate id prefers the masked line in either order, in short and long sections', () => {
     for (const count of [0, 18]) {
