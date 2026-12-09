@@ -145,7 +145,16 @@ export function decodeXmlEntities(text: string): string {
   });
 }
 
+/** @internal A bare, single-line text field whose original columns a caller needs. */
+export interface XmlTextCapture {
+  parent: string;
+  elements: ReadonlySet<string>;
+  add: (line: number, start: number, end: number) => void;
+}
+
 interface Frame {
+  /** Offset immediately after a start tag selected for source text capture. */
+  textStart?: number;
   element: XmlElement;
   /** Element that receives the children of this one (itself unless flattened). */
   container: XmlElement;
@@ -157,7 +166,7 @@ interface Frame {
  * Reads an XML document into an element tree. Never throws on malformed
  * input; see the module comment for the safety limits.
  */
-export function parseXml(text: string): XmlDocument {
+export function parseXml(text: string, capture?: XmlTextCapture): XmlDocument {
   const roots: XmlElement[] = [];
   const problems: XmlProblem[] = [];
   const stack: Frame[] = [];
@@ -167,11 +176,15 @@ export function parseXml(text: string): XmlDocument {
 
   // Line tracking: positions only move forward
   let lineCursor = 0;
+  let lineStart = 0;
   let line = 0;
   const lineAt = (pos: number): number => {
     const end = Math.min(pos, n);
     for (let i = lineCursor; i < end; i++) {
-      if (text.charCodeAt(i) === 10) line++;
+      if (text.charCodeAt(i) === 10) {
+        line++;
+        lineStart = i + 1;
+      }
     }
     if (end > lineCursor) lineCursor = end;
     return line;
@@ -269,6 +282,16 @@ export function parseXml(text: string): XmlDocument {
         break;
       }
       const name = text.slice(lt + 2, end).trim();
+      if (capture) {
+        const top = stack.at(-1);
+        // The token after the bare start must be its own exact end tag. This
+        // excludes children, comments, CDATA and any other intervening markup.
+        if (top?.textStart === pos && lt > pos && top.element.name === name &&
+            lineAt(lt) === top.element.line && text.startsWith(name, lt + 2) &&
+            /^[\t\r\n ]*$/.test(text.slice(lt + 2 + name.length, end))) {
+          capture.add(line, pos - lineStart, lt - lineStart);
+        }
+      }
       closeElement(name, lt);
       pos = end + 1;
       continue;
@@ -303,11 +326,16 @@ export function parseXml(text: string): XmlDocument {
       const parentDepth = parent?.depth ?? 0;
       const deep = parentDepth >= MAX_NESTING_DEPTH;
       if (deep && parent) element.flattened = true;
-      stack.push({
+      const frame: Frame = {
         element,
         container: deep && parent ? parent.container : element,
         depth: deep ? parentDepth : parentDepth + 1,
-      });
+      };
+      if (capture && parent?.element.name === capture.parent && capture.elements.has(tag.name) &&
+          tag.error === undefined && tag.attributes.size === 0 && tagEnd === element.line) {
+        frame.textStart = tag.end;
+      }
+      stack.push(frame);
       openCount.set(element.name, (openCount.get(element.name) ?? 0) + 1);
     }
     pos = tag.end;

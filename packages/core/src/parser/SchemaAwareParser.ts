@@ -22,7 +22,7 @@ import {
   type SetFormatStatement,
   type SetSourceLine,
 } from './setFormat';
-import { buildXmlStatements, looksLikeXml, parseXml } from './xmlFormat';
+import { buildXmlStatements, looksLikeXml, parseXml, type XmlTextCapture } from './xmlFormat';
 import { buildFlatPathHierarchy } from './flatPathFormat';
 import { BlockStarterIndex } from './blockDispatch';
 import { LineSearch } from './lineSearch';
@@ -169,6 +169,18 @@ const anonymousBlockParses = new WeakSet<SchemaAwareParser>();
  */
 export function opensAnonymousBlocks(parser: SchemaAwareParser): boolean {
   return anonymousBlockParses.has(parser);
+}
+
+const xmlTextCaptures = new WeakMap<SchemaAwareParser, XmlTextCapture>();
+
+/** @internal Parses normally, collecting selected XML ranges before their columns are discarded. */
+export function parseWithXmlTextCapture(parser: SchemaAwareParser, text: string, capture: XmlTextCapture): ConfigNode[] {
+  xmlTextCaptures.set(parser, capture);
+  try {
+    return parser.parse(text);
+  } finally {
+    xmlTextCaptures.delete(parser);
+  }
 }
 
 /** The section each deactivated statement (getInactive()) was written in; none for one at the top level. */
@@ -465,7 +477,7 @@ export class SchemaAwareParser {
   private parseXmlFormat(text: string, lines: string[]): ConfigNode[] {
     const hints = this.vendor.xmlFormat;
     if (!hints) return [];
-    const document = parseXml(text);
+    const document = parseXml(text, xmlTextCaptures.get(this));
     const { statements, longLines } = buildXmlStatements(document.roots, hints);
     const terminator = this.vendor.setFormat?.statementTerminator ?? ';';
     const nodes = statements.map((statement) => this.statementToNode(lines, statement, 0, terminator, 'xml'));

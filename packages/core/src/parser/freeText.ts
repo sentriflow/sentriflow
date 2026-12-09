@@ -346,7 +346,7 @@ export interface BannerText {
  * past any quote inside it. Undefined when the line is not a banner statement. `words` splits the line
  * (one reading of a quote inside a word, `tokenize` by default).
  */
-export const bannerText = (line: string, words: Tokenizer = tokenize): BannerText | undefined => {
+export const bannerText = (line: string, words: Tokenizer = tokenize, scoped = false): BannerText | undefined => {
   const xml = line.indexOf(XML_BANNER);
   if (xml >= 0) {
     const close = line.indexOf('</login-banner>', xml);
@@ -357,6 +357,8 @@ export const bannerText = (line: string, words: Tokenizer = tokenize): BannerTex
   if (!first || first.quoted) return undefined;
   // the brace form: the type word opens the statement, and a quote opens its text
   const open = skipSpace(line, first.end);
+  // An MD-CLI block with a bounded text field is already read in its scope.
+  if (scoped && first.word === 'motd' && line[open] === '{') return undefined;
   if (BRACE_BANNERS.has(first.word) && line[open] === '"') {
     const close = line.lastIndexOf('"');
     return { start: open + 1, end: close > open ? close : line.length, delimiter: '"' };

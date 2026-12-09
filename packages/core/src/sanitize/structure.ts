@@ -9,6 +9,7 @@ import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
 import type { FreeTextBlock } from '../parser/freeText';
 import { hasControlChar } from '../parser/controlChars';
+import type { Span } from './found';
 
 /** A line inside a free-text block of the parser. */
 export interface OpaqueLine {
@@ -33,6 +34,8 @@ export interface Structure {
    */
   context: (line: number) => SecretLineContext;
   opaque: Map<number, OpaqueLine>;
+  /** Bare text ranges located by the XML document reader, when scoped banner fields exist. */
+  xmlBanners?: ReadonlyMap<number, readonly Span[]>;
   /**
    * The document's input format is XML. In any other file a line that starts with `<` also gives up the
    * index's spans outside its tags (`<!-- x --> password <v>`).
