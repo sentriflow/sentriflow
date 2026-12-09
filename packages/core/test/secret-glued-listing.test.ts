@@ -13,19 +13,23 @@ import { countBuiltinWork, expectLinearWork } from './helpers/work-counter';
 const listing = (separator: string): IRule => ({
   id: 'T-LIST-CHILDREN',
   metadata: { level: 'warning', obu: 'test', owner: 'test' },
-  check: (node) =>
-    node.children.length > 0
-      ? { passed: false, message: node.children.map((c) => c.id).join(separator), ruleId: 'T-LIST-CHILDREN', nodeId: node.id, level: 'warning', loc: node.loc }
-      : [],
+  check: (node) => {
+    if (node.children.length === 0) return [];
+    const message = node.children.map((c) => c.id).join(separator);
+    return { passed: false, message, remediation: `Review ${message}`, ruleId: 'T-LIST-CHILDREN', nodeId: node.id, level: 'warning', loc: node.loc };
+  },
 });
 
-/** The listing message of the section `section` (as `vendor`) made of `children`, joined by `separator`. */
-const listedIn = (vendor: string, section: string, children: readonly string[], separator: string): string => {
+/** The rule's finding for the section `section` (as `vendor`) made of `children`, joined by `separator`. */
+const listingResult = (vendor: string, section: string, children: readonly string[], separator: string): RuleResult => {
   const doc = parsedDocument(vendor, `${section}\n${children.map((c) => ` ${c}`).join('\n')}\n`);
   const results = new RuleEngine().run(doc, [listing(separator)]).filter((r) => r.nodeId === section);
   expect(results).toHaveLength(1);
-  return (results[0] as RuleResult).message;
+  return results[0] as RuleResult;
 };
+
+const listedIn = (vendor: string, section: string, children: readonly string[], separator: string): string =>
+  listingResult(vendor, section, children, separator).message;
 
 /** The listing message of the `line vty 0 4` section made of `children`, joined by `separator`. */
 const listed = (children: readonly string[], separator: string): string => listedIn('cisco-ios', 'line vty 0 4', children, separator);
@@ -111,10 +115,75 @@ describe('a listing glued without separators', () => {
     for (const separator of [' ', '\n', '\r\n']) expect(listed(['password 7', '$9$example-Ab4Cd tail'], separator)).toBe(`password ****${separator}**** tail`);
   });
 
-  test('digits glued to the word after them read as no type 7 value, as at every earlier version', () => {
-    // `7 040917738215password` is no pattern: the digits run on into a word
-    const glued = listed(['exec-timeout 7 0', D1, `password ${K2}`], '');
-    expect(glued).toBe(`exec-timeout 7 0${D1}password ****`);
+  test('a matched id boundary ends a type 7 value before the following command', () => {
+    const result = listingResult('cisco-ios', 'line vty 0 4', ['exec-timeout 7 0', D1, `password ${K2}`], '');
+    expect(result.message).toBe('exec-timeout 7 ****password ****');
+    expect(result.remediation).toBe('Review exec-timeout 7 ****password ****');
+    expect(listed(['exec-timeout 7 0', D1, 'description example'], '')).toBe('exec-timeout 7 ****description example');
+  });
+
+  test('glued digits require a complete type 7 value and matching child ids', () => {
+    expect(listed(['exec-timeout 7 0', '417', `password ${K2}`], '')).toBe('exec-timeout 7 0417password ****');
+    expect(listed(['exec-timeout 5 0', D1, `password ${K2}`], '')).toBe(`exec-timeout 5 0${D1}password ****`);
+    const overlap = `description exec-timeout 7 0${D1}description report`;
+    for (const [message, ids] of [
+      [`exec-timeout 7 0${D1}password transport input ssh`, ['transport input ssh']],
+      [overlap, [overlap, 'exec-timeout 7 0', D1, 'description report']],
+    ] as const) {
+      const section = line('line vty 0 4', 0, ids.map((id, at) => line(id, at + 1)));
+      const index = SecretIndex.of(ConfigDocument.of([section]));
+      const result = index.maskResult({
+        passed: false, message, ruleId: 'T-LIST-CHILDREN', nodeId: section.id, level: 'warning', loc: section.loc,
+      }, section);
+      expect(result.message).toBe(message);
+    }
+  });
+
+  test('a node mask cannot leave the prefix of a URL password across glued ids', () => {
+    const children = ['remote ftp://admin:example', '-secret password example-pw9@192.0.2.1', '; transport input ssh'];
+    const result = listingResult('cisco-ios', 'line vty 0 4', children, '');
+    expect(result.message).toBe('remote ftp://admin:****; transport input ssh');
+    expect(result.remediation).toBe('Review remote ftp://admin:****; transport input ssh');
+    expect(listed([...children, '; description "example note"'], ''))
+      .toBe('remote ftp://admin:****; transport input ssh; description "example note"');
+  });
+
+  test('a URL password across unchanged ids keeps its host and neighboring text', () => {
+    expect(listed(['remote ftp://admin:example', '-url-key@192.0.2.1 tail'], ''))
+      .toBe('remote ftp://admin:****@192.0.2.1 tail');
+  });
+
+  test('a partial child mask keeps the URL host and following text', () => {
+    expect(listed(['remote ftp://admin:example', '-suffix $9$example-cipher next@192.0.2.1 tail'], ''))
+      .toBe('remote ftp://admin:****@192.0.2.1 tail');
+  });
+
+  test('a quote in a split URL can still delimit an independently masked value', () => {
+    const prefix = "remote ftp://admin:example'";
+    const suffix = '-secret password example-pw9@192.0.2.1';
+    const key = 'example-follow-key';
+    const section = line('line vty 0 4', 0, [line(prefix, 1), line(suffix, 2), line(`password ${key}`, 3)]);
+    const index = SecretIndex.of(ConfigDocument.of([section]));
+    const message = `${prefix}${suffix}; ${key}'`;
+    const result = index.maskResult({
+      passed: false, message, remediation: `Review ${message}`, ruleId: 'T-LIST-CHILDREN',
+      nodeId: section.id, level: 'warning', loc: section.loc,
+    }, section);
+    expect(result.message).toBe("remote ftp://admin:example'-secret password ****; ****'");
+    expect(result.remediation).toBe("Review remote ftp://admin:example'-secret password ****; ****'");
+  });
+
+  test('an ENC value starting with base64 punctuation stays masked after its storage id is masked', () => {
+    for (const prefix of ['+', '/']) {
+      const value = `${prefix}QWxwaGExMjM0NTY3OA==`;
+      for (const separator of [' ', '\t', '\r\n']) {
+        const result = listingResult('cisco-ios', 'line vty 0 4', ['password ENC', `${value} tail`, 'transport input ssh'], separator);
+        const expected = `password ****${separator}**** tail${separator}transport input ssh`;
+        expect(result.message).toBe(expected);
+        expect(result.remediation).toBe(`Review ${expected}`);
+      }
+      expect(listed(['description example', `${value} tail`], ' ')).toBe(`description example ${value} tail`);
+    }
   });
 
   test('masking a glued listing is linear in the listing', () => {
