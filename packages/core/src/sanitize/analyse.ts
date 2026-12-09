@@ -396,8 +396,8 @@ export class Analyser {
   }
 
   /** A value inside a larger claim is still replaced wherever else it stands. */
-  #rememberHeld(canon = this.#canon): void {
-    for (const { value, category } of this.#held.splice(0)) {
+  #rememberHeld(canon = this.#canon, from = 0): void {
+    for (const { value, category } of this.#held.splice(from)) {
       if (!canon.has(value)) canon.set(value, { category, how: 'plain' });
     }
   }
@@ -606,7 +606,14 @@ export class Analyser {
       const parts: string[] = [];
       for (const { start, end } of brace.bodies) {
         if (end > text.length) break;
-        this.#freeText(claims, text, end, start, true);
+        if (this.#keepText) {
+          this.#keptQuotes.push({ start: start + quotedOffset, end: end + quotedOffset });
+        } else {
+          const held = this.#held.length;
+          this.#freeText(claims, text, end, start, true);
+          // Newly covered compact text must not override the established identity of an equal value.
+          if (this.#held.length > held) this.#rememberHeld(this.#keptCanon ??= new Map(), held);
+        }
         parts.push(text.slice(at, start), ' '.repeat(end - start));
         at = end;
       }

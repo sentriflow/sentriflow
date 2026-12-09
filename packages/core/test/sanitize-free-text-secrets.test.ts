@@ -145,6 +145,20 @@ describe('bounded kept configuration text', () => {
     }
   });
 
+  test('a compact banner credential preserves the established hostname and case-insensitive reference', () => {
+    const config = (vendor: string, body: string, host: string, reference: string) => {
+      const banner = vendor === 'vyos' ? `banner { pre-login "${body}"; }` : `message "${body}";`;
+      return `system { login { ${banner} } host-name ${host}; }\ndescription "${reference}";`;
+    };
+    for (const vendor of ['juniper-junos', 'vyos']) {
+      const input = config(vendor, 'Hi password example-router', 'example-router', 'Reference EXAMPLE-ROUTER');
+      const masked = 'sfhost-1';
+      check(vendor, input, false, config(vendor, 'sftext-1', masked, 'sftext-2'));
+      const kept = check(vendor, input, true, config(vendor, 'Hi password ' + masked, masked, 'Reference ' + masked));
+      expect(kept.map(({ category }) => category)).toEqual(['name', 'name', 'name']);
+    }
+  });
+
   test('compact VyOS pre-login and post-login stay within their distinct quoted values', () => {
     const key = 'example-z8w5r4k';
     const config = (first: string, last: string, host: string) =>
@@ -240,6 +254,27 @@ describe('bounded kept configuration text', () => {
     for (const keepText of [false, true]) {
       check('juniper-junos', junos, keepText, junos);
       check('vyos', vyos, keepText, vyos);
+    }
+  });
+
+  test('an earlier partial VyOS banner retains its whole-line masking before a valid sibling', () => {
+    const config = (row: string) => ['system {', ' login {', '  banner {', '   ' + row, '  }', ' }', '}', ''].join('\n');
+    const partial = 'pre-login "private display words" extra; post-login "Hi password ';
+    const input = config(partial + 'example-Q9m2t4c";');
+    expect(check('vyos', input, false, config('pre-login "sftext-1";'))).toEqual([
+      { line: 3, start: 14, end: 22, category: 'text' },
+    ]);
+    expect(check('vyos', input, true, config(partial + 'sfsecret-1";'))).toEqual([
+      { line: 3, start: 68, end: 78, category: 'secret' },
+    ]);
+  });
+
+  test('an unproved prefix before a compact VyOS banner retains its prior masking', () => {
+    const config = (prefix: string, rest: string) => `system { login { banner { ${prefix} pre-login "Greeting "NOC" password ${rest}`;
+    const first = `${K1}"; } } host-name example-router; }`;
+    const prior = 'sfsecret-1"; } } sfsecret-2 sfsecret-3; }';
+    for (const prefix of ['/* operator-prefix */', 'arbitrary "device payload";']) {
+      for (const keepText of [false, true]) expect(sanitised('vyos', config(prefix, first), keepText)).toBe(config(prefix, prior));
     }
   });
 

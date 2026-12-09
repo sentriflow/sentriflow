@@ -11,6 +11,7 @@ import { braceBannerBody, braceBannerContinuation } from '../parser/freeText';
 import type { FreeTextBlock } from '../parser/freeText';
 import { hasControlChar } from '../parser/controlChars';
 import type { Span } from './found';
+import { isBlankAt } from './line-text';
 import { isKeptName } from './names';
 import { isKeptValue, isOwnPlaceholder } from './placeholders';
 import { isDefaultHostname } from './statements';
@@ -48,6 +49,21 @@ const isPlainHostname = (raw: string): boolean =>
 /** Only whitespace and the statement or block terminators can separate proved compact ranges. */
 const BRACE_CONTENT = /[^\s;}]/;
 
+/** The first compact statement can follow only indentation and the enclosing blocks opened on its line. */
+const provedBracePrefix = (raw: string, start: number, parents: readonly string[]): boolean => {
+  let at = start;
+  while (at > 0 && isBlankAt(raw, at - 1)) at--;
+  for (let index = parents.length - 1; at > 0; index--) {
+    const parent = parents[index];
+    if (!parent || raw[--at] !== '{') return false;
+    while (at > 0 && isBlankAt(raw, at - 1)) at--;
+    at -= parent.length;
+    if (at < 0 || !raw.startsWith(parent, at)) return false;
+    while (at > 0 && isBlankAt(raw, at - 1)) at--;
+  }
+  return true;
+};
+
 const compactBannerLine = (node: ConfigNode, parents: readonly string[], vendor: string, raw: string | undefined, scoped?: BraceBannerLine): BraceBannerLine | undefined => {
   if (scoped?.ambiguous) return scoped;
   const head = node.words[0];
@@ -60,7 +76,8 @@ const compactBannerLine = (node: ConfigNode, parents: readonly string[], vendor:
     if (banner && !scoped?.host) {
       const body = braceBannerBody(raw, head.end, last.end);
       // The existing whole-line rule covers a banner that starts the line and stands by itself.
-      if (body && (head.start > node.indent || BRACE_CONTENT.test(raw.slice(last.end)))) {
+      if (body && (scoped || provedBracePrefix(raw, head.start, parents)) &&
+          (head.start > node.indent || BRACE_CONTENT.test(raw.slice(last.end)))) {
         if (!scoped) return { bodies: [body] };
         scoped.bodies.push(body);
         return scoped;
