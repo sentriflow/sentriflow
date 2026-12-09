@@ -25,7 +25,7 @@
 import { quotedStrings } from '../../parser/lexLine';
 import { asciiLower } from './tokens';
 import { BLOBS, BLOB_HINT, CDATA_OPEN, PEM_ARMOR, PIECE_SPLIT, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET } from './keywords';
-import { type DeactivationMarker, type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, blobSpans, deactivationMarkerAt, isSeparatorAt, isXmlSecret, lineSecrets, patternSpans, pieceSpans, pieceTexts, sameSpellingSyntax } from './spans';
+import { type DeactivationMarker, type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, blobSpans, classicSrosAlgorithmOf, deactivationMarkerAt, isSeparatorAt, isXmlSecret, lineSecrets, patternSpans, pieceSpans, pieceTexts, sameSpellingSyntax } from './spans';
 
 /** Replaces a secret value in messages and node ids. */
 export const SECRET_MASK = '****';
@@ -199,6 +199,10 @@ export function spanPieces(line: string, spans: readonly SecretSpan[], whole = f
  */
 export const maskPieces = (text: string, pieces: ReadonlySet<string>): string => maskSpans(text, pieceSpans(text, pieces));
 
+/** Masks the pieces of a structured ID, keeping its one proved syntax word at its existing offset. @internal */
+export const maskIdPieces = (text: string, pieces: ReadonlySet<string>, syntax: readonly [number, number]): string =>
+  maskSpans(text, pieceSpans(text, pieces).filter(([start, end]) => start !== syntax[0] || end !== syntax[1]));
+
 /** `text` with each of `spans` (in order, not overlapping) replaced by the mask. */
 const maskSpans = (text: string, spans: ReadonlyArray<readonly [number, number]>): string => {
   if (spans.length === 0) return text;
@@ -278,9 +282,18 @@ const maskWordsOf = (
 ): string => {
   if (spans.length === 0 && !deactivation) return nodePieces.reduce(maskPieces, line);
   let syntax: Map<number, number> | undefined;
+  let classicAuth: SecretSpan | undefined;
   for (const span of spans) {
     const range = sameSpellingSyntax(span);
     if (range) (syntax ??= new Map()).set(range[0], range[1]);
+    if (classicSrosAlgorithmOf(span)) classicAuth = span;
+  }
+  if (classicAuth) {
+    const range = classicSrosAlgorithmOf(classicAuth);
+    // Only the new slot may be excluded. Earlier spans can independently contribute the same piece.
+    if (range && !spanPieces(line, spans.filter((span) => span !== classicAuth)).includes(asciiLower(line.slice(...range)))) {
+      (syntax ??= new Map()).set(range[0], range[1]);
+    }
   }
   const pieces = new Set(spanPieces(line, spans));
   const positional = syntax !== undefined || deactivation !== undefined;

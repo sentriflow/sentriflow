@@ -229,6 +229,62 @@ describe('confirmed SNMPv3 key slots', () => {
     expect(index.maskedLine(5)).toBe('     authentication md5 secret **** des ****');
   });
 
+  test('classic SR OS preserves the real algorithm when the auth operand has the same spelling', () => {
+    const raw = '     authentication hash md5 md5 privacy des-key Example-Privacy-Q9m2';
+    const doc = docOf('nokia-sros', `configure\n system\n  security\n   user "u1"\n    snmp\n${raw}`);
+    const [parent, child] = doc.statements().slice(4);
+    if (!parent || !child) throw new Error('missing parsed SNMP child');
+    const index = SecretIndex.of(doc);
+    const context = index.lineContext(5);
+    const expected = '     authentication hash md5 **** **** des-key ****';
+    const id = 'authentication hash md5 **** ****';
+    const result: RuleResult = {
+      passed: false, message: 'reported md5 only', remediation: 'replace md5',
+      ruleId: 'ECHO-WORDS', nodeId: child.id, level: 'warning', loc: child.loc,
+    };
+    expect(maskSecretWords(raw, { ...context })).toBe('     authentication hash md5 md5 **** des-key ****');
+    expect(index.lineSpans(5)).toEqual([
+      { start: 29, end: 32, kind: 'value', word: true },
+      { start: 33, end: 40, kind: 'value' },
+      { start: 49, end: 69, kind: 'value' },
+    ]);
+    expect(Object.isFrozen(context)).toBe(true);
+    expect(Object.isFrozen(index.lineSpans(5))).toBe(true);
+    expect(index.lineSpans(5).every(Object.isFrozen)).toBe(true);
+    expect(maskSecretText(raw, context)).toBe(`     ${id}`);
+    expect([
+      maskSecretWords(raw, context), index.maskedLine(5), index.maskedId(child),
+      index.maskResult(result, child).nodeId, index.maskResult(result, parent).nodeId,
+    ]).toEqual([expected, expected, id, id, id]);
+    expect(index.secretWords(child)).toEqual([3, 4, 6]);
+    expect(index.pieces(child).has('md5')).toBe(true);
+    for (const owner of [parent, child]) {
+      expect(index.maskResult(result, owner)).toMatchObject({ message: 'reported **** only', remediation: 'replace ****' });
+    }
+    expect(index.maskResult({ ...result, nodeId: parent.id, loc: parent.loc, message: child.id }, parent).message).toBe(id);
+  });
+
+  test('classic SR OS keeps independent inherited masking of the algorithm spelling', () => {
+    const raw = '     authentication hash md5 md5 privacy des-key Example-Privacy-Q9m2';
+    const inherited = '     authentication hash md5 md5 privacy des-key md5';
+    const doc = docOf('nokia-sros', `configure\n system\n  security\n   user "u1"\n    snmp\n${raw}\n${inherited}\n${raw}`);
+    const [child, other, repeated] = doc.statements().slice(5);
+    if (!child || !other || !repeated) throw new Error('missing parsed SNMP children');
+    const index = SecretIndex.of(doc);
+    const context = index.lineContext(6);
+    const expected = '     authentication hash **** **** **** des-key ****';
+    const id = 'authentication hash **** **** ****';
+    expect(maskSecretWords(inherited, { ...context })).toBe(expected);
+    expect(maskSecretWords(inherited, context)).toBe(expected);
+    expect(index.maskedLine(6)).toBe(expected);
+    expect(index.maskedId(other)).toBe(id);
+    const result: RuleResult = {
+      passed: false, message: 'reported md5 only', ruleId: 'ECHO-WORDS', nodeId: child.id, level: 'warning', loc: child.loc,
+    };
+    expect(index.maskResult(result, other).nodeId).toBe(id);
+    expect(index.maskResult(result, repeated).nodeId).toBe('authentication hash md5 **** ****');
+  });
+
   test('reviewed SNMP full SR OS auth-only syntax still masks a keyword-shaped key', () => {
     const head = 'configure system security user "u1" snmp authentication md5';
     const outputs = coreOutputs('nokia-sros', `${head} secret privacy none`);

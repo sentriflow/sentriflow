@@ -70,9 +70,14 @@ export interface ClassicSrosAuthSlot {
   readonly source: string;
   readonly start: number;
   readonly end: number;
+  readonly algorithm?: readonly [start: number, end: number];
 }
 
 let classicSrosByContext: WeakMap<SecretLineContext, ClassicSrosAuthSlot> | undefined;
+let classicSrosAlgorithm: WeakMap<SecretSpan, NonNullable<ClassicSrosAuthSlot['algorithm']>> | undefined;
+
+/** The equal-spelling algorithm of a distinct, supplemental authentication span. @internal */
+export const classicSrosAlgorithmOf = (span: SecretSpan): ClassicSrosAuthSlot['algorithm'] => classicSrosAlgorithm?.get(span);
 
 /** Bind a parser-proved slot to this exact text without changing the public context. @internal */
 export const keepClassicSrosAuth = (context: SecretLineContext, slot: ClassicSrosAuthSlot): void => {
@@ -214,7 +219,12 @@ export const classicSrosAuthSlot = (source: string): ClassicSrosAuthSlot | undef
       roleWord(raw, 2) !== 'md5' || roleWord(raw, 4) !== 'privacy' || roleWord(raw, 5) !== 'des-key' ||
       !roleWord(raw, 3) || !roleWord(raw, 6)) return undefined;
   const auth = tokens[3];
-  return auth && Object.freeze({ source, start: auth.start, end: auth.end });
+  const algorithm = tokens[2];
+  if (!auth || !algorithm) return undefined;
+  const slot = { source, start: auth.start, end: auth.end };
+  return Object.freeze(auth.word === algorithm.word
+    ? { ...slot, algorithm: Object.freeze([algorithm.start, algorithm.end] as const) }
+    : slot);
 };
 
 const shortSnmpAuth = (scan: LineScan, auth: number): boolean => {
@@ -1642,7 +1652,8 @@ const secretsIn = (line: string, context: SecretLineContext, readings: readonly 
   const rest = all ? wholeSpans(line, deactivationMarkerAt(line, context)) : [];
   const classicAuth = context.continues || context.markup ? undefined : classicSrosByContext?.get(context);
   // The stored slot supplements the ordinary spans, so no legacy mask is lost.
-  if (classicAuth?.source === line) rest.push({ start: classicAuth.start, end: classicAuth.end, kind: 'value', word: true });
+  const auth = classicAuth?.source === line ? { start: classicAuth.start, end: classicAuth.end, kind: 'value', word: true } as const : undefined;
+  if (auth) rest.push(auth);
   // `joinSpans` joins the spans of readings that overlap
   const values =
     found.length === 1 && rest.length === 0 && !netSnmp?.spans.length && !inComment?.spans.length
@@ -1654,6 +1665,12 @@ const secretsIn = (line: string, context: SecretLineContext, readings: readonly 
     if (at >= 0 && (from < 0 || at < from)) from = at;
   }
   const spans = values.length === 0 && !hasPatternHint(line) ? [] : spansWith(line, values);
+  const algorithm = classicAuth?.algorithm;
+  // The extra word may be excluded from an inherited-piece check only when it is still a separate span.
+  if (algorithm && auth && !values.some((s) => s !== auth && s.start < auth.end && auth.start < (s.tail ?? s.end))) {
+    const own = spans.find((s) => s.start === auth.start && s.end === auth.end && s.tail === undefined && s.kind === auth.kind);
+    if (own) (classicSrosAlgorithm ??= new WeakMap()).set(own, algorithm);
+  }
   return all ? { spans, from, whole: true } : { spans, from };
 };
 

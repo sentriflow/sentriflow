@@ -138,7 +138,13 @@ export class SecretLines {
     const auth = node.words[3];
     if (!raw || !auth || auth.start !== raw.start || auth.end !== raw.end) return;
     const indent = source.length - source.trimStart().length;
-    return { raw, id: Object.freeze({ source: node.id, start: raw.start - indent, end: raw.end - indent }) };
+    const id = { source: node.id, start: raw.start - indent, end: raw.end - indent };
+    return {
+      raw,
+      id: Object.freeze(raw.algorithm
+        ? { ...id, algorithm: Object.freeze([raw.algorithm[0] - indent, raw.algorithm[1] - indent] as const) }
+        : id),
+    };
   }
 
   /** The exact physical authentication operand of the proved classic child. @internal */
