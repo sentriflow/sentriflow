@@ -22,7 +22,7 @@ import {
   type SetFormatStatement,
   type SetSourceLine,
 } from './setFormat';
-import { buildXmlStatements, looksLikeXml, parseXml, type XmlTextCapture } from './xmlFormat';
+import { buildXmlStatements, looksLikeXml, parseXml, type XmlBodyCapture, type XmlTextCapture } from './xmlFormat';
 import { buildFlatPathHierarchy } from './flatPathFormat';
 import { BlockStarterIndex } from './blockDispatch';
 import { LineSearch } from './lineSearch';
@@ -181,6 +181,33 @@ export function parseWithXmlTextCapture(parser: SchemaAwareParser, text: string,
   } finally {
     xmlTextCaptures.delete(parser);
   }
+}
+
+interface XmlPasswordBodyRange {
+  readonly kind: 'text' | 'cdata';
+  readonly start: number;
+  readonly end: number;
+}
+
+const xmlPasswordBodies = new WeakMap<readonly ConfigNode[], {
+  text: string;
+  startLine: number;
+  ranges: readonly XmlPasswordBodyRange[];
+}>();
+
+/**
+ * Absolute UTF-16 bounds of complete multiline PAN-OS password bodies directly under `config`.
+ * The same roots, raw text and parser start line must still describe the document.
+ * @internal
+ */
+export function xmlPasswordBodyRangesOf(
+  roots: readonly ConfigNode[],
+  text: string | undefined,
+  startLine: number
+): readonly XmlPasswordBodyRange[] | undefined {
+  if (text === undefined) return undefined;
+  const known = xmlPasswordBodies.get(roots);
+  return known?.text === text && known.startLine === startLine ? known.ranges : undefined;
 }
 
 /** The section each deactivated statement (getInactive()) was written in; none for one at the top level. */
@@ -477,7 +504,17 @@ export class SchemaAwareParser {
   private parseXmlFormat(text: string, lines: string[]): ConfigNode[] {
     const hints = this.vendor.xmlFormat;
     if (!hints) return [];
-    const document = parseXml(text, xmlTextCaptures.get(this));
+    let bodies: XmlPasswordBodyRange[] | undefined;
+    const bodyCapture: XmlBodyCapture | undefined = this.vendor.id === 'paloalto-panos' ? {
+      select: (name, parent) => name === 'password' && parent === 'config',
+      add: (element, kind, start, end) => {
+        // Keep only bodies with text past the line of the opening tag's end.
+        if ((element.textEndLine ?? -1) > (element.tagEndLine ?? element.line)) {
+          (bodies ??= []).push(Object.freeze({ kind, start, end }));
+        }
+      },
+    } : undefined;
+    const document = parseXml(text, xmlTextCaptures.get(this), bodyCapture);
     const { statements, longLines } = buildXmlStatements(document.roots, hints);
     const terminator = this.vendor.setFormat?.statementTerminator ?? ';';
     const nodes = statements.map((statement) => this.statementToNode(lines, statement, 0, terminator, 'xml'));
@@ -507,7 +544,9 @@ export class SchemaAwareParser {
       );
     }
 
-    return this.applyVirtualContext(nodes);
+    const roots = this.applyVirtualContext(nodes);
+    if (bodies) xmlPasswordBodies.set(roots, { text, startLine: this.options.startLine, ranges: Object.freeze(bodies) });
+    return roots;
   }
 
   /**
