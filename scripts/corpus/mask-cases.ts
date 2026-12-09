@@ -367,7 +367,7 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
   ],
   // a key after a type, key-id or marker word, and a key spelled like that word; a number after a type number
   'type-word-before-key': [
-    shape('cisco-ios', 'router isis 1\n lsp-password hmac-md5 clear {t}\nrouter isis 2\n lsp-password hmac-md5 clear {S}'),
+    shape('cisco-ios', 'router isis 1\n lsp-password text clear {t}\nrouter isis 2\n lsp-password text clear {S}'),
     shape('cisco-ios', 'router isis 1\n interface Gi0/0/0/0\n  hello-password text clear {t}\n  hello-password text clear {S}'),
     shape('cisco-ios', 'key config-key password-encrypt {t}\nkey config-key password-encrypt {S}'),
     shape('cisco-ios', 'snmp-server community encrypted {t} RO\nsnmp-server community encrypted {S} RW'),

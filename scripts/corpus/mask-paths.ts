@@ -40,10 +40,10 @@
  *
  * Planted (`--planted <n>`): the engine at `--root` runs every path over `n` planted cases. A reveal is a
  * planted secret, or any nine-character run of it, in a path's output. scripts/corpus/mask-exceptions.json
- * lists the reveals known at 0.18.0 by family, shape (mask-cases.ts `shape`) and path; those are
+ * lists the reveals known at 0.19.1 by family, shape (mask-cases.ts `shape`) and path; those are
  * excepted, and a listed shape and path that no reveal matched is stale. Every path must give output on
  * every case (none empty or failed). The default communities of a case must stay shown on W, S, M, N,
- * Z0, Z1 and F, where 0.18.0 shows them. Exits 1 on an unexcepted reveal, a stale exception, an empty
+ * Z0, Z1 and F, where 0.19.1 shows them. Exits 1 on an unexcepted reveal, a stale exception, an empty
  * or failed path, or a hidden default.
  *
  * Prints keys, families, vendors, paths, counts and line numbers only; never configuration text or a
@@ -65,7 +65,7 @@ export type MaskPath = 'T' | 'W' | 'S' | 'O' | 'M' | 'N' | 'Z0' | 'Z1' | 'F' | '
 export const MASK_PATHS: readonly MaskPath[] = ['T', 'W', 'S', 'O', 'M', 'N', 'Z0', 'Z1', 'F', 'P'];
 /** The paths a corpus run takes: P needs the files in hand. */
 export const CORPUS_PATHS: readonly MaskPath[] = ['T', 'W', 'S', 'O', 'M', 'N', 'Z0', 'Z1', 'F'];
-/** The paths where 0.18.0 shows a default community (T masks from the value to the end of the line, O likewise). */
+/** The paths where 0.19.1 shows a default community (T masks from the value to the end of the line, O likewise). */
 export const DEFAULT_PATHS: ReadonlySet<MaskPath> = new Set<MaskPath>(['W', 'S', 'M', 'N', 'Z0', 'Z1', 'F']);
 
 export interface PathCount {
@@ -84,7 +84,7 @@ export interface PathDifference extends Omit<MaskDifference, 'output' | 'kind'> 
   kind: MaskClass | 'unpaired' | 'error';
 }
 
-/** Reveals known at 0.18.0: every listed shape of the family on every listed path. */
+/** Reveals known at 0.19.1: every listed shape of the family on every listed path. */
 export interface MaskException {
   family: MaskFamily;
   /** `PlantedCase.shape` values. */

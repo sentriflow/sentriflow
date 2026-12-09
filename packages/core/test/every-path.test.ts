@@ -4,6 +4,7 @@
 // how it judges a reveal, and that it reads every source line, a CR LF line as the line without its CR.
 
 import { describe, expect, test } from 'bun:test';
+import type { ConfigNode } from '../src';
 import { type CorePath, K1, K2, D1, coreOutputs, expectHiddenEverywhere, lineContextsOf, parsedDocument, revealsIn } from './helpers/every-path';
 
 const PATHS: readonly CorePath[] = ['T', 'W', 'S', 'O', 'L', 'M', 'N', 'Z0', 'Z1'];
@@ -33,7 +34,17 @@ describe('every path', () => {
     expect(Object.keys(outputs).sort()).toEqual([...PATHS].sort());
     expect(outputs.T.split('\n')).toHaveLength(3);
     expect(outputs.L.split('\n')).toHaveLength(3);
-    const contexts = lineContextsOf(parsedDocument('cisco-ios', text));
+    const doc = parsedDocument('cisco-ios', text);
+    // the case reads a line no node starts on: no node of the tree starts on line 1
+    const starts: number[] = [];
+    const visit = (node: ConfigNode): void => {
+      if (node.loc) starts.push(node.loc.startLine);
+      node.children.forEach(visit);
+    };
+    doc.roots.forEach(visit);
+    expect(starts.length).toBeGreaterThan(0);
+    expect(starts).not.toContain(1);
+    const contexts = lineContextsOf(doc);
     expect([...contexts.keys()]).toEqual([0, 1, 2]);
   });
 
