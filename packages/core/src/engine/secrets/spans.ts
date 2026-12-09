@@ -52,6 +52,8 @@ export interface SecretLineContext {
 /** One line being scanned: its tokens and facts worked out once. */
 interface LineScan {
   tokens: readonly Token[];
+  /** The source as written, where a token's spelling can be checked before treating it as syntax. */
+  roleText: string | undefined;
   snmp: boolean | undefined;
   /** The line sits inside a section (`SecretLineContext.nested`). */
   nested: boolean;
@@ -163,30 +165,59 @@ const numericEspKey = (tokens: readonly Token[], cipher: number): number => {
   return /^\d{16,}$/.test(tokens[key]?.word ?? '') && !auth?.quoted && /^(?:md5|sha1)$/.test(auth?.word ?? '') && tokens[key + 2] ? key : -1;
 };
 
-const shortSnmpUser = (tokens: readonly Token[]): boolean =>
-  (tokens[0]?.word === 'snmp-server' || tokens[0]?.word === 'snmpv3') && tokens[1]?.word === 'user';
-
-/** An auth passphrase named `encrypted` followed by a complete short privacy clause. */
-const encryptedAuthKey = (tokens: readonly Token[], auth: number): boolean => {
-  if (!shortSnmpUser(tokens) || tokens[auth]?.word !== 'auth' || !isAlgorithm(tokens[auth + 1]?.word ?? '') || tokens[auth + 2]?.word !== 'encrypted') return false;
-  const privacy = tokens[auth + 3];
-  const algorithm = tokens[auth + 4];
-  if (privacy?.word !== 'priv' || privacy.quoted || !algorithm || algorithm.quoted || !PRIV_ALGORITHMS.has(algorithm.word)) return false;
-  let key = auth + 5;
-  if (algorithm.word === 'aes' && !tokens[key]?.quoted && /^(?:128|192|256)$/.test(tokens[key]?.word ?? '')) key++;
-  const value = tokens[key];
-  return value !== undefined && (value.quoted || value.word !== 'access');
+/** A syntax word has its own unquoted spelling in the source, without lexer normalisation of punctuation. */
+const roleWord = ({ tokens, roleText }: LineScan, i: number): string | undefined => {
+  const token = tokens[i];
+  if (roleText === undefined || !token || token.quoted || token.end - token.start !== token.word.length) return;
+  return asciiLower(roleText.slice(token.start, token.end)) === token.word ? token.word : undefined;
 };
 
-/** The EXOS or SR OS long auth operand followed by its privacy clause. */
-const longSnmpAuth = (tokens: readonly Token[], auth: number, key: number): boolean => {
-  const privacy = tokens[key + 1];
-  if (privacy?.word !== 'privacy' || privacy.quoted || !tokens[key + 2]) return false;
-  if (tokens[0]?.word === 'configure' && tokens[1]?.word === 'snmpv3' && tokens[2]?.word === 'add' && tokens[3]?.word === 'user') {
-    const afterUser = tokens[4]?.word === 'hex' && !tokens[4]?.quoted ? 6 : 5;
-    return auth === (tokens[afterUser]?.word === 'engine-id' ? afterUser + 2 : afterUser);
+const shortSnmpAuth = (scan: LineScan, auth: number): boolean => {
+  if (auth < 3 || roleWord(scan, 1) !== 'user' || roleWord(scan, auth) !== 'auth') return false;
+  const algorithm = roleWord(scan, auth + 1);
+  if (!algorithm || !(AUTH_ALGORITHMS.has(algorithm) || /^sha-?(?:1|224|256|384|512)$/.test(algorithm))) return false;
+  const lead = roleWord(scan, 0);
+  if (lead === 'snmpv3') return auth === 3;
+  if (lead !== 'snmp-server') return false;
+  return auth < 5 || (roleWord(scan, 4) === 'v3' && (auth === 5 || (auth === 6 && roleWord(scan, 5) === 'encrypted')));
+};
+
+/** An auth passphrase named `encrypted` followed by a complete short privacy clause. */
+const encryptedAuthKey = (scan: LineScan, auth: number): boolean => {
+  const { tokens } = scan;
+  if (!shortSnmpAuth(scan, auth) || tokens[auth + 2]?.word !== 'encrypted' || roleWord(scan, auth + 3) !== 'priv') return false;
+  const algorithm = roleWord(scan, auth + 4);
+  if (!algorithm || !PRIV_ALGORITHMS.has(algorithm)) return false;
+  let key = auth + 5;
+  if (algorithm === 'aes' && /^(?:128|192|256)$/.test(roleWord(scan, key) ?? '')) key++;
+  return Boolean(tokens[key]?.word) && roleWord(scan, key) !== 'access';
+};
+
+/** A complete EXOS or SR OS user command with a long auth operand and its own privacy key. */
+const longSnmpAuth = (scan: LineScan, auth: number, key: number): boolean => {
+  const { tokens } = scan;
+  if (roleWord(scan, 0) !== 'configure' || roleWord(scan, auth) !== 'authentication' || !tokens[key]?.word || roleWord(scan, key + 1) !== 'privacy') return false;
+  const algorithm = roleWord(scan, key - 1);
+  if (algorithm !== 'md5' && algorithm !== 'sha') return false;
+  let value = key + 2;
+  if (roleWord(scan, 1) === 'snmpv3' && roleWord(scan, 2) === 'add' && roleWord(scan, 3) === 'user') {
+    const afterUser = roleWord(scan, 4) === 'hex' ? 6 : 5;
+    if (auth !== (roleWord(scan, afterUser) === 'engine-id' ? afterUser + 2 : afterUser) || key !== auth + 2) return false;
+    const privacy = roleWord(scan, value);
+    if (privacy === 'aes') {
+      if (!/^(?:128|192|256)$/.test(roleWord(scan, value + 1) ?? '')) return false;
+      value += 2;
+    } else if (privacy === 'des' || privacy === '3des') value++;
+    if (roleWord(scan, value) === 'hex' || roleWord(scan, value) === 'localized-key') value++;
+    return !!tokens[value]?.word && roleWord(scan, value) !== 'volatile' &&
+      (tokens.length === value + 1 || (tokens.length === value + 2 && roleWord(scan, value + 1) === 'volatile'));
   }
-  return auth === 0 || (auth === 6 && tokens[0]?.word === 'configure' && tokens[1]?.word === 'system' && tokens[2]?.word === 'security' && tokens[3]?.word === 'user' && tokens[5]?.word === 'snmp');
+  // A short child has no user ancestry in this reader, even if the generic context says SNMP.
+  if (auth !== 6 || roleWord(scan, 1) !== 'system' || roleWord(scan, 2) !== 'security' || roleWord(scan, 3) !== 'user' || roleWord(scan, 5) !== 'snmp') return false;
+  if (key !== auth + (roleWord(scan, auth + 1) === 'hash' ? 3 : 2)) return false;
+  const privacy = roleWord(scan, value);
+  if (privacy === 'none') return tokens.length === value + 1;
+  return (privacy === 'des-key' || privacy === 'aes-128-cfb-key') && !!tokens[value + 1]?.word && tokens.length === value + 2;
 };
 
 /** The first algorithm's index in the two positional SNMP user grammars. */
@@ -330,14 +361,14 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     }
   } else if (word === 'encrypted') {
     // EXOS `create account admin NAME encrypted <v>`; not PEM armor (`-----BEGIN ENCRYPTED PRIVATE KEY-----`)
-    if (encryptedAuthKey(tokens, i + 1)) return -1;
+    if (i === 5 && roleWord(scan, i) === 'encrypted' && encryptedAuthKey(scan, i + 1)) return -1;
     if (tokens.some((t) => t.word.includes('-----'))) return -1;
     from = i + 1;
   } else if (word === 'auth') {
     if (!isAlgorithm(nextWord)) return -1;
     from = i + 2;
     v3 = true;
-    if (encryptedAuthKey(tokens, i)) exact = from;
+    if (encryptedAuthKey(scan, i)) exact = from;
   } else if (word === 'priv' || word === 'privacy') {
     // `priv aes 128 <v>`, EXOS `privacy aes 128 hex <v>`; with no algorithm (DES) when an authentication key
     // comes before it: NX-OS `auth md5 <v> priv <v>`, EXOS `authentication md5 <v> privacy [hex] <v>`. A word
@@ -365,7 +396,7 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
       if (tokens[a]?.word === 'hash') a += 1;
       if (!isAlgorithm(tokens[a]?.word ?? '')) return -1;
       from = a + 1;
-      v3 = longSnmpAuth(tokens, i, from);
+      v3 = longSnmpAuth(scan, i, from);
       if (isNumber(tokens[from]?.word ?? '') && from + 1 < tokens.length) from += 1;
     }
   } else if (isModeWord(word)) {
@@ -453,10 +484,10 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   }
   if (!inner && word === 'auth' && exact === from) {
     scan.key = true;
-    const storageFlag = tokens[i - 1];
-    if (storageFlag?.word === 'encrypted' && !storageFlag.quoted) scan.sameSpellingSyntax = storageFlag;
+    if (i === 6) scan.sameSpellingSyntax = tokens[5];
   }
-  if (!inner && v3 && word === 'priv' && shortSnmpUser(tokens) && tokens[v]?.word === 'priv') {
+  if (!inner && v3 && word === 'priv' && tokens[v]?.word === 'priv' && roleWord(scan, i) === 'priv' && PRIV_ALGORITHMS.has(roleWord(scan, i + 1) ?? '') &&
+    (shortSnmpAuth(scan, i - 3) || (/^(?:clear|encrypted|hex)$/.test(roleWord(scan, i - 2) ?? '') && shortSnmpAuth(scan, i - 4)))) {
     scan.key = true;
     const privacy = tokens[i];
     if (privacy && !privacy.quoted) scan.sameSpellingSyntax = privacy;
@@ -675,13 +706,13 @@ export interface ValueStart {
  * Every secret value of a line, in line order: the value of each secret
  * keyword (`snmp-server user U auth sha <v> priv aes <v>` has two).
  */
-export const findValues = (line: string, context: SecretLineContext, firstOnly = false, everyQuote = false, read?: Token[]): { tokens: Token[]; values: ValueStart[] } => {
+export const findValues = (line: string, context: SecretLineContext, firstOnly = false, everyQuote = false, read?: Token[], rawRoles = true): { tokens: Token[]; values: ValueStart[] } => {
   const none = { tokens: [], values: [] };
   if (context.snmp !== true && !SECRET_HINT.test(line)) return none;
   // `read`: the line already split by `tokenize`
   const tokens = read ?? (everyQuote ? tokenizeOpeningEveryQuote(line) : tokenize(line));
   if (tokens.length === 0) return none;
-  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], was: [], rest: false, before: -1, access: false, sameSpellingSyntax: undefined };
+  const scan: LineScan = { tokens, roleText: rawRoles ? line : undefined, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], was: [], rest: false, before: -1, access: false, sameSpellingSyntax: undefined };
   const values: ValueStart[] = [];
   /**
    * A community value (from `at` to the end of its token) that is a default name, and not the index of a
@@ -917,8 +948,6 @@ export interface SecretSpan {
   earlier?: true;
   /** The span is a word of a line password: every piece of it is secret, however short or keyword-like. */
   word?: true;
-  /** The exact range where the credential's spelling is syntax and stays visible in the word projection. */
-  sameSpellingSyntax?: readonly [start: number, end: number];
   /**
    * The span is a word after a value, not where a value starts: a storage word in it (`cipher`, `simple`)
    * is not a secret piece of a message.
@@ -942,6 +971,12 @@ export interface SecretSpan {
    */
   tail?: number;
 }
+
+/** Coordinates for the word projection, outside the public span object. */
+const syntaxBySpan = new WeakMap<SecretSpan, readonly [start: number, end: number]>();
+
+/** Where a credential's spelling is confirmed as syntax. @internal */
+export const sameSpellingSyntax = (span: SecretSpan): readonly [start: number, end: number] | undefined => syntaxBySpan.get(span);
 
 /** The storage word a blob pattern starts with (`ENC <base64>`, `7 <hex>`); it is not part of the secret. */
 const BLOB_STORAGE_WORD = /^(?:ENC|7)\s+/;
@@ -1149,7 +1184,7 @@ const maskStart = (tokens: readonly Token[], values: readonly ValueStart[]): num
  * the first span's `tail` reaches over it, as the word projection hides its words.
  */
 const readingSecrets = (line: string, { text, everyQuote }: Reading, context: SecretLineContext, firstOnly: boolean): ReadingSecrets => {
-  const { tokens, values } = findValues(text, context, firstOnly, everyQuote);
+  const { tokens, values } = findValues(text, context, firstOnly, everyQuote, undefined, text === line);
   const first = values[0];
   if (!first) return { spans: [], from: -1, any: false };
   // every value span starts at `from` or after it
@@ -1185,7 +1220,7 @@ const readingSecrets = (line: string, { text, everyQuote }: Reading, context: Se
       const span: SecretSpan = { start, end, kind };
       if (value?.earlier) span.earlier = true;
       if (value?.word) span.word = true;
-      if (value?.sameSpellingSyntax) span.sameSpellingSyntax = [value.sameSpellingSyntax.start, value.sameSpellingSyntax.end];
+      if (value?.sameSpellingSyntax) syntaxBySpan.set(span, Object.freeze([value.sameSpellingSyntax.start, value.sameSpellingSyntax.end] as const));
       if (!value) span.later = true;
       if (lone) span.lone = true;
       spans.push(span);
@@ -1461,8 +1496,9 @@ const joinSpans = (found: readonly SecretSpan[], values: readonly SecretSpan[]):
     const span: SecretSpan = { start, end, kind };
     if (group.some((s) => s.earlier)) span.earlier = true;
     if (group.some((s) => s.word)) span.word = true;
-    const syntax = group.find((s) => s.sameSpellingSyntax && s.start === start && s.end === end)?.sameSpellingSyntax;
-    if (syntax) span.sameSpellingSyntax = syntax;
+    const source = group.find((s) => s.start === start && s.end === end && syntaxBySpan.has(s));
+    const syntax = source && syntaxBySpan.get(source);
+    if (syntax) syntaxBySpan.set(span, syntax);
     if (group.every((s) => s.later)) span.later = true;
     if (group.some((s) => s.whole)) span.whole = true;
     if (group.some((s) => s.lone)) span.lone = true;
@@ -1706,8 +1742,11 @@ const joinOverlaps = (spans: readonly SecretSpan[]): SecretSpan[] => {
     else delete last.tail;
     if (span.earlier) last.earlier = true;
     if (span.word) last.word = true;
-    if (span.start !== last.start || span.end !== last.end) delete last.sameSpellingSyntax;
-    else if (span.sameSpellingSyntax) last.sameSpellingSyntax = span.sameSpellingSyntax;
+    if (span.start !== last.start || span.end !== last.end) syntaxBySpan.delete(last);
+    else {
+      const syntax = syntaxBySpan.get(span);
+      if (syntax) syntaxBySpan.set(last, syntax);
+    }
     if (span.whole) last.whole = true;
     if (span.lone) last.lone = true;
     if (!span.later) delete last.later;
