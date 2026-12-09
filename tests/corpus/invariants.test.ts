@@ -844,6 +844,9 @@ describe('three more faults', () => {
         expect([keyword, value, maskingAgreement(contexts, lines)]).toEqual([keyword, value, []]);
         const shows = { ...secretMask, maskSecretText: (line: string) => line };
         expect([keyword, value, maskingAgreement(contexts, lines, shows)]).toEqual([keyword, value, ['5 span-without-text']]);
+        // a text masker that masks the first piece only, or the line's first word to its end, shows the rest
+        const firstPiece = { ...secretMask, maskSecretText: (line: string) => line.replace(/(?:public|Example-Sx5056xy)/, mask) };
+        expect([keyword, value, maskingAgreement(contexts, lines, firstPiece)]).toEqual([keyword, value, value.startsWith('public') ? ['5 text-not-to-end'] : []]);
       }
     }
   });
