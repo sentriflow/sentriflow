@@ -146,6 +146,8 @@ describe('a listing glued without separators', () => {
     expect(result.remediation).toBe('Review remote ftp://admin:****; transport input ssh');
     expect(listed([...children, '; description "example note"'], ''))
       .toBe('remote ftp://admin:****; transport input ssh; description "example note"');
+    expect(listed([...children, '; description <phash>example-config-value</phash>'], ''))
+      .toBe('remote ftp://admin:****; transport input ssh; description <phash>****</phash>');
   });
 
   test('a URL password across unchanged ids keeps its host and neighboring text', () => {
@@ -171,6 +173,42 @@ describe('a listing glued without separators', () => {
     }, section);
     expect(result.message).toBe("remote ftp://admin:example'-secret password ****; ****'");
     expect(result.remediation).toBe("Review remote ftp://admin:example'-secret password ****; ****'");
+  });
+
+  test('an opening tag in a split URL keeps a separate XML value masked', () => {
+    const doc = parsedDocument('cisco-ios', [
+      'line vty 0 4',
+      ' remote ftp://admin:example',
+      ' -suffix <phash> password example-other@',
+      ' label example-config-value</phash>',
+    ].join('\n'));
+    const rule: IRule = {
+      ...listing(''),
+      check: (node) => {
+        const [first, second, third] = node.children;
+        if (!first || !second || !third) return [];
+        const message = `${first.id}${second.id} ${third.id}`;
+        return { passed: false, message, remediation: `Review ${message}`, ruleId: 'T-LIST-CHILDREN', nodeId: node.id, level: 'warning', loc: node.loc };
+      },
+    };
+    const results = new RuleEngine().run(doc, [rule]);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.message).toBe('remote ftp://admin:example-suffix <phash>****</phash>');
+    expect(results[0]?.remediation).toBe('Review remote ftp://admin:example-suffix <phash>****</phash>');
+  });
+
+  test('an independent XML value stays masked when a blob was masking an inner tag first', () => {
+    const first = 'remote ftp://admin:example';
+    const second = '-suffix <phash> password example-other@';
+    const section = line('line vty 0 4', 0, [line(first, 1), line(second, 2)]);
+    const index = SecretIndex.of(ConfigDocument.of([section]));
+    const message = first + second + ' label $9$example-cipher<child> example-guard-value</phash>';
+    const result = index.maskResult({
+      passed: false, message, remediation: `Review ${message}`, ruleId: 'T-LIST-CHILDREN',
+      nodeId: section.id, level: 'warning', loc: section.loc,
+    }, section);
+    expect(result.message).toBe('remote ftp://admin:example-suffix <phash>****</phash>');
+    expect(result.remediation).toBe('Review remote ftp://admin:example-suffix <phash>****</phash>');
   });
 
   test('an ENC value starting with base64 punctuation stays masked after its storage id is masked', () => {
@@ -204,5 +242,33 @@ describe('a listing glued without separators', () => {
       const one = run(n);
       return countBuiltinWork(() => one.index.maskResult(one.result, one.section)).work;
     }, 300);
+  });
+
+  test('a split URL followed by independent blobs is masked with linear work', () => {
+    const run = (count: number, repeated: string) => {
+      const prefix = 'remote ftp://admin:example';
+      const suffix = '-suffix two@192.0.2.1 tail';
+      const section = line('line vty 0 4', 0, [line(prefix, 1), line(suffix, 2)]);
+      const index = SecretIndex.of(ConfigDocument.of([section]));
+      const result: RuleResult = {
+        passed: false, message: prefix + suffix + repeated.repeat(count),
+        ruleId: 'T-LIST-CHILDREN', nodeId: section.id, level: 'warning', loc: section.loc,
+      };
+      const mask = () => index.maskResult(result, section);
+      mask();
+      return mask;
+    };
+    const inputs = [
+      { repeated: ' $9$example-variant-key', masked: ' ****', count: 1024 },
+      {
+        repeated: ' ftp://admin:example value@198.51.100.4 $9$example-variant-key <phash>example-xml-value</phash>',
+        masked: ' ftp://admin:****@198.51.100.4 **** <phash>****</phash>',
+        count: 512,
+      },
+    ];
+    for (const { repeated, masked, count } of inputs) {
+      expect(run(3, repeated)().message).toBe('remote ftp://admin:****@192.0.2.1 tail' + masked.repeat(3));
+      expectLinearWork((n) => countBuiltinWork(run(n, repeated)).work, count);
+    }
   });
 });

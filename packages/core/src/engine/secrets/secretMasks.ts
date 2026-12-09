@@ -9,7 +9,8 @@ import type { ConfigNode } from '../../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../../constants';
 import type { RuleResult } from '../../types/IRule';
 import { quotedStrings } from '../../parser/lexLine';
-import { type SecretLineContext, type SecretSpan, addLonePieces, blobSpans, isSeparatorAt, lineSecrets, mayHoldSecret, patternSpans } from './spans';
+import { type SecretLineContext, type SecretSpan, addLonePieces, blobSpans, isSeparatorAt, isXmlSecret, lineSecrets, mayHoldSecret, urlSpans } from './spans';
+import { XML_SECRET } from './keywords';
 import { isXmlText, readContextOf, readIdContextOf } from './contexts';
 import { SECRET_MASK, maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, maskUrls, spanPieces } from './project';
 import { rememberUnmasked } from './results';
@@ -45,12 +46,20 @@ const mayQuote = (text: string, quote: string): boolean => {
 };
 
 /** Text seen by the lexer and by the reader that also pairs adjacent quotes after the URL pass. */
-const quoteReading = (text: string): string => {
-  const view = maskUrls(text);
+const quoteReading = (view: string): string => {
   const first = view.search(/['"]/);
   if (first < 0) return '';
   const last = Math.max(view.lastIndexOf("'"), view.lastIndexOf('"'));
   return JSON.stringify([view.slice(first, last + 1), ...quotedStrings(view).map(({ start, end }) => view.slice(start, end))]);
+};
+
+/** Recognised XML credentials in the text passed to the message's XML reader. */
+const xmlReading = (view: string): string => {
+  const elements: string[] = [];
+  for (const m of view.matchAll(XML_SECRET)) {
+    if (isXmlSecret(m[1] ?? '', m[3] ?? '')) elements.push(m[0]);
+  }
+  return JSON.stringify(elements);
 };
 
 /** The multiplier of the rolling hash `#maskListed` finds ids by. */
@@ -405,10 +414,8 @@ export class SecretMasks {
       edges[at.start] = (edges[at.start] as number) | 2;
     }
     const precise = joinedType7(value, found, edges).map(({ start, end }) => ({ start, end, text: SECRET_MASK }));
-    if (value.includes('://')) {
-      for (const { start, end, kind } of patternSpans(value)) {
-        if (kind === 'url-password' && edges.subarray(start, end + 1).includes(3)) precise.push({ start, end, text: SECRET_MASK });
-      }
+    for (const { start, end } of urlSpans(value)) {
+      if (edges.subarray(start, end + 1).includes(3)) precise.push({ start, end, text: SECRET_MASK });
     }
     for (const at of found) {
       const masked = maskedOf(at.id);
@@ -480,10 +487,19 @@ export class SecretMasks {
       i = j;
     }
     if (!useEdits) return text + value.slice(last);
-    const prior = mayQuote(value, '"') || mayQuote(value, "'") ? applyListingEdits(value, precise.slice(repairs)) : undefined;
+    const quotes = mayQuote(value, '"') || mayQuote(value, "'");
+    const xml = value.includes('</');
+    const prior = quotes || xml ? applyListingEdits(value, precise.slice(repairs)) : undefined;
     const updated = applyListingEdits(value, precise);
-    // A quote inside a repaired range can also delimit an independently masked value.
-    return prior !== undefined && quoteReading(prior) !== quoteReading(updated) ? prior : updated;
+    if (prior === undefined) return updated;
+    // A delimiter inside a repaired range can also identify an independently masked value.
+    const before = maskUrls(prior);
+    const after = maskUrls(updated);
+    if (quotes && quoteReading(before) !== quoteReading(after)) return prior;
+    if (!xml) return updated;
+    if (xmlReading(before) !== xmlReading(after)) return prior;
+    // A blob can mask an inner tag and make an XML value readable on the final pass.
+    return xmlReading(maskMessage(before, NO_PIECES)) !== xmlReading(maskMessage(after, NO_PIECES)) ? prior : updated;
   }
 
   /** `node.id` as `maskSecretText` masks it in the node's context. */

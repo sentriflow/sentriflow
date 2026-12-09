@@ -1164,7 +1164,7 @@ const lineBlobs = (line: string): SecretSpan[] => {
 };
 
 /** Spans of URL passwords (`ftp://user:<pw>@host`). */
-const urlSpans = (line: string): SecretSpan[] => {
+export const urlSpans = (line: string): SecretSpan[] => {
   if (!line.includes('://')) return [];
   const spans: SecretSpan[] = [];
   for (const m of line.matchAll(URL_PASSWORD)) {
