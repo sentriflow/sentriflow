@@ -135,7 +135,9 @@ const PLAY_SHARE_GZIP_BUDGET = 4096;
 // reads each line's secret context from the engine's shared secret index.
 // Raised from 66,000 to 66,200 for 0.19.1 (about 66,058 B measured), as in tests/browser-bundle.test.ts: the finder
 // reads a value spelled like a keyword, a key after an unlisted algorithm or a key number, and Net-SNMP `createUser`.
-const SANITIZE_GZIP_BUDGET = 66_200;
+// Raised from 66,200 to 67,900 (66,058 B measured at 0.19.1), as in tests/browser-bundle.test.ts.
+// Ceiling for the 0.20 masking fixes; lowered to the measured size, rounded up to the next 100 B, once they are merged.
+const SANITIZE_GZIP_BUDGET = 67_900;
 /** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
 const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 

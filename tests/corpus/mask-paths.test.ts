@@ -16,6 +16,7 @@ import {
   maskPathsFails,
   parseExceptions,
   parseMaskPathsArgs,
+  plantedOutputs,
   plantedReveals,
   type MaskPath,
   type PathEngine,
@@ -135,11 +136,11 @@ describe('planted secrets', () => {
     expect(cases).toHaveLength(120);
     const seen = new Set<MaskFamily>(cases.map((c) => c.family));
     for (const family of MASK_FAMILIES) expect(seen.has(family)).toBe(true);
-    expect(MASK_FAMILIES).toHaveLength(19);
+    expect(MASK_FAMILIES).toHaveLength(24);
     for (const c of cases) {
       expect(c.secrets.length).toBeGreaterThan(0);
       for (const s of c.secrets) {
-        expect(s).toMatch(/^Sx[A-Za-z0-9]{9}$/);
+        expect(s).toMatch(/^(?:Sx[A-Za-z0-9]{9}|\d{11})$/);
         expect(c.text).toContain(s);
       }
       if (c.family !== 'wrong-schema-key-value') expect(c.parseAs).toBe(c.vendor);
@@ -151,6 +152,42 @@ describe('planted secrets', () => {
     // a seed gives the same cases
     expect([...plantedCases(19, 30)]).toEqual(cases.slice(0, 30));
   });
+
+  test('every family of this release is planted and every shape is reached within 2,000 cases', () => {
+    const families: readonly MaskFamily[] = ['type-word-before-key', 'community-forms', 'ipsec-and-net-snmp', 'value-over-lines', 'walk-misread'];
+    for (const family of families) expect(MASK_FAMILIES).toContain(family);
+    expect(MIN_CASES_FOR_EVERY_SHAPE).toBeLessThanOrEqual(2000);
+    const pairs = (count: number): Set<string> => new Set([...plantedCases(19, count)].map((c) => `${c.family} ${c.shape}`));
+    // far more rounds than any family has shapes: every pair there is
+    const every = pairs(MASK_FAMILIES.length * 200);
+    const reached = pairs(MIN_CASES_FOR_EVERY_SHAPE);
+    expect([...every].filter((pair) => !reached.has(pair))).toEqual([]);
+    for (const family of families) expect([...reached].some((pair) => pair.startsWith(`${family} `))).toBe(true);
+  });
+
+  test('a number secret is planted whole', () => {
+    const cases = [...plantedCases(19, MIN_CASES_FOR_EVERY_SHAPE)].filter((c) => c.family === 'type-word-before-key' && c.vendor === 'cisco-nxos');
+    expect(cases.length).toBeGreaterThan(0);
+    for (const c of cases) {
+      const numbers = c.secrets.filter((s) => /^\d{11}$/.test(s));
+      expect(numbers).toHaveLength(1);
+      for (const n of numbers) expect(c.text).toContain(n);
+    }
+  });
+
+  test('T, W, S and O cover lines no node starts on', async () => {
+    const engine = await loadPathEngine(ROOT);
+    const cases = [...plantedCases(19, MIN_CASES_FOR_EVERY_SHAPE)].filter(
+      (c) => c.family === 'value-over-lines' && c.vendor === 'paloalto-panos' && c.text.includes('<phash>')
+    );
+    expect(cases.length).toBeGreaterThan(0);
+    for (const c of cases) {
+      const { text } = await plantedOutputs(engine, c, new Set<MaskPath>(['T', 'W', 'S', 'O']));
+      for (const path of ['T', 'W', 'S', 'O'] as const) {
+        expect([path, (text.get(path) ?? '').split('\n').length]).toEqual([path, c.text.split('\n').length]);
+      }
+    }
+  }, 120_000);
 
   test('planted secrets show only where the exceptions say', async () => {
     const paths = MASK_PATHS.filter((p) => p !== 'P');
@@ -193,7 +230,8 @@ describe('planted secrets', () => {
 
   test('a reveal outside the exceptions is reported', async () => {
     const blind = await blindEngine();
-    const cases = [...plantedCases(19, 24)].filter((c) => c.family === 'in-word-quote');
+    // two rounds of the families: two cases of the family
+    const cases = [...plantedCases(19, MASK_FAMILIES.length * 2)].filter((c) => c.family === 'in-word-quote');
     const outcome = await plantedReveals(blind, cases, ['T', 'W'], []);
     expect(outcome.reveals.map((r) => r.path).sort()).toEqual(['T', 'T', 'W', 'W']);
   });

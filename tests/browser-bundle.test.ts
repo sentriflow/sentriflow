@@ -25,6 +25,12 @@ const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), '
 );
 // Owner decision 2026-12-05: raised from 225,000 to leave room for new rules.
 const GZIP_BUDGET = 250_000;
+/** The main browser bundle (241,081 B measured at 0.19.1). */
+// Ceiling for the 0.20 masking fixes; lowered to the measured size, rounded up to the next 100 B, once they are merged.
+const PLAYGROUND_GZIP_CAP = 242_700;
+/** The playground engine worker, a separate bundle (241,668 B measured at 0.19.1). */
+// Ceiling for the 0.20 masking fixes; lowered to the measured size, rounded up to the next 100 B, once they are merged.
+const WORKER_GZIP_CAP = 243_400;
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
 // Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
 // Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions
@@ -53,7 +59,9 @@ const GZIP_BUDGET = 250_000;
 // Raised from 66,000 to 66,200 for 0.19.1 (about 66,058 B measured): a value spelled like a keyword is the value
 // where a value starts, and the finder reads a key after an algorithm the lists do not name, after a key number
 // and on a Net-SNMP `createUser` line.
-const SANITIZE_GZIP_BUDGET = 66_200;
+// Raised from 66,200 to 67,900 (66,058 B measured at 0.19.1).
+// Ceiling for the 0.20 masking fixes; lowered to the measured size, rounded up to the next 100 B, once they are merged.
+const SANITIZE_GZIP_BUDGET = 67_900;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
@@ -111,6 +119,7 @@ describe('browser bundle', () => {
     const { bytes, gzipBytes } = size;
     console.log(`browser bundle: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
     expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
+    expect(gzipBytes).toBeLessThan(PLAYGROUND_GZIP_CAP);
     expectBrowserSafe(readFileSync(outfile, 'utf-8'));
   });
 
@@ -297,6 +306,7 @@ describe('playground engine worker', () => {
     const { bytes, gzipBytes } = size;
     console.log(`engine worker: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
     expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
+    expect(gzipBytes).toBeLessThan(WORKER_GZIP_CAP);
     expectBrowserSafe(readFileSync(workerOutfile, 'utf-8'));
   });
 

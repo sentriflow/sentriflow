@@ -4,7 +4,8 @@
  *
  * Every case is a small configuration of one vendor (`parseAs` is the vendor its text is read as; it
  * differs from `vendor` only in `wrong-schema-key-value`). Its secrets are `Sx` and nine letters and
- * digits from a seeded generator, so a reveal is found by searching the outputs for them; `shown` holds
+ * digits, or eleven digits where a form takes a number, from a seeded generator, so a reveal is found by
+ * searching the outputs for them; `shown` holds
  * the default community names (`public`, `PRIVATE`) that stay visible wherever a masker shows them.
  * The cases go round robin over the families, and within a family over its shapes, so any count of at
  * least the number of families holds every family. Nothing here reads a real configuration.
@@ -29,7 +30,12 @@ export type MaskFamily =
   | 'url-space'
   | 'marker-only'
   | 'keyword-spelled-value'
-  | 'algorithm-word';
+  | 'algorithm-word'
+  | 'type-word-before-key'
+  | 'community-forms'
+  | 'ipsec-and-net-snmp'
+  | 'value-over-lines'
+  | 'walk-misread';
 
 export interface PlantedCase {
   family: MaskFamily;
@@ -46,7 +52,8 @@ export interface PlantedCase {
  * One configuration shape: `{S}` and `{S2}` are secrets, `{N}` a name with a quote inside a word. `{t}` and
  * `{t2}` are the nine characters after `Sx` of `{S}` and `{S2}`, in lower case (the secret's own letters
  * are then lower case): a value in one case, which reads as an option word where nothing says it is a
- * value. A shape that uses one also holds the whole secret, where it is masked.
+ * value. A shape that uses one also holds the whole secret, where it is masked. `{d}` is a secret of
+ * eleven digits, where the form takes a number.
  */
 interface Shape {
   vendor: string;
@@ -358,6 +365,60 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('cumulus-linux', 'createUser -e 0x8000000001020304 u3 SHA-512 {S} AES-256 {S2}'),
     shape('cumulus-linux', 'createUser u4 SHA-224 {t} AES-128 {t2}\ncreateUser u5 SHA-384 {S} AES-192 {S2}'),
   ],
+  // a key after a type, key-id or marker word, and a key spelled like that word; a number after a type number
+  'type-word-before-key': [
+    shape('cisco-ios', 'router isis 1\n lsp-password hmac-md5 clear {t}\nrouter isis 2\n lsp-password hmac-md5 clear {S}'),
+    shape('cisco-ios', 'router isis 1\n interface Gi0/0/0/0\n  hello-password text clear {t}\n  hello-password text clear {S}'),
+    shape('cisco-ios', 'key config-key password-encrypt {t}\nkey config-key password-encrypt {S}'),
+    shape('cisco-ios', 'snmp-server community encrypted {t} RO\nsnmp-server community encrypted {S} RW'),
+    shape('huawei-vrp', 'isis 1\n area-authentication-mode hmac-sha256 key-id 1 plain {t}\n domain-authentication-mode hmac-sha256 key-id 2 cipher {S}'),
+    shape('huawei-vrp', 'interface GigabitEthernet0/0/1\n isis authentication-mode hmac-sha256 key-id 3 plain {t}\n rip authentication-mode md5 usual plain {S}'),
+    shape('huawei-vrp', 'interface GigabitEthernet0/0/2\n rip authentication-mode md5 nonstandard plain {t} 1\n rip authentication-mode md5 rfc2453 cipher {S}'),
+    shape('cisco-nxos', 'feature bgp\nrouter bgp 64500\n  neighbor 192.0.2.2\n    password 3 {d} cipher {S}'),
+  ],
+  // SNMP communities after an index, and IKE keys named by `ike-key`
+  'community-forms': [
+    shape('juniper-junos', 'set snmp v3 snmp-community idx1 community-name {t}\nset snmp v3 snmp-community idx2 community-name {S}'),
+    shape('juniper-junos', 'snmp {\n    v3 {\n        snmp-community idx1 {\n            community-name "{S}";\n        }\n    }\n}'),
+    shape('juniper-junos', 'security {\n    ike {\n        ike-key {S} {\n            pre-shared-key ascii-text {S2};\n        }\n    }\n}'),
+    shape('nokia-sros', 'configure\n    ipsec\n        ike-key {S}\n            pre-shared-key "{S2}"\n        exit\n    exit\nexit'),
+  ],
+  // OSPFv3 IPsec keys after their algorithm, and Net-SNMP users, communities and passphrases
+  'ipsec-and-net-snmp': [
+    shape('cisco-ios', 'interface Gi1\n ipv6 ospf authentication ipsec spi 500 sha1 {t}\ninterface Gi2\n ipv6 ospf authentication ipsec spi 501 sha1 {S}'),
+    shape('cisco-ios', 'interface Gi1\n ospfv3 authentication ipsec spi 502 sha1 {t}\n ospfv3 1 authentication ipsec spi 503 sha1 {S}'),
+    shape('cisco-ios', 'ipv6 router ospf 1\n area 0 authentication ipsec spi 504 sha1 {t}\n area 1 authentication ipsec spi 505 sha1 {S}'),
+    shape('cisco-ios', 'interface Gi1\n ipv6 ospf encryption ipsec spi 506 esp aes-cbc 128 {t} sha1 {S}'),
+    shape('cisco-ios', 'interface Gi1\n ospfv3 encryption ipsec spi 507 esp null sha1 {t}\n ospfv3 encryption ipsec spi 508 esp 3des {S} md5 {S2}'),
+    shape('cisco-nxos', 'interface Ethernet1/1\n  ospfv3 authentication ipsec spi 509 sha1 {t}\n  ospfv3 authentication ipsec spi 510 sha1 {S}'),
+    shape('cumulus-linux', 'createUser u1 SHA {S2} AES-256-C {t}\ncreateUser u2 SHA {S2} AES-192-C {S}'),
+    shape('cumulus-linux', 'createUser u3 SHA-256 {S2} AES256C {t}\ncreateUser u4 MD5 {S2} AES192C {S}'),
+    shape('cumulus-linux', 'trapsess -v 3 -u u1 -a SHA -A {S} -x AES -X {S2} -l authPriv 192.0.2.1\ntrapsess -v 2c -c {S2} 192.0.2.2'),
+    shape('cumulus-linux', 'defAuthPassphrase {S}\ndefPrivPassphrase {S2}\ndefPassphrase {S}'),
+    shape('cumulus-linux', 'rocommunity {S} 192.0.2.0/24\nrwcommunity {S2} default\nrocommunity6 {S} 2001:db8::/32\ntrapcommunity {S2}'),
+    shape('cumulus-linux', 'com2sec local default {S}\ncom2sec -Cn ctx1 mynet 192.0.2.0/24 {S2}'),
+  ],
+  // a secret value that runs on over lines: a quote open over a line end, a `\` at the end of a line, XML
+  // element text on lines of its own
+  'value-over-lines': [
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret "{S2}\n{S}"; port 1812;\n        }\n    }\n}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret "{S2}\n<b>x</b>"; secret "{S}";\n        }\n    }\n}'),
+    shape('nokia-sros', 'configure\n    system\n        security\n            snmp\n                community "{S2}\n{S}" r version both\n            exit\n        exit\n    exit\nexit'),
+    shape('mikrotik-routeros', '/user add name=u password={S2}\\\n    {S} group=full'),
+    shape('mikrotik-routeros', '/user add name=u password={S2}\\\r\n    {S} group=full'),
+    shape('paloalto-panos', '<config>\n  <mgt-config>\n    <users>\n      <entry name="admin">\n        <phash>\n{S}\n        </phash>\n      </entry>\n    </users>\n  </mgt-config>\n</config>'),
+    shape('paloalto-panos', '<entry name="g"><authentication><pre-shared-key><key>\n{S}\n</key></pre-shared-key></authentication></entry>'),
+  ],
+  // statements the secret walk misreads: a Junos community with a key below it, a bare secret keyword
+  // after an annotation, and one inside a deactivated block
+  'walk-misread': [
+    shape('juniper-junos', 'community {S} {\n    authentication-key {S2};\n}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            inactive: secret {\n                {S};\n            }\n        }\n    }\n}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            replace: secret {\n                {S};\n            }\n        }\n    }\n}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            protect: secret {\n                {S};\n            }\n        }\n    }\n}'),
+    // the active `version` statement gives every path an output
+    shape('juniper-junos', 'version 1.0;\ninactive: system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                {S};\n            }\n        }\n    }\n}'),
+  ],
 };
 
 /**
@@ -387,6 +448,10 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
  *   named like its keyword in an SNMP section, and a value only the node id reads (after a Unicode line
  *   separator). Words after a value that read as options, and values only a reading in context, alone or
  *   of the node id finds, show on the line paths at every version; the SARIF fingerprint hides them.
+ * - `banner-brace-quote`: VyOS banner text in the brace layout holding a quoted word before more text.
+ *   The text is free text, shown on the line paths; the sanitiser's default mode replaces all of it.
+ * - `identity-padding`: a RouterOS user name and another name ending in base64 padding (`==`). Names are
+ *   identities, not secrets; the sanitiser replaces each the same way wherever it stands.
  */
 const DIFFERENTIAL_SHAPES: ReadonlyArray<readonly [family: string, shape: Shape]> = [
   ['url-in-value', shape('mikrotik-routeros', '/tool fetch password=ftp://u:{S}@h/ comment={S}')],
@@ -413,6 +478,9 @@ const DIFFERENTIAL_SHAPES: ReadonlyArray<readonly [family: string, shape: Shape]
   ['indented-top-level', shape('aruba-aosswitch', 'local-engine\n community public\n    password {S} {t}')],
   ['community-named-community', shape('juniper-junos', 'snmp {\n    community community "{S}" {\n        authorization read-only;\n    }\n}')],
   ['id-only-value', shape('cisco-nxos', 'line console\npassword {S}\nexec-timeout 5\nsnmp-server user ops network-admin auth md5 \u2028 {t} priv {t2} localizedkey\nsnmp-server user u2 network-admin auth md5 {S2}')],
+  ['banner-brace-quote', shape('vyos', 'system {\n    login {\n        banner {\n            pre-login "Hello "NOC" {S} ext {t}"\n        }\n    }\n}')],
+  ['banner-brace-quote', shape('vyos', 'system {\n    login {\n        banner {\n            post-login "Hello "NOC" {S} ext {t}"\n        }\n    }\n}')],
+  ['identity-padding', shape('mikrotik-routeros', '/user add name={t}== group=full\n/system logging action add name=x remote={t}==')],
 ];
 
 /** `count` differential-only cases from `seed`, round robin over their shapes: the family, the text and the vendor it is read as. */
@@ -457,6 +525,13 @@ const secretFrom = (random: () => number): string => {
   return out;
 };
 
+/** Eleven digits. */
+const numberFrom = (random: () => number): string => {
+  let out = '';
+  for (let i = 0; i < 11; i++) out += String(Math.floor(random() * 10));
+  return out;
+};
+
 /** Whether `word` stands in `text` as a whole word (between characters that are not letters, digits, `_` or `-`). */
 export const hasWord = (text: string, word: string): boolean => {
   let at = text.indexOf(word);
@@ -489,9 +564,15 @@ export function* plantedCases(seed: number, count: number): Generator<PlantedCas
     const first = oneCase(secretFrom(random), '{t}');
     const second = oneCase(secretFrom(random), '{t2}');
     const name = QUOTE_NAMES[Math.floor(random() * QUOTE_NAMES.length)] ?? QUOTE_NAMES[0] ?? 'x';
+    // drawn only for a shape that takes a number, so the other shapes draw as before
+    const number = chosen.text.includes('{d}') ? numberFrom(random) : '';
     const secrets: string[] = [];
     const text = `${chosen.text
       .replaceAll('{N}', name)
+      .replaceAll('{d}', () => {
+        if (!secrets.includes(number)) secrets.push(number);
+        return number;
+      })
       .replaceAll('{t2}', second.slice(2))
       .replaceAll('{t}', first.slice(2))
       .replaceAll('{S2}', () => {

@@ -7,8 +7,9 @@
  *   bun scripts/corpus/mask-paths.ts [--root <checkout>] --planted <n> [--seed <n>] [--paths ...] [--json <file>]
  *
  * The paths, each one way a secret leaves the engine:
- *   T   `maskSecretText` of each line a node starts on, in the context the engine's tree gives it (SNMP section,
- *       nested, all part of another secret's value)
+ *   T   `maskSecretText` of every source line (split at `\n`, a trailing `\r` dropped), in the context the engine's
+ *       tree gives the line (SNMP section, nested, all part of another secret's value); a line no node starts
+ *       on is read with no context
  *   W   `maskSecretWords` of the same lines
  *   S   the same lines with the spans of `secretSpans` masked
  *   O   the same lines masked from `secretValueOffset` to their end
@@ -213,8 +214,10 @@ interface LineOutputs {
 type Finding = { ruleId: string; message: string; loc?: { startLine: number } };
 
 interface FileOutputs {
-  /** Per 0-based line a node starts on. */
+  /** Per 0-based source line, every line of the text. */
   lines: Map<number, LineOutputs>;
+  /** How many lines the engine's context walk gave: none means the walk read nothing. */
+  walked: number;
   results: RuleResult[];
   /** Per sanitiser mode, the output lines; null when it threw. */
   Z0: string[] | null;
@@ -333,16 +336,18 @@ async function fileOutputs(
   probes: readonly IRule[] = PROBE_RULES
 ): Promise<FileOutputs> {
   const parsed = parseFile(engine, file.vendor, file.text);
-  const out: FileOutputs = { lines: new Map(), results: [], Z0: null, Z1: null, F: new Map(), sarif: '', sarifFailed: false };
+  const out: FileOutputs = { lines: new Map(), walked: 0, results: [], Z0: null, Z1: null, F: new Map(), sarif: '', sarifFailed: false };
   if (paths.has('T') || paths.has('W') || paths.has('S') || paths.has('O')) {
-    const lines = textLines(file.text);
     const contexts = engine.secretMask.lineSecretContexts(parsed.ast);
     const nested = engine.secretMask.nestedSecretLines(parsed.ast);
-    for (const [index, scope] of contexts) {
-      const line = lines[index];
-      // a line that is all part of another secret's value (below a bare secret keyword) is read as one
-      if (line !== undefined) out.lines.set(index, lineOutputs(engine, line, { snmp: scope.snmp, nested: nested.has(index), ...(scope.whole ? { whole: true } : {}) }));
-    }
+    out.walked = contexts.size;
+    textLines(file.text).forEach((line, index) => {
+      const scope = contexts.get(index);
+      // a line that is all part of another secret's value (below a bare secret keyword) is read as one;
+      // a line no node starts on has no context
+      const context = scope ? { snmp: scope.snmp, nested: nested.has(index), ...(scope.whole ? { whole: true } : {}) } : {};
+      out.lines.set(index, lineOutputs(engine, line, context));
+    });
   }
   if ((paths.has('M') || paths.has('N') || paths.has('F')) && !parsed.crashed) {
     // the product pipeline (scan, vendor given, suppressions off), as full-results.ts --via scan
@@ -402,7 +407,7 @@ const failedOn = (out: FileOutputs, path: MaskPath): boolean => {
     case 'W':
     case 'S':
     case 'O':
-      return out.lines.size === 0;
+      return out.lines.size === 0 || out.walked === 0;
     case 'M':
     case 'N':
       return out.results.length === 0;
@@ -651,7 +656,7 @@ const runsOf = (secret: string): string[] => {
 };
 
 /** Every output of one engine on one planted case, per path, and the paths that gave none. */
-async function plantedOutputs(engine: PathEngine, c: PlantedCase, paths: ReadonlySet<MaskPath>): Promise<{ text: Map<MaskPath, string>; failed: MaskPath[] }> {
+export async function plantedOutputs(engine: PathEngine, c: PlantedCase, paths: ReadonlySet<MaskPath>): Promise<{ text: Map<MaskPath, string>; failed: MaskPath[] }> {
   const file: PathFile = { key: 'planted', vendor: c.parseAs, text: c.text };
   // the children probe shows every section's children, a known gap of section messages: it runs on that family's cases only
   const probes = c.family === 'section-lists-children' ? PROBE_RULES : PROBE_RULES.filter((r) => r.id !== 'MASK-PROBE-CHILDREN');
