@@ -597,7 +597,7 @@ export class IncrementalParser {
       const kind = blockKindOf(vendor, section.id);
       if (!anyKindDiffers && sliceKinds.has(kind) === documentKinds.has(kind)) return true;
       // A free-text block never holds the lines after it
-      if (section.loc.endLine !== section.loc.startLine) return true;
+      if (section.block !== undefined) return true;
       if (section.children.length > 0) return false;
       // An indented section without children ends at the next line not
       // indented deeper, whatever the kinds
@@ -640,26 +640,33 @@ export class IncrementalParser {
   }
 
   /**
-   * `lines`, the first of which is line `offset`, with the text of each
-   * free-text block among `nodes` and their descendants blanked: the lines
-   * after the first of a node over several lines, other than a virtual root
-   * (a banner, see VendorSchema.opaqueBlocks). The parser reads no statement
-   * there, so for indentedKindCounts these lines are not configuration, as
-   * the parser does not count them.
+   * `lines`, the first of which is line `offset`, with the lines after the
+   * first of each node among `nodes` and their descendants that records them
+   * blanked: the text of a free-text block (ConfigNode.block) up to
+   * `loc.endLine`, and the lines a statement joined from several lines
+   * continues on, up to `lastLine`. The parser reads no statement there, so
+   * for indentedKindCounts these lines are not configuration, as the parser
+   * does not count them. A guessed text is also read as statements: only its
+   * lines that no node starts on are blanked.
    */
   private statementLines(lines: readonly string[], nodes: readonly ConfigNode[], offset: number): string[] {
     const out = [...lines];
-    const blank = (list: readonly ConfigNode[]): void => {
+    const starts = new Set<number>();
+    const records: Array<[ConfigNode, number]> = [];
+    const visit = (list: readonly ConfigNode[]): void => {
       for (const node of list) {
-        if (node.type !== 'virtual_root') {
-          for (let line = node.loc.startLine + 1; line <= node.loc.endLine && line - offset < out.length; line++) {
-            out[line - offset] = '';
-          }
-        }
-        blank(node.children);
+        starts.add(node.loc.startLine);
+        const last = node.block ? node.loc.endLine : node.lastLine;
+        if (last !== undefined) records.push([node, last]);
+        visit(node.children);
       }
     };
-    blank(nodes);
+    visit(nodes);
+    for (const [node, last] of records) {
+      for (let line = node.loc.startLine + 1; line <= last && line - offset < out.length; line++) {
+        if (!node.block?.guessed || !starts.has(line)) out[line - offset] = '';
+      }
+    }
     return out;
   }
 
