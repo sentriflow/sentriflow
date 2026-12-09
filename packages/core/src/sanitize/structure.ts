@@ -60,7 +60,7 @@ const compactBannerLine = (node: ConfigNode, parents: readonly string[], vendor:
         scoped.bodies.push(body);
         return scoped;
       }
-    } else if (scoped && node.type !== 'comment' && node.children.length === 0 &&
+    } else if (scoped && node.type !== 'comment' &&
         parents.length === 1 && parents[0] === 'system' && head.text === 'host-name' &&
         node.words.length === 2 && !scoped.host && isPlainHostname(raw.slice(last.start, last.end)) &&
         /^\s*(?:[;}]|$)/.test(raw.slice(last.end))) {

@@ -203,6 +203,13 @@ describe('bounded kept configuration text', () => {
     }
   });
 
+  test('a hostname-shaped brace block retains the existing masking of its values', () => {
+    const config = `system { login { banner { pre-login "Greeting "NOC" password ${K1}"; } } host-name example-router { description "example user data"; } }`;
+    const legacy = 'system { login { banner { pre-login "Greeting "NOC" password sfsecret-1"; } } sfsecret-2 sfsecret-3 { sfsecret-4 ';
+    expect(sanitised('vyos', config, false)).toBe(legacy + '"sftext-1"; } }');
+    expect(sanitised('vyos', config, true)).toBe(legacy + '"sfsecret-5"; } }');
+  });
+
   test('compact message words outside the login banner scope are ordinary text', () => {
     const junos = 'interfaces { ge-0/0/0 { message "Operator display example"; } }';
     const vyos = 'interfaces { ethernet eth0 { banner { pre-login "Operator display example"; } } }';
