@@ -143,6 +143,8 @@ describe('the words these readings add, used as the value itself', () => {
       ['v3 auth', 'cisco-ios', (w) => `snmp-server user u g v3 auth sha ${w} priv aes 128 ${K2}`, (w) => ` ${w} priv`],
       ['v3 priv', 'cisco-ios', (w) => `snmp-server user u g v3 auth sha ${K1} priv aes 128 ${w}`, (w) => `128 ${w}`],
       ['nxos v3 priv', 'cisco-nxos', (w) => `snmp-server user u1 network-admin auth md5 ${K1} priv ${w}`, (w) => `priv ${w}`],
+      ['nxos priv localizedkey', 'cisco-nxos', (w) => `snmp-server user u1 network-admin auth md5 ${K2} priv ${w} localizedkey`, (w) => `priv ${w} `],
+      ['exos privacy volatile', 'extreme-exos', (w) => `configure snmpv3 add user u1 authentication md5 ${K2} privacy ${w} volatile`, (w) => `privacy ${w} `],
       ['community', 'cisco-ios', (w) => `snmp-server community ${w} RO`, (w) => ` ${w} RO`],
       ['ipsec', 'cisco-ios', (w) => `interface Gi1\n ipv6 ospf authentication ipsec spi 500 sha1 ${w}`, (w) => `sha1 ${w}`],
       ['esp', 'cisco-ios', (w) => `interface Gi1\n ipv6 ospf encryption ipsec spi 506 esp aes-cbc 128 ${w} sha1 ${K1}`, (w) => `128 ${w} `],
@@ -194,7 +196,8 @@ const READINGS: ReadonlyArray<readonly [string, string, (words: string) => strin
   ['createUser AES-256-C', 'cumulus-linux', (w) => `createUser u1 SHA example-auth-key AES-256-C ${w}`, NOT_T_O_N],
   ['createUser AES192C', 'cumulus-linux', (w) => `createUser -e 0x8000 u1 SHA-256 example-auth-key AES192C ${w}`, NOT_T_O_N],
   ['voss aes256c', 'cisco-ios', (w) => `snmp-server user u1 sha example-auth-key aes256c ${w}`, NOT_T_O_N],
-  ['priv aes256c', 'cisco-ios', (w) => `snmp-server user u g v3 auth sha example-auth-key priv aes256c ${w}`, NOT_T_O_N],
+  ['priv aes256c, the key', 'cisco-ios', (w) => `snmp-server user u g v3 auth sha example-auth-key priv aes256c ${w}`, NOT_T_O_N],
+  ['nxos priv AES-256-C, the key', 'cisco-nxos', (w) => `snmp-server user u1 network-admin auth md5 example-auth-key priv AES-256-C ${w}`, NOT_T_O_N],
   ['auth aes256c', 'cisco-ios', (w) => `snmp-server user u g v3 auth aes256c ${w}`, PATHS],
   ['authentication aes-256-c', 'extreme-exos', (w) => `configure snmpv3 add user u1 authentication aes-256-c ${w}`, PATHS],
   ['trapsess -A', 'cumulus-linux', (w) => `trapsess -v 3 -u u1 -a SHA -A ${w}`, PATHS],
@@ -210,12 +213,29 @@ const READINGS: ReadonlyArray<readonly [string, string, (words: string) => strin
   ['com2sec -Cn', 'cumulus-linux', (w) => `com2sec -Cn ctx1 ${w}`, PATHS],
   ['inactive ike-key', 'juniper-junos', (w) => `security {\n    ike {\n        inactive: ike-key ${w};\n    }\n}`, ['T', 'W', 'S', 'O', 'L', 'Z0', 'Z1']],
   ['replace community-name', 'juniper-junos', (w) => `snmp {\n    v3 {\n        snmp-community idx1 {\n            replace: community-name ${w};\n        }\n    }\n}`, PATHS],
+  ['protect community-name', 'juniper-junos', (w) => `snmp {\n    v3 {\n        snmp-community idx1 {\n            protect: community-name ${w};\n        }\n    }\n}`, PATHS],
+  ['inactive rocommunity', 'juniper-junos', (w) => `snmp {\n    v3 {\n        snmp-community idx1 {\n            inactive: rocommunity ${w};\n        }\n    }\n}`, PATHS],
 ];
 
 describe('a keyword written after the words these readings know', () => {
   test('keeps its value masked wherever 0.19.1 masks it', () => {
     // a word that starts a value of its own: the key after it is masked on every path
-    const starters = [...listedKeywords(), 'key', 'snmp-community', 'auth md5', 'auth sha', 'priv des', 'authentication md5'];
+    // and a word spelled like a keyword, read before as that keyword with the key as its value
+    const starters = [
+      ...listedKeywords(),
+      'key',
+      'snmp-community',
+      'auth md5',
+      'auth sha',
+      'priv des',
+      'authentication md5',
+      'authentication-key',
+      'pre-shared-key',
+      'tacacs-secret',
+      'example-my-secret',
+      'my-password',
+      'Auth-Key',
+    ];
     expect(starters.length).toBeGreaterThan(50);
     const others = ['community', '7', '0', '128', 'cipher', 'plain', 'hex', 'clear', 'level 1', 'md5', 'sha1', 'aes 128', ...ADDED, '-A', '-X', '-c'];
     const found: string[] = [];
@@ -229,4 +249,46 @@ describe('a keyword written after the words these readings know', () => {
     }
     expect(found).toEqual([]);
   }, 60_000);
+});
+
+describe('readings that give way to the earlier one', () => {
+  test('a community spelled like a keyword keeps the word after it masked', () => {
+    for (const text of [
+      `rocommunity authentication-key ${K1}`,
+      `rwcommunity6 pre-shared-key ${K1}`,
+      `trapcommunity example-my-secret ${K1}`,
+      `rocommunity my-password ${K1} 192.0.2.0/24`,
+      `rwcommunity Auth-Key ${K1}`,
+    ]) {
+      expectHiddenEverywhere('cumulus-linux', text, [K1]);
+    }
+    for (const line of ['protect: community-name authentication-key', 'inactive: community-name tacacs-secret', 'replace: community-name authentication-key', 'inactive: rocommunity pre-shared-key']) {
+      expectHiddenEverywhere('juniper-junos', `snmp {\n    v3 {\n        snmp-community idx1 {\n            ${line} ${K1};\n        }\n    }\n}`, [K1]);
+    }
+  });
+
+  test('an AES-C spelling after priv or privacy is the key', () => {
+    expectHiddenEverywhere('cisco-nxos', `snmp-server user u1 network-admin auth md5 ${K2} priv AES-256-C localizedkey`, [K2, 'AES-256-C']);
+    expectHiddenEverywhere('cisco-nxos', `snmp-server user u1 network-admin auth md5 ${K2} priv AES-256-C engineID 00:00:00:63:00:01`, [K2, 'AES-256-C']);
+    expectHiddenEverywhere('extreme-exos', `configure snmpv3 add user u1 authentication md5 ${K2} privacy AES-256-C volatile`, [K2, 'AES-256-C']);
+    expectHiddenEverywhere('extreme-exos', `configure snmpv3 add user u1 authentication md5 ${K2} privacy aes256c volatile`, [K2, 'aes256c']);
+    expect(isAlgorithm('aes128c')).toBe(false);
+  });
+
+  test('only a trapsess option value is one word', () => {
+    expectHiddenEverywhere('cumulus-linux', `trapsess -v 3 -u secret ${K2} Example-Second9 -a SHA 192.0.2.1`, [K2, 'Example-Second9']);
+    expectHiddenEverywhere('cumulus-linux', `trapsess -v 3 -u u1 -a SHA -A ${K1} 192.0.2.1 password ${K2} Example-Second9`, [K1, K2, 'Example-Second9']);
+    // a passphrase spelled like a keyword: the options after it stay masked on S and in the sanitised text, as at 0.19.1
+    for (const word of ['password', 'secret']) {
+      const outputs = coreOutputs('cumulus-linux', `trapsess -v 3 -u u1 -a SHA -A ${word} -x AES -X ${K2} 192.0.2.1`);
+      for (const path of ['S', 'Z0', 'Z1'] as const) expect([word, path, outputs[path].includes('-X')]).toEqual([word, path, false]);
+      expect(revealsIn(outputs, [K2])).toEqual([]);
+    }
+  });
+
+  test('a number before an AES-C spelling stays a value', () => {
+    const outputs = coreOutputs('cumulus-linux', `createUser u1 SHA 500 AES-256-C ${K1}`);
+    for (const path of ['S', 'Z0', 'Z1'] as const) expect([path, outputs[path].split(' ').includes('500')]).toEqual([path, false]);
+    expect(revealsIn(outputs, [K1])).toEqual([]);
+  });
 });

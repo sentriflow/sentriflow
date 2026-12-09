@@ -188,7 +188,7 @@ export const isAlgorithm = (w: string): boolean =>
   AUTH_ALGORITHMS.has(w) || PRIV_ALGORITHMS.has(w) || /^(?:md5|sha|sm3|3?des|aes)[\d-]*$/.test(w) || isAesC(w);
 
 /** Net-SNMP `AES-192-C`, `AES-256-C`, `AES192C`, `AES256C`: privacy algorithms the spelling above does not name. */
-export const isAesC = (w: string): boolean => /^aes-?(?:128|192|256)-?c$/.test(w);
+export const isAesC = (w: string): boolean => /^aes-?(?:192|256)-?c$/.test(w);
 
 /**
  * Storage type and algorithm words that may sit between a keyword and its
