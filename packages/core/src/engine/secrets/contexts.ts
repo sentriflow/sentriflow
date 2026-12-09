@@ -109,36 +109,3 @@ export const isWholeLine = (scopes: Iterable<NodeScope | undefined>): boolean =>
   }
   return all;
 };
-
-/**
- * Per 0-based source line: whether it sits in an SNMP section, and whether
- * the whole line is a secret value (below a bare secret keyword). A line is
- * keyed by the nodes that start on it; when several do (a one-line brace
- * document, SR OS lines cut into nodes), it is in an SNMP section when any of
- * them is, and a whole secret value as `isWholeLine` reads it.
- */
-export const lineSecretContexts = (nodes: readonly ConfigNode[]): Map<number, { snmp: boolean; whole: boolean }> => {
-  const lines = new Map<number, NodeScope[]>();
-  walkSecretScopes(nodes, (node, scope) => {
-    if (node.type === 'virtual_root' || !node.loc) return;
-    const at = lines.get(node.loc.startLine);
-    if (at) at.push(scope);
-    else lines.set(node.loc.startLine, [scope]);
-  });
-  const out = new Map<number, { snmp: boolean; whole: boolean }>();
-  for (const [line, scopes] of lines) out.set(line, { snmp: scopes.some((s) => s.snmp), whole: isWholeLine(scopes) });
-  return out;
-};
-
-/**
- * The 0-based source lines that sit inside a section (`SecretLineContext.nested`): a line is nested when
- * any node that starts on it is. A view of the same walk as the secret index (`secretIndex.ts`), which
- * also reads a top-level statement whose level is a guess as nested; the config sanitiser reads the index.
- */
-export const nestedSecretLines = (nodes: readonly ConfigNode[]): Set<number> => {
-  const lines = new Set<number>();
-  walkSecretScopes(nodes, (node, scope) => {
-    if (node.type !== 'virtual_root' && node.loc && scope.nested) lines.add(node.loc.startLine);
-  });
-  return lines;
-};

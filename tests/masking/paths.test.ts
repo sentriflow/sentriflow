@@ -9,10 +9,10 @@
 // wherever the maskers show it.
 
 import { describe, expect, test } from 'bun:test';
-import { ConfigDocument, RuleEngine, SchemaAwareParser, getVendor, sanitizeConfig, type IRule, type RuleResult } from '../../packages/core/src/index';
+import { ConfigDocument, RuleEngine, SchemaAwareParser, getVendor, sanitizeConfig, type IRule, type RuleResult, type SecretLineContext } from '../../packages/core/src/index';
 import { secretSpans } from '../../packages/core/src/engine/secrets/spans';
-import { lineSecretContexts, nestedSecretLines } from '../../packages/core/src/engine/secrets/contexts';
 import { SECRET_MASK, maskSecretText, maskSecretWords, secretValueOffset } from '../../packages/core/src/engine/secrets/project';
+import { lineContextsOf, parsedDocument } from '../../packages/core/test/helpers/every-path';
 import { getRulesByVendor } from '../../packages/rules-default/src/index';
 import { buildMultiFileSarif, maskedLinesOf, sarifHashInput } from '../../packages/cli/src/sarif';
 import { scanConfig } from '../../scripts/browser-entry';
@@ -36,7 +36,7 @@ const ECHO: IRule = {
 const runsOf = (secrets: readonly string[]): string[] =>
   secrets.flatMap((s) => Array.from({ length: s.length - 8 }, (_, i) => s.slice(i, i + 9)));
 
-const spansMasked = (line: string, context: { snmp: boolean; nested: boolean; whole?: boolean }): string => {
+const spansMasked = (line: string, context: SecretLineContext): string => {
   let out = '';
   let at = 0;
   for (const span of secretSpans(line, context)) {
@@ -50,13 +50,12 @@ const spansMasked = (line: string, context: { snmp: boolean; nested: boolean; wh
 function outputs(c: PlantedCase): Record<string, string> {
   const nodes = new SchemaAwareParser({ vendor: getVendor(c.parseAs) }).parse(c.text);
   const lines = c.text.split('\n');
-  const scopes = lineSecretContexts(nodes);
-  const nested = nestedSecretLines(nodes);
+  // every source line, in the context the secret index gives it
+  const indexed = parsedDocument(c.parseAs, c.text);
   const masked: Record<'T' | 'W' | 'S' | 'O', string[]> = { T: [], W: [], S: [], O: [] };
-  for (const [index, scope] of scopes) {
-    const line = lines[index];
+  for (const [number, context] of lineContextsOf(indexed)) {
+    const line = lines[number - indexed.startLine];
     if (line === undefined) continue;
-    const context = { snmp: scope.snmp, nested: nested.has(index), ...(scope.whole ? { whole: true } : {}) };
     const offset = secretValueOffset(line, context);
     masked.T.push(maskSecretText(line, context));
     masked.W.push(maskSecretWords(line, context));

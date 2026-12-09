@@ -12,10 +12,10 @@ import { Glob } from 'bun';
 import { RuleEngine, SchemaAwareParser, getVendor, isValidVendor, sanitizeConfig, type IRule } from '../src';
 import type { SecretLineContext } from '../src';
 import { EVERY_QUOTE_READING, LEXER_READING, type SecretSpan, secretSpans } from '../src/engine/secrets/spans';
-import { lineSecretContexts, nestedSecretLines } from '../src/engine/secrets/contexts';
 import { SECRET_MASK, maskMessage, maskPieces, maskSecretText, maskSecretWords, secretValueOffset, spanPieces } from '../src/engine/secrets/project';
 import { STORAGE_WORDS, isKeyword } from '../src/engine/secrets/keywords';
 import { plantedCases } from '../../../scripts/corpus/mask-cases';
+import { lineContextsOf, parsedDocument } from './helpers/every-path';
 
 const SECRETS = join(import.meta.dir, '..', 'src', 'engine', 'secrets');
 const FIXTURES = join(import.meta.dir, 'fixtures');
@@ -29,16 +29,15 @@ interface Line {
   context: SecretLineContext;
 }
 
-/** Each line a node starts on, with the context its tree gives it. */
+/** Every source line, with the context the secret index gives it. */
 const linesOf = (where: string, vendor: string, text: string): Line[] => {
-  const nodes = new SchemaAwareParser({ vendor: getVendor(vendor) }).parse(text);
+  const doc = parsedDocument(vendor, text);
   const lines = text.split('\n').map((l) => l.replace(/\r$/, ''));
-  const nested = nestedSecretLines(nodes);
   const out: Line[] = [];
-  for (const [index, scope] of lineSecretContexts(nodes)) {
+  for (const [number, context] of lineContextsOf(doc)) {
+    const index = number - doc.startLine;
     const line = lines[index];
     if (line === undefined) continue;
-    const context: SecretLineContext = { snmp: scope.snmp, nested: nested.has(index), ...(scope.whole ? { whole: true } : {}) };
     out.push({ where: `${where}:${index + 1}`, line, context });
   }
   return out;
