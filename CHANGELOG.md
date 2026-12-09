@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-09
+
 ### Breaking
 
 - `@sentriflow/core`, `@sentriflow/cli`: Findings, masked text and the sanitiser mask more words that are secrets in context; SARIF `primaryLocationLineHash` values change on those lines (0 of 51,124 failed results on the test corpus).
