@@ -105,6 +105,8 @@ export interface Structure {
    * counts as inside one when it is indented (`SecretLineContext.nested`).
    */
   context: (line: number) => SecretLineContext;
+  /** End of the raw deactivation prefix, including its indentation and one required separator. */
+  deactivationEnd?: (line: number) => number | undefined;
   opaque: Map<number, OpaqueLine>;
   /** Bare text ranges located by the XML document reader, when scoped banner fields exist. */
   xmlBanners?: ReadonlyMap<number, readonly Span[]>;
@@ -181,6 +183,12 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
   };
   const structure: Structure = { parents: new Map(), context, opaque: new Map(), xml: doc.inputFormat === 'xml' };
   const braceVendor = doc.inputFormat === 'brace' ? doc.vendor?.id : undefined;
+  if (braceVendor === 'juniper-junos' && doc.inactive.length > 0) {
+    structure.deactivationEnd = (line) => {
+      const marker = index.deactivationMarker(line);
+      return marker ? marker[1] + 1 : undefined;
+    };
+  }
   let braceBanners: Map<number, BraceBannerLine> | undefined;
   let braceContinuations: Map<number, { open: number; close: number }> | undefined;
   const walk = (list: readonly ConfigNode[], parents: readonly string[]): void => {

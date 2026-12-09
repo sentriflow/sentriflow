@@ -31,13 +31,14 @@ export interface Collected {
 export interface Analysis {
   /** Per line: the claims of rules 1 to 4, not overlapping. */
   claims: (readonly Claim[] | undefined)[];
-  /** Lines longer than MAX_LINE_LENGTH: replaced whole, not scanned. */
+  /** Lines longer than MAX_LINE_LENGTH: replaced without scanning. */
   long: ReadonlySet<number>;
   canon: ReadonlyMap<string, Collected>;
   /** Additional values from kept text, admitted after the rewriter knows the existing aliases. */
   keptCanon?: ReadonlyMap<string, Collected>;
   /** Words that stand as configuration: the first token of each statement and the word that names each value. */
   configWords: ReadonlySet<string>;
+  deactivationEnd?: Structure['deactivationEnd'];
 }
 
 /**
@@ -416,7 +417,7 @@ export class Analyser {
       for (const [value, known] of second.#keptCanon) if (!keptCanon.has(value)) keptCanon.set(value, known);
     }
     for (const found of words) if (!others.has(found)) words.delete(found);
-    return { claims: joined, long: first.#long, canon, keptCanon, configWords: words };
+    return { claims: joined, long: first.#long, canon, keptCanon, configWords: words, deactivationEnd: structure.deactivationEnd };
   }
 
   /**
@@ -426,20 +427,22 @@ export class Analyser {
   #read(i: number, word: (text: string) => void, panosTail?: number): void {
     const text = this.#texts[i] ?? '';
     if (text === '') return;
+    const directiveEnd = this.#structure.deactivationEnd?.(i);
     if (text.length > MAX_LINE_LENGTH) {
-      // too long to read: replaced whole (linear, and nothing of it survives)
+      // Too long to read: replace the whole body after any proved directive and its separator.
       this.#long.add(i);
       const whole = new LineClaims(text);
-      whole.add(0, text.length, 'token', 'plain');
+      whole.add(directiveEnd ?? 0, text.length, 'token', 'plain');
       this.#claims[i] = whole.list;
       return;
     }
     this.#statementLine = false;
-    let line = this.#analyse(i, text);
+    let line = this.#analyse(i, text, directiveEnd);
     this.#rememberHeld();
     // only a statement makes a word a configuration word: a banner line or a comment does not
     const statement = this.#statementLine;
-    if (statement) {
+    // A deactivation marker is syntax at its source range only. The same spelling can be a value elsewhere.
+    if (statement && directiveEnd === undefined) {
       const first = firstTokenOf(text);
       word(first);
       // in set form every line starts alike: the top of the path is the configuration word
@@ -552,8 +555,9 @@ export class Analyser {
     return this.#open === other.#open && this.#carry === other.#carry && samePolicy(this.#policy, other.#policy);
   }
 
-  #analyse(i: number, text: string): LineClaims {
+  #analyse(i: number, text: string, directiveEnd?: number): LineClaims {
     const claims = new LineClaims(text);
+    if (directiveEnd !== undefined) claims.protect(0, directiveEnd);
     const xmlBanners = this.#structure.xmlBanners?.get(i);
     this.#closes = 0;
     if (this.#carry) {
