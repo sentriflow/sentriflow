@@ -9,7 +9,7 @@ import { readFileSync, readdirSync, statSync } from 'fs';
 import { join, relative } from 'path';
 import { ConfigDocument, RuleEngine, SchemaAwareParser, SecretIndex, getVendor, lexLine, secretsOf } from '../src';
 import type { ConfigNode, Context, IRule, RuleResult, SecretSpan } from '../src';
-import { countBuiltinWork, expectLinearWork } from './helpers/work-counter';
+import { countBuiltinWork, countingTree, expectLinearWork } from './helpers/work-counter';
 
 const SRC = join(import.meta.dir, '..', 'src');
 
@@ -276,6 +276,49 @@ describe('echoed values and sections that list their children', () => {
       const results = run(parse('cisco-ios', text));
       expect({ count, shown: showing(results, 'Sx5Tg7Yh2Uj') }).toEqual({ count, shown: [] });
       expect({ count, message: results.find((r) => r.ruleId === 'ECHO-CHILDREN' && r.nodeId === 'line vty 0 4')?.message }).toEqual({ count, message: listed });
+    }
+  });
+
+  const listingResult = (section: ConfigNode, message: string): RuleResult => ({
+    passed: false, message, ruleId: 'ECHO-CHILDREN', nodeId: section.id, level: 'warning', loc: section.loc,
+  });
+
+  const countedListing = (count: number, inside: boolean) => {
+    const other = Array.from({ length: count }, (_, i) => node(`description other${i}`, i + 3));
+    const children = [node('password example-listing-key', 1), node('transport input ssh', 2)];
+    const root = node('line vty 0 4', 0, 'section', inside ? [...children, ...other] : children);
+    const { nodes, reads } = countingTree(inside ? [root] : [root, ...other]);
+    const section = nodes[0]!;
+    const index = SecretIndex.of(ConfigDocument.of(nodes));
+    index.lineContext(0);
+    const result = listingResult(section, '');
+    const mask = (message: string) => index.maskResult({ ...result, message }, section).message;
+    return { mask, reads };
+  };
+
+  for (const count of [128, 512]) {
+    test(`a short listing avoids hashing ${count} unrelated lines`, () => {
+      const { mask, reads } = countedListing(count, false);
+      const before = reads();
+      expect(mask('password example-listing-key; transport input ssh')).toBe('password ****; transport input ssh');
+      expect(reads() - before).toBeLessThanOrEqual(64);
+    });
+  }
+
+  test('a listed duplicate id prefers the masked line in either order, in short and long sections', () => {
+    for (const count of [0, 18]) {
+      for (const ordinaryFirst of [true, false]) {
+        const plain = node('example-listing-key', 1);
+        const value = node(plain.id, 3);
+        const secret = node('secret', 2, 'section', [value]);
+        const children = ordinaryFirst ? [plain, secret] : [secret, plain];
+        for (let i = 0; i < count; i++) children.push(node(`description other${i}`, i + 4));
+        const section = node('system', 0, 'section', children);
+        const index = SecretIndex.of(ConfigDocument.of([section]));
+        expect(index.maskedId(plain)).toBe(plain.id);
+        expect(index.maskedId(value)).toBe('****');
+        expect(index.maskResult(listingResult(section, plain.id), section).message).toBe('****');
+      }
     }
   });
 

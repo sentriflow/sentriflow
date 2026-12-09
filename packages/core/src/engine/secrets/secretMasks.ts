@@ -274,10 +274,13 @@ export class SecretMasks {
     } else {
       const [start, end] = run;
       const nodes = this.#lines.nodes;
-      const { heads, tails } = this.#hashes();
       if (end - start <= SHORT_RUN) {
-        for (let i = start; i < end; i++) if (heads[i] !== UNLISTED && value.includes((nodes[i] as ConfigNode).id)) holds(nodes[i] as ConfigNode);
+        for (let i = start; i < end; i++) {
+          const line = nodes[i] as ConfigNode;
+          if (line.type !== 'virtual_root' && value.includes(line.id)) holds(line);
+        }
       } else {
+        const { heads, tails } = this.#hashes();
         const marks = (seen ??= new Uint32Array(UNLISTED + 1));
         if (++marked > 0xffffffff) {
           marks.fill(0);
