@@ -81,11 +81,20 @@ const SECRET_KEY_WORD =
 /** Numbered keywords: ArubaOS `wep-key1 <v>`, FortiOS `passwd1 <v>`, `auth-password-l1 <v>`. */
 const NUMBERED_KEYWORD = /^(?:wep-key[1-4]|passwd[1-9]|[a-z-]*-password-l[12])$/;
 
+/**
+ * Net-SNMP `defAuthPassphrase`, `defPrivPassphrase`, `defPassphrase <v>`: keywords where they start their line (`spans.ts`),
+ * so after a value, or as one, the word reads as before.
+ */
+export const isNetSnmpPassphrase = (w: string): boolean => /^def(?:auth|priv)?passphrase$/.test(w);
+
 /** Longest word tested as a keyword: no keyword is longer, and longer words skip the suffix regexes. */
 const MAX_KEYWORD_LENGTH = 64;
 
 /** SNMP community words (`trap-community`, `readonly-community`, Cumulus `readonly-community-v6`); not BGP `send-community`. */
 const COMMUNITY_SUFFIX = /-community(?:-string|-v6)?$/;
+
+/** Net-SNMP community lines (`rocommunity <v> [<source>]`, `rwcommunity6 <v>`, `trapcommunity <v>`), first on their line. */
+export const isNetSnmpCommunity = (w: string): boolean => /^(?:r[ow]|trap)community6?$/.test(w);
 
 export const isCommunityWord = (w: string): boolean =>
   w.length <= MAX_KEYWORD_LENGTH &&
@@ -171,11 +180,15 @@ export const PRIV_ALGORITHMS: ReadonlySet<string> = new Set([
 
 /**
  * An authentication or privacy algorithm, listed or by its spelling (NX-OS `sha-384`, VRP `sha2-224` and
- * `3des168`): where one stands before a key, the key is found after it. The lists alone stay
- * the storage words, so a word only the spelling names is read as before and finds a key besides.
+ * `3des168`, Net-SNMP `AES-256-C` and `AES192C`; a `c` ends only an AES name with a key size, so not `desc`):
+ * where one stands before a key, the key is found after it. The lists alone stay the storage words, so a
+ * word only the spelling names is read as before and finds a key besides.
  */
 export const isAlgorithm = (w: string): boolean =>
-  AUTH_ALGORITHMS.has(w) || PRIV_ALGORITHMS.has(w) || /^(?:md5|sha|sm3|3?des|aes)[\d-]*$/.test(w);
+  AUTH_ALGORITHMS.has(w) || PRIV_ALGORITHMS.has(w) || /^(?:md5|sha|sm3|3?des|aes)[\d-]*$/.test(w) || isAesC(w);
+
+/** Net-SNMP `AES-192-C`, `AES-256-C`, `AES192C`, `AES256C`: privacy algorithms the spelling above does not name. */
+export const isAesC = (w: string): boolean => /^aes-?(?:128|192|256)-?c$/.test(w);
 
 /**
  * Storage type and algorithm words that may sit between a keyword and its
@@ -342,7 +355,7 @@ export const PASSWORD_POLICIES: readonly string[] = ['strength-check', 'secure-m
 export const NETLOGIN_OPTIONS: ReadonlySet<string> = new Set(['vlan-vsa', 'security-profile', 'encrypted']);
 
 /** Every line with a secret keyword holds one of these (a cheap test before tokenizing). */
-export const SECRET_HINT = /pass|secret|key|cak|ckn|securityname|plaintext|encrypt|phash|psk|communit|auth|priv|md5|snmp|mgmt-user|ipsec|pwd|-hex|account|local-user|pin=|createuser/i;
+export const SECRET_HINT = /pass|secret|key|cak|ckn|securityname|plaintext|encrypt|phash|psk|communit|auth|priv|md5|snmp|mgmt-user|ipsec|pwd|-hex|account|local-user|pin=|createuser|trapsess|com2sec/i;
 
 /**
  * Hashes and encrypted values masked wherever they appear: crypt hashes and
