@@ -2,8 +2,9 @@
 //
 // SNMP communities written after an index (EXOS `configure snmpv3 add community <index> name [hex] <v>`,
 // Junos `snmp-community <index> community-name <v>`), a value after `ike-key`, an SNMPv3 key written as
-// a word that is also a keyword (`auth md5 secret priv des <v>`), and a community after the `encrypted`
-// marker that is spelled like a keyword or holds a secret hint.
+// a word that is also a keyword (`auth md5 secret priv des <v>`), the word `priv` or `privacy` after an
+// SNMPv3 key, and a community after the `encrypted` marker that is spelled like a keyword or holds a
+// secret hint.
 
 import { describe, expect, test } from 'bun:test';
 import { SchemaAwareParser, getVendor, sanitizeConfig } from '../src';
@@ -117,7 +118,7 @@ describe('ike-key', () => {
   });
 });
 
-describe('SNMPv3 keys spelled as a listed keyword', () => {
+describe('SNMPv3 keys spelled as a listed keyword, and the privacy word', () => {
   test('an SNMPv3 key spelled as a listed keyword before a privacy word is masked', () => {
     const cases: Array<[string, string, string]> = [
       ['cisco-ios', `snmp-server user u1 g1 v3 auth md5 secret priv des ${K2}`, 'md5 secret'],
@@ -134,6 +135,27 @@ describe('SNMPv3 keys spelled as a listed keyword', () => {
 
   test('a chained keyword after an algorithm keeps its value, and the keyword stays shown', () => {
     expectHiddenEverywhere('aruba-aoscx', `snmpv3 user u1 auth sha auth-pass plaintext ${K1} priv aes priv-pass plaintext ${K2}`, [K1, K2], ['auth-pass', 'priv-pass']);
+  });
+
+  test('sanitised SNMPv3 users keep the privacy word', () => {
+    const ios = coreOutputs('cisco-ios', 'snmp-server user u1 g1 v3 auth md5 example-auth-key priv des example-priv-key');
+    for (const path of ['Z0', 'Z1'] as const) expect(ios[path]).toBe('snmp-server user u1 g1 v3 auth md5 sfsecret-1 priv des sfsecret-2');
+    for (const path of ['W', 'L', 'M'] as const) expect([path, ios[path].includes(' priv des ')]).toEqual([path, true]);
+    expect(revealsIn(ios, ['example-auth-key', 'example-priv-key'])).toEqual([]);
+    const exos = coreOutputs('extreme-exos', 'configure snmpv3 add user u1 authentication md5 example-auth-key privacy example-priv-key');
+    expect(exos.Z0).toContain(' privacy sfsecret-2');
+    for (const path of ['W', 'L', 'M'] as const) expect([path, exos[path].includes(' privacy ')]).toEqual([path, true]);
+    expect(revealsIn(exos, ['example-auth-key', 'example-priv-key'])).toEqual([]);
+    // the same with a key spelled as a listed keyword, and a key literally named like the word
+    expect(coreOutputs('cisco-ios', `snmp-server user u1 g1 v3 auth md5 secret priv des ${K2}`).Z0).toBe('snmp-server user u1 g1 v3 auth md5 sfsecret-1 priv des sfsecret-2');
+    for (const word of ['priv', 'privacy']) {
+      expectHiddenEverywhere('cisco-ios', `snmp-server user u1 g1 v3 auth md5 ${K1} priv des ${word}`, [K1]);
+      const out = coreOutputs('cisco-ios', `snmp-server user u1 g1 v3 auth md5 ${K1} priv des ${word}`);
+      // W and L show a privacy key literally `priv` as 0.19.1 does: the word is no message piece
+      for (const path of ['S', 'Z0', 'Z1'] as const) expect([word, path, out[path].endsWith(` des ${word}`)]).toEqual([word, path, false]);
+    }
+    // with nothing after it, the word is read as before
+    expect(coreOutputs('cisco-ios', 'snmp-server user u1 g1 v3 auth md5 example-auth-key priv').Z0).toBe('snmp-server user u1 g1 v3 auth md5 sfsecret-1 sfsecret-2');
   });
 });
 

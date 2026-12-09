@@ -369,6 +369,13 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     scan.args.push(access);
     scan.access = true;
   }
+  // `priv` or `privacy` that starts a value of its own is that value's keyword, never a value read before
+  // (`auth md5 <example-auth-key> priv des <v>`), so it is shown as syntax
+  if (!inner) {
+    const kept = (m: number): boolean => !/^priv(?:acy)?$/.test(tokens[m]?.word ?? '') || !startsValue(scan, m);
+    scan.extra = scan.extra.filter(kept);
+    scan.args = scan.args.filter(kept);
+  }
   return v;
 };
 

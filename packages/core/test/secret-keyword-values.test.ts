@@ -84,8 +84,8 @@ describe('a value spelled like a keyword', () => {
     for (const line of reported) {
       expect(maskSecretText(line)).toBe(`snmp-server user u1 g1 v3 auth md5 ${M}`);
       expect(secretValueOffset(line)).toBe(line.indexOf('example-auth-key'));
-      // the word read as the value before (`priv`) stays a span
-      expect(secretSpans(line).map((s) => line.slice(s.start, s.end))).toEqual(['example-auth-key', 'priv', 'example-priv-key']);
+      // the word `priv` before the privacy key is syntax, no span
+      expect(secretSpans(line).map((s) => line.slice(s.start, s.end))).toEqual(['example-auth-key', 'example-priv-key']);
       expect(maskSecretWords(line)).not.toContain('example-');
     }
     expect(maskSecretWords(reported[2] ?? '')).toBe(`snmp-server user u1 g1 v3 auth md5 ${M} priv aes 128 ${M}`);
