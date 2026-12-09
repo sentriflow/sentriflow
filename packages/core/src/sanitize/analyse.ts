@@ -77,6 +77,18 @@ const isSecretDataMarker = (value: string): boolean => value === '##' || value.t
 
 const NO_POLICY: readonly PolicySpan[] = [];
 
+/** A set statement may give two ranges. Keep distinct longer lists apart without scanning them. */
+export const samePolicy = (a: readonly PolicySpan[], b: readonly PolicySpan[]): boolean => {
+  if (a === b) return true;
+  if (a.length !== b.length || a.length > 2) return false;
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i];
+    const right = b[i];
+    if (!left || !right || left.start !== right.start || left.end !== right.end || left.routing !== right.routing) return false;
+  }
+  return true;
+};
+
 /** One to `max` digits. */
 const isNumberUpTo = (value: string, max: number): boolean => {
   if (value.length > max) return false;
@@ -373,11 +385,11 @@ export class Analyser {
    * comes from the words of a line can differ then: whether a value left open is a secret, a value that
    * continues on the next line, and the policy ranges. The armour, the comment and the section come from
    * the characters of the lines and the document alone, so two readers of the same lines agree on them. An
-   * open value and the policy ranges are alike only as the same objects: two readers that each opened a
-   * value on a line stand apart until it closes.
+   * open value must be the same object: readers that each opened a value stand apart until it closes.
+   * Short policy lists can agree by their ordered ranges even when each reader built its own.
    */
   #follows(other: Analyser): boolean {
-    return this.#open === other.#open && this.#carry === other.#carry && this.#policy === other.#policy;
+    return this.#open === other.#open && this.#carry === other.#carry && samePolicy(this.#policy, other.#policy);
   }
 
   #analyse(i: number, text: string): LineClaims {
