@@ -48,6 +48,12 @@ export const readContextOf = (scope: IndexScope | undefined): SecretLineContext 
 /** The context the secret index reads a node's id in: `idContextOf` of its scope, and `guessed`. */
 export const readIdContextOf = (scope: IndexScope | undefined): SecretLineContext => (scope?.guessed ? { ...idContextOf(scope), guessed: true } : idContextOf(scope));
 
+/**
+ * Platforms whose quoted values never run over several lines (their banners are the parser's free-text
+ * blocks): a `"` left open on a line opens nothing on the next, for the secret index and the sanitiser alike.
+ */
+export const ONE_LINE_QUOTES: ReadonlySet<string> = new Set(['arista-eos', 'aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc', 'cisco-ios', 'cisco-nxos', 'cumulus-linux']);
+
 /** XML (PAN-OS): a node's raw text may be a whole one-line document, so only its id is its line. */
 export const isXmlText = (raw: string): boolean => raw.trimStart().startsWith('<');
 

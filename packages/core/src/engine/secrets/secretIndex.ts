@@ -10,7 +10,7 @@ import type { ConfigNode } from '../../types/ConfigNode';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf } from '../document';
 import { type SecretLineContext, type SecretSpan, lineSecrets } from './spans';
-import { type IndexScope, idContextOf, isWholeLine, walkSecretScopes } from './contexts';
+import { type IndexScope, ONE_LINE_QUOTES, idContextOf, isWholeLine, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
 
 const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
@@ -106,18 +106,22 @@ export class SecretLines {
    * - the lines after the first of a statement the parser joined from several lines, up to its last;
    * - after a statement whose last secret ends at a `\` that ends the line, the next line;
    * - after a statement whose last secret ends the line inside a `"` left open (`opens`), each line up to
-   *   and including the one that closes it, at most to the last line of the enclosing section. A
-   *   top-level statement that is no section does not end that section here: a line of the value is not
-   *   indented as the section's statements are, so the parser may have taken it for one. A statement
-   *   that is itself part of a value opened above it opens none: the line that closes a value says
-   *   whether another opens after it (an even number of `"`).
-   * Each such line, and every node that starts on it, takes the statement's scope, `whole` and
-   * `continued`. The quotes are counted, not read as the words of the line are: a `"` that is a character
-   * of a word (`19"`) counts as one.
+   *   and including the one that closes it, at most to the last line of the enclosing section (for a
+   *   top-level statement, of the statements below it). One line past that end is still read: a top-level
+   *   line that closes the value, since the closing line of a value is not indented as the section's
+   *   statements are and the parser may have taken it for a top-level statement. No such run starts on a
+   *   platform whose quotes stay on one line (`ONE_LINE_QUOTES`), in `set` input (the parser joins a value
+   *   quoted over lines there), or from a statement that is itself part of a value opened above it: the
+   *   line that closes a value says whether another opens after it (an even number of `"`).
+   * Each such line takes the statement's scope, `whole` and `continued`; a node that starts on it keeps its
+   * own scope, is in an SNMP section or nested when the statement is, and is `whole` and `continued`. The
+   * quotes are counted, not read as the words of the line are: a `"` that is a character of a word
+   * (`19"`) counts as one.
    */
   #runs(open: readonly number[], byLine: readonly ConfigNode[][]): void {
     const doc = this.doc;
     const scopes = this.#scopes;
+    const runsOn = doc.inputFormat !== 'set' && !ONE_LINE_QUOTES.has(doc.vendor?.id ?? '');
     /** Whether `text` holds an odd number of `"`, not counting one after a `\`: it leaves one open, or closes the one it starts in. */
     const opens = (text: string): boolean => text.replace(/\\./g, '').split('"').length % 2 === 0;
     for (const at of open) {
@@ -126,17 +130,17 @@ export class SecretLines {
       if (!node || !scope) continue;
       const id = node.id;
       const continues = id.endsWith('\\');
-      const quoted = !continues && !scope.continued && opens(id);
+      const quoted = runsOn && !continues && !scope.continued && opens(id);
       // most statements with a `"` close it: their secrets are not read here
       if (node.lastLine === undefined && !continues && !quoted) continue;
       const last = lineSecrets(id, idContextOf(scope)).spans.at(-1);
       if (!last) continue;
-      const inside: IndexScope = { ...scope, whole: true, continued: true };
       const mark = (line: number): void => {
-        this.#running[line] = inside;
+        this.#running[line] = { ...scope, whole: true, continued: true };
         for (const on of byLine[line] ?? NO_NODES) {
           const place = this.#at?.get(on);
-          if (place !== undefined) scopes[place] = inside;
+          const own = place === undefined ? undefined : scopes[place];
+          if (place !== undefined && own) scopes[place] = { ...own, snmp: own.snmp || scope.snmp, nested: own.nested || scope.nested, whole: true, continued: true };
         }
       };
       let line = node.loc.startLine;
@@ -146,9 +150,10 @@ export class SecretLines {
       else if (quoted) {
         const section = doc.enclosing(node) ?? node;
         for (let text; (text = this.source(line) ?? byLine[line]?.[0]?.rawText) !== undefined || line < byLine.length; line++) {
-          if (byLine[line]?.some((on) => !doc.ancestors(on)?.includes(section) && (on.type === 'section' || doc.enclosing(on)))) break;
+          const closes = opens(text ?? '');
+          if (byLine[line]?.some((on) => !doc.ancestors(on)?.includes(section) && (!closes || doc.enclosing(on)))) break;
           mark(line);
-          if (opens(text ?? '')) break;
+          if (closes) break;
         }
       }
     }

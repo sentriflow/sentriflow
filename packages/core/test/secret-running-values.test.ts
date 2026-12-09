@@ -97,12 +97,15 @@ describe('secret values that run over lines', () => {
     expect(outputs.W).toContain('timeout 5;');
   });
 
-  test('a value left open at the top level runs to the next section and no further', () => {
-    const text = `enable secret "${K2}\n${K1}\ninterface GigabitEthernet0/1\n description uplink`;
-    const outputs = coreOutputs('cisco-ios', text);
-    expect(revealsIn(outputs, [K1, K2])).toEqual([]);
-    expect(wholeLines('cisco-ios', text)).toEqual([false, true, false, false]);
-    expect(outputs.W).toContain('interface GigabitEthernet0/1\n description uplink');
+  test('past the end of its section a value takes only the top-level line that closes it', () => {
+    // the parser takes the unindented closing line for a top-level statement: it is still part of the value
+    const closed = `configure\n    system\n        security\n            password "${K2}\n${K1}"\n            exit\n        exit\n    log\n        exit\nexit`;
+    expectHiddenEverywhere('nokia-sros', closed, [K1, K2]);
+    expect(wholeLines('nokia-sros', closed)).toEqual([false, false, false, false, true, false, false, false, false, false]);
+    // a top-level line that does not close the value ends the run: the section is the bound
+    const middle = `configure\n    system\n        security\n            snmp\n                community "${K2}\nexample-r1\n${TAIL}" r version both\n            exit\n        exit\n    exit\nexit`;
+    expect(wholeLines('nokia-sros', middle)).toEqual([false, false, false, false, false, false, false, false, false, false, false]);
+    expect(revealsIn(coreOutputs('nokia-sros', middle), [K2])).toEqual([]);
   });
 
   test('a document built from nodes alone reads the lines of a running value from its statements', () => {
@@ -117,29 +120,62 @@ describe('secret values that run over lines', () => {
     expect(index.maskedId(closing)).not.toContain(K1);
   });
 
-  test('a top-level statement that is no section does not end the run, a section does', () => {
-    // every command after the open value is whole up to the first section, on a platform whose quotes stay on one line too
-    const text = `enable secret "${K2}\nhostname example-r1\nip domain-name lab.example.net\ninterface GigabitEthernet0/1\n description uplink`;
-    expect(wholeLines('cisco-ios', text)).toEqual([false, true, true, false, false]);
-    const outputs = coreOutputs('cisco-ios', text);
-    expect(outputs.W).not.toContain('example-r1');
-    expect(outputs.W).toContain('description uplink');
-    // inside a section the run stops at the section's end
+  test('no quoted run starts on a platform whose quotes stay on one line, or in set input', () => {
+    const top = `enable secret "${K2}\nhostname example-r1\nip domain-name lab.example.net\ninterface GigabitEthernet0/1\n description uplink`;
+    expect(wholeLines('cisco-ios', top)).toEqual([false, false, false, false, false]);
+    const outputs = coreOutputs('cisco-ios', top);
+    expect(revealsIn(outputs, [K2])).toEqual([]);
+    expect(outputs.W).toContain('hostname example-r1\nip domain-name lab.example.net');
     const line = `line vty 0 4\n password "${K2}\n login\ninterface GigabitEthernet0/1\n description uplink`;
-    expect(wholeLines('cisco-ios', line)).toEqual([false, false, true, false, false]);
+    expect(wholeLines('cisco-ios', line)).toEqual([false, false, false, false, false]);
+    for (const vendor of ['arista-eos', 'cisco-nxos']) expect(wholeLines(vendor, `username u1 secret 0 ab"${K2}\nhostname example-r1`)).toEqual([false, false]);
+    // each set line names its own path, and the parser joins a value quoted over lines there
+    const set = `set system ntp authentication-key 2 value s"${K2}\nset system host-name example-r1\nset system ntp server 192.0.2.1`;
+    expect(wholeLines('juniper-junos', set)).toEqual([false, false, false]);
+    expect(coreOutputs('juniper-junos', set).W).toContain('set system host-name example-r1');
+    const joined = `set system radius-server 192.0.2.1 secret "${K2}\n${K1}"\nset system host-name example-r1`;
+    expectHiddenEverywhere('juniper-junos', joined, [K1, K2]);
+    expect(wholeLines('juniper-junos', joined)).toEqual([false, true, false]);
+    // a backslash that ends the line carries a value on every platform
+    expect(wholeLines('cisco-ios', `username u password 0 ${K2}\\\n password 7 rw\nhostname example-r1`)).toEqual([false, true, false]);
+  });
+
+  test('a statement on a line of a running value keeps what its own section masks', () => {
+    // an SNMP section below the open value: its community is masked as a community, whatever it is spelled like
+    for (const community of ['simple', 'cipher', 'Zq7']) {
+      const text = `system {\n    foo {\n        secret "${K2}\n        snmp {\n            community ${community};\n        }\n    }\n}`;
+      const outputs = coreOutputs('juniper-junos', text);
+      expect(revealsIn(outputs, [K2])).toEqual([]);
+      for (const path of ['T', 'W', 'S', 'O', 'L', 'M', 'N', 'Z0', 'Z1'] as const) expect([path, outputs[path].includes(`community ${community}`)]).toEqual([path, false]);
+      expect(lineContextsOf(parsedDocument('juniper-junos', text)).get(4)).toEqual({ snmp: true, nested: true, whole: true });
+    }
+    // nested statements below a top-level one that carries its value on: a short password is still a password
+    const below = [`username u password 0 ${K2}\\\n password 7 rw\nhostname example-r1`, `username u password 0 ab"${K2}\n password rw\n password 7 rw\nhostname r1`];
+    for (const text of below) {
+      const outputs = coreOutputs('cisco-ios', text);
+      expect(revealsIn(outputs, [K2])).toEqual([]);
+      for (const path of ['T', 'W', 'S', 'O', 'L', 'M', 'N', 'Z0', 'Z1'] as const) {
+        expect([path, outputs[path].includes('password 7 rw') || outputs[path].includes('password rw')]).toEqual([path, false]);
+      }
+    }
+    // a statement on such a line takes the SNMP section of the statement that opened the value too
+    const sros = lineContextsOf(parsedDocument('nokia-sros', SROS_COMMUNITY));
+    expect(sros.get(5)).toEqual({ snmp: true, nested: true, whole: true });
   });
 
   test('quotes are counted: a quote inside a word counts as one', () => {
-    // an odd count in a statement that ends in a secret: the lines after it are read whole (fail closed)
-    const odd = `username bob password 0 ab"${K2}\nhostname example-r1\ninterface GigabitEthernet0/1`;
-    expect(wholeLines('cisco-ios', odd)).toEqual([false, true, false]);
-    expect(revealsIn(coreOutputs('cisco-ios', odd), [K2])).toEqual([]);
+    // an odd count in a statement that ends in a secret: the rest of its section is read whole (fail closed)
+    const odd = junos(`secret ab"${K2};\n            port 1812;`, '    host-name example-r1;\n');
+    expect(wholeLines('juniper-junos', odd)).toEqual([false, false, false, false, true, true, true, false, false]);
+    const outputs = coreOutputs('juniper-junos', odd);
+    expect(revealsIn(outputs, [K2])).toEqual([]);
+    expect(outputs.W).toContain('host-name example-r1');
     // an even count closes: an inch mark before an open quote reads as a closed value, and starts no run
-    const even = `username 19" password 0 "${K2}\nhostname example-r1`;
-    expect(wholeLines('cisco-ios', even)).toEqual([false, false]);
-    expect(revealsIn(coreOutputs('cisco-ios', even), [K2])).toEqual([]);
+    const even = junos(`secret 19" "${K2}\n            port 1812;`);
+    expect(wholeLines('juniper-junos', even)).toEqual([false, false, false, false, false, false, false, false]);
+    expect(revealsIn(coreOutputs('juniper-junos', even), [K2])).toEqual([]);
     // an inch mark on a line that ends in no secret starts none either
-    expect(wholeLines('cisco-ios', `snmp-server location rack 19" row 2\nsnmp-server community ${K2} RO\nhostname example-r1`)).toEqual([false, false, false]);
+    expect(wholeLines('juniper-junos', junos(`description 19" secret ${K2} x;\n            port 1812;`))).toEqual([false, false, false, false, false, false, false, false]);
   });
 
   test("only a double quote opens a run: a value opened with ' reads line by line", () => {
