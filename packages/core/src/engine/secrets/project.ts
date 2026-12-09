@@ -25,7 +25,7 @@
 import { quotedStrings } from '../../parser/lexLine';
 import { asciiLower } from './tokens';
 import { BLOBS, BLOB_HINT, CDATA_OPEN, PEM_ARMOR, PIECE_SPLIT, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET } from './keywords';
-import { type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, blobSpans, isSeparatorAt, isXmlSecret, lineSecrets, patternSpans, pieceSpans, pieceTexts, sameSpellingSyntax } from './spans';
+import { type DeactivationMarker, type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, blobSpans, deactivationMarkerAt, isSeparatorAt, isXmlSecret, lineSecrets, patternSpans, pieceSpans, pieceTexts, sameSpellingSyntax } from './spans';
 
 /** Replaces a secret value in messages and node ids. */
 export const SECRET_MASK = '****';
@@ -270,15 +270,21 @@ const hideQuotedPieces = (text: string, pieces: ReadonlySet<string>, masked: Uin
  * password and XML element whole. Masked characters next to each other are
  * one mask.
  */
-const maskWordsOf = (line: string, spans: readonly SecretSpan[], nodePieces: readonly ReadonlySet<string>[] = []): string => {
-  if (spans.length === 0) return nodePieces.reduce(maskPieces, line);
+const maskWordsOf = (
+  line: string,
+  spans: readonly SecretSpan[],
+  nodePieces: readonly ReadonlySet<string>[] = [],
+  deactivation?: DeactivationMarker
+): string => {
+  if (spans.length === 0 && !deactivation) return nodePieces.reduce(maskPieces, line);
   let syntax: Map<number, number> | undefined;
   for (const span of spans) {
     const range = sameSpellingSyntax(span);
     if (range) (syntax ??= new Map()).set(range[0], range[1]);
   }
   const pieces = new Set(spanPieces(line, spans));
-  if (syntax) for (const source of nodePieces) for (const piece of source) pieces.add(piece);
+  const positional = syntax !== undefined || deactivation !== undefined;
+  if (positional) for (const source of nodePieces) for (const piece of source) pieces.add(piece);
   const hidden = new Uint8Array(line.length);
   for (const [a, b] of pieceSpans(line, pieces)) if (syntax?.get(a) !== b) hidden.fill(1, a, b);
   for (const span of spans) if (span.kind !== 'value' && span.kind !== 'community') hidden.fill(1, span.start, span.end);
@@ -286,8 +292,9 @@ const maskWordsOf = (line: string, spans: readonly SecretSpan[], nodePieces: rea
   // and with what a blob pattern runs on over (`$1$...</phash>`)
   for (const span of patternSpans(line)) hidden.fill(1, span.start, span.end);
   if (line.includes(CDATA_OPEN)) hideXmlTexts(line, hidden);
+  if (deactivation) hidden.fill(0, deactivation[0], deactivation[1]);
   const masked = maskRuns(line, hidden);
-  return syntax ? masked : nodePieces.reduce(maskPieces, masked);
+  return positional ? masked : nodePieces.reduce(maskPieces, masked);
 };
 
 /**
@@ -298,15 +305,21 @@ const maskWordsOf = (line: string, spans: readonly SecretSpan[], nodePieces: rea
  * fingerprints; `maskSecretText` is the fail-closed form.
  */
 export const maskSecretWords = (text: string, context: SecretLineContext = {}): string =>
-  eachLine(text, (line) => maskWordsOf(line, lineSecrets(line, context).spans));
+  eachLine(text, (line) => maskWordsOf(line, lineSecrets(line, context).spans, undefined, deactivationMarkerAt(line, context)));
 
 /**
  * One line as the word projection masks it in each of `contexts` at once: every word that any of the
  * readings hides is hidden.
  * @internal
  */
-export const maskSecretWordsIn = (line: string, contexts: readonly SecretLineContext[], nodePieces?: readonly ReadonlySet<string>[]): string =>
-  maskWordsOf(line, contexts.flatMap((context) => lineSecrets(line, context).spans), nodePieces);
+export const maskSecretWordsIn = (line: string, contexts: readonly SecretLineContext[], nodePieces?: readonly ReadonlySet<string>[]): string => {
+  let deactivation: DeactivationMarker | undefined;
+  const spans = contexts.flatMap((context) => {
+    deactivation ??= deactivationMarkerAt(line, context);
+    return lineSecrets(line, context).spans;
+  });
+  return maskWordsOf(line, spans, nodePieces, deactivation);
+};
 
 /**
  * True when `text` is one blob, whole (`$9$...`, `%^%#...`, `-AQ==...`, `0x...`): the config sanitiser

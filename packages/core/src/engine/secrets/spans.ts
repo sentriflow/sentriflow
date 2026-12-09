@@ -49,6 +49,22 @@ export interface SecretLineContext {
   markup?: boolean;
 }
 
+/** Raw coordinates of a parser-owned deactivation directive. @internal */
+export type DeactivationMarker = readonly [start: number, end: number];
+
+let deactivationMarkers: WeakMap<SecretLineContext, { source: string; marker: DeactivationMarker }> | undefined;
+
+/** Associates syntax with this exact source line without adding fields to its context. @internal */
+export const keepDeactivationMarker = (context: SecretLineContext, source: string, marker: DeactivationMarker): void => {
+  (deactivationMarkers ??= new WeakMap()).set(context, { source, marker });
+};
+
+/** A leading directive from the parse, never a spelling inferred from whole text alone. @internal */
+export const deactivationMarkerAt = (line: string, context: SecretLineContext): DeactivationMarker | undefined => {
+  const known = context.whole ? deactivationMarkers?.get(context) : undefined;
+  return known?.source === line ? known.marker : undefined;
+};
+
 /** One line being scanned: its tokens and facts worked out once. */
 interface LineScan {
   tokens: readonly Token[];
@@ -1366,10 +1382,12 @@ export const pieceSpans = (text: string, pieces: ReadonlySet<string>): Array<[nu
  * PEM armour), also of its words read without their quotes, where a message is masked by it
  * (`pieceSpans`). The separators between them stay (`<****> ****"; ## ****`).
  */
-const wholeSpans = (line: string): SecretSpan[] => {
+const wholeSpans = (line: string, marker: DeactivationMarker | undefined): SecretSpan[] => {
+  // Blank only the directive at its source offset. The same spelling in the value is still a piece.
+  const source = marker ? ' '.repeat(marker[1]) + line.slice(marker[1]) : line;
   const pieces = new Set<string>();
-  addPieces(line.replace(PEM_ARMOR, ' '), pieces, false);
-  return pieceSpans(line, pieces).map(([start, end]) => ({ start, end, kind: isBlobValue(line, start, end, -1) ? 'blob' : 'value', whole: true }));
+  addPieces(source.replace(PEM_ARMOR, ' '), pieces, false);
+  return pieceSpans(source, pieces).map(([start, end]) => ({ start, end, kind: isBlobValue(line, start, end, -1) ? 'blob' : 'value', whole: true }));
 };
 
 /** Whether `line` holds a secret value, in either reading of a quote inside a word; `words`: the line split by `tokenize`, when it is. */
@@ -1592,7 +1610,7 @@ const secretsIn = (line: string, context: SecretLineContext, readings: readonly 
   // a line all of which is part of another value (`context.whole`) masks the words beside its own values too
   const beside = context.whole === true;
   const all = whole && found.some((r, i) => (beside || !r.any) && readings[i]?.view !== true && readings[i]?.fromOnly === undefined);
-  const rest = all ? wholeSpans(line) : [];
+  const rest = all ? wholeSpans(line, deactivationMarkerAt(line, context)) : [];
   // `joinSpans` joins the spans of readings that overlap
   const values =
     found.length === 1 && rest.length === 0 && !netSnmp?.spans.length && !inComment?.spans.length
