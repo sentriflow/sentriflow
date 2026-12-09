@@ -115,6 +115,26 @@ describe('statements the secret walk reads by what stands around them', () => {
     expectHiddenEverywhere('juniper-junos', `snmp {\n    inactive: community ${K2} {\n        authorization read-only;\n    }\n}`, [K2]);
   });
 
+  test('a deactivated statement is read in the section it was written in', () => {
+    // a community deactivated inside `snmp` is an SNMP community, with or without a block
+    const snmp = `snmp {\n    location example-lab;\n    inactive: community ${K2};\n    inactive: trap-group example-group {\n        targets {\n            192.0.2.9;\n        }\n    }\n}`;
+    expectHiddenEverywhere('juniper-junos', snmp, [K2]);
+    expect(revealsOn(snmp, [K2], ['T', 'W', 'S', 'O', 'L', 'M', 'N', 'Z0', 'Z1'])).toEqual([]);
+    expect(lineContextsOf(parsedDocument('juniper-junos', snmp)).get(2)).toEqual({ snmp: true, nested: true });
+    expectHiddenEverywhere('juniper-junos', `snmp {\n    v3 {\n        inactive: community ${K2} {\n            security-name example-name;\n        }\n    }\n}`, [K2]);
+    // a key deactivated deep inside a section is nested there
+    const ospf = `protocols {\n    ospf {\n        area 0.0.0.0 {\n            interface ge-0/0/0.0 {\n                inactive: authentication-key ${K1};\n                inactive: authentication {\n                    md5 1 key ${K2};\n                }\n            }\n        }\n    }\n}`;
+    expectHiddenEverywhere('juniper-junos', ospf, [K1, K2], ['ge-0/0/0.0']);
+    expect(revealsOn(ospf, [K1, K2], ['T', 'W', 'S', 'O', 'L', 'M', 'N', 'Z0', 'Z1'])).toEqual([]);
+    expect(lineContextsOf(parsedDocument('juniper-junos', ospf)).get(4)).toEqual({ nested: true });
+    // below a section that is all part of a secret value, it is part of that value too
+    const whole = `system {\n    secret {\n        example-section {\n            inactive: ${K1};\n        }\n    }\n}`;
+    expectHiddenEverywhere('juniper-junos', whole, [K1]);
+    expect(lineContextsOf(parsedDocument('juniper-junos', whole)).get(3)).toEqual({ nested: true, whole: true });
+    // at the top level it is read from the top level
+    expect(lineContextsOf(parsedDocument('juniper-junos', INACTIVE_SYSTEM)).get(1)).toEqual({ nested: false });
+  });
+
   test('the parser keeps the deactivated statements beside the tree', () => {
     const parser = new SchemaAwareParser({ vendor: junos });
     parser.parse(INACTIVE_KEYWORD);

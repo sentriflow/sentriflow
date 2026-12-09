@@ -171,6 +171,20 @@ export function opensAnonymousBlocks(parser: SchemaAwareParser): boolean {
   return anonymousBlockParses.has(parser);
 }
 
+/** The section each deactivated statement (getInactive()) was written in; none for one at the top level. */
+const inactiveSections = new WeakMap<ConfigNode, ConfigNode>();
+
+/**
+ * @internal
+ * The section of the tree that a deactivated statement (one of a parser's
+ * getInactive()) was written in: undefined at the top level, and for any
+ * other node. The secret index reads the statement in that section's scope.
+ * Not exported from the package root.
+ */
+export function inactiveSectionOf(node: ConfigNode): ConfigNode | undefined {
+  return inactiveSections.get(node);
+}
+
 /**
  * Implements a permissive parser that can interpret hierarchical configuration
  * structures even from flattened text or snippets, using both indentation
@@ -672,8 +686,13 @@ export class SchemaAwareParser {
 
         if (currentParent) {
           currentParent.children.push(newNode);
+        } else if (discard) {
+          this.inactive.push(newNode);
+          // The section it was written in: the container of the innermost brace that is not deactivated
+          const section = frames.findLast((frame) => !frame.discard)?.container;
+          if (section) inactiveSections.set(newNode, section);
         } else {
-          (discard ? this.inactive : rootNodes).push(newNode);
+          rootNodes.push(newNode);
         }
 
         if (opensBlock) {

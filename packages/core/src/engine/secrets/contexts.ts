@@ -92,12 +92,16 @@ export const isXmlText = (raw: string): boolean => raw.trimStart().startsWith('<
  * opened on a line above the node's own. `mayBeNested`, asked of each
  * top-level node not already read as nested, says whether it is a statement
  * that may belong to the section before it; such a statement is read as
- * nested (fail closed), its body too.
+ * nested (fail closed), its body too. `under`: the scope of the section the
+ * nodes were written in when they are not at the top level (deactivated
+ * statements, which the tree does not hold): they are read inside it, in an
+ * SNMP section or all part of a secret value when it is.
  */
 export const walkSecretScopes = (
   nodes: readonly ConfigNode[],
   visit: (node: ConfigNode, scope: NodeScope) => void,
-  mayBeNested?: (node: ConfigNode) => boolean
+  mayBeNested?: (node: ConfigNode) => boolean,
+  under?: NodeScope
 ): void => {
   /** `opened`: the line of the statement whose value the nodes of `list` are all part of (`whole`). */
   const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean, nested: boolean, opened = -1): void => {
@@ -127,7 +131,7 @@ export const walkSecretScopes = (
       }
     }
   };
-  walk(nodes, false, false, false);
+  walk(nodes, under?.snmp === true, under?.whole === true, under !== undefined);
 };
 
 /**

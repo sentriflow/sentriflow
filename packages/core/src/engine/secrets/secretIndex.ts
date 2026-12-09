@@ -7,6 +7,7 @@
 // `secretMasks.ts`), and a rule reads it with `secretsOf(context)`.
 
 import type { ConfigNode } from '../../types/ConfigNode';
+import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf } from '../document';
 import { type SecretLineContext, type SecretSpan, lineSecrets } from './spans';
@@ -23,8 +24,9 @@ const NO_NODES: readonly ConfigNode[] = Object.freeze([]);
  * its first request (the fact `core/secrets`); `SecretIndex.of(doc)` masks over the same walk.
  *
  * The statements the configuration marks deactivated (`ConfigDocument.inactive`) are walked after the tree,
- * by the same rules, each from the top level: their lines get contexts and spans as any other line, and no
- * rule sees them.
+ * by the same rules, each inside the section it was written in (in an SNMP section, or all part of a secret
+ * value, when that section is; from the top level when it stands there): their lines get contexts and
+ * spans as any other line, and no rule sees them.
  *
  * A top-level statement whose level is a guess (`ConfigDocument.uncertainTopLevel`) is read as nested,
  * and so is every top-level statement after a `line` section: a password word that has no value at the
@@ -77,28 +79,27 @@ export class SecretLines {
      * is never read as a guess (fail closed).
      */
     let guessed: ConfigNode | undefined;
-    walkSecretScopes(
-      // the deactivated statements after the tree: their lines are masked like any other, no rule sees them
-      [...doc.roots, ...doc.inactive],
-      (node, scope) => {
-        const guess = node === guessed;
-        guessed = undefined;
-        places.set(node, nodes.length);
-        nodes.push(node);
-        scopes.push(guess ? { ...scope, guessed: true } : scope);
-        if (node.type === 'virtual_root' || !node.loc) return;
-        const on = byLine[node.loc.startLine];
-        if (on) on.push(node);
-        else byLine[node.loc.startLine] = [node];
-        // a free-text block (a banner) ends where the parser says
-        if (node.type !== 'comment' && !node.block && (node.lastLine !== undefined || /"|\\$/.test(node.id))) open.push(nodes.length - 1);
-      },
-      // only a command is ever placed by a guess (`uncertainTopLevel`)
-      (node) => {
-        guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
-        return guessed !== undefined;
-      }
-    );
+    const visit = (node: ConfigNode, scope: IndexScope): void => {
+      const guess = node === guessed;
+      guessed = undefined;
+      places.set(node, nodes.length);
+      nodes.push(node);
+      scopes.push(guess ? { ...scope, guessed: true } : scope);
+      if (node.type === 'virtual_root' || !node.loc) return;
+      const on = byLine[node.loc.startLine];
+      if (on) on.push(node);
+      else byLine[node.loc.startLine] = [node];
+      // a free-text block (a banner) ends where the parser says
+      if (node.type !== 'comment' && !node.block && (node.lastLine !== undefined || /"|\\$/.test(node.id))) open.push(nodes.length - 1);
+    };
+    // only a command is ever placed by a guess (`uncertainTopLevel`)
+    walkSecretScopes(doc.roots, visit, (node) => {
+      guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
+      return guessed !== undefined;
+    });
+    // the deactivated statements after the tree, each in the scope of the section it was written in: their
+    // lines are masked like any other, no rule sees them
+    for (const node of doc.inactive) walkSecretScopes([node], visit, undefined, scopes[places.get(inactiveSectionOf(node) as ConfigNode) ?? -1]);
     this.#at = places;
     this.#byLine = byLine;
     this.#runs(open, byLine);
