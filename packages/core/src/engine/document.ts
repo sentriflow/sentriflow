@@ -164,6 +164,7 @@ const hierarchyFact = defineFact('document/hierarchy', (doc): Hierarchy => {
 });
 
 const NO_WARNINGS: readonly ParseWarning[] = Object.freeze([]);
+const NO_NODES: readonly ConfigNode[] = Object.freeze([]);
 
 /** What computing a fact gave: its value, or the error it threw. */
 type Outcome = { value: unknown } | { error: unknown };
@@ -243,11 +244,11 @@ export class ConfigDocument {
 
   /**
    * The statements the configuration marks deactivated (`ConfigDocumentInit.inactive`), in line order;
-   * `[]` by default. They are not part of the tree: no fact of the document and no rule reads them, only
+   * a frozen `[]` by default. They are not part of the tree: no fact of the document and no rule reads them, only
    * the secret index, which masks the secrets on their lines.
    */
   get inactive(): readonly ConfigNode[] {
-    return this.info.inactive ?? [];
+    return this.info.inactive ?? NO_NODES;
   }
 
   /** The text split at line ends (`[]` without text). */

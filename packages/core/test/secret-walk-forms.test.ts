@@ -131,6 +131,14 @@ describe('statements the secret walk reads by what stands around them', () => {
     const whole = `system {\n    secret {\n        example-section {\n            inactive: ${K1};\n        }\n    }\n}`;
     expectHiddenEverywhere('juniper-junos', whole, [K1]);
     expect(lineContextsOf(parsedDocument('juniper-junos', whole)).get(3)).toEqual({ nested: true, whole: true });
+    // a value quoted over lines from a deactivated statement runs on as from an active one, closed or not:
+    // the lines after it stand in the tree, and are masked to the value's close or the section's end
+    for (const rest of [`${K2}";\n            port 1812;`, `${K2};\n            port 1812;`]) {
+      const quoted = `system {\n    radius-server {\n        192.0.2.1 {\n            inactive: secret "${K1}\n            ${rest}\n        }\n    }\n}`;
+      expectHiddenEverywhere('juniper-junos', quoted, [K1, K2]);
+      expect(revealsOn(quoted, [K1, K2], ['T', 'W', 'S', 'O', 'L', 'M', 'N', 'Z0', 'Z1'])).toEqual([]);
+      expect(lineContextsOf(parsedDocument('juniper-junos', quoted)).get(4)).toEqual({ nested: true, whole: true });
+    }
     // at the top level it is read from the top level
     expect(lineContextsOf(parsedDocument('juniper-junos', INACTIVE_SYSTEM)).get(1)).toEqual({ nested: false });
   });
@@ -154,7 +162,11 @@ describe('statements the secret walk reads by what stands around them', () => {
     const ios = new SchemaAwareParser({ vendor: getVendor('cisco-ios') });
     ios.parse('inactive: hostname r1\nhostname r2\n');
     expect(ios.getInactive()).toEqual([]);
-    expect(ConfigDocument.of(parse('version 1.0;')).inactive).toEqual([]);
+    const none = ConfigDocument.of(parse('version 1.0;'));
+    expect(none.inactive).toEqual([]);
+    // one shared list, which no caller can change
+    expect(none.inactive).toBe(ConfigDocument.of(parse('version 1.0;')).inactive);
+    expect(Object.isFrozen(none.inactive)).toBe(true);
     const doc = parsedDocument('juniper-junos', INACTIVE_SYSTEM);
     expect(doc.inactive.map((node) => node.id)).toEqual(['inactive: system']);
     expect(doc.statements().map((node) => node.id)).toEqual(['version 1.0']);

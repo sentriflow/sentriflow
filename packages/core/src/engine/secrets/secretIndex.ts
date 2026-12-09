@@ -155,7 +155,8 @@ export class SecretLines {
       if (last.end < id.length - 1) continue;
       if (continues) mark(line);
       else if (quoted) {
-        const section = doc.enclosing(node) ?? node;
+        // a deactivated statement has no place in the tree: its section is the one it was written in
+        const section = doc.enclosing(node) ?? inactiveSectionOf(node) ?? node;
         for (let text; (text = this.source(line) ?? byLine[line]?.[0]?.rawText) !== undefined || line < byLine.length; line++) {
           const closes = opens(text ?? '');
           if (byLine[line]?.some((on) => doc.ancestors(on)?.includes(section) === false && (!closes || doc.enclosing(on)))) break;
