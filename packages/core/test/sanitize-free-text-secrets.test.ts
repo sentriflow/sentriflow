@@ -133,6 +133,73 @@ describe('bounded kept configuration text', () => {
     return result.spans;
   };
 
+  test('a bounded Junos comment masks its opening IKE key and separate active sibling', () => {
+    const first = 'example-Q9m2t4c';
+    const key = 'example-z8w5r4k';
+    for (const eol of ['\n', '\r\n']) {
+      const config = (opening: string, body: string, active: string) => [
+        '/* ' + opening,
+        ' ' + body,
+        '*/ authentication-key ' + active + ';',
+      ].join(eol);
+      const input = config('ike-key ' + first, 'ordinary note', key);
+      expect(check('juniper-junos', input, false, config('sftext-1', 'sftext-2', 'sfsecret-1'))).toEqual([
+        { line: 0, start: 3, end: 11, category: 'text' },
+        { line: 1, start: 1, end: 9, category: 'text' },
+        { line: 2, start: 22, end: 32, category: 'secret' },
+      ]);
+      expect(check('juniper-junos', input, true, config('ike-key sfsecret-1', 'ordinary note', 'sfsecret-2'))).toEqual([
+        { line: 0, start: 11, end: 21, category: 'secret' },
+        { line: 2, start: 22, end: 32, category: 'secret' },
+      ]);
+    }
+  });
+
+  test('later-body and unclosed Junos comments retain their existing coverage', () => {
+    const key = 'example-z8w5r4k';
+    const later = `/* example note\n ike-key ${K1}\n*/ authentication-key ${key};`;
+    check('juniper-junos', later, false, '/* sftext-1\n sftext-2\n*/ authentication-key sfsecret-1;');
+    check('juniper-junos', later, true, '/* example note\n ike-key sfsecret-1\n*/ authentication-key sfsecret-2;');
+    const unclosed = `/* ike-key ${K1}\n ordinary note`;
+    check('juniper-junos', unclosed, false, '/* sftext-1\n ordinary note');
+    check('juniper-junos', unclosed, true, unclosed);
+  });
+
+  test('a bounded Junos comment opener masks a named community and keeps the default', () => {
+    const config = (body: string, active: string) => `/* ${body}\n ordinary note\n*/ authentication-key ${active};`;
+    for (const community of [K1, 'public']) {
+      const input = config('community-name ' + community, 'example-z8w5r4k');
+      const named = community !== 'public';
+      check('juniper-junos', input, false, '/* sftext-1\n sftext-2\n*/ authentication-key sfsecret-1;');
+      const kept = check('juniper-junos', input, true, config('community-name ' + (named ? 'sfcommunity-1' : community), 'sfsecret-1'));
+      const sibling = { line: 2, start: 22, end: 32, category: 'secret' as const };
+      expect(kept).toEqual(named ? [
+        { line: 0, start: 18, end: 31, category: 'snmp-community' }, sibling,
+      ] : [sibling]);
+    }
+  });
+
+  test('a Junos comment opener requires a complete quoted IKE key', () => {
+    const config = (operand: string, key: string) =>
+      `/* ike-key ${operand}\n operator's ordinary note\n*/ authentication-key ${key};`;
+    const key = 'example-z8w5r4k';
+    const complete = config('"example north door";', key);
+    expect(check('juniper-junos', complete, true, config('"sfsecret-1";', 'sfsecret-2'))).toEqual([
+      { line: 0, start: 12, end: 22, category: 'secret' },
+      { line: 2, start: 22, end: 32, category: 'secret' },
+    ]);
+    const unfinished = `"${K1}`;
+    check('juniper-junos', config(unfinished, key), true, config(unfinished, 'sfsecret-1'));
+  });
+
+  test('armour on the same line keeps the clipped comment opener on its existing path', () => {
+    const armour = ' -----BEGIN CERTIFICATE-----\n';
+    const tail = '\n-----END CERTIFICATE-----\n ordinary note\n*/ authentication-key ';
+    const input = `/* ike-key ${K1}` + armour + 'QkNERUZHSEk=' + tail + 'example-z8w5r4k;';
+    const expected = `/* ike-key ${K1}` + armour + 'SFsfoAh+9Rn=' + tail + 'sfsecret-1;';
+    check('juniper-junos', input, true, expected);
+  });
+
   test('a compact Junos login message ends before the next system setting', () => {
     const config = (body: string, host: string) => `system { login { message "${body}"; } host-name ${host}; }\n`;
     for (const keepText of [false, true]) {

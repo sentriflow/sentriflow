@@ -46,6 +46,7 @@ export interface Analysis {
  * `inactive:`, SR OS `echo`) is read as a statement, so its secrets are found.
  */
 const COMMENT_LEADERS: readonly string[] = ['!', '#', ';', '//', '/*'];
+const JUNOS_KEY_COMMENT = /^[ \t]*\/\*[ \t]*(?=(?:ike-key|community-name)[ \t])/i;
 const isComment = (text: string): boolean => {
   const trimmed = text.trimStart();
   return COMMENT_LEADERS.some((leader) => trimmed.startsWith(leader));
@@ -657,7 +658,12 @@ export class Analyser {
     const brace = this.#structure.braceBanners?.get(i);
     this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true && !wrapped, comment, '', xmlBanners, 0, brace?.ambiguous ? undefined : brace);
     if (comment) {
-      if (head.trimStart().startsWith('/*') && !head.includes('*/') && this.#lastCommentClose > i) this.#blockComment = true;
+      if (head.trimStart().startsWith('/*') && !head.includes('*/') && this.#lastCommentClose > i) {
+        this.#blockComment = true;
+        if (this.#keepText && to === text.length && (this.#vendorId === 'juniper-junos' || this.#vendorId === undefined)) {
+          this.#blockCommentCredential(claims, head);
+        }
+      }
       return claims;
     }
     this.#statementLine = true;
@@ -666,6 +672,27 @@ export class Analyser {
       if (!this.#open) this.#continues(claims, text, scope.snmp === true);
     }
     return claims;
+  }
+
+  /** Read one complete credential on the opening line of an already bounded Junos comment. */
+  #blockCommentCredential(claims: LineClaims, text: string): void {
+    const leader = JUNOS_KEY_COMMENT.exec(text)?.[0];
+    if (leader === undefined) return;
+    const offset = leader.length;
+    const statement = text.slice(offset);
+    const words = this.#words(statement);
+    const key = words[1];
+    if (words.length !== 2 || !key) return;
+    const range = tokenValue(statement, key.start, key.end);
+    if (!range || (key.quoted && !closedQuote(statement, { ...key, end: range[1] + 1 }))) return;
+    const [start, end] = range;
+    if (!claims.free(offset + start, offset + end)) return;
+    const span = this.#spans(statement).find((value) => value.start === start && value.end === end);
+    if (!span) return;
+    const first = claims.list.length;
+    const held = this.#held.length;
+    this.#secret(claims, text, offset + start, offset + end, span.kind, false);
+    this.#rememberAdditionalText(text, claims.list, first, held);
   }
 
   /**
