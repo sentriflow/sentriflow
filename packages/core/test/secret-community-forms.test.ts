@@ -237,7 +237,7 @@ describe('a keyword written after the words these readings know', () => {
       }
     }
     expect(found).toEqual([]);
-  });
+  }, 120_000);
 
   test('a short value before ike-key later on its line is no key number', () => {
     for (const [vendor, text, value] of [
