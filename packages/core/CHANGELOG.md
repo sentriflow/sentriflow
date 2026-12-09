@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - In `password strength-check <word>` (at the top level) and `ip bgp-community new-format <word>`, where one plain word follows the policy word and ends the line, that word is read as the value; the policy word is no longer masked in masked words, spans and messages. With anything else after the policy word, the finder reads the line as before.
 - Inside a section, `password strength-check` is read as a password: the sanitiser replaces the word and any value after it.
+- Building a document's secret index does less work: a section header that holds nothing that may be a secret is no longer split into words, every other header is split once, and statements below nested `community` sections are read once.
+- Sanitising reads a line a second way only where a quote inside a word can change its reading, which makes it faster.
+- Sanitising splits the name of a section into words once, not again for every line of the section.
 
 ### Fixed
 
