@@ -484,6 +484,53 @@ const snmpHostValue = (tokens: readonly Token[]): number => {
   }
 };
 
+const startsHashComment = (line: string, token: Token): boolean => !token.quoted && line.charCodeAt(token.start) === 35;
+
+/** The documented community slot of a complete com2sec directive. */
+const com2secCommunity = (line: string, tokens: readonly Token[]): number => {
+  const first = tokens[0]?.word;
+  if (first !== 'com2sec' && first !== 'com2sec6' && first !== 'com2secunix') return -1;
+  const option = tokens[1];
+  const context = option && line.slice(option.start, option.end).replace(/^["']|["']$/g, '') === '-Cn';
+  const slot = context ? 5 : 3;
+  return tokens[slot] && !tokens.slice(1, slot + 1).some((t) => startsHashComment(line, t)) ? slot : -1;
+};
+
+/** The optional community of a Net-SNMP notification sink, after the destination. */
+const sinkCommunity = (line: string, tokens: readonly Token[]): number => {
+  const first = tokens[0]?.word;
+  if (first !== 'trapsink' && first !== 'trap2sink' && first !== 'informsink') return -1;
+  let host = 1;
+  let option = tokens[host];
+  while (option && !option.quoted && option.word.startsWith('-')) {
+    const hasArgument = /^-(?:name|tag|profile|s)$/.test(line.slice(option.start, option.end));
+    host += hasArgument ? 2 : 1;
+    option = tokens[host];
+  }
+  const candidate = tokens[host + 1];
+  return option && candidate && !startsHashComment(line, option) && !startsHashComment(line, candidate) ? host + 1 : -1;
+};
+
+/** Length of a case-sensitive Net-SNMP credential option prefix. */
+const trapCredentialPrefix = (text: string, start: number, end: number): number => {
+  if (start + 1 >= end || text.charCodeAt(start) !== 45) return 0;
+  switch (text[start + 1]) {
+    case 'A':
+    case 'X':
+    case 'c':
+      return 2;
+    case '3':
+      return start + 2 < end && /[mMkK]/.test(text[start + 2] ?? '') ? 3 : 0;
+    default:
+      return 0;
+  }
+};
+
+/** Non-credential options whose argument may occupy a separate Net-SNMP word. */
+const TRAP_OPTION_WITH_ARGUMENT = /^-(?:[3CDEILMOPTYZaelmnprstuvx]|3[EZaelnux]=?\s*)$/;
+const TRAP_METADATA = /^-(?:name|tag|profile)$/;
+const NET_SNMP_DIRECTIVE = /^\s*(trapsess|com2sec(?:6|unix)?|trap2?sink|informsink)(?:\s|$)/i;
+
 /**
  * Lines whose value is positional: ArubaOS `mgmt-user <name> <role> <hash>`,
  * `localip|masterip <ip> ... ipsec <psk>`, EXOS `create account <level> <user> <pw>`
@@ -551,7 +598,7 @@ export interface ValueStart {
   earlier?: boolean;
   /** The value is a word of a line password (`LineScan.rest`): every piece of it is masked, however short or keyword-like. */
   word?: boolean;
-  /** The value is one word (Net-SNMP `trapsess -A <v>`): the words after it are options and the host, never part of it. */
+  /** A one-word option in the older trapsess reading, which keeps its loose tail when the value is ambiguous. */
   single?: boolean;
   /**
    * The word is a policy word with the value after it (`password strength-check <v>`): it has no span, and the
@@ -583,25 +630,25 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
     (keyword !== 'snmp-community' || tokens[token - 1]?.word === 'community-name') &&
     isDefaultCommunity(line.slice(at, tokens[token]?.end ?? at)) &&
     !tokens.some((t, k) => k > token && !t.quoted && (t.word === 'name' || t.word === 'community-name'));
-  const add = (at: number, token: number, setting: boolean, community: boolean, keyword = '', mayShow = true, earlier = !mayShow): void => {
+  const add = (at: number, token: number, setting: boolean, community: boolean, keyword = '', mayShow = true, earlier = !mayShow): ValueStart => {
     const value: ValueStart = { at, token, setting, community };
     if (earlier) value.earlier = true;
     if (mayShow && isShown(community, token, at, keyword)) value.shown = true;
     values.push(value);
+    return value;
   };
   const host = snmpHostValue(tokens);
   const first = tokens[0]?.word ?? '';
   const fixed = [host, positionalValue(tokens)].filter((v) => v >= 0);
   for (const v of fixed) add(tokens[v]?.start ?? 0, v, false, v === host || first.startsWith('com2sec'));
-  // Net-SNMP `trapsess … -A <key> -X <key>` and `-c <community>`, in that case only (`-a SHA` and `-x AES` name
-  // the protocols); the value is also read as any other word is, so a keyword there keeps its own value
+
+  // This legacy reading has its own ambiguity anchor. Precise Net-SNMP slots are combined after it.
   if (first === 'trapsess') {
     for (const [k, t] of tokens.entries()) {
       const option = line.slice(t.start, t.end);
       if (k + 1 < tokens.length && /^-[AXc]$/.test(option)) {
-        add(tokens[k + 1]?.start ?? 0, k + 1, false, option === '-c');
-        const last = values[values.length - 1];
-        if (last) last.single = true;
+        const v = add(tokens[k + 1]?.start ?? 0, k + 1, false, option === '-c');
+        v.single = true;
       }
     }
   }
@@ -925,6 +972,94 @@ interface ReadingSecrets {
   any: boolean;
 }
 
+interface NetSnmpArgument {
+  start: number;
+  body: number;
+  end: number;
+}
+
+/** Net-SNMP config arguments, with quoting at the start of an argument and escapes in either form. */
+const trapArguments = (line: string, afterDirective: number): NetSnmpArgument[] => {
+  const args: NetSnmpArgument[] = [];
+  let pos = afterDirective;
+  while (pos < line.length) {
+    while (isSpaceCode(line.charCodeAt(pos))) pos++;
+    if (pos >= line.length || line.charCodeAt(pos) === 35) break;
+    const start = pos;
+    const quote = isQuoteCode(line.charCodeAt(pos)) ? line.charCodeAt(pos++) : 0;
+    const body = pos;
+    while (pos < line.length) {
+      const c = line.charCodeAt(pos);
+      if (c === 92 && pos + 1 < line.length) pos += 2;
+      else if (quote ? c === quote : isSpaceCode(c)) break;
+      else pos++;
+    }
+    args.push({ start, body, end: pos });
+    if (quote && pos < line.length) pos++;
+  }
+  return args;
+};
+
+/** Exact Net-SNMP slots, with the supplied text offsets and independent of the tolerant quote readings. */
+const netSnmpSecrets = (line: string, context: SecretLineContext, firstOnly: boolean): ReadingSecrets | undefined => {
+  const directive = NET_SNMP_DIRECTIVE.exec(line);
+  if (!directive) return;
+  const spans: SecretSpan[] = [];
+  let any = false;
+  let from = -1;
+  const add = (start: number, end: number, offset: number, next: number, community: boolean): void => {
+    const shown = community && context.whole !== true && isDefaultCommunity(line.slice(start, end).replace(/\\(.)/g, '$1'));
+    if (!any) from = shown ? next : offset;
+    any = true;
+    if (!firstOnly && !shown && end > start) spans.push({
+      start, end, kind: isBlobValue(line, start, end, -1) ? 'blob' : community ? 'community' : 'value',
+      earlier: true, word: true,
+    });
+  };
+  if (directive[1]?.toLowerCase() !== 'trapsess') {
+    const tokens = tokenize(line);
+    const i = com2secCommunity(line, tokens);
+    const slot = i >= 0 ? i : sinkCommunity(line, tokens);
+    const value = tokens[slot];
+    if (value) {
+      for (const [start, end] of innerParts(line, value.start, value.end)) {
+        add(start, end, value.start, tokens[slot + 1]?.start ?? -1, true);
+      }
+    }
+    return { spans, from, any };
+  }
+
+  const args = trapArguments(line, directive[0].length);
+  let leadingMetadata = true;
+  for (let i = 0; i < args.length; i++) {
+    const option = args[i];
+    if (!option) break;
+    const name = line.slice(option.body, option.end);
+    if (leadingMetadata && option.start === option.body && TRAP_METADATA.test(name)) {
+      i++;
+      continue;
+    }
+    leadingMetadata = false;
+    if (name === '--') break;
+    const prefix = trapCredentialPrefix(line, option.body, option.end);
+    if (prefix === 0) {
+      if (TRAP_OPTION_WITH_ARGUMENT.test(name)) i++;
+      continue;
+    }
+    let at = option.body + prefix;
+    if (prefix === 3 && line.charCodeAt(at) === 61) at++;
+    while (at < option.end && isSpaceCode(line.charCodeAt(at))) at++;
+    const community = line[option.body + 1] === 'c';
+    if (at < option.end) {
+      add(at, option.end, at, args[i + 1]?.start ?? -1, community);
+    } else {
+      const value = args[++i];
+      if (value) add(value.body, value.end, value.start, args[i + 1]?.start ?? -1, community);
+    }
+  }
+  return { spans, from, any };
+};
+
 /**
  * Where masking to the end of the line starts: the first value, or right after it when it is a default
  * community name (`snmp-server community public ****`); -1 when only punctuation (`{`, `;`) or nothing
@@ -963,7 +1098,7 @@ const readingSecrets = (line: string, { text, everyQuote }: Reading, context: Se
     if (!token) break;
     const value = starts.get(i);
     if (value) {
-      // a one-word option value never ends the later words of a value before it (`-u secret <v> -A <k> <w>`)
+      // A one-word option does not end an earlier value's loose tail.
       if (!value.single || owner.single) owner = value;
       // a default community name is the one word shown; a policy word before a value has no span
       if (value.shown || value.policy) continue;
@@ -1041,6 +1176,17 @@ const isNameCharAt = (text: string, i: number): boolean => {
 /** A word that starts or ends with punctuation (`s3cret.`). */
 const PUNCTUATION = /^[.:!?/]|[.:!?/]$/;
 
+/** An attached credential may be echoed as part of its option, including in a rule's parameter list. */
+const attachedTrapPiece = (text: string, lower: string, start: number, end: number, pieces: ReadonlySet<string>): [number, number] | undefined => {
+  const prefix = trapCredentialPrefix(text, start, end);
+  const value = start + prefix;
+  if (prefix === 0 || value >= end) return undefined;
+  if (pieces.has(lower.slice(value, end))) return [value, end];
+  let stop = end;
+  while (stop > value && PUNCTUATION.test(lower[stop - 1] ?? '')) stop--;
+  return stop < end && pieces.has(lower.slice(value, stop)) ? [value, stop] : undefined;
+};
+
 /** Where `maskPieces` masks `text`: ranges in order, not overlapping. */
 export const pieceSpans = (text: string, pieces: ReadonlySet<string>): Array<[number, number]> => {
   if (pieces.size === 0 || text === '') return [];
@@ -1059,6 +1205,12 @@ export const pieceSpans = (text: string, pieces: ReadonlySet<string>): Array<[nu
     const segment = lower.slice(s, e);
     if (pieces.has(segment)) {
       spans.push([s, e]);
+      s = e;
+      continue;
+    }
+    const attached = attachedTrapPiece(text, lower, s, e, pieces);
+    if (attached) {
+      spans.push(attached);
       s = e;
       continue;
     }
@@ -1081,6 +1233,12 @@ export const pieceSpans = (text: string, pieces: ReadonlySet<string>): Array<[nu
         if (end > p && end - p < e - s && pieces.has(lower.slice(p, end))) {
           spans.push([p, end]);
         } else {
+          const option = p !== s || end !== e ? attachedTrapPiece(text, lower, p, end, pieces) : undefined;
+          if (option) {
+            spans.push(option);
+            p = end + 1;
+            continue;
+          }
           let r = p;
           while (r < end) {
             while (r < end && !isNameCharAt(lower, r)) r++;
@@ -1112,7 +1270,9 @@ const wholeSpans = (line: string): SecretSpan[] => {
 
 /** Whether `line` holds a secret value, in either reading of a quote inside a word; `words`: the line split by `tokenize`, when it is. */
 export const hasValue = (line: string, context: SecretLineContext, words?: Token[]): boolean =>
-  findValues(line, context, true, false, words).values.length > 0 || (hasQuoteInWord(line) && findValues(line, context, true, true).values.length > 0);
+  findValues(line, context, true, false, words).values.length > 0 ||
+  netSnmpSecrets(line, context, true)?.any === true ||
+  (hasQuoteInWord(line) && findValues(line, context, true, true).values.length > 0);
 
 /**
  * The blobs of `line`, each without its storage word: every match of each pattern on the line as written,
@@ -1279,6 +1439,7 @@ const lexerReading = (line: string): Reading[] => [{ text: line, everyQuote: fal
  */
 const secretsIn = (line: string, context: SecretLineContext, readings: readonly Reading[], firstOnly: boolean, whole: boolean): LineSecrets => {
   const found = readings.map((reading) => readingSecrets(line, reading, context, firstOnly || reading.fromOnly !== undefined));
+  const netSnmp = netSnmpSecrets(line, context, firstOnly);
   // the views of the line (`Reading.view`) find what the line's own readings do, or less
   // a line all of which is part of another value (`context.whole`) masks the words beside its own values too
   const beside = context.whole === true;
@@ -1286,10 +1447,10 @@ const secretsIn = (line: string, context: SecretLineContext, readings: readonly 
   const rest = all ? wholeSpans(line) : [];
   // `joinSpans` joins the spans of readings that overlap
   const values =
-    found.length === 1 && rest.length === 0
+    found.length === 1 && rest.length === 0 && !netSnmp?.spans.length
       ? (found[0]?.spans ?? [])
-      : [...found.flatMap((r, i) => (readings[i]?.fromOnly ? [] : r.spans)), ...rest].sort((a, b) => a.start - b.start);
-  let from = -1;
+      : [...found.flatMap((r, i) => (readings[i]?.fromOnly ? [] : r.spans)), ...(netSnmp?.spans ?? []), ...rest].sort((a, b) => a.start - b.start);
+  let from = netSnmp?.from ?? -1;
   for (const [i, r] of found.entries()) {
     const at = r.from < 0 ? -1 : (readings[i]?.fromOnly?.(r.from) ?? r.from);
     if (at >= 0 && (from < 0 || at < from)) from = at;

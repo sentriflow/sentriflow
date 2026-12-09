@@ -12,7 +12,10 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { isAlgorithm } from '../src/engine/secrets/keywords';
-import { type CorePath, K1, K2, coreOutputs, expectHiddenEverywhere, revealsIn } from './helpers/every-path';
+import { RuleEngine, sanitizeConfig, type IRule } from '../src';
+import { secretSpans } from '../src/engine/secrets/spans';
+import { countBuiltinWork } from './helpers/work-counter';
+import { type CorePath, K1, K2, coreOutputs, expectHiddenEverywhere, parsedDocument, revealsIn } from './helpers/every-path';
 
 describe('OSPFv3 IPsec keys', () => {
   test('an OSPFv3 IPsec key is masked on every path', () => {
@@ -67,6 +70,174 @@ describe('Net-SNMP forms', () => {
     const outputs = coreOutputs('cumulus-linux', `trapsess -v 3 -u u1 -a SHA -A ${K1} -x AES -X ${K2} -l authPriv 192.0.2.1`);
     for (const path of ['W', 'S', 'L'] as const) expect([path, outputs[path]]).toEqual([path, 'trapsess -v 3 -u u1 -a SHA -A **** -x AES -X **** -l authPriv 192.0.2.1']);
     expect(outputs.Z0).toBe('trapsess -v 3 -u u1 -a SHA -A sfsecret-1 -x AES -X sfsecret-2 -l authPriv 192.0.2.1');
+  });
+
+  test('trapsess masks separated and attached option values at their original offsets', () => {
+    const key = '0123456789abcdef0123456789abcdef';
+    for (const [prefix, value, version] of [
+      ['-A', K1, '3'], ['-X', K2, '3'], ['-c', K1, '2c'],
+      ['-3m', key, '3'], ['-3M', key, '3'], ['-3k', key, '3'], ['-3K', key, '3'],
+    ] as const) {
+      for (const separator of prefix.startsWith('-3') ? ['', ' ', '='] : ['', ' ']) {
+        const source = `trapsess -v ${version} ${prefix}${separator}${value} 192.0.2.1`;
+        const masked = `trapsess -v ${version} ${prefix}${separator}**** 192.0.2.1`;
+        const outputs = coreOutputs('cumulus-linux', source);
+        expect([prefix, separator, revealsIn(outputs, [value])]).toEqual([prefix, separator, []]);
+        for (const path of ['W', 'S', 'L'] as const) expect([prefix, separator, path, outputs[path]]).toEqual([prefix, separator, path, masked]);
+        const replacement = prefix === '-c' ? 'sfcommunity-1' : 'sfsecret-1';
+        for (const path of ['Z0', 'Z1'] as const) expect(outputs[path]).toBe(masked.replace('****', replacement));
+      }
+    }
+  });
+
+  test('a quoted trapsess v3 option keeps its quoting and the key boundaries', () => {
+    const source = 'trapsess -v 3 "-3k 0123456789abcdef0123456789abcdef" 192.0.2.1';
+    const outputs = coreOutputs('cumulus-linux', source);
+    expect(revealsIn(outputs, ['0123456789abcdef0123456789abcdef'])).toEqual([]);
+    for (const path of ['W', 'S', 'L'] as const) expect(outputs[path]).toBe('trapsess -v 3 "-3k ****" 192.0.2.1');
+    for (const path of ['Z0', 'Z1'] as const) expect(outputs[path]).toBe('trapsess -v 3 "-3k sfsecret-1" 192.0.2.1');
+  });
+
+  test('trapsess keeps protocol options and the argument to a non-secret option', () => {
+    const source = 'trapsess -v 3 -aSHA -xAES -u -Aexample-user -A';
+    const outputs = coreOutputs('cumulus-linux', source);
+    for (const path of ['T', 'W', 'S', 'L', 'Z0', 'Z1'] as const) expect(outputs[path]).toBe(source);
+  });
+
+  test('a rule masks an attached credential followed by message punctuation', () => {
+    const doc = parsedDocument('cumulus-linux', `trapsess -v 3 -A${K1} -X${K2} 192.0.2.1`);
+    const rule: IRule = {
+      id: 'T-TRAP-MESSAGE',
+      metadata: { level: 'warning', obu: 'test', owner: 'test' },
+      check: (node) => ({
+        passed: false,
+        message: `Replace -A${K1}.`,
+        remediation: `Remove -X${K2}!`,
+        ruleId: 'T-TRAP-MESSAGE',
+        level: 'warning',
+        nodeId: node.id,
+        loc: node.loc,
+      }),
+    };
+    const finding = new RuleEngine().run(doc, [rule]).find((result) => result.nodeId.startsWith('trapsess '));
+    expect(finding?.message).toBe('Replace -A****.');
+    expect(finding?.remediation).toBe('Remove -X****!');
+  });
+
+  test('trapsess shows default names only in the community option', () => {
+    const outputs = coreOutputs('cumulus-linux', 'trapsess -v 2c -cpublic 192.0.2.1');
+    for (const path of ['W', 'S', 'L', 'Z0', 'Z1'] as const) expect(outputs[path]).toContain('-cpublic');
+    const secret = coreOutputs('cumulus-linux', 'trapsess -v 3 -Apublic 192.0.2.1');
+    for (const path of ['W', 'S', 'L'] as const) expect(secret[path]).toBe('trapsess -v 3 -A**** 192.0.2.1');
+    expect(revealsIn(secret, ['public'])).toEqual([]);
+  });
+
+  test('com2sec masks the community before a comment and still masks the old rightmost field', () => {
+    for (const subject of [
+      'com2sec local 192.0.2.0/24',
+      'com2sec6 -Cn example-context sample 2001:db8::/32',
+    ]) {
+      const source = `${subject} ${K1} # Example-Tail9`;
+      const outputs = coreOutputs('cumulus-linux', source);
+      for (const path of ['W', 'S', 'L'] as const) expect(outputs[path]).toBe(`${subject} **** # ****`);
+      expect(revealsIn(outputs, [K1, 'Example-Tail9'])).toEqual([]);
+    }
+  });
+
+  test('trap sinks mask the optional community and preserve the host and port', () => {
+    for (const directive of ['trapsink', 'trap2sink', 'informsink']) {
+      const host = 'udp:192.0.2.1:162';
+      const source = `${directive} ${host} ${K1} 162`;
+      const outputs = coreOutputs('cumulus-linux', source);
+      for (const path of ['W', 'S', 'L'] as const) expect(outputs[path]).toBe(`${directive} ${host} **** 162`);
+      expect(revealsIn(outputs, [K1])).toEqual([]);
+      const defaults = coreOutputs('cumulus-linux', `${directive} ${host} private 162`);
+      for (const path of ['W', 'S', 'L', 'Z0', 'Z1'] as const) expect(defaults[path]).toContain(' private 162');
+      expect(coreOutputs('cumulus-linux', `${directive} ${host}`).S).toBe(`${directive} ${host}`);
+      expect(coreOutputs('cumulus-linux', `${directive} ${host} # example-note`).S).toBe(`${directive} ${host} # example-note`);
+      const options = `${directive} -s 192.0.2.2 -tag example-tag ${host}`;
+      expect(coreOutputs('cumulus-linux', `${options} ${K1} 162`).S).toBe(`${options} **** 162`);
+    }
+  });
+
+  test('Net-SNMP slots preserve the earlier ambiguous separated option tail', () => {
+    const primary = 'example-Key5p8z';
+    const middle = 'example-Mid7x2r';
+    const tail = 'example-Tail9v4q';
+    const source = `trapsess -Aexample-abc' -X ${primary}' "${middle} ${tail}" 192.0.2.1`;
+    expectHiddenEverywhere('cumulus-linux', source, [primary, middle, tail]);
+  });
+
+  test('Net-SNMP slots preserve the raw range of an escaped-space credential', () => {
+    const tail = 'example-Pt9z7k4x';
+    const credential = `${K1}\\ ${tail}`;
+    const before = 'trapsess -v 3 -A';
+    const source = `${before}${credential} -X${K2} 192.0.2.1`;
+    const first = secretSpans(source)[0];
+    expect([first?.start, first?.end]).toEqual([before.length, before.length + credential.length]);
+    const outputs = coreOutputs('cumulus-linux', source);
+    expect(revealsIn(outputs, [K1, tail, K2])).toEqual([]);
+    expect(outputs.S).toBe('trapsess -v 3 -A**** -X**** 192.0.2.1');
+    for (const vendorId of ['cumulus-linux', 'auto']) for (const keepText of [false, true]) {
+      const options = { vendorId, keepText };
+      const initial = sanitizeConfig(`${source}\r\ninterface eth0\r\n`, options).text;
+      expect(initial).not.toContain(tail);
+      expect(initial).toContain(' -X');
+      expect(sanitizeConfig(initial, options).text).toBe(initial);
+    }
+  });
+
+  test('Net-SNMP slots consume metadata and context arguments at their own flag', () => {
+    const name = 'example-Q7v2m9x';
+    const secret = 'example-R9j3k6z';
+    const scenarios = [
+      `-name -A${name} -v 3`,
+      `-tag "-A${name}" -v 3`,
+      `-profile '-A${name}' -v 3`,
+      `-v 3 -3n -A${name}`,
+      `-v 3 "-3n -A${name}"`,
+    ];
+    for (const args of scenarios) {
+      const source = `trapsess ${args} -A${secret} 192.0.2.1`;
+      const outputs = coreOutputs('cumulus-linux', source);
+      for (const path of ['W', 'S', 'L', 'Z0', 'Z1'] as const) expect([args, path, outputs[path].includes(`-A${name}`)]).toEqual([args, path, true]);
+      expect(revealsIn(outputs, [secret])).toEqual([]);
+    }
+  });
+
+  test('Net-SNMP slots preserve mixed quote delimiters and following options', () => {
+    const privacy = 'example-H5q6j8m';
+    const source = `trapsess -tag '-Aexample-label' -v 3 -A "${K1} ${K2}" "-X${privacy}" -l authPriv 192.0.2.1`;
+    const outputs = coreOutputs('cumulus-linux', source);
+    expect(outputs.S).toBe(`trapsess -tag '-Aexample-label' -v 3 -A "****" "-X****" -l authPriv 192.0.2.1`);
+    expect(revealsIn(outputs, [K1, K2, privacy])).toEqual([]);
+    // Quoting the flag itself sends it to the getopt pass as -n with an attached context name.
+    expectHiddenEverywhere('cumulus-linux', `trapsess "-name" -A${K1} 192.0.2.1`, [K1]);
+  });
+
+  test('Net-SNMP slots preserve defaults whose comments have a name word', () => {
+    for (const source of [
+      'com2sec sample 192.0.2.0/24 public # name',
+      'trap2sink 192.0.2.1 public # name',
+      'trapsess -v 2c -cpublic 192.0.2.1 # name',
+    ]) {
+      const outputs = coreOutputs('cumulus-linux', source);
+      for (const path of ['T', 'W', 'S', 'O', 'L', 'M', 'N', 'Z0', 'Z1'] as const) expect([source, path, outputs[path].includes('public')]).toEqual([source, path, true]);
+    }
+    expect(coreOutputs('cumulus-linux', 'com2sec sample 192.0.2.0/24 public # name').S).toBe('com2sec sample 192.0.2.0/24 public # ****');
+  });
+
+  test('Net-SNMP slots read repeated attached defaults with linear work', () => {
+    const counts = [64, 256, 1024].map((n) => {
+      const source = `trapsess -v 2c ${'-cpublic '.repeat(n)}192.0.2.1`;
+      const { work, result } = countBuiltinWork(() => secretSpans(source));
+      expect(result).toEqual([]);
+      return work;
+    });
+    const [small, medium, large] = counts;
+    expect(small).toBeGreaterThan(0);
+    expect(medium).toBeLessThanOrEqual(4.5 * (small ?? 0));
+    expect(large).toBeLessThanOrEqual(4.5 * (medium ?? 0));
   });
 
   test('the -C privacy spellings are algorithms and other words are not', () => {
