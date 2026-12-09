@@ -7,9 +7,11 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { ConfigDocument, sanitizeConfig } from '../src/index';
+import { ConfigDocument, RuleEngine, sanitizeConfig, type IRule } from '../src/index';
+import { inactiveSectionOf } from '../src/parser/SchemaAwareParser';
 import { readStructure } from '../src/sanitize/structure';
 import type { ConfigNode } from '../src/types/ConfigNode';
+import { K1, parsedDocument } from './helpers/every-path';
 
 /** Name, vendor, input, output without kept text, output with kept text. */
 const SHAPES: ReadonlyArray<readonly [string, string, string, string, string]> = [
@@ -274,6 +276,103 @@ describe('a statement after a banner closing delimiter on the same line', () => 
       expect(withText).toBe(kept);
       expect(without).not.toContain('S3cret-Example');
       expect(withText).not.toContain('S3cret-Example');
+    });
+  }
+});
+
+describe('Junos detached statements in a whole secret value', () => {
+  const vendorId = 'juniper-junos';
+  const echo: IRule = {
+    id: 'T-ECHO-DETACHED-RENDER',
+    metadata: { level: 'warning', obu: 'test', owner: 'test' },
+    check: (node) => ({
+      passed: false, message: node.id, ruleId: 'T-ECHO-DETACHED-RENDER', nodeId: node.id, level: 'warning', loc: node.loc,
+    }),
+  };
+  const expectDetached = (text: string, value: string, activeLines: number[]): void => {
+    const doc = parsedDocument(vendorId, text);
+    const child = doc.inactive[0];
+    expect(doc.inactive).toHaveLength(1);
+    expect(child?.loc.startLine).toBe(2);
+    expect(child?.id).toBe(`inactive: ${value}`);
+    if (!child) throw new Error('Missing detached child');
+    expect(inactiveSectionOf(child)).toBe(doc.roots[0]?.children[0]);
+    expect(doc.parentOf(child)).toBeUndefined();
+    expect(new RuleEngine().run(doc, [echo]).map(({ loc }) => loc?.startLine)).toEqual(activeLines);
+  };
+
+  for (const keepText of [false, true]) {
+    test(`preserves the actual detached marker and masks its whole value (keepText=${keepText})`, () => {
+      const source = ['system {', '    secret {', `        inactive: ${K1};`, '    }', '}'];
+      const expected = ['system {', '    secret {', '        inactive: sfsecret-1;', '    }', '}'];
+      for (const eol of ['\n', '\r\n']) {
+        const input = source.join(eol);
+        expectDetached(input, K1, [0, 1]);
+        const result = sanitizeConfig(input, { vendorId, keepText });
+        expect(result.text).toBe(expected.join(eol));
+        expect(result.spans).toEqual([{ line: 2, start: 18, end: 28, category: 'secret' }]);
+        expectDetached(result.text, 'sfsecret-1', [0, 1]);
+        const replay = sanitizeConfig(result.text, { vendorId, keepText });
+        expect(replay.text).toBe(result.text);
+        expect(replay.spans).toEqual([]);
+      }
+    });
+
+    test(`preserves the parsed separator and indentation of a detached marker (keepText=${keepText})`, () => {
+      const wrap = (value: string): string =>
+        ['system {', '    secret {', `       \u00a0inactive:\u00a0${value};`, '    }', '}'].join('\n');
+      const input = wrap(K1);
+      expectDetached(input, K1, [0, 1]);
+      const result = sanitizeConfig(input, { vendorId, keepText });
+      expect(result.text).toBe(wrap('sfsecret-1'));
+      expect(result.spans).toEqual([{ line: 2, start: 18, end: 28, category: 'secret' }]);
+      expectDetached(result.text, 'sfsecret-1', [0, 1]);
+      const replay = sanitizeConfig(result.text, { vendorId, keepText });
+      expect(replay.text).toBe(result.text);
+      expect(replay.spans).toEqual([]);
+    });
+
+    test(`preserves the separator after parser-stripped controls (keepText=${keepText})`, () => {
+      for (const [separator, value] of [
+        ['\u0001 ', K1],
+        ['\u007f\u00a0', K1],
+        ['\u0001\u000b\u00a0', K1],
+        ['\u000b\u00a0', K1],
+        ['\u000c\u00a0', K1],
+        ['\u000b\u0001\u00a0', K1],
+        ['\u000b\u00a0', `\u0001${K1}`],
+      ] as const) {
+        const wrap = (body: string): string =>
+          ['system {', '    secret {', `        inactive:${separator}${body};`, '    }', '}'].join('\n');
+        const input = wrap(value);
+        expectDetached(input, K1, [0, 1]);
+        const result = sanitizeConfig(input, { vendorId, keepText });
+        expect(result.text).toBe(wrap('sfsecret-1'));
+        const start = 17 + separator.length;
+        expect(result.spans).toEqual([{ line: 2, start, end: start + 10, category: 'secret' }]);
+        expectDetached(result.text, 'sfsecret-1', [0, 1]);
+        const replay = sanitizeConfig(result.text, { vendorId, keepText });
+        expect(replay.text).toBe(result.text);
+        expect(replay.spans).toEqual([]);
+      }
+    });
+
+    test(`preserves only the source-owned detached marker when its value repeats (keepText=${keepText})`, () => {
+      const wrap = (value: string, reference: string): string =>
+        ['system {', '    secret {', `        inactive: ${value};`, '    }', `    reference ${reference};`, '}'].join('\n');
+      const input = wrap(`inactive: ${K1}`, 'inactive:');
+      expectDetached(input, `inactive: ${K1}`, [0, 1, 4]);
+      const result = sanitizeConfig(input, { vendorId, keepText });
+      expect(result.text).toBe(wrap('sfsecret-1 sfsecret-2', 'sfsecret-1'));
+      expect(result.spans).toEqual([
+        { line: 2, start: 18, end: 28, category: 'secret' },
+        { line: 2, start: 29, end: 39, category: 'secret' },
+        { line: 4, start: 14, end: 24, category: 'secret' },
+      ]);
+      expectDetached(result.text, 'sfsecret-1 sfsecret-2', [0, 1, 4]);
+      const replay = sanitizeConfig(result.text, { vendorId, keepText });
+      expect(replay.text).toBe(result.text);
+      expect(replay.spans).toEqual([]);
     });
   }
 });

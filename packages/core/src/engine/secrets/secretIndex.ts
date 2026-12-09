@@ -7,11 +7,12 @@
 // `secretMasks.ts`), and a rule reads it with `secretsOf(context)`.
 
 import type { ConfigNode } from '../../types/ConfigNode';
+import { isControlChar } from '../../parser/controlChars';
 import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf } from '../document';
-import { type SecretLineContext, type SecretSpan, lineSecrets } from './spans';
-import { type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isWholeLine, walkSecretScopes } from './contexts';
+import { type DeactivationMarker, type SecretLineContext, type SecretSpan, keepDeactivationMarker, lineSecrets } from './spans';
+import { type ChildScope, type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isDetachedSnmpAccess, isWholeLine, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
 
 const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
@@ -46,6 +47,7 @@ export class SecretLines {
   #byLine: ConfigNode[][] | undefined;
   /** Where each line of the text starts (`source`). */
   #starts: number[] | undefined;
+  #deactivations?: Map<number, { marker: DeactivationMarker; prefixEnd: number }>;
   /**
    * By `loc` number, each line inside a secret value that a statement on a line above opened (`#runs`):
    * that statement's scope, `whole` and `continued`.
@@ -79,6 +81,8 @@ export class SecretLines {
      * is never read as a guess (fail closed).
      */
     let guessed: ConfigNode | undefined;
+    let inInactive = false;
+    const junosBrace = doc.inputFormat === 'brace' && doc.vendor?.id === 'juniper-junos';
     const visit = (node: ConfigNode, scope: IndexScope): void => {
       const guess = node === guessed;
       guessed = undefined;
@@ -86,23 +90,70 @@ export class SecretLines {
       nodes.push(node);
       scopes.push(guess ? { ...scope, guessed: true } : scope);
       if (node.type === 'virtual_root' || !node.loc) return;
+      if (inInactive && junosBrace) this.#rememberDeactivation(node);
       const on = byLine[node.loc.startLine];
       if (on) on.push(node);
       else byLine[node.loc.startLine] = [node];
       // a free-text block (a banner) ends where the parser says
       if (node.type !== 'comment' && !node.block && (node.lastLine !== undefined || /"|\\$/.test(node.id))) open.push(nodes.length - 1);
     };
-    // only a command is ever placed by a guess (`uncertainTopLevel`)
-    walkSecretScopes(doc.roots, visit, (node) => {
-      guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
-      return guessed !== undefined;
+    let inactiveAccess: Set<ConfigNode> | undefined;
+    const detached = doc.inactive.length > 0 ? { children: new Map<ConfigNode, ConfigNode[]>(), scopes: new Map<ConfigNode, ChildScope>() } : undefined;
+    if (detached) {
+      for (const node of doc.inactive) {
+        const parent = inactiveSectionOf(node);
+        if (!parent) continue;
+        const children = detached.children.get(parent);
+        if (children) children.push(node);
+        else detached.children.set(parent, [node]);
+        if (junosBrace && parent.type === 'section' && parent.children.length === 0 && isDetachedSnmpAccess(node)) {
+          (inactiveAccess ??= new Set()).add(parent);
+        }
+      }
+    }
+    // Only a command is ever placed by a guess (`uncertainTopLevel`).
+    walkSecretScopes(doc.roots, visit, {
+      inactiveAccess, detached,
+      mayBeNested: (node) => {
+        guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
+        return guessed !== undefined;
+      },
     });
-    // the deactivated statements after the tree, each in the scope of the section it was written in: their
-    // lines are masked like any other, no rule sees them
-    for (const node of doc.inactive) walkSecretScopes([node], visit, undefined, scopes[places.get(inactiveSectionOf(node) as ConfigNode) ?? -1]);
+    // A detached node keeps its lexical child scope without entering the active tree or changing order.
+    inInactive = true;
+    for (const node of doc.inactive) walkSecretScopes([node], visit, { under: detached?.scopes.get(node) });
     this.#at = places;
     this.#byLine = byLine;
     this.#runs(open, byLine);
+  }
+
+  /** A deactivation directive is the first raw word of a parsed inactive statement. */
+  #rememberDeactivation(node: ConfigNode): void {
+    const word = node.words[0];
+    if (!word || word.quoted || word.start !== node.indent || word.text !== 'inactive:') return;
+    const line = node.loc.startLine;
+    const text = this.source(line);
+    if (!text?.startsWith(word.text, word.start) || word.end - word.start !== word.text.length) return;
+    // The brace parser removes these controls before recognising the directive.
+    let separator = word.end;
+    while (isControlChar(text.charCodeAt(separator))) separator++;
+    if (!/\s/.test(text.charAt(separator))) return;
+    (this.#deactivations ??= new Map()).set(line, {
+      marker: Object.freeze([word.start, word.end] as const),
+      prefixEnd: separator + 1,
+    });
+  }
+
+  /** Raw offsets of a parsed Junos deactivation directive. @internal */
+  deactivationMarker(line: number): DeactivationMarker | undefined {
+    if (!this.#at) this.#walk();
+    return this.#deactivations?.get(line)?.marker;
+  }
+
+  /** Exclusive end of the raw directive's first parser-visible separator. @internal */
+  deactivationPrefixEnd(line: number): number | undefined {
+    if (!this.#at) this.#walk();
+    return this.#deactivations?.get(line)?.prefixEnd;
   }
 
   /**
@@ -221,6 +272,9 @@ export class SecretLines {
       const snmp = scopes.some((scope) => scope?.snmp === true);
       context = { ...(snmp ? { snmp: true } : {}), nested: scopes.some((scope) => scope?.nested === true), ...(isWholeLine(scopes) ? { whole: true } : {}) };
     }
+    const marker = context.whole ? this.#deactivations?.get(line)?.marker : undefined;
+    const source = marker ? this.source(line) : undefined;
+    if (marker && source !== undefined) keepDeactivationMarker(context, source, marker);
     Object.freeze(context);
     this.#lineContexts.set(line, context);
     return context;

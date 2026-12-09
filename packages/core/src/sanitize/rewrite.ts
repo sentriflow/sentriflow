@@ -110,7 +110,7 @@ export class Rewriter {
   /** The output lines, in order. */
   run(): string[] {
     const texts = this.#texts;
-    const { claims, long, configWords, keptCanon } = this.#analysis;
+    const { claims, long, configWords, keptCanon, deactivationEnd } = this.#analysis;
     // Rule 6: a collected value is replaced wherever it stands as a whole token, unless it doubles as a configuration word
     const propagate = new Map<string, Collected>();
     const names = new Map<string, string>();
@@ -150,7 +150,11 @@ export class Rewriter {
         continue;
       }
       const line = new LineClaims(text, claims[i]);
-      if (!long.has(i)) scanPatterns(line, context);
+      if (!long.has(i)) {
+        const directiveEnd = deactivationEnd?.(i);
+        if (directiveEnd !== undefined) line.protect(0, directiveEnd);
+        scanPatterns(line, context);
+      }
       out[i] = this.#apply(i, line);
     }
     return out;
