@@ -623,6 +623,7 @@ const trapCredentialPrefix = (text: string, start: number, end: number): number 
 const TRAP_OPTION_WITH_ARGUMENT = /^-(?:[3CDEILMOPTYZaelmnprstuvx]|3[EZaelnux]=?\s*)$/;
 const TRAP_METADATA = /^-(?:name|tag|profile)$/;
 const NET_SNMP_DIRECTIVE = /^\s*(trapsess|com2sec(?:6|unix)?|trap2?sink|informsink)(?:\s|$)/i;
+const COMMENTED_HEAD = /^(#|\/\*)[ \t]*([a-z][\da-z-]*)(?=[ \t])/i;
 
 /**
  * Lines whose value is positional: ArubaOS `mgmt-user <name> <role> <hash>`,
@@ -1536,6 +1537,32 @@ interface Reading {
 /** The lexer's reading of the line as written: the one the config sanitiser keeps to. */
 const lexerReading = (line: string): Reading[] => [{ text: line, everyQuote: false }];
 
+/** A line-leading comment beginning with a credential statement that its comment style supports. */
+const commentedStatement = (line: string): [start: number, end: number] | undefined => {
+  let leader = line[0] === '\uFEFF' ? 1 : 0;
+  while (line[leader] === ' ' || line[leader] === '\t') leader++;
+  if (line[leader] !== '#' && (line[leader] !== '/' || line[leader + 1] !== '*')) return;
+  const head = COMMENTED_HEAD.exec(line.slice(leader));
+  const word = head?.[2]?.toLowerCase();
+  if (!head || !word) return;
+  const start = leader + head[0].length - word.length;
+  const junosKey = word === 'ike-key' || word === 'community-name';
+  const end = line.search(/[\r\n]/);
+  const physical = end < 0 ? line : line.slice(0, end);
+  if (head[1] === '/*') {
+    if (!junosKey) return;
+    const close = physical.indexOf('*/', start + word.length);
+    if (close >= 0) return [start, close];
+    return;
+  }
+  if (!junosKey && word !== 'createuser' && !isNetSnmpPassphrase(word) && !isNetSnmpCommunity(word) && !NET_SNMP_DIRECTIVE.test(physical.slice(start))) return;
+  // A later bare hash starts a note. It remains part of an argument inside quotes or after an escape.
+  const last = trapArguments(physical, start).at(-1);
+  if (!last) return;
+  const closedQuote = last.body > last.start && physical[last.end] === physical[last.start];
+  return [start, last.end + (closedQuote ? 1 : 0)];
+};
+
 /**
  * The secrets of a line in the given readings: the spans of what any reading finds, and the earliest
  * place a reading masks to the end of the line from. `firstOnly`: what masking to the end of the line
@@ -1546,6 +1573,21 @@ const lexerReading = (line: string): Reading[] => [{ text: line, everyQuote: fal
 const secretsIn = (line: string, context: SecretLineContext, readings: readonly Reading[], firstOnly: boolean, whole: boolean): LineSecrets => {
   const found = readings.map((reading) => readingSecrets(line, reading, context, firstOnly || reading.fromOnly !== undefined));
   const netSnmp = netSnmpSecrets(line, context, firstOnly);
+  const comment = commentedStatement(line);
+  let inComment: LineSecrets | undefined;
+  if (comment) {
+    const [start, end] = comment;
+    const text = line.slice(start, end);
+    // The bounded body starts with the directive, so this adds only one reading level.
+    const raw = readings.filter((r) => r.text === line && !r.view && !r.fromOnly).map(({ everyQuote }) => ({ text, everyQuote }));
+    inComment = secretsIn(text, context, raw, firstOnly, false);
+    for (const span of inComment.spans) {
+      span.start += start;
+      span.end += start;
+      if (span.tail !== undefined) span.tail += start;
+    }
+    if (inComment.from >= 0) inComment.from += start;
+  }
   // the views of the line (`Reading.view`) find what the line's own readings do, or less
   // a line all of which is part of another value (`context.whole`) masks the words beside its own values too
   const beside = context.whole === true;
@@ -1553,10 +1595,10 @@ const secretsIn = (line: string, context: SecretLineContext, readings: readonly 
   const rest = all ? wholeSpans(line) : [];
   // `joinSpans` joins the spans of readings that overlap
   const values =
-    found.length === 1 && rest.length === 0 && !netSnmp?.spans.length
+    found.length === 1 && rest.length === 0 && !netSnmp?.spans.length && !inComment?.spans.length
       ? (found[0]?.spans ?? [])
-      : [...found.flatMap((r, i) => (readings[i]?.fromOnly ? [] : r.spans)), ...(netSnmp?.spans ?? []), ...rest].sort((a, b) => a.start - b.start);
-  let from = netSnmp?.from ?? -1;
+      : [...found.flatMap((r, i) => (readings[i]?.fromOnly ? [] : r.spans)), ...(netSnmp?.spans ?? []), ...(inComment?.spans ?? []), ...rest].sort((a, b) => a.start - b.start);
+  let from = netSnmp?.from ?? inComment?.from ?? -1;
   for (const [i, r] of found.entries()) {
     const at = r.from < 0 ? -1 : (readings[i]?.fromOnly?.(r.from) ?? r.from);
     if (at >= 0 && (from < 0 || at < from)) from = at;
