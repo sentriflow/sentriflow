@@ -7,6 +7,8 @@
 // secret hint.
 
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { SchemaAwareParser, getVendor, sanitizeConfig } from '../src';
 import { ConfigDocument } from '../src/engine/document';
 import { SecretIndex } from '../src/engine/secrets/secretIndex';
@@ -182,5 +184,71 @@ describe('the words these readings know, used as the value itself', () => {
     expectHiddenEverywhere('cisco-ios', 'snmp-server community encrypted ike-key RO', ['ike-key']);
     const community = coreOutputs('cisco-ios', 'snmp-server community community-name RO');
     for (const path of PATHS) expect([path, community[path].includes('community-name')]).toEqual([path, false]);
+  });
+});
+
+/** The listed keywords, as `keywords.ts` writes them. */
+const listedKeywords = (): string[] => {
+  const source = readFileSync(join(import.meta.dir, '..', 'src', 'engine', 'secrets', 'keywords.ts'), 'utf8');
+  const at = source.indexOf('const KEYWORDS');
+  return [...source.slice(at, source.indexOf(']);', at)).matchAll(/^\s+'([^']+)',/gm)].map((m) => m[1] ?? '');
+};
+
+/** Where each new reading stands: at the start of its line, in the set layout, and after a word on the line. */
+const POSITIONS: ReadonlyArray<readonly [string, string, (words: string) => string]> = [
+  ['ike-key sros', 'nokia-sros', (w) => `configure\n    ipsec\n        ike-key ${w}\n        exit\n    exit\nexit`],
+  ['ike-key junos', 'juniper-junos', (w) => `security {\n    ike {\n        ike-key ${w};\n    }\n}`],
+  ['ike-key mid', 'juniper-junos', (w) => `set security ike ike-key ${w}`],
+  ['community-name brace', 'juniper-junos', (w) => `snmp {\n    v3 {\n        snmp-community idx1 {\n            community-name ${w};\n        }\n    }\n}`],
+  ['community-name set', 'juniper-junos', (w) => `set snmp v3 snmp-community idx1 community-name ${w}`],
+  ['name exos', 'extreme-exos', (w) => `configure snmpv3 add community 1 name ${w} user u1`],
+];
+
+const ALL_PATHS: readonly CorePath[] = PATHS;
+
+/**
+ * The paths on which 0.19.1 shows the value after `<prefix><keyword>` in a position: after `community` where no
+ * SNMP section makes it a keyword, and after an `md5` with no key number before it. Recorded at 0.19.1.
+ */
+const shownAtRel = (position: string, prefix: string, keyword: string): readonly CorePath[] => {
+  if (keyword === 'community' && position.startsWith('ike-key')) return ALL_PATHS;
+  if (keyword !== 'md5' || !['', 'hex ', 'cipher ', 'md5 '].includes(prefix)) return [];
+  const byPosition: Record<string, readonly CorePath[]> = {
+    'ike-key mid': ['T', 'W', 'S', 'O', 'Z0', 'Z1'],
+    'community-name set': ['W', 'S', 'Z0', 'Z1'],
+    'name exos': ['W', 'S', 'L', 'M', 'Z0', 'Z1'],
+  };
+  return byPosition[position] ?? ALL_PATHS;
+};
+
+describe('a keyword written after the words these readings know', () => {
+  test('keeps its value masked wherever 0.19.1 masks it', () => {
+    const keywords = [...listedKeywords(), 'key', 'community', 'snmp-community', 'auth md5', 'auth sha', 'priv des', 'authentication md5', 'md5'];
+    expect(keywords.length).toBeGreaterThan(50);
+    const found: string[] = [];
+    for (const keyword of keywords) {
+      for (const prefix of ['', '7 ', 'hex ', 'cipher ', 'md5 ', 'aes 128 ', 'level 1 ']) {
+        for (const [position, vendor, layout] of POSITIONS) {
+          const allowed = shownAtRel(position, prefix, keyword);
+          for (const shown of revealsIn(coreOutputs(vendor, layout(`${prefix}${keyword} ${K1}`)), [K1])) {
+            if (!allowed.includes(shown.split(':')[0] as CorePath)) found.push(`${position} ${prefix}${keyword} ${shown}`);
+          }
+        }
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  test('a short value before ike-key later on its line is no key number', () => {
+    for (const [vendor, text, value] of [
+      ['cisco-ios', 'enable secret 12 ike-key x', '12'],
+      ['cisco-ios', 'username admin password 123 RO ike-key x', '123'],
+      ['cisco-ios', 'snmp-server community 7 ike-key u1', '7'],
+      ['cisco-ios', 'crypto isakmp key 123 ike-key u1', '123'],
+      ['juniper-junos', 'set snmp community 99 ike-key x', '99'],
+    ] as const) {
+      const out = coreOutputs(vendor, text);
+      for (const path of ['Z0', 'Z1'] as const) expect([text, path, out[path].split(' ').includes(value)]).toEqual([text, path, false]);
+    }
   });
 });
