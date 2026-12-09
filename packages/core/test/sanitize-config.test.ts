@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as core from '../src/index';
-import { MAX_LINE_COUNT, SANITIZE_CATEGORIES, SanitizeError, detectVendorWithConfidence, isValidVendor, sanitizeConfig } from '../src/index';
+import { MAX_LINE_COUNT, MAX_LINE_LENGTH, SANITIZE_CATEGORIES, SanitizeError, detectVendorWithConfidence, isValidVendor, sanitizeConfig } from '../src/index';
 import type { SanitizeResult } from '../src/index';
 import * as sanitizeIndex from '../src/sanitize';
 
@@ -55,6 +55,116 @@ const expectInvariants = (input: string, result: SanitizeResult, options: { vend
   expect(again.text).toBe(result.text);
   expect(again.spans).toEqual([]);
 };
+
+describe('sanitizeConfig: proved PAN-OS CDATA password bodies', () => {
+  const vendorId = 'paloalto-panos';
+  const first = 'example-q7v2m9x';
+  const second = 'example-z8w5r4k';
+
+  test('masks the archived payload and keeps every XML delimiter on replay', () => {
+    for (const keepText of [false, true]) {
+      const options = { vendorId, keepText };
+      const source = `<config>\n<password><![CDATA[${first}\n${second}]]></password>\n</config>\n`;
+      const result = sanitizeConfig(source, options);
+      expect(result.text).toBe('<config>\n<password><![CDATA[sfsecret-1\nsfsecret-2]]></password>\n</config>\n');
+      expect(result.spans).toEqual([
+        { line: 1, start: 19, end: 29, category: 'secret' },
+        { line: 2, start: 0, end: 10, category: 'secret' },
+      ]);
+      expectInvariants(source, result, options);
+
+      const plain = `<config>\n<password>${first}\n${second}</password>\n</config>\n`;
+      const ordinary = sanitizeConfig(plain, options);
+      expect(ordinary.text).toBe('<config>\n<password>sfsecret-1\nsfsecret-2</password>\n</config>\n');
+      expectInvariants(plain, ordinary, options);
+    }
+  });
+
+  test('keeps CRLF, quoted attributes, literal CDATA syntax and genuine siblings', () => {
+    const prefix = '\uFEFF<config><password label="left>right"><![CDATA[';
+    const source = [
+      prefix + 'literal <example-child/> q\'word',
+      `${second}]]></password><description>Example neighbor</description>`,
+      '<!-- Example comment -->',
+      '</config>',
+    ].join('\r\n');
+    for (const keepText of [false, true]) {
+      const options = { vendorId, keepText };
+      const result = sanitizeConfig(source, options);
+      expect(result.text.split('\r\n').slice(0, 2)).toEqual([
+        prefix + 'sfsecret-1',
+        `sfsecret-2]]></password><description>${keepText ? 'Example neighbor' : 'sftext-1'}</description>`,
+      ]);
+      expect(result.spans[0]).toEqual({ line: 0, start: prefix.length, end: prefix.length + 10, category: 'secret' });
+      expectInvariants(source, result, options);
+    }
+  });
+
+  test('preserves established typed aliases and URL references outside the proved operand', () => {
+    const options = { vendorId, keepText: true };
+    const hostname = [
+      '<config>', '<password><![CDATA[EXAMPLE-HOST', 'Example second]]></password>',
+      '<hostname>example-host</hostname>', '<description>EXAMPLE-HOST ordinary</description>', '</config>',
+    ].join('\n');
+    const host = sanitizeConfig(hostname, options);
+    expect(host.text.split('\n')).toEqual([
+      '<config>', '<password><![CDATA[sfhost-1', 'sfsecret-1]]></password>',
+      '<hostname>sfhost-1</hostname>', '<description>sfhost-1 ordinary</description>', '</config>',
+    ]);
+    expectInvariants(hostname, host, options);
+
+    const url = [
+      '<config>', '<password><![CDATA[ftp://ExampleUser:Example-Q7v2m9x@files.example.net/',
+      'example second]]></password>', '<description>ExampleUser Example-Q7v2m9x Example ordinary</description>', '</config>',
+    ].join('\n');
+    const secret = sanitizeConfig(url, options);
+    expect(secret.text.split('\n')).toEqual([
+      '<config>', '<password><![CDATA[sfsecret-1', 'sfsecret-2]]></password>',
+      '<description>sfuser-1 sfsecret-3 Example ordinary</description>', '</config>',
+    ]);
+    expectInvariants(url, secret, options);
+  });
+
+  test('preserves a previously collected continuation reference', () => {
+    const options = { vendorId, keepText: true };
+    const input = [
+      '<config>', '<password><![CDATA[example opener', 'ExampleAlpha ExampleBeta',
+      'example second]]></password>', '<description>ExampleAlpha ExampleBeta ordinary</description>', '</config>',
+    ].join('\n');
+    const result = sanitizeConfig(input, options);
+    expect(result.text.split('\n')).toEqual([
+      '<config>', '<password><![CDATA[sfsecret-1', 'sfsecret-2', 'sfsecret-3]]></password>',
+      '<description>ExampleAlpha sfsecret-4 ordinary</description>', '</config>',
+    ]);
+    expectInvariants(input, result, options);
+  });
+
+  test('reserves the selected tag names independently of a same-spelling hostname', () => {
+    const text = '<config>\n<hostname>password</hostname>\n' +
+      '<password\n label="left>right"><![CDATA[example opener\nexample second]]></password>\n</config>';
+    const options = { vendorId, keepText: true };
+    const result = sanitizeConfig(text, options);
+    expect(result.text).toBe('<config>\n<hostname>sfhost-1</hostname>\n' +
+      '<password\n label="left>right"><![CDATA[sfsecret-1\nsfsecret-2]]></password>\n</config>');
+    expectInvariants(text, result, options);
+  });
+
+  test('uses the established length fail-safe for an entire CDATA body with an oversized row', () => {
+    const long = 'x'.repeat(MAX_LINE_LENGTH);
+    for (const [start, end, expected] of [
+      [long, 'example second', '<config>\nsftoken-1\nsfsecret-1 sfsecret-2\n<sf-secret-3>\n'],
+      ['example first', long, '<config>\n<password><![CDATA[example first\nsftoken-1\n<sf-secret-1>\n'],
+    ] as const) {
+      const text = `<config>\n<password><![CDATA[${start}\n${end}]]></password>\n</config>\n`;
+      for (const keepText of [false, true]) {
+        const options = { vendorId, keepText };
+        const result = sanitizeConfig(text, options);
+        expect(result.text).toBe(expected);
+        expectInvariants(text, result, options);
+      }
+    }
+  });
+});
 
 describe('sanitizeConfig: the brief', () => {
   test('the worked example', () => {

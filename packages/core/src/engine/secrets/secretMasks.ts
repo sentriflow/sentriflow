@@ -280,7 +280,7 @@ export class SecretMasks {
     if (pieces) return pieces;
     const text = this.#lines.source(line);
     const context = this.#lines.lineContext(line);
-    pieces = text === undefined ? NO_PIECES : new Set(piecesOfSpans(text, this.#lines.lineSpans(line), context.whole));
+    pieces = text === undefined ? NO_PIECES : new Set(piecesOfSpans(text, this.#lines.inheritedLineSpans(line), context.whole));
     this.#linePieces.set(line, pieces);
     return pieces;
   }

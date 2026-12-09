@@ -8,6 +8,7 @@ import { describe, it, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ConfigDocument,
   SchemaAwareParser,
   IncrementalParser,
   getVendor,
@@ -16,7 +17,8 @@ import {
   MAX_NESTING_DEPTH,
 } from '../src';
 import type { ConfigNode } from '../src/types/ConfigNode';
-import { decodeXmlEntities, looksLikeXml, parseXml } from '../src/parser/xmlFormat';
+import * as parserInternals from '../src/parser/SchemaAwareParser';
+import { decodeXmlEntities, looksLikeXml, parseXml, type XmlElement } from '../src/parser/xmlFormat';
 import { compareAstStructure } from './helpers/ast-compare';
 import { PALOALTO_PANOS_XML_FIXTURE_PAIRS } from './helpers/fixture-pairs';
 
@@ -335,6 +337,184 @@ describe('PAN-OS XML: same hierarchy as the brace display', () => {
       '</entry></certificate>';
     const node = find(parse(xml), 'public-key "-----BEGIN CERTIFICATE----- MIIB AAAA -----END CERTIFICATE-----"');
     expect(node).toBeDefined();
+  });
+});
+
+describe('PAN-OS XML: bounded raw body capture', () => {
+  const collect = (source: string) => {
+    const bodies: { owner: XmlElement; kind: 'text' | 'cdata'; start: number; end: number }[] = [];
+    const doc = parseXml(source, undefined, {
+      select: (name, parent) => name === 'password' && parent === 'config',
+      add: (owner, kind, start, end) => bodies.push({ owner, kind, start, end }),
+    });
+    return { doc, bodies };
+  };
+
+  it('captures the raw UTF-16 intervals of selected plain and CDATA leaves', () => {
+    for (const eol of ['\n', '\r\n']) {
+      const plain = ['plain&amp;&#x1f642;', 'continued'].join(eol);
+      const cdata = ['literal <password /> &amp;', 'last'].join(eol);
+      const source = [
+        '\uFEFF<config note="\u{1f642}>">',
+        `<password label="left>right">${plain}</password \t>`,
+        '<description>ordinary &amp; text</description>',
+        `<password><![CDATA[${cdata}]]></password>`,
+        '<group><password>same name outside the selected parent</password></group>',
+        '</config>',
+      ].join(eol);
+      const { doc, bodies } = collect(source);
+      const children = doc.roots[0]?.children;
+      expect(doc).toEqual(parseXml(source));
+      expect(doc.problems).toEqual([]);
+      expect(bodies.map(({ kind, start, end }) => ({ kind, start, end }))).toEqual([
+        { kind: 'text', start: source.indexOf(plain), end: source.indexOf(plain) + plain.length },
+        { kind: 'cdata', start: source.indexOf(cdata), end: source.indexOf(cdata) + cdata.length },
+      ]);
+      expect(bodies[0]?.owner).toBe(children?.[0]);
+      expect(bodies[1]?.owner).toBe(children?.[2]);
+      expect(children?.[0]?.attributes.get('label')).toBe('left>right');
+      expect(children?.[0]?.text).toBe(`plain&\u{1f642}${eol}continued`);
+      expect(children?.[1]?.text).toBe('ordinary & text');
+      expect(children?.[2]?.text).toBe(cdata);
+      expect(bodies.map(({ start, end }) => source.slice(start, end))).toEqual([plain, cdata]);
+    }
+  });
+
+  it('admits only a contiguous body and its exact own end tag', () => {
+    for (const inside of [
+      '<!-- <password>comment text</password> -->',
+      '<?sample <password>instruction text</password>?>',
+      '<description><![CDATA[<password>literal markup</password>]]></description>',
+      '<password before="a>b"/>',
+      '<password>one<!-- note -->two</password>',
+      '<password>one<?sample todo?>two</password>',
+      '<password>one<child/>two</password>',
+      '<password>one<![CDATA[two]]></password>',
+      '<password><![CDATA[one]]>two</password>',
+      '<password><![CDATA[one]]><![CDATA[two]]></password>',
+      '<password><![CDATA[one]]><!-- note --></password>',
+      '<password><![CDATA[one]]></ password>',
+      '<password>one</password\u00a0>',
+      '<password bad=unquoted>one</password>',
+      '<password>one</another>',
+      '<password><![CDATA[not closed</password>',
+      '<password>one',
+    ]) {
+      const source = '<config>' + inside + '</config>';
+      const { doc, bodies } = collect(source);
+      expect(bodies, inside).toEqual([]);
+      expect(doc, inside).toEqual(parseXml(source));
+    }
+  });
+
+  it('keeps the existing single-line banner capture independent', () => {
+    const source = '<config>\n<motd-and-banner><message>Authorized use</message></motd-and-banner>' +
+      '<password><![CDATA[example first\nexample second]]></password></config>';
+    const banners: number[][] = [];
+    const bodies: string[] = [];
+    const doc = parseXml(source, {
+      parent: 'motd-and-banner',
+      elements: new Set(['message']),
+      add: (line, start, end) => banners.push([line, start, end]),
+    }, {
+      select: (name) => name === 'password',
+      add: (_owner, _kind, start, end) => bodies.push(source.slice(start, end)),
+    });
+    expect(doc).toEqual(parseXml(source));
+    expect(banners).toEqual([[1, 26, 40]]);
+    expect(bodies).toEqual(['example first\nexample second']);
+  });
+});
+
+describe('PAN-OS XML: password body source transport', () => {
+  const vendor = getVendor('paloalto-panos');
+
+  it('binds the exact plain and CDATA ranges to the ordinary document at its parser start line', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const kind of ['text', 'cdata'] as const) {
+        const body = ['example first&amp;', 'example second'].join(eol);
+        const wrapped = kind === 'cdata' ? `<![CDATA[${body}]]>` : body;
+        const source = ['\uFEFF<config mark="\u{1f642}">', `<password>${wrapped}</password>`, '</config>'].join(eol);
+        const startLine = 100;
+        const parser = new SchemaAwareParser({ vendor, startLine });
+        const roots = parser.parse(source);
+        const nodeOnly = ConfigDocument.of(roots);
+        const read = parserInternals.xmlPasswordBodyRangesOf;
+        expect(read(nodeOnly.roots, nodeOnly.text, nodeOnly.startLine)).toBeUndefined();
+
+        const doc = ConfigDocument.from({ roots, text: source, vendor, startLine, inputFormat: parser.getInputFormat() });
+        const start = source.indexOf(body);
+        const ranges = read(doc.roots, doc.text, doc.startLine);
+        expect(ranges).toEqual([{ kind, start, end: start + body.length }]);
+        expect(ranges?.map(({ start, end }) => source.slice(start, end))).toEqual([body]);
+        expect(Object.isFrozen(ranges)).toBe(true);
+        expect(ranges?.every(Object.isFrozen)).toBe(true);
+        expect(read(doc.roots, doc.text, doc.startLine)).toBe(ranges);
+        expect(doc).toBe(nodeOnly);
+        expect(doc.roots).toBe(roots);
+        expect(doc.inputFormat).toBe('xml');
+        expect(parser.getWarnings()).toEqual([]);
+        const value = kind === 'cdata' ? 'example first&amp; example second' : 'example first& example second';
+        expect(find(doc.roots, `password "${value}"`)?.loc.startLine).toBe(startLine + 1);
+
+        expect(read([...roots], source, startLine)).toBeUndefined();
+        expect(read(roots, source.replace('example first', 'example other'), startLine)).toBeUndefined();
+        expect(read(roots, source, 0)).toBeUndefined();
+      }
+    }
+  });
+
+  it('keeps a stale incremental read paired with its cached text and returns fresh ranges after an edit', () => {
+    const original = '<config>\r\n<password><![CDATA[example first\r\nexample second]]></password>\r\n</config>\r\n';
+    const edited = original.replace('example second', 'example longer second');
+    const incremental = new IncrementalParser({ vendor });
+    const read = parserInternals.xmlPasswordBodyRangesOf;
+    const first = incremental.parseDocument('doc', original, 1);
+    const currentRoots = incremental.parse('doc', edited, 2);
+    expect(incremental.getLastStats()?.fullParseReason).toBe('xml_format');
+    expect(currentRoots).not.toBe(first.roots);
+    // The stale request creates the document for the new roots before any current-version request.
+    const stale = incremental.parseDocument('doc', original, 1);
+    const current = incremental.parseDocument('doc', edited, 2);
+    expect(current.roots).toBe(currentRoots);
+    expect(stale).toBe(current);
+    expect(stale.text).toBe(edited);
+    expect(read(current.roots, original, current.startLine)).toBeUndefined();
+    expect(read(first.roots, edited, first.startLine)).toBeUndefined();
+    const firstRanges = read(first.roots, first.text, first.startLine);
+    const currentRanges = read(current.roots, current.text, current.startLine);
+    expect(firstRanges?.map(({ start, end }) => original.slice(start, end))).toEqual(['example first\r\nexample second']);
+    expect(currentRanges?.map(({ start, end }) => edited.slice(start, end))).toEqual(['example first\r\nexample longer second']);
+    expect(read(stale.roots, stale.text, stale.startLine)).toBe(currentRanges);
+  });
+
+  it('limits transport to the selected multiline leaf and preserves the banner collection route', () => {
+    const source = '<config>\n<motd-and-banner><message>Authorized use</message></motd-and-banner>\n' +
+      '<group><password>ordinary first\nordinary second</password></group>\n' +
+      '<description>ordinary first\nordinary second</description>\n' +
+      '<password>ordinary single line</password>\n' +
+      '<password>example first\nexample second</password>\n</config>';
+    const parser = new SchemaAwareParser({ vendor });
+    const banners: number[][] = [];
+    const roots = parserInternals.parseWithXmlTextCapture(parser, source, {
+      parent: 'motd-and-banner',
+      elements: new Set(['message']),
+      add: (line, start, end) => banners.push([line, start, end]),
+    });
+    expect(banners).toEqual([[1, 26, 40]]);
+    expect(roots).toEqual(parse(source));
+    expect(parser.getWarnings()).toEqual([]);
+    const read = parserInternals.xmlPasswordBodyRangesOf;
+    const body = 'example first\nexample second';
+    const start = source.indexOf(body);
+    expect(read(roots, source, 0)).toEqual([{ kind: 'text', start, end: start + body.length }]);
+
+    const unselected = source.replace(body, 'ordinary single line');
+    expect(read(parse(unselected), unselected, 0)).toBeUndefined();
+    const mixed = source.replace(body, 'example first<!-- ordinary -->\nexample second');
+    expect(read(parse(mixed), mixed, 0)).toBeUndefined();
+    const nonXml = 'set deviceconfig system hostname example';
+    expect(read(parse(nonXml), nonXml, 0)).toBeUndefined();
   });
 });
 

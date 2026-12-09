@@ -306,6 +306,24 @@ describe('sanitiser module (scripts/browser-sanitize-entry.ts)', () => {
     }
   });
 
+  test('PAN-OS CDATA passwords keep real XML and replay without replacements', () => {
+    const { sanitizeForShare } = loadBundle<{ sanitizeForShare: SanitizeForShare }>(sanitizeOutfile);
+    const input = '<config>\n<deviceconfig/>\n<password><![CDATA[example-q7v2m9x\nexample-z8w5r4k]]></password>\n</config>\n';
+    const expected = '<config>\n<deviceconfig/>\n<password><![CDATA[sfsecret-1\nsfsecret-2]]></password>\n</config>\n';
+    for (const vendorId of ['paloalto-panos', 'auto']) {
+      for (const keepText of [false, true]) {
+        const outcome = structuredClone(sanitizeForShare(input, vendorId, keepText)) as SiteSanitizeOutcome;
+        expect(outcome.report.vendor?.id).toBe('paloalto-panos');
+        expect(outcome.text).toBe(expected);
+        expect(outcome.spans).toEqual([
+          { line: 2, start: 19, end: 29, category: 'secret' },
+          { line: 3, start: 0, end: 10, category: 'secret' },
+        ]);
+        expect(structuredClone(sanitizeForShare(outcome.text, vendorId, keepText))).toMatchObject({ text: expected, spans: [] });
+      }
+    }
+  });
+
   test('the outcome is plain data: a structured clone keeps all of it', () => {
     const { sanitizeForShare } = loadBundle<{ sanitizeForShare: SanitizeForShare }>(sanitizeOutfile);
     const outcome = sanitizeForShare(fixture);

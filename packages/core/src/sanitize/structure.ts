@@ -10,6 +10,8 @@ import type { ConfigNode } from '../types/ConfigNode';
 import { braceBannerBody, braceBannerContinuation } from '../parser/freeText';
 import type { FreeTextBlock } from '../parser/freeText';
 import { hasControlChar } from '../parser/controlChars';
+import { xmlPasswordBodyRangesOf, xmlPasswordTagsOf } from '../parser/SchemaAwareParser';
+import { MAX_LINE_LENGTH } from '../constants';
 import type { Span } from './found';
 import { isBlankAt } from './line-text';
 import { isKeptName } from './names';
@@ -33,6 +35,11 @@ export interface BraceBannerLine {
   bodies: Span[];
   host?: Span;
   ambiguous?: true;
+}
+
+/** Raw columns of a selected XML password's payload or syntax. */
+export interface XmlCdataPart extends Span {
+  kind: 'payload' | 'delimiter' | 'tag-name' | 'tag-attributes';
 }
 
 const isLoginBanner = (vendor: string, parents: readonly string[], keyword: string): boolean => {
@@ -112,6 +119,8 @@ export interface Structure {
   opaque: Map<number, OpaqueLine>;
   /** Bare text ranges located by the XML document reader, when scoped banner fields exist. */
   xmlBanners?: ReadonlyMap<number, readonly Span[]>;
+  /** The raw payload and syntax of proved password CDATA bodies, by physical row. */
+  xmlCdata?: ReadonlyMap<number, readonly XmlCdataPart[]>;
   /** Same-line banner bodies in the parsed Junos and VyOS login paths. */
   braceBanners?: ReadonlyMap<number, BraceBannerLine>;
   /** Open and close columns of a positively bounded VyOS banner over two lines, keyed by the opening line. */
@@ -129,6 +138,71 @@ const PROJECTIONS: SecretLineContext[] = [];
 const KEEP: OpaqueLine = { kind: 'keep' };
 const HEX: OpaqueLine = { kind: 'hex' };
 const TEXT: OpaqueLine = { kind: 'text' };
+
+const XML_PASSWORD_NAME_LENGTH = 'password'.length;
+const CDATA_OPEN_LENGTH = '<![CDATA['.length;
+const CDATA_CLOSE_LENGTH = ']]>'.length;
+
+/** Maps parser offsets in the LF-joined source onto the existing raw text rows. */
+const xmlCdataLines = (doc: ConfigDocument, texts: readonly string[]): Structure['xmlCdata'] => {
+  const ranges = xmlPasswordBodyRangesOf(doc.roots, doc.text, doc.startLine);
+  if (!ranges) return undefined;
+  let parts: Map<number, XmlCdataPart[]> | undefined;
+  let line = 0;
+  let offset = 0;
+  const seek = (start: number): void => {
+    while (line < texts.length) {
+      const end = offset + (texts[line]?.length ?? 0);
+      if (start <= end) return;
+      offset = end + 1;
+      line++;
+    }
+  };
+  // A long row is replaced whole by the ordinary fail-safe. Do not repair only the rest of its element.
+  const boundedRows = (start: number, end: number): boolean => {
+    seek(start);
+    let at = offset;
+    for (let row = line; row < texts.length; row++) {
+      const length = texts[row]?.length ?? 0;
+      if (length > MAX_LINE_LENGTH) return false;
+      if (at + length >= end) return true;
+      at += length + 1;
+    }
+    return false;
+  };
+  const add = (start: number, end: number, kind: XmlCdataPart['kind']): void => {
+    while (start < end && line < texts.length) {
+      const rowEnd = offset + (texts[line]?.length ?? 0);
+      const to = Math.min(rowEnd, end);
+      if (start < to) {
+        const part = { start: start - offset, end: to - offset, kind };
+        const row = parts?.get(line);
+        if (row) row.push(part);
+        else (parts ??= new Map()).set(line, [part]);
+      }
+      if (end <= rowEnd) return;
+      offset = rowEnd + 1;
+      start = Math.max(start, offset);
+      line++;
+    }
+  };
+  for (let i = 0; i < ranges.length; i++) {
+    const range = ranges[i];
+    if (range?.kind !== 'cdata') continue;
+    const tags = xmlPasswordTagsOf(range);
+    if (!tags) continue;
+    const [openName, closeName, closeEnd] = tags;
+    if (!boundedRows(openName, closeEnd)) continue;
+    const nameEnd = openName + XML_PASSWORD_NAME_LENGTH;
+    add(openName, nameEnd, 'tag-name');
+    add(nameEnd, range.start - CDATA_OPEN_LENGTH - 1, 'tag-attributes');
+    add(range.start - CDATA_OPEN_LENGTH, range.start, 'delimiter');
+    add(range.start, range.end, 'payload');
+    add(range.end, range.end + CDATA_CLOSE_LENGTH, 'delimiter');
+    add(closeName, closeName + XML_PASSWORD_NAME_LENGTH, 'tag-name');
+  }
+  return parts;
+};
 
 /** Nothing known: the parse failed (D2.4). */
 export const emptyStructure = (): Structure => ({ parents: new Map(), context: () => ({}), opaque: new Map(), xml: false });
@@ -184,6 +258,10 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
     return PROJECTIONS[key] ??= Object.freeze({ ...(read.snmp ? { snmp: true } : {}), ...(read.nested ? { nested: true } : {}), ...(whole ? { whole: true } : {}) });
   };
   const structure: Structure = { parents: new Map(), context, opaque: new Map(), xml: doc.inputFormat === 'xml' };
+  if (structure.xml && doc.vendor?.id === 'paloalto-panos') {
+    const xmlCdata = xmlCdataLines(doc, texts);
+    if (xmlCdata) structure.xmlCdata = xmlCdata;
+  }
   const braceVendor = doc.inputFormat === 'brace' ? doc.vendor?.id : undefined;
   if (braceVendor === 'juniper-junos' && doc.inactive.length > 0) {
     structure.deactivationEnd = (line) => index.deactivationPrefixEnd(line);
