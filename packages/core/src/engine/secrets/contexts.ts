@@ -26,6 +26,15 @@ const ANNOTATIONS = /^(?:(?:inactive|replace|protect):\s+)+/i;
 /** A node's id without its annotations. */
 const plainId = (node: ConfigNode): string => node.id.replace(ANNOTATIONS, '');
 
+const SNMP_ACCESS = /^(?:authorization|clients|view)\b/i;
+
+/** A detached statement whose first word is a supported SNMP access directive. */
+export const isDetachedSnmpAccess = (node: ConfigNode): boolean => {
+  const plain = plainId(node);
+  const head = SNMP_ACCESS.exec(plain)?.[0];
+  return head !== undefined && (head.length === plain.length || plain[head.length] === ' ');
+};
+
 /**
  * Whether a statement of `list`, or one below it, says the `community` section over it is an SNMP
  * community: an access statement (`authorization`, `clients`, `view`), a secret value, or a bare secret
@@ -37,7 +46,7 @@ const marksSnmp = (list: readonly ConfigNode[], marks: Map<ConfigNode, boolean>)
     let marked = marks.get(node);
     if (marked === undefined) {
       marked =
-        /^(?:authorization|clients|view)\b/i.test(plainId(node)) ||
+        SNMP_ACCESS.test(plainId(node)) ||
         hasValue(node.id, { nested: true }) ||
         (node.children.length > 0 && (isBareKeyword(plainId(node), false) || marksSnmp(node.children, marks)));
       marks.set(node, marked);
@@ -51,7 +60,8 @@ const marksSnmp = (list: readonly ConfigNode[], marks: Map<ConfigNode, boolean>)
  * community holds neither (`members`), and its name stays a name. A header with more words than the name
  * (SR OS `community "<v>" r version both`) is read as before: all of it after `community` is masked.
  */
-const isSnmpCommunity = (node: ConfigNode, plain: string, marks: Map<ConfigNode, boolean>): boolean => /^community\s+(?:"[^"]*"|\S+)$/i.test(plain) && marksSnmp(node.children, marks);
+const isSnmpCommunity = (node: ConfigNode, plain: string, marks: Map<ConfigNode, boolean>, inactiveOnly: boolean): boolean =>
+  /^community\s+(?:"[^"]*"|\S+)$/i.test(plain) && (inactiveOnly || marksSnmp(node.children, marks));
 
 /**
  * Sections whose body holds a line password (`line vty 0 4` > `password <v>`). In a file that is not
@@ -107,7 +117,8 @@ export const walkSecretScopes = (
   nodes: readonly ConfigNode[],
   visit: (node: ConfigNode, scope: NodeScope) => void,
   mayBeNested?: (node: ConfigNode) => boolean,
-  under?: NodeScope
+  under?: NodeScope,
+  inactiveAccess?: ReadonlySet<ConfigNode>
 ): void => {
   /** What each statement says of the `community` section over it (`marksSnmp`), read once per statement. */
   const marks = new Map<ConfigNode, boolean>();
@@ -116,8 +127,10 @@ export const walkSecretScopes = (
     /** A top-level `line vty` was seen: the statements after it may be its body. */
     let afterLine = false;
     for (const node of list) {
-      const plain = node.children.length > 0 ? plainId(node) : '';
-      const inSnmp = snmp || (node.type !== 'comment' && (SNMP_SECTION.test(node.id) || (plain !== '' && isSnmpCommunity(node, plain, marks))));
+      // Detached access establishes a standalone fragment only. It says nothing about a policy community.
+      const inactiveOnly = !nested && inactiveAccess?.has(node) === true;
+      const plain = node.children.length > 0 || inactiveOnly ? plainId(node) : '';
+      const inSnmp = snmp || (node.type !== 'comment' && (SNMP_SECTION.test(node.id) || (plain !== '' && isSnmpCommunity(node, plain, marks, inactiveOnly))));
       const here = nested || afterLine || !!mayBeNested?.(node);
       const at = node.loc?.startLine ?? -1;
       visit(node, whole && opened >= 0 && at > opened ? { snmp: inSnmp, whole, nested: here, continued: true } : { snmp: inSnmp, whole, nested: here });

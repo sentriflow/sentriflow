@@ -9,6 +9,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import { ConfigDocument, RuleSet, SchemaAwareParser, SecretIndex, getVendor, scan, type ConfigNode, type IRule, type RuleResult } from '../src';
+import { inactiveSectionOf } from '../src/parser/SchemaAwareParser';
 import { K1, K2, coreOutputs, expectHiddenEverywhere, lineContextsOf, parsedDocument, revealsIn, type CorePath } from './helpers/every-path';
 
 const junos = getVendor('juniper-junos');
@@ -85,6 +86,57 @@ describe('statements the secret walk reads by what stands around them', () => {
     expectHiddenEverywhere('juniper-junos', `community ${K2} {\n    authentication-key {\n        ${K1};\n    }\n}`, [K1, K2]);
     expectHiddenEverywhere('juniper-junos', `protect: community ${K2} {\n    authentication-key ${K1};\n}`, [K1, K2]);
     expect(lineContextsOf(parsedDocument('juniper-junos', COMMUNITY)).get(0)).toEqual({ snmp: true, nested: false });
+  });
+
+  test('a standalone Junos community with only detached access children is read like its active twin', () => {
+    for (const access of ['authorization read-only;', 'clients { 192.0.2.0/24; }', 'view example-view;']) {
+      const active = `community ${K1} {\n    ${access}\n}`;
+      const text = `community ${K1} {\n    inactive: ${access}\n}`;
+      const doc = parsedDocument('juniper-junos', text);
+      expect(doc.inactive).toHaveLength(1);
+      const child = doc.inactive[0];
+      const parent = doc.roots[0];
+      if (!child || !parent) throw new Error('missing parsed community or detached access');
+      expect(inactiveSectionOf(child)).toBe(parent);
+      expect(doc.parentOf(child)).toBeUndefined();
+      expect(parent.children).toEqual([]);
+      const index = SecretIndex.of(doc);
+      expect(index.lineContext(0)).toEqual({ snmp: true, nested: false });
+      expect(index.lineContext(1)).toEqual({ snmp: true, nested: true });
+      expect(index.lineSpans(0)).toEqual(SecretIndex.of(parsedDocument('juniper-junos', active)).lineSpans(0));
+      expect(index.lineSpans(0)).toEqual([{ start: 10, end: 25, kind: 'community' }]);
+      expect(index.maskedLine(0)).toBe('community **** {');
+      expect(revealsIn(coreOutputs('juniper-junos', text), [K1])).toEqual([]);
+      const results = scan(text, { vendor: junos, rules: new RuleSet([ECHO]), suppressions: false }).results;
+      expect(results.map((result) => [result.nodeId, result.loc?.startLine])).toEqual([['community ****', 0]]);
+    }
+  });
+
+  test('detached access keeps stock community spellings and actual routing-policy labels', () => {
+    const stock = 'community public {\n    inactive: authorization read-only;\n}';
+    const index = SecretIndex.of(parsedDocument('juniper-junos', stock));
+    expect(index.lineContext(0)).toEqual({ snmp: true, nested: false });
+    expect(index.maskedLine(0)).toBe('community public {');
+    expect(index.lineSpans(0)).toEqual([]);
+    const stockOutputs = coreOutputs('juniper-junos', stock);
+    expect(stockOutputs.Z0).toBe(stock);
+    expect(stockOutputs.Z1).toBe(stock);
+
+    const policy = `policy-options {\n    community ${K1} {\n        inactive: authentication-key ${K2};\n        inactive: authorization read-only;\n        members 64500:100;\n    }\n}`;
+    const doc = parsedDocument('juniper-junos', policy);
+    const parent = doc.roots[0]?.children[0];
+    expect(parent?.id).toBe(`community ${K1}`);
+    expect(doc.inactive.map((node) => inactiveSectionOf(node))).toEqual([parent, parent]);
+    expect(doc.inactive.map((node) => node.loc.startLine)).toEqual([2, 3]);
+    const policyIndex = SecretIndex.of(doc);
+    expect(policyIndex.lineContext(1)).toEqual({ nested: true });
+    expect(policyIndex.lineContext(2)).toEqual({ nested: true });
+    expect(policyIndex.lineSpans(2)).toEqual([{ start: 37, end: 53, kind: 'value' }]);
+    expect(policyIndex.maskedLine(1)).toBe(`    community ${K1} {`);
+    expect(policyIndex.maskedLine(4)).toBe('        members 64500:100;');
+    const outputs = coreOutputs('juniper-junos', policy);
+    expect(Object.values(outputs).every((out) => out.includes(K1))).toBe(true);
+    expect(revealsIn(outputs, [K2])).toEqual([]);
   });
 
   test('a routing-policy community without a secret below it stays shown', () => {

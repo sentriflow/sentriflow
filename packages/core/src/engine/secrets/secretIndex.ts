@@ -11,7 +11,7 @@ import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf } from '../document';
 import { type SecretLineContext, type SecretSpan, lineSecrets } from './spans';
-import { type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isWholeLine, walkSecretScopes } from './contexts';
+import { type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isDetachedSnmpAccess, isWholeLine, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
 
 const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
@@ -92,11 +92,18 @@ export class SecretLines {
       // a free-text block (a banner) ends where the parser says
       if (node.type !== 'comment' && !node.block && (node.lastLine !== undefined || /"|\\$/.test(node.id))) open.push(nodes.length - 1);
     };
+    let inactiveAccess: Set<ConfigNode> | undefined;
+    if (doc.inactive.length > 0 && doc.inputFormat === 'brace' && doc.vendor?.id === 'juniper-junos') {
+      for (const node of doc.inactive) {
+        const parent = inactiveSectionOf(node);
+        if (parent?.type === 'section' && parent.children.length === 0 && isDetachedSnmpAccess(node)) (inactiveAccess ??= new Set()).add(parent);
+      }
+    }
     // only a command is ever placed by a guess (`uncertainTopLevel`)
     walkSecretScopes(doc.roots, visit, (node) => {
       guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
       return guessed !== undefined;
-    });
+    }, undefined, inactiveAccess);
     // the deactivated statements after the tree, each in the scope of the section it was written in: their
     // lines are masked like any other, no rule sees them
     for (const node of doc.inactive) walkSecretScopes([node], visit, undefined, scopes[places.get(inactiveSectionOf(node) as ConfigNode) ?? -1]);
