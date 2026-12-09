@@ -8,7 +8,7 @@
 import type { ConfigNode } from '../../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../../constants';
 import type { RuleResult } from '../../types/IRule';
-import { type SecretLineContext, type SecretSpan, addLonePieces, isSeparatorAt, lineSecrets, mayHoldSecret } from './spans';
+import { type SecretLineContext, type SecretSpan, addLonePieces, blobSpans, isSeparatorAt, lineSecrets, mayHoldSecret } from './spans';
 import { isXmlText, readContextOf, readIdContextOf } from './contexts';
 import { SECRET_MASK, maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, spanPieces } from './project';
 import { rememberUnmasked } from './results';
@@ -337,6 +337,11 @@ export class SecretMasks {
       at.start = Math.min(at.start, from);
       at.end = to;
     }
+    // Each blob the listing reads, also across ids glued together (`exec-timeout 7 0` before `40917738215` reads
+    // as one type 7 value), is one more place, masked whole: the masks of the places alone may cut its storage
+    // word, and the patterns then no longer find it in the text. Like any overlap, a place it overlaps is masked
+    // from the blob on to its end.
+    for (const { start, end } of blobSpans(value)) found.push({ start, end, id: '', from: start, whole: true });
     found.sort((a, b) => a.start - b.start || b.end - a.end);
     let text = '';
     let last = 0;
