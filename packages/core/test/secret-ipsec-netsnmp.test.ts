@@ -40,6 +40,39 @@ describe('OSPFv3 IPsec keys', () => {
     const esp = coreOutputs('cisco-ios', `interface Gi1\n ipv6 ospf encryption ipsec spi 506 esp aes-cbc 128 ${K2} sha1 ${K1}`);
     expect(esp.W.split('\n')[1]).toBe(' ipv6 ospf encryption ipsec spi 506 esp aes-cbc 128 **** sha1 ****');
   });
+
+  test('numeric ESP slots mask the independent cipher and authentication keys', () => {
+    const aes = '12345678901234567890123456789012';
+    const des = '1234567890123456';
+    const sha = '0123456789abcdef0123456789abcdef01234567';
+    const md5 = '91827364509182736450918273645091';
+    for (const [vendor, prefix, cipher, sourceKey, auth, authKey] of [
+      ['cisco-ios', 'ipv6 ospf', 'aes-cbc 128', aes, 'sha1', sha],
+      ['cisco-ios', 'ospfv3 1', 'aes-cbc', `"${aes}"`, 'sha1', sha],
+      ['cisco-nxos', 'ospfv3', '3des', des.repeat(3), 'md5', md5],
+      ['cisco-ios', 'area 0', 'des 7', des, 'sha1 0', sha],
+    ] as const) {
+      const head = `${prefix} encryption ipsec spi 506 esp ${cipher}`;
+      const source = `${head} ${sourceKey} ${auth} ${authKey}`;
+      const output = coreOutputs(vendor, source);
+      const maskedKey = sourceKey.startsWith('"') ? '"****"' : '****';
+      const expected = `${head} ${maskedKey} ${auth} ****`;
+      const first = source.indexOf(sourceKey) + (sourceKey.startsWith('"') ? 1 : 0);
+      expect(secretSpans(source).map(({ start, end }) => [start, source.slice(start, end)])).toEqual([
+        [first, sourceKey.replaceAll('"', '')], [source.lastIndexOf(authKey), authKey],
+      ]);
+      for (const path of ['W', 'S', 'L'] as const) expect([path, output[path]]).toEqual([path, expected]);
+      expect(revealsIn(output, [sourceKey.replaceAll('"', ''), authKey])).toEqual([]);
+    }
+  });
+
+  test('numeric ESP slots leave SPI, an AES size and a null cipher as syntax', () => {
+    const auth = '0123456789abcdef0123456789abcdef01234567';
+    const nullCipher = `ospfv3 encryption ipsec spi 507 esp null sha1 ${auth}`;
+    expect(coreOutputs('cisco-ios', nullCipher).W).toBe('ospfv3 encryption ipsec spi 507 esp null sha1 ****');
+    const unmatched = 'ipv6 ospf encryption ipsec spi 506 esp aes-cbc 128';
+    expect(coreOutputs('cisco-ios', unmatched).W).toBe(unmatched);
+  });
 });
 
 describe('Net-SNMP forms', () => {

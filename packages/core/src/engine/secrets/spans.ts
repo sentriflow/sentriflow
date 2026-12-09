@@ -149,6 +149,18 @@ const keyAfterValue = (tokens: readonly Token[], v: number, keyword?: string, sc
 const hasAuthBefore = (tokens: readonly Token[], i: number): boolean =>
   tokens.some((t, j) => j < i && (t.word === 'auth' || t.word === 'authentication') && isAlgorithm(tokens[t.word === 'authentication' && tokens[j + 1]?.word === 'hash' ? j + 2 : j + 1]?.word ?? ''));
 
+/** The all-digit hexadecimal cipher key before a separate ESP authentication clause. */
+const numericEspKey = (tokens: readonly Token[], cipher: number): number => {
+  if (tokens[cipher - 1]?.word !== 'esp' || tokens[cipher - 5]?.word !== 'encryption') return -1;
+  const algorithm = tokens[cipher]?.word;
+  if (algorithm !== 'aes-cbc' && algorithm !== '3des' && algorithm !== 'des') return -1;
+  let key = cipher + 1;
+  if (algorithm === 'aes-cbc' && /^(?:128|192|256)$/.test(tokens[key]?.word ?? '')) key++;
+  if (/^[07]$/.test(tokens[key]?.word ?? '') && !tokens[key]?.quoted) key++;
+  const auth = tokens[key + 1];
+  return /^\d{16,}$/.test(tokens[key]?.word ?? '') && !auth?.quoted && /^(?:md5|sha1)$/.test(auth?.word ?? '') && tokens[key + 2] ? key : -1;
+};
+
 /**
  * The word at `j` starts a value of its own (`community <v>`, `auth sha <v>`, `password <v>`): it is read as
  * that value's keyword, never as the value of the word before it. `ike-key` never does: a value may be spelled
@@ -199,6 +211,7 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   let named = -1;
   /** An SNMPv3 `auth` or `priv` key after its algorithm: a listed keyword there may be the key. */
   let v3 = false;
+  let exact = -1;
   /**
    * A reading 0.19.1 did not have (`ike-key`, `community-name`, the Net-SNMP words, an OSPFv3 IPsec algorithm): it gives
    * way where a word up to its value starts one.
@@ -344,6 +357,7 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     // sha1 [7] <v>` (`esp null sha1 <v>`), after `ipv6 ospf`, `ospfv3 [<process>]` or `area <a>`
     from = i + 1;
     fresh = true;
+    exact = numericEspKey(tokens, i);
   } else {
     return -1;
   }
@@ -363,7 +377,7 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   if (none) return -1;
   // The value read past type, key-id and marker words (`skipStorageWords`, `keyword`); the value and key read
   // without them (`rel`) stay values (`LineScan.args`). A line password starts at the earlier of the two.
-  let v = skipStorageWords(tokens, from, skip, storage, false, word);
+  let v = exact >= 0 ? exact : skipStorageWords(tokens, from, skip, storage, false, word);
   const rel = skipStorageWords(tokens, from, skip, storage, false);
   /** The word at `k` starts a value of its own; a word spelled like a keyword only where the word after it does too. */
   const ownValue = (k: number): boolean => startsValue(scan, k) && (!isSpelledKeyword(tokens[k]?.word ?? '') || startsValue(scan, k + 1));
