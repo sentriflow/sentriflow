@@ -4,8 +4,8 @@
 // configuration. Nothing is replaced here, and no pattern is built from the input.
 
 import { MAX_LINE_LENGTH } from '../constants';
-import { BOTH_READINGS, type QuoteReading, type SecretLineContext, type SecretSpan, type SecretSpanKind, isXmlSecretName, patternSpans, secretSpans } from '../engine/secrets/spans';
-import type { Token } from '../engine/secrets/tokens';
+import { BOTH_READINGS, EVERY_QUOTE_READING, LEXER_READING, type QuoteReading, type SecretLineContext, type SecretSpan, type SecretSpanKind, isXmlSecretName, patternSpans, secretSpans } from '../engine/secrets/spans';
+import { type Token, hasQuoteInWord } from '../engine/secrets/tokens';
 import { isSecretKeyword } from '../engine/secrets/keywords';
 import { isBlobText } from '../engine/secrets/project';
 import { PEM_BEGIN, PEM_END, armourEnd, isHexDump, isPemBody, openQuoteAt } from './blocks';
@@ -134,55 +134,47 @@ interface OpenValue {
 }
 
 /**
- * The analysis of two readings of the same lines joined: every range either claims is claimed. A claim
- * of the second reading that meets none of the first's is added. One that meets some of them replaces
- * them, as one claim over all of their ranges and its own, with its category (as plain text when the
- * range is more than its own), or as a secret when any claim it takes in is one: the line is replaced as
- * the second reading would replace it, so the gaps between the first reading's claims are not filled
- * with claims of their own and the output keeps one placeholder per value. A value collected by either
- * is collected; a word is a configuration word only when both readings say so. Used for a quote inside
- * a word (`l'admin`), read both as a character and as the start of a quoted string, so the sanitiser
- * never replaces less than either reading would.
+ * The claims two readings of one line make, joined: every range either claims is claimed. A claim of the
+ * second reading that meets none of the first's is added. One that meets some of them replaces them, as
+ * one claim over all of their ranges and its own, with its category (as plain text when the range is more
+ * than its own), or as a secret when any claim it takes in is one: the line is replaced as the second
+ * reading would replace it, so the gaps between the first reading's claims are not filled with claims of
+ * their own and the output keeps one placeholder per value. Used for a quote inside a word (`l'admin`),
+ * read both as a character and as the start of a quoted string, so the sanitiser never replaces less than
+ * either reading would.
  */
-export const joinAnalyses = (texts: readonly string[], first: Analysis, second: Analysis): Analysis => {
-  // an index loop: a line without claims is a hole in the array, which `map` would pass over
-  const claims: (readonly Claim[] | undefined)[] = new Array<readonly Claim[] | undefined>(texts.length);
-  for (let i = 0; i < texts.length; i++) {
-    const list = first.claims[i];
-    const other = second.claims[i];
-    if (!other || other.length === 0) {
-      claims[i] = list;
-      continue;
+const joinAnalyses = (text: string, list: readonly Claim[] | undefined, other: readonly Claim[] | undefined): readonly Claim[] | undefined => {
+  if (!other || other.length === 0) return list;
+  let joined: Claim[] = [...(list ?? [])];
+  for (const c of other) {
+    // the claims it meets: claims of one line never overlap, so these and its own range make one range
+    const met = joined.filter((d) => d.start < c.end && c.start < d.end);
+    let start = c.start;
+    let end = c.end;
+    for (const d of met) {
+      start = Math.min(start, d.start);
+      end = Math.max(end, d.end);
     }
-    let joined: Claim[] = [...(list ?? [])];
-    for (const c of other) {
-      // the claims it meets: claims of one line never overlap, so these and its own range make one range
-      const met = joined.filter((d) => d.start < c.end && c.start < d.end);
-      let start = c.start;
-      let end = c.end;
-      for (const d of met) {
-        start = Math.min(start, d.start);
-        end = Math.max(end, d.end);
-      }
-      joined = joined.filter((d) => !met.includes(d));
-      const whole = start === c.start && end === c.end;
-      // a range that holds a secret claim of either reading is a secret, replaced as plain text. When one
-      // non-secret claim takes in two secrets of different categories, the leftmost secret names the range;
-      // otherwise the claim joined last does
-      const secret = SECRET_CATEGORIES.includes(c.category) ? undefined : met.find((d) => SECRET_CATEGORIES.includes(d.category));
-      if (secret) joined.push({ start, end, category: secret.category, how: 'plain' });
-      else joined.push({ start, end, category: c.category, how: met.length === 0 || whole ? c.how : 'plain' });
-    }
-    claims[i] = new LineClaims(texts[i] ?? '', joined.sort((a, b) => a.start - b.start)).list;
+    joined = joined.filter((d) => !met.includes(d));
+    const whole = start === c.start && end === c.end;
+    // a range that holds a secret claim of either reading is a secret, replaced as plain text. When one
+    // non-secret claim takes in two secrets of different categories, the leftmost secret names the range;
+    // otherwise the claim joined last does
+    const secret = SECRET_CATEGORIES.includes(c.category) ? undefined : met.find((d) => SECRET_CATEGORIES.includes(d.category));
+    if (secret) joined.push({ start, end, category: secret.category, how: 'plain' });
+    else joined.push({ start, end, category: c.category, how: met.length === 0 || whole ? c.how : 'plain' });
   }
-  const canon = new Map(first.canon);
-  for (const [value, known] of second.canon) if (!canon.has(value)) canon.set(value, known);
-  const configWords = new Set<string>();
-  for (const word of first.configWords) if (second.configWords.has(word)) configWords.add(word);
-  return { claims, long: first.long, canon, configWords };
+  return new LineClaims(text, joined.sort((a, b) => a.start - b.start)).list;
 };
 
+/** Told each text a reader is about to split into words, or to look for secrets in, in the context it is read in. */
+type Told = (text: string, context?: SecretLineContext) => void;
+
 export class Analyser {
+  readonly #claims: (readonly Claim[] | undefined)[] = [];
+  readonly #long = new Set<number>();
+  readonly #canon = new Map<string, Collected>();
+  readonly #configWords = new Set<string>();
   readonly #texts: readonly string[];
   readonly #structure: Structure;
   /** The platform whose identity rows apply; undefined applies every platform's rows. */
@@ -229,22 +221,27 @@ export class Analyser {
   /** The secret spans of a line in the same reading. */
   readonly #spans: QuoteReading['spans'];
 
-  constructor(
+  private constructor(
     texts: readonly string[],
     structure: Structure,
     vendorId: string | undefined,
     quotesRunOn: boolean,
     keepText: boolean,
-    reading: QuoteReading = BOTH_READINGS
+    reading: QuoteReading,
+    told?: Told
   ) {
     const above = new Map<string, Token[]>();
     this.#words = (line) => {
+      told?.(line);
       if (!this.#parents.includes(line)) return reading.words(line);
       let tokens = above.get(line);
       if (!tokens) above.set(line, (tokens = reading.words(line)));
       return tokens;
     };
-    this.#spans = reading.spans;
+    this.#spans = (line, context) => {
+      told?.((context?.continues ?? '') + line, context);
+      return reading.spans(line, context);
+    };
     this.#texts = texts;
     this.#structure = structure;
     this.#vendorId = vendorId;
@@ -259,50 +256,128 @@ export class Analyser {
     this.#lastCommentClose = lastWith('*/');
   }
 
-  run(): Analysis {
-    const texts = this.#texts;
-    const claims: (readonly Claim[] | undefined)[] = new Array<readonly Claim[] | undefined>(texts.length);
-    const long = new Set<number>();
-    const canon = new Map<string, Collected>();
-    const configWords = new Set<string>();
+  /**
+   * Pass 1 over `texts`. A file with a quote inside a word (`l'admin`) is read in two readings, the quote
+   * as a character of its word and as the start of a quoted string, and their claims are joined line by
+   * line (`joinAnalyses`); a value collected by either is collected, and a word is a configuration word only
+   * when both say so. The second reading reads a line itself only where it can read it otherwise: where the
+   * first was given a text that the two split into different words, and from there on for as long as the
+   * two stand differently between lines (a value one of them left open, a comment, a continued line). On
+   * every other line it would do as the first did, step for step, so the first's claims and words stand for
+   * both (joined with themselves they are the same claims) and the second stands where the first does.
+   */
+  static read(texts: readonly string[], structure: Structure, vendorId: string | undefined, quotesRunOn: boolean, keepText: boolean): Analysis {
+    const reader = (reading: QuoteReading, told?: Told): Analyser => new Analyser(texts, structure, vendorId, quotesRunOn, keepText, reading, told);
+    const two = texts.some(hasQuoteInWord);
+    // the line being read gave the first reading a text that the second may split otherwise: one with a quote
+    // inside a word, or a line of markup (it is also read with its markup blanked out, which moves its quotes)
+    let differs = false;
+    // the readings stand differently between lines: the second reads every line until they stand alike again
+    let apart = false;
+    const first = two
+      ? reader(LEXER_READING, (text, context) => {
+          differs ||= context?.markup || hasQuoteInWord(text);
+        })
+      : reader(BOTH_READINGS);
+    const second = two ? reader(EVERY_QUOTE_READING) : first;
+    const joined = first.#claims;
+    const words = first.#configWords;
+    const others = second.#configWords;
+    // A configuration word of a line that the second reading does not read is one in both readings. The first
+    // word of a line is given before all of the line is read: when the line differs only after it, the second
+    // reading gives the same first word itself.
+    const word = (found: string): void => {
+      words.add(found);
+      if (two && !apart && !differs) others.add(found);
+    };
+    const other = (found: string): void => {
+      others.add(found);
+    };
     for (let i = 0; i < texts.length; i++) {
-      const text = texts[i] ?? '';
-      if (text === '') continue;
-      if (text.length > MAX_LINE_LENGTH) {
-        // too long to read: replaced whole (linear, and nothing of it survives)
-        long.add(i);
-        const whole = new LineClaims(text);
-        whole.add(0, text.length, 'token', 'plain');
-        claims[i] = whole.list;
-        continue;
-      }
-      this.#statementLine = false;
-      const line = this.#analyse(i, text);
-      // a value a blob claim took in is still replaced wherever else it stands
-      for (const { value, category } of this.#held.splice(0)) if (!canon.has(value)) canon.set(value, { category, how: 'plain' });
-      // only a statement makes a word a configuration word: a banner line or a comment does not
-      const statement = this.#statementLine;
-      if (statement) {
-        const first = firstTokenOf(text);
-        configWords.add(first);
-        // in set form every line starts alike: the top of the path is the configuration word
-        if (SET_WORDS.has(first)) configWords.add(this.#words(text)[1]?.word ?? first);
-        // FortiOS `config firewall policy`: every word of the path is a keyword, none a name
-        else if (first === 'config') for (const token of this.#words(text)) configWords.add(text.slice(token.start, token.end));
-      }
-      if (line.list.length === 0) continue;
-      claims[i] = line.list;
-      for (const claim of line.list) {
-        if (claim.how !== 'domain' && (claim.how !== 'plain' || claim.category === 'text')) continue;
-        const value = text.slice(claim.start, claim.end);
-        if (!canon.has(value) && !isKeptValue(value)) canon.set(value, { category: claim.category, how: claim.how });
-        if (!statement) continue;
-        // the word that names the value is configuration, unless it is a value itself
-        const [from, to] = wordBefore(text, claim.start);
-        if (to > from && line.free(from, to)) configWords.add(text.slice(from, to));
-      }
+      differs = false;
+      first.#read(i, word);
+      if (!two) continue;
+      if (apart || differs) {
+        second.#read(i, other);
+        apart = !second.#follows(first);
+        const text = texts[i] ?? '';
+        joined[i] = joinAnalyses(text, joined[i], second.#claims[i]);
+      } else second.#follow(first);
     }
-    return { claims, long, canon, configWords };
+    const canon = first.#canon;
+    for (const [value, known] of second.#canon) if (!canon.has(value)) canon.set(value, known);
+    for (const found of words) if (!others.has(found)) words.delete(found);
+    return { claims: joined, long: first.#long, canon, configWords: words };
+  }
+
+  /**
+   * Reads line `i`: its claims, the values it collects, and the words that stand as configuration on it,
+   * each given to `word`. The lines are read in order.
+   */
+  #read(i: number, word: (text: string) => void): void {
+    const text = this.#texts[i] ?? '';
+    if (text === '') return;
+    if (text.length > MAX_LINE_LENGTH) {
+      // too long to read: replaced whole (linear, and nothing of it survives)
+      this.#long.add(i);
+      const whole = new LineClaims(text);
+      whole.add(0, text.length, 'token', 'plain');
+      this.#claims[i] = whole.list;
+      return;
+    }
+    const canon = this.#canon;
+    this.#statementLine = false;
+    const line = this.#analyse(i, text);
+    // a value a blob claim took in is still replaced wherever else it stands
+    for (const { value, category } of this.#held.splice(0)) if (!canon.has(value)) canon.set(value, { category, how: 'plain' });
+    // only a statement makes a word a configuration word: a banner line or a comment does not
+    const statement = this.#statementLine;
+    if (statement) {
+      const first = firstTokenOf(text);
+      word(first);
+      // in set form every line starts alike: the top of the path is the configuration word
+      if (SET_WORDS.has(first)) word(this.#words(text)[1]?.word ?? first);
+      // FortiOS `config firewall policy`: every word of the path is a keyword, none a name
+      else if (first === 'config') for (const token of this.#words(text)) word(text.slice(token.start, token.end));
+    }
+    if (line.list.length === 0) return;
+    this.#claims[i] = line.list;
+    for (const claim of line.list) {
+      if (claim.how !== 'domain' && (claim.how !== 'plain' || claim.category === 'text')) continue;
+      const value = text.slice(claim.start, claim.end);
+      if (!canon.has(value) && !isKeptValue(value)) canon.set(value, { category: claim.category, how: claim.how });
+      if (!statement) continue;
+      // the word that names the value is configuration, unless it is a value itself
+      const [from, to] = wordBefore(text, claim.start);
+      if (to > from && line.free(from, to)) word(text.slice(from, to));
+    }
+  }
+
+  /**
+   * Stands between lines where `other` does: the next line is then read as `other` reads it, in this
+   * reader's own reading of its quotes. What one line leaves for the lines after it is copied: the armour,
+   * comment or value left open, the value continued, and what a statement tail on a free-text line still
+   * reads of the statement before it (its section and its policy ranges).
+   */
+  #follow(other: Analyser): void {
+    this.#pem = other.#pem;
+    this.#blockComment = other.#blockComment;
+    this.#open = other.#open;
+    this.#carry = other.#carry;
+    this.#nested = other.#nested;
+    this.#policy = other.#policy;
+  }
+
+  /**
+   * Whether this reader, after reading the line `other` has just read, stands where `other` does. Only what
+   * comes from the words of a line can differ then: whether a value left open is a secret, a value that
+   * continues on the next line, and the policy ranges. The armour, the comment and the section come from
+   * the characters of the lines and the document alone, so two readers of the same lines agree on them. An
+   * open value and the policy ranges are alike only as the same objects: two readers that each opened a
+   * value on a line stand apart until it closes.
+   */
+  #follows(other: Analyser): boolean {
+    return this.#open === other.#open && this.#carry === other.#carry && this.#policy === other.#policy;
   }
 
   #analyse(i: number, text: string): LineClaims {

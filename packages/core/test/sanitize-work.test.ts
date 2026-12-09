@@ -1,16 +1,149 @@
 // packages/core/test/sanitize-work.test.ts
 //
-// How much the config sanitiser reads, counted and never timed. The words of a section's name are split
-// once, not again for every line of the section.
+// How much the config sanitiser reads, counted and never timed. A quote inside a word (`o'neil`) can be
+// read two ways, and the sanitiser replaces what either reading finds: only the lines such a quote can
+// change are read a second time, not the file. The words of a section's name are split once, not again
+// for every line of the section.
 
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { sanitizeConfig } from '../src';
+import { hasQuoteInWord } from '../src/engine/secrets/tokens';
+import { K1 } from './helpers/every-path';
 import { countBuiltinWork } from './helpers/work-counter';
+
+const FIXTURES = join(import.meta.dir, 'fixtures');
+
+/** The lines of the named fixtures of `vendor`, file after file, without the lines that hold a quote inside a word. */
+const fixtureLines = (vendor: string, names: readonly string[]): string[] =>
+  names.flatMap((name) => readFileSync(join(FIXTURES, vendor, `${name}.txt`), 'utf8').split(/\r?\n/)).filter((line) => !hasQuoteInWord(line));
+
+/** `lines` taken round and round until there are `count`. */
+const repeated = (lines: readonly string[], count: number): string[] => Array.from({ length: count }, (_, i) => lines[i % lines.length] ?? '');
 
 const sanitise = (vendorId: string, text: string, keepText = false): { lines: string[]; work: number } => {
   const { result, work } = countBuiltinWork(() => sanitizeConfig(text, { vendorId, keepText }));
   return { lines: result.text.split('\n'), work };
 };
+
+describe('a quote inside a word', () => {
+  const IOS = ['comprehensive-router', 'comprehensive-switch', 'edge-cases', 'routing-protocols', 'security-hardening', 'bgp-config', 'basic-interface'];
+  // a quoted string is no quote inside a word: its line is read once like any other
+  const ios = [...repeated(fixtureLines('cisco-ios', IOS), 1998), 'snmp-server location "DC1 row 4"', 'snmp-server contact "noc team"'];
+  const quoted = `username o'neil password 0 ${K1}`;
+
+  test('the text is 2,000 lines of the fixtures and none of them holds such a quote', () => {
+    expect(ios).toHaveLength(2000);
+    expect(new Set(ios).size).toBeGreaterThan(300);
+    expect(ios.filter((line) => line.includes('"'))).toHaveLength(2);
+    expect(ios.some(hasQuoteInWord)).toBe(false);
+    expect(hasQuoteInWord(quoted)).toBe(true);
+  });
+
+  for (const keepText of [false, true]) {
+    for (const at of [0, 1000, 2000]) {
+      test(`one quote inside a word costs little more than none (after line ${at}${keepText ? ', text kept' : ''})`, () => {
+        const without = sanitise('cisco-ios', ios.join('\n'), keepText);
+        const withOne = sanitise('cisco-ios', [...ios.slice(0, at), quoted, ...ios.slice(at)].join('\n'), keepText);
+        expect(without.work).toBeGreaterThan(0);
+        expect(withOne.work, `work with the line (${withOne.work}) over work without it (${without.work})`).toBeLessThanOrEqual(1.15 * without.work);
+        // the line is read both ways: the name and the key are replaced
+        const line = withOne.lines[at] ?? '';
+        expect(line).toStartWith('username ');
+        expect(line).not.toContain('neil');
+        expect(line).not.toContain(K1);
+        // at the end of the file it changes no other line
+        if (at === ios.length) expect(withOne.lines.slice(0, at)).toEqual(without.lines);
+      });
+    }
+  }
+
+  test('a quoted value such a line leaves open is read a second way to where it closes, and no further', () => {
+    // Junos: a quoted value may run over lines. The description opens on the line with the quote inside a
+    // word and closes two lines on; both readings leave it open, so they stand apart until it closes
+    const junos = repeated(fixtureLines('juniper-junos', ['basic-interface', 'bgp-config', 'compact-blocks', 'firewall-filter']), 1030);
+    expect(junos.some(hasQuoteInWord)).toBe(false);
+    const open = ['interfaces {', '    ge-0/0/7 {', `        description "o'neil's uplink`, 'runs to the core', 'and back";', '        mtu 9192;', '    }', '}'];
+    const without = sanitise('juniper-junos', junos.join('\n'));
+    const withOpen = sanitise('juniper-junos', [...junos, ...open].join('\n'));
+    expect(withOpen.work, `work with the value (${withOpen.work}) over work without it (${without.work})`).toBeLessThanOrEqual(1.15 * without.work);
+    const out = withOpen.lines.slice(-open.length);
+    for (const word of ['neil', 'uplink', 'runs', 'core', 'back']) expect(out.join('\n')).not.toContain(word);
+    expect(out[5]).toBe('        mtu 9192;');
+    expect(withOpen.lines.slice(0, junos.length)).toEqual(without.lines);
+  });
+});
+
+describe('where the two readings of a quote part', () => {
+  // Each output is what reading every line of the file both ways gives. A second reading that left a line
+  // out where it reads it otherwise, or went on from where the first reading stood when it stood elsewhere
+  // itself, would give another.
+  const cases: ReadonlyArray<{ pins: string; vendor: string; keepText?: boolean; lines: string[]; out: string[] }> = [
+    {
+      pins: 'a value one reading continues on the next line: the next line is read both ways too',
+      vendor: 'extreme-exos',
+      lines: ['configure snmp sysname "exos-edge-1"', ` add name=19" password=${K1} \\`, '# Create VLANs for EAPS'],
+      out: ['configure snmp sysname "sfhost-1"', ' add name=sfcommunity-1\\', 'sfcommunity-2 sftext-1'],
+    },
+    {
+      pins: 'a value continued from a line read once: the second reading takes it up where the first stands',
+      vendor: 'fortinet-fortigate',
+      lines: ['key=\\', ` a"b 0 all ${K1} it's description`],
+      out: ['key=\\', ' sfsecret-1 sfsecret-2'],
+    },
+    {
+      pins: 'a comment opened on a line read once: the second reading is inside it too',
+      vendor: 'huawei-vrp',
+      keepText: true,
+      lines: ['/* open example-zt4rw8kp', `password o'neil "abc def`, '    */ password example-zt4rw8kp'],
+      out: ['/* open sfsecret-1', 'password sfsecret-2', '    */ password sfsecret-1'],
+    },
+    {
+      pins: 'a value opened on a line read once: the second reading is inside it too',
+      vendor: 'huawei-vrp',
+      lines: ['description "plain open', ` pa'ss strength-check name ${K1} 7`, `authentication-key "${K1}`],
+      out: ['description "sftext-1', ' sftext-2', 'sftext-3 "sftext-4'],
+    },
+    {
+      pins: 'a value both readings leave open, a secret in one of them only: they stand apart until it closes',
+      vendor: 'extreme-exos',
+      lines: [' authentication-key a"b hostname motd "abc', 'create vlan "Native" tag 100'],
+      out: [' authentication-key sfsecret-1', 'sfsecret-2 "Native" tag 100'],
+    },
+    {
+      pins: 'a word that names a value in one reading only is no configuration word: it is replaced where it stands again',
+      vendor: 'juniper-junos',
+      lines: ['system {', `key ftp://u:example-p'q@h <a> k='v w' "`, ' encrypted-password "$6$example";', `authentication-order ftp://u:example-p'q@h a"b`],
+      out: ['system {', 'key sfsecret-1 "', ' sftext-1 "$6$SFsfoAh";', 'authentication-order sfsecret-2 sfsecret-3'],
+    },
+    {
+      pins: 'a configuration word of a line read once is one in both readings: it stays where it stands again',
+      vendor: 'huawei-vrp',
+      lines: [` add name=19" password=${K1} \\`, ' network 192.0.2.1 0.0.0.0', ' network 198.51.100.0 0.0.0.3'],
+      out: [' add name=19" password=sfsecret-1 \\', ' sfsecret-2 sfsecret-3 sfsecret-4', ' network 198.51.100.0 0.0.0.3'],
+    },
+    {
+      pins: 'a line of markup is read both ways: without its markup a closing quote stands inside a word',
+      vendor: 'cisco-ios',
+      lines: [`username o'neil privilege 15`, `<a>"</a>key abc" ${K1} tail`],
+      out: ['username sfuser-1', '<a>"</a>key sfsecret-1'],
+    },
+    {
+      pins: 'a statement after the end of a comment is read where the first reading stands, inside a section or not',
+      vendor: 'juniper-junos',
+      lines: ['system {', `    ip address 192.0.2.1 255.255.255.0 o'k;`, '    /* a', `b */password all x'y z;`, '}'],
+      out: ['system {', `    ip address 192.0.2.1 255.255.255.0 o'k;`, '    /* sftext-1', 'sftext-2 */password all sfsecret-1;', '}'],
+    },
+  ];
+
+  for (const { pins, vendor, keepText, lines, out } of cases) {
+    test(pins, () => {
+      expect(lines.some(hasQuoteInWord)).toBe(true);
+      expect(sanitizeConfig(lines.join('\n'), { vendorId: vendor, keepText: keepText === true }).text.split('\n')).toEqual(out);
+    });
+  }
+});
 
 describe('the name of a section', () => {
   /** `count` statements below one section whose name is `words` words long. */
