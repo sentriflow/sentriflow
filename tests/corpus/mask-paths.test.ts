@@ -136,7 +136,7 @@ describe('planted secrets', () => {
     expect(cases).toHaveLength(120);
     const seen = new Set<MaskFamily>(cases.map((c) => c.family));
     for (const family of MASK_FAMILIES) expect(seen.has(family)).toBe(true);
-    expect(MASK_FAMILIES).toHaveLength(24);
+    expect(MASK_FAMILIES).toHaveLength(25);
     for (const c of cases) {
       expect(c.secrets.length).toBeGreaterThan(0);
       for (const s of c.secrets) {
@@ -154,7 +154,7 @@ describe('planted secrets', () => {
   });
 
   test('every family of this release is planted and every shape is reached within 2,000 cases', () => {
-    const families: readonly MaskFamily[] = ['type-word-before-key', 'community-forms', 'ipsec-and-net-snmp', 'value-over-lines', 'walk-misread'];
+    const families: readonly MaskFamily[] = ['type-word-before-key', 'community-forms', 'ipsec-and-net-snmp', 'value-over-lines', 'walk-misread', 'markup-and-policy'];
     for (const family of families) expect(MASK_FAMILIES).toContain(family);
     expect(MIN_CASES_FOR_EVERY_SHAPE).toBeLessThanOrEqual(2000);
     const pairs = (count: number): Set<string> => new Set([...plantedCases(19, count)].map((c) => `${c.family} ${c.shape}`));
@@ -221,11 +221,16 @@ describe('planted secrets', () => {
     // a Junos shape of the family that the exception does not list
     expect(shown.has('juniper-junos#4')).toBe(true);
     expect(outcome.excepted.length).toBeGreaterThan(0);
-    // another leak planted in a family the exceptions name, under a shape they do not list
+    // another leak planted in a family an exception names, under a shape it does not list
     const secret = 'SxQ7bannerZ';
     const kept = { family: 'free-text-secret' as const, vendor: 'cisco-ios', parseAs: 'cisco-ios', shape: 'cisco-ios#99', secrets: [secret], shown: [] };
-    const other = await plantedReveals(ROOT, [{ ...kept, text: `banner motd ^C\nenable secret ${secret}\n^C\n` }], ['Z0', 'Z1']);
-    expect(other.reveals.map((r) => r.path).sort()).toEqual(['Z1']);
+    const banner = { ...kept, text: `banner motd ^C\nenable secret ${secret}\n^C\n` };
+    const listed = { family: 'free-text-secret' as const, shapes: ['cisco-ios#1'], paths: ['W' as const], why: 'a test', until: 'a test' };
+    const other = await plantedReveals(blind, [banner], ['W'], [listed]);
+    expect(other.reveals.map((r) => `${r.shape} ${r.path}`)).toEqual(['cisco-ios#99 W']);
+    // the sanitiser replaces that secret in kept banner text too
+    const sanitised = await plantedReveals(ROOT, [banner], ['Z0', 'Z1']);
+    expect(sanitised.reveals).toEqual([]);
   }, 120_000);
 
   test('a reveal outside the exceptions is reported', async () => {

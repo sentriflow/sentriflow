@@ -35,7 +35,8 @@ export type MaskFamily =
   | 'community-forms'
   | 'ipsec-and-net-snmp'
   | 'value-over-lines'
-  | 'walk-misread';
+  | 'walk-misread'
+  | 'markup-and-policy';
 
 export interface PlantedCase {
   family: MaskFamily;
@@ -201,6 +202,7 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('vyos', 'set service snmp community public authorization ro\nset service snmp community public{S} authorization rw'),
     shape('aruba-aosswitch', 'snmp-server community "public" unrestricted\nsnmp-server community "private-{S}" operator'),
     shape('aruba-aoscx', 'snmp-server community public\nsnmp-server community PRIVATE-{S}'),
+    shape('cumulus-linux', 'trapsess -v 2c -c public 192.0.2.2\ntrapsess -v 2c -c public{S} 192.0.2.3'),
   ],
   // a finding's path composed from ancestor or neighbour statements (secret-storage rules)
   'composed-path': [
@@ -382,6 +384,10 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('juniper-junos', 'snmp {\n    v3 {\n        snmp-community idx1 {\n            community-name "{S}";\n        }\n    }\n}'),
     shape('juniper-junos', 'security {\n    ike {\n        ike-key {S} {\n            pre-shared-key ascii-text {S2};\n        }\n    }\n}'),
     shape('nokia-sros', 'configure\n    ipsec\n        ike-key {S}\n            pre-shared-key "{S2}"\n        exit\n    exit\nexit'),
+    // an index, then a community in one case or with a hex marker; a community after `encrypted`
+    shape('extreme-exos', 'configure snmpv3 add community 1 name {t} user u1\nconfigure snmpv3 add community 2 name {S} user u2'),
+    shape('extreme-exos', 'configure snmpv3 add community 3 name hex {t} user u1\nconfigure snmpv3 add community 4 name {S}-secret user u2'),
+    shape('cisco-ios', 'snmp-server community encrypted {S}-secret RO\nsnmp-server community encrypted example-snmp-{t} RW'),
   ],
   // OSPFv3 IPsec keys after their algorithm, and Net-SNMP users, communities and passphrases
   'ipsec-and-net-snmp': [
@@ -397,6 +403,7 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('cumulus-linux', 'defAuthPassphrase {S}\ndefPrivPassphrase {S2}\ndefPassphrase {S}'),
     shape('cumulus-linux', 'rocommunity {S} 192.0.2.0/24\nrwcommunity {S2} default\nrocommunity6 {S} 2001:db8::/32\ntrapcommunity {S2}'),
     shape('cumulus-linux', 'com2sec local default {S}\ncom2sec -Cn ctx1 mynet 192.0.2.0/24 {S2}'),
+    shape('cumulus-linux', 'com2sec6 local default {S}'),
   ],
   // a secret value that runs on over lines: a quote open over a line end, a `\` at the end of a line, XML
   // element text on lines of its own
@@ -418,6 +425,20 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
     shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            protect: secret {\n                {S};\n            }\n        }\n    }\n}'),
     // the active `version` statement gives every path an output
     shape('juniper-junos', 'version 1.0;\ninactive: system {\n    radius-server {\n        192.0.2.1 {\n            secret {\n                {S};\n            }\n        }\n    }\n}'),
+    // a community with a key below it in routing policy, a deactivated community inside `snmp`, a deactivated
+    // value quoted over lines, an annotated community, and a quoted community outside `snmp`
+    shape('juniper-junos', 'policy-options {\n    community {S} {\n        authentication-key {S2};\n    }\n}'),
+    shape('juniper-junos', 'snmp {\n    location example-lab;\n    inactive: community {S};\n}'),
+    shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            inactive: secret "{S2}\n{S}"; port 1812;\n        }\n    }\n}'),
+    shape('juniper-junos', 'protect: community {S} {\n    authentication-key {S2};\n}'),
+    shape('juniper-junos', 'community "{S}" {\n    authorization read-only;\n}'),
+  ],
+  // a line that starts with markup in a file that is not XML, and a value after a policy word: the finder
+  // and the sanitiser read both alike
+  'markup-and-policy': [
+    shape('cisco-ios', 'interface Gi1\n <!-- x --> password {S}'),
+    shape('cisco-nxos', 'password strength-check {S}'),
+    shape('cisco-ios', 'ip bgp-community new-format {S}'),
   ],
 };
 
