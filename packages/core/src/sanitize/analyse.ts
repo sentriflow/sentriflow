@@ -62,8 +62,8 @@ const inlineCommentEnd = (text: string): number => {
   return -1;
 };
 
-/** A cheap test before `bannerText` splits the line. */
-const BANNER_HINT = /banner/i;
+/** A cheap test before `bannerText` splits the line (the VyOS brace form names no `banner`). */
+const BANNER_HINT = /banner|-login/i;
 /** `ntp` as a word: `ntp server A key 1` names a key, it does not hold one. */
 const NTP_WORD = /(?:^|\s)ntp(?:\s|$)/i;
 
@@ -340,7 +340,7 @@ export class Analyser {
       if (opaque.kind === 'hex') claims.add(0, to, 'secret', 'hex');
       else if (opaque.kind === 'text') {
         const until = opaque.until === undefined ? -1 : delimiterAt(text, opaque.until, 0);
-        if (!this.#keepText) claims.add(0, opaque.whole ? to : Math.max(this.#textEnd(until, to), this.#ownTextEnd(opaque, text, to)), 'text', 'plain');
+        this.#freeText(claims, text, opaque.whole ? to : Math.max(this.#textEnd(until, to), this.#ownTextEnd(opaque, text, to)));
         // what follows the delimiter that ends the text is a statement, read as any statement line
         // (a `^C` delimiter may stand as a raw Ctrl-C, one character)
         if (opaque.until && until >= 0 && until < to) {
@@ -352,7 +352,7 @@ export class Analyser {
     }
     if (this.#blockComment) {
       const close = text.indexOf('*/');
-      if (!this.#keepText) claims.add(0, close < 0 ? to : Math.min(close, to), 'text', 'plain');
+      this.#freeText(claims, text, close < 0 ? to : Math.min(close, to));
       if (close >= 0) this.#blockComment = false;
       return claims;
     }
@@ -388,6 +388,17 @@ export class Analyser {
       if (!this.#open) this.#continues(claims, text, scope.snmp === true);
     }
     return claims;
+  }
+
+  /**
+   * Free text from the start of the line to `end`: replaced whole, or with `keepText` kept, all but the
+   * secrets the span finder reads in it (context `{}`), each replaced as a secret.
+   */
+  #freeText(claims: LineClaims, text: string, end: number): void {
+    if (!this.#keepText) return claims.add(0, end, 'text', 'plain');
+    const kept = text.slice(0, end);
+    this.#policy = NO_POLICY;
+    for (const span of secretSpans(kept, {})) this.#secret(claims, kept, span.start, span.end, span.kind, false);
   }
 
   /** Where the text of a banner's last line ends, from where its delimiter stands (-1: not on the line). */
@@ -471,7 +482,8 @@ export class Analyser {
     }
     const end = close < 0 ? text.length : close;
     if (open.secret) claims.add(0, end, 'secret', 'plain');
-    else if (!this.#keepText) claims.add(0, end, 'text', 'plain');
+    // kept text that an earlier line left open: a line that does not close it is read as a statement below
+    else if (close >= 0 || !this.#keepText) this.#freeText(claims, text, end);
     if (close >= 0) {
       this.#open = undefined;
       const after = close + open.close.length;
