@@ -6,11 +6,13 @@
 
 import { describe, expect, test } from 'bun:test';
 import { ConfigDocument, RuleEngine, SchemaAwareParser, SecretIndex, getVendor, sanitizeConfig } from '../src';
-import type { ConfigNode, IRule, RuleResult } from '../src';
+import type { ConfigNode, IRule, RuleResult, SecretSpan } from '../src';
 import { SECRET_MASK, maskSecretText, maskSecretWords, secretValueOffset } from '../src/engine/secrets/project';
 import { secretSpans } from '../src/engine/secrets/spans';
 import { AUTH_ALGORITHMS } from '../src/engine/secrets/keywords';
 import { SecretLines } from '../src/engine/secrets/secretIndex';
+import { lexLine } from '../src/parser/lexLine';
+import { coreOutputs, revealsIn } from './helpers/every-path';
 
 const M = SECRET_MASK;
 const S1 = 'SxQ7m2Lk9Pw';
@@ -72,6 +74,226 @@ const showing = (vendor: string, text: string, secrets: readonly string[]): stri
   Object.entries(outputs(vendor, text))
     .filter(([, out]) => secrets.some((s) => out.toLowerCase().includes(s.toLowerCase())))
     .map(([path]) => path);
+
+describe('confirmed SNMPv3 key slots', () => {
+  test('an authentication value spelled encrypted stays separate from the storage flag', () => {
+    const line = `snmp-server user u1 g1 v3 encrypted auth sha encrypted priv aes 128 ${S2}`;
+    const outputs = coreOutputs('cisco-ios', line);
+    const exact = 'snmp-server user u1 g1 v3 encrypted auth sha **** priv aes 128 ****';
+    for (const path of ['W', 'S', 'L'] as const) expect([path, outputs[path]]).toEqual([path, exact]);
+    expect(revealsIn(outputs, [S2])).toEqual([]);
+    expect(secretValueOffset(line)).toBe(line.lastIndexOf('encrypted'));
+    const literal = coreOutputs('cisco-ios', `snmp-server user u1 g1 v3 auth sha encrypted priv aes 128 ${S2}`);
+    expect(revealsIn(literal, ['encrypted', S2])).toEqual([]);
+    for (const path of ['Z0', 'Z1'] as const) expect(outputs[path]).toMatch(/ auth sha sfsecret-\d+ priv aes 128 sfsecret-\d+$/);
+  });
+
+  test('a privacy value spelled priv masks only its raw credential position', () => {
+    const line = `snmp-server user u1 g1 v3 auth sha ${S1} priv des priv`;
+    const outputs = coreOutputs('cisco-ios', line);
+    const exact = 'snmp-server user u1 g1 v3 auth sha **** priv des ****';
+    for (const path of ['W', 'S', 'L'] as const) expect([path, outputs[path]]).toEqual([path, exact]);
+    expect(secretSpans(line).map(({ start }) => start)).toEqual([line.indexOf(S1), line.lastIndexOf('priv')]);
+    for (const path of ['Z0', 'Z1'] as const) expect(outputs[path]).toBe('snmp-server user u1 g1 v3 auth sha sfsecret-1 priv des sfsecret-2');
+    expect(outputs.M).not.toMatch(/\bdes(?: |\|)priv\b/);
+  });
+
+  test('reviewed SNMP public spans preserve the frozen serialized contract', () => {
+    const line = `snmp-server user u1 g1 v3 auth sha ${S1} priv des priv`;
+    const index = SecretIndex.of(docOf('cisco-ios', line));
+    const spans: readonly SecretSpan[] = index.lineSpans(0);
+    const auth = line.indexOf(S1);
+    const privacy = line.lastIndexOf('priv');
+    const expected: SecretSpan[] = [
+      { start: auth, end: auth + S1.length, kind: 'value' },
+      { start: privacy, end: privacy + 4, kind: 'value', word: true },
+    ];
+    expect(spans).toBe(index.lineSpans(0));
+    expect(Object.isFrozen(spans)).toBeTrue();
+    expect(JSON.parse(JSON.stringify(spans))).toEqual(expected);
+    for (const [i, span] of spans.entries()) {
+      expect(Object.isFrozen(span)).toBeTrue();
+      expect(Reflect.ownKeys(span)).toEqual(Reflect.ownKeys(expected[i] ?? {}));
+      expect(Reflect.set(span, 'start', -1)).toBeFalse();
+    }
+  });
+
+  test('the exact syntax offset does not exempt another copy or a rule message', () => {
+    const line = `snmp-server user u1 g1 v3 auth sha ${S1} priv des "priv" access priv`;
+    const outputs = coreOutputs('cisco-ios', line);
+    const expected = 'snmp-server user u1 g1 v3 auth sha **** priv des "****" access ****';
+    for (const path of ['W', 'L'] as const) expect([path, outputs[path]]).toEqual([path, expected]);
+    const offset = line.indexOf('"priv"') + 1;
+    expect(secretSpans(line).some((span) => span.start === offset && span.end === offset + 4)).toBeTrue();
+    const doc = docOf('cisco-ios', line);
+    const findings = new RuleEngine().run(doc, [{
+      ...ECHO,
+      check: (node, context) => ({ ...ECHO.check(node, context), message: 'Check priv.', remediation: 'Replace priv.' }),
+    }]);
+    expect(findings.some((finding) => finding.message === 'Check ****.' && finding.remediation === 'Replace ****.')).toBeTrue();
+  });
+
+  test('a shared source line retains the syntax offset and the other node’s secret', () => {
+    const line = `snmp-server user u1 g1 v3 auth sha ${S1} priv des priv access nd42`;
+    const roots = [line, 'password nd42'].map((id): ConfigNode => {
+      const { words } = lexLine(id);
+      return { id, type: 'command', rawText: id, params: words.map((word) => word.text), words, children: [], source: 'base', loc: { startLine: 0, endLine: 0 }, indent: 0 };
+    });
+    const doc = ConfigDocument.from({ roots, text: line, vendor: getVendor('cisco-ios') });
+    expect(SecretLines.of(doc).nodesOn(0)).toHaveLength(2);
+    expect(maskSecretWords(line)).toBe('snmp-server user u1 g1 v3 auth sha **** priv des **** access nd42');
+    expect(SecretIndex.of(doc).maskedLine(0)).toBe('snmp-server user u1 g1 v3 auth sha **** priv des **** access ****');
+  });
+
+  test('EXOS long authentication keeps the privacy keyword and masks its independent key', () => {
+    for (const [auth, privacy] of [['password', 'aes 128 '], ['secret', 'des '], ['key-string', ''], ['"password"', 'des ']] as const) {
+      const head = 'configure snmpv3 add user u1 authentication md5';
+      const text = `${head} ${auth} privacy ${privacy}${S2} volatile`;
+      const outputs = coreOutputs('extreme-exos', text);
+      const quoted = auth.startsWith('"');
+      const mask = quoted ? '"****"' : '****';
+      for (const path of ['W', 'S', 'L'] as const) expect([auth, path, outputs[path]]).toEqual([auth, path, `${head} ${mask} privacy ${privacy}**** volatile`]);
+      const visible = Object.entries(outputs).filter(([, result]) => new RegExp(`\\b${auth.replaceAll('"', '')}\\b`).test(result));
+      expect(visible).toEqual([]);
+      expect(revealsIn(outputs, [S2])).toEqual([]);
+      expect(outputs.Z1).toBe(`${head} ${quoted ? '"sfsecret-1"' : 'sfsecret-1'} privacy ${privacy}sfsecret-2 volatile`);
+    }
+  });
+
+  test('SR OS long-form masks both a keyword-shaped auth value and the following privacy key', () => {
+    const full = `configure system security user "u1" snmp authentication hash md5 secret privacy des-key ${S2}`;
+    const outputs = coreOutputs('nokia-sros', full);
+    const exact = 'configure system security user "u1" snmp authentication hash md5 **** privacy des-key ****';
+    for (const path of ['W', 'S', 'L'] as const) expect([path, outputs[path]]).toEqual([path, exact]);
+    expect(Object.values(outputs).some((result) => /\bsecret\b/.test(result))).toBeFalse();
+    expect(revealsIn(outputs, [S2])).toEqual([]);
+  });
+
+  test('reviewed SNMP full SR OS auth-only syntax still masks a keyword-shaped key', () => {
+    const head = 'configure system security user "u1" snmp authentication md5';
+    const outputs = coreOutputs('nokia-sros', `${head} secret privacy none`);
+    expect(outputs.W).toBe(`${head} **** privacy ****`);
+    expect(outputs.S).toBe(`${head} **** privacy ****`);
+    expect(Object.values(outputs).some((result) => /\bsecret\b/.test(result))).toBeFalse();
+  });
+
+  test('reviewed SNMP short syntax requires unquoted command, auth and algorithm words', () => {
+    for (const [lead, auth, sha] of [
+      ['snmp-server user', '"auth"', 'sha'],
+      ['snmp-server user', 'auth', '"sha"'],
+      ['"snmp-server" user', 'auth', 'sha'],
+      ['snmp-server "user"', 'auth', 'sha'],
+    ] as const) {
+      const head = `${lead} example-user example-group v3 encrypted`;
+      const text = `${head} ${auth} ${sha} encrypted priv aes 128 ${S2}`;
+      const outputs = coreOutputs('cisco-ios', text);
+      const maskedAuth = auth === '"auth"' ? '"****"' : '****';
+      const replacedAuth = auth === '"auth"' ? '"sfsecret-1"' : 'sfsecret-1';
+      expect(outputs.S).toBe(`${head} ${maskedAuth} ${sha} encrypted **** aes 128 ****`);
+      for (const path of ['T', 'O'] as const) expect([path, outputs[path]]).toEqual([path, `${head} ****`]);
+      for (const path of ['W', 'L'] as const) expect([path, outputs[path]]).toEqual([path, `${head} ${auth} ${sha} encrypted priv aes 128 ****`]);
+      for (const path of ['Z0', 'Z1'] as const) expect([path, outputs[path]]).toEqual([path, `${head} ${replacedAuth} ${sha} encrypted sfsecret-2 aes 128 sfsecret-3`]);
+    }
+  });
+
+  test('reviewed SNMP embedded and privacy quotes retain the earlier spans', () => {
+    const head = 'snmp-server user u1 g1 v3 encrypted';
+    for (const [clause, strict, sanitised] of [
+      ['a"u"th sha encrypted priv aes', '**** sha encrypted **** aes', 'sfsecret-1 sha encrypted sfsecret-2 aes'],
+      ['auth sha encrypted "priv" aes', '**** sha encrypted "****" aes', 'sfsecret-1 sha encrypted "sfsecret-2" aes'],
+      ['auth sha encrypted priv "aes"', '**** sha encrypted **** "aes"', 'sfsecret-1 sha encrypted sfsecret-2 "aes"'],
+    ] as const) {
+      const outputs = coreOutputs('cisco-ios', `${head} ${clause} 128 ${S2}`);
+      expect(outputs.S).toBe(`${head} ${strict} 128 ****`);
+      for (const path of ['Z0', 'Z1'] as const) expect([path, outputs[path]]).toEqual([path, `${head} ${sanitised} 128 sfsecret-3`]);
+    }
+  });
+
+  test('reviewed SNMP long near-misses retain the inherited mask at the ambiguous word', () => {
+    const header = 'configure\n system\n  security\n   user "u1"\n    snmp\n';
+    const cases = [
+      ['cisco-ios', 'authentication md5 secret privacy shutdown foo', 'authentication md5 secret', 'shutdown foo', 'shutdown foo'],
+      ['cisco-ios', `authentication md5 secret privacy aes ${S2}`, 'authentication md5 secret', 'aes ****', 'aes sfsecret-2'],
+      ['nokia-sros', `authentication "md5" secret privacy aes ${S2}`, 'authentication "md5" secret', 'aes ****', 'aes sfsecret-2'],
+      ['cisco-ios', `"configure" snmpv3 add user u1 authentication md5 secret privacy sha ${S2}`, '"configure" snmpv3 add user u1 authentication md5 secret', 'sha ****', 'sha sfsecret-2'],
+      ['extreme-exos', 'configure snmpv3 add user u1 authentication md5 secret privacy shutdown foo', 'configure snmpv3 add user u1 authentication md5 secret', 'shutdown foo', 'shutdown foo'],
+      ['extreme-exos', `configure snmpv3 add user u1 authentication md5 secret privacy "des" ${S2}`, 'configure snmpv3 add user u1 authentication md5 secret', '"des" ****', '"des" sfsecret-2'],
+      ['nokia-sros', `configure system security user "u1" snmp authentication "hash" md5 secret privacy des-key ${S2}`, 'configure system security user "u1" snmp authentication "hash" md5 secret', 'des-key ****', 'des-key sfsecret-2'],
+      ['nokia-sros', `${header}     authentication md5 secret privacy des ${S2}`, `${header}     authentication md5 secret`, 'des ****', 'des sfsecret-2'],
+      ['nokia-sros', `${header}     authentication hash md5 secret privacy des-key ${S2}`, `${header}     authentication hash md5 secret`, 'des-key ****', 'des-key sfsecret-2'],
+    ] as const;
+    for (const [vendor, text, head, words, replaced] of cases) {
+      const outputs = coreOutputs(vendor, text);
+      for (const path of ['W', 'S', 'L'] as const) expect([vendor, path, outputs[path]]).toEqual([vendor, path, `${head} **** ${words}`]);
+      const sanitisedHead = head.replace('user "u1"\n', 'user "sfuser-1"\n');
+      for (const path of ['Z0', 'Z1'] as const) expect([vendor, path, outputs[path]]).toEqual([vendor, path, `${sanitisedHead} sfsecret-1 ${replaced}`]);
+    }
+  });
+
+  test('positional Net-SNMP and VOSS authentication values are numbers, with the privacy value independent', () => {
+    const digits = '314159265358';
+    for (const [vendor, head, value, privacy] of [
+      ['cumulus-linux', 'createUser u1 SHA', digits, 'AES'],
+      ['cumulus-linux', 'createUser -e 0x8000000001020304 u1 SHA-256', `"${digits}"`, 'AES-256'],
+      ['cumulus-linux', 'createUser -e 0x8000000001020304 u1 SHA -m', digits, 'AES -l'],
+      ['cumulus-linux', 'createUser u1 SHA', digits, 'AES-256-C'],
+      ['extreme-voss', 'snmp-server user sample group example-group sha', digits, 'aes'],
+      ['extreme-voss', 'snmp-server user sample group example-group sha', `"${digits}"`, 'aes'],
+    ] as const) {
+      const text = `${head} ${value} ${privacy} ${S2}`;
+      const outputs = coreOutputs(vendor, text);
+      expect(revealsIn(outputs, [digits, S2])).toEqual([]);
+      const mask = value.startsWith('"') ? '"****"' : '****';
+      const prefix = head.replace('0x8000000001020304', '****');
+      for (const path of ['W', 'L'] as const) expect([path, outputs[path]]).toEqual([path, `${prefix} ${mask} ${privacy} ****`]);
+      expect(outputs.S).toBe(`${prefix} ${mask} ${privacy.replace(' -l', ' ****')} ****`);
+    }
+  });
+
+  test('SNMPv3 neighbouring commands keep noauth, group labels, and explicit formats visible', () => {
+    const controls = [
+      ['cisco-ios', 'snmp-server user u1 g1 v3 noauth'],
+      ['extreme-voss', 'snmp-server user sample group 314159265358'],
+      ['extreme-exos', 'configure snmpv3 add user u1 volatile'],
+    ] as const;
+    for (const [vendor, line] of controls) {
+      const outputs = coreOutputs(vendor, line);
+      for (const path of ['T', 'W', 'S', 'L', 'Z0', 'Z1'] as const) expect([path, outputs[path]]).toEqual([path, line]);
+    }
+    const terminal = coreOutputs('cisco-ios', 'enable secret encrypted');
+    expect(terminal.W).toBe('enable secret ****');
+    expect(revealsIn(terminal, ['encrypted'])).toEqual([]);
+    const cli = `configure snmpv3 add user hex 70:71 engine-id 0801 authentication sha hex ${S1} privacy aes 128 localized-key ${S2}`;
+    const slots = coreOutputs('extreme-exos', cli);
+    expect(slots.S).toContain('add user hex 70:71 engine-id 0801');
+    expect(revealsIn(slots, [S1, S2])).toEqual([]);
+  });
+
+  test('a localized Cisco digest and privacy cipher retain the storage flag and redactions', () => {
+    const head = 'snmp-server user u1 g1 v3 encrypted';
+    const digest = '01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF';
+    const cipher = 'FE:DC:BA:98:76:54:32:10:FE:DC:BA:98:76:54:32:10';
+    const cases = [[`auth md5 ${digest}`, '', ''], [`auth md5 ${digest} priv aes 128 ${cipher}`, ' priv aes 128 ****', ' priv aes 128 sfsecret-3']] as const;
+    for (const [configuration, wordsSuffix, sanitisedSuffix] of cases) {
+      const outputs = coreOutputs('cisco-ios', `${head} ${configuration}`);
+      for (const path of ['W', 'L'] as const) expect([path, outputs[path]]).toEqual([path, `${head} auth md5 ****${wordsSuffix}`]);
+      for (const path of ['Z0', 'Z1'] as const) expect([path, outputs[path]]).toEqual([path, `${head} sfsecret-1 md5 sfsecret-2${sanitisedSuffix}`]);
+      expect(revealsIn(outputs, [digest, cipher])).toEqual([]);
+    }
+  });
+
+  test('EXOS retains the older mask on a value beside an unsupported short privacy spelling', () => {
+    const line = 'configure snmpv3 add user u1 authentication md5 secret priv access example-acl';
+    expect(coreOutputs('extreme-exos', line).S).toBe('configure snmpv3 add user u1 authentication md5 secret **** access example-acl');
+  });
+
+  test('unrelated suffixes leave the earlier mask on an incomplete short privacy clause', () => {
+    const head = 'snmp-server user u1 g1 v3 auth sha encrypted';
+    for (const suffix of ['access example-acl', 'volatile']) {
+      expect(coreOutputs('cisco-ios', `${head} priv ${suffix}`).S).toBe(`${head} **** ${suffix}`);
+    }
+  });
+});
 
 describe('a value spelled like a keyword', () => {
   const reported = [

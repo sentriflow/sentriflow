@@ -25,7 +25,7 @@
 import { quotedStrings } from '../../parser/lexLine';
 import { asciiLower } from './tokens';
 import { BLOBS, BLOB_HINT, CDATA_OPEN, PEM_ARMOR, PIECE_SPLIT, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET } from './keywords';
-import { type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, blobSpans, isSeparatorAt, isXmlSecret, lineSecrets, patternSpans, pieceSpans, pieceTexts } from './spans';
+import { type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, blobSpans, isSeparatorAt, isXmlSecret, lineSecrets, patternSpans, pieceSpans, pieceTexts, sameSpellingSyntax } from './spans';
 
 /** Replaces a secret value in messages and node ids. */
 export const SECRET_MASK = '****';
@@ -270,16 +270,24 @@ const hideQuotedPieces = (text: string, pieces: ReadonlySet<string>, masked: Uin
  * password and XML element whole. Masked characters next to each other are
  * one mask.
  */
-const maskWordsOf = (line: string, spans: readonly SecretSpan[]): string => {
-  if (spans.length === 0) return line;
+const maskWordsOf = (line: string, spans: readonly SecretSpan[], nodePieces: readonly ReadonlySet<string>[] = []): string => {
+  if (spans.length === 0) return nodePieces.reduce(maskPieces, line);
+  let syntax: Map<number, number> | undefined;
+  for (const span of spans) {
+    const range = sameSpellingSyntax(span);
+    if (range) (syntax ??= new Map()).set(range[0], range[1]);
+  }
+  const pieces = new Set(spanPieces(line, spans));
+  if (syntax) for (const source of nodePieces) for (const piece of source) pieces.add(piece);
   const hidden = new Uint8Array(line.length);
-  for (const [a, b] of pieceSpans(line, new Set(spanPieces(line, spans)))) hidden.fill(1, a, b);
+  for (const [a, b] of pieceSpans(line, pieces)) if (syntax?.get(a) !== b) hidden.fill(1, a, b);
   for (const span of spans) if (span.kind !== 'value' && span.kind !== 'community') hidden.fill(1, span.start, span.end);
   // each URL password, XML element and blob whole, also inside a keyword value's span (`name="a"><phash>b="c</phash>`)
   // and with what a blob pattern runs on over (`$1$...</phash>`)
   for (const span of patternSpans(line)) hidden.fill(1, span.start, span.end);
   if (line.includes(CDATA_OPEN)) hideXmlTexts(line, hidden);
-  return maskRuns(line, hidden);
+  const masked = maskRuns(line, hidden);
+  return syntax ? masked : nodePieces.reduce(maskPieces, masked);
 };
 
 /**
@@ -297,8 +305,8 @@ export const maskSecretWords = (text: string, context: SecretLineContext = {}): 
  * readings hides is hidden.
  * @internal
  */
-export const maskSecretWordsIn = (line: string, contexts: readonly SecretLineContext[]): string =>
-  maskWordsOf(line, contexts.flatMap((context) => lineSecrets(line, context).spans));
+export const maskSecretWordsIn = (line: string, contexts: readonly SecretLineContext[], nodePieces?: readonly ReadonlySet<string>[]): string =>
+  maskWordsOf(line, contexts.flatMap((context) => lineSecrets(line, context).spans), nodePieces);
 
 /**
  * True when `text` is one blob, whole (`$9$...`, `%^%#...`, `-AQ==...`, `0x...`): the config sanitiser
