@@ -39,6 +39,8 @@ export interface Analysis {
   /** Words that stand as configuration: the first token of each statement and the word that names each value. */
   configWords: ReadonlySet<string>;
   deactivationEnd?: Structure['deactivationEnd'];
+  /** The setting and opening quote of proved continued RouterOS credential operands. */
+  routerOsPrefixes?: ReadonlyMap<number, Span>;
   xmlCdata?: Structure['xmlCdata'];
 }
 
@@ -285,6 +287,35 @@ const joinAnalyses = (text: string, list: readonly Claim[] | undefined, other: r
 /** Told each text a reader is about to split into words, or to look for secrets in, in the context it is read in. */
 type Told = (text: string, context?: SecretLineContext) => void;
 
+const ROUTEROS_USER_ADD = /^\/user[ \t]+add[ \t]/;
+const ROUTEROS_COMMENT = 'comment="';
+const ROUTEROS_XAUTH = 'xauth-password="';
+
+interface RouterOsReplacement extends Span {
+  /** Where the replacement starts if its preceding setting syntax is proved. */
+  body: number;
+  /** Coverage the previous reader must already provide, excluding a proved stray closing quote. */
+  coveredEnd: number;
+}
+
+/** A complete operand may have several old claims, each of which keeps its original canonical value. */
+const replaceRouterOsOperand = (line: LineClaims, range: RouterOsReplacement): LineClaims => {
+  const other: Claim[] = [];
+  let covered = 0;
+  for (const claim of line.list) {
+    if (claim.end <= range.start || claim.start >= range.end) other.push(claim);
+    else {
+      if (claim.start < range.start || claim.end > range.end) return line;
+      if (range.body === range.start && claim.start === range.start && claim.end === range.end) return line;
+      covered += Math.min(claim.end, range.coveredEnd) - Math.min(claim.start, range.coveredEnd);
+    }
+  }
+  if (covered !== range.coveredEnd - range.start) return line;
+  const adjusted = new LineClaims(line.text, other);
+  adjusted.add(range.body, range.end, 'secret', 'plain');
+  return adjusted;
+};
+
 export class Analyser {
   readonly #claims: (readonly Claim[] | undefined)[] = [];
   readonly #long = new Set<number>();
@@ -326,6 +357,8 @@ export class Analyser {
    * read: a claim before it is that value's, not one the statement's own readers found.
    */
   #closes = 0;
+  #routerOsReplacement: RouterOsReplacement | undefined;
+  #routerOsPrefixes?: Map<number, Span>;
   /** Secret values of the line being analysed that no claim of their own holds (`#heldIn`). */
   readonly #held: Array<{ value: string; category: SanitizeCategory }> = [];
   /** Kept text on this line to read after establishing its configuration words. */
@@ -428,6 +461,9 @@ export class Analyser {
         apart = !second.#follows(first);
         const text = texts[i] ?? '';
         joined[i] = joinAnalyses(text, joined[i], second.#claims[i]);
+        const prefix = first.#routerOsPrefixes?.get(i);
+        const otherPrefix = second.#routerOsPrefixes?.get(i);
+        if (prefix && (otherPrefix?.start !== prefix.start || otherPrefix.end !== prefix.end)) first.#routerOsPrefixes?.delete(i);
       } else second.#follow(first);
     }
     const canon = first.#canon;
@@ -437,7 +473,10 @@ export class Analyser {
       for (const [value, known] of second.#keptCanon) if (!keptCanon.has(value)) keptCanon.set(value, known);
     }
     for (const found of words) if (!others.has(found)) words.delete(found);
-    return { claims: joined, long: first.#long, canon, keptCanon, configWords: words, deactivationEnd: structure.deactivationEnd, xmlCdata: structure.xmlCdata };
+    return {
+      claims: joined, long: first.#long, canon, keptCanon, configWords: words,
+      deactivationEnd: structure.deactivationEnd, xmlCdata: structure.xmlCdata, routerOsPrefixes: first.#routerOsPrefixes,
+    };
   }
 
   /**
@@ -491,6 +530,15 @@ export class Analyser {
     }
     if (cdata) for (const part of cdata) {
       if (part.kind === 'payload') line.add(part.start, part.end, 'secret', 'kept-plain');
+    }
+    const routerOs = this.#routerOsReplacement;
+    if (routerOs) {
+      const adjusted = replaceRouterOsOperand(line, routerOs);
+      // Preserve the ordinary canonical entries above, including real URL components.
+      if (adjusted !== line && routerOs.body > routerOs.start) {
+        (this.#routerOsPrefixes ??= new Map()).set(i, { start: routerOs.start, end: routerOs.body });
+      }
+      line = adjusted;
     }
     if (line.list.length > 0) this.#claims[i] = line.list;
   }
@@ -608,6 +656,7 @@ export class Analyser {
     if (cdata) for (const part of cdata) if (part.kind !== 'tag-attributes') claims.protect(part.start, part.end);
     const xmlBanners = this.#structure.xmlBanners?.get(i);
     this.#closes = 0;
+    this.#routerOsReplacement = undefined;
     if (this.#carry) {
       // the first word continues the value of the line before
       let start = 0;
@@ -733,8 +782,46 @@ export class Analyser {
     if (to === text.length) {
       this.#opens(i, text, claims, parents, scope.snmp === true);
       if (!this.#open) this.#continues(claims, text, scope.snmp === true);
+      if (whole && !wrapped && directiveEnd === undefined && (this.#vendorId === undefined || this.#vendorId === 'mikrotik-routeros') &&
+          previous.endsWith('\\') && ROUTEROS_USER_ADD.test(previous)) {
+        this.#routerOsReplacement = this.#routerOsOperand(i, text, previous);
+      }
     }
     return claims;
+  }
+
+  /** The raw setting on a continued RouterOS user command whose prior coverage can be kept in one claim. */
+  #routerOsOperand(i: number, text: string, previous: string): RouterOsReplacement | undefined {
+    if (!text.includes(ROUTEROS_COMMENT) && !text.includes(ROUTEROS_XAUTH)) return;
+    const words = this.#words(text);
+    const first = words[0];
+    if (!first) return;
+    const wrapped = this.#closes === 0;
+    const comment = wrapped ? first : words[1];
+    if (comment && text.startsWith(ROUTEROS_COMMENT, comment.start)) {
+      const body = comment.start + ROUTEROS_COMMENT.length;
+      const close = closingQuoteAt(text, body);
+      if (close > body && close + 1 === comment.end) {
+        if (wrapped && this.#vendorId === undefined && /[ \t]\\$/.test(previous) && openQuoteAt(previous) < 0 &&
+            words.length === 3 && words[1]?.word.startsWith('xauth-password=') && words[2]?.word === '\\') {
+          return { start: comment.start, end: comment.end, body: comment.start, coveredEnd: close };
+        }
+        const scheme = text.indexOf('://', body);
+        if (!wrapped && first.end === this.#closes && scheme >= body && scheme < close) {
+          return { start: comment.start, end: comment.end, body: comment.start, coveredEnd: comment.end };
+        }
+      }
+    }
+    if (wrapped || first.end !== this.#closes || !this.#open?.secret || !text.endsWith('\\')) return;
+    const last = words.at(-1);
+    if (!last || last.start <= first.end || last.end !== text.length || !text.startsWith(ROUTEROS_XAUTH, last.start)) return;
+    const body = last.start + ROUTEROS_XAUTH.length;
+    if (body >= text.length - 1 || openQuoteAt(text) !== body - 1) return;
+    const next = this.#texts[i + 1];
+    if (!next || next.length > MAX_LINE_LENGTH) return;
+    const close = closingQuoteAt(next, 0);
+    if (close < 1 || !next.slice(0, close).trim() || next.slice(close + 1).trim() !== '') return;
+    return { start: last.start, end: text.length - 1, body, coveredEnd: text.length - 1 };
   }
 
   /** Read one complete credential on the opening line of an already bounded Junos comment. */
