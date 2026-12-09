@@ -7,9 +7,13 @@ import { SecretLines } from '../engine/secrets/secretIndex';
 import type { SecretLineContext } from '../engine/secrets/spans';
 import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
+import { braceBannerBody } from '../parser/freeText';
 import type { FreeTextBlock } from '../parser/freeText';
 import { hasControlChar } from '../parser/controlChars';
 import type { Span } from './found';
+import { isKeptName } from './names';
+import { isKeptValue, isOwnPlaceholder } from './placeholders';
+import { isDefaultHostname } from './statements';
 
 /** A line inside a free-text block of the parser. */
 export interface OpaqueLine {
@@ -22,6 +26,52 @@ export interface OpaqueLine {
   /** The whole line is text: the opening line is not written as the parser read it. */
   whole?: boolean;
 }
+
+/** Proven compact banner bodies and the bounded system setting after them. */
+export interface BraceBannerLine {
+  bodies: Span[];
+  host?: Span;
+  ambiguous?: true;
+}
+
+const isLoginBanner = (vendor: string, parents: readonly string[], keyword: string): boolean => {
+  if (parents[0] !== 'system' || parents[1] !== 'login') return false;
+  return vendor === 'juniper-junos'
+    ? parents.length === 2 && (keyword === 'message' || keyword === 'announcement')
+    : parents.length === 3 && parents[2] === 'banner' && (keyword === 'pre-login' || keyword === 'post-login');
+};
+
+/** A clear plain hostname renders to a stable name placeholder under the ordinary identity rule. */
+const isPlainHostname = (raw: string): boolean =>
+  /^[a-z0-9-]+$/i.test(raw) && !isKeptName(raw) && !isDefaultHostname(raw) && (!isKeptValue(raw) || isOwnPlaceholder(raw));
+
+const compactBannerLine = (node: ConfigNode, parents: readonly string[], vendor: string, raw: string | undefined, scoped?: BraceBannerLine): BraceBannerLine | undefined => {
+  if (scoped?.ambiguous) return scoped;
+  const head = node.words[0];
+  const banner = node.type === 'command' && head && isLoginBanner(vendor, parents, head.text);
+  if (!scoped && !banner) return undefined;
+  const last = node.words.at(-1);
+  if (head && !head.quoted && last && raw && raw.slice(head.start, head.end) === head.text) {
+    if (banner && !scoped?.host) {
+      const body = braceBannerBody(raw, head.end, last.end);
+      // The existing whole-line rule covers a banner that starts the line and stands by itself.
+      if (body && (head.start > node.indent || /[^\s;}]/.test(raw.slice(last.end)))) {
+        if (!scoped) return { bodies: [body] };
+        scoped.bodies.push(body);
+        return scoped;
+      }
+    } else if (scoped && node.type !== 'comment' && node.children.length === 0 &&
+        parents.length === 1 && parents[0] === 'system' && head.text === 'host-name' &&
+        node.words.length === 2 && !scoped.host && isPlainHostname(raw.slice(last.start, last.end)) &&
+        /^\s*(?:[;}]|$)/.test(raw.slice(last.end))) {
+      scoped.host = { start: head.start, end: last.end };
+      return scoped;
+    }
+  }
+  // Other same-line siblings can hold data in roles the compact reader cannot prove.
+  if (scoped) scoped.ambiguous = true;
+  return scoped;
+};
 
 export interface Structure {
   /** Per line where a statement starts: the ids of the enclosing statements, outermost first. */
@@ -36,6 +86,8 @@ export interface Structure {
   opaque: Map<number, OpaqueLine>;
   /** Bare text ranges located by the XML document reader, when scoped banner fields exist. */
   xmlBanners?: ReadonlyMap<number, readonly Span[]>;
+  /** Same-line banner bodies in the parsed Junos and VyOS login paths. */
+  braceBanners?: ReadonlyMap<number, BraceBannerLine>;
   /**
    * The document's input format is XML. In any other file a line that starts with `<` also gives up the
    * index's spans outside its tags (`<!-- x --> password <v>`).
@@ -104,14 +156,23 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
     return PROJECTIONS[key] ??= Object.freeze({ ...(read.snmp ? { snmp: true } : {}), ...(read.nested ? { nested: true } : {}), ...(whole ? { whole: true } : {}) });
   };
   const structure: Structure = { parents: new Map(), context, opaque: new Map(), xml: doc.inputFormat === 'xml' };
+  const braceVendor = doc.inputFormat === 'brace' ? doc.vendor?.id : undefined;
+  let braceBanners: Map<number, BraceBannerLine> | undefined;
   const walk = (list: readonly ConfigNode[], parents: readonly string[]): void => {
     for (const node of list) {
       const real = node.type !== 'virtual_root';
       if (real && !pathInLine && node.loc && !structure.parents.has(node.loc.startLine)) structure.parents.set(node.loc.startLine, parents);
+      if ((braceVendor === 'juniper-junos' || braceVendor === 'vyos') && real) {
+        const line = node.loc.startLine;
+        const prior = braceBanners?.get(line);
+        const found = compactBannerLine(node, parents, braceVendor, texts[line], prior);
+        if (!prior && found) (braceBanners ??= new Map()).set(line, found);
+      }
       if (node.children.length > 0) walk(node.children, real ? [...parents, node.id] : parents);
     }
   };
   walk(nodes, NO_PARENTS);
+  if (braceBanners) structure.braceBanners = braceBanners;
   // A line after the first of a block, as the table reads it: a guessed banner's lines that the parser
   // also reads as statements are statements here too, never banner text
   const table = doc.lineTable();

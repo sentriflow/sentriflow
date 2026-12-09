@@ -133,6 +133,85 @@ describe('bounded kept configuration text', () => {
     return result.spans;
   };
 
+  test('a compact Junos login message ends before the next system setting', () => {
+    const config = (body: string, host: string) => `system { login { message "${body}"; } host-name ${host}; }\n`;
+    for (const keepText of [false, true]) {
+      const after = config(keepText ? 'Hi password sfsecret-1' : 'sftext-1', 'sfhost-1');
+      const spans = check('juniper-junos', config(`Hi password ${K1}`, 'example-router'), keepText, after);
+      expect(spans.map(({ start, end, category }) => [after.slice(start, end), category])).toEqual([
+        keepText ? ['sfsecret-1', 'secret'] : ['sftext-1', 'text'],
+        ['sfhost-1', 'name'],
+      ]);
+    }
+  });
+
+  test('compact VyOS pre-login and post-login stay within their distinct quoted values', () => {
+    const key = 'example-z8w5r4k';
+    const config = (first: string, last: string, host: string) =>
+      `system { login { banner { pre-login "${first}"; post-login "${last}"; } } host-name ${host}; }\r\n`;
+    const greeting = 'Hi \\"NOC\\"; { } password ';
+    for (const keepText of [false, true]) {
+      const after = config(keepText ? greeting + 'sfsecret-1' : 'sftext-1', keepText ? 'Bye secret sfsecret-2' : 'sftext-2', 'sfhost-1');
+      const spans = check('vyos', config(greeting + K1, 'Bye secret ' + key, 'example-router'), keepText, after);
+      expect(spans.map(({ start, end, category }) => [after.slice(start, end), category])).toEqual([
+        keepText ? ['sfsecret-1', 'secret'] : ['sftext-1', 'text'],
+        keepText ? ['sfsecret-2', 'secret'] : ['sftext-2', 'text'],
+        ['sfhost-1', 'name'],
+      ]);
+    }
+  });
+
+  test('a compact VyOS banner retains inner quotes without consuming its later sibling', () => {
+    const config = (body: string, host: string) => `system { login { banner { pre-login "${body}" } } host-name ${host}; }\n`;
+    const before = config(`Greeting "NOC" password ${K1}`, 'example-router');
+    check('vyos', before, false, config('sftext-1', 'sfhost-1'));
+    check('vyos', before, true, config('Greeting "NOC" password sfsecret-1', 'sfhost-1'));
+  });
+
+  test('a compact VyOS line keeps tightly adjacent keywords and masks their operands', () => {
+    const config = (first: string, last: string, host: string) =>
+      `system {login {banner {pre-login "${first}";post-login "${last}";}}host-name ${host};}\n`;
+    const before = config(`Greeting "NOC" password ${K1}`, 'Bye', 'example-router');
+    check('vyos', before, false, config('sftext-1', 'sftext-2', 'sfhost-1'));
+    check('vyos', before, true, config('Greeting "NOC" password sfsecret-1', 'Bye', 'sfhost-1'));
+  });
+
+  test('a compact non-banner neighbor still masks its authentication key', () => {
+    const key = 'example-z8w5r4k';
+    const statement = (secret: string) => `protocols { bgp { group sample { authentication-key "${secret}"; } } }\n`;
+    const banner = `system { login { banner { pre-login "Hi password ${K1}"; } } }\n`;
+    for (const keepText of [false, true]) {
+      const result = keepText ? 'Hi password sfsecret-1' : 'sftext-1';
+      const expectedBanner = `system { login { banner { pre-login "${result}"; } } }\n`;
+      check('vyos', banner + statement(key), keepText, expectedBanner + statement(keepText ? 'sfsecret-2' : 'sfsecret-1'));
+      check('vyos', statement(key), keepText, statement('sfsecret-1'));
+    }
+  });
+
+  test('a mixed same-line suffix keeps existing masking of a user-supplied name', () => {
+    const first = `system { login { banner { pre-login "Greeting "NOC" password ${K1}"; } } host-name example-router; } `;
+    const suffix = 'protocols { bgp { group sample { authentication-key "example-z8w5r4k"; } } }';
+    const expected = 'system { login { banner { pre-login "Greeting "NOC" password sfsecret-1"; } } sfsecret-2 sfsecret-3; } sfsecret-4 { sfsecret-5 { sfsecret-6 sfsecret-7 { sfsecret-8 "sfsecret-9"; } } }';
+    for (const keepText of [false, true]) expect(sanitised('vyos', first + suffix, keepText)).toBe(expected);
+  });
+
+  test('a compact banner retains the established coverage of ambiguous hostname values', () => {
+    const banner = `system { login { banner { pre-login "Greeting "NOC" password ${K1}"; } } `;
+    const expected = 'system { login { banner { pre-login "Greeting "NOC" password sfsecret-1"; } } sfsecret-2 sfsecret-3; }';
+    for (const host of ['localhost', 'd1.example.net', 'example-router.lab']) {
+      for (const keepText of [false, true]) expect(sanitised('vyos', banner + `host-name ${host}; }`, keepText)).toBe(expected);
+    }
+  });
+
+  test('compact message words outside the login banner scope are ordinary text', () => {
+    const junos = 'interfaces { ge-0/0/0 { message "Operator display example"; } }';
+    const vyos = 'interfaces { ethernet eth0 { banner { pre-login "Operator display example"; } } }';
+    for (const keepText of [false, true]) {
+      check('juniper-junos', junos, keepText, junos);
+      check('vyos', vyos, keepText, vyos);
+    }
+  });
+
   test('RouterOS scopes a kept login note to its setting', () => {
     const config = (body: string, prefix: string) => `${prefix}note="${body}" show-at-login=yes`;
     for (const prefix of ['/system note set ', '/system note\r\nset ', '/system note\r\nset show-at-cli-login=no \\\r\n    ']) {

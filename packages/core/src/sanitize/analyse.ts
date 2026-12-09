@@ -19,7 +19,7 @@ import { claimUrlCredentials, firstTokenOf } from './patterns';
 import { isForeignPlaceholder, isKeptValue, isOwnValue } from './placeholders';
 import { identityValues, isKeptCommunity, isOptionValue, notASecretSpans, type PolicySpan } from './statements';
 import { NO_PARENTS } from './structure';
-import type { OpaqueLine, Structure } from './structure';
+import type { BraceBannerLine, OpaqueLine, Structure } from './structure';
 import type { SanitizeCategory } from './types';
 
 /** The category and the kind of replacement a collected value has everywhere in the file (D2.2). */
@@ -537,7 +537,8 @@ export class Analyser {
     // to a value can split the secret itself, so keep the whole-line reading in that case.
     const previous = this.#texts[i - 1] ?? '';
     const wrapped = scope.whole && this.#vendorId === 'mikrotik-routeros' && /[ \t]\\$/.test(previous) && openQuoteAt(previous) < 0 && /^\s*[a-z][\w-]*=/i.test(head);
-    this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true && !wrapped, comment, '', xmlBanners);
+    const brace = this.#structure.braceBanners?.get(i);
+    this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true && !wrapped, comment, '', xmlBanners, 0, brace?.ambiguous ? undefined : brace);
     if (comment) {
       if (head.trimStart().startsWith('/*') && !head.includes('*/') && this.#lastCommentClose > i) this.#blockComment = true;
       return claims;
@@ -591,13 +592,31 @@ export class Analyser {
    * first (it is replaced whole, so a secret inside it needs no claim of its own), then URL
    * credentials, secrets, identity. `continues`: the statement the text takes up (`#statementTail`).
    */
-  #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean, continues = '', xmlBanners?: readonly Span[], quotedOffset = 0): void {
+  #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean, continues = '', xmlBanners?: readonly Span[], quotedOffset = 0, brace?: BraceBannerLine): void {
     this.#continuing = continues;
     this.#parents = parents;
     const readQuotedText = this.#keepText ? ({ start, end }: Span) => {
       this.#keptQuotes.push({ start: start + quotedOffset, end: end + quotedOffset });
     } : undefined;
-    const values = identityValues(text, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues, xmlBanners, readQuotedText });
+    let source = text;
+    if (brace && !comment) {
+      let at = 0;
+      const parts: string[] = [];
+      for (const { start, end } of brace.bodies) {
+        if (end > text.length) break;
+        this.#freeText(claims, text, end, start, true);
+        parts.push(text.slice(at, start), ' '.repeat(end - start));
+        at = end;
+      }
+      if (brace.host && brace.host.end <= text.length) {
+        const { start, end } = brace.host;
+        parts.push(text.slice(at, start), ' '.repeat(end - start));
+        at = end;
+      }
+      parts.push(text.slice(at));
+      source = parts.join('');
+    }
+    const values = identityValues(source, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues, xmlBanners, readQuotedText });
     // After a split value, a whole setting wins over the text inside it. Otherwise a comment
     // produces two adjacent placeholders that look like a new secret on the next pass.
     const split = whole && this.#closes > 0 && (!this.#vendorId || this.#vendorId === 'mikrotik-routeros') && text.includes('=');
@@ -610,16 +629,16 @@ export class Analyser {
           this.#freeText(claims, text, v.end, v.start, true);
           // Keep the delimiters and offsets. The banner's characters cannot become
           // statements or move a quote boundary in the regular statement reader.
-          (visible ??= []).push(text.slice(end, v.start), ' '.repeat(v.end - v.start));
+          (visible ??= []).push(source.slice(end, v.start), ' '.repeat(v.end - v.start));
           end = v.end;
         }
       }
     }
-    if (visible) visible.push(text.slice(end));
-    const statement = visible?.join('') ?? text;
+    if (visible) visible.push(source.slice(end));
+    const statement = visible?.join('') ?? source;
     // the banner keyword may stand in the statement the text takes up: the text after it is read joined to it
     const joined = continues === '' ? statement : continues + statement;
-    if (!comment && BANNER_HINT.test(joined)) {
+    if (!brace && !comment && BANNER_HINT.test(joined)) {
       const banner = bannerText(joined, this.#words, visible !== undefined);
       const at = continues.length;
       if (banner && banner.end > at) this.#freeText(claims, text, banner.end - at, Math.max(banner.start, at) - at);
@@ -642,6 +661,9 @@ export class Analyser {
     for (const span of this.#later.splice(0)) {
       if (!claims.list.some((c) => c.start <= span.start && span.end <= c.end)) this.#secret(claims, text, span.start, span.end, span.kind, false);
     }
+    if (brace?.host && !comment && brace.host.end <= text.length) {
+      this.#statementTail(claims, '', brace.host.start, ['system'], snmp, undefined, brace.host.end);
+    }
   }
 
   /**
@@ -649,8 +671,8 @@ export class Analyser {
    * before a value that an earlier line left open, '' for none): the readers read the rest after `head`
    * (`SecretLineContext.continues`), and what they find in the rest is claimed.
    */
-  #statementTail(claims: LineClaims, head: string, at: number, parents: readonly string[], snmp: boolean, xmlBanners?: readonly Span[]): void {
-    const rest = claims.text.slice(at);
+  #statementTail(claims: LineClaims, head: string, at: number, parents: readonly string[], snmp: boolean, xmlBanners?: readonly Span[], to = claims.text.length): void {
+    const rest = claims.text.slice(at, to);
     if (rest.trim() === '') return;
     const tail = new LineClaims(rest);
     // the rest is read on its own claims: none of them is a value an earlier line opened

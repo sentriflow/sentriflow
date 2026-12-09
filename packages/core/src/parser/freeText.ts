@@ -109,6 +109,19 @@ export const delimiterAt = (text: string, delimiter: string, from: number, escap
 /** The first `"` at or after `from` that no backslash escapes, read from inside a quoted value; -1 if none. */
 export const closingQuoteAt = (text: string, from: number): number => delimiterAt(text, '"', from);
 
+/** The body of a double-quoted brace statement with a known raw keyword end and statement end. */
+export const braceBannerBody = (line: string, keywordEnd: number, statementEnd: number): { start: number; end: number } | undefined => {
+  const quote = skipSpace(line, keywordEnd);
+  const end = statementEnd - 1;
+  if (quote >= end || line[quote] !== '"' || line[end] !== '"') return undefined;
+  let escape = end;
+  while (escape > quote && line[escape - 1] === '\\') escape--;
+  if ((end - escape) % 2 !== 0) return undefined;
+  const after = skipSpace(line, statementEnd);
+  if (after !== line.length && line[after] !== ';' && line[after] !== '}') return undefined;
+  return { start: quote + 1, end };
+};
+
 /** Replaces raw Ctrl-C characters with `^C`, the way IOS displays them. */
 const withCaretC = (line: string): string => (line.includes('\u0003') ? line.replaceAll('\u0003', '^C') : line);
 
