@@ -45,17 +45,22 @@ const isLoginBanner = (vendor: string, parents: readonly string[], keyword: stri
 const isPlainHostname = (raw: string): boolean =>
   /^[a-z0-9-]+$/i.test(raw) && !isKeptName(raw) && !isDefaultHostname(raw) && (!isKeptValue(raw) || isOwnPlaceholder(raw));
 
+/** Only whitespace and the statement or block terminators can separate proved compact ranges. */
+const BRACE_CONTENT = /[^\s;}]/;
+
 const compactBannerLine = (node: ConfigNode, parents: readonly string[], vendor: string, raw: string | undefined, scoped?: BraceBannerLine): BraceBannerLine | undefined => {
   if (scoped?.ambiguous) return scoped;
   const head = node.words[0];
   const banner = node.type === 'command' && head && isLoginBanner(vendor, parents, head.text);
   if (!scoped && !banner) return undefined;
   const last = node.words.at(-1);
-  if (head && !head.quoted && last && raw && raw.slice(head.start, head.end) === head.text) {
+  const previous = scoped?.bodies.at(-1);
+  if (head && !head.quoted && last && raw && raw.slice(head.start, head.end) === head.text &&
+      (!previous || (previous.end < head.start && !BRACE_CONTENT.test(raw.slice(previous.end + 1, head.start))))) {
     if (banner && !scoped?.host) {
       const body = braceBannerBody(raw, head.end, last.end);
       // The existing whole-line rule covers a banner that starts the line and stands by itself.
-      if (body && (head.start > node.indent || /[^\s;}]/.test(raw.slice(last.end)))) {
+      if (body && (head.start > node.indent || BRACE_CONTENT.test(raw.slice(last.end)))) {
         if (!scoped) return { bodies: [body] };
         scoped.bodies.push(body);
         return scoped;
@@ -185,7 +190,15 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
     }
   };
   walk(nodes, NO_PARENTS);
-  if (braceBanners) structure.braceBanners = braceBanners;
+  if (braceBanners) {
+    for (const [line, scoped] of braceBanners) {
+      const raw = texts[line];
+      const last = scoped.bodies.at(-1);
+      // The brace tree can omit comments after the last node, so check the rest of the raw line.
+      if (scoped.ambiguous || !raw || !last || BRACE_CONTENT.test(raw.slice(scoped.host?.end ?? last.end + 1))) braceBanners.delete(line);
+    }
+    if (braceBanners.size > 0) structure.braceBanners = braceBanners;
+  }
   if (braceContinuations) structure.braceContinuations = braceContinuations;
   // A line after the first of a block, as the table reads it: a guessed banner's lines that the parser
   // also reads as statements are statements here too, never banner text

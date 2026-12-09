@@ -210,6 +210,30 @@ describe('bounded kept configuration text', () => {
     expect(sanitised('vyos', config, true)).toBe(legacy + '"sfsecret-5"; } }');
   });
 
+  test('comments omitted by the brace parser retain their existing masking around a compact banner', () => {
+    const hash = 'system { login { banner { pre-login "Greeting "NOC" password example-Q9m2t4c"; } } } # operator-context';
+    const maskedHash = 'system { login { banner { pre-login "Greeting "NOC" password sfsecret-1"; } } } sfsecret-2 sfsecret-3';
+    const head = `system { login { banner { pre-login "Greeting "NOC" password ${K1}"; `;
+    const maskedHead = 'system { login { banner { pre-login "Greeting "NOC" password sfsecret-1"; ';
+    const cases = [
+      ['} } host-name example-router; } # sample-private-comment', '} } sfsecret-2 sfsecret-3; } sfsecret-4 sfsecret-5'],
+      ['/* sample-private-comment */ post-login "Bye"; } } host-name example-router; }',
+        'sfsecret-2 sfsecret-3 sfsecret-4 sfsecret-5 "sfsecret-6"; } } sfsecret-7 sfsecret-8; }'],
+      ['} } /* sample-private-comment */ host-name example-router; }', '} } sfsecret-2 sfsecret-3 sfsecret-4 sfsecret-5 sfsecret-6; }'],
+      ['} } host-name example-router; } /* sample-private-comment */', '} } sfsecret-2 sfsecret-3; } sfsecret-4 sfsecret-5 sfsecret-6'],
+      ['} } host-name example-router; } # authentication-key example-z8w5r4k', '} } sfsecret-2 sfsecret-3; } sfsecret-4 sfsecret-5 sfsecret-6'],
+      ['} } host-name example-router; }; sample-private-setting', '} } sfsecret-2 sfsecret-3; }; sfsecret-4'],
+    ] as const;
+    for (const keepText of [false, true]) {
+      expect(check('vyos', hash, keepText, maskedHash)).toEqual([
+        { line: 0, start: 61, end: 71, category: 'secret' },
+        { line: 0, start: 80, end: 90, category: 'secret' },
+        { line: 0, start: 91, end: 101, category: 'secret' },
+      ]);
+      for (const [tail, masked] of cases) expect(sanitised('vyos', head + tail, keepText)).toBe(maskedHead + masked);
+    }
+  });
+
   test('compact message words outside the login banner scope are ordinary text', () => {
     const junos = 'interfaces { ge-0/0/0 { message "Operator display example"; } }';
     const vyos = 'interfaces { ethernet eth0 { banner { pre-login "Operator display example"; } } }';
