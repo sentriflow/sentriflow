@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `sanitize --keep-text` masks recognised values inside supported Net-SNMP and Junos comments, bounded Junos block-comment openers, complete quoted descriptions, RouterOS notes and supported compact banners.
+- The sanitiser preserves the parser-owned Junos `inactive:` marker, masks credentials in documented SR OS SNMP user forms, and keeps the delimiters of a single complete multiline `password` CDATA body directly under PAN-OS `config` when its lines fit the sanitiser limit.
+
 ## [0.20.0] - 2026-12-09
 
 ### Breaking

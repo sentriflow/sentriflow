@@ -721,7 +721,7 @@ The sanitised config goes to stdout, byte for byte. The report goes to stderr, s
 | Option | Description | Default |
 |--------|-------------|---------|
 | `<file>` | The config to sanitise. Use `-` to read stdin | Required |
-| `--keep-text` | Keep descriptions, remarks, comments and banners. The sanitiser still replaces recognised secrets in comments and supported banners. See the limitations below | Replaced |
+| `--keep-text` | Keep descriptions, remarks, comments and banners. The sanitiser still replaces recognised secrets within supported text. See the coverage notes below | Replaced |
 | `-q`, `--quiet` | Do not print the report. Notices and errors still print | Report printed |
 | `-v`, `--vendor <id>` | The platform whose statements to read. It can stand before or after `sanitize` | `auto` |
 | `--allow-external` | Allow reading a file outside the current directory, as for a scan | `false` |
@@ -735,10 +735,10 @@ The sanitised config goes to stdout, byte for byte. The report goes to stderr, s
 - Host names, domain names and e-mail addresses.
 - Serial numbers named by a statement or a header.
 - PPPoE, dial-out and dynamic-DNS user names, a person's `full-name`, the values of certificate subjects and LDAP distinguished names, and call-home contact data.
-- Descriptions, remarks, comments and banners, unless you pass `--keep-text`. With `--keep-text`, the sanitiser replaces recognised secrets in comments and supported banners. These include banner blocks (`banner motd ^C ... ^C` and the like), a one-line `banner` statement, Junos `message` and `announcement`, VyOS `pre-login` and `post-login`, PAN-OS `login-banner`, FortiOS `set buffer`, Huawei `header ... information`, and the SR OS classic CLI's `motd text` and `pre-login-message`. In brace layouts, banner statements must start on their own line for the sanitiser to recognise them. Other banner statements can remain visible.
+- Descriptions, remarks, comments and banners, unless you pass `--keep-text`. Keep-text still replaces recognised secrets in complete double-quoted descriptions, supported RouterOS login notes, and supported comments and banners. Banner support includes `banner motd` blocks, one-line `banner` statements, Junos `message` and `announcement`, VyOS `pre-login` and `post-login`, PAN-OS `login-banner` and the XML `message` and `banner-header` fields under `motd-and-banner`, FortiOS `set buffer`, and Huawei `header ... information`. SR OS support covers classic `motd text` and `pre-login-message` and supported MD-CLI `motd text` forms. The sanitiser reads compact Junos and VyOS brace banners when their source bounds identify the banner and its neighbouring statements.
 - Long random-looking tokens that no rule named.
 
-Each value gets one placeholder in every place it appears, so the sanitised config keeps its structure. A value that stands where a secret stands is replaced even when it already looks like a placeholder (`$WINTER_2024`, `xxxx`, `<removed>`): it becomes `$SF_SECRET_N` or `<sf-secret-N>`. A line longer than 16 KiB is replaced whole.
+The sanitiser reuses placeholders for repeated values. A typed hostname and a credential with the same domain text can use different placeholders so the credential stays masked on a second pass. A value in a recognised secret position is replaced even when it already looks like a placeholder (`$WINTER_2024`, `xxxx`, `<removed>`). Such a value becomes `$SF_SECRET_N` or `<sf-secret-N>`. A line longer than 16,384 UTF-16 code units uses whole-line replacement. A proved Junos deactivation marker and its required separator stay before the replacement.
 
 ### What is kept
 
@@ -762,7 +762,9 @@ Sanitised edge.cfg (Cisco IOS/IOS-XE): 5 of 10 lines changed
   text              1 value    1 place
 ```
 
-Check comments for Net-SNMP directives, `ike-key` and `community-name` when you use `--keep-text`. A comment marker can prevent the sanitiser from recognising these statements. In either mode, check EXOS and SR OS `authentication … privacy` lines. If the authentication key looks like a keyword, both keys can remain visible.
+Keep-text recognises supported Net-SNMP credential directives after a leading `#`, and Junos `community-name` and Junos or SR OS `ike-key` values in supported comment forms. Complete IKE and named-community values on a bounded Junos block-comment opener are also masked. An unfinished or unrecognised comment can still leave a value visible.
+
+The sanitiser recognises complete EXOS and SR OS SNMP user commands and the documented classic SR OS authentication child in its parsed SNMP user section. Check bare fragments and unrecognised `authentication … privacy` forms before sharing. A multiline PAN-OS XML `password` directly under `config` keeps its delimiters when it contains a single complete CDATA body and all affected lines fit the line limit. The separate PAN-OS set reader covers the supported password command after a closed leading comment.
 
 A sanitiser can miss a secret it does not know. Read the output before you share it. The site's [Share a config](https://www.sentriflow.com.au/community/share-config/) page explains how to contribute a sanitised config. A config you contribute must be sanitised without `--keep-text`: a shared config has its descriptions and comments replaced.
 

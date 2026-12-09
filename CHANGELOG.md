@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@sentriflow/core`: Masking rule messages skips section-wide hash setup for short command lists and skips reading descendant words when the message has no usable quote pair.
 - `@sentriflow/core`: Sanitising reuses equivalent line contexts and stops the second quote reader earlier when both readers reach the same masking state.
 
+### Fixed
+
+- `@sentriflow/core` masks credential values at their documented positions in supported Net-SNMP directives, OSPFv3 ESP commands and SNMP user settings. Rule messages and remediation also retain masks across supported combinations of adjacent listed statements.
+- The engine uses the original parser scope for proved detached Junos values and standalone communities with detached access statements. Sanitising preserves the real `inactive:` marker so the statement stays detached.
+- The sanitiser masks recognised values inside supported banners, quoted descriptions, RouterOS notes and comments, including bounded Junos block-comment openers. It also covers supported compact Junos and VyOS banners and a documented authentication child in its classic SR OS SNMP user section.
+- The sanitiser recognises a supported PAN-OS set-style password after a closed leading comment and retains XML delimiters on replay for a single complete multiline `password` CDATA body directly under PAN-OS `config`, within the sanitiser's line limit.
+
 ## [0.20.0] - 2026-12-09
 
 ### Breaking
