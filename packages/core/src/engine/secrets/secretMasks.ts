@@ -88,7 +88,7 @@ interface ListingRange {
 
 interface ListingEdit extends ListingRange {
   text: string;
-  repair?: 'url' | 'value';
+  urlRepair?: true;
 }
 
 /** Probe a type 7 token with a word break where a following, separate listed command begins. */
@@ -123,10 +123,10 @@ const joinedType7 = (value: string, found: readonly Listed[], edges: Uint8Array)
   });
 };
 
-/** Keep raw tags and paired credential elements that earlier masks may make readable later. */
+/** Keep raw tags and the full range in which earlier masks may expose a credential element to the XML reader. */
 const listingXmlRanges = (value: string): ListingRange[] => {
   const ranges: ListingRange[] = [];
-  const opened = new Map<string, ListingRange[]>();
+  const firstOpen = new Map<string, ListingRange>();
   for (const tag of value.matchAll(/<[^<>]*>?/g)) {
     const start = tag.index ?? 0;
     const text = tag[0];
@@ -137,53 +137,54 @@ const listingXmlRanges = (value: string): ListingRange[] => {
     if (!name || !isXmlSecretName(name)) continue;
     if (marker?.[1] === '/') {
       if (text !== `</${name}>`) continue;
-      const same = opened.get(name);
-      const earliest = same?.[0];
-      const opening = same?.pop();
-      // A blob or quoted value can mask the nearer opener before XML is read.
+      // An earlier mask can remove a nearer opener or closer before XML is read.
+      const earliest = firstOpen.get(name);
       if (earliest) earliest.end = range.end;
-      if (opening) opening.end = range.end;
-    } else if (!text.endsWith('/>')) {
-      const same = opened.get(name);
-      if (same) same.push(range);
-      else opened.set(name, [range]);
+    } else if (!text.endsWith('/>') && !firstOpen.has(name)) {
+      firstOpen.set(name, range);
     }
   }
   return ranges;
 };
 
+/** Discard a URL repair if its full overlapping edit group covers source the XML reader may still need. */
+const withoutListingUrlsInXml = (value: string, edits: ListingEdit[]): ListingEdit[] => {
+  const ranges = listingXmlRanges(value);
+  const discarded = new Set<ListingEdit>();
+  let range = 0;
+  for (let i = 0; i < edits.length; ) {
+    const first = edits[i] as ListingEdit;
+    let end = first.end;
+    let next = i + 1;
+    for (; next < edits.length && (edits[next] as ListingEdit).start < end; next++) {
+      end = Math.max(end, (edits[next] as ListingEdit).end);
+    }
+    while (range < ranges.length && (ranges[range] as ListingRange).end <= first.start) range++;
+    const xml = ranges[range];
+    if (xml && xml.start < end) {
+      for (let j = i; j < next; j++) {
+        const edit = edits[j] as ListingEdit;
+        if (edit.urlRepair) discarded.add(edit);
+      }
+    }
+    i = next;
+  }
+  return discarded.size === 0 ? edits : edits.filter((edit) => !discarded.has(edit));
+};
+
 /** Apply source-offset masks along with the existing node edits. Unchanged parts of ids stay visible. */
 const applyListingEdits = (value: string, edits: ListingEdit[], preserveTags = false): string => {
   edits.sort((a, b) => a.start - b.start || b.end - a.end);
-  const ranges = preserveTags ? listingXmlRanges(value) : [];
-  let range = 0;
+  const kept = preserveTags ? withoutListingUrlsInXml(value, edits) : edits;
   let text = '';
   let last = 0;
-  const write = (start: number, end: number, replacement: string): void => {
-    text += value.slice(last, start) + replacement;
-    last = end;
-  };
-  for (let i = 0; i < edits.length; ) {
-    const edit = edits[i] as ListingEdit;
+  for (let i = 0; i < kept.length; ) {
+    const edit = kept[i] as ListingEdit;
     let end = edit.end;
-    let urlRepair = edit.repair === 'url';
     let j = i + 1;
-    for (; j < edits.length && (edits[j] as ListingEdit).start < end; j++) {
-      const next = edits[j] as ListingEdit;
-      end = Math.max(end, next.end);
-      urlRepair ||= next.repair === 'url';
-    }
-    while (range < ranges.length && (ranges[range] as ListingRange).end <= edit.start) range++;
-    const xml = ranges[range];
-    if (urlRepair && xml && xml.start < end) {
-      // Overlap can widen a repair into source that the existing readers need to mask a separate XML value.
-      for (let k = i; k < j; k++) {
-        const prior = edits[k] as ListingEdit;
-        if (!prior.repair) write(prior.start, prior.end, prior.text);
-      }
-    } else {
-      write(edit.start, end, j === i + 1 ? edit.text : SECRET_MASK);
-    }
+    for (; j < kept.length && (kept[j] as ListingEdit).start < end; j++) end = Math.max(end, (kept[j] as ListingEdit).end);
+    text += value.slice(last, edit.start) + (j === i + 1 ? edit.text : SECRET_MASK);
+    last = end;
     i = j;
   }
   return text + value.slice(last);
@@ -456,9 +457,13 @@ export class SecretMasks {
       edges[at.end] = (edges[at.end] as number) | 1;
       edges[at.start] = (edges[at.start] as number) | 2;
     }
-    const precise: ListingEdit[] = joinedType7(value, found, edges).map(({ start, end }) => ({ start, end, text: SECRET_MASK, repair: 'value' }));
+    const precise: ListingEdit[] = joinedType7(value, found, edges).map(({ start, end }) => ({ start, end, text: SECRET_MASK }));
+    let hasUrlRepairs = false;
     for (const { start, end } of urlSpans(value)) {
-      if (edges.subarray(start, end + 1).includes(3)) precise.push({ start, end, text: SECRET_MASK, repair: 'url' });
+      if (edges.subarray(start, end + 1).includes(3)) {
+        precise.push({ start, end, text: SECRET_MASK, urlRepair: true });
+        hasUrlRepairs = true;
+      }
     }
     for (const at of found) {
       const masked = maskedOf(at.id);
@@ -486,7 +491,7 @@ export class SecretMasks {
       // The ENC reader also accepts '+' and '/' at the start of base64. Mask just its value, keeping any tail in its id.
       const base64 = edges[s] && s < start && (value[start] === '+' || value[start] === '/') && value.slice(s - 3, s) === 'ENC';
       if (stored || edges.subarray(start, end).includes(3)) found.push({ start, end, id: '', from: start, whole: true });
-      else if (base64) precise.push({ start, end, text: SECRET_MASK, repair: 'value' });
+      else if (base64) precise.push({ start, end, text: SECRET_MASK });
     }
     found.sort((a, b) => a.start - b.start || b.end - a.end);
     const repairs = precise.length;
@@ -531,7 +536,7 @@ export class SecretMasks {
     }
     if (!useEdits) return text + value.slice(last);
     const prior = mayQuote(value, '"') || mayQuote(value, "'") ? applyListingEdits(value, precise.slice(repairs)) : undefined;
-    const updated = applyListingEdits(value, precise, value.includes('</'));
+    const updated = applyListingEdits(value, precise, hasUrlRepairs && value.includes('</'));
     // A quote inside a repaired range can also delimit an independently masked value.
     return prior !== undefined && quoteReading(maskUrls(prior)) !== quoteReading(maskUrls(updated)) ? prior : updated;
   }

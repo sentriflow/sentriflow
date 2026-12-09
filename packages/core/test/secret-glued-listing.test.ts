@@ -271,20 +271,67 @@ describe('a listing glued without separators', () => {
       trailing: '<phash> label example-guard-value</phash>',
       expected: '<phash>****</phash>',
     },
-  ])('$name', ({ leading, between, trailing, expected }) => {
+    {
+      name: 'a later closing tag still protects an XML value after a blob masks the earlier close',
+      leading: '<phash>example-guard-prefix $9$example-initial</phash> ',
+      between: ' $9$example-cipher',
+      trailing: '<child> label example-guard-value</phash>',
+      expected: '<phash>****</phash>',
+    },
+    {
+      name: 'the last XML close stays reachable across multiple earlier closes and a same-name opener',
+      leading: '<phash>example-guard-prefix $9$example-first</phash> $9$example-second</phash> ',
+      between: ' $9$example-cipher',
+      trailing: '<phash> label example-guard-value</phash>',
+      expected: '<phash>****</phash>',
+    },
+    {
+      name: 'the XML range ends before a separate URL repair',
+      leading: '<phash>example-guard-prefix $9$example-initial</phash> ',
+      between: ' $9$example-cipher',
+      trailing: '<child> label example-guard-value</phash>',
+      outsideUrl: true,
+      expected: '<phash>****</phash>; remote ftp://guest:****',
+    },
+  ])('$name', ({ leading, between, trailing, outsideUrl, expected }) => {
     const first = 'remote ftp://admin:example';
     const second = '-suffix';
     const third = 'password=example-other@';
     const children = [line(first, 1), line(second, 2), line(third, 3)];
+    const otherPrefix = 'remote ftp://guest:example';
+    const otherSuffix = '-suffix password example-second@198.51.100.4';
+    if (outsideUrl) children.push(line(otherPrefix, 4), line(otherSuffix, 5));
     const section = line('line vty 0 4', 0, children);
     const index = SecretIndex.of(ConfigDocument.of([section]));
-    const message = leading + first + second + between + third + trailing;
+    const message = leading + first + second + between + third + trailing +
+      (outsideUrl ? `; ${otherPrefix}${otherSuffix}` : '');
     const result = index.maskResult({
       passed: false, message, remediation: `Review ${message}`, ruleId: 'T-LIST-CHILDREN',
       nodeId: section.id, level: 'warning', loc: section.loc,
     }, section);
-    expect(result.message).toBe(expected);
-    expect(result.remediation).toBe(`Review ${expected}`);
+    expect({ message: result.message, remediation: result.remediation }).toEqual({
+      message: expected, remediation: `Review ${expected}`,
+    });
+  });
+
+  test('guarding an XML value keeps a type 7 mask within the same URL edit group', () => {
+    const prefix = 'remote ftp://admin:example';
+    const suffix = '-suffix';
+    const type7Prefix = 'exec-timeout 7 0';
+    const afterType7 = 'description example';
+    const password = 'password=example-other@';
+    const ids = [prefix, suffix, type7Prefix, D1, afterType7, password];
+    const section = line('line vty 0 4', 0, ids.map((id, at) => line(id, at + 1)));
+    const index = SecretIndex.of(ConfigDocument.of([section]));
+    const message = `${prefix}${suffix} ${type7Prefix}${D1}${afterType7} <phash> ${password} label $9$example-cipher<child> example-guard-value</phash>`;
+    const result = index.maskResult({
+      passed: false, message, remediation: `Review ${message}`, ruleId: 'T-LIST-CHILDREN',
+      nodeId: section.id, level: 'warning', loc: section.loc,
+    }, section);
+    const expected = 'remote ftp://admin:example-suffix exec-timeout 7 ****description example <phash>****</phash>';
+    expect({ message: result.message, remediation: result.remediation }).toEqual({
+      message: expected, remediation: `Review ${expected}`,
+    });
   });
 
   test('an ENC value starting with base64 punctuation stays masked after its storage id is masked', () => {
