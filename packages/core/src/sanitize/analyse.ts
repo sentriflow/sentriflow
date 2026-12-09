@@ -101,11 +101,11 @@ const panosSetLine = (tail: string): boolean => {
 
   const quotedAccount = closedQuote(tail, account);
   const passwordEnd = password.end - (quotedPassword ? 1 : 0);
-  const lastCloser = quotedPassword ? -1 : tail.lastIndexOf('>');
   for (let angle = first; angle >= 0; angle = tail.indexOf('<', angle + 1)) {
     if (quotedAccount && angle > account.start && angle < account.end - 1) continue;
-    // Bare punctuation must be inside the password token and cannot close a tag on this line.
-    if (angle <= password.start || angle >= passwordEnd || angle < lastCloser) return false;
+    if (angle <= password.start || angle >= passwordEnd) return false;
+    // A bare angle must introduce an incomplete name at the end of the operand.
+    if (!quotedPassword && !/^[a-z][a-z0-9_.:-]*$/i.test(tail.slice(angle + 1, passwordEnd))) return false;
   }
   return true;
 };
