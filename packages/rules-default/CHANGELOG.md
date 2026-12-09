@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- NOKIA-SEC-003 and JUN-SEC-002 mask a value after `ike-key` in a finding's path, and JUN-SEC-002 the name of a Junos community written outside an `snmp` section with a key below it; 0.19.0 left both as written.
+- NOKIA-SEC-003 and JUN-SEC-002 mask a value after `ike-key` in a finding's path, and JUN-SEC-002 the name of a Junos community written outside an `snmp` section with a key below it; 0.19.1 left both as written.
 
 ## [0.19.1] - 2026-12-09
 

@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Ships the core masking fixes: keys after type, marker, index and option words, values that run over lines, secrets in deactivated Junos blocks and in Junos communities outside `snmp`, OSPFv3 IPsec and Net-SNMP keys and communities, and secrets inside kept banners and comments are masked in output, the sanitiser and SARIF fingerprints.
+- Ships the core masking fixes: keys after type, marker, index and option words, values that run over lines, secrets in deactivated Junos blocks and in Junos communities outside `snmp`, OSPFv3 IPsec and Net-SNMP keys and communities, and a value read across two listed statements are masked in output, the sanitiser and SARIF fingerprints. The sanitiser also replaces secrets inside kept banners and comments (`sanitize --keep-text`) and a name ending in base64 padding wherever it stands.
 
 ## [0.19.1] - 2026-12-09
 

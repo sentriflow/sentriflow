@@ -95,9 +95,9 @@ const pathWord = (param: string): string => (param === '' || /\s/.test(param) ? 
  * The statements of a finding's path (`nodes`, outermost first), each masked by its own reading: its id
  * with any secret masked (`maskSecretLine`), or, when that reading masks nothing, its words as the path
  * shows them. A value its own line masks (an SNMP community inside an SNMP section, a key) is masked
- * here too; a value no reading of its line takes for a secret (a community outside an SNMP section) is
- * shown as that line shows it. `maskedFindingPath` builds a finding's path from these and
- * never masks less than the path read as one line.
+ * here too; a value no reading of its line takes for a secret (a community outside an SNMP section with
+ * no secret or access statement below it) is shown as that line shows it. `maskedFindingPath` builds a
+ * finding's path from these and never masks less than the path read as one line.
  */
 export const maskedPath = (nodes: readonly ConfigNode[], context: Context | undefined): string[] =>
   nodes.map((node) => {
