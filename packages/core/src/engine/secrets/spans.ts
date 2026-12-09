@@ -3,7 +3,7 @@
 // The finder: where the secret values of a line are, and the spans they make.
 
 import { type Token, type Tokenizer, asciiLower, hasQuoteInWord, tokenize, tokenizeOpeningEveryQuote } from './tokens';
-import { AUTH_ALGORITHMS, BLOBS, BLOB_HINT, CDATA_CLOSE, CDATA_OPEN, CHAR_CLASS, COMMUNITY_OPTIONS, FHRP, KEY_NOT_SECRET, MIN_NUMBER_PIECE, MIN_PIECE, MODES_WITHOUT_SECRET, NETLOGIN_OPTIONS, OPTION_WORD, PASSPHRASE_POLICY, PASSWORD_POLICIES, PEM_ARMOR, PIECE_SPLIT, PRIV_ALGORITHMS, ROUTEROS_VERBS, SECRET_HINT, SKIP_ALWAYS, SKIP_AOS_PASSWORD, SKIP_AOS_PASSWORD_BEFORE, SKIP_IKE, SKIP_NONE, SKIP_PAIRS, SKIP_TEXT, SKIP_VRP_COMMUNITY, SNMP_ACCESS, SNMP_HOST_FLAGS, SNMP_HOST_NO_SECRET, SNMP_HOST_OPTIONS, STORAGE_WORDS, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET, isAlgorithm, isCommunityWord, isDefaultCommunity, isKeyword, isModeWord, isNumber, isSecretSetting, isSnmpWord, isSpelledKeyword } from './keywords';
+import { AUTH_ALGORITHMS, BLOBS, BLOB_HINT, CDATA_CLOSE, CDATA_OPEN, CHAR_CLASS, COMMUNITY_OPTIONS, FHRP, KEY_FORMATS, KEY_NOT_SECRET, MIN_NUMBER_PIECE, MIN_PIECE, MODES_WITHOUT_SECRET, NETLOGIN_OPTIONS, OPTION_WORD, PASSPHRASE_POLICY, PASSWORD_POLICIES, PASSWORD_TYPE_WORDS, PEM_ARMOR, PIECE_SPLIT, PRIV_ALGORITHMS, ROUTEROS_VERBS, SECRET_HINT, SKIP_ALWAYS, SKIP_AOS_PASSWORD, SKIP_AOS_PASSWORD_BEFORE, SKIP_IKE, SKIP_NONE, SKIP_PAIRS, SKIP_TEXT, SKIP_VRP_COMMUNITY, SNMP_ACCESS, SNMP_HOST_FLAGS, SNMP_HOST_NO_SECRET, SNMP_HOST_OPTIONS, STORAGE_WORDS, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET, isAlgorithm, isCommunityWord, isDefaultCommunity, isKeyword, isModeWord, isNumber, isSecretSetting, isSnmpWord, isSpelledKeyword } from './keywords';
 
 /**
  * Context of a line: whether it sits in an SNMP section
@@ -94,6 +94,8 @@ interface LineScan {
    * it is shown as a default name only where it reads as one (`public`, not `Private`).
    */
   access: boolean;
+  /** Set by `valueAfter`: a policy word stands between the keyword and its value (`ValueStart.policy`). */
+  policy?: boolean;
 }
 
 const hasSnmpWord = (scan: LineScan): boolean => (scan.snmpLine ??= scan.tokens.some((t) => isSnmpWord(t.word)));
@@ -108,14 +110,15 @@ const isListedAlgorithm = (token: Token | undefined): boolean =>
   token !== undefined && !token.quoted && (AUTH_ALGORITHMS.has(token.word) || PRIV_ALGORITHMS.has(token.word));
 
 /**
- * The key after a `hex` or `clear` marker at `at`, or after a key size there (EXOS `authentication md5
- * hex <v>`, `privacy aes 128 hex <v>`, IOS XR `auth md5 clear <v>`); -1 when there is no such marker.
+ * The key after a `hex`, `clear` or `encrypted` marker at `at`, or after a key size there (EXOS `authentication md5
+ * hex <v>`, `privacy aes 128 hex <v>`, IOS XR `auth md5 clear <v>`, `snmp-server community encrypted <v>`); -1 when
+ * there is no such marker.
  * The marker is read as the value, as before, and the key is a value too (`LineScan.also`).
  */
 const keyAfterMarker = (tokens: readonly Token[], at: number): number => {
   if (isNumber(tokens[at]?.word ?? '')) at += 1;
   const word = tokens[at]?.word;
-  return (word === 'hex' || word === 'clear') && at + 1 < tokens.length ? at + 1 : -1;
+  return (word === 'hex' || word === 'clear' || word === 'encrypted') && at + 1 < tokens.length ? at + 1 : -1;
 };
 
 /**
@@ -125,9 +128,9 @@ const keyAfterMarker = (tokens: readonly Token[], at: number): number => {
  * `authentication-mode sha2-224 [cipher] <v>`, `privacy-mode 3des168 <v>`); a key number after an algorithm,
  * last but one (EXOS `authentication encrypted md5 1 <v>`).
  */
-const keyAfterValue = (tokens: readonly Token[], v: number): number => {
+const keyAfterValue = (tokens: readonly Token[], v: number, keyword?: string): number => {
   const word = tokens[v]?.word ?? '';
-  if (isAlgorithm(word)) return skipStorageWords(tokens, v + 1, SKIP_ALWAYS, true, false);
+  if (isAlgorithm(word)) return skipStorageWords(tokens, v + 1, SKIP_ALWAYS, true, false, keyword);
   return isNumber(word) && v + 2 === tokens.length && isAlgorithm(tokens[v - 1]?.word ?? '') ? v + 1 : keyAfterMarker(tokens, v);
 };
 
@@ -158,6 +161,7 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   scan.args = [];
   scan.rest = false;
   scan.access = false;
+  scan.policy = false;
   const word = tokens[i]?.word ?? '';
   const next = tokens[i + 1];
   if (!next) return -1;
@@ -294,14 +298,25 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   } else {
     return -1;
   }
+  // A policy word with a word after it is no value: that word is (NX-OS `[no] password strength-check <v>`, IOS
+  // `ip bgp-community new-format <v>`; the commands take none). Alone it reads as before.
+  if (!next.quoted && i + 2 < tokens.length && (word === 'password' ? nextWord === PASSWORD_POLICIES[0] && (i === 0 || (i === 1 && first === 'no')) : word === 'bgp-community' && nextWord === 'new-format' && tokens[i - 1]?.word === 'ip')) {
+    from = i + 2;
+    scan.policy = true;
+  }
   const loose = skipStorageWords(tokens, from, looseSkip ?? skip, looseStorage ?? storage, true);
   scan.before = beforeSkip ? skipStorageWords(tokens, from, beforeSkip, looseStorage ?? storage, true) : loose;
   if (none) return -1;
-  const v = skipStorageWords(tokens, from, skip, storage, false);
+  // The value read past type, key-id and marker words (`skipStorageWords`, `keyword`); the value and key read
+  // without them (`rel`) stay values (`LineScan.args`). A line password starts at the earlier of the two.
+  let v = skipStorageWords(tokens, from, skip, storage, false, word);
+  const rel = skipStorageWords(tokens, from, skip, storage, false);
+  if (scan.rest && rel < v) v = rel;
   if (also < 0) {
-    also = keyAfterValue(tokens, v);
+    also = keyAfterValue(tokens, v, word);
     // a key number read as the value before stays a secret, never a key number to keep (`SecretSpan.earlier`)
     if (also > v && isNumber(tokens[v]?.word ?? '')) scan.args.push(v);
+    for (const m of [rel, keyAfterValue(tokens, rel)]) if (m >= 0 && m < tokens.length && m !== v) scan.args.push(m);
   }
   if (v >= 0 && loose > v) scan.extra.push(loose);
   // The value as it was read before, where the loose reading passes over it (`password manager manager all <v>`)
@@ -331,8 +346,13 @@ const isKeyNumberBefore = (next: string): boolean => STORAGE_WORDS.has(next) || 
  * `isSpelledKeyword`). `loose`: the earlier reading, where a skip word counts at
  * any position, quoted or not, and such a keyword is passed over as a chained
  * one; what it reads further on is a value too (`LineScan.extra`).
+ * `keyword` (the value's keyword, read with the type words): `key-id <n>` is passed
+ * over unless a keyword follows it (VyOS `key-id 1 md5-key <v>`), a key format after an algorithm (`md5 usual plain <v>`) and `text`/`clear`
+ * after a `-password` keyword (`lsp-password text clear <v>`) as storage words, and a
+ * number right after a type number (`password 3 <digits> cipher <v>`) is the value,
+ * never a key number.
  */
-const skipStorageWords = (tokens: readonly Token[], from: number, skip: ReadonlySet<string>, storage: boolean, loose: boolean): number => {
+const skipStorageWords = (tokens: readonly Token[], from: number, skip: ReadonlySet<string>, storage: boolean, loose: boolean, keyword?: string): number => {
   let v = from;
   for (;;) {
     const token = tokens[v];
@@ -342,11 +362,12 @@ const skipStorageWords = (tokens: readonly Token[], from: number, skip: Readonly
     const ownSkip = (loose || (v === from && !token.quoted)) && skip.has(w) && !SKIP_ALWAYS.has(w);
     if (rest === 1 && ownSkip) return -1;
     if (!storage) return v;
-    if (rest >= 3 && SKIP_PAIRS.has(w) && (w !== 'level' || isNumber(tokens[v + 1]?.word ?? ''))) {
+    const previous = tokens[v - 1]?.word ?? '';
+    if (rest >= 3 && SKIP_PAIRS.has(w) && (w !== 'level' || isNumber(tokens[v + 1]?.word ?? '')) && (w !== 'key-id' || (keyword && !isKeyword(tokens[v + 2]?.word ?? '')))) {
       v += 2;
-    } else if (rest >= 2 && tokens[v + 1]?.word !== '' && (STORAGE_WORDS.has(w) || (isKeyword(w) && (loose || !isSpelledKeyword(w))) || ownSkip || ((loose || !token.quoted) && SKIP_ALWAYS.has(w)))) {
+    } else if (rest >= 2 && tokens[v + 1]?.word !== '' && (STORAGE_WORDS.has(w) || (isKeyword(w) && (loose || !isSpelledKeyword(w))) || ownSkip || ((loose || !token.quoted) && SKIP_ALWAYS.has(w)) || (keyword && (KEY_FORMATS.has(w) ? isAlgorithm(previous) : keyword.endsWith('-password') && PASSWORD_TYPE_WORDS.has(w))))) {
       v += 1;
-    } else if (rest >= 3 && isNumber(w) && isKeyNumberBefore(tokens[v + 1]?.word ?? '')) {
+    } else if (rest >= 3 && isNumber(w) && isKeyNumberBefore(tokens[v + 1]?.word ?? '') && !(keyword && /^[03-9]$/.test(previous))) {
       v += 1;
     } else {
       return v;
@@ -425,6 +446,11 @@ export interface ValueStart {
   earlier?: boolean;
   /** The value is a word of a line password (`LineScan.rest`): every piece of it is masked, however short or keyword-like. */
   word?: boolean;
+  /**
+   * The word is a policy word with the value after it (`password strength-check <v>`): it has no span, and the
+   * text projection masks from it, as before.
+   */
+  policy?: boolean;
 }
 
 /**
@@ -525,6 +551,8 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
           if (last) last.word = true;
         }
       }
+      // The policy word before the value; a word of a line password there is read first (`byToken`)
+      if (scan.policy) values.push({ at: tokens[i + 1]?.start ?? 0, token: i + 1, setting: false, policy: true });
       // Behind the name the VRP form would give, where the reading that took it as the name went on
       if (now) next = Math.max(v, scan.also) + 1;
     }
@@ -809,7 +837,8 @@ const readingSecrets = (line: string, { text, everyQuote }: Reading, context: Se
     const value = starts.get(i);
     if (value) {
       owner = value;
-      if (value.shown) continue; // a default community name is the one word shown
+      // a default community name is the one word shown; a policy word before a value has no span
+      if (value.shown || value.policy) continue;
     } else if (i >= comment) {
       continue;
     } else if (!ambiguous) {

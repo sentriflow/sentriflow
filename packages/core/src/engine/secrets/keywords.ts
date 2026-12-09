@@ -62,6 +62,8 @@ const KEYWORDS: ReadonlySet<string> = new Set([
   'encryption-key',
   'des-key',
   'aes-128-cfb-key',
+  // IOS `key config-key password-encrypt <v>`
+  'password-encrypt',
 ]);
 
 /** Suffixes of words followed by a secret (`authentication-key`, `encrypted-password`, `trap-community`). */
@@ -288,8 +290,21 @@ export const SNMP_ACCESS: ReadonlySet<string> = new Set(['r', 'rw', 'rwa', 'ro',
 /** RouterOS verbs: `/snmp community add name=<v>` names the community with `name=`. */
 export const ROUTEROS_VERBS: ReadonlySet<string> = new Set(['add', 'set', 'edit']);
 
-/** Words with an argument that may sit before a value: `level 15`, `user-name x`, `address <ip>` (`pre-shared-key address <ip> key <v>`), `type <alg>`. */
-export const SKIP_PAIRS: ReadonlySet<string> = new Set(['level', 'user-name', 'address', 'hostname', 'type']);
+/**
+ * Words with an argument that may sit before a value: `level 15`, `user-name x`, `address <ip>` (`pre-shared-key address
+ * <ip> key <v>`), `type <alg>`, VRP `key-id <n>` (`authentication-mode hmac-sha256 key-id 1 plain <v>`; passed over only
+ * where the value is read with the type words, `skipStorageWords`).
+ */
+export const SKIP_PAIRS: ReadonlySet<string> = new Set(['level', 'user-name', 'address', 'hostname', 'type', 'key-id']);
+
+/** VRP RIP key formats, passed over after an algorithm like storage words (`rip authentication-mode md5 usual plain <v>`). */
+export const KEY_FORMATS: ReadonlySet<string> = new Set(['usual', 'nonstandard', 'rfc2453', 'rfc2082']);
+
+/**
+ * Type and marker words passed over as storage words after a `-password` keyword (IS-IS `lsp-password text clear <v>`),
+ * besides `encrypted`, a storage word after any keyword.
+ */
+export const PASSWORD_TYPE_WORDS: ReadonlySet<string> = new Set(['text', 'clear']);
 
 /** Words that may sit before any value: a chained `key`/`value` (`pre-shared-key key <v>`, `type md5 value <v>`). */
 export const SKIP_ALWAYS: ReadonlySet<string> = new Set(['key', 'value']);
