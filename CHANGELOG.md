@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `@sentriflow/core`: Masking rule messages skips section-wide hash setup for short command lists and skips reading descendant words when the message has no usable quote pair.
+- `@sentriflow/core`: Sanitising reuses equivalent line contexts and stops the second quote reader earlier when both readers reach the same masking state.
+
 ## [0.20.0] - 2026-12-09
 
 ### Breaking
