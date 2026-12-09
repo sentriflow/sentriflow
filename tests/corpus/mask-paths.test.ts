@@ -189,6 +189,17 @@ describe('planted secrets', () => {
     }
   }, 120_000);
 
+  test('the sanitiser and playground replace a repeated key from a wrapped RouterOS statement', async () => {
+    // Only the sanitiser spreads a secret into unrelated free text.
+    const vendor = 'mikrotik-routeros';
+    const secret = 'example-reused-key';
+    const text = `/ip ipsec identity add secret=example-first-key \\\n    xauth-password=${secret}\n/system script\nadd name=note source="key is ${secret}"`;
+    const planted = { family: 'value-over-lines' as const, vendor, parseAs: vendor, text, secrets: [secret], shown: [], shape: 'wrapped-setting' };
+    const outcome = await plantedReveals(ROOT, [planted], ['Z0', 'Z1', 'P']);
+    expect(outcome.empty).toEqual([]);
+    expect(outcome.reveals).toEqual([]);
+  }, 120_000);
+
   test('planted secrets show only where the exceptions say', async () => {
     const paths = MASK_PATHS.filter((p) => p !== 'P');
     const outcome = await plantedReveals(ROOT, plantedCases(19, 600), paths);

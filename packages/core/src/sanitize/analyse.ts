@@ -328,7 +328,7 @@ export class Analyser {
     const canon = this.#canon;
     this.#statementLine = false;
     const line = this.#analyse(i, text);
-    // a value a blob claim took in is still replaced wherever else it stands
+    // a value inside a larger claim is still replaced wherever else it stands
     for (const { value, category } of this.#held.splice(0)) if (!canon.has(value)) canon.set(value, { category, how: 'plain' });
     // only a statement makes a word a configuration word: a banner line or a comment does not
     const statement = this.#statementLine;
@@ -478,7 +478,11 @@ export class Analyser {
       this.#statementLine = true;
       return claims;
     }
-    this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true, comment);
+    // A standalone backslash between RouterOS settings wraps the statement. A backslash attached
+    // to a value can split the secret itself, so keep the whole-line reading in that case.
+    const previous = this.#texts[i - 1] ?? '';
+    const wrapped = scope.whole && this.#vendorId === 'mikrotik-routeros' && /[ \t]\\$/.test(previous) && openQuoteAt(previous) < 0 && /^\s*[a-z][\w-]*=/i.test(head);
+    this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true && !wrapped, comment);
     if (comment) {
       if (head.trimStart().startsWith('/*') && !head.includes('*/') && this.#lastCommentClose > i) this.#blockComment = true;
       return claims;
@@ -629,6 +633,9 @@ export class Analyser {
       // keyword that names a value of the line itself (`pre-shared-key {` > `ckn <v>; cak "<v>";`):
       // the tables know the word and find its value after it, so the word is configuration.
       const own = this.#spans(text, context);
+      // A split value may end before another setting. Its whole token is masked below, but
+      // the setting's value must also be replaced where it occurs without the name.
+      if (text.includes('=')) this.#heldIn(text, 0, text.length, own.filter((span) => text[wordBefore(text, span.start)[1]] === '='));
       const tokens = this.#words(text);
       // `key {` > `file <name>`: the word names what follows it
       const from = tokens.length > 1 && tokens[0]?.word === 'file' ? 1 : 0;
@@ -726,17 +733,17 @@ export class Analyser {
   }
 
   /**
-   * Records the URL passwords and secret XML texts inside `start`..`end`, a range replaced as one blob
+   * Records secret values inside larger claims, including URL passwords and XML texts in a blob
    * (`$9$...<password>v</password>`, `$9$...-ftp://u:v@h`): the blob's replacement hides them on this
    * line, and each is a value of its own, replaced wherever else it stands.
    */
-  #heldIn(text: string, start: number, end: number): void {
-    if (!text.includes('://') && !text.includes('</')) return;
-    for (const span of patternSpans(text)) {
+  #heldIn(text: string, start: number, end: number, spans?: readonly SecretSpan[]): void {
+    if (!spans && !text.includes('://') && !text.includes('</')) return;
+    for (const span of spans ?? patternSpans(text)) {
       if (span.kind === 'blob' || span.start < start || span.end > end || (span.start === start && span.end === end)) continue;
       const value = text.slice(span.start, span.end);
       if (isOwnValue(value) || isKeptValue(value) || isSecretDataMarker(value)) continue;
-      const community = span.kind === 'xml' && xmlNameBefore(text, span.start).includes('community');
+      const community = span.kind === 'community' || (span.kind === 'xml' && xmlNameBefore(text, span.start).includes('community'));
       if (community && isKeptCommunity(value)) continue;
       this.#held.push({ value, category: community ? 'snmp-community' : 'secret' });
     }

@@ -787,6 +787,44 @@ describe('sanitizeConfig: review round 1', () => {
     expectInvariants(ros, r, { vendorId: 'mikrotik-routeros' });
   });
 
+  test('a secret setting on a wrapped RouterOS statement is replaced everywhere it occurs', () => {
+    for (const keepText of [false, true]) {
+      for (const eol of ['\n', '\r\n']) {
+        for (const value of ['example-second-key', '"example-second-key"']) {
+          const text = [
+            '/interface wireless security-profiles',
+            'add name=prof1 mode=dynamic-keys wpa-pre-shared-key=example-first-key \\',
+            `    wpa2-pre-shared-key=${value} supplicant-identity=example-router`,
+            '/system script',
+            'add name=note source="wifi key is example-second-key"',
+          ].join(eol);
+          const options = { vendorId: 'mikrotik-routeros', keepText };
+          const result = sanitizeConfig(text, options);
+          none(result.text, 'example-first-key', 'example-second-key');
+          expect(result.text).toContain(`wpa2-pre-shared-key=${value.replace('example-second-key', 'sfsecret-2')} supplicant-identity=example-router`);
+          expect(result.text).toContain('source="wifi key is sfsecret-2"');
+          expectInvariants(text, result, options);
+        }
+      }
+    }
+  });
+
+  test('a split RouterOS password stays masked while another setting on its last line is collected', () => {
+    const text = '/user add name=admin password=example-first\\\n    example-tail xauth-password=example-next-key\n/system script\nadd name=note source="key is example-next-key"';
+    for (const keepText of [false, true]) {
+      const result = out('mikrotik-routeros', text, keepText);
+      none(result, 'example-first', 'example-tail', 'example-next-key');
+      expect(result).toContain('source="key is sfsecret-');
+    }
+  });
+
+  test('an assignment can still be part of a split or unterminated RouterOS password', () => {
+    for (const start of ['example-first\\', '"example-first \\']) {
+      const text = `/user add name=admin password=${start}\n    group=example-tail address=192.0.2.0/24`;
+      for (const keepText of [false, true]) none(out('mikrotik-routeros', text, keepText), 'example-first', 'example-tail');
+    }
+  });
+
   test('13: a bare CR ends a line and stays', () => {
     const text = 'hostname a-b-c\renable password Hunter2xyz\r\nusername carl9 secret Zzz99zzz\rinterface Gi0/0\r description to Jane\r';
     const r = ios(text);

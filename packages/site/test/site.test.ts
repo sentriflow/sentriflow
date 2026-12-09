@@ -141,7 +141,8 @@ const PLAY_SHARE_GZIP_BUDGET = 4096;
 // second way only where the reading can differ, which takes two readers kept in step.
 // Raised from 68,900 to 69,100 (69,000 B measured), as in tests/browser-bundle.test.ts: the secret walk's speed work is in
 // this chunk too.
-const SANITIZE_GZIP_BUDGET = 69_100;
+// Raised from 69,100 to 69,200 (69,115 B measured) to collect credentials on wrapped RouterOS statements.
+const SANITIZE_GZIP_BUDGET = 69_200;
 /** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
 const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 

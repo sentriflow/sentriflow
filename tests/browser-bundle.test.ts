@@ -69,7 +69,8 @@ const WORKER_GZIP_CAP = 243_700;
 // Raised from 68,700 to 68,900 (68,883 B measured): the sanitiser reads a line with a quote inside a word a
 // second way only where the reading can differ, which takes two readers kept in step.
 // Raised from 68,900 to 69,100 (69,000 B measured): the secret walk's speed work above is in this chunk too.
-const SANITIZE_GZIP_BUDGET = 69_100;
+// Raised from 69,100 to 69,200 (69,115 B measured) to collect credentials on wrapped RouterOS statements.
+const SANITIZE_GZIP_BUDGET = 69_200;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
