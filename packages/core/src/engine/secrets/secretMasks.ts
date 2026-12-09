@@ -8,9 +8,10 @@
 import type { ConfigNode } from '../../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../../constants';
 import type { RuleResult } from '../../types/IRule';
-import { type SecretLineContext, type SecretSpan, addLonePieces, blobSpans, isSeparatorAt, lineSecrets, mayHoldSecret } from './spans';
+import { quotedStrings } from '../../parser/lexLine';
+import { type SecretLineContext, type SecretSpan, addLonePieces, blobSpans, isSeparatorAt, isXmlSecretName, lineSecrets, mayHoldSecret, urlSpans } from './spans';
 import { isXmlText, readContextOf, readIdContextOf } from './contexts';
-import { SECRET_MASK, maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, spanPieces } from './project';
+import { SECRET_MASK, maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, maskUrls, spanPieces } from './project';
 import { rememberUnmasked } from './results';
 import { asciiLower } from './tokens';
 import type { SecretLines } from './secretIndex';
@@ -43,6 +44,14 @@ const mayQuote = (text: string, quote: string): boolean => {
   return first >= 0 && text.lastIndexOf(quote) - first >= 2;
 };
 
+/** Text seen by the lexer and by the reader that also pairs adjacent quotes after the URL pass. */
+const quoteReading = (view: string): string => {
+  const first = view.search(/['"]/);
+  if (first < 0) return '';
+  const last = Math.max(view.lastIndexOf("'"), view.lastIndexOf('"'));
+  return JSON.stringify([view.slice(first, last + 1), ...quotedStrings(view).map(({ start, end }) => view.slice(start, end))]);
+};
+
 /** The multiplier of the rolling hash `#maskListed` finds ids by. */
 const ROLL = 0x01000193;
 
@@ -71,6 +80,116 @@ interface Listed {
   /** The range reaches past the id over the word it stands in, which is masked whole. */
   whole?: boolean;
 }
+
+interface ListingRange {
+  start: number;
+  end: number;
+}
+
+interface ListingEdit extends ListingRange {
+  text: string;
+  urlRepair?: true;
+}
+
+/** Probe a type 7 token with a word break where a following, separate listed command begins. */
+const joinedType7 = (value: string, found: readonly Listed[], edges: Uint8Array): SecretSpan[] => {
+  if (!/\b7\s/.test(value)) return [];
+  const commandStart = (at: Listed): boolean =>
+    edges[at.start] === 3 && /[0-9a-f]/i.test(value[at.start - 1] ?? '') &&
+    /^(?:[g-z_]|[a-f][a-f0-9]*[g-z_\s-])/i.test(at.id);
+  let starts: Set<number> | undefined;
+  for (const at of found) if (commandStart(at)) (starts ??= new Set()).add(at.start);
+  if (!starts) return [];
+  const ordered = [...found].sort((a, b) => a.start - b.start);
+  const breaks = new Set<number>();
+  let covered = 0;
+  let copied = 0;
+  let view = '';
+  for (const { start, end } of ordered) {
+    // An overlapping id can contribute edges inside a single command. Only use an actual break.
+    if (covered <= start && starts.has(start)) {
+      breaks.add(start);
+      view += value.slice(copied, start) + ' ';
+      copied = start + 1;
+    }
+    covered = Math.max(covered, end);
+  }
+  if (breaks.size === 0) return [];
+  return blobSpans(view + value.slice(copied)).filter(({ start, end }) => {
+    if (!breaks.has(end)) return false;
+    let storage = start;
+    while (storage > 0 && /\s/.test(value[storage - 1] as string)) storage--;
+    return storage < start && value[storage - 1] === '7' && edges.subarray(storage, end).includes(3);
+  });
+};
+
+/** Keep raw tags and the full range in which earlier masks may expose a credential element to the XML reader. */
+const listingXmlRanges = (value: string): ListingRange[] => {
+  const ranges: ListingRange[] = [];
+  const firstOpen = new Map<string, ListingRange>();
+  for (const tag of value.matchAll(/<[^<>]*>?/g)) {
+    const start = tag.index ?? 0;
+    const text = tag[0];
+    const range = { start, end: start + text.length };
+    ranges.push(range);
+    // XML_SECRET allows a trailing slash in a whitespace-led suffix, but not directly after the name.
+    const marker = /^<(\/?)([A-Za-z][\w.-]{0,63})[\s>]/.exec(text);
+    const name = marker?.[2];
+    if (!name || !isXmlSecretName(name)) continue;
+    if (marker?.[1] === '/') {
+      if (text !== `</${name}>`) continue;
+      // An earlier mask can remove a nearer opener or closer before XML is read.
+      const earliest = firstOpen.get(name);
+      if (earliest) earliest.end = range.end;
+    } else if (!firstOpen.has(name)) {
+      firstOpen.set(name, range);
+    }
+  }
+  return ranges;
+};
+
+/** Discard a URL repair if its full overlapping edit group covers source the XML reader may still need. */
+const withoutListingUrlsInXml = (value: string, edits: ListingEdit[]): ListingEdit[] => {
+  const ranges = listingXmlRanges(value);
+  const discarded = new Set<ListingEdit>();
+  let range = 0;
+  for (let i = 0; i < edits.length; ) {
+    const first = edits[i] as ListingEdit;
+    let end = first.end;
+    let next = i + 1;
+    for (; next < edits.length && (edits[next] as ListingEdit).start < end; next++) {
+      end = Math.max(end, (edits[next] as ListingEdit).end);
+    }
+    while (range < ranges.length && (ranges[range] as ListingRange).end <= first.start) range++;
+    const xml = ranges[range];
+    if (xml && xml.start < end) {
+      for (let j = i; j < next; j++) {
+        const edit = edits[j] as ListingEdit;
+        if (edit.urlRepair) discarded.add(edit);
+      }
+    }
+    i = next;
+  }
+  return discarded.size === 0 ? edits : edits.filter((edit) => !discarded.has(edit));
+};
+
+/** Apply source-offset masks along with the existing node edits. Unchanged parts of ids stay visible. */
+const applyListingEdits = (value: string, edits: ListingEdit[], preserveTags = false): string => {
+  edits.sort((a, b) => a.start - b.start || b.end - a.end);
+  const kept = preserveTags ? withoutListingUrlsInXml(value, edits) : edits;
+  let text = '';
+  let last = 0;
+  for (let i = 0; i < kept.length; ) {
+    const edit = kept[i] as ListingEdit;
+    let end = edit.end;
+    let j = i + 1;
+    for (; j < kept.length && (kept[j] as ListingEdit).start < end; j++) end = Math.max(end, (kept[j] as ListingEdit).end);
+    text += value.slice(last, edit.start) + (j === i + 1 ? edit.text : SECRET_MASK);
+    last = end;
+    i = j;
+  }
+  return text + value.slice(last);
+};
 
 /**
  * The hashes of the three-character runs of the text `#maskListed` reads: a hash is in it when its slot
@@ -338,6 +457,16 @@ export class SecretMasks {
       // 1 where an id ends, 2 where one starts, 3 where two ids meet with nothing between them
       edges[at.end] = (edges[at.end] as number) | 1;
       edges[at.start] = (edges[at.start] as number) | 2;
+    }
+    const precise: ListingEdit[] = joinedType7(value, found, edges).map(({ start, end }) => ({ start, end, text: SECRET_MASK }));
+    let hasUrlRepairs = false;
+    for (const { start, end } of urlSpans(value)) {
+      if (edges.subarray(start, end + 1).includes(3)) {
+        precise.push({ start, end, text: SECRET_MASK, urlRepair: true });
+        hasUrlRepairs = true;
+      }
+    }
+    for (const at of found) {
       const masked = maskedOf(at.id);
       if (masked === at.id) continue;
       const shown = shownLength(at.id, masked);
@@ -360,11 +489,23 @@ export class SecretMasks {
       while (s > 0 && /\s/.test(value[s - 1] as string)) s--;
       // a blob that starts with a word character follows its storage word (`7`, `ENC`): here the end of an id
       const stored = edges[s] && /\w/.test(value[start] as string);
+      // The ENC reader also accepts '+' and '/' at the start of base64. Mask just its value, keeping any tail in its id.
+      const base64 = edges[s] && s < start && (value[start] === '+' || value[start] === '/') && value.slice(s - 3, s) === 'ENC';
       if (stored || edges.subarray(start, end).includes(3)) found.push({ start, end, id: '', from: start, whole: true });
+      else if (base64) precise.push({ start, end, text: SECRET_MASK });
     }
     found.sort((a, b) => a.start - b.start || b.end - a.end);
+    const repairs = precise.length;
+    const useEdits = repairs > 0;
     let text = '';
     let last = 0;
+    const write = (start: number, end: number, replacement: string): void => {
+      if (useEdits) precise.push({ start, end, text: replacement });
+      else {
+        text += value.slice(last, start) + replacement;
+        last = end;
+      }
+    };
     for (let i = 0; i < found.length; ) {
       const first = found[i] as Listed;
       // the places that overlap it, also through one another
@@ -372,19 +513,33 @@ export class SecretMasks {
       let j = i + 1;
       for (; j < found.length && (found[j] as Listed).start < end; j++) end = Math.max(end, (found[j] as Listed).end);
       if (j === i + 1 && first.whole !== true) {
-        text += value.slice(last, first.start) + maskedOf(first.id);
+        if (first.from !== undefined) {
+          const masked = maskedOf(first.id);
+          const prefix = first.from - first.start;
+          let to = masked.length;
+          // Leave identical trailing text outside the edit so a proved range can stop at its own end.
+          while (useEdits && end > first.from && to > prefix &&
+                 masked.charCodeAt(to - 1) !== 42 && value[end - 1] === masked[to - 1]) {
+            end--;
+            to--;
+          }
+          write(first.from, end, masked.slice(prefix, to));
+        }
       } else {
         let from = end;
         for (let k = i; k < j; k++) {
           const at = found[k] as Listed;
           if (at.from !== undefined) from = Math.min(from, at.from);
         }
-        text += from < end ? `${value.slice(last, from)}${SECRET_MASK}` : value.slice(last, end);
+        if (from < end) write(from, end, SECRET_MASK);
       }
-      last = end;
       i = j;
     }
-    return text + value.slice(last);
+    if (!useEdits) return text + value.slice(last);
+    const prior = mayQuote(value, '"') || mayQuote(value, "'") ? applyListingEdits(value, precise.slice(repairs)) : undefined;
+    const updated = applyListingEdits(value, precise, hasUrlRepairs && value.includes('</'));
+    // A quote inside a repaired range can also delimit an independently masked value.
+    return prior !== undefined && quoteReading(maskUrls(prior)) !== quoteReading(maskUrls(updated)) ? prior : updated;
   }
 
   /** `node.id` as `maskSecretText` masks it in the node's context. */
