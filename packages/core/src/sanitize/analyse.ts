@@ -65,9 +65,24 @@ const inlineCommentEnd = (text: string): number => {
   return -1;
 };
 
+const PANOS_PASSWORD_PATH = ['set', 'mgt-config', 'users', '', 'password'];
+
+/** The complete password operand of the exact management-user set path, at raw offsets. */
+const panosPasswordToken = (tail: string): Token | undefined => {
+  const tokens = LEXER_READING.words(tail);
+  const value = tokens[5];
+  if (tokens.length !== 6 || !tokens[3]?.word || !value || PANOS_PASSWORD_PATH.some((word, i) => {
+    const token = tokens[i];
+    return word !== '' && (!token || tail.slice(token.start, token.end).toLowerCase() !== word);
+  })) return undefined;
+  const quote = tail[value.start];
+  if (value.quoted && quote && delimiterAt(tail, quote, value.start + 1) !== value.end - 1) return undefined;
+  return value;
+};
+
 /**
  * Raw command starts after closed leading comments, if the whole source is comments and set lines.
- * An angle bracket outside those comments may start real XML. Leave that source to the XML reader.
+ * Only a bounded CLI password quote can own an angle bracket outside those comments.
  */
 const panosSetTails = (texts: readonly string[]): ReadonlyMap<number, number> | undefined => {
   const tails = new Map<number, number>();
@@ -88,7 +103,13 @@ const panosSetTails = (texts: readonly string[]): ReadonlyMap<number, number> | 
         inComment = true;
         at += 4;
       } else {
-        if (!/^set[ \t]+\S/i.test(text.slice(at)) || text.includes('<', at)) return undefined;
+        const tail = text.slice(at);
+        if (!/^set[ \t]+\S/i.test(tail)) return undefined;
+        const angle = tail.indexOf('<');
+        if (angle >= 0) {
+          const value = panosPasswordToken(tail);
+          if (!value?.quoted || angle <= value.start || tail.lastIndexOf('<') >= value.end - 1) return undefined;
+        }
         if (closed) tails.set(line, at);
         break;
       }
@@ -96,8 +117,6 @@ const panosSetTails = (texts: readonly string[]): ReadonlyMap<number, number> | 
   }
   return inComment ? undefined : tails;
 };
-
-const PANOS_PASSWORD_PATH = ['set', 'mgt-config', 'users', '', 'password'];
 
 /** A cheap test before `bannerText` splits the line (not every banner form names `banner`). */
 const BANNER_HINT = /banner|-login|message|announcement|buffer|header|motd/i;
@@ -432,14 +451,8 @@ export class Analyser {
   /** Adds the missing ordinary credential without rereading the comment or claiming other fields. */
   #panosPassword(line: LineClaims, at: number): LineClaims {
     const tail = line.text.slice(at);
-    const tokens = LEXER_READING.words(tail);
-    const value = tokens[5];
-    if (tokens.length !== 6 || !tokens[3]?.word || !value || PANOS_PASSWORD_PATH.some((word, i) => {
-      const token = tokens[i];
-      return word !== '' && (!token || tail.slice(token.start, token.end).toLowerCase() !== word);
-    })) return line;
-    const quote = tail[value.start];
-    if (value.quoted && quote && delimiterAt(tail, quote, value.start + 1) !== value.end - 1) return line;
+    const value = panosPasswordToken(tail);
+    if (!value) return line;
     const range = tokenValue(tail, value.start, value.end);
     if (!range) return line;
     const span = secretSpans(tail).find(({ start, end }) => start === range[0] && end === range[1]);
