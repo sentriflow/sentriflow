@@ -33,7 +33,7 @@ export interface Analysis {
   claims: (readonly Claim[] | undefined)[];
   /** Lines longer than MAX_LINE_LENGTH: replaced whole, not scanned. */
   long: ReadonlySet<number>;
-  canon: Map<string, Collected>;
+  canon: ReadonlyMap<string, Collected>;
   /** Additional values from kept text, admitted after the rewriter knows the existing aliases. */
   keptCanon?: ReadonlyMap<string, Collected>;
   /** Words that stand as configuration: the first token of each statement and the word that names each value. */

@@ -239,6 +239,37 @@ describe('bounded kept configuration text', () => {
     ]);
   });
 
+  test('a kept credential preserves the domain label in a typed hostname and its reference', () => {
+    const config = (credential: string, host: string, reference: string) => [
+      `set interfaces ge-0/0/0 description "Operator's password ${credential}"`,
+      `set system host-name ${host}`,
+      `set interfaces ge-0/0/1 description "Reference ${reference}"`,
+      `set interfaces ge-0/0/2 description "Credential reference ${credential}"`,
+    ].join('\n');
+    const before = config('edge-label', 'edge-label.origin.lan', 'EDGE-LABEL.ORIGIN.LAN');
+    const host = 'sfhost-1.d1.example.net';
+    const spans = check('juniper-junos', before, true, config('sfsecret-1', host, host));
+    expect(spans).toEqual([
+      { line: 0, start: 57, end: 67, category: 'secret' },
+      { line: 1, start: 21, end: 44, category: 'name' },
+      { line: 2, start: 47, end: 70, category: 'name' },
+      { line: 3, start: 58, end: 68, category: 'secret' },
+    ]);
+  });
+
+  test('a kept credential preserves the structured rendering of an equal email address', () => {
+    const config = (credential: string, account: string) => [
+      `set interfaces ge-0/0/0 description "Operator's password ${credential}"`,
+      `set interfaces ge-0/0/1 description "Contact ${account}"`,
+    ].join('\n');
+    const address = 'operator@origin.lan';
+    const spans = check('juniper-junos', config(address, address), true, config('sfsecret-1', 'sfuser-1@example.net'));
+    expect(spans).toEqual([
+      { line: 0, start: 57, end: 67, category: 'secret' },
+      { line: 1, start: 45, end: 65, category: 'account' },
+    ]);
+  });
+
   test('kept credentials use a stable secret placeholder alongside domain placeholders', () => {
     const description = (value: string) => `description "Operator password ${value}";`;
     const hostname = (value: string) => `host-name ${value};`;

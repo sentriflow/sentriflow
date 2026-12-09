@@ -64,7 +64,10 @@ const isSpreadable = (value: string): boolean => {
 export class Rewriter {
   readonly #texts: readonly string[];
   readonly #analysis: Analysis;
-  readonly #canon: Map<string, Collected>;
+  /** Established claims consulted for structured values such as domains and emails. */
+  readonly #canon: ReadonlyMap<string, Collected>;
+  /** Additional kept values admitted for plain replacements and whole-token propagation. */
+  #keptCanon?: ReadonlyMap<string, Collected>;
   /** Host and domain names by their lower-case form: the spelling they were collected under. */
   readonly #names = new Map<string, string>();
   /** A collected value that ends in base64 padding, by the word that stands before the padding: both spellings are one value. */
@@ -119,7 +122,7 @@ export class Rewriter {
       // `=` is a word separator, so a name that ends in padding stands in other lines as the word before it
       const bare = value.replace(/={1,2}$/, '');
       if (bare !== value && !this.#canon.has(bare) && !configWords.has(bare) && isSpreadable(bare) && !this.#unpadded.has(bare) &&
-          (!kept || !this.#names.has(bare.toLowerCase()))) {
+          (!kept || (!this.#keptCanon?.has(bare) && !this.#names.has(bare.toLowerCase())))) {
         propagate.set(bare, known);
         this.#unpadded.set(bare, value);
       }
@@ -129,12 +132,12 @@ export class Rewriter {
     for (const [value, known] of this.#canon) collect(value, known);
     if (keptCanon) {
       // A kept spelling may already belong to an existing name or a padded value.
-      const added: [string, Collected][] = [];
+      const added = new Map<string, Collected>();
       for (const [value, known] of keptCanon) {
         if (this.#canon.has(value) || this.#canonical(value) !== value) continue;
-        this.#canon.set(value, known);
-        added.push([value, known]);
+        added.set(value, known);
       }
+      this.#keptCanon = added;
       for (const [value, known] of added) collect(value, known, true);
     }
     const context = { propagate, names, domains, macSixSix: this.#macSixSix };
@@ -225,7 +228,7 @@ export class Rewriter {
     // value that starts with the marker may run on into a secret (a range both quote readings joined)
     if (isOwnWords(value) || (isKeptValue(value) && !hasBlank(value))) return value;
     const key = this.#canonical(value);
-    const known = this.#canon.get(key);
+    const known = this.#canon.get(key) ?? this.#keptCanon?.get(key);
     if (known?.how === 'domain') {
       if (!kept) return this.#domain(key);
       // A generated domain remains valid input as a credential, so it cannot serve as its placeholder.
@@ -243,7 +246,8 @@ export class Rewriter {
    * value (so the word takes its placeholder and category wherever it stands).
    */
   #canonical(value: string): string {
-    return this.#canon.has(value) ? value : (this.#unpadded.get(value) ?? this.#names.get(value.toLowerCase()) ?? value);
+    return this.#canon.has(value) || this.#keptCanon?.has(value) ? value :
+      (this.#unpadded.get(value) ?? this.#names.get(value.toLowerCase()) ?? value);
   }
 
   /** As `#canonical` for a label of a name: names have no letter case, so an uncollected label maps by its lower-case form. */
