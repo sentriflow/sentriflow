@@ -833,6 +833,21 @@ describe('three more faults', () => {
   const mask = secretMask.SECRET_MASK;
   const file = (text: string): CorpusFile => ({ key: 'test:t', source: 'test', vendor: 'cisco-ios', text });
 
+  test('a value on its own line below a bare secret keyword agrees, and a text masker that shows it does not', () => {
+    // T masks every piece of a line that is all part of a value where it stands, and keeps the separators
+    for (const keyword of ['secret', 'encrypted-password']) {
+      for (const value of ['Example-Sx5056xy;', 'public Example-Sx5056xy; } port 1812;']) {
+        const text = `system {\n    radius-server {\n        192.0.2.1 {\n            ${keyword} {\n                ${value}\n            }\n        }\n    }\n}\n`;
+        const contexts = engine.lineContexts(parseFile(engine, 'juniper-junos', text).ast, text, 'juniper-junos');
+        const lines = textLines(text);
+        expect([keyword, value, contexts.get(4)?.whole]).toEqual([keyword, value, true]);
+        expect([keyword, value, maskingAgreement(contexts, lines)]).toEqual([keyword, value, []]);
+        const shows = { ...secretMask, maskSecretText: (line: string) => line };
+        expect([keyword, value, maskingAgreement(contexts, lines, shows)]).toEqual([keyword, value, ['5 span-without-text']]);
+      }
+    }
+  });
+
   test('a text masker that shows the rest of a line whose value is a hash disagrees', () => {
     const text = 'username admin secret 5 $1$mERr$hx5rVt7rPNoS4wqbXKX7m0 privilege 15\n';
     const contexts = iosContexts(text);

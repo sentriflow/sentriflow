@@ -25,14 +25,15 @@ const LEGACY = ['lineSecretContexts', 'nestedSecretLines'] as const;
 const ALLOWED = new Set(['packages/core/test/secret-line-contexts.test.ts', 'packages/core/test/sanitize-index.test.ts', 'packages/core/test/sanitize-config.test.ts']);
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'out', 'coverage']);
-const TEXT_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json', '.md', '.mdx', '.astro', '.yml', '.yaml', '.txt']);
+/** Source, tests and scripts; not release notes, which may tell the history of the helpers. */
+const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 
-/** Every text file below `dir`, outside build output, dependencies and hidden directories. */
-const textFiles = (dir: string, found: string[] = []): string[] => {
+/** Every code file below `dir`, outside build output, dependencies and hidden directories. */
+const codeFiles = (dir: string, found: string[] = []): string[] => {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.')) textFiles(join(dir, entry.name), found);
-    } else if (entry.isFile() && TEXT_EXTENSIONS.has(extname(entry.name))) {
+      if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.')) codeFiles(join(dir, entry.name), found);
+    } else if (entry.isFile() && CODE_EXTENSIONS.has(extname(entry.name))) {
       found.push(join(dir, entry.name));
     }
   }
@@ -52,8 +53,8 @@ describe('the legacy line-context helpers are gone', () => {
     for (const name of LEGACY) expect({ name, exported: name in contexts }).toEqual({ name, exported: false });
   });
 
-  test('no source, test, script or page names either', () => {
-    const files = ['packages', 'scripts', 'tests'].flatMap((dir) => textFiles(join(ROOT, dir)));
+  test('no source, test or script names either', () => {
+    const files = ['packages', 'scripts', 'tests'].flatMap((dir) => codeFiles(join(ROOT, dir)));
     expect(files.length).toBeGreaterThan(500);
     const found: string[] = [];
     for (const file of files) {

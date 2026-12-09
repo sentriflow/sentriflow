@@ -425,6 +425,8 @@ const expectedWords = (line: string, spans: ReadonlyArray<{ start: number; end: 
  * - A blob, URL password or XML element found outside a keyword's value is masked where it stands, so T
  *   goes on after it.
  * - T masks a quoted value whole, from its opening quote; S leaves the quotes outside the span.
+ * - On a line that is all part of another secret's value (`whole`), T masks every piece where it stands
+ *   and keeps the separators (`****;`), so it need not end in the mask (`text-not-to-end` is not asked).
  * - T fails closed: with no span it may still mask the line from some point to its end (an empty quoted
  *   value, a block opened after a bare secret keyword, armored key text, the options after a default
  *   SNMP community name, which T masks and S leaves out).
@@ -478,7 +480,9 @@ export function maskingDisagreements(
     // a line whose secrets are all URL passwords and XML elements holds no keyword's value: T masks each where it
     // stands, and the value offset, which covers every secret, starts at the first
     const found = spans.every((s) => s.kind === 'url-password' || s.kind === 'xml');
-    if (!found && masker.secretValueOffset(line, context) >= 0 && !masked.endsWith(mask)) report('text-not-to-end');
+    // a line that is all part of another secret's value: T masks every piece where it stands and keeps the
+    // separators (`****;`), so it need not end in the mask; the checks above still read every piece
+    if (!found && context.whole !== true && masker.secretValueOffset(line, context) >= 0 && !masked.endsWith(mask)) report('text-not-to-end');
   }
   return out;
 }
