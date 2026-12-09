@@ -57,6 +57,49 @@ describe('type, key-id and marker words', () => {
     expect(revealsIn(coreOutputs('cisco-ios', 'router isis 1\n lsp-password text clear example-auth-key'), ['example-auth-key'])).toEqual([]);
   });
 
+  test('a key spelled like password-encrypt is a key outside key config-key', () => {
+    const word = 'password-encrypt';
+    const cases: Array<[string, string]> = [
+      ['cisco-ios', `snmp-server user u g v3 auth sha ${word} priv aes 128 ${K2}`],
+      ['cisco-ios', `line vty 0 4\n password ${word} ${K2}`],
+      ['cisco-ios', `enable secret ${word}`],
+      ['cisco-ios', `router isis 1\n lsp-password ${word}`],
+      ['cisco-ios', `username admin password 0 ${word}`],
+      ['cisco-ios', `key chain k\n key 1\n  key-string ${word}`],
+    ];
+    for (const [vendor, text] of cases) expectHiddenEverywhere(vendor, text, [word, K2]);
+  });
+
+  test('a key spelled like a word this reading passes over is still a key', () => {
+    // `encrypted` is left out: a storage word after every keyword, read as 0.19.1 reads it
+    for (const word of ['password-encrypt', 'key-id', 'usual', 'nonstandard', 'rfc2453', 'rfc2082', 'text', 'clear']) {
+      expectHiddenEverywhere('cisco-ios', `enable secret ${word}`, [word]);
+      expectHiddenEverywhere('cisco-ios', `snmp-server user u g v3 auth sha ${word} priv aes 128 ${K2}`, [word, K2]);
+    }
+  });
+
+  test('a key-id with no number after it is read as 0.19.1 reads it', () => {
+    const outputs = coreOutputs('huawei-vrp', `isis 1\n area-authentication-mode hmac-sha256 key-id key-id plain ${K1}`);
+    for (const path of ['W', 'Z0', 'Z1'] as const) expect([path, lastLine(outputs[path]).includes('key-id')]).toEqual([path, false]);
+  });
+
+  test('a line password that starts with a policy word is all secret', () => {
+    // the sanitiser's reading of the policy statement is its own (Z0, Z1)
+    for (const key of [K1, K2]) {
+      const shown = revealsIn(coreOutputs('cisco-ios', `line vty 0 4\n password strength-check ${key}`), ['strength-check', key]);
+      expect(shown.filter((r) => !r.startsWith('Z'))).toEqual([]);
+    }
+  });
+
+  test('a default community after a policy word shows where 0.19.1 shows it', () => {
+    const shownIn = (text: string, word: string): Record<string, boolean> =>
+      Object.fromEntries(Object.entries(coreOutputs('cisco-ios', text)).map(([path, out]) => [path, out.includes(word)]));
+    const masked = { T: false, W: false, S: false, O: false, L: false, M: false, N: false, Z0: true, Z1: true };
+    expect(shownIn('ip bgp-community new-format Public', 'Public')).toEqual(masked);
+    expect(shownIn('ip bgp-community new-format Private', 'Private')).toEqual(masked);
+    expect(shownIn('ip bgp-community new-format public', 'public')).toEqual({ ...masked, W: true, S: true, L: true, M: true });
+  });
+
   test('a default community after a marker shows where 0.19.1 shows it', () => {
     const outputs = coreOutputs('cisco-ios', 'snmp-server community clear public RO');
     const shown = Object.fromEntries(Object.entries(outputs).map(([path, text]) => [path, text.includes('public')])) as Record<CorePath, boolean>;

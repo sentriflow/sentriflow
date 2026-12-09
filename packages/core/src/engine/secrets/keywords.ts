@@ -62,8 +62,6 @@ const KEYWORDS: ReadonlySet<string> = new Set([
   'encryption-key',
   'des-key',
   'aes-128-cfb-key',
-  // IOS `key config-key password-encrypt <v>`
-  'password-encrypt',
 ]);
 
 /** Suffixes of words followed by a secret (`authentication-key`, `encrypted-password`, `trap-community`). */
@@ -293,7 +291,7 @@ export const ROUTEROS_VERBS: ReadonlySet<string> = new Set(['add', 'set', 'edit'
 /**
  * Words with an argument that may sit before a value: `level 15`, `user-name x`, `address <ip>` (`pre-shared-key address
  * <ip> key <v>`), `type <alg>`, VRP `key-id <n>` (`authentication-mode hmac-sha256 key-id 1 plain <v>`; passed over only
- * where the value is read with the type words, `skipStorageWords`).
+ * with a number, where the value is read with the type words, `skipStorageWords`).
  */
 export const SKIP_PAIRS: ReadonlySet<string> = new Set(['level', 'user-name', 'address', 'hostname', 'type', 'key-id']);
 

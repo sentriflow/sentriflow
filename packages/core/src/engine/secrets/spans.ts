@@ -198,7 +198,8 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     // FortiOS `set psk <v>`; not VyOS `authentication psk <name> secret <v>`
     if (tokens[i - 1]?.word !== 'set') return -1;
     from = i + 1;
-  } else if (isKeyword(word)) {
+  } else if (isKeyword(word) || (word === 'password-encrypt' && tokens[i - 1]?.word === 'config-key')) {
+    // IOS `key config-key password-encrypt <v>`: a keyword only there, so a value may be spelled like it
     from = i + 1;
   } else if (word === 'key') {
     if (KEY_NOT_SECRET.has(nextWord)) return -1;
@@ -299,8 +300,9 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     return -1;
   }
   // A policy word with a word after it is no value: that word is (NX-OS `[no] password strength-check <v>`, IOS
-  // `ip bgp-community new-format <v>`; the commands take none). Alone it reads as before.
-  if (!next.quoted && i + 2 < tokens.length && (word === 'password' ? nextWord === PASSWORD_POLICIES[0] && (i === 0 || (i === 1 && first === 'no')) : word === 'bgp-community' && nextWord === 'new-format' && tokens[i - 1]?.word === 'ip')) {
+  // `ip bgp-community new-format <v>`; the commands take none), where the policy command is read (a line password
+  // inside a section is all secret). Alone it reads as before.
+  if (!next.quoted && i + 2 < tokens.length && (word === 'password' ? nextWord === PASSWORD_POLICIES[0] && (topLevel || scan.guessed) && (i === 0 || (i === 1 && first === 'no')) : word === 'bgp-community' && nextWord === 'new-format' && tokens[i - 1]?.word === 'ip')) {
     from = i + 2;
     scan.policy = true;
   }
@@ -347,10 +349,10 @@ const isKeyNumberBefore = (next: string): boolean => STORAGE_WORDS.has(next) || 
  * any position, quoted or not, and such a keyword is passed over as a chained
  * one; what it reads further on is a value too (`LineScan.extra`).
  * `keyword` (the value's keyword, read with the type words): `key-id <n>` is passed
- * over unless a keyword follows it (VyOS `key-id 1 md5-key <v>`), a key format after an algorithm (`md5 usual plain <v>`) and `text`/`clear`
- * after a `-password` keyword (`lsp-password text clear <v>`) as storage words, and a
- * number right after a type number (`password 3 <digits> cipher <v>`) is the value,
- * never a key number.
+ * over unless a keyword follows it (VyOS `key-id 1 md5-key <v>`), a key format after
+ * an algorithm (`md5 usual plain <v>`) and `text`/`clear` after a `-password` keyword
+ * (`lsp-password text clear <v>`) as storage words, and a number right after a type
+ * number (`password 3 <digits> cipher <v>`) is the value, never a key number.
  */
 const skipStorageWords = (tokens: readonly Token[], from: number, skip: ReadonlySet<string>, storage: boolean, loose: boolean, keyword?: string): number => {
   let v = from;
@@ -363,7 +365,7 @@ const skipStorageWords = (tokens: readonly Token[], from: number, skip: Readonly
     if (rest === 1 && ownSkip) return -1;
     if (!storage) return v;
     const previous = tokens[v - 1]?.word ?? '';
-    if (rest >= 3 && SKIP_PAIRS.has(w) && (w !== 'level' || isNumber(tokens[v + 1]?.word ?? '')) && (w !== 'key-id' || (keyword && !isKeyword(tokens[v + 2]?.word ?? '')))) {
+    if (rest >= 3 && SKIP_PAIRS.has(w) && ((w !== 'level' && w !== 'key-id') || isNumber(tokens[v + 1]?.word ?? '')) && (w !== 'key-id' || (keyword && !isKeyword(tokens[v + 2]?.word ?? '')))) {
       v += 2;
     } else if (rest >= 2 && tokens[v + 1]?.word !== '' && (STORAGE_WORDS.has(w) || (isKeyword(w) && (loose || !isSpelledKeyword(w))) || ownSkip || ((loose || !token.quoted) && SKIP_ALWAYS.has(w)) || (keyword && (KEY_FORMATS.has(w) ? isAlgorithm(previous) : keyword.endsWith('-password') && PASSWORD_TYPE_WORDS.has(w))))) {
       v += 1;
@@ -526,7 +528,9 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
       // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
       const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
       const named = tokens[v];
-      const asBefore = !scan.access || OPTION_WORD.test(line.slice(named?.start ?? 0, named?.end ?? 0).replace(/^["']|["';{]+$/g, ''));
+      // after an access or policy word that was the value before, the value was a word after it: shown as a
+      // default name only where it reads as an option word (`public`, not `Public`)
+      const asBefore = !(scan.access || scan.policy) || OPTION_WORD.test(line.slice(named?.start ?? 0, named?.end ?? 0).replace(/^["']|["';{]+$/g, ''));
       add(named?.start ?? 0, v, false, isCommunityKeyword, token.word, now && asBefore);
       const first = values[values.length - 1];
       if (scan.rest && first) {
