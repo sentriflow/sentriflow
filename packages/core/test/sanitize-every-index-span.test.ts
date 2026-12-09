@@ -10,8 +10,9 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Glob } from 'bun';
-import { getVendor, isValidVendor, sanitizeConfig } from '../src';
+import { getVendor, isValidVendor, sanitizeConfig, SchemaAwareParser } from '../src';
 import { SecretIndex } from '../src/engine/secrets/secretIndex';
+import type { SanitizedSpan } from '../src/sanitize';
 import { isOwnValue } from '../src/sanitize/placeholders';
 import { isKeptCommunity, isOptionValue } from '../src/sanitize/statements';
 import { K1, K2, parsedDocument, revealsIn, type CorePath } from './helpers/every-path';
@@ -282,6 +283,279 @@ const survivors = (c: Case, keepText: boolean, checked: { spans: number; kept: M
 describe('the sanitiser takes every index span on markup and policy lines', () => {
   test('a line that starts with markup outside an XML document gives up every index span', () => {
     for (const c of MARKUP) expect([c.where, shown(c.vendor, c.text, [K1])]).toEqual([c.where, []]);
+  });
+
+  test('automatic selection keeps the existing fallback for the PAN-OS command after a closed comment', () => {
+    const input = '<!-- note --> set mgt-config users admin password example-q7v2m9x\nset deviceconfig system hostname sample\n';
+    for (const keepText of [false, true]) {
+      const out = sanitizeConfig(input, { vendorId: 'auto', keepText });
+      expect(out.report.vendor).toBeNull();
+      expect(out.report.notices).toEqual(['vendor-unknown']);
+      expect(out.text).toBe('<!-- note --> set mgt-config users admin password sfsecret-1\nset deviceconfig system hostname sfhost-1\n');
+      expect(out.spans).toEqual([
+        { line: 0, start: 50, end: 60, category: 'secret' },
+        { line: 1, start: 33, end: 41, category: 'name' },
+      ]);
+    }
+  });
+
+  test('explicit PAN-OS masks the command credential after a closed leading comment', () => {
+    const input = '<!-- note --> set mgt-config users admin password example-q7v2m9x\nset deviceconfig system hostname sample\n';
+    for (const keepText of [false, true]) {
+      const options = { vendorId: 'paloalto-panos', keepText };
+      const out = sanitizeConfig(input, options);
+      expect(out.report.vendor?.id).toBe('paloalto-panos');
+      expect(out.report.notices).toEqual([]);
+      expect(out.text).toBe('<!-- note --> set mgt-config users admin password sfsecret-1\nset deviceconfig system hostname sfhost-1\n');
+      expect(out.spans).toEqual([
+        { line: 0, start: 50, end: 60, category: 'secret' },
+        { line: 1, start: 33, end: 41, category: 'name' },
+      ]);
+      const replay = sanitizeConfig(out.text, options);
+      expect(replay.text).toBe(out.text);
+      expect(replay.spans).toEqual([]);
+    }
+  });
+
+  test('closed PAN-OS comments keep their bytes and the following credential keeps its exact range', () => {
+    const first = '\uFEFF <!-- first > -->\t<!-- second -->  set mgt-config users admin password "';
+    const second = '    --> set mgt-config users admin password ';
+    const text = first + 'example two words"\r\n<!-- third <config/>\r\n' + second + "example-q7v2'm9x\r\n";
+    const expected = first + 'sfsecret-1"\r\n<!-- third <config/>\r\n' + second + 'sfsecret-2\r\n';
+    for (const keepText of [false, true]) {
+      const options = { vendorId: 'paloalto-panos', keepText };
+      const out = sanitizeConfig(text, options);
+      expect(out.text).toBe(expected);
+      expect(out.spans).toEqual([
+        { line: 0, start: first.length, end: first.length + 10, category: 'secret' },
+        { line: 2, start: second.length, end: second.length + 10, category: 'secret' },
+      ]);
+      const replay = sanitizeConfig(out.text, options);
+      expect(replay.text).toBe(expected);
+      expect(replay.spans).toEqual([]);
+    }
+  });
+
+  test('a quoted angle in an ordinary PAN-OS password cannot delay masking a neighboring command until replay', () => {
+    const input = '<!-- note --> set mgt-config users admin password example-q7v2m9x\nset mgt-config users admin password "example<literal"\n';
+    const expected = '<!-- note --> set mgt-config users admin password sfsecret-1\nset mgt-config users admin password "sfsecret-2"\n';
+    for (const vendorId of ['paloalto-panos', 'auto']) {
+      for (const keepText of [false, true]) {
+        const options = { vendorId, keepText };
+        const out = sanitizeConfig(input, options);
+        expect(out.report.vendor?.id ?? null).toBe(vendorId === 'auto' ? null : vendorId);
+        expect(out.report.notices).toEqual(vendorId === 'auto' ? ['vendor-unknown'] : []);
+        expect(out.text).toBe(expected);
+        expect(out.spans).toEqual([
+          { line: 0, start: 50, end: 60, category: 'secret' },
+          { line: 1, start: 37, end: 47, category: 'secret' },
+        ]);
+        const replay = sanitizeConfig(out.text, options);
+        expect(replay.text).toBe(expected);
+        expect(replay.spans).toEqual([]);
+      }
+    }
+  });
+
+  test('a quoted angle in the command after the PAN-OS comment is part of the proved password', () => {
+    const prefix = '<!-- note --> set mgt-config users admin password ';
+    const expected = prefix + '"sfsecret-1"\n';
+    for (const password of ['example<literal', 'example<config/>']) {
+      for (const keepText of [false, true]) {
+        const options = { vendorId: 'paloalto-panos', keepText };
+        const out = sanitizeConfig(prefix + `"${password}"\n`, options);
+        expect(out.text).toBe(expected);
+        expect(out.spans).toEqual([{ line: 0, start: 51, end: 61, category: 'secret' }]);
+        const replay = sanitizeConfig(out.text, options);
+        expect(replay.text).toBe(expected);
+        expect(replay.spans).toEqual([]);
+      }
+    }
+  });
+
+  test('actual XML outside a proved PAN-OS password quote keeps the existing mixed result', () => {
+    const first = '<!-- note --> set mgt-config users admin password example-q7v2m9x\n';
+    const second = 'set mgt-config users admin password ';
+    const cases = [
+      { rest: '"example<literal"\n<config/>\n', masked: '"sfsecret-1"\n<config/>\n' },
+      { rest: '"example<literal" <config/>\n', masked: '"sfsecret-1" <sf-secret-2>\n' },
+    ];
+    for (const { rest, masked } of cases) {
+      const output = first + second + masked;
+      expect(both('paloalto-panos', first + second + rest)).toEqual({ Z0: output, Z1: output });
+      expect(both('paloalto-panos', output)).toEqual({ Z0: output, Z1: output });
+    }
+  });
+
+  test('ordinary PAN-OS password and account masking cannot defer the preceding password until replay', () => {
+    const first = '<!-- note --> set mgt-config users admin password example-q7v2m9x\n';
+    const masked = '<!-- note --> set mgt-config users admin password sfsecret-1\n';
+    const cases: Array<{ sibling: string; out: string; spans: SanitizedSpan[] }> = [
+      {
+        sibling: 'set mgt-config users admin password example<literal\n',
+        out: masked + 'set mgt-config users admin password sfsecret-2\n',
+        spans: [
+          { line: 0, start: 50, end: 60, category: 'secret' },
+          { line: 1, start: 36, end: 46, category: 'secret' },
+        ],
+      },
+      {
+        sibling: 'set mgt-config users admin password "example<literal\n',
+        out: first + 'set mgt-config users admin password "sfsecret-1\n',
+        spans: [{ line: 1, start: 37, end: 47, category: 'secret' }],
+      },
+      {
+        sibling: 'set mgt-config users "example<operator" password "sample-neutral"\n',
+        out: masked + 'set mgt-config users "sfuser-1" password "sfsecret-2"\n',
+        spans: [
+          { line: 0, start: 50, end: 60, category: 'secret' },
+          { line: 1, start: 22, end: 30, category: 'account' },
+          { line: 1, start: 42, end: 52, category: 'secret' },
+        ],
+      },
+    ];
+    for (const { sibling, out, spans } of cases) {
+      for (const keepText of [false, true]) {
+        const options = { vendorId: 'paloalto-panos', keepText };
+        const result = sanitizeConfig(first + sibling, options);
+        expect(result.text, sibling).toBe(out);
+        expect(result.spans).toEqual(spans);
+        const replay = sanitizeConfig(result.text, options);
+        expect(replay.text, sibling).toBe(out);
+        expect(replay.spans).toEqual([]);
+      }
+    }
+  });
+
+  test('a row that could continue an XML attribute is never a PAN-OS set line', () => {
+    const first = '<!-- note --> set mgt-config users admin password example-q7v2m9x\n';
+    const continuation = 'set = "sample"/>\n';
+    const input = first + 'set mgt-config users admin password example<literal\n' + continuation;
+    const output = first + 'set mgt-config users admin password sfsecret-1\n' + continuation;
+    expect(both('paloalto-panos', input)).toEqual({ Z0: output, Z1: output });
+    expect(both('paloalto-panos', output)).toEqual({ Z0: output, Z1: output });
+  });
+
+  test('PAN-OS keeps the parser format and warnings for a closed comment followed by set', () => {
+    const parser = new SchemaAwareParser({ vendor: getVendor('paloalto-panos') });
+    parser.parse('<!-- note --> set mgt-config users admin password example-q7v2m9x\nset deviceconfig system hostname sample\n');
+    expect(parser.getInputFormat()).toBe('xml');
+    expect(parser.getWarnings().map(({ code, lines }) => [code, lines])).toEqual([['XML_MALFORMED', [0]]]);
+  });
+
+  test('ordinary PAN-OS set still masks on the line after a comment and with automatic layout detection', () => {
+    const command = 'set mgt-config users admin password example-q7v2m9x\n';
+    const expected = 'set mgt-config users admin password sfsecret-1\n';
+    expect(both('paloalto-panos', '<!-- note -->\n' + command)).toEqual({ Z0: '<!-- note -->\n' + expected, Z1: '<!-- note -->\n' + expected });
+    const auto = sanitizeConfig('set deviceconfig system hostname sample\n' + command);
+    expect(auto.text).toBe('set deviceconfig system hostname sfhost-1\n' + expected);
+    expect(auto.report.vendor?.id).toBe('paloalto-panos');
+    expect(auto.report.notices).toEqual([]);
+  });
+
+  test('PAN-OS preserves XML and unproved comment and set boundaries', () => {
+    const command = 'set mgt-config users admin password example-q7v2m9x\n';
+    const tail = '<!-- note --> ' + command;
+    for (const input of [
+      tail + '<config/>\n',
+      '<!-- note --> <config/>\n' + tail,
+      tail + '<config><deviceconfig/></config>\n',
+      '<?xml version="1.0"?>\n' + tail,
+      tail + '<![CDATA[body]]>\n',
+      '<!-- unclosed > ' + command,
+      '<!-- invalid -- interior --> ' + command,
+      tail + 'unrecognised line\n',
+      tail.replace('mgt-config', 'unknown'),
+      tail.replace('password', '"password"'),
+      '<!-- note --> set mgt-config users admin password "example-unclosed\n',
+    ]) expect(both('paloalto-panos', input)).toEqual({ Z0: input, Z1: input });
+
+    const inside = '<!-- set mgt-config users admin password example-q7v2m9x -->\n';
+    const comment = '<!-- set mgt-config users admin password sfsecret-1 sfsecret-2>\n';
+    expect(both('paloalto-panos', inside)).toEqual({ Z0: comment, Z1: comment });
+    const cdata = '<!-- note --> <![CDATA[' + command.trimEnd() + ']]>\n';
+    const cdataOut = '<!-- note --> <![CDATA[set mgt-config users admin password sfsecret-1>\n';
+    expect(both('paloalto-panos', cdata)).toEqual({ Z0: cdataOut, Z1: cdataOut });
+
+    const xml = '<!-- note --> <config><mgt-config><users><entry name="sample"><phash>example-xml-value</phash></entry></users></mgt-config></config>\n';
+    const xmlOut = '<!-- note --> <config><mgt-config><users><entry name="sfuser-1"><phash>sfsecret-1</phash></entry></users></mgt-config></config>\n';
+    expect(both('paloalto-panos', xml)).toEqual({ Z0: xmlOut, Z1: xmlOut });
+  });
+
+  test('PAN-OS leaves a command-shaped line inside an open banner to the existing text reader', () => {
+    const input = [
+      '<!-- heading -->',
+      'set deviceconfig system login-banner "Welcome',
+      '<!-- note --> set mgt-config users admin password example-q7v2m9x',
+      'set end of banner"',
+    ].join('\n');
+    expect(both('paloalto-panos', input)).toEqual({
+      Z0: '<!-- heading -->\nset deviceconfig system login-banner "sftext-1\nsftext-2\nsftext-3"',
+      Z1: input,
+    });
+  });
+
+  test('PAN-OS preserves the existing result when a putative management account is empty', () => {
+    const input = '<!-- comment --> set mgt-config users "" password example-q7v2m9x\n';
+    expect(both('paloalto-panos', input)).toEqual({ Z0: '<!-- comment sftext-1\n', Z1: input });
+  });
+
+  test('the extra PAN-OS claim preserves existing masks for a credential spelled password', () => {
+    const input = [
+      '<!-- note --> set mgt-config users admin password example-q7v2m9x',
+      'set sample key password',
+      'set sample option password',
+    ].join('\n');
+    const expected = [
+      '<!-- note --> set mgt-config users admin sfsecret-1 sfsecret-2',
+      'set sample key sfsecret-1',
+      'set sample option sfsecret-1',
+    ].join('\n');
+    expect(both('paloalto-panos', input)).toEqual({ Z0: expected, Z1: expected });
+    expect(both('paloalto-panos', expected)).toEqual({ Z0: expected, Z1: expected });
+  });
+
+  test('a supplemental PAN-OS password preserves typed host and account aliases', () => {
+    const prefix = '<!-- note --> set mgt-config users admin password ';
+    const cases = [
+      {
+        input: prefix + 'example-router\nset deviceconfig system hostname example-router\nset sample option EXAMPLE-ROUTER',
+        output: prefix + 'sfhost-1\nset deviceconfig system hostname sfhost-1\nset sample option sfhost-1',
+      },
+      {
+        input: prefix + 'example-router.origin.lan\nset deviceconfig system hostname example-router.origin.lan\nset sample option EXAMPLE-ROUTER.ORIGIN.LAN',
+        output: prefix + 'sfsecret-1\nset deviceconfig system hostname sfhost-1.d1.example.net\nset sample option sfhost-1.d1.example.net',
+      },
+      {
+        input: prefix + 'example-user\nset mgt-config users example-user phash example-primary\nset sample option example-user',
+        output: prefix + 'sfuser-1\nset mgt-config users sfuser-1 phash sfsecret-1\nset sample option sfuser-1',
+      },
+    ];
+    for (const { input, output } of cases) {
+      expect(both('paloalto-panos', input)).toEqual({ Z0: output, Z1: output });
+      expect(both('paloalto-panos', output)).toEqual({ Z0: output, Z1: output });
+    }
+  });
+
+  test('a URL in the PAN-OS password slot is replaced whole and its previous credential aliases stay masked', () => {
+    const prefix = '<!-- note --> set mgt-config users admin password ';
+    const url = 'https://example-user:example-pass@host.example.test/file?q=example-query';
+    const echo = '\nset sample option example-user example-pass';
+    const expectedEcho = '\nset sample option sfuser-1 sfsecret-2';
+    for (const quote of ['', '"']) {
+      for (const keepText of [false, true]) {
+        const options = { vendorId: 'paloalto-panos', keepText };
+        const input = prefix + quote + url + quote + echo;
+        const expected = prefix + quote + 'sfsecret-1' + quote + expectedEcho;
+        const out = sanitizeConfig(input, options);
+        expect(out.text).toBe(expected);
+        const start = 50 + quote.length;
+        expect(out.spans.filter(({ line }) => line === 0)).toEqual([{ line: 0, start, end: start + 10, category: 'secret' }]);
+        const replay = sanitizeConfig(out.text, options);
+        expect(replay.text).toBe(out.text);
+        expect(replay.spans).toEqual([]);
+      }
+    }
   });
 
   test('with kept text, an element a secret follows keeps its text as at 0.19.1', () => {

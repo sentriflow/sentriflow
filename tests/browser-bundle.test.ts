@@ -290,6 +290,22 @@ describe('sanitiser module (scripts/browser-sanitize-entry.ts)', () => {
     expect(plain(sanitizeForShare(fixture, 'auto', false))).toEqual(plain(sanitizeConfig(fixture, { vendorId: 'auto' })));
   });
 
+  test('PAN-OS leading markup keeps the selected vendor and masks the trailing command credential', () => {
+    const { sanitizeForShare } = loadBundle<{ sanitizeForShare: SanitizeForShare }>(sanitizeOutfile);
+    const input = '<!-- note --> set mgt-config users admin password example-q7v2m9x\nset deviceconfig system hostname sample\n';
+    const expected = '<!-- note --> set mgt-config users admin password sfsecret-1\nset deviceconfig system hostname sfhost-1\n';
+    for (const vendorId of ['auto', 'paloalto-panos']) {
+      for (const keepText of [false, true]) {
+        const out = structuredClone(sanitizeForShare(input, vendorId, keepText)) as SiteSanitizeOutcome;
+        expect(out.report.vendor?.id ?? null).toBe(vendorId === 'auto' ? null : vendorId);
+        expect(out.report.notices).toEqual(vendorId === 'auto' ? ['vendor-unknown'] : []);
+        expect(out.text).toBe(expected);
+        expect(out.spans[0]).toEqual({ line: 0, start: 50, end: 60, category: 'secret' });
+        expect(structuredClone(sanitizeForShare(out.text, vendorId, keepText))).toMatchObject({ text: out.text, spans: [] });
+      }
+    }
+  });
+
   test('the outcome is plain data: a structured clone keeps all of it', () => {
     const { sanitizeForShare } = loadBundle<{ sanitizeForShare: SanitizeForShare }>(sanitizeOutfile);
     const outcome = sanitizeForShare(fixture);

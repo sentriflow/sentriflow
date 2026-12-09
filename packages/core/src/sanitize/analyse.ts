@@ -65,6 +65,80 @@ const inlineCommentEnd = (text: string): number => {
   return -1;
 };
 
+const PANOS_PASSWORD_PATH = ['set', 'mgt-config', 'users', '', 'password'];
+
+/** The raw operand positions of the exact management-user password command. */
+const panosUserOperands = (tail: string): { account: Token; password: Token } | undefined => {
+  const tokens = LEXER_READING.words(tail);
+  const account = tokens[3];
+  const password = tokens[5];
+  if (tokens.length !== 6 || !account?.word || !password || PANOS_PASSWORD_PATH.some((word, i) => {
+    const token = tokens[i];
+    return word !== '' && (!token || tail.slice(token.start, token.end).toLowerCase() !== word);
+  })) return undefined;
+  return { account, password };
+};
+
+const closedQuote = (text: string, token: Token): boolean => {
+  const quote = text[token.start];
+  return token.quoted && quote !== undefined && delimiterAt(text, quote, token.start + 1) === token.end - 1;
+};
+
+/** Whether the row can be read as CLI without taking away a boundary that could belong to XML. */
+const panosSetLine = (tail: string): boolean => {
+  // An attribute can continue a tag on the next line as `set = "value"`.
+  if (!/^set[ \t]+[^=\s]/i.test(tail)) return false;
+  const first = tail.indexOf('<');
+  if (first < 0 && !tail.includes('"') && !tail.includes("'")) return true;
+  const operands = panosUserOperands(tail);
+  if (!operands) return first < 0;
+  const { account, password } = operands;
+  const quotedPassword = closedQuote(tail, password);
+  // The ordinary reader keeps an unclosed quote when it replaces the value. Reject the same
+  // boundary even if replay no longer contains an angle.
+  if (password.quoted && !quotedPassword) return false;
+  if (first < 0) return true;
+
+  const quotedAccount = closedQuote(tail, account);
+  const passwordEnd = password.end - (quotedPassword ? 1 : 0);
+  for (let angle = first; angle >= 0; angle = tail.indexOf('<', angle + 1)) {
+    if (quotedAccount && angle > account.start && angle < account.end - 1) continue;
+    if (angle <= password.start || angle >= passwordEnd) return false;
+    // A bare angle must introduce an incomplete name at the end of the operand.
+    if (!quotedPassword && !/^[a-z][a-z0-9_.:-]*$/i.test(tail.slice(angle + 1, passwordEnd))) return false;
+  }
+  return true;
+};
+
+/** Raw command starts after closed leading comments in a source consisting of comments and CLI set lines. */
+const panosSetTails = (texts: readonly string[]): ReadonlyMap<number, number> | undefined => {
+  const tails = new Map<number, number>();
+  let inComment = false;
+  for (const [line, text] of texts.entries()) {
+    let at = 0;
+    let closed = false;
+    while (at < text.length) {
+      if (inComment) {
+        const close = text.indexOf('--', at);
+        if (close < 0) break;
+        if (!text.startsWith('-->', close)) return undefined;
+        inComment = false;
+        closed = true;
+        at = close + 3;
+      } else if (isBlankAt(text, at)) at++;
+      else if (text.startsWith('<!--', at)) {
+        inComment = true;
+        at += 4;
+      } else {
+        if (!panosSetLine(text.slice(at))) return undefined;
+        if (closed) tails.set(line, at);
+        break;
+      }
+    }
+  }
+  return inComment ? undefined : tails;
+};
+
 /** A cheap test before `bannerText` splits the line (not every banner form names `banner`). */
 const BANNER_HINT = /banner|-login|message|announcement|buffer|header|motd/i;
 /** `ntp` as a word: `ntp server A key 1` names a key, it does not hold one. */
@@ -295,6 +369,7 @@ export class Analyser {
    */
   static read(texts: readonly string[], structure: Structure, vendorId: string | undefined, quotesRunOn: boolean, keepText: boolean): Analysis {
     const reader = (reading: QuoteReading, told?: Told): Analyser => new Analyser(texts, structure, vendorId, quotesRunOn, keepText, reading, told);
+    const panosTails = structure.xml && vendorId === 'paloalto-panos' ? panosSetTails(texts) : undefined;
     const two = texts.some(hasQuoteInWord);
     // the line being read gave the first reading a text that the second may split otherwise: one with a quote
     // inside a word, or a line of markup (it is also read with its markup blanked out, which moves its quotes)
@@ -322,10 +397,12 @@ export class Analyser {
     };
     for (let i = 0; i < texts.length; i++) {
       differs = false;
-      first.#read(i, word);
+      const tail = panosTails?.get(i);
+      const panosTail = tail !== undefined && !first.#insideValue() && (!two || !second.#insideValue()) ? tail : undefined;
+      first.#read(i, word, panosTail);
       if (!two) continue;
       if (apart || differs) {
-        second.#read(i, other);
+        second.#read(i, other, panosTail);
         apart = !second.#follows(first);
         const text = texts[i] ?? '';
         joined[i] = joinAnalyses(text, joined[i], second.#claims[i]);
@@ -345,7 +422,7 @@ export class Analyser {
    * Reads line `i`: its claims, the values it collects, and the words that stand as configuration on it,
    * each given to `word`. The lines are read in order.
    */
-  #read(i: number, word: (text: string) => void): void {
+  #read(i: number, word: (text: string) => void, panosTail?: number): void {
     const text = this.#texts[i] ?? '';
     if (text === '') return;
     if (text.length > MAX_LINE_LENGTH) {
@@ -357,7 +434,7 @@ export class Analyser {
       return;
     }
     this.#statementLine = false;
-    const line = this.#analyse(i, text);
+    let line = this.#analyse(i, text);
     this.#rememberHeld();
     // only a statement makes a word a configuration word: a banner line or a comment does not
     const statement = this.#statementLine;
@@ -375,6 +452,7 @@ export class Analyser {
       const [from, to] = wordBefore(text, claim.start);
       if (to > from && line.free(from, to)) word(text.slice(from, to));
     }
+    if (panosTail !== undefined) line = this.#panosPassword(line, panosTail);
     if (this.#keptQuotes.length) {
       // A value in prose is still secret, and its preceding word is never configuration syntax.
       const first = line.list.length;
@@ -384,6 +462,41 @@ export class Analyser {
       this.#rememberAdditionalText(text, line.list, first);
     }
     if (line.list.length > 0) this.#claims[i] = line.list;
+  }
+
+  /** A command-shaped tail inside an earlier value or body has no statement boundary of its own. */
+  #insideValue(): boolean {
+    return this.#open !== undefined || this.#carry !== undefined || this.#pem || this.#blockComment;
+  }
+
+  /** Adds the missing ordinary credential without rereading the comment or claiming other fields. */
+  #panosPassword(line: LineClaims, at: number): LineClaims {
+    const tail = line.text.slice(at);
+    const value = panosUserOperands(tail)?.password;
+    if (!value || (value.quoted && !closedQuote(tail, value))) return line;
+    const range = tokenValue(tail, value.start, value.end);
+    if (!range) return line;
+    const span = secretSpans(tail).find(({ start, end }) => start === range[0] && end === range[1]);
+    if (!span) return line;
+
+    const start = at + span.start;
+    const end = at + span.end;
+    let combined = line;
+    if (!line.free(start, end)) {
+      // The ordinary claims have already collected their values. The output needs one claim for the whole
+      // operand, while an existing whole claim or a claim that crosses its boundary keeps precedence.
+      const other: Claim[] = [];
+      for (const claim of line.list) {
+        if (claim.end <= start || claim.start >= end) other.push(claim);
+        else if (claim.start < start || claim.end > end || (claim.start === start && claim.end === end)) return line;
+      }
+      combined = new LineClaims(line.text, other);
+    }
+    const first = combined.list.length;
+    const held = this.#held.length;
+    this.#secret(combined, line.text, start, end, span.kind, false);
+    this.#rememberAdditionalText(line.text, combined.list, first, held);
+    return combined.list.length > first ? combined : line;
   }
 
   /** A value inside a larger claim is still replaced wherever else it stands. */
