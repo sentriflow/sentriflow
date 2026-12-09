@@ -41,6 +41,8 @@ export interface Structure {
 }
 
 export const NO_PARENTS: readonly string[] = [];
+/** At most eight frozen contexts, keyed by the three flags the sanitiser keeps. */
+const PROJECTIONS: SecretLineContext[] = [];
 const KEEP: OpaqueLine = { kind: 'keep' };
 const HEX: OpaqueLine = { kind: 'hex' };
 const TEXT: OpaqueLine = { kind: 'text' };
@@ -94,7 +96,9 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
     const read = index.lineContext(line);
     // a set or full-path line names its own keywords: it is never the bare value of a keyword above it,
     // whatever tree the parser builds from the shared path
-    return { ...(read.snmp ? { snmp: true } : {}), ...(read.nested ? { nested: true } : {}), ...(read.whole && !pathInLine ? { whole: true } : {}) };
+    const whole = read.whole && !pathInLine;
+    const key = (read.snmp ? 1 : 0) | (read.nested ? 2 : 0) | (whole ? 4 : 0);
+    return PROJECTIONS[key] ??= Object.freeze({ ...(read.snmp ? { snmp: true } : {}), ...(read.nested ? { nested: true } : {}), ...(whole ? { whole: true } : {}) });
   };
   const structure: Structure = { parents: new Map(), context, opaque: new Map(), xml: doc.inputFormat === 'xml' };
   const walk = (list: readonly ConfigNode[], parents: readonly string[]): void => {

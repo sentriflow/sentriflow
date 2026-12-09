@@ -10,6 +10,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { sanitizeConfig } from '../src';
 import { hasQuoteInWord } from '../src/engine/secrets/tokens';
+import { samePolicy } from '../src/sanitize/analyse';
 import { K1 } from './helpers/every-path';
 import { countBuiltinWork } from './helpers/work-counter';
 
@@ -174,5 +175,59 @@ describe('the name of a section', () => {
     expect(short.work).toBeGreaterThan(0);
     // what is left is reading the name for the words that mark a section (no splitting into words)
     expect(long.work, `work below a long name (${long.work}) over work below a short one (${short.work})`).toBeLessThanOrEqual(1.3 * short.work);
+  });
+});
+
+describe('the two readings agree again after a policy statement', () => {
+  // SHA-256 of the entire quoted outcome at 0.20.0, including every span and the report in both modes.
+  const rows = [
+    ['snmp', 'snmp {', '    community labread authorization read-only;', 'labread', '}', '399ba84b5cfabe7543fc5d0894ca722842d92c5e6d63ba56ca46ee6824686f8f'],
+    ['routing', 'policy-options {', '    community GOLD members target:65000:100;', 'GOLD', '}', '3ba9dbe0f9f0529148d9014f059ec3cad51115a9649c30d7dd9275c29b49572a'],
+    ['password', 'system {\n    login {\n        password {', '            minimum-length 12;', '12', '        }\n    }\n}', '3fcfe6ef647ecc79776d3da280a08b8c7124f0e34f361fa6870b3a65a0da6d90'],
+    ['set', '', 'set policy-options community GOLD members target:65000:100', 'GOLD', '', 'f99679169bbb3c8cd0c0ac58919cc2b6db50c0cc82cee09105c710e508a050f0'],
+    ['filtered', 'snmp {\n    policy-options {', '        community labread authorization read-only;', 'labread', '    }\n}', '0e2f925689657739ae8cee50b468156b65ac68dc710ac08c2a65dd0912c94170'],
+  ] as const;
+
+  for (const [name, header, statement, word, close, digest] of rows) {
+    for (const keepText of [false, true]) {
+      test(`${name} reads the remaining statements once (keepText=${keepText})`, () => {
+        const measure = (value: string) => {
+          const text = [header, statement.replace(word, value), ...Array<string>(100).fill(statement), close].join('\n');
+          return countBuiltinWork(() => sanitizeConfig(text, { vendorId: 'juniper-junos', keepText }));
+        };
+        const control = measure('oneill');
+        const quoted = measure("o'neil");
+        expect(Bun.SHA256.hash(JSON.stringify(quoted.result), 'hex')).toBe(digest);
+        expect(control.work).toBeGreaterThan(0);
+        expect(quoted.work, `quoted ${quoted.work}, control ${control.work}`).toBeLessThanOrEqual(1.15 * control.work);
+      });
+    }
+  }
+});
+
+describe('the policy ranges two readers carry forward', () => {
+  const route = { start: 0, end: 45, routing: true };
+  const word = { start: 0, end: 19 };
+
+  test('distinct lists can agree on zero, one or two ranges in order', () => {
+    expect(samePolicy([], [])).toBe(true);
+    expect(samePolicy([route], [{ ...route }])).toBe(true);
+    expect(samePolicy([route, word], [{ ...route }, { ...word }])).toBe(true);
+  });
+
+  test('length, order, offsets and routing must all agree', () => {
+    expect(samePolicy([route], [])).toBe(false);
+    expect(samePolicy([route], [route, word])).toBe(false);
+    expect(samePolicy([route, word], [word, route])).toBe(false);
+    expect(samePolicy([route], [{ ...route, routing: false }])).toBe(false);
+    for (const change of [{ start: 1 }, { end: 20 }, { routing: false }, { routing: true }]) {
+      expect(samePolicy([route, word], [route, { ...word, ...change }])).toBe(false);
+    }
+  });
+
+  test('only the same list can agree beyond two ranges', () => {
+    const many = [route, word, { start: 50, end: 61 }];
+    expect(samePolicy(many, many)).toBe(true);
+    expect(samePolicy(many, [...many])).toBe(false);
   });
 });

@@ -11,7 +11,7 @@ import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf } from '../document';
 import { type SecretLineContext, type SecretSpan, lineSecrets } from './spans';
-import { type IndexScope, ONE_LINE_QUOTES, idContextOf, isWholeLine, walkSecretScopes } from './contexts';
+import { type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isWholeLine, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
 
 const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
@@ -206,12 +206,18 @@ export class SecretLines {
   lineContext(line: number): SecretLineContext {
     let context = this.#lineContexts.get(line);
     if (context) return context;
-    const scopes: (IndexScope | undefined)[] = this.nodesOn(line).map((node) => this.scopeOf(node));
+    const nodes = this.nodesOn(line); // completes the walk that records running values
     const running = this.#running[line];
-    if (running) scopes.push(running);
-    if (scopes.length === 0) {
+    const single = !running && nodes.length === 1 ? nodes[0] : undefined;
+    if (single) {
+      const scope = this.scopeOf(single);
+      context = scope ? contextOf(scope) : { nested: false };
+      if (scope?.continued || scope?.whole) context.whole = true;
+    } else if (!running && nodes.length === 0) {
       context = {};
     } else {
+      const scopes = nodes.map((node) => this.scopeOf(node));
+      if (running) scopes.push(running);
       const snmp = scopes.some((scope) => scope?.snmp === true);
       context = { ...(snmp ? { snmp: true } : {}), nested: scopes.some((scope) => scope?.nested === true), ...(isWholeLine(scopes) ? { whole: true } : {}) };
     }
