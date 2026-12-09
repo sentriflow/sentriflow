@@ -13,6 +13,9 @@ import { isValidVendor } from '../src';
 import * as contexts from '../src/engine/secrets/contexts';
 import { isWholeLine } from '../src/engine/secrets/contexts';
 import { SecretLines } from '../src/engine/secrets/secretIndex';
+import type { SecretLineContext } from '../src/engine/secrets/spans';
+import { readStructure } from '../src/sanitize/structure';
+import { countBuiltinWork } from './helpers/work-counter';
 import { lineContextsOf, parsedDocument } from './helpers/every-path';
 
 const ROOT = join(import.meta.dir, '..', '..', '..');
@@ -100,5 +103,81 @@ describe('the index gives every line a context', () => {
       }
     }
     expect(walked).toBeGreaterThan(1000);
+  });
+});
+
+describe('the sanitiser reads only the true flags of a line context', () => {
+  test('ordinary lines share one frozen projection and keep their own engine context', () => {
+    const lines = Array.from({ length: 80 }, (_, i) => `hostname example-${i}`);
+    const doc = parsedDocument('cisco-ios', lines.join('\n'));
+    const structure = readStructure(doc, lines, false);
+    const index = SecretLines.of(doc);
+    void index.nodes;
+    const { work, result } = countBuiltinWork(() => {
+      const projections = new Set<SecretLineContext>();
+      for (let i = 0; i < lines.length; i++) projections.add(structure.context(i));
+      return projections;
+    });
+    expect(work).toBeLessThanOrEqual(160);
+    expect(result.size).toBe(1);
+    const plain = structure.context(0);
+    expect(result.has(plain)).toBe(true);
+    expect(plain).toStrictEqual({});
+    expect(Object.isFrozen(plain)).toBe(true);
+    const contexts = new Set<SecretLineContext>();
+    for (let i = 0; i < lines.length; i++) {
+      const context = index.lineContext(i);
+      expect(context).toStrictEqual({ nested: false });
+      expect(Object.isFrozen(context)).toBe(true);
+      expect(index.lineContext(i)).toBe(context);
+      contexts.add(context);
+    }
+    expect(contexts.size).toBe(80);
+  });
+
+  test('an inactive and a live SNMP statement share a projection, unlike their header and closing brace', () => {
+    const lines = ['snmp {', '    inactive: community example-name;', '    location example-location;', '}'];
+    const doc = parsedDocument('juniper-junos', lines.join('\n'));
+    const { context } = readStructure(doc, lines, false);
+    expect(doc.inactive).toHaveLength(1);
+    expect(context(0)).toStrictEqual({ snmp: true });
+    expect(context(1)).toStrictEqual({ snmp: true, nested: true });
+    expect(Object.keys(context(1))).toEqual(['snmp', 'nested']);
+    expect(context(2)).toBe(context(1));
+    expect(Object.isFrozen(context(1))).toBe(true);
+    expect(context(3)).toStrictEqual({});
+  });
+
+  test('a running value takes precedence even on a first lookup with no starting node', () => {
+    const lines = ['<entry name="g"><authentication><pre-shared-key><key>', 'example-key', '</key></pre-shared-key></authentication></entry>'];
+    const doc = parsedDocument('paloalto-panos', lines.join('\n'));
+    const index = SecretLines.of(doc);
+    expect(index.lineContext(1)).toStrictEqual({ nested: true, whole: true });
+    expect(index.nodesOn(1)).toHaveLength(0);
+    const { context } = readStructure(doc, lines, false);
+    expect(context(1)).toStrictEqual({ nested: true, whole: true });
+    expect(context(2)).toStrictEqual({});
+  });
+
+  test('a statement starting inside a running value keeps the whole line masked', () => {
+    const lines = ['/user add name=u password=example-first\\', '    example-tail group=full'];
+    const doc = parsedDocument('mikrotik-routeros', lines.join('\n'));
+    const { context } = readStructure(doc, lines, false);
+    expect(context(1)).toStrictEqual({ nested: true, whole: true });
+    expect(SecretLines.of(doc).nodesOn(1)).toHaveLength(1);
+    expect(context(0)).toStrictEqual({});
+  });
+
+  test('mixed scopes and a whole value on a shared path give the same set or full-path projection', () => {
+    const lines = ['set system secret example-first', 'set system secret example-second'];
+    const doc = parsedDocument('juniper-junos', lines.join('\n'));
+    const index = SecretLines.of(doc);
+    expect(index.nodesOn(0).map((node) => index.scopeOf(node)?.whole)).toEqual([false, false, true]);
+    expect(index.lineContext(0)).toStrictEqual({ nested: true });
+    expect(index.lineContext(1)).toStrictEqual({ nested: true, whole: true });
+    const { context } = readStructure(doc, lines, true);
+    expect(context(0)).toStrictEqual({ nested: true });
+    expect(context(1)).toBe(context(0));
+    expect(readStructure(doc, lines, false).context(1)).toStrictEqual({ nested: true, whole: true });
   });
 });
