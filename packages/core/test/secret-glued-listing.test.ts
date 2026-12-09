@@ -211,6 +211,82 @@ describe('a listing glued without separators', () => {
     expect(result.remediation).toBe('Review remote ftp://admin:example-suffix <phash>****</phash>');
   });
 
+  const xmlAfterQuotes = [
+    {
+      name: 'a split URL keeps an opening tag needed after the quoted child is masked',
+      suffix: '-suffix <phash> password example-other@',
+      expected: 'remote ftp://admin:example-suffix <phash>****</phash>',
+    },
+    {
+      name: 'overlapping edits cannot widen a URL mask past an independent opening tag',
+      suffix: '-suffix $9$example-cipher next@192.0.2.1 <phash> $9$example-follow',
+      expected: 'remote ftp://admin:****@192.0.2.1 <phash>****</phash>',
+    },
+    {
+      name: 'a guarded opening tag leaves an independent URL repair in place',
+      suffix: '-suffix <phash> password example-other@',
+      independent: true,
+      expected: 'remote ftp://admin:example-suffix <phash>****</phash>; remote ftp://guest:****',
+    },
+  ];
+  for (const { name, suffix, expected, independent } of xmlAfterQuotes) {
+    test(name, () => {
+      const prefix = 'remote ftp://admin:example';
+      const children = [line(prefix, 1), line(suffix, 2), line('password example-child-marker', 3)];
+      const otherPrefix = 'remote ftp://guest:example';
+      const otherSuffix = '-suffix password example-second@198.51.100.4';
+      if (independent) children.push(line(otherPrefix, 4), line(otherSuffix, 5));
+      const section = line('line vty 0 4', 0, children);
+      const index = SecretIndex.of(ConfigDocument.of([section]));
+      const message = prefix + suffix + ' label "<example-child-marker>" example-guard-value</phash>' +
+        (independent ? `; ${otherPrefix}${otherSuffix}` : '');
+      const result = index.maskResult({
+        passed: false, message, remediation: `Review ${message}`, ruleId: 'T-LIST-CHILDREN',
+        nodeId: section.id, level: 'warning', loc: section.loc,
+      }, section);
+      expect(result.message).toBe(expected);
+      expect(result.remediation).toBe(`Review ${expected}`);
+    });
+  }
+
+  test.each([
+    {
+      name: 'a repair inside an XML value keeps the blob that masks an inner tag',
+      leading: '<phash>',
+      between: ' $9$example-cipher',
+      trailing: '<child> label example-guard-value</phash>',
+      expected: '<phash>****</phash>',
+    },
+    {
+      name: 'a repair keeps the blob that masks an interruption in an XML opening tag',
+      leading: '',
+      between: ' <phash junk=$9$example-cipher',
+      trailing: '<child> > label example-guard-value</phash>',
+      expected: 'remote ftp://admin:example-suffix <phash junk=**** >****</phash>',
+    },
+    {
+      name: 'a closing tag can still reach an earlier XML opening after a blob masks the nearer one',
+      leading: '<phash>example-guard-prefix ',
+      between: ' $9$example-cipher',
+      trailing: '<phash> label example-guard-value</phash>',
+      expected: '<phash>****</phash>',
+    },
+  ])('$name', ({ leading, between, trailing, expected }) => {
+    const first = 'remote ftp://admin:example';
+    const second = '-suffix';
+    const third = 'password=example-other@';
+    const children = [line(first, 1), line(second, 2), line(third, 3)];
+    const section = line('line vty 0 4', 0, children);
+    const index = SecretIndex.of(ConfigDocument.of([section]));
+    const message = leading + first + second + between + third + trailing;
+    const result = index.maskResult({
+      passed: false, message, remediation: `Review ${message}`, ruleId: 'T-LIST-CHILDREN',
+      nodeId: section.id, level: 'warning', loc: section.loc,
+    }, section);
+    expect(result.message).toBe(expected);
+    expect(result.remediation).toBe(`Review ${expected}`);
+  });
+
   test('an ENC value starting with base64 punctuation stays masked after its storage id is masked', () => {
     for (const prefix of ['+', '/']) {
       const value = `${prefix}QWxwaGExMjM0NTY3OA==`;

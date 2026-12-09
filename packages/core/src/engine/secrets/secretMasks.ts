@@ -9,8 +9,7 @@ import type { ConfigNode } from '../../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../../constants';
 import type { RuleResult } from '../../types/IRule';
 import { quotedStrings } from '../../parser/lexLine';
-import { type SecretLineContext, type SecretSpan, addLonePieces, blobSpans, isSeparatorAt, isXmlSecret, lineSecrets, mayHoldSecret, urlSpans } from './spans';
-import { XML_SECRET } from './keywords';
+import { type SecretLineContext, type SecretSpan, addLonePieces, blobSpans, isSeparatorAt, isXmlSecretName, lineSecrets, mayHoldSecret, urlSpans } from './spans';
 import { isXmlText, readContextOf, readIdContextOf } from './contexts';
 import { SECRET_MASK, maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, maskUrls, spanPieces } from './project';
 import { rememberUnmasked } from './results';
@@ -53,15 +52,6 @@ const quoteReading = (view: string): string => {
   return JSON.stringify([view.slice(first, last + 1), ...quotedStrings(view).map(({ start, end }) => view.slice(start, end))]);
 };
 
-/** Recognised XML credentials in the text passed to the message's XML reader. */
-const xmlReading = (view: string): string => {
-  const elements: string[] = [];
-  for (const m of view.matchAll(XML_SECRET)) {
-    if (isXmlSecret(m[1] ?? '', m[3] ?? '')) elements.push(m[0]);
-  }
-  return JSON.stringify(elements);
-};
-
 /** The multiplier of the rolling hash `#maskListed` finds ids by. */
 const ROLL = 0x01000193;
 
@@ -91,10 +81,14 @@ interface Listed {
   whole?: boolean;
 }
 
-interface ListingEdit {
+interface ListingRange {
   start: number;
   end: number;
+}
+
+interface ListingEdit extends ListingRange {
   text: string;
+  repair?: 'url' | 'value';
 }
 
 /** Probe a type 7 token with a word break where a following, separate listed command begins. */
@@ -129,18 +123,67 @@ const joinedType7 = (value: string, found: readonly Listed[], edges: Uint8Array)
   });
 };
 
+/** Keep raw tags and paired credential elements that earlier masks may make readable later. */
+const listingXmlRanges = (value: string): ListingRange[] => {
+  const ranges: ListingRange[] = [];
+  const opened = new Map<string, ListingRange[]>();
+  for (const tag of value.matchAll(/<[^<>]*>?/g)) {
+    const start = tag.index ?? 0;
+    const text = tag[0];
+    const range = { start, end: start + text.length };
+    ranges.push(range);
+    const marker = /^<(\/?)([A-Za-z][\w.-]{0,63})(?:\s|\/?>)/.exec(text);
+    const name = marker?.[2];
+    if (!name || !isXmlSecretName(name)) continue;
+    if (marker?.[1] === '/') {
+      if (text !== `</${name}>`) continue;
+      const same = opened.get(name);
+      const earliest = same?.[0];
+      const opening = same?.pop();
+      // A blob or quoted value can mask the nearer opener before XML is read.
+      if (earliest) earliest.end = range.end;
+      if (opening) opening.end = range.end;
+    } else if (!text.endsWith('/>')) {
+      const same = opened.get(name);
+      if (same) same.push(range);
+      else opened.set(name, [range]);
+    }
+  }
+  return ranges;
+};
+
 /** Apply source-offset masks along with the existing node edits. Unchanged parts of ids stay visible. */
-const applyListingEdits = (value: string, edits: ListingEdit[]): string => {
+const applyListingEdits = (value: string, edits: ListingEdit[], preserveTags = false): string => {
   edits.sort((a, b) => a.start - b.start || b.end - a.end);
+  const ranges = preserveTags ? listingXmlRanges(value) : [];
+  let range = 0;
   let text = '';
   let last = 0;
+  const write = (start: number, end: number, replacement: string): void => {
+    text += value.slice(last, start) + replacement;
+    last = end;
+  };
   for (let i = 0; i < edits.length; ) {
     const edit = edits[i] as ListingEdit;
     let end = edit.end;
+    let urlRepair = edit.repair === 'url';
     let j = i + 1;
-    for (; j < edits.length && (edits[j] as ListingEdit).start < end; j++) end = Math.max(end, (edits[j] as ListingEdit).end);
-    text += value.slice(last, edit.start) + (j === i + 1 ? edit.text : SECRET_MASK);
-    last = end;
+    for (; j < edits.length && (edits[j] as ListingEdit).start < end; j++) {
+      const next = edits[j] as ListingEdit;
+      end = Math.max(end, next.end);
+      urlRepair ||= next.repair === 'url';
+    }
+    while (range < ranges.length && (ranges[range] as ListingRange).end <= edit.start) range++;
+    const xml = ranges[range];
+    if (urlRepair && xml && xml.start < end) {
+      // Overlap can widen a repair into source that the existing readers need to mask a separate XML value.
+      for (let k = i; k < j; k++) {
+        const prior = edits[k] as ListingEdit;
+        if (!prior.repair) write(prior.start, prior.end, prior.text);
+      }
+    } else {
+      write(edit.start, end, j === i + 1 ? edit.text : SECRET_MASK);
+    }
     i = j;
   }
   return text + value.slice(last);
@@ -413,9 +456,9 @@ export class SecretMasks {
       edges[at.end] = (edges[at.end] as number) | 1;
       edges[at.start] = (edges[at.start] as number) | 2;
     }
-    const precise = joinedType7(value, found, edges).map(({ start, end }) => ({ start, end, text: SECRET_MASK }));
+    const precise: ListingEdit[] = joinedType7(value, found, edges).map(({ start, end }) => ({ start, end, text: SECRET_MASK, repair: 'value' }));
     for (const { start, end } of urlSpans(value)) {
-      if (edges.subarray(start, end + 1).includes(3)) precise.push({ start, end, text: SECRET_MASK });
+      if (edges.subarray(start, end + 1).includes(3)) precise.push({ start, end, text: SECRET_MASK, repair: 'url' });
     }
     for (const at of found) {
       const masked = maskedOf(at.id);
@@ -443,7 +486,7 @@ export class SecretMasks {
       // The ENC reader also accepts '+' and '/' at the start of base64. Mask just its value, keeping any tail in its id.
       const base64 = edges[s] && s < start && (value[start] === '+' || value[start] === '/') && value.slice(s - 3, s) === 'ENC';
       if (stored || edges.subarray(start, end).includes(3)) found.push({ start, end, id: '', from: start, whole: true });
-      else if (base64) precise.push({ start, end, text: SECRET_MASK });
+      else if (base64) precise.push({ start, end, text: SECRET_MASK, repair: 'value' });
     }
     found.sort((a, b) => a.start - b.start || b.end - a.end);
     const repairs = precise.length;
@@ -487,19 +530,10 @@ export class SecretMasks {
       i = j;
     }
     if (!useEdits) return text + value.slice(last);
-    const quotes = mayQuote(value, '"') || mayQuote(value, "'");
-    const xml = value.includes('</');
-    const prior = quotes || xml ? applyListingEdits(value, precise.slice(repairs)) : undefined;
-    const updated = applyListingEdits(value, precise);
-    if (prior === undefined) return updated;
-    // A delimiter inside a repaired range can also identify an independently masked value.
-    const before = maskUrls(prior);
-    const after = maskUrls(updated);
-    if (quotes && quoteReading(before) !== quoteReading(after)) return prior;
-    if (!xml) return updated;
-    if (xmlReading(before) !== xmlReading(after)) return prior;
-    // A blob can mask an inner tag and make an XML value readable on the final pass.
-    return xmlReading(maskMessage(before, NO_PIECES)) !== xmlReading(maskMessage(after, NO_PIECES)) ? prior : updated;
+    const prior = mayQuote(value, '"') || mayQuote(value, "'") ? applyListingEdits(value, precise.slice(repairs)) : undefined;
+    const updated = applyListingEdits(value, precise, value.includes('</'));
+    // A quote inside a repaired range can also delimit an independently masked value.
+    return prior !== undefined && quoteReading(maskUrls(prior)) !== quoteReading(maskUrls(updated)) ? prior : updated;
   }
 
   /** `node.id` as `maskSecretText` masks it in the node's context. */
