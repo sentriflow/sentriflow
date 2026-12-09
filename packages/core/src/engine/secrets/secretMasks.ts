@@ -132,7 +132,8 @@ const listingXmlRanges = (value: string): ListingRange[] => {
     const text = tag[0];
     const range = { start, end: start + text.length };
     ranges.push(range);
-    const marker = /^<(\/?)([A-Za-z][\w.-]{0,63})(?:\s|\/?>)/.exec(text);
+    // XML_SECRET allows a trailing slash in a whitespace-led suffix, but not directly after the name.
+    const marker = /^<(\/?)([A-Za-z][\w.-]{0,63})[\s>]/.exec(text);
     const name = marker?.[2];
     if (!name || !isXmlSecretName(name)) continue;
     if (marker?.[1] === '/') {
@@ -140,7 +141,7 @@ const listingXmlRanges = (value: string): ListingRange[] => {
       // An earlier mask can remove a nearer opener or closer before XML is read.
       const earliest = firstOpen.get(name);
       if (earliest) earliest.end = range.end;
-    } else if (!text.endsWith('/>') && !firstOpen.has(name)) {
+    } else if (!firstOpen.has(name)) {
       firstOpen.set(name, range);
     }
   }

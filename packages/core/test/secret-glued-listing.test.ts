@@ -258,6 +258,21 @@ describe('a listing glued without separators', () => {
       expected: '<phash>****</phash>',
     },
     {
+      name: 'the XML reader accepts a slash after whitespace and leaves a later URL independent',
+      leading: '<phash />',
+      between: ' $9$example-cipher',
+      trailing: '<child> label example-guard-value</phash>',
+      outsideUrl: true,
+      expected: '<phash />****</phash>; remote ftp://guest:****',
+    },
+    {
+      name: 'a slash directly after the tag name leaves the following URL independent',
+      leading: '<phash/>',
+      between: ' ',
+      trailing: ' label</phash>',
+      expected: '<phash/>remote ftp://admin:**** label</phash>',
+    },
+    {
       name: 'a repair keeps the blob that masks an interruption in an XML opening tag',
       leading: '',
       between: ' <phash junk=$9$example-cipher',
