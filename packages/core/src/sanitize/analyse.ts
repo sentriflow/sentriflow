@@ -19,7 +19,7 @@ import { claimUrlCredentials, firstTokenOf } from './patterns';
 import { isForeignPlaceholder, isKeptValue, isOwnValue } from './placeholders';
 import { identityValues, isKeptCommunity, isOptionValue, notASecretSpans, type PolicySpan } from './statements';
 import { NO_PARENTS } from './structure';
-import type { BraceBannerLine, OpaqueLine, Structure } from './structure';
+import type { BraceBannerLine, OpaqueLine, Structure, XmlCdataPart } from './structure';
 import type { SanitizeCategory } from './types';
 
 /** The category and the kind of replacement a collected value has everywhere in the file (D2.2). */
@@ -39,7 +39,23 @@ export interface Analysis {
   /** Words that stand as configuration: the first token of each statement and the word that names each value. */
   configWords: ReadonlySet<string>;
   deactivationEnd?: Structure['deactivationEnd'];
+  xmlCdata?: Structure['xmlCdata'];
 }
+
+/** CDATA is character data. Its exterior syntax can be read without interpreting the payload as markup. */
+const cdataView = (text: string, parts: readonly XmlCdataPart[]): string => {
+  let at = 0;
+  let view = '';
+  for (const part of parts) {
+    // Angles before the parser-proved end of this tag are inside its attribute quotes.
+    const inside = part.kind === 'tag-attributes'
+      ? text.slice(part.start, part.end).replace(/[<>]/g, ' ')
+      : ' '.repeat(part.end - part.start);
+    view += text.slice(at, part.start) + inside;
+    at = part.end;
+  }
+  return view + text.slice(at);
+};
 
 /**
  * Comment leaders of the supported CLIs. A line that starts with one is a comment on every platform:
@@ -421,7 +437,7 @@ export class Analyser {
       for (const [value, known] of second.#keptCanon) if (!keptCanon.has(value)) keptCanon.set(value, known);
     }
     for (const found of words) if (!others.has(found)) words.delete(found);
-    return { claims: joined, long: first.#long, canon, keptCanon, configWords: words, deactivationEnd: structure.deactivationEnd };
+    return { claims: joined, long: first.#long, canon, keptCanon, configWords: words, deactivationEnd: structure.deactivationEnd, xmlCdata: structure.xmlCdata };
   }
 
   /**
@@ -441,13 +457,17 @@ export class Analyser {
       return;
     }
     this.#statementLine = false;
-    let line = this.#analyse(i, text, directiveEnd, classicAuth);
+    const cdata = this.#structure.xmlCdata?.get(i);
+    const visible = cdata ? cdataView(text, cdata) : text;
+    if (cdata) this.#collectCdata(i, text, cdata, word);
+    let line = this.#analyse(i, visible, directiveEnd, classicAuth, cdata);
+    if (cdata) line = new LineClaims(text, line.list);
     this.#rememberHeld();
     // only a statement makes a word a configuration word: a banner line or a comment does not
     const statement = this.#statementLine;
     // A deactivation marker is syntax at its source range only. The same spelling can be a value elsewhere.
     if (statement && directiveEnd === undefined) {
-      const first = firstTokenOf(text);
+      const first = firstTokenOf(visible);
       word(first);
       // in set form every line starts alike: the top of the path is the configuration word
       if (SET_WORDS.has(first)) word(this.#words(text)[1]?.word ?? first);
@@ -469,7 +489,30 @@ export class Analyser {
       this.#policy = policy;
       this.#rememberAdditionalText(text, line.list, first);
     }
+    if (cdata) for (const part of cdata) {
+      if (part.kind === 'payload') line.add(part.start, part.end, 'secret', 'kept-plain');
+    }
     if (line.list.length > 0) this.#claims[i] = line.list;
+  }
+
+  /** Retains the ordinary aliases of complete claims inside the proved payload. */
+  #collectCdata(i: number, text: string, parts: readonly XmlCdataPart[], word: (text: string) => void): void {
+    if (!parts.some((part) => part.kind === 'payload')) return;
+    const claims = new LineClaims(text);
+    const scope = this.#structure.context(i);
+    const comment = isComment(text);
+    const kept = this.#keptQuotes.length;
+    this.#closes = 0;
+    this.#nested = scope.nested === true;
+    this.#statement(claims, text, this.#structure.parents.get(i) ?? NO_PARENTS, scope.snmp === true, scope.whole === true, comment);
+    this.#keptQuotes.length = kept;
+    this.#rememberHeld();
+    if (!comment && parts.some((part) => part.kind === 'payload' && part.start === 0)) word(firstTokenOf(text));
+    for (const claim of claims.list) {
+      if (parts.some((part) => part.kind === 'payload' && part.start <= claim.start && claim.end <= part.end)) {
+        this.#rememberClaim(text, claim);
+      }
+    }
   }
 
   /** A command-shaped tail inside an earlier value or body has no statement boundary of its own. */
@@ -559,9 +602,10 @@ export class Analyser {
     return this.#open === other.#open && this.#carry === other.#carry && samePolicy(this.#policy, other.#policy);
   }
 
-  #analyse(i: number, text: string, directiveEnd?: number, classicAuth?: ClassicSrosAuthSlot): LineClaims {
+  #analyse(i: number, text: string, directiveEnd?: number, classicAuth?: ClassicSrosAuthSlot, cdata?: readonly XmlCdataPart[]): LineClaims {
     const claims = new LineClaims(text);
     if (directiveEnd !== undefined) claims.protect(0, directiveEnd);
+    if (cdata) for (const part of cdata) if (part.kind !== 'tag-attributes') claims.protect(part.start, part.end);
     const xmlBanners = this.#structure.xmlBanners?.get(i);
     this.#closes = 0;
     if (this.#carry) {
@@ -632,11 +676,12 @@ export class Analyser {
     const head = to < text.length ? text.slice(0, to) : text;
     const parents = this.#structure.parents.get(i) ?? NO_PARENTS;
     const scope = this.#structure.context(i);
+    const whole = !cdata && scope.whole === true;
     this.#nested = scope.nested === true;
     if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true, xmlBanners, i)) {
       // a line the index reads as all part of a secret value gives up every word, also after the value's
       // close: each word no claim has touched that holds a letter or a digit (the close and a `;` stay)
-      for (const token of scope.whole ? this.#words(head) : []) {
+      for (const token of whole ? this.#words(head) : []) {
         const value = tokenValue(head, token.start, token.end);
         if (!value || claims.list.some((c) => c.start < token.end && token.start < c.end) || !/[\p{L}\p{N}]/u.test(head.slice(value[0], value[1]))) continue;
         this.#secret(claims, head, value[0], value[1], 'value', false);
@@ -664,7 +709,7 @@ export class Analyser {
     const previous = this.#texts[i - 1] ?? '';
     const wrapped = scope.whole && this.#vendorId === 'mikrotik-routeros' && /[ \t]\\$/.test(previous) && openQuoteAt(previous) < 0 && /^\s*[a-z][\w-]*=/i.test(head);
     const brace = this.#structure.braceBanners?.get(i);
-    this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true && !wrapped, comment, '', xmlBanners, 0, brace?.ambiguous ? undefined : brace);
+    this.#statement(claims, head, parents, scope.snmp === true, whole && !wrapped, comment, '', xmlBanners, 0, brace?.ambiguous ? undefined : brace);
     if (!comment && !scope.whole && classicAuth?.source === head) {
       const { start, end } = classicAuth;
       // The raw slot is a credential even when the value spells a keyword or a key number.

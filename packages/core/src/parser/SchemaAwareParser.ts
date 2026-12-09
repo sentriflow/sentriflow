@@ -194,6 +194,8 @@ const xmlPasswordBodies = new WeakMap<readonly ConfigNode[], {
   startLine: number;
   ranges: readonly XmlPasswordBodyRange[];
 }>();
+type XmlPasswordTags = readonly [openName: number, closeName: number, closeEnd: number];
+const xmlPasswordTags = new WeakMap<XmlPasswordBodyRange, XmlPasswordTags>();
 
 /**
  * Absolute UTF-16 bounds of complete multiline PAN-OS password bodies directly under `config`.
@@ -209,6 +211,9 @@ export function xmlPasswordBodyRangesOf(
   const known = xmlPasswordBodies.get(roots);
   return known?.text === text && known.startLine === startLine ? known.ranges : undefined;
 }
+
+/** The raw tag boundaries of a proved CDATA body. @internal */
+export const xmlPasswordTagsOf = (range: XmlPasswordBodyRange): XmlPasswordTags | undefined => xmlPasswordTags.get(range);
 
 /** The section each deactivated statement (getInactive()) was written in; none for one at the top level. */
 const inactiveSections = new WeakMap<ConfigNode, ConfigNode>();
@@ -507,10 +512,12 @@ export class SchemaAwareParser {
     let bodies: XmlPasswordBodyRange[] | undefined;
     const bodyCapture: XmlBodyCapture | undefined = this.vendor.id === 'paloalto-panos' ? {
       select: (name, parent) => name === 'password' && parent === 'config',
-      add: (element, kind, start, end) => {
+      add: (element, kind, start, end, openName, closeName, closeEnd) => {
         // Keep only bodies with text past the line of the opening tag's end.
         if ((element.textEndLine ?? -1) > (element.tagEndLine ?? element.line)) {
-          (bodies ??= []).push(Object.freeze({ kind, start, end }));
+          const range = Object.freeze({ kind, start, end });
+          (bodies ??= []).push(range);
+          if (kind === 'cdata') xmlPasswordTags.set(range, Object.freeze([openName, closeName, closeEnd] as const));
         }
       },
     } : undefined;

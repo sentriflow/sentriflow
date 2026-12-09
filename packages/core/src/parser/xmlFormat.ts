@@ -160,7 +160,8 @@ export interface XmlTextCapture {
  */
 export interface XmlBodyCapture {
   select: (name: string, parent: string | undefined) => boolean;
-  add: (element: XmlElement, kind: 'text' | 'cdata', start: number, end: number) => void;
+  /** The tag offsets start at the raw names and end after the closing tag. */
+  add: (element: XmlElement, kind: 'text' | 'cdata', start: number, end: number, openName: number, closeName: number, closeEnd: number) => void;
 }
 
 interface Frame {
@@ -168,6 +169,8 @@ interface Frame {
   textStart?: number;
   /** Offset immediately after a start tag selected for raw body capture. */
   bodyStart?: number;
+  /** Start of the element name of the opening tag selected for body capture. */
+  bodyOpenName?: number;
   /** End of the CDATA payload if it starts immediately after that start tag. */
   cdataEnd?: number;
   element: XmlElement;
@@ -311,14 +314,15 @@ export function parseXml(text: string, capture?: XmlTextCapture, bodyCapture?: X
           if ((banner || bodyStart !== undefined) && text.startsWith(name, lt + 2) &&
               /^[\t\r\n ]*$/.test(text.slice(lt + 2 + name.length, end))) {
             if (capture && banner) capture.add(line, pos - lineStart, lt - lineStart);
-            if (bodyCapture && bodyStart !== undefined) {
+            const openName = top.bodyOpenName;
+            if (bodyCapture && bodyStart !== undefined && openName !== undefined) {
               const cdataEnd = top.cdataEnd;
               // Adjacent bounds exclude children, comments, and mixed or repeated bodies.
               if (cdataEnd !== undefined) {
                 const start = bodyStart + CDATA_OPEN.length;
-                if (cdataEnd > start && cdataEnd + CDATA_CLOSE.length === lt) bodyCapture.add(top.element, 'cdata', start, cdataEnd);
+                if (cdataEnd > start && cdataEnd + CDATA_CLOSE.length === lt) bodyCapture.add(top.element, 'cdata', start, cdataEnd, openName, lt + 2, end + 1);
               } else if (bodyStart === pos && lt > pos) {
-                bodyCapture.add(top.element, 'text', pos, lt);
+                bodyCapture.add(top.element, 'text', pos, lt, openName, lt + 2, end + 1);
               }
             }
           }
@@ -369,6 +373,7 @@ export function parseXml(text: string, capture?: XmlTextCapture, bodyCapture?: X
       }
       if (bodyCapture && !deep && tag.error === undefined && bodyCapture.select(element.name, parent?.element.name)) {
         frame.bodyStart = tag.end;
+        frame.bodyOpenName = lt + 1;
       }
       stack.push(frame);
       openCount.set(element.name, (openCount.get(element.name) ?? 0) + 1);
