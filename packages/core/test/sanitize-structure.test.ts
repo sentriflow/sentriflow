@@ -332,6 +332,28 @@ describe('Junos detached statements in a whole secret value', () => {
       expect(replay.spans).toEqual([]);
     });
 
+    test(`preserves the separator after parser-stripped controls (keepText=${keepText})`, () => {
+      for (const [separator, value] of [
+        ['\u000b\u00a0', K1],
+        ['\u000c\u00a0', K1],
+        ['\u000b\u0001\u00a0', K1],
+        ['\u000b\u00a0', `\u0001${K1}`],
+      ] as const) {
+        const wrap = (body: string): string =>
+          ['system {', '    secret {', `        inactive:${separator}${body};`, '    }', '}'].join('\n');
+        const input = wrap(value);
+        expectDetached(input, K1, [0, 1]);
+        const result = sanitizeConfig(input, { vendorId, keepText });
+        expect(result.text).toBe(wrap('sfsecret-1'));
+        const start = 17 + separator.length;
+        expect(result.spans).toEqual([{ line: 2, start, end: start + 10, category: 'secret' }]);
+        expectDetached(result.text, 'sfsecret-1', [0, 1]);
+        const replay = sanitizeConfig(result.text, { vendorId, keepText });
+        expect(replay.text).toBe(result.text);
+        expect(replay.spans).toEqual([]);
+      }
+    });
+
     test(`preserves only the source-owned detached marker when its value repeats (keepText=${keepText})`, () => {
       const wrap = (value: string, reference: string): string =>
         ['system {', '    secret {', `        inactive: ${value};`, '    }', `    reference ${reference};`, '}'].join('\n');

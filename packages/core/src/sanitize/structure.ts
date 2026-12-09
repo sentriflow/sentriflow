@@ -9,7 +9,7 @@ import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
 import { braceBannerBody, braceBannerContinuation } from '../parser/freeText';
 import type { FreeTextBlock } from '../parser/freeText';
-import { hasControlChar } from '../parser/controlChars';
+import { hasControlChar, isControlChar } from '../parser/controlChars';
 import type { Span } from './found';
 import { isBlankAt } from './line-text';
 import { isKeptName } from './names';
@@ -105,7 +105,7 @@ export interface Structure {
    * counts as inside one when it is indented (`SecretLineContext.nested`).
    */
   context: (line: number) => SecretLineContext;
-  /** End of the raw deactivation prefix, including its indentation and one required separator. */
+  /** End of the raw deactivation prefix, including its indentation and first parser-visible separator. */
   deactivationEnd?: (line: number) => number | undefined;
   opaque: Map<number, OpaqueLine>;
   /** Bare text ranges located by the XML document reader, when scoped banner fields exist. */
@@ -186,7 +186,12 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
   if (braceVendor === 'juniper-junos' && doc.inactive.length > 0) {
     structure.deactivationEnd = (line) => {
       const marker = index.deactivationMarker(line);
-      return marker ? marker[1] + 1 : undefined;
+      const raw = texts[line];
+      if (!marker || raw === undefined) return undefined;
+      // The brace parser removes these controls before recognising the directive.
+      let end = marker[1];
+      while (isControlChar(raw.charCodeAt(end))) end++;
+      return /\s/.test(raw.charAt(end)) ? end + 1 : undefined;
     };
   }
   let braceBanners: Map<number, BraceBannerLine> | undefined;
