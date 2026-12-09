@@ -97,6 +97,16 @@ describe('the work of building the secret index', () => {
     }
   });
 
+  test('a section header in SNMP is read with no secret hint', () => {
+    // `set name <v>` holds a value in SNMP only, and has no secret hint: the statement cut from its own line
+    // belongs to that value
+    const doc = parsedDocument('juniper-junos', 'snmp {\n    set name example-c1 { authorization read-only; }\n}\n');
+    const lines = SecretLines.of(doc);
+    const child = lines.nodes.find((node) => node.id.startsWith('authorization'));
+    expect(child?.loc?.startLine).toBe(1);
+    expect(child && lines.scopeOf(child)).toMatchObject({ snmp: true, whole: true });
+  });
+
   test('nested routing-policy communities are read in time linear in their lines', () => {
     const doc = parsedDocument('juniper-junos', nestedCommunities(50, 200));
     // none is an SNMP community: the member lines keep no SNMP context
