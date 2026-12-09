@@ -122,6 +122,223 @@ describe('the line that closes a block comment', () => {
   }
 });
 
+describe('bounded kept configuration text', () => {
+  const check = (vendorId: string, text: string, keepText: boolean, expected: string) => {
+    const options = { vendorId, keepText };
+    const result = sanitizeConfig(text, options);
+    expect(result.text).toBe(expected);
+    const again = sanitizeConfig(result.text, options);
+    expect(again.text).toBe(result.text);
+    expect(again.spans).toEqual([]);
+    return result.spans;
+  };
+
+  test('RouterOS scopes a kept login note to its setting', () => {
+    const config = (body: string, prefix: string) => `${prefix}note="${body}" show-at-login=yes`;
+    for (const prefix of ['/system note set ', '/system note\r\nset ', '/system note\r\nset show-at-cli-login=no \\\r\n    ']) {
+      for (const keepText of [false, true]) {
+        const before = config(`Welcome password ${K1}`, prefix);
+        const after = config(keepText ? 'Welcome password sfsecret-1' : 'sftext-1', prefix);
+        const spans = check('mikrotik-routeros', before, keepText, after);
+        const line = prefix.split('\r\n').length - 1;
+        const mark = keepText ? 'sfsecret-1' : 'sftext-1';
+        const start = (after.split('\r\n')[line] ?? '').indexOf(mark);
+        expect(spans).toEqual([{ line, start, end: start + mark.length, category: keepText ? 'secret' : 'text' }]);
+      }
+    }
+  });
+
+  test('RouterOS uses the actual end of a complete escaped note value', () => {
+    const body = String.raw`Welcome \"visitor\"\npassword `;
+    const setting = (menu: string, value: string) => `${menu} set note="${value}" show-at-login=yes`;
+    const note = setting('/system note', `${body}${K1}`);
+    check('mikrotik-routeros', note, true, setting('/system note', `${body}sfsecret-1`));
+    expect(sanitised('mikrotik-routeros', note, false)).toBe('/system note set note=sftext-1" show-at-login=yes');
+    const other = setting('/system identity', `${body}${K1}`);
+    check('mikrotik-routeros', other, true, other);
+
+    const physicalWrap = (first: string, last: string) => `/system note set note="${first}\\\n    ${last}" show-at-login=yes`;
+    const open = physicalWrap(`Welcome password ${K1}`, 'visitor');
+    check('mikrotik-routeros', open, true, open);
+    check('mikrotik-routeros', open, false, physicalWrap('sftext-1', 'sftext-2'));
+  });
+
+  test('a RouterOS login-note setting cannot cross an adjacent command separator', () => {
+    const other = `note="Welcome password ${K1}" show-at-login=yes`;
+    for (const tail of [`set ${other}`, `set show-at-cli-login=no \\\n    ${other}`]) {
+      const input = `/system note set show-at-login=yes;/system identity ${tail}`;
+      check('mikrotik-routeros', input, true, input);
+    }
+  });
+
+  test('a kept quoted description still masks an embedded credential', () => {
+    const config = (body: string) => `interfaces { ge-0/0/0 { description "${body}"; mtu 1500; } }`;
+    for (const keepText of [false, true]) {
+      const before = config(`Welcome password ${K1}`);
+      const mark = keepText ? 'sfsecret-1' : 'sftext-1';
+      const after = config(keepText ? `Welcome password ${mark}` : mark);
+      const spans = check('juniper-junos', before, keepText, after);
+      const start = after.indexOf(mark);
+      expect(spans).toEqual([{ line: 0, start, end: start + mark.length, category: keepText ? 'secret' : 'text' }]);
+    }
+  });
+
+  test('a quoted description and a keyword after its close are read independently', () => {
+    const key = 'example-z8w5r4k';
+    const config = (body: string, secret: string) => `description "${body}"; authentication-key ${secret};`;
+    const before = config(`Welcome password ${K1}`, key);
+    check('juniper-junos', before, false, config('sftext-1', 'sfsecret-1'));
+    check('juniper-junos', before, true, config('Welcome password sfsecret-1', 'sfsecret-2'));
+  });
+
+  test('a word in a kept description does not prevent masking a matching configured key', () => {
+    const config = (key: string, description: string, echo: string) => [
+      'interfaces {',
+      '    ge-0/0/0 {',
+      `        authentication-key "${key}";`,
+      `        description "Welcome ${description}";`,
+      `        description "Reference ${echo}";`,
+      '    }',
+      '}',
+    ].join('\n');
+    const before = config('password', `password ${K1}`, 'password');
+    check('juniper-junos', before, true, config('sfsecret-1', 'sfsecret-1 sfsecret-2', 'sfsecret-1'));
+  });
+
+  test('a kept description preserves the hostname’s canonical category and case-insensitive references', () => {
+    const host = 'example-device';
+    const setting = (value: string) => `set system host-name ${value}`;
+    const prose = (value: string) => `set interfaces ge-0/0/0 description "Operator's password ${value}"`;
+    const reference = (value: string) => `set interfaces ge-0/0/1 description "Reference ${value}"`;
+    const mark = 'sfhost-1';
+    for (const hostnameFirst of [false, true]) {
+      for (const spelling of [host, host.toUpperCase()]) {
+        const arrange = (a: string, b: string, c: string): string[] => hostnameFirst ? [b, a, c] : [a, b, c];
+        const before = arrange(prose(spelling), setting(host), reference('Example-Device'));
+        const after = arrange(prose(mark), setting(mark), reference(mark));
+        const spans = check('juniper-junos', before.join('\n'), true, after.join('\n'));
+        expect(spans).toEqual(after.map((text, line) => {
+          const start = text.indexOf(mark);
+          return { line, start, end: start + mark.length, category: 'name' };
+        }));
+      }
+    }
+  });
+
+  test('a kept description does not split a configured key from its unpadded echo', () => {
+    const config = (prose: string, key: string) => [
+      `description "Operator password ${prose}";`,
+      `authentication-key "${key}";`,
+      `description "Reference ${prose}";`,
+    ].join('\n');
+    const spans = check('juniper-junos', config(K1, `${K1}==`), true, config('sfsecret-1', 'sfsecret-1'));
+    expect(spans).toEqual([
+      { line: 0, start: 31, end: 41, category: 'secret' },
+      { line: 1, start: 20, end: 30, category: 'secret' },
+      { line: 2, start: 23, end: 33, category: 'secret' },
+    ]);
+  });
+
+  test('a kept credential preserves the domain label in a typed hostname and its reference', () => {
+    const config = (credential: string, host: string, reference: string) => [
+      `set interfaces ge-0/0/0 description "Operator's password ${credential}"`,
+      `set system host-name ${host}`,
+      `set interfaces ge-0/0/1 description "Reference ${reference}"`,
+      `set interfaces ge-0/0/2 description "Credential reference ${credential}"`,
+    ].join('\n');
+    const before = config('edge-label', 'edge-label.origin.lan', 'EDGE-LABEL.ORIGIN.LAN');
+    const host = 'sfhost-1.d1.example.net';
+    const spans = check('juniper-junos', before, true, config('sfsecret-1', host, host));
+    expect(spans).toEqual([
+      { line: 0, start: 57, end: 67, category: 'secret' },
+      { line: 1, start: 21, end: 44, category: 'name' },
+      { line: 2, start: 47, end: 70, category: 'name' },
+      { line: 3, start: 58, end: 68, category: 'secret' },
+    ]);
+  });
+
+  test('a kept credential preserves the structured rendering of an equal email address', () => {
+    const config = (credential: string, account: string) => [
+      `set interfaces ge-0/0/0 description "Operator's password ${credential}"`,
+      `set interfaces ge-0/0/1 description "Contact ${account}"`,
+    ].join('\n');
+    const address = 'operator@origin.lan';
+    const spans = check('juniper-junos', config(address, address), true, config('sfsecret-1', 'sfuser-1@example.net'));
+    expect(spans).toEqual([
+      { line: 0, start: 57, end: 67, category: 'secret' },
+      { line: 1, start: 45, end: 65, category: 'account' },
+    ]);
+  });
+
+  test('kept credentials use a stable secret placeholder alongside domain placeholders', () => {
+    const description = (value: string) => `description "Operator password ${value}";`;
+    const hostname = (value: string) => `host-name ${value};`;
+    const authenticationKey = (value: string) => `authentication-key "${value}";`;
+    const reference = (value: string) => `description "Reference ${value}";`;
+    const original = 'origin-example.lan';
+    const generated = 'd1.example.net';
+    const input = [description(original), hostname(original), authenticationKey(K1), reference(original.toUpperCase()), description(original)].join('\n');
+    const expected = [description('sfsecret-1'), hostname(generated), authenticationKey('sfsecret-2'), reference(generated), description('sfsecret-1')].join('\n');
+    const first = check('juniper-junos', input, true, expected);
+    expect(first).toEqual([
+      { line: 0, start: 31, end: 41, category: 'secret' },
+      { line: 1, start: 10, end: 24, category: 'name' },
+      { line: 2, start: 20, end: 30, category: 'secret' },
+      { line: 3, start: 23, end: 37, category: 'name' },
+      { line: 4, start: 31, end: 41, category: 'secret' },
+    ]);
+    const raw = [description(generated), hostname(generated), authenticationKey(K1)].join('\n');
+    const masked = [description('sfsecret-1'), hostname('sfsecret-1'), authenticationKey('sfsecret-2')].join('\n');
+    const spans = check('juniper-junos', raw, true, masked);
+    expect(spans).toEqual([
+      { line: 0, start: 31, end: 41, category: 'secret' },
+      { line: 1, start: 10, end: 20, category: 'secret' },
+      { line: 2, start: 20, end: 30, category: 'secret' },
+    ]);
+    check('juniper-junos', description(generated), true, description('sfsecret-1'));
+
+    const keyFirst = [hostname(generated), authenticationKey(generated), description(generated)].join('\n');
+    const keyExpected = [hostname('sfsecret-1'), authenticationKey('sfsecret-1'), description('sfsecret-1')].join('\n');
+    const keySpans = check('juniper-junos', keyFirst, true, keyExpected);
+    expect(keySpans).toEqual([
+      { line: 0, start: 10, end: 20, category: 'secret' },
+      { line: 1, start: 20, end: 30, category: 'secret' },
+      { line: 2, start: 31, end: 41, category: 'secret' },
+    ]);
+  });
+
+  test('a kept SNMP location uses its opener’s scope through the quote close', () => {
+    const config = (first: string, last: string) => `snmp {\r\n    location "${first}\r\n    ${last}";\r\n}`;
+    const before = config('rack', `community ${K1}`);
+    check('juniper-junos', before, false, config('sftext-1', 'sftext-2'));
+    const spans = check('juniper-junos', before, true, config('rack', 'community sfcommunity-1'));
+    expect(spans).toEqual([{ line: 2, start: 14, end: 27, category: 'snmp-community' }]);
+    const defaults = config('rack', 'community public');
+    check('juniper-junos', defaults, true, defaults);
+    const privateDefault = config('rack', 'community private');
+    check('juniper-junos', privateDefault, true, privateDefault);
+    const other = before.replace('snmp {', 'system {');
+    check('juniper-junos', other, true, other);
+
+    const tail = (last: string, secret: string) => config('rack', last).replace('";', `"; authentication-key ${secret};`);
+    const key = 'example-z8w5r4k';
+    const tailSpans = check('juniper-junos', tail(`community ${K1}`, key), true, tail('community sfcommunity-1', 'sfsecret-1'));
+    expect(tailSpans).toEqual([
+      { line: 2, start: 14, end: 27, category: 'snmp-community' },
+      { line: 2, start: 49, end: 59, category: 'secret' },
+    ]);
+  });
+
+  test('a kept SNMP closing slice preserves the category of its matching statement tail', () => {
+    const config = (value: string) => `snmp {\n    location "rack\n    community ${value}"; authentication-key ${value};\n}`;
+    const spans = check('juniper-junos', config(K1), true, config('sfsecret-1'));
+    expect(spans).toEqual([
+      { line: 2, start: 14, end: 24, category: 'secret' },
+      { line: 2, start: 46, end: 56, category: 'secret' },
+    ]);
+  });
+});
+
 describe('scoped management login banners', () => {
   const message = `Welcome &amp; monitoring password ${K1}`;
   const header = 'Notice secret example-z8w5r4k';

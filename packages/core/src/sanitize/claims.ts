@@ -6,8 +6,9 @@ import type { SanitizeCategory } from './types';
 /**
  * How the replacement of a claim is made: a plain `sf...-N` value, a structured secret that keeps its
  * scheme, a domain name, an e-mail address, a mapped address, or one line of a block body.
+ * `kept-plain` identifies a plain credential found by the additional kept-text read.
  */
-export type How = 'plain' | 'blob' | 'domain' | 'email' | 'ipv4' | 'ipv6' | 'mac' | 'hex' | 'base64';
+export type How = 'plain' | 'kept-plain' | 'blob' | 'domain' | 'email' | 'ipv4' | 'ipv6' | 'mac' | 'hex' | 'base64';
 
 export interface Claim {
   start: number;
@@ -19,6 +20,7 @@ export interface Claim {
 /** A claim cut by an earlier one is replaced as plain text; a cut address or body line is not one any more. */
 const CUT: Readonly<Record<How, How | undefined>> = {
   plain: 'plain',
+  'kept-plain': 'kept-plain',
   blob: 'plain',
   domain: 'plain',
   email: 'plain',

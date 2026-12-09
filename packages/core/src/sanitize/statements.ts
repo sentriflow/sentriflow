@@ -38,6 +38,8 @@ export interface IdentityOptions {
   continues?: string;
   /** Actual XML banner fields on this line, in columns of the raw text passed in here. */
   xmlBanners?: readonly Span[];
+  /** Receives a complete quoted free-text value that is kept but still read for secrets. */
+  readQuotedText?: (span: Span) => void;
 }
 
 /**
@@ -225,6 +227,10 @@ interface Statement {
   words: readonly string[];
   /** Words of each parent, outermost first. */
   parents: readonly (readonly string[])[];
+  /** Only RouterOS or an unknown vendor can supply a login-note range. */
+  readNote?: (span: Span) => void;
+  /** Raw parent of a RouterOS setting, before token punctuation is discarded. */
+  noteParent?: string;
 }
 
 interface IdentityRow {
@@ -516,6 +522,12 @@ const setting = (s: Statement, name: string, kind: FoundKind, from = 0): FoundVa
   return [];
 };
 
+const readQuoted = (line: string, at: number, read: (span: Span) => void): void => {
+  if (line[at] !== '"') return;
+  const end = closingQuoteAt(line, at + 1);
+  if (end > at + 1) read({ start: at + 1, end });
+};
+
 /** The text of a one-line XML element `<tag>text</tag>` that starts the line. */
 const xmlElement = (s: Statement, tag: string, kind: FoundKind): FoundValue[] => {
   const open = `<${tag}>`;
@@ -568,6 +580,28 @@ const routeros =
     return m.menu === menu && s.words[m.at] === command ? setting(s, name, kind, m.at + 1) : [];
   };
 
+const isNoteCommand = (s: Statement): boolean => {
+  const { menu, at } = routerosMenu(s);
+  return s.words[0] === '/system/note/set' || ((menu === '/system note' || menu === '/system/note') && s.words[at] === 'set');
+};
+
+const noteSetting = (s: Statement): FoundValue[] => {
+  const found = setting(s, 'note', 'text');
+  const range = found[0];
+  if (!range || !s.readNote) return found;
+  const opener = s.line[range.start - 1] === '"' ? range.start - 1 : range.start;
+  const separator = s.line.indexOf(';');
+  if (separator >= 0 && separator < opener) return found;
+
+  // A wrapped setting is inside the command that ends with a separate backslash.
+  const above = s.parents.at(-1);
+  if (isNoteCommand(s) || (s.words[0]?.includes('=') && above?.at(-1) === '\\' && s.noteParent !== undefined && !s.noteParent.includes(';') &&
+      isNoteCommand({ ...s, words: above, parents: s.parents.slice(0, -1) }))) {
+    readQuoted(s.line, opener, s.readNote);
+  }
+  return found;
+};
+
 /** The nearest parent holds SNMP system contact and location. */
 const isSnmpSection = (s: Statement): boolean => parentIs(s, 1, 'snmp') || parentIs(s, 1, 'system') || parentIs(s, 1, 'snmp-system');
 
@@ -580,7 +614,7 @@ const ALL = 'all' as const;
 const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonly IdentityRow[] => [
   // Free text everywhere (D3 rule 4)
   { vendors: ALL, find: (s) => setting(s, 'comment', 'text') },
-  { vendors: ALL, find: (s) => setting(s, 'note', 'text') },
+  { vendors: ALL, find: noteSetting },
   { vendors: ALL, find: (s) => xmlElement(s, 'description', 'text') },
   { vendors: ALL, find: (s) => xmlElement(s, 'comment', 'text') },
   { vendors: ALL, find: textAfter('snmp-server', 'contact') },
@@ -941,13 +975,17 @@ const statementsOf = (line: string, all: readonly Token[], parents: Words, insid
 
 /** Identity and free-text values of one line (D3 rules 3 and 4, D8). `vendorId` undefined applies every platform's rows. */
 export const identityValues = (line: string, vendorId: string | undefined, options: IdentityOptions): FoundValue[] => {
-  const { continues, xmlBanners } = options;
+  const { continues, xmlBanners, readQuotedText } = options;
   const finish = (values: FoundValue[]): FoundValue[] => {
     if (xmlBanners) for (const span of xmlBanners) if (span.end <= line.length) values.push(value(span, 'banner'));
     return ordered(values);
   };
   if (continues) {
-    const spans = readAfter(continues, line, (text) => identityValues(text, vendorId, { ...options, continues: '', xmlBanners: undefined }));
+    const offset = continues.length;
+    const read = readQuotedText && (({ start, end }: Span) => {
+      if (start >= offset) readQuotedText({ start: start - offset, end: end - offset });
+    });
+    const spans = readAfter(continues, line, (text) => identityValues(text, vendorId, { ...options, continues: '', xmlBanners: undefined, readQuotedText: read }));
     return xmlBanners ? finish(spans) : spans;
   }
   const settleAll = (values: readonly FoundValue[]): FoundValue[] =>
@@ -963,6 +1001,7 @@ export const identityValues = (line: string, vendorId: string | undefined, optio
   const all = words(line);
   const parents = (options.parents ?? []).map((p) => words(p).map((t) => t.word));
   const found: FoundValue[] = [];
+  const readNote = vendorId === undefined || vendorId === 'mikrotik-routeros' ? readQuotedText : undefined;
   let lookForMotd = vendorId === undefined || vendorId === 'nokia-sros';
   for (const part of statementsOf(line, all, parents)) {
     // the first free-text word that has a value after it: what follows it is text, not statements
@@ -975,7 +1014,8 @@ export const identityValues = (line: string, vendorId: string | undefined, optio
       }
     }
     const words = (textAt < 0 ? part.all : part.all.slice(0, textAt)).map((t) => t.word);
-    const s: Statement = { line, all: part.all, words, parents: part.parents };
+    const noteParent = readNote && part.parents === parents ? options.parents?.at(-1) : undefined;
+    const s: Statement = { line, all: part.all, words, parents: part.parents, readNote, noteParent };
     if (lookForMotd) {
       const motd = srosMotd(s);
       if (motd) {
@@ -985,7 +1025,11 @@ export const identityValues = (line: string, vendorId: string | undefined, optio
         if (escaped < 0 || escaped >= motd.end || srosMotdTailIsBounded(line.slice(motd.end + 1), part.parents)) found.push(motd);
       }
     }
-    if (textAt >= 0) found.push(...restFrom(s, textAt + 1));
+    if (textAt >= 0) {
+      found.push(...restFrom(s, textAt + 1));
+      const body = part.all[textAt + 1];
+      if (readQuotedText && body && part.all[textAt]?.word === 'description') readQuoted(line, body.start, readQuotedText);
+    }
     for (const row of IDENTITY_STATEMENTS) {
       if (row.vendors !== ALL && row.always !== true && vendorId !== undefined && !row.vendors.includes(vendorId)) continue;
       found.push(...row.find(s));
