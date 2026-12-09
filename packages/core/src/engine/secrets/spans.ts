@@ -506,11 +506,17 @@ const positionalValue = (tokens: readonly Token[]): number => {
   return -1;
 };
 
-/** A statement that is only a secret keyword (`secret`, `community` in SNMP), whose value sits below it. */
-export const isBareKeyword = (text: string, snmp: boolean): boolean => {
-  const tokens = tokenize(text);
-  const word = tokens[0]?.word ?? '';
-  return tokens.length === 1 && (isKeyword(word) || word === 'key' || (snmp && word === 'community'));
+/**
+ * The words of a section header (`tokenize`) as `isBareKeyword` reads them: none for one without a secret hint
+ * outside SNMP, since every secret keyword, `key` and `community` hold one. A quote or a character outside ASCII
+ * may hide a hint from the text (`pa"ss"word`, a Kelvin sign before `ey`), so such a header is split anyway.
+ */
+export const headerWords = (text: string, snmp: boolean): Token[] => (snmp || SECRET_HINT.test(text) || /["'\x80-\uffff]/.test(text) ? tokenize(text) : []);
+
+/** A statement that is only a secret keyword (`secret`, `community` in SNMP), whose value sits below it; `words`: its `headerWords`. */
+export const isBareKeyword = (text: string, snmp: boolean, words = headerWords(text, snmp)): boolean => {
+  const word = words[0]?.word ?? '';
+  return words.length === 1 && (isKeyword(word) || word === 'key' || (snmp && word === 'community'));
 };
 
 /** A word that is no keyword, type, marker or skip word: read as a value after a policy word (`valueAfter`). */
@@ -558,10 +564,11 @@ export interface ValueStart {
  * Every secret value of a line, in line order: the value of each secret
  * keyword (`snmp-server user U auth sha <v> priv aes <v>` has two).
  */
-export const findValues = (line: string, context: SecretLineContext, firstOnly = false, everyQuote = false): { tokens: Token[]; values: ValueStart[] } => {
+export const findValues = (line: string, context: SecretLineContext, firstOnly = false, everyQuote = false, read?: Token[]): { tokens: Token[]; values: ValueStart[] } => {
   const none = { tokens: [], values: [] };
   if (context.snmp !== true && !SECRET_HINT.test(line)) return none;
-  const tokens = everyQuote ? tokenizeOpeningEveryQuote(line) : tokenize(line);
+  // `read`: the line already split by `tokenize`
+  const tokens = read ?? (everyQuote ? tokenizeOpeningEveryQuote(line) : tokenize(line));
   if (tokens.length === 0) return none;
   const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], was: [], rest: false, before: -1, access: false };
   const values: ValueStart[] = [];
@@ -1103,9 +1110,9 @@ const wholeSpans = (line: string): SecretSpan[] => {
   return pieceSpans(line, pieces).map(([start, end]) => ({ start, end, kind: isBlobValue(line, start, end, -1) ? 'blob' : 'value', whole: true }));
 };
 
-/** Whether `line` holds a secret value, in either reading of a quote inside a word. */
-export const hasValue = (line: string, context: SecretLineContext): boolean =>
-  findValues(line, context, true).values.length > 0 || (hasQuoteInWord(line) && findValues(line, context, true, true).values.length > 0);
+/** Whether `line` holds a secret value, in either reading of a quote inside a word; `words`: the line split by `tokenize`, when it is. */
+export const hasValue = (line: string, context: SecretLineContext, words?: Token[]): boolean =>
+  findValues(line, context, true, false, words).values.length > 0 || (hasQuoteInWord(line) && findValues(line, context, true, true).values.length > 0);
 
 /**
  * The blobs of `line`, each without its storage word: every match of each pattern on the line as written,
