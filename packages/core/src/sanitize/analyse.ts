@@ -4,7 +4,7 @@
 // configuration. Nothing is replaced here, and no pattern is built from the input.
 
 import { MAX_LINE_LENGTH } from '../constants';
-import { BOTH_READINGS, EVERY_QUOTE_READING, LEXER_READING, type QuoteReading, type SecretLineContext, type SecretSpan, type SecretSpanKind, isXmlSecretName, patternSpans, secretSpans } from '../engine/secrets/spans';
+import { BOTH_READINGS, EVERY_QUOTE_READING, LEXER_READING, type ClassicSrosAuthSlot, type QuoteReading, type SecretLineContext, type SecretSpan, type SecretSpanKind, isXmlSecretName, patternSpans, secretSpans } from '../engine/secrets/spans';
 import { type Token, hasQuoteInWord } from '../engine/secrets/tokens';
 import { isSecretKeyword } from '../engine/secrets/keywords';
 import { isBlobText } from '../engine/secrets/project';
@@ -372,6 +372,7 @@ export class Analyser {
   static read(texts: readonly string[], structure: Structure, vendorId: string | undefined, quotesRunOn: boolean, keepText: boolean): Analysis {
     const reader = (reading: QuoteReading, told?: Told): Analyser => new Analyser(texts, structure, vendorId, quotesRunOn, keepText, reading, told);
     const panosTails = structure.xml && vendorId === 'paloalto-panos' ? panosSetTails(texts) : undefined;
+    const classicAuthAt = vendorId === 'nokia-sros' ? structure.classicSrosAuth : undefined;
     const two = texts.some(hasQuoteInWord);
     // the line being read gave the first reading a text that the second may split otherwise: one with a quote
     // inside a word, or a line of markup (it is also read with its markup blanked out, which moves its quotes)
@@ -400,11 +401,14 @@ export class Analyser {
     for (let i = 0; i < texts.length; i++) {
       differs = false;
       const tail = panosTails?.get(i);
-      const panosTail = tail !== undefined && !first.#insideValue() && (!two || !second.#insideValue()) ? tail : undefined;
-      first.#read(i, word, panosTail);
+      const auth = classicAuthAt?.(i);
+      const ordinary = (tail !== undefined || auth !== undefined) && !first.#insideValue() && (!two || !second.#insideValue());
+      const panosTail = ordinary ? tail : undefined;
+      const classicAuth = ordinary ? auth : undefined;
+      first.#read(i, word, panosTail, classicAuth);
       if (!two) continue;
       if (apart || differs) {
-        second.#read(i, other, panosTail);
+        second.#read(i, other, panosTail, classicAuth);
         apart = !second.#follows(first);
         const text = texts[i] ?? '';
         joined[i] = joinAnalyses(text, joined[i], second.#claims[i]);
@@ -424,7 +428,7 @@ export class Analyser {
    * Reads line `i`: its claims, the values it collects, and the words that stand as configuration on it,
    * each given to `word`. The lines are read in order.
    */
-  #read(i: number, word: (text: string) => void, panosTail?: number): void {
+  #read(i: number, word: (text: string) => void, panosTail?: number, classicAuth?: ClassicSrosAuthSlot): void {
     const text = this.#texts[i] ?? '';
     if (text === '') return;
     const directiveEnd = this.#structure.deactivationEnd?.(i);
@@ -437,7 +441,7 @@ export class Analyser {
       return;
     }
     this.#statementLine = false;
-    let line = this.#analyse(i, text, directiveEnd);
+    let line = this.#analyse(i, text, directiveEnd, classicAuth);
     this.#rememberHeld();
     // only a statement makes a word a configuration word: a banner line or a comment does not
     const statement = this.#statementLine;
@@ -555,7 +559,7 @@ export class Analyser {
     return this.#open === other.#open && this.#carry === other.#carry && samePolicy(this.#policy, other.#policy);
   }
 
-  #analyse(i: number, text: string, directiveEnd?: number): LineClaims {
+  #analyse(i: number, text: string, directiveEnd?: number, classicAuth?: ClassicSrosAuthSlot): LineClaims {
     const claims = new LineClaims(text);
     if (directiveEnd !== undefined) claims.protect(0, directiveEnd);
     const xmlBanners = this.#structure.xmlBanners?.get(i);
@@ -661,6 +665,16 @@ export class Analyser {
     const wrapped = scope.whole && this.#vendorId === 'mikrotik-routeros' && /[ \t]\\$/.test(previous) && openQuoteAt(previous) < 0 && /^\s*[a-z][\w-]*=/i.test(head);
     const brace = this.#structure.braceBanners?.get(i);
     this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true && !wrapped, comment, '', xmlBanners, 0, brace?.ambiguous ? undefined : brace);
+    if (!comment && !scope.whole && classicAuth?.source === head) {
+      const { start, end } = classicAuth;
+      // The raw slot is a credential even when the value spells a keyword or a key number.
+      // Inherited claims keep precedence, including structured values on either side.
+      if (claims.free(start, end) && !isOwnValue(head.slice(start, end))) {
+        const first = claims.list.length;
+        claims.add(start, end, 'secret', 'plain');
+        this.#rememberAdditionalText(head, claims.list, first, this.#held.length);
+      }
+    }
     if (comment) {
       if (head.trimStart().startsWith('/*') && !head.includes('*/') && this.#lastCommentClose > i) {
         this.#blockComment = true;

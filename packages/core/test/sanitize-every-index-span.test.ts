@@ -10,8 +10,8 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Glob } from 'bun';
-import { getVendor, isValidVendor, sanitizeConfig, SchemaAwareParser } from '../src';
-import { SecretIndex } from '../src/engine/secrets/secretIndex';
+import { getVendor, isValidVendor, RuleEngine, sanitizeConfig, SchemaAwareParser, type IRule } from '../src';
+import { SecretIndex, SecretLines } from '../src/engine/secrets/secretIndex';
 import type { SanitizedSpan } from '../src/sanitize';
 import { isOwnValue } from '../src/sanitize/placeholders';
 import { isKeptCommunity, isOptionValue } from '../src/sanitize/statements';
@@ -620,4 +620,83 @@ describe('the sanitiser takes every index span on markup and policy lines', () =
     // the property is not met by finding nothing
     expect(checked.spans).toBeGreaterThan(150);
   }, 120_000);
+});
+
+describe('the proved classic SR OS authentication operand', () => {
+  const vendorId = 'nokia-sros';
+  const header = ['configure', ' system', '  security', '   user "u1"', '    snmp'];
+  const echo: IRule = {
+    id: 'T-SROS-AUTH-RENDER',
+    metadata: { level: 'warning', obu: 'test', owner: 'test' },
+    check: (node) => ({
+      passed: false, message: node.id, ruleId: 'T-SROS-AUTH-RENDER', nodeId: node.id, level: 'warning', loc: node.loc,
+    }),
+  };
+
+  test('masks the source operand, retains the algorithm and propagates known values normally', () => {
+    const maskedHeader = [...header.slice(0, 3), '   user "sfuser-1"', '    snmp'];
+    for (const { value, ordinary, maskedOrdinary } of [
+      { value: 'secret', ordinary: '     reference secret', maskedOrdinary: '     reference sfsecret-1' },
+      { value: 'md5', ordinary: '     password md5', maskedOrdinary: '     password sfsecret-1' },
+      { value: '7', ordinary: '     reference 7', maskedOrdinary: '     reference 7' },
+    ]) {
+      const raw = `     authentication hash md5 ${value} privacy des-key Example-Privacy-Q9m2`;
+      for (const eol of ['\n', '\r\n']) {
+        const input = [...header, raw, ordinary].join(eol);
+        const doc = parsedDocument(vendorId, input);
+        const slot = SecretLines.of(doc).classicSrosAuthAt(5);
+        expect(slot?.source).toBe(raw);
+        expect(slot?.start).toBe(29);
+        expect(slot?.end).toBe(29 + value.length);
+        expect(SecretIndex.of(doc).maskedLine(5)).toBe('     authentication hash md5 **** **** des-key ****');
+        const lines = new RuleEngine().run(doc, [echo]).map(({ loc }) => loc?.startLine);
+        expect(lines).toEqual([0, 1, 2, 3, 4, 5, 6]);
+        for (const keepText of [false, true]) {
+          const result = sanitizeConfig(input, { vendorId, keepText });
+          expect(result.text).toBe([
+            ...maskedHeader, '     authentication hash md5 sfsecret-1 sfsecret-2 des-key sfsecret-3', maskedOrdinary,
+          ].join(eol));
+          expect(result.spans.filter(({ line }) => line === 5)).toEqual([
+            { line: 5, start: 29, end: 39, category: 'secret' },
+            { line: 5, start: 40, end: 50, category: 'secret' },
+            { line: 5, start: 59, end: 69, category: 'secret' },
+          ]);
+          const outputDoc = parsedDocument(vendorId, result.text);
+          expect(new RuleEngine().run(outputDoc, [echo]).map(({ loc }) => loc?.startLine)).toEqual(lines);
+          const replay = sanitizeConfig(result.text, { vendorId, keepText });
+          expect(replay.text).toBe(result.text);
+          expect(replay.spans).toEqual([]);
+        }
+      }
+    }
+  });
+
+  test('uses the prior rendering when an earlier line changes the meaning of a proved source row', () => {
+    const raw = '     authentication hash md5 secret privacy des-key Example-Privacy-Q9m2';
+    const inheritedChild = '     authentication hash md5 secret sfsecret-1 des-key sfsecret-2';
+    const cases = [
+      {
+        before: '     /* sample notes', after: '     */',
+        plain: ['     /* sftext-1', '     sftext-2', '     */'],
+        kept: ['     /* sample notes', inheritedChild, '     */'],
+      },
+      {
+        before: '     description "sample notes', after: '     end of notes"',
+        plain: ['     description "sftext-1', '     sftext-2', '     sftext-3"'],
+        kept: ['     description "sample notes', inheritedChild, '     end of notes"'],
+      },
+      {
+        before: '     password \\', after: undefined,
+        plain: ['     password \\', '     sfsecret-1 sfsecret-2 md5 secret sfsecret-3 des-key sfsecret-4'],
+        kept: ['     password \\', '     sfsecret-1 sfsecret-2 md5 secret sfsecret-3 des-key sfsecret-4'],
+      },
+    ];
+    for (const { before, after, plain, kept } of cases) {
+      const input = [...header, before, raw, ...(after ? [after] : [])].join('\n');
+      expect(SecretLines.of(parsedDocument(vendorId, input)).classicSrosAuthAt(6)?.source).toBe(raw);
+      const { Z0, Z1 } = both(vendorId, input);
+      expect(Z0.split('\n').slice(5)).toEqual(plain);
+      expect(Z1.split('\n').slice(5)).toEqual(kept);
+    }
+  });
 });
