@@ -137,7 +137,9 @@ const PLAY_SHARE_GZIP_BUDGET = 4096;
 // reads a value spelled like a keyword, a key after an unlisted algorithm or a key number, and Net-SNMP `createUser`.
 // Raised from 66,200 to 67,900 (66,058 B measured at 0.19.1), as in tests/browser-bundle.test.ts.
 // Raised from 67,900 to 68,700 for the 0.20 masking fixes (68,613 B measured once merged), as in tests/browser-bundle.test.ts.
-const SANITIZE_GZIP_BUDGET = 68_700;
+// Raised from 68,700 to 68,900 (68,883 B measured), as in tests/browser-bundle.test.ts: the sanitiser reads a line with a quote inside a word a
+// second way only where the reading can differ, which takes two readers kept in step.
+const SANITIZE_GZIP_BUDGET = 68_900;
 /** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
 const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 

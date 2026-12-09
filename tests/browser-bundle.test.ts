@@ -63,7 +63,9 @@ const WORKER_GZIP_CAP = 243_600;
 // Raised from 66,200 to 67,900 (66,058 B measured at 0.19.1).
 // Raised from 67,900 to 68,700 for the 0.20 masking fixes (68,613 B measured once merged): the finder and the walk
 // above, and the sanitiser reads secrets inside kept free text and takes every index span on markup and policy lines.
-const SANITIZE_GZIP_BUDGET = 68_700;
+// Raised from 68,700 to 68,900 (68,883 B measured): the sanitiser reads a line with a quote inside a word a
+// second way only where the reading can differ, which takes two readers kept in step.
+const SANITIZE_GZIP_BUDGET = 68_900;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
