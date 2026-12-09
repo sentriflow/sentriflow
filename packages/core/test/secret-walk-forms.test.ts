@@ -8,7 +8,10 @@
 // deactivated statement.
 
 import { describe, expect, test } from 'bun:test';
-import { ConfigDocument, RuleSet, SchemaAwareParser, SecretIndex, getVendor, scan, type ConfigNode, type IRule, type RuleResult } from '../src';
+import { ConfigDocument, RuleSet, SchemaAwareParser, SecretIndex, getVendor, maskSecretText, maskSecretWords, scan, secretValueOffset, type ConfigNode, type IRule, type RuleResult } from '../src';
+import { maskSecretWordsIn } from '../src/engine/secrets/project';
+import { SecretLines } from '../src/engine/secrets/secretIndex';
+import { inactiveSectionOf } from '../src/parser/SchemaAwareParser';
 import { K1, K2, coreOutputs, expectHiddenEverywhere, lineContextsOf, parsedDocument, revealsIn, type CorePath } from './helpers/every-path';
 
 const junos = getVendor('juniper-junos');
@@ -87,6 +90,57 @@ describe('statements the secret walk reads by what stands around them', () => {
     expect(lineContextsOf(parsedDocument('juniper-junos', COMMUNITY)).get(0)).toEqual({ snmp: true, nested: false });
   });
 
+  test('a standalone Junos community with only detached access children is read like its active twin', () => {
+    for (const access of ['authorization read-only;', 'clients { 192.0.2.0/24; }', 'view example-view;']) {
+      const active = `community ${K1} {\n    ${access}\n}`;
+      const text = `community ${K1} {\n    inactive: ${access}\n}`;
+      const doc = parsedDocument('juniper-junos', text);
+      expect(doc.inactive).toHaveLength(1);
+      const child = doc.inactive[0];
+      const parent = doc.roots[0];
+      if (!child || !parent) throw new Error('missing parsed community or detached access');
+      expect(inactiveSectionOf(child)).toBe(parent);
+      expect(doc.parentOf(child)).toBeUndefined();
+      expect(parent.children).toEqual([]);
+      const index = SecretIndex.of(doc);
+      expect(index.lineContext(0)).toEqual({ snmp: true, nested: false });
+      expect(index.lineContext(1)).toEqual({ snmp: true, nested: true });
+      expect(index.lineSpans(0)).toEqual(SecretIndex.of(parsedDocument('juniper-junos', active)).lineSpans(0));
+      expect(index.lineSpans(0)).toEqual([{ start: 10, end: 25, kind: 'community' }]);
+      expect(index.maskedLine(0)).toBe('community **** {');
+      expect(revealsIn(coreOutputs('juniper-junos', text), [K1])).toEqual([]);
+      const results = scan(text, { vendor: junos, rules: new RuleSet([ECHO]), suppressions: false }).results;
+      expect(results.map((result) => [result.nodeId, result.loc?.startLine])).toEqual([['community ****', 0]]);
+    }
+  });
+
+  test('detached access keeps stock community spellings and actual routing-policy labels', () => {
+    const stock = 'community public {\n    inactive: authorization read-only;\n}';
+    const index = SecretIndex.of(parsedDocument('juniper-junos', stock));
+    expect(index.lineContext(0)).toEqual({ snmp: true, nested: false });
+    expect(index.maskedLine(0)).toBe('community public {');
+    expect(index.lineSpans(0)).toEqual([]);
+    const stockOutputs = coreOutputs('juniper-junos', stock);
+    expect(stockOutputs.Z0).toBe(stock);
+    expect(stockOutputs.Z1).toBe(stock);
+
+    const policy = `policy-options {\n    community ${K1} {\n        inactive: authentication-key ${K2};\n        inactive: authorization read-only;\n        members 64500:100;\n    }\n}`;
+    const doc = parsedDocument('juniper-junos', policy);
+    const parent = doc.roots[0]?.children[0];
+    expect(parent?.id).toBe(`community ${K1}`);
+    expect(doc.inactive.map((node) => inactiveSectionOf(node))).toEqual([parent, parent]);
+    expect(doc.inactive.map((node) => node.loc.startLine)).toEqual([2, 3]);
+    const policyIndex = SecretIndex.of(doc);
+    expect(policyIndex.lineContext(1)).toEqual({ nested: true });
+    expect(policyIndex.lineContext(2)).toEqual({ nested: true });
+    expect(policyIndex.lineSpans(2)).toEqual([{ start: 37, end: 53, kind: 'value' }]);
+    expect(policyIndex.maskedLine(1)).toBe(`    community ${K1} {`);
+    expect(policyIndex.maskedLine(4)).toBe('        members 64500:100;');
+    const outputs = coreOutputs('juniper-junos', policy);
+    expect(Object.values(outputs).every((out) => out.includes(K1))).toBe(true);
+    expect(revealsIn(outputs, [K2])).toEqual([]);
+  });
+
   test('a routing-policy community without a secret below it stays shown', () => {
     const outputs = coreOutputs('juniper-junos', ROUTING_COMMUNITY);
     for (const path of ['W', 'M', 'N', 'Z0'] as const) {
@@ -141,6 +195,127 @@ describe('statements the secret walk reads by what stands around them', () => {
     }
     // at the top level it is read from the top level
     expect(lineContextsOf(parsedDocument('juniper-junos', INACTIVE_SYSTEM)).get(1)).toEqual({ nested: false });
+  });
+
+  test('a detached lexical child receives the bare secret scope of its actual parent', () => {
+    const braced = `system {\n    secret {\n        inactive: ${K1};\n    }\n    login { user example-account; }\n}`;
+    const unbraced = `system {\n    secret\n    inactive: ${K1};\n}`;
+    for (const [input, sectionId] of [[braced, 'secret'], [unbraced, 'system']] as const) {
+      const doc = parsedDocument('juniper-junos', input);
+      const child = doc.inactive[0];
+      const parent = doc.statements().find(({ id }) => id === sectionId);
+      if (!child || !parent) throw new Error('missing parsed source parent or detached child');
+      expect(inactiveSectionOf(child)).toBe(parent);
+      expect(doc.parentOf(child)).toBeUndefined();
+      expect(parent.children).not.toContain(child);
+      const index = SecretIndex.of(doc);
+      const outputs = coreOutputs('juniper-junos', input);
+      const paths: readonly CorePath[] = ['T', 'W', 'S', 'O', 'L'];
+      if (input === unbraced) {
+        expect(index.lineContext(2)).toEqual({ nested: true });
+        expect(index.lineSpans(2)).toEqual([]);
+        expect(paths.every((path) => outputs[path].includes(K1))).toBe(true);
+      } else {
+        expect(index.lineContext(1)).toEqual({ nested: true });
+        expect(index.lineContext(2)).toEqual({ nested: true, whole: true });
+        expect(SecretLines.of(doc).scopeOf(child)?.continued).toBe(true);
+        expect(index.lineSpans(2)).toEqual([{ start: 18, end: 33, kind: 'value', whole: true }]);
+        expect(index.maskedLine(2)).toBe('        inactive: ****;');
+        expect(paths.every((path) => !outputs[path].includes(K1))).toBe(true);
+        expect(paths.every((path) => outputs[path].includes('inactive:'))).toBe(true);
+        const results = scan(input, { vendor: junos, rules: new RuleSet([ECHO]), suppressions: false }).results;
+        expect(results.map((result) => [result.nodeId, result.loc?.startLine])).toEqual([
+          ['system', 0], ['secret', 1], ['login', 4], ['user example-account', 4],
+        ]);
+      }
+      expect(outputs.M).not.toContain(K1);
+      expect(outputs.N).not.toContain(K1);
+    }
+    const active = braced.replace('inactive: ', '');
+    expect(SecretIndex.of(parsedDocument('juniper-junos', active)).lineContext(2)).toEqual({ nested: true, whole: true });
+    expectHiddenEverywhere('juniper-junos', active, [K1]);
+  });
+
+  test('only the parser-owned marker is readable when whole data repeats its spelling', () => {
+    const raw = `        inactive: inactive: ${K1};`;
+    const doc = parsedDocument('juniper-junos', `system {\n    secret {\n${raw}\n    }\n}`);
+    const index = SecretIndex.of(doc);
+    const context = index.lineContext(2);
+    expect(context).toEqual({ nested: true, whole: true });
+    expect(Reflect.ownKeys(context)).toEqual(['nested', 'whole']);
+    expect(Object.isFrozen(context)).toBe(true);
+    const spans = index.lineSpans(2);
+    expect(spans).toEqual([
+      { start: 18, end: 27, kind: 'value', whole: true },
+      { start: 28, end: 43, kind: 'value', whole: true },
+    ]);
+    expect(Object.isFrozen(spans)).toBe(true);
+    expect(spans.every(Object.isFrozen)).toBe(true);
+    expect(secretValueOffset(raw, context)).toBe(18);
+    expect(maskSecretText(raw, context)).toBe('        inactive: **** ****;');
+    expect(maskSecretWords(raw, context)).toBe('        inactive: **** ****;');
+    expect(index.maskedLine(2)).toBe('        inactive: **** ****;');
+    expect(maskSecretWords(raw, { ...context })).toBe('        **** **** ****;');
+    expect(maskSecretWords(raw.replace(K1, K2), context)).toBe('        **** **** ****;');
+    const snmp = `snmp-server user u1 g1 v3 auth sha ${K2} priv des priv`;
+    const [marked, privacy] = maskSecretWords(`${raw}\n${snmp}`, context).split('\n');
+    expect(marked).toBe('        inactive: **** ****;');
+    expect(privacy).toBe(maskSecretWords(snmp, { ...context }));
+    expect(privacy?.match(/\bpriv\b/g)).toHaveLength(1);
+    expect(privacy?.endsWith('****')).toBe(true);
+  });
+
+  test('an empty detached block keeps its parser marker without a credential span', () => {
+    const raw = '        inactive: {}';
+    const doc = parsedDocument('juniper-junos', `system {\n    secret {\n${raw}\n    }\n}`);
+    const index = SecretIndex.of(doc);
+    expect(doc.inactive).toHaveLength(1);
+    expect(index.lineSpans(2)).toEqual([]);
+    const context = index.lineContext(2);
+    expect(context).toEqual({ nested: true, whole: true });
+    expect(index.maskedLine(2)).toBe(raw);
+    expect(maskSecretWordsIn(raw, [context, {}], [new Set(['inactive'])])).toBe(raw);
+  });
+
+  test('deactivation coordinates are relative to the original CRLF line at a nonzero start', () => {
+    for (const marker of ['inactive:', 'INACTIVE:']) {
+      const text = `system {\r\n    secret {\r\n        ${marker} ${K1};\r\n    }\r\n}\r\n`;
+      const parser = new SchemaAwareParser({ vendor: junos, startLine: 80 });
+      const doc = ConfigDocument.from({
+        roots: parser.parse(text), text, vendor: junos, inputFormat: parser.getInputFormat(), inactive: parser.getInactive(), startLine: 80,
+      });
+      const index = SecretIndex.of(doc);
+      expect(SecretLines.of(doc).deactivationMarker(82)).toEqual(marker === 'inactive:' ? [8, 17] : undefined);
+      expect(index.maskedLine(82)).toBe(marker === 'inactive:' ? '        inactive: ****;' : '        **** ****;');
+      expect(index.lineSpans(82).at(-1)).toEqual({ start: 18, end: 33, kind: 'value', whole: true });
+    }
+  });
+
+  test('an uppercase literal in a detached whole block is still a value', () => {
+    const text = `system {\n    secret {\n        inactive: example-block {\n            INACTIVE: ${K1};\n        }\n    }\n}`;
+    const doc = parsedDocument('juniper-junos', text);
+    const lines = SecretLines.of(doc);
+    expect(lines.deactivationMarker(2)).toEqual([8, 17]);
+    expect(lines.deactivationMarker(3)).toBeUndefined();
+    expect(SecretIndex.of(doc).maskedLine(3)).toBe('            **** ****;');
+  });
+
+  test('a detached block keeps the bare parent scope through compact and multiline descendants', () => {
+    for (const body of [`inactive: example-block { ${K1}; }`, `inactive: example-block {\n            ${K1};\n        }`]) {
+      const text = `system {\n    secret {\n        ${body}\n    }\n}`;
+      const doc = parsedDocument('juniper-junos', text);
+      const block = doc.inactive[0];
+      const leaf = block?.children[0];
+      if (!block || !leaf) throw new Error('missing parsed detached block or child');
+      expect(inactiveSectionOf(block)).toBe(doc.roots[0]?.children[0]);
+      expect(doc.inactive).toEqual([block]);
+      const lines = SecretLines.of(doc);
+      expect(lines.scopeOf(block)).toMatchObject({ nested: true, whole: true, continued: true });
+      expect(lines.scopeOf(leaf)).toMatchObject({ nested: true, whole: true, continued: true });
+      const index = SecretIndex.of(doc);
+      expect(index.maskedLine(leaf.loc.startLine)).not.toContain(K1);
+      expect(index.maskedLine(block.loc.startLine)).toContain('inactive:');
+    }
   });
 
   test('the parser keeps the deactivated statements beside the tree', () => {
