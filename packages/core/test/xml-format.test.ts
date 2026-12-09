@@ -16,7 +16,7 @@ import {
   MAX_NESTING_DEPTH,
 } from '../src';
 import type { ConfigNode } from '../src/types/ConfigNode';
-import { decodeXmlEntities, looksLikeXml, parseXml } from '../src/parser/xmlFormat';
+import { decodeXmlEntities, looksLikeXml, parseXml, type XmlElement } from '../src/parser/xmlFormat';
 import { compareAstStructure } from './helpers/ast-compare';
 import { PALOALTO_PANOS_XML_FIXTURE_PAIRS } from './helpers/fixture-pairs';
 
@@ -335,6 +335,92 @@ describe('PAN-OS XML: same hierarchy as the brace display', () => {
       '</entry></certificate>';
     const node = find(parse(xml), 'public-key "-----BEGIN CERTIFICATE----- MIIB AAAA -----END CERTIFICATE-----"');
     expect(node).toBeDefined();
+  });
+});
+
+describe('PAN-OS XML: bounded raw body capture', () => {
+  const collect = (source: string) => {
+    const bodies: { owner: XmlElement; kind: 'text' | 'cdata'; start: number; end: number }[] = [];
+    const doc = parseXml(source, undefined, {
+      select: (name, parent) => name === 'password' && parent === 'config',
+      add: (owner, kind, start, end) => bodies.push({ owner, kind, start, end }),
+    });
+    return { doc, bodies };
+  };
+
+  it('captures the raw UTF-16 intervals of selected plain and CDATA leaves', () => {
+    for (const eol of ['\n', '\r\n']) {
+      const plain = ['plain&amp;&#x1f642;', 'continued'].join(eol);
+      const cdata = ['literal <password /> &amp;', 'last'].join(eol);
+      const source = [
+        '\uFEFF<config note="\u{1f642}>">',
+        `<password label="left>right">${plain}</password \t>`,
+        '<description>ordinary &amp; text</description>',
+        `<password><![CDATA[${cdata}]]></password>`,
+        '<group><password>same name outside the selected parent</password></group>',
+        '</config>',
+      ].join(eol);
+      const { doc, bodies } = collect(source);
+      const children = doc.roots[0]?.children;
+      expect(doc).toEqual(parseXml(source));
+      expect(doc.problems).toEqual([]);
+      expect(bodies.map(({ kind, start, end }) => ({ kind, start, end }))).toEqual([
+        { kind: 'text', start: source.indexOf(plain), end: source.indexOf(plain) + plain.length },
+        { kind: 'cdata', start: source.indexOf(cdata), end: source.indexOf(cdata) + cdata.length },
+      ]);
+      expect(bodies[0]?.owner).toBe(children?.[0]);
+      expect(bodies[1]?.owner).toBe(children?.[2]);
+      expect(children?.[0]?.attributes.get('label')).toBe('left>right');
+      expect(children?.[0]?.text).toBe(`plain&\u{1f642}${eol}continued`);
+      expect(children?.[1]?.text).toBe('ordinary & text');
+      expect(children?.[2]?.text).toBe(cdata);
+      expect(bodies.map(({ start, end }) => source.slice(start, end))).toEqual([plain, cdata]);
+    }
+  });
+
+  it('admits only a contiguous body and its exact own end tag', () => {
+    for (const inside of [
+      '<!-- <password>comment text</password> -->',
+      '<?sample <password>instruction text</password>?>',
+      '<description><![CDATA[<password>literal markup</password>]]></description>',
+      '<password before="a>b"/>',
+      '<password>one<!-- note -->two</password>',
+      '<password>one<?sample todo?>two</password>',
+      '<password>one<child/>two</password>',
+      '<password>one<![CDATA[two]]></password>',
+      '<password><![CDATA[one]]>two</password>',
+      '<password><![CDATA[one]]><![CDATA[two]]></password>',
+      '<password><![CDATA[one]]><!-- note --></password>',
+      '<password><![CDATA[one]]></ password>',
+      '<password>one</password\u00a0>',
+      '<password bad=unquoted>one</password>',
+      '<password>one</another>',
+      '<password><![CDATA[not closed</password>',
+      '<password>one',
+    ]) {
+      const source = '<config>' + inside + '</config>';
+      const { doc, bodies } = collect(source);
+      expect(bodies, inside).toEqual([]);
+      expect(doc, inside).toEqual(parseXml(source));
+    }
+  });
+
+  it('keeps the existing single-line banner capture independent', () => {
+    const source = '<config>\n<motd-and-banner><message>Authorized use</message></motd-and-banner>' +
+      '<password><![CDATA[example first\nexample second]]></password></config>';
+    const banners: number[][] = [];
+    const bodies: string[] = [];
+    const doc = parseXml(source, {
+      parent: 'motd-and-banner',
+      elements: new Set(['message']),
+      add: (line, start, end) => banners.push([line, start, end]),
+    }, {
+      select: (name) => name === 'password',
+      add: (_owner, _kind, start, end) => bodies.push(source.slice(start, end)),
+    });
+    expect(doc).toEqual(parseXml(source));
+    expect(banners).toEqual([[1, 26, 40]]);
+    expect(bodies).toEqual(['example first\nexample second']);
   });
 });
 
