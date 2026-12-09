@@ -135,6 +135,24 @@ describe('where the two readings of a quote part', () => {
       lines: ['system {', `    ip address 192.0.2.1 255.255.255.0 o'k;`, '    /* a', `b */password all x'y z;`, '}'],
       out: ['system {', `    ip address 192.0.2.1 255.255.255.0 o'k;`, '    /* sftext-1', 'sftext-2 */password all sfsecret-1;', '}'],
     },
+    // armour that opens on a line read both ways and closes on lines read once: the second reading has left
+    // it too, so the next line it reads is a statement, not the end of a body
+    ...[false, true].map((keepText) => ({
+      pins: `armour closed on a line read once is closed in both readings${keepText ? ' (text kept)' : ''}`,
+      vendor: 'cisco-ios',
+      keepText,
+      lines: [`o'neil -----BEGIN CERTIFICATE-----`, 'MIIBkTCB+wIJAKHBfpEgcMFvMA0GCSqGSIb3DQEBCwUA', '-----END CERTIFICATE-----', `x'y tail -----END CERTIFICATE-----`],
+      out: [`o'neil -----BEGIN CERTIFICATE-----`, 'SFsfoAh+9Rnub/dfIZPJfEZxSMCblzSNqiwMudx/PwJU', '-----END CERTIFICATE-----', `x'y tail -----END CERTIFICATE-----`],
+    })),
+    // only the second reading takes the value up to the `\\` and continues it: the readings stand apart, so it
+    // reads the next line itself and the first word there is replaced, though that line holds no quote
+    ...[false, true].map((keepText) => ({
+      pins: `a value only one reading continues on the next line keeps the readings apart${keepText ? ' (text kept)' : ''}`,
+      vendor: 'auto',
+      keepText,
+      lines: ['example"k4 tail" password example"k4 \\', 'password motd'],
+      out: ['example"k4 tail" password sfsecret-1\\', 'sfsecret-2 sfsecret-3'],
+    })),
   ];
 
   for (const { pins, vendor, keepText, lines, out } of cases) {
