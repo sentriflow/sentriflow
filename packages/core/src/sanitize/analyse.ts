@@ -381,16 +381,7 @@ export class Analyser {
       const policy = this.#policy;
       for (const { start, end, context } of this.#keptQuotes.splice(0)) this.#freeText(line, text, end, start, false, context);
       this.#policy = policy;
-      if (this.#held.length || line.list.length > first) {
-        const canon = this.#keptCanon ??= new Map();
-        this.#rememberHeld(canon);
-        for (let i = first; i < line.list.length; i++) {
-          const claim = line.list[i];
-          if (!claim) continue;
-          this.#rememberClaim(text, claim, canon);
-          if (claim.how === 'plain') claim.how = 'kept-plain';
-        }
-      }
+      this.#rememberAdditionalText(text, line.list, first);
     }
     if (line.list.length > 0) this.#claims[i] = line.list;
   }
@@ -399,6 +390,17 @@ export class Analyser {
   #rememberHeld(canon = this.#canon, from = 0): void {
     for (const { value, category } of this.#held.splice(from)) {
       if (!canon.has(value)) canon.set(value, { category, how: 'plain' });
+    }
+  }
+
+  /** New text findings have their own coverage and inherit any established canonical spelling. */
+  #rememberAdditionalText(text: string, claims: readonly Claim[], first: number, heldFrom = 0): void {
+    if (this.#held.length <= heldFrom && claims.length <= first) return;
+    const canon = this.#keptCanon ??= new Map();
+    this.#rememberHeld(canon, heldFrom);
+    for (let i = first; i < claims.length; i++) {
+      const claim = claims[i];
+      if (claim && this.#rememberClaim(text, claim, canon) && claim.how === 'plain') claim.how = 'kept-plain';
     }
   }
 
@@ -606,14 +608,11 @@ export class Analyser {
       const parts: string[] = [];
       for (const { start, end } of brace.bodies) {
         if (end > text.length) break;
-        if (this.#keepText) {
-          this.#keptQuotes.push({ start: start + quotedOffset, end: end + quotedOffset });
-        } else {
-          const held = this.#held.length;
-          this.#freeText(claims, text, end, start, true);
-          // Newly covered compact text must not override the established identity of an equal value.
-          if (this.#held.length > held) this.#rememberHeld(this.#keptCanon ??= new Map(), held);
-        }
+        const first = claims.list.length;
+        const held = this.#held.length;
+        this.#freeText(claims, text, end, start, true);
+        // The whole body gets first claim on its own operands, before an overlapping raw URL claim.
+        this.#rememberAdditionalText(text, claims.list, this.#keepText ? first : claims.list.length, held);
         parts.push(text.slice(at, start), ' '.repeat(end - start));
         at = end;
       }

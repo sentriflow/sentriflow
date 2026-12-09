@@ -159,6 +159,25 @@ describe('bounded kept configuration text', () => {
     }
   });
 
+  test('a URL used as the whole compact banner password has one stable replacement', () => {
+    const password = 'https://sample-user:example-Q9m2t4c@example.test';
+    const ordinary = 'description "Visit https://sample-user:example-z8w5r4k@example.test/path";';
+    const compact = (vendor: string, text: string) => vendor === 'vyos'
+      ? `system { login { banner { pre-login "${text}"; } } }`
+      : `system { login { message "${text}"; } }`;
+    for (const vendor of ['vyos', 'juniper-junos']) {
+      const input = compact(vendor, 'Hi password ' + password);
+      check(vendor, input, false, compact(vendor, 'sftext-1'));
+      const kept = check(vendor, input, true, compact(vendor, 'Hi password sfsecret-1'));
+      const start = vendor === 'vyos' ? 49 : 38;
+      expect(kept).toEqual([{ line: 0, start, end: start + 10, category: 'secret' }]);
+      const adjacent = input + '\n' + ordinary;
+      check(vendor, adjacent, false, compact(vendor, 'sftext-1') + '\ndescription "sftext-2";');
+      check(vendor, adjacent, true, compact(vendor, 'Hi password sfsecret-1') +
+        '\ndescription "Visit https://sfuser-1:sfsecret-2@example.test/path";');
+    }
+  });
+
   test('compact VyOS pre-login and post-login stay within their distinct quoted values', () => {
     const key = 'example-z8w5r4k';
     const config = (first: string, last: string, host: string) =>
