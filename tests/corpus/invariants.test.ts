@@ -24,6 +24,8 @@ import {
   fixtureFiles,
   fromJsonl,
   fullResultsSummary,
+  hasLineContext,
+  lineContextsOf,
   loadEngine,
   currentSecretMask as secretMask,
   parseFile,
@@ -69,6 +71,8 @@ import { classify, fileMaskDiff, maskDiffExitCode } from '../../scripts/corpus/m
 import { RESPACE_MODES, respace } from '../../scripts/corpus/respace';
 
 const engine = await loadEngine();
+/** The secret index's context of every source line of `text` read as IOS. */
+const iosContexts = (text: string): ReadonlyMap<number, SecretLineContext> => engine.lineContexts(parseFile(engine, 'cisco-ios', text).ast, text, 'cisco-ios');
 const fixtures = fixtureFiles((id) => engine.core.isValidVendor(id));
 const invariantExceptions = loadInvariantExceptions();
 const respaceExceptions = loadRespaceExceptions();
@@ -154,8 +158,9 @@ describe('invariants over the fixtures', () => {
     let lines = 0;
     for (const file of fixtures) {
       const parsed = parseFile(engine, file.vendor, file.text);
-      lines += secretMask.lineSecretContexts(parsed.ast).size;
-      for (const d of maskingDisagreements(parsed.ast, textLines(file.text))) {
+      const contexts = engine.lineContexts(parsed.ast, file.text, file.vendor);
+      for (const context of contexts.values()) if (hasLineContext(context)) lines++;
+      for (const d of maskingDisagreements(contexts, textLines(file.text))) {
         if (!excepted('masking', file.vendor, d.shape)) disagreements.push(`${file.key} ${d.line + 1} ${d.shape}`);
       }
     }
@@ -221,20 +226,20 @@ describe('the invariants report what they are built to find', () => {
 
   test('a masker whose outputs disagree is reported', () => {
     const text = 'username admin secret Example-Key-1\nsnmp-server community S3cret-Example RO\n';
-    const ast = parseFile(engine, 'cisco-ios', text).ast;
+    const contexts = iosContexts(text);
     const lines = textLines(text);
-    expect(maskingAgreement(ast, lines)).toEqual([]);
+    expect(maskingAgreement(contexts, lines)).toEqual([]);
     const noSpans = { ...secretMask, secretSpans: () => [] };
     // with no span the text masker may still fail closed, from some point to the end of the line
-    expect(maskingAgreement(ast, lines, noSpans)).toEqual(['1 words-hide-outside-spans', '2 words-hide-outside-spans']);
+    expect(maskingAgreement(contexts, lines, noSpans)).toEqual(['1 words-hide-outside-spans', '2 words-hide-outside-spans']);
     const midLine = { ...noSpans, maskSecretWords: (line: string) => line, maskSecretText: (line: string) => line.replace(' ', ` ${secretMask.SECRET_MASK} `) };
-    expect(maskingAgreement(ast, lines, midLine)).toEqual(['1 text-without-span', '2 text-without-span']);
+    expect(maskingAgreement(contexts, lines, midLine)).toEqual(['1 text-without-span', '2 text-without-span']);
     const wordsShow = { ...secretMask, maskSecretWords: (line: string) => line };
-    expect(maskingAgreement(ast, lines, wordsShow)).toEqual(['1 words-show-span', '2 words-show-span']);
+    expect(maskingAgreement(contexts, lines, wordsShow)).toEqual(['1 words-show-span', '2 words-show-span']);
     const textShows = { ...secretMask, maskSecretText: (line: string) => line };
-    expect(maskingAgreement(ast, lines, textShows)).toEqual(['1 span-without-text', '2 span-without-text']);
+    expect(maskingAgreement(contexts, lines, textShows)).toEqual(['1 span-without-text', '2 span-without-text']);
     const textEarly = { ...secretMask, maskSecretText: () => secretMask.SECRET_MASK };
-    expect(maskingAgreement(ast, lines, textEarly)).toEqual(['1 text-before-span', '2 text-before-span']);
+    expect(maskingAgreement(contexts, lines, textEarly)).toEqual(['1 text-before-span', '2 text-before-span']);
   });
 
   test('a respaced result that differs is reported, and an exception covers only its rule and vendor', () => {
@@ -351,6 +356,19 @@ describe('command lines and outputs', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  test('every source line takes its context from the secret index; a checkout without one is refused', () => {
+    const text = 'hostname r1\nsnmp-server community Example-Comm-1 RO\nbanner motd ^C\nhello\n^C\n';
+    const contexts = iosContexts(text);
+    expect(contexts.size).toBe(textLines(text).length);
+    expect(contexts.get(0)).toEqual({ nested: false });
+    expect(contexts.get(1)).toEqual({ snmp: true, nested: false });
+    // a banner's text and closing lines: no node starts on them
+    expect(contexts.get(3)).toEqual({});
+    expect([...contexts.values()].filter(hasLineContext).length).toBe(3);
+    const withoutIndex = lineContextsOf({ ...engine.core, SecretIndex: undefined } as unknown as CoreModule, 'old');
+    expect(() => withoutIndex([], text, 'cisco-ios')).toThrow(FullResultsError);
+  });
 
   test('--cross-vendor parses every seventh file under every other vendor, trees only', () => {
     const files = fixtures.slice(0, 2 * CROSS_VENDOR_STEP + 1);
@@ -484,29 +502,29 @@ describe('faults the checks must catch', () => {
       return out + line.slice(at);
     },
   });
-  const ios = (text: string): { ast: ConfigNode[]; lines: string[] } => ({ ast: parseFile(engine, 'cisco-ios', text).ast, lines: textLines(text) });
+  const ios = (text: string): { contexts: ReadonlyMap<number, SecretLineContext>; lines: string[] } => ({ contexts: iosContexts(text), lines: textLines(text) });
 
   test('a masker that shows the start of a secret masks less', () => {
     expect(classify(`key ${mask}`, `key Exa${mask}`, mask)).toBe('MASKS-LESS');
     expect(classify(`secret ${mask}`, `secret E${mask}`, mask)).toBe('MASKS-LESS');
     expect(classify(`key Exa${mask}`, `key ${mask}`, mask)).toBe('masks-more');
-    const { ast, lines } = ios('username admin secret Example-Key-1\n');
-    expect(maskingAgreement(ast, lines, wordsKeeping((t) => `${t.slice(0, 3)}${mask}`))).toEqual(['1 words-show-span']);
+    const { contexts, lines } = ios('username admin secret Example-Key-1\n');
+    expect(maskingAgreement(contexts, lines, wordsKeeping((t) => `${t.slice(0, 3)}${mask}`))).toEqual(['1 words-show-span']);
   });
 
   test('a word masker that lets through what the others mask disagrees with them', () => {
     // pieces of up to five characters shown (a larger minimum piece length in the word masker only)
     const short = ios('username admin secret abc12\n');
-    expect(maskingAgreement(short.ast, short.lines, wordsKeeping((t) => (t.length <= 5 ? t : mask)))).toEqual(['1 words-show-span']);
+    expect(maskingAgreement(short.contexts, short.lines, wordsKeeping((t) => (t.length <= 5 ? t : mask)))).toEqual(['1 words-show-span']);
     // one common password word never masked by the word masker only
     const word = ios('username admin secret cisco\n');
-    expect(maskingAgreement(word.ast, word.lines, wordsKeeping((t) => (t === 'cisco' ? t : mask)))).toEqual(['1 words-show-span']);
+    expect(maskingAgreement(word.contexts, word.lines, wordsKeeping((t) => (t === 'cisco' ? t : mask)))).toEqual(['1 words-show-span']);
     // what the word masker may show is not asked of it: a masker that shows everything disagrees
-    expect(maskingAgreement(word.ast, word.lines, { ...real, maskSecretWords: (line: string) => line })).toEqual(['1 words-show-span']);
+    expect(maskingAgreement(word.contexts, word.lines, { ...real, maskSecretWords: (line: string) => line })).toEqual(['1 words-show-span']);
   });
 
   test('a text masker that shows the rest of the line after a value disagrees', () => {
-    const { ast, lines } = ios('snmp-server community S3cret-Example RO 5\nusername admin secret Example-Key-1 extra\n');
+    const { contexts, lines } = ios('snmp-server community S3cret-Example RO 5\nusername admin secret Example-Key-1 extra\n');
     const firstWordOnly = {
       ...real,
       maskSecretText: (line: string, context: SecretLineContext = {}): string => {
@@ -514,7 +532,7 @@ describe('faults the checks must catch', () => {
         return at < 0 ? line : `${line.slice(0, at)}${mask}${line.slice(at).replace(/^\S+/, '')}`;
       },
     };
-    expect(maskingAgreement(ast, lines, firstWordOnly)).toEqual(['1 text-not-to-end', '2 text-not-to-end']);
+    expect(maskingAgreement(contexts, lines, firstWordOnly)).toEqual(['1 text-not-to-end', '2 text-not-to-end']);
   });
 
   test('a section whose descendants all hold the whole block is counted', () => {
@@ -724,7 +742,7 @@ describe('the runner the command line and CI use', () => {
     expect(fileMaskDiff(partial, engine, f).differences).toEqual([{ key: 'test:t', line: 2, output: 'W', kind: 'masks-more' }]);
     const lateText: Engine = { ...engine, secretMask: { ...secretMask, maskSecretText: (line: string, c?: SecretLineContext) => secretMask.maskSecretText(line, c).replace(mask, `E${mask}`) } };
     expect(fileMaskDiff(engine, lateText, f).differences).toEqual([{ key: 'test:t', line: 2, output: 'T', kind: 'MASKS-LESS' }]);
-    expect(maskingAgreement(parseFile(engine, 'cisco-ios', f.text).ast, textLines(f.text), lateText.secretMask)).toEqual(['2 text-after-span']);
+    expect(maskingAgreement(iosContexts(f.text), textLines(f.text), lateText.secretMask)).toEqual(['2 text-after-span']);
   });
 });
 
@@ -815,12 +833,30 @@ describe('three more faults', () => {
   const mask = secretMask.SECRET_MASK;
   const file = (text: string): CorpusFile => ({ key: 'test:t', source: 'test', vendor: 'cisco-ios', text });
 
+  test('a value on its own line below a bare secret keyword agrees, and a text masker that shows it does not', () => {
+    // T masks every piece of a line that is all part of a value where it stands, and keeps the separators
+    for (const keyword of ['secret', 'encrypted-password']) {
+      for (const value of ['Example-Sx5056xy;', 'public Example-Sx5056xy; } port 1812;']) {
+        const text = `system {\n    radius-server {\n        192.0.2.1 {\n            ${keyword} {\n                ${value}\n            }\n        }\n    }\n}\n`;
+        const contexts = engine.lineContexts(parseFile(engine, 'juniper-junos', text).ast, text, 'juniper-junos');
+        const lines = textLines(text);
+        expect([keyword, value, contexts.get(4)?.whole]).toEqual([keyword, value, true]);
+        expect([keyword, value, maskingAgreement(contexts, lines)]).toEqual([keyword, value, []]);
+        const shows = { ...secretMask, maskSecretText: (line: string) => line };
+        expect([keyword, value, maskingAgreement(contexts, lines, shows)]).toEqual([keyword, value, ['5 span-without-text']]);
+        // a text masker that masks the first piece only, or the line's first word to its end, shows the rest
+        const firstPiece = { ...secretMask, maskSecretText: (line: string) => line.replace(/(?:public|Example-Sx5056xy)/, mask) };
+        expect([keyword, value, maskingAgreement(contexts, lines, firstPiece)]).toEqual([keyword, value, value.startsWith('public') ? ['5 text-not-to-end'] : []]);
+      }
+    }
+  });
+
   test('a text masker that shows the rest of a line whose value is a hash disagrees', () => {
     const text = 'username admin secret 5 $1$mERr$hx5rVt7rPNoS4wqbXKX7m0 privilege 15\n';
-    const ast = parseFile(engine, 'cisco-ios', text).ast;
+    const contexts = iosContexts(text);
     const lines = textLines(text);
     expect(secretMask.secretSpans(lines[0] ?? '', {}).map((s) => s.kind)).toEqual(['blob']);
-    expect(maskingAgreement(ast, lines)).toEqual([]);
+    expect(maskingAgreement(contexts, lines)).toEqual([]);
     const firstWordOnly = {
       ...secretMask,
       maskSecretText: (line: string, context: SecretLineContext = {}): string => {
@@ -828,7 +864,7 @@ describe('three more faults', () => {
         return at < 0 ? line : `${line.slice(0, at)}${mask}${line.slice(at).replace(/^\S+/, '')}`;
       },
     };
-    expect(maskingAgreement(ast, lines, firstWordOnly)).toEqual(['1 text-not-to-end']);
+    expect(maskingAgreement(contexts, lines, firstWordOnly)).toEqual(['1 text-not-to-end']);
   });
 
   test('the dump keeps the line numbers of each warning', () => {
@@ -847,7 +883,11 @@ describe('three more faults', () => {
 
   test('mask-diff gives each engine the contexts of its own tree', () => {
     // the head's tree puts nothing inside a section, so `password all` reads as the top-level policy word
-    const flat: Engine = { ...engine, secretMask: { ...secretMask, nestedSecretLines: () => new Set<number>() } };
+    const flat: Engine = {
+      ...engine,
+      lineContexts: (ast, text, vendor) =>
+        new Map([...engine.lineContexts(ast, text, vendor)].map(([line, context]) => [line, hasLineContext(context) ? { ...context, nested: false } : context])),
+    };
     const f = file('line vty 0 4\n password all\n');
     expect(fileMaskDiff(engine, flat, f).differences).toEqual(
       (['T', 'W', 'S'] as const).map((output) => ({ key: 'test:t', line: 2, output, kind: 'MASKS-LESS' }))

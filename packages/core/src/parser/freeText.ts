@@ -319,8 +319,13 @@ export function freeTextOf(node: ConfigNode): string | undefined {
 // ---------------------------------------------------------------------------
 // The sanitiser's reading of a banner's own line
 
-/** Words after `banner` that name which banner it is, not its text. */
-const BANNER_TYPES: ReadonlySet<string> = new Set(['motd', 'login', 'exec', 'incoming', 'slip-ppp', 'prompt-timeout', 'config-save', 'pre-login', 'post-login']);
+/** Words after `banner` (or Huawei `header`) that name which banner it is, not its text. */
+const BANNER_TYPES: ReadonlySet<string> = new Set(['motd', 'login', 'exec', 'incoming', 'slip-ppp', 'prompt-timeout', 'config-save', 'pre-login', 'post-login', 'shell']);
+/** Words that open a banner's quoted text in the brace form: VyOS `pre-login "..."`, Junos `message "..."`, SR OS `pre-login-message "..."`. */
+const BRACE_BANNERS: ReadonlySet<string> = new Set(['pre-login', 'post-login', 'message', 'announcement', 'pre-login-message']);
+/** Words of a set line that name a banner: PAN-OS `login-banner`, Junos `message` and `announcement`, FortiOS `buffer`. */
+const SET_BANNERS: ReadonlySet<string> = new Set(['banner', 'login-banner', 'message', 'announcement', 'buffer']);
+const XML_BANNER = '<login-banner>';
 
 /** The free text of a banner statement's own line, and the delimiter that ends the banner ('' when it has none). */
 export interface BannerText {
@@ -333,27 +338,49 @@ export interface BannerText {
  * Reads `banner <type> <delimiter>text<delimiter>` with the parser's delimiter rule: the first
  * character after the statement is the delimiter (`^C` counts as one), unless a word starts there
  * (ASA `banner motd Authorized access only`), which is one line of text. The line is read as written:
- * a raw Ctrl-C is its own delimiter here, which the parser names `^C`. Also the set
- * form (`set system login banner pre-login "..."`). Undefined when the line is not a banner statement.
- * `words` splits the line (one reading of a quote inside a word, `tokenize` by default).
+ * a raw Ctrl-C is its own delimiter here, which the parser names `^C`. Also Huawei `header login
+ * information "..."` and SR OS `motd text "..."`; the set forms (`set system login banner pre-login
+ * "..."`, Junos `set system login message "..."`, PAN-OS `set deviceconfig system login-banner "..."`,
+ * FortiOS `set buffer "..."`); the PAN-OS element `<login-banner>...</login-banner>`; and the brace
+ * forms (VyOS `pre-login "..."`, Junos `message "...";`), whose text runs to the last quote of the line,
+ * past any quote inside it. Undefined when the line is not a banner statement. `words` splits the line
+ * (one reading of a quote inside a word, `tokenize` by default).
  */
 export const bannerText = (line: string, words: Tokenizer = tokenize): BannerText | undefined => {
+  const xml = line.indexOf(XML_BANNER);
+  if (xml >= 0) {
+    const close = line.indexOf('</login-banner>', xml);
+    return { start: xml + XML_BANNER.length, end: close < 0 ? line.length : close, delimiter: '' };
+  }
   const tokens = words(line);
-  let at = tokens[0]?.word === 'banner' ? 0 : -1;
-  if (at < 0 && tokens[0]?.word === 'set') {
+  const first = tokens[0];
+  if (!first || first.quoted) return undefined;
+  // the brace form: the type word opens the statement, and a quote opens its text
+  const open = skipSpace(line, first.end);
+  if (BRACE_BANNERS.has(first.word) && line[open] === '"') {
+    const close = line.lastIndexOf('"');
+    return { start: open + 1, end: close > open ? close : line.length, delimiter: '"' };
+  }
+  let at = first.word === 'banner' || first.word === 'header' || first.word === 'motd' ? 0 : -1;
+  if (at < 0 && first.word === 'set') {
     for (let k = 1; k <= 4; k++) {
       const t = tokens[k];
       if (!t || t.quoted) break;
-      if (t.word === 'banner') {
+      if (SET_BANNERS.has(t.word)) {
         at = k;
         break;
       }
     }
   }
-  const banner = tokens[at];
-  if (!banner) return undefined;
-  const type = tokens[at + 1];
-  let start = type && !type.quoted && BANNER_TYPES.has(type.word) ? type.end : banner.end;
+  let last = tokens[at];
+  if (!last) return undefined;
+  let next = tokens[at + 1];
+  if (next && !next.quoted && BANNER_TYPES.has(next.word)) {
+    last = next;
+    next = tokens[at + 2];
+  }
+  if (next && !next.quoted && (next.word === 'information' || next.word === 'text')) last = next;
+  let start = last.end;
   while (start < line.length && isBlank(line.charCodeAt(start))) start++;
   if (start >= line.length) return { start, end: start, delimiter: '' };
   const delimiter = openingDelimiter(line, start, (c) => isBlank(c.charCodeAt(0)));

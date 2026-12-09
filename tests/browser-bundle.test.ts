@@ -25,6 +25,16 @@ const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), '
 );
 // Owner decision 2026-12-05: raised from 225,000 to leave room for new rules.
 const GZIP_BUDGET = 250_000;
+/** The main browser bundle (241,081 B measured at 0.19.1). */
+// Raised from 242,700 to 243,000 for the 0.20 masking fixes (242,999 B measured once merged): the finder reads keys
+// after type, marker, index and option words, and the secret walk reads values over lines and deactivated blocks.
+// Raised from 243,000 to 243,100 (243,093 B measured): the secret walk splits a section header into words once and
+// reads statements below nested `community` sections once, which takes a few more lines of code.
+const PLAYGROUND_GZIP_CAP = 243_100;
+/** The playground engine worker, a separate bundle (241,668 B measured at 0.19.1). */
+// Raised from 243,400 to 243,600 for the 0.20 masking fixes (243,587 B measured once merged), as for the main bundle.
+// Raised from 243,600 to 243,700 (243,684 B measured), for the secret walk's speed work, as for the main bundle.
+const WORKER_GZIP_CAP = 243_700;
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
 // Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
 // Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions
@@ -53,7 +63,14 @@ const GZIP_BUDGET = 250_000;
 // Raised from 66,000 to 66,200 for 0.19.1 (about 66,058 B measured): a value spelled like a keyword is the value
 // where a value starts, and the finder reads a key after an algorithm the lists do not name, after a key number
 // and on a Net-SNMP `createUser` line.
-const SANITIZE_GZIP_BUDGET = 66_200;
+// Raised from 66,200 to 67,900 (66,058 B measured at 0.19.1).
+// Raised from 67,900 to 68,700 for the 0.20 masking fixes (68,613 B measured once merged): the finder and the walk
+// above, and the sanitiser reads secrets inside kept free text and takes every index span on markup and policy lines.
+// Raised from 68,700 to 68,900 (68,883 B measured): the sanitiser reads a line with a quote inside a word a
+// second way only where the reading can differ, which takes two readers kept in step.
+// Raised from 68,900 to 69,100 (69,000 B measured): the secret walk's speed work above is in this chunk too.
+// Raised from 69,100 to 69,200 (69,115 B measured) to collect credentials on wrapped RouterOS statements.
+const SANITIZE_GZIP_BUDGET = 69_200;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
@@ -111,6 +128,7 @@ describe('browser bundle', () => {
     const { bytes, gzipBytes } = size;
     console.log(`browser bundle: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
     expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
+    expect(gzipBytes).toBeLessThan(PLAYGROUND_GZIP_CAP);
     expectBrowserSafe(readFileSync(outfile, 'utf-8'));
   });
 
@@ -297,6 +315,7 @@ describe('playground engine worker', () => {
     const { bytes, gzipBytes } = size;
     console.log(`engine worker: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
     expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
+    expect(gzipBytes).toBeLessThan(WORKER_GZIP_CAP);
     expectBrowserSafe(readFileSync(workerOutfile, 'utf-8'));
   });
 

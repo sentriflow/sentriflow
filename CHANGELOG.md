@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-09
+
+### Breaking
+
+- `@sentriflow/core`, `@sentriflow/cli`: Findings, masked text and the sanitiser mask more words that are secrets in context; SARIF `primaryLocationLineHash` values change on those lines (0 of 51,124 failed results on the test corpus).
+- `@sentriflow/core`: `SecretIndex.lineContext(line)` and `SecretIndex.contextOf(node)` give `whole: true` for a line inside a secret value that runs over lines and for each statement that starts on one; `lineContext` does so also when no statement starts on the line (it gave `{}`).
+- `@sentriflow/cli`: `sanitize --keep-text` now replaces recognised secrets in comments and supported banners. Commented-out Net-SNMP directives, `ike-key` and `community-name` can still expose values.
+
+### Added
+
+- `@sentriflow/core`: `SchemaAwareParser.getInactive()` returns the statements a Junos configuration in the brace layout marks `inactive:`, parsed but kept out of the tree. Pass them as `ConfigDocument.from({ inactive })`, as `scan()` and `sanitizeConfig()` do, and `ConfigDocument.inactive` keeps them so their secrets are masked.
+
+### Security
+
+- `@sentriflow/core`: A key written after a type, key-id or marker word (`text`, `clear`, `encrypted`, `key-id <n>`, `plain`/`cipher` after `usual`, `nonstandard`, `rfc2453` or `rfc2082`, `config-key password-encrypt`) and a number written after a type number are masked in every output.
+- `@sentriflow/core`: An SNMP community written after an index (EXOS `snmpv3 add community <index> name`, Junos `snmp-community <index> community-name`), the word after `ike-key` where it starts a line, an SNMPv3 key spelled like a keyword in the `auth … priv` form, and a community after `encrypted` that is spelled like a keyword are masked in every output. `ike-key` and `community-name` are read so after a Junos `inactive:`, `replace:` or `protect:` annotation too. In the EXOS and SR OS `authentication … privacy` form, an authentication key spelled like a keyword can leave both keys visible.
+- `@sentriflow/core`: OSPFv3 IPsec authentication and encryption keys are masked after any algorithm. On Net-SNMP lines that start with the directive, the `trapsess` values after `-A`, `-X` and `-c`, `def*Passphrase` values, `rocommunity`/`rwcommunity`/`trapcommunity` and `com2sec` communities, and `createUser` privacy keys after `AES-192-C` or `AES-256-C` are masked in every output.
+- `@sentriflow/core`: A secret value that runs over several lines (in double quotes over lines, continued after a `\`, or XML element text on its own line) is masked on the lines it covers, in findings, masked text, SARIF fingerprints and the sanitiser. Read as before: a quote left open on platforms whose quotes stay on one line (Cisco IOS and NX-OS, Arista EOS, Aruba, Cumulus) or in `set` input, and every line after the first of a value over three or more lines whose later lines the parser places at the top level, outside the section that opened it: those lines show in findings and in the engine's masked text, words, spans and lines as in 0.19.1 (the sanitiser replaces them).
+- `@sentriflow/core`: Secrets inside deactivated Junos blocks and below a bare secret keyword marked `replace:` or `protect:` are masked, and so is the name of a Junos community written outside an `snmp` section when a secret or an access statement stands below it.
+- `@sentriflow/core`: With `keepText` (the CLI's `sanitize --keep-text` and the playground's keep-text mode) the sanitiser replaces recognised secrets in comments and banner blocks. It can miss commented-out Net-SNMP directives, `ike-key` and `community-name`. Supported one-line banners include `banner`, Junos `message` and `announcement`, VyOS `pre-login` and `post-login`, PAN-OS `login-banner`, FortiOS `set buffer`, Huawei `header ... information`, and the SR OS classic CLI's `motd text` and `pre-login-message`. In brace layouts, write the banner statement on its own line. In the default mode, a one-line FortiOS message buffer (`set buffer "..."`), a one-line VyOS banner in brace form (`pre-login "..."`, `post-login "..."`) and an SR OS classic `motd text "..."` are replaced as text. A statement after the `*/` that closes a comment written over several lines is read, and its secrets are replaced. A VyOS banner in brace form written on one line with a quote inside its text is replaced as one text.
+- `@sentriflow/core`: The configuration sanitiser replaces the secrets that findings mask on a line that starts with markup in a file not read as XML, wherever they stand outside a tag. The sanitiser distinguishes policy words (an authentication order, a permission list, a password limit and its number) from recognised secrets in the same statement. A Junos `system login password` section is kept as before. In routing policy only a BGP community is kept, and any other secret is replaced. The Huawei password-policy words (`password expire`, `history`, `alert`) are policy only in a Huawei configuration, or one whose platform the sanitiser cannot tell for certain. Elsewhere such a word is a password and is replaced.
+- `@sentriflow/core`: A finding that lists the statements below a section keeps masked a value that reads across two of them: two statements with nothing between them, or a type 7 or `ENC` storage word at the end of one and the value at the start of the next.
+- `@sentriflow/rules-default`: NOKIA-SEC-003 and JUN-SEC-002 mask a value after `ike-key` in a finding's path, and JUN-SEC-002 the name of a Junos community written outside an `snmp` section with a key below it; 0.19.1 left both as written.
+
+### Changed
+
+- `@sentriflow/core`: In `password strength-check <word>` (at the top level) and `ip bgp-community new-format <word>`, where one plain word follows the policy word and ends the line, that word is read as the value. The policy word is no longer masked in masked words, spans and messages. Other forms are read as before. A word that resembles another secret keyword can remain visible.
+- `@sentriflow/core`: Inside a section, `password strength-check` is read as a password: the sanitiser replaces the word and any value after it.
+- `@sentriflow/core`: Building a document's secret index does less work: a section header that holds nothing that may be a secret is no longer split into words, every other header is split once, and statements below nested `community` sections are read once.
+- `@sentriflow/core`: Sanitising reads a line a second way only where a quote inside a word can change its reading, which makes it faster.
+- `@sentriflow/core`: Sanitising splits the name of a section into words once, not again for every line of the section.
+
+### Fixed
+
+- `@sentriflow/core`: Sanitised SNMPv3 user statements with `auth` keep the word `priv` or `privacy` after a key that looks like a keyword, so scanning the sanitised text gives the same findings. Findings and masked lines show that word too.
+- `@sentriflow/core`: A collected value (a user name, secret or community) ending in `=` or `==` (base64 padding) is replaced wherever its text before the padding stands as another setting's value or word.
+
 ## [0.19.1] - 2026-12-09
 
 ### Security

@@ -10,9 +10,8 @@ import { SchemaAwareParser } from '../parser/SchemaAwareParser';
 import { ConfigDocument } from '../engine/document';
 import type { VendorSchema } from '../parser/VendorSchema';
 import { defaultVendor, detectVendorWithConfidence, getVendor, isValidVendor } from '../parser/vendors';
-import { hasQuoteInWord } from '../engine/secrets/tokens';
-import { EVERY_QUOTE_READING, LEXER_READING } from '../engine/secrets/spans';
-import { Analyser, joinAnalyses } from './analyse';
+import { ONE_LINE_QUOTES } from '../engine/secrets/contexts';
+import { Analyser } from './analyse';
 import { Rewriter } from './rewrite';
 import type { SanitizedSpan } from './rewrite';
 import { emptyStructure, readStructure } from './structure';
@@ -44,9 +43,6 @@ export interface SanitizeResult {
   spans: SanitizedSpan[];
   report: SanitizeReport;
 }
-
-/** Platforms whose quoted values never run over several lines (their banners are the parser's free-text blocks). */
-const ONE_LINE_QUOTES: ReadonlySet<string> = new Set(['arista-eos', 'aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc', 'cisco-ios', 'cisco-nxos', 'cumulus-linux']);
 
 const BOM = '\uFEFF';
 
@@ -112,7 +108,7 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
       const parser = new SchemaAwareParser({ vendor });
       const joined = texts.join('\n');
       const roots = parser.parse(joined);
-      const doc = ConfigDocument.from({ roots, text: joined, vendor, inputFormat: parser.getInputFormat() });
+      const doc = ConfigDocument.from({ roots, text: joined, vendor, inputFormat: parser.getInputFormat(), inactive: parser.getInactive() });
       structure = readStructure(doc, texts, doc.inputFormat === 'set' || doc.inputFormat === 'flat');
     } catch {
       structure = emptyStructure();
@@ -126,14 +122,8 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
     const identity = certain ? vendorId : undefined;
     const keepText = options.keepText === true;
     // a quote inside a word (`l'admin`) is read both ways, as a character and as opening a quoted string,
-    // and every range either reading claims is replaced
-    const analysis = texts.some(hasQuoteInWord)
-      ? joinAnalyses(
-          texts,
-          new Analyser(texts, structure, identity, quotesRunOn, keepText, LEXER_READING).run(),
-          new Analyser(texts, structure, identity, quotesRunOn, keepText, EVERY_QUOTE_READING).run()
-        )
-      : new Analyser(texts, structure, identity, quotesRunOn, keepText).run();
+    // and every range either reading claims is replaced; only the lines it can change are read twice
+    const analysis = Analyser.read(texts, structure, identity, quotesRunOn, keepText);
     const rewriter = new Rewriter(content, texts, analysis, vendorId === 'aruba-aosswitch');
     const out = rewriter.run();
     if (rewriter.slotsExhausted) notices.push('ipv4-slots-exhausted');

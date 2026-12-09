@@ -1,7 +1,8 @@
 // The config sanitiser reads free text (banners, certificate bodies) from the blocks the parser
 // records on the statements that open them, through the document's line table, and never infers it
 // from a node's shape. The outputs below were written with 0.18.0, before the sanitiser read the
-// records, and must not change.
+// records, and must not change, except that the kept-text column masks the secrets written inside
+// kept text.
 
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
@@ -136,21 +137,21 @@ const SHAPES: ReadonlyArray<readonly [string, string, string, string, string]> =
     "arista-eos",
     "banner\u0001 motd\nsecret text\nEOF\nhostname a1\n",
     "banner\u0001 motd\nsftext-1\nsftext-2\nhostname sfhost-1\n",
-    "banner\u0001 motd\nsecret text\nEOF\nhostname sfhost-1\n",
+    "banner\u0001 motd\nsecret sfsecret-1\nEOF\nhostname sfhost-1\n",
   ],
   [
     "a control character at the end of an Arista banner line",
     "arista-eos",
     "banner motd\u0007\nsecret text\nEOF\nhostname a1\n",
     "banner sftext-1\nsftext-2\nsftext-3\nhostname sfhost-1\n",
-    "banner motd\u0007\nsecret text\nEOF\nhostname sfhost-1\n",
+    "banner motd\u0007\nsecret sfsecret-1\nEOF\nhostname sfhost-1\n",
   ],
   [
     "a control character before an AOS-CX banner type word",
     "aruba-aoscx",
     "banner \u0001motd $\nsecret text\n$\nhostname c1\n",
     "banner \u0001sftext-1\nsftext-2\nsftext-3\nhostname sfhost-1\n",
-    "banner \u0001motd $\nsecret text\n$\nhostname sfhost-1\n",
+    "banner \u0001motd $\nsecret sfsecret-1\n$\nhostname sfhost-1\n",
   ],
 ];
 

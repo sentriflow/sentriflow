@@ -4,9 +4,10 @@
  *
  *   bun scripts/corpus/mask-diff.ts --base <engine checkout> [--head <engine checkout>] [--cache .corpus-cache]
  *
- * For every line a node starts on, in every fixture of this repository (packages/core/test/fixtures/<vendor>/)
- * and every corpus file, each engine parses the file and gives the line its context from its own tree
- * (`lineSecretContexts` and `nestedSecretLines`); then `maskSecretText` (T), `maskSecretWords` (W) and the
+ * For every line either engine's secret index gives a context (`Engine.lineContexts`, `hasLineContext`: every
+ * line a node starts on), in every fixture of this repository (packages/core/test/fixtures/<vendor>/) and
+ * every corpus file, each engine parses the file and gives the line its context from its own index (SNMP
+ * section, nested, all part of another secret's value); then `maskSecretText` (T), `maskSecretWords` (W) and the
  * line with the spans of `secretSpans` masked (S) are compared between the two. A difference is
  * `MASKS-LESS` when the head shows some piece of the line, or part of one (`Exa****` shows `Exa`), more
  * often than the base does, `masks-more` when the base shows a piece the head masks and nothing the other
@@ -16,8 +17,8 @@
  */
 
 import { resolve } from 'path';
-import type { ConfigNode } from '@sentriflow/core';
-import { REPO_ROOT, corpusFiles, fixtureFiles, loadEngine, parseFile, type CorpusFile, type Engine, type SecretMaskModule } from './full-results';
+import type { SecretLineContext } from '@sentriflow/core';
+import { REPO_ROOT, corpusFiles, fixtureFiles, hasLineContext, loadEngine, parseFile, type CorpusFile, type Engine, type SecretMaskModule } from './full-results';
 import { shownPieces, textLines } from './invariants';
 
 export type MaskClass = 'equal' | 'masks-more' | 'MASKS-LESS';
@@ -58,20 +59,13 @@ const spansMasked = (line: string, spans: ReadonlyArray<{ start: number; end: nu
   return out + line.slice(at);
 };
 
-type LineContext = { snmp: boolean; nested: boolean };
-
-/** Each line a node starts on, with its context, as one engine reads the file. */
-const lineContexts = (engine: Engine, file: CorpusFile): Map<number, LineContext> => {
+/** Every source line with its context, as one engine's secret index reads the file. */
+const lineContexts = (engine: Engine, file: CorpusFile): ReadonlyMap<number, SecretLineContext> => {
   const parsed = parseFile(engine, file.vendor, file.text);
-  const ast: ConfigNode[] = parsed.ast;
-  const contexts = engine.secretMask.lineSecretContexts(ast);
-  const nested = engine.secretMask.nestedSecretLines(ast);
-  const out = new Map<number, LineContext>();
-  for (const [line, scope] of contexts) out.set(line, { snmp: scope.snmp, nested: nested.has(line) });
-  return out;
+  return engine.lineContexts(parsed.ast, file.text, file.vendor);
 };
 
-const outputs = (masker: SecretMaskModule, line: string, context: LineContext | undefined): Record<MaskOutput, string> => {
+const outputs = (masker: SecretMaskModule, line: string, context: SecretLineContext | undefined): Record<MaskOutput, string> => {
   // a line one engine gives no context: unknown SNMP, nested by its indentation (the maskers' own default)
   const c = context ?? {};
   return {
@@ -86,7 +80,8 @@ export function fileMaskDiff(base: Engine, head: Engine, file: CorpusFile): { li
   const lines = textLines(file.text);
   const baseContexts = lineContexts(base, file);
   const headContexts = lineContexts(head, file);
-  const indices = [...new Set([...baseContexts.keys(), ...headContexts.keys()])].sort((a, b) => a - b);
+  const walked = [...baseContexts, ...headContexts].filter(([, context]) => hasLineContext(context)).map(([index]) => index);
+  const indices = [...new Set(walked)].sort((a, b) => a - b);
   const differences: MaskDifference[] = [];
   for (const index of indices) {
     const line = lines[index];

@@ -35,6 +35,11 @@ export interface ConfigDocumentInit {
   warnings?: readonly ParseWarning[];
   /** The number of the text's first line, as the parser was given it (`ParserOptions.startLine`); 0 by default. */
   startLine?: number;
+  /**
+   * The statements the configuration marks deactivated, which the parser keeps out of the tree
+   * (`SchemaAwareParser.getInactive()`): no rule sees them; the secret index masks their lines.
+   */
+  inactive?: readonly ConfigNode[];
 }
 
 /** Where a node was read: its parent (null for a root) and its index in the parent's children (or the roots). */
@@ -159,6 +164,7 @@ const hierarchyFact = defineFact('document/hierarchy', (doc): Hierarchy => {
 });
 
 const NO_WARNINGS: readonly ParseWarning[] = Object.freeze([]);
+const NO_NODES: readonly ConfigNode[] = Object.freeze([]);
 
 /** What computing a fact gave: its value, or the error it threw. */
 type Outcome = { value: unknown } | { error: unknown };
@@ -215,6 +221,7 @@ export class ConfigDocument {
     info.inputFormat ??= init.inputFormat;
     info.warnings ??= init.warnings && Object.freeze([...init.warnings]);
     info.startLine ??= init.startLine;
+    info.inactive ??= init.inactive && Object.freeze([...init.inactive]);
     return doc;
   }
 
@@ -233,6 +240,15 @@ export class ConfigDocument {
   /** The number of the text's first line (a snippet's line in the file it was cut from); 0 by default. */
   get startLine(): number {
     return this.info.startLine ?? 0;
+  }
+
+  /**
+   * The statements the configuration marks deactivated (`ConfigDocumentInit.inactive`), in line order;
+   * a frozen `[]` by default. They are not part of the tree: no fact of the document and no rule reads them, only
+   * the secret index, which masks the secrets on their lines.
+   */
+  get inactive(): readonly ConfigNode[] {
+    return this.info.inactive ?? NO_NODES;
   }
 
   /** The text split at line ends (`[]` without text). */

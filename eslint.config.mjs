@@ -22,7 +22,7 @@ export default tseslint.config(
   },
   {
     // Node.js scripts - enable Node globals
-    files: ["**/*.mjs", "**/scripts/**/*.js"],
+    files: ["**/*.mjs", "**/scripts/**/*.js", "**/postcss.config.js"],
     languageOptions: {
       globals: {
         ...globals.node,

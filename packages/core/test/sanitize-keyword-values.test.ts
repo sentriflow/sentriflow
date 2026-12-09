@@ -18,12 +18,12 @@ describe('sanitizeConfig: values spelled like a keyword', () => {
       'snmp-server user u1 g1 v3 auth md5 example-auth-key priv aes 128 example-priv-key',
       '',
     ].join('\n');
-    // the word read as the value before (`priv`) is still replaced
+    // both keys are replaced, and the word `priv` before the privacy key stays
     const expected = [
       'hostname sfhost-1',
-      'snmp-server user u1 g1 v3 auth md5 sfsecret-1 sfsecret-2 sfsecret-3',
-      'snmp-server user u1 g1 v3 auth md5 sfsecret-1 sfsecret-2 des sfsecret-3',
-      'snmp-server user u1 g1 v3 auth md5 sfsecret-1 sfsecret-2 aes 128 sfsecret-3',
+      'snmp-server user u1 g1 v3 auth md5 sfsecret-1 priv sfsecret-2',
+      'snmp-server user u1 g1 v3 auth md5 sfsecret-1 priv des sfsecret-2',
+      'snmp-server user u1 g1 v3 auth md5 sfsecret-1 priv aes 128 sfsecret-2',
       '',
     ].join('\n');
     expect(both('cisco-ios', input)).toEqual([expected, expected]);

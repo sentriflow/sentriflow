@@ -23,7 +23,7 @@ describe('the masking module is split by role', () => {
       tokens: ['tokenize', 'tokenizeOpeningEveryQuote', 'hasQuoteInWord'],
       keywords: ['isKeyword', 'ROUTEROS_VERBS', 'BLOBS', 'SKIP_ALWAYS', 'STORAGE_WORDS'],
       spans: ['secretSpans', 'BOTH_READINGS', 'LEXER_READING', 'EVERY_QUOTE_READING', 'findValues'],
-      contexts: ['walkSecretScopes', 'lineSecretContexts', 'nestedSecretLines'],
+      contexts: ['walkSecretScopes', 'isWholeLine', 'idContextOf'],
       project: ['SECRET_MASK', 'maskSecretText', 'maskSecretWords', 'maskSecretParams', 'secretValueOffset', 'isBlobText'],
       results: ['unmaskedMessageOf', 'maskError'],
       secretIndex: ['SecretIndex', 'secretsOf'],

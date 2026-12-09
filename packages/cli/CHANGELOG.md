@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-09
+
+### Breaking
+
+- Findings, masked text and the sanitiser mask more words that are secrets in context; SARIF `primaryLocationLineHash` values change on those lines (0 of 51,124 failed results on the test corpus).
+- `sanitize --keep-text` now replaces recognised secrets in comments and supported banners. Commented-out Net-SNMP directives, `ike-key` and `community-name` can still expose values.
+
+### Security
+
+- The CLI inherits the core masking fixes for keys after type, marker, index and option words, values that run over lines, secrets in deactivated Junos blocks and in Junos communities outside `snmp`, OSPFv3 IPsec keys, supported Net-SNMP directives and values read across two listed statements. These fixes apply to output, the sanitiser and SARIF fingerprints. The sanitiser also replaces recognised secrets inside supported banners and comments (`sanitize --keep-text`) and a name ending in base64 padding wherever it stands. Check EXOS and SR OS `authentication … privacy` lines before sharing. If the authentication key looks like a keyword, both keys can remain visible.
+
 ## [0.19.1] - 2026-12-09
 
 ### Security

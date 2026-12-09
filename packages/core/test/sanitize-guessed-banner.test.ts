@@ -54,7 +54,7 @@ describe('sanitising the lines of a guessed banner', () => {
     expect(lines(text, 'cisco-ios', true).slice(0, 4)).toEqual([
       'banner login ^C',
       'Authorized only',
-      'Username admin password 0 S3cret-Example',
+      'Username admin password 0 sfsecret-1',
       '^C',
     ]);
   });

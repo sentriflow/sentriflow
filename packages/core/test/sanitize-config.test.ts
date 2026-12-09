@@ -782,9 +782,79 @@ describe('sanitizeConfig: review round 1', () => {
       '/interface wireless security-profiles\nadd mode=dynamic-keys name=prof1 wpa2-pre-shared-key=\\\n    WpaKeyOnNextLine9\n/ppp secret\nadd name=mona7 password=RosSplitSecretThatIsWrapp\\\n    edByExport99 service=pppoe\n';
     const r = sanitizeConfig(ros, { vendorId: 'mikrotik-routeros' });
     expect(r.text).toBe(
-      '/interface wireless security-profiles\nadd mode=dynamic-keys name=prof1 wpa2-pre-shared-key=\\\n    sfsecret-1\n/ppp secret\nadd name=sfuser-1 password=sfsecret-2\\\n    sfsecret-3 service=pppoe\n'
+      '/interface wireless security-profiles\nadd mode=dynamic-keys name=prof1 wpa2-pre-shared-key=\\\n    sfsecret-1\n/ppp secret\nadd name=sfuser-1 password=sfsecret-2\\\n    sfsecret-3 sfsecret-4\n'
     );
     expectInvariants(ros, r, { vendorId: 'mikrotik-routeros' });
+  });
+
+  test('a secret setting on a wrapped RouterOS statement is replaced everywhere it occurs', () => {
+    for (const keepText of [false, true]) {
+      for (const eol of ['\n', '\r\n']) {
+        for (const value of ['example-second-key', '"example-second-key"']) {
+          const text = [
+            '/interface wireless security-profiles',
+            'add name=prof1 mode=dynamic-keys wpa-pre-shared-key=example-first-key \\',
+            `    wpa2-pre-shared-key=${value} supplicant-identity=example-router`,
+            '/system script',
+            'add name=note source="wifi key is example-second-key"',
+          ].join(eol);
+          const options = { vendorId: 'mikrotik-routeros', keepText };
+          const result = sanitizeConfig(text, options);
+          none(result.text, 'example-first-key', 'example-second-key');
+          expect(result.text).toContain(`wpa2-pre-shared-key=${value.replace('example-second-key', 'sfsecret-2')} supplicant-identity=example-router`);
+          expect(result.text).toContain('source="wifi key is sfsecret-2"');
+          expectInvariants(text, result, options);
+        }
+      }
+    }
+  });
+
+  test('a split RouterOS password stays masked while another setting on its last line is collected', () => {
+    const text = '/user add name=admin password=example-first\\\n    example-tail xauth-password=example-next-key\n/system script\nadd name=note source="key is example-next-key"';
+    for (const keepText of [false, true]) {
+      const result = out('mikrotik-routeros', text, keepText);
+      none(result, 'example-first', 'example-tail', 'example-next-key');
+      expect(result).toContain('source="key is sfsecret-');
+    }
+  });
+
+  test('an assignment can still be part of a split or unterminated RouterOS password', () => {
+    for (const start of ['example-first\\', '"example-first \\']) {
+      const text = `/user add name=admin password=${start}\n    group=example-tail address=192.0.2.0/24`;
+      for (const keepText of [false, true]) none(out('mikrotik-routeros', text, keepText), 'example-first', 'example-tail');
+    }
+  });
+
+  test('a second split RouterOS setting masks its prefix in earlier and later script text', () => {
+    for (const keepText of [false, true]) {
+      for (const eol of ['\n', '\r\n']) {
+        const reference = '/system script add name=note source="key is example-next-key"';
+        const text = [
+          reference,
+          '/user add name=admin password=example-first\\',
+          '    example-tail xauth-password=example-next-key\\',
+          '    example-last',
+          reference,
+        ].join(eol);
+        const options = { vendorId: 'mikrotik-routeros', keepText };
+        const result = sanitizeConfig(text, options);
+        none(result.text, 'example-first', 'example-tail', 'example-next-key', 'example-last');
+        expect(result.text.match(/source="key is sfsecret-\d+"/g)).toHaveLength(2);
+        expectInvariants(text, result, options);
+      }
+    }
+  });
+
+  test('a RouterOS comment after a split password is masked once as a whole setting', () => {
+    for (const keepText of [false, true]) {
+      for (const comment of ['example-note', '"example-note"', '"example-note two"']) {
+        const text = `/user add name=admin password=example-first\\\n    example-tail comment=${comment}`;
+        const options = { vendorId: 'mikrotik-routeros', keepText };
+        const result = sanitizeConfig(text, options);
+        expect(result.text).toBe('/user add name=admin password=sfsecret-1\\\n    sfsecret-2 sfsecret-3');
+        expectInvariants(text, result, options);
+      }
+    }
   });
 
   test('13: a bare CR ends a line and stays', () => {

@@ -7,8 +7,9 @@
  *   bun scripts/corpus/mask-paths.ts [--root <checkout>] --planted <n> [--seed <n>] [--paths ...] [--json <file>]
  *
  * The paths, each one way a secret leaves the engine:
- *   T   `maskSecretText` of each line a node starts on, in the context the engine's tree gives it (SNMP section,
- *       nested, all part of another secret's value)
+ *   T   `maskSecretText` of every source line (split at `\n`, a trailing `\r` dropped), in the context the engine's
+ *       secret index gives the line (`Engine.lineContexts`: SNMP section, nested, all part of another secret's
+ *       value); a line no node starts on is read with no context
  *   W   `maskSecretWords` of the same lines
  *   S   the same lines with the spans of `secretSpans` masked
  *   O   the same lines masked from `secretValueOffset` to their end
@@ -39,10 +40,10 @@
  *
  * Planted (`--planted <n>`): the engine at `--root` runs every path over `n` planted cases. A reveal is a
  * planted secret, or any nine-character run of it, in a path's output. scripts/corpus/mask-exceptions.json
- * lists the reveals known at 0.18.0 by family, shape (mask-cases.ts `shape`) and path; those are
+ * lists the reveals known at 0.19.1 by family, shape (mask-cases.ts `shape`) and path; those are
  * excepted, and a listed shape and path that no reveal matched is stale. Every path must give output on
  * every case (none empty or failed). The default communities of a case must stay shown on W, S, M, N,
- * Z0, Z1 and F, where 0.18.0 shows them. Exits 1 on an unexcepted reveal, a stale exception, an empty
+ * Z0, Z1 and F, where 0.19.1 shows them. Exits 1 on an unexcepted reveal, a stale exception, an empty
  * or failed path, or a hidden default.
  *
  * Prints keys, families, vendors, paths, counts and line numbers only; never configuration text or a
@@ -55,7 +56,7 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import vm from 'vm';
 import type { ConfigDocument, ConfigNode, IRule, RuleResult } from '@sentriflow/core';
-import { REPO_ROOT, corpusFiles, fixtureFiles, loadEngine, parseFile, type CorpusFile, type Engine } from './full-results';
+import { REPO_ROOT, corpusFiles, fixtureFiles, hasLineContext, loadEngine, parseFile, type CorpusFile, type Engine } from './full-results';
 import { textLines, PIECE_SEPARATORS } from './invariants';
 import { classify, type MaskClass, type MaskDifference } from './mask-diff';
 import { MASK_FAMILIES, differentialCases, hasWord, plantedCases, type MaskFamily, type PlantedCase } from './mask-cases';
@@ -64,7 +65,7 @@ export type MaskPath = 'T' | 'W' | 'S' | 'O' | 'M' | 'N' | 'Z0' | 'Z1' | 'F' | '
 export const MASK_PATHS: readonly MaskPath[] = ['T', 'W', 'S', 'O', 'M', 'N', 'Z0', 'Z1', 'F', 'P'];
 /** The paths a corpus run takes: P needs the files in hand. */
 export const CORPUS_PATHS: readonly MaskPath[] = ['T', 'W', 'S', 'O', 'M', 'N', 'Z0', 'Z1', 'F'];
-/** The paths where 0.18.0 shows a default community (T masks from the value to the end of the line, O likewise). */
+/** The paths where 0.19.1 shows a default community (T masks from the value to the end of the line, O likewise). */
 export const DEFAULT_PATHS: ReadonlySet<MaskPath> = new Set<MaskPath>(['W', 'S', 'M', 'N', 'Z0', 'Z1', 'F']);
 
 export interface PathCount {
@@ -83,7 +84,7 @@ export interface PathDifference extends Omit<MaskDifference, 'output' | 'kind'> 
   kind: MaskClass | 'unpaired' | 'error';
 }
 
-/** Reveals known at 0.18.0: every listed shape of the family on every listed path. */
+/** Reveals known at 0.19.1: every listed shape of the family on every listed path. */
 export interface MaskException {
   family: MaskFamily;
   /** `PlantedCase.shape` values. */
@@ -213,8 +214,10 @@ interface LineOutputs {
 type Finding = { ruleId: string; message: string; loc?: { startLine: number } };
 
 interface FileOutputs {
-  /** Per 0-based line a node starts on. */
+  /** Per 0-based source line, every line of the text. */
   lines: Map<number, LineOutputs>;
+  /** How many lines the engine's secret index gave a context (a line a node starts on): none means the walk read nothing. */
+  walked: number;
   results: RuleResult[];
   /** Per sanitiser mode, the output lines; null when it threw. */
   Z0: string[] | null;
@@ -333,16 +336,14 @@ async function fileOutputs(
   probes: readonly IRule[] = PROBE_RULES
 ): Promise<FileOutputs> {
   const parsed = parseFile(engine, file.vendor, file.text);
-  const out: FileOutputs = { lines: new Map(), results: [], Z0: null, Z1: null, F: new Map(), sarif: '', sarifFailed: false };
+  const out: FileOutputs = { lines: new Map(), walked: 0, results: [], Z0: null, Z1: null, F: new Map(), sarif: '', sarifFailed: false };
   if (paths.has('T') || paths.has('W') || paths.has('S') || paths.has('O')) {
-    const lines = textLines(file.text);
-    const contexts = engine.secretMask.lineSecretContexts(parsed.ast);
-    const nested = engine.secretMask.nestedSecretLines(parsed.ast);
-    for (const [index, scope] of contexts) {
-      const line = lines[index];
+    const contexts = engine.lineContexts(parsed.ast, file.text, file.vendor);
+    for (const context of contexts.values()) if (hasLineContext(context)) out.walked++;
+    textLines(file.text).forEach((line, index) => {
       // a line that is all part of another secret's value (below a bare secret keyword) is read as one
-      if (line !== undefined) out.lines.set(index, lineOutputs(engine, line, { snmp: scope.snmp, nested: nested.has(index), ...(scope.whole ? { whole: true } : {}) }));
-    }
+      out.lines.set(index, lineOutputs(engine, line, contexts.get(index) ?? {}));
+    });
   }
   if ((paths.has('M') || paths.has('N') || paths.has('F')) && !parsed.crashed) {
     // the product pipeline (scan, vendor given, suppressions off), as full-results.ts --via scan
@@ -402,7 +403,7 @@ const failedOn = (out: FileOutputs, path: MaskPath): boolean => {
     case 'W':
     case 'S':
     case 'O':
-      return out.lines.size === 0;
+      return out.lines.size === 0 || out.walked === 0;
     case 'M':
     case 'N':
       return out.results.length === 0;
@@ -651,7 +652,7 @@ const runsOf = (secret: string): string[] => {
 };
 
 /** Every output of one engine on one planted case, per path, and the paths that gave none. */
-async function plantedOutputs(engine: PathEngine, c: PlantedCase, paths: ReadonlySet<MaskPath>): Promise<{ text: Map<MaskPath, string>; failed: MaskPath[] }> {
+export async function plantedOutputs(engine: PathEngine, c: PlantedCase, paths: ReadonlySet<MaskPath>): Promise<{ text: Map<MaskPath, string>; failed: MaskPath[] }> {
   const file: PathFile = { key: 'planted', vendor: c.parseAs, text: c.text };
   // the children probe shows every section's children, a known gap of section messages: it runs on that family's cases only
   const probes = c.family === 'section-lists-children' ? PROBE_RULES : PROBE_RULES.filter((r) => r.id !== 'MASK-PROBE-CHILDREN');

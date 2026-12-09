@@ -7,10 +7,11 @@
 // `secretMasks.ts`), and a rule reads it with `secretsOf(context)`.
 
 import type { ConfigNode } from '../../types/ConfigNode';
+import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf } from '../document';
 import { type SecretLineContext, type SecretSpan, lineSecrets } from './spans';
-import { type IndexScope, idContextOf, isWholeLine, walkSecretScopes } from './contexts';
+import { type IndexScope, ONE_LINE_QUOTES, idContextOf, isWholeLine, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
 
 const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
@@ -21,6 +22,11 @@ const NO_NODES: readonly ConfigNode[] = Object.freeze([]);
  * of another secret's value) and each line's, from one walk of the tree, and the spans of each source
  * line, read when first asked for and kept. `SecretLines.of(doc)` gives the walk of a document, made on
  * its first request (the fact `core/secrets`); `SecretIndex.of(doc)` masks over the same walk.
+ *
+ * The statements the configuration marks deactivated (`ConfigDocument.inactive`) are walked after the tree,
+ * by the same rules, each inside the section it was written in (in an SNMP section, or all part of a secret
+ * value, when that section is; from the top level when it stands there): their lines get contexts and
+ * spans as any other line, and no rule sees them.
  *
  * A top-level statement whose level is a guess (`ConfigDocument.uncertainTopLevel`) is read as nested,
  * and so is every top-level statement after a `line` section: a password word that has no value at the
@@ -40,6 +46,11 @@ export class SecretLines {
   #byLine: ConfigNode[][] | undefined;
   /** Where each line of the text starts (`source`). */
   #starts: number[] | undefined;
+  /**
+   * By `loc` number, each line inside a secret value that a statement on a line above opened (`#runs`):
+   * that statement's scope, `whole` and `continued`.
+   */
+  readonly #running: IndexScope[] = [];
   readonly #lineContexts = new Map<number, SecretLineContext>();
   readonly #spanCache = new Map<number, readonly SecretSpan[]>();
 
@@ -58,6 +69,8 @@ export class SecretLines {
     const nodes = this.#nodes;
     const scopes = this.#scopes;
     const byLine: ConfigNode[][] = [];
+    /** The places of the statements a secret value may run on from: over several lines, or with a `"` or a last `\`. */
+    const open: number[] = [];
     const doc = this.doc;
     /**
      * The statement the guess below has just read as nested. The walk visits a statement right after asking
@@ -66,48 +79,117 @@ export class SecretLines {
      * is never read as a guess (fail closed).
      */
     let guessed: ConfigNode | undefined;
-    walkSecretScopes(
-      doc.roots,
-      (node, scope) => {
-        const guess = node === guessed;
-        guessed = undefined;
-        places.set(node, nodes.length);
-        nodes.push(node);
-        scopes.push(guess ? { ...scope, guessed: true } : scope);
-        if (node.type === 'virtual_root' || !node.loc) return;
-        const on = byLine[node.loc.startLine];
-        if (on) on.push(node);
-        else byLine[node.loc.startLine] = [node];
-      },
-      // only a command is ever placed by a guess (`uncertainTopLevel`)
-      (node) => {
-        guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
-        return guessed !== undefined;
-      }
-    );
+    const visit = (node: ConfigNode, scope: IndexScope): void => {
+      const guess = node === guessed;
+      guessed = undefined;
+      places.set(node, nodes.length);
+      nodes.push(node);
+      scopes.push(guess ? { ...scope, guessed: true } : scope);
+      if (node.type === 'virtual_root' || !node.loc) return;
+      const on = byLine[node.loc.startLine];
+      if (on) on.push(node);
+      else byLine[node.loc.startLine] = [node];
+      // a free-text block (a banner) ends where the parser says
+      if (node.type !== 'comment' && !node.block && (node.lastLine !== undefined || /"|\\$/.test(node.id))) open.push(nodes.length - 1);
+    };
+    // only a command is ever placed by a guess (`uncertainTopLevel`)
+    walkSecretScopes(doc.roots, visit, (node) => {
+      guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
+      return guessed !== undefined;
+    });
+    // the deactivated statements after the tree, each in the scope of the section it was written in: their
+    // lines are masked like any other, no rule sees them
+    for (const node of doc.inactive) walkSecretScopes([node], visit, undefined, scopes[places.get(inactiveSectionOf(node) as ConfigNode) ?? -1]);
     this.#at = places;
     this.#byLine = byLine;
+    this.#runs(open, byLine);
   }
 
-  /** Where `node` stands in the walk; undefined for a node that is not in the tree. @internal */
+  /**
+   * The lines inside a secret value that an earlier line opened, each read as all part of that value
+   * (fail closed: what else stands on the line is masked with it), from the statements `open` whose id
+   * holds a secret:
+   * - the lines after the first of a statement the parser joined from several lines, up to its last;
+   * - after a statement whose last secret ends at a `\` that ends the line, the next line;
+   * - after a statement whose last secret ends the line inside a `"` left open (`opens`), each line up to
+   *   and including the one that closes it, at most to the last line of the enclosing section (for a
+   *   top-level statement, of the statements below it). One line past that end is still read: a top-level
+   *   line that closes the value, since the closing line of a value is not indented as the section's
+   *   statements are and the parser may have taken it for a top-level statement. No such run starts on a
+   *   platform whose quotes stay on one line (`ONE_LINE_QUOTES`), in `set` input (the parser joins a value
+   *   quoted over lines there), or from a statement that is itself part of a value opened above it: the
+   *   line that closes a value says whether another opens after it (an even number of `"`). A deactivated
+   *   statement has no place in the tree: a line it starts on is read as inside the section.
+   * Each such line takes the statement's scope, `whole` and `continued`; a node that starts on it keeps its
+   * own scope, is in an SNMP section or nested when the statement is, and is `whole` and `continued`. The
+   * quotes are counted, not read as the words of the line are: a `"` that is a character of a word
+   * (`19"`) counts as one.
+   */
+  #runs(open: readonly number[], byLine: readonly ConfigNode[][]): void {
+    const doc = this.doc;
+    const scopes = this.#scopes;
+    const runsOn = doc.inputFormat !== 'set' && !ONE_LINE_QUOTES.has(doc.vendor?.id ?? '');
+    /** Whether `text` holds an odd number of `"`, not counting one after a `\`: it leaves one open, or closes the one it starts in. */
+    const opens = (text: string): boolean => text.replace(/\\./g, '').split('"').length % 2 === 0;
+    for (const at of open) {
+      const node = this.#nodes[at];
+      const scope = scopes[at];
+      if (!node || !scope) continue;
+      const id = node.id;
+      const continues = id.endsWith('\\');
+      const quoted = runsOn && !continues && !scope.continued && opens(id);
+      // most statements with a `"` close it: their secrets are not read here
+      if (node.lastLine === undefined && !continues && !quoted) continue;
+      const last = lineSecrets(id, idContextOf(scope)).spans.at(-1);
+      if (!last) continue;
+      const mark = (line: number): void => {
+        this.#running[line] = { ...scope, whole: true, continued: true };
+        for (const on of byLine[line] ?? NO_NODES) {
+          const place = this.#at?.get(on);
+          const own = place === undefined ? undefined : scopes[place];
+          if (place !== undefined && own) scopes[place] = { ...own, snmp: own.snmp || scope.snmp, nested: own.nested || scope.nested, whole: true, continued: true };
+        }
+      };
+      let line = node.loc.startLine;
+      while (++line <= (node.lastLine ?? 0)) mark(line);
+      if (last.end < id.length - 1) continue;
+      if (continues) mark(line);
+      else if (quoted) {
+        // a deactivated statement has no place in the tree: its section is the one it was written in
+        const section = doc.enclosing(node) ?? inactiveSectionOf(node) ?? node;
+        for (let text; (text = this.source(line) ?? byLine[line]?.[0]?.rawText) !== undefined || line < byLine.length; line++) {
+          const closes = opens(text ?? '');
+          if (byLine[line]?.some((on) => doc.ancestors(on)?.includes(section) === false && (!closes || doc.enclosing(on)))) break;
+          mark(line);
+          if (closes) break;
+        }
+      }
+    }
+  }
+
+  /** Where `node` stands in the walk; undefined for a node that is neither in the tree nor deactivated. @internal */
   placeOf(node: ConfigNode): number | undefined {
     if (!this.#at) this.#walk();
     return this.#at?.get(node);
   }
 
-  /** The scope of `node` in the walk; undefined for a node that is not in the tree. @internal */
+  /** The scope of `node` in the walk; undefined for a node that is neither in the tree nor deactivated. @internal */
   scopeOf(node: ConfigNode): IndexScope | undefined {
     const at = this.placeOf(node);
     return at === undefined ? undefined : this.#scopes[at];
   }
 
-  /** Every node of the tree, in the walk's order (document order, a node before the nodes below it). @internal */
+  /**
+   * Every node of the walk, in its order: the tree in document order, a node before the nodes below it,
+   * then the deactivated statements likewise.
+   * @internal
+   */
   get nodes(): readonly ConfigNode[] {
     if (!this.#at) this.#walk();
     return this.#nodes;
   }
 
-  /** The nodes that start on the line with the `loc` number `line`. @internal */
+  /** The nodes that start on the line with the `loc` number `line`, deactivated statements after the tree's. @internal */
   nodesOn(line: number): readonly ConfigNode[] {
     if (!this.#byLine) this.#walk();
     return this.#byLine?.[line] ?? NO_NODES;
@@ -116,16 +198,20 @@ export class SecretLines {
   /**
    * The context of a line, by its `loc` number: in an SNMP section when any node that starts on it is,
    * nested when any is, all part of another secret's value as `isWholeLine` reads it (so it masks what
-   * each of them masks). `{}` for a line no node starts on.
+   * each of them masks). A line inside a secret value that a line above opened and that runs over lines
+   * (quoted over lines, continued after a `\` that ends a line, XML element text on lines of its own) is
+   * read in the context of the statement that opened it and whole, also when no statement starts on it.
+   * `{}` for any other line no node starts on.
    */
   lineContext(line: number): SecretLineContext {
     let context = this.#lineContexts.get(line);
     if (context) return context;
-    const nodes = this.nodesOn(line);
-    if (nodes.length === 0) {
+    const scopes: (IndexScope | undefined)[] = this.nodesOn(line).map((node) => this.scopeOf(node));
+    const running = this.#running[line];
+    if (running) scopes.push(running);
+    if (scopes.length === 0) {
       context = {};
     } else {
-      const scopes = nodes.map((node) => this.scopeOf(node));
       const snmp = scopes.some((scope) => scope?.snmp === true);
       context = { ...(snmp ? { snmp: true } : {}), nested: scopes.some((scope) => scope?.nested === true), ...(isWholeLine(scopes) ? { whole: true } : {}) };
     }

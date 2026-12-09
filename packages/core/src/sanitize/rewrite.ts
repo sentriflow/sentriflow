@@ -67,6 +67,8 @@ export class Rewriter {
   readonly #canon: ReadonlyMap<string, Collected>;
   /** Host and domain names by their lower-case form: the spelling they were collected under. */
   readonly #names = new Map<string, string>();
+  /** A collected value that ends in base64 padding, by the word that stands before the padding: both spellings are one value. */
+  readonly #unpadded = new Map<string, string>();
   readonly #macSixSix: boolean;
   readonly #placeholders: Placeholders;
   readonly #addresses: AddressMap;
@@ -114,6 +116,12 @@ export class Rewriter {
       if (known.how === 'domain' && value.includes('.')) domains.add((value.endsWith('.') ? value.slice(0, -1) : value).toLowerCase());
       if (!isSpreadable(value) || configWords.has(value)) continue;
       propagate.set(value, known);
+      // `=` is a word separator, so a name that ends in padding stands in other lines as the word before it
+      const bare = value.replace(/={1,2}$/, '');
+      if (bare !== value && !this.#canon.has(bare) && !configWords.has(bare) && isSpreadable(bare) && !this.#unpadded.has(bare)) {
+        propagate.set(bare, known);
+        this.#unpadded.set(bare, value);
+      }
       const lower = value.toLowerCase();
       if (known.category === 'name' && !names.has(lower) && !configWords.has(lower)) names.set(lower, value);
     }
@@ -210,9 +218,13 @@ export class Rewriter {
     return this.#placeholders.plain(as, key, true);
   }
 
-  /** The spelling under which a value was collected: itself, or, for a host or domain name, its first spelling in any letter case. */
+  /**
+   * The spelling under which a value was collected: itself; for a host or domain name, its first spelling in
+   * any letter case; for the word before the padding of a collected value that ends in `=` or `==`, that
+   * value (so the word takes its placeholder and category wherever it stands).
+   */
   #canonical(value: string): string {
-    return this.#canon.has(value) ? value : (this.#names.get(value.toLowerCase()) ?? value);
+    return this.#canon.has(value) ? value : (this.#unpadded.get(value) ?? this.#names.get(value.toLowerCase()) ?? value);
   }
 
   /** As `#canonical` for a label of a name: names have no letter case, so an uncollected label maps by its lower-case form. */

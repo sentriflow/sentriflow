@@ -12,9 +12,9 @@ import { Glob } from 'bun';
 import { ConfigDocument, SchemaAwareParser, SecretIndex, getVendor, isValidVendor, sanitizeConfig } from '../src';
 import type { ConfigNode, SecretLineContext } from '../src';
 import { SecretLines } from '../src/engine/secrets/secretIndex';
-import { lineSecretContexts, nestedSecretLines } from '../src/engine/secrets/contexts';
 import { SECRET_MASK, maskPieces, maskSecretText, maskSecretWords, secretValueOffset } from '../src/engine/secrets/project';
 import { secretSpans } from '../src/engine/secrets/spans';
+import { lineContextsOf, parsedDocument } from './helpers/every-path';
 
 const FIXTURES = join(import.meta.dir, 'fixtures');
 
@@ -185,8 +185,7 @@ describe('a line masks what each statement on it masks', () => {
       const doc = documentOf(c.vendor, c.text);
       const index = SecretIndex.of(doc);
       const lines = sourceLines(c.text);
-      const contexts = lineSecretContexts(doc.roots);
-      const nested = nestedSecretLines(doc.roots);
+      const contexts = lineContextsOf(parsedDocument(c.vendor, c.text));
       const sanitised = [false, true].map((keepText) => sanitizeConfig(c.text, { vendorId: c.vendor, keepText }).text);
       /** Each secret some statement's masked node id hides. */
       const hidden = new Set<string>();
@@ -198,8 +197,7 @@ describe('a line masks what each statement on it masks', () => {
           hidden.add(secret);
           const where = { statement: c.secrets.reduce((id, s) => id.replaceAll(s, '<secret>'), node.id), line: at + 1 };
           expect({ ...where, maskedLine: index.maskedLine(at).includes(secret) }).toEqual({ ...where, maskedLine: false });
-          const scope = contexts.get(at);
-          const context: SecretLineContext = { snmp: scope?.snmp === true, nested: nested.has(at), ...(scope?.whole ? { whole: true } : {}) };
+          const context: SecretLineContext = contexts.get(at) ?? {};
           for (const [path, out] of Object.entries(lineProjections(lines[at] ?? '', context))) {
             if (c.shownBy?.includes(path)) continue;
             expect({ ...where, path, shows: out.includes(secret) }).toEqual({ ...where, path, shows: false });
