@@ -62,8 +62,8 @@ const inlineCommentEnd = (text: string): number => {
   return -1;
 };
 
-/** A cheap test before `bannerText` splits the line (the VyOS brace form names no `banner`). */
-const BANNER_HINT = /banner|-login/i;
+/** A cheap test before `bannerText` splits the line (not every banner form names `banner`). */
+const BANNER_HINT = /banner|-login|message|announcement|buffer|header|motd/i;
 /** `ntp` as a word: `ntp server A key 1` names a key, it does not hold one. */
 const NTP_WORD = /(?:^|\s)ntp(?:\s|$)/i;
 
@@ -353,7 +353,11 @@ export class Analyser {
     if (this.#blockComment) {
       const close = text.indexOf('*/');
       this.#freeText(claims, text, close < 0 ? to : Math.min(close, to));
-      if (close >= 0) this.#blockComment = false;
+      if (close >= 0) {
+        this.#blockComment = false;
+        // what follows the close is a statement
+        this.#statementTail(claims, '', close + 2, this.#structure.parents.get(i) ?? NO_PARENTS, this.#structure.context(i).snmp === true);
+      }
       return claims;
     }
     const head = to < text.length ? text.slice(0, to) : text;
@@ -391,14 +395,16 @@ export class Analyser {
   }
 
   /**
-   * Free text from the start of the line to `end`: replaced whole, or with `keepText` kept, all but the
-   * secrets the span finder reads in it (context `{}`), each replaced as a secret.
+   * Free text from `start` to `end` of the line: replaced whole, or with `keepText` kept, all but the
+   * secrets the span finder reads in it (context `{}`, a `\n`, `\r` or `\t` escape read as a blank),
+   * each replaced as a secret.
    */
-  #freeText(claims: LineClaims, text: string, end: number): void {
-    if (!this.#keepText) return claims.add(0, end, 'text', 'plain');
-    const kept = text.slice(0, end);
+  #freeText(claims: LineClaims, text: string, end: number, start = 0): void {
+    if (!this.#keepText) return claims.add(start, end, 'text', 'plain');
+    const kept = new LineClaims(text.slice(start, end).replace(/\\[nrt]/g, '  '));
     this.#policy = NO_POLICY;
-    for (const span of secretSpans(kept, {})) this.#secret(claims, kept, span.start, span.end, span.kind, false);
+    for (const span of secretSpans(kept.text, {})) this.#secret(kept, kept.text, span.start, span.end, span.kind, false);
+    for (const c of kept.list) claims.add(c.start + start, c.end + start, c.category, c.how);
   }
 
   /** Where the text of a banner's last line ends, from where its delimiter stands (-1: not on the line). */
@@ -427,10 +433,10 @@ export class Analyser {
     for (const v of values) if (v.kind === 'text') claims.add(v.start, v.end, 'text', 'plain');
     // the banner keyword may stand in the statement the text takes up: the text after it is read joined to it
     const joined = continues === '' ? text : continues + text;
-    if (!comment && !this.#keepText && BANNER_HINT.test(joined)) {
+    if (!comment && BANNER_HINT.test(joined)) {
       const banner = bannerText(joined, this.#words);
       const at = continues.length;
-      if (banner && banner.end > at) claims.add(Math.max(banner.start, at) - at, banner.end - at, 'text', 'plain');
+      if (banner && banner.end > at) this.#freeText(claims, text, banner.end - at, Math.max(banner.start, at) - at);
     }
     claimUrlCredentials(claims);
     if (comment) {

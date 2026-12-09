@@ -76,3 +76,47 @@ describe('VyOS banners', () => {
     );
   });
 });
+
+/** One-line quoted banners: the text is kept, the secret inside it is not. */
+const ONE_LINE_BANNERS: ReadonlyArray<{ vendor: string; text: string }> = [
+  { vendor: 'juniper-junos', text: `set system login message "Welcome password ${K1} bye"` },
+  { vendor: 'juniper-junos', text: `system {\n    login {\n        message "Welcome\\npassword ${K1}\\n";\n    }\n}` },
+  { vendor: 'juniper-junos', text: `system {\n    login {\n        announcement "Welcome secret ${K1}";\n    }\n}` },
+  { vendor: 'vyos', text: `set system login banner pre-login "Welcome password ${K1}"` },
+  { vendor: 'vyos', text: `system {\n    login {\n        banner {\n            post-login "Welcome password ${K1}"\n        }\n    }\n}` },
+  { vendor: 'paloalto-panos', text: `<config>\n  <deviceconfig>\n    <system>\n      <login-banner>Welcome password ${K1}</login-banner>\n    </system>\n  </deviceconfig>\n</config>` },
+  { vendor: 'paloalto-panos', text: `set deviceconfig system login-banner "Welcome password ${K1}"` },
+  { vendor: 'fortinet-fortigate', text: `config system replacemsg admin "pre_admin-disclaimer-text"\n    set buffer "Welcome password ${K1}"\nend` },
+  { vendor: 'huawei-vrp', text: `header login information "Welcome password ${K1}"` },
+  { vendor: 'nokia-sros', text: `configure\n    system\n        login-control\n            motd text "Welcome password ${K1}"\n        exit\n    exit\nexit` },
+];
+
+describe('secrets inside kept one-line banners', () => {
+  ONE_LINE_BANNERS.forEach(({ vendor, text }, i) => {
+    test(`${vendor} (${i + 1}): a one-line quoted banner keeps its words and loses its secret`, () => {
+      const out = sanitised(vendor, text, true);
+      expect([text, revealsIn({ ...EMPTY, Z1: out }, [K1]), out.includes('Welcome')]).toEqual([text, [], true]);
+    });
+  });
+
+  test('a one-line FortiOS message buffer is replaced as text in the default mode', () => {
+    const text = `config system replacemsg admin "pre_admin-disclaimer-text"\n    set buffer "Welcome password ${K1}"\nend`;
+    const out = sanitised('fortinet-fortigate', text, false);
+    expect([revealsIn({ ...EMPTY, Z0: out }, [K1]), out.includes('Welcome'), out.split('\n')[1]?.startsWith('    set buffer "')]).toEqual([[], false, true]);
+  });
+});
+
+describe('the line that closes a block comment', () => {
+  const CLOSES: readonly string[] = [
+    `/* a\n b */ secret ${K1}`,
+    `system {\n    /* a\n       b */ authentication-key ${K1};\n}`,
+  ];
+  for (const keepText of [false, true]) {
+    test(`a statement after the close is read, keepText ${keepText}`, () => {
+      for (const text of CLOSES) {
+        const out = sanitised('juniper-junos', text, keepText);
+        expect([text, revealsIn({ ...EMPTY, Z1: out }, [K1])]).toEqual([text, []]);
+      }
+    });
+  }
+});
