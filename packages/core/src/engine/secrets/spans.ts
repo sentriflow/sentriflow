@@ -59,6 +59,20 @@ export const keepDeactivationMarker = (context: SecretLineContext, source: strin
   (deactivationMarkers ??= new WeakMap()).set(context, { source, marker });
 };
 
+/** The raw part of a proved XML password body on its opening line. @internal */
+export interface XmlPasswordOpener {
+  readonly source: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+let xmlPasswordOpeners: WeakMap<SecretLineContext, XmlPasswordOpener> | undefined;
+
+/** Binds the raw parser interval to only the source line it indexes. @internal */
+export const keepXmlPasswordOpener = (context: SecretLineContext, opener: XmlPasswordOpener): void => {
+  (xmlPasswordOpeners ??= new WeakMap()).set(context, opener);
+};
+
 /** A leading directive from the parse, never a spelling inferred from whole text alone. @internal */
 export const deactivationMarkerAt = (line: string, context: SecretLineContext): DeactivationMarker | undefined => {
   const known = context.whole ? deactivationMarkers?.get(context) : undefined;
@@ -935,6 +949,13 @@ export const isXmlSecret = (name: string, text: string): boolean => {
   return !((w === 'community' || isCommunityWord(w)) && isDefaultCommunity(text.trim()));
 };
 
+/** Trims XML text edges in the proved password payload, leaving source syntax outside the range. @internal */
+export const xmlPasswordOpener = (source: string, start: number, end: number): XmlPasswordOpener | undefined => {
+  while (start < end && isSpaceCode(source.charCodeAt(start))) start++;
+  while (end > start && isSpaceCode(source.charCodeAt(end - 1))) end--;
+  return end > start && isXmlSecret('password', source.slice(start, end)) ? { source, start, end } : undefined;
+};
+
 /**
  * Pieces never masked as secret values: the keywords themselves and
  * placeholders left by a sanitiser (`cak "secret"; ## SECRET-DATA`,
@@ -1765,6 +1786,8 @@ const readingsOf = (line: string, context: SecretLineContext): Reading[] => {
 export interface LineSecrets {
   /** `secretSpans`. */
   spans: SecretSpan[];
+  /** A local parser interval and the original spans used for whole-word masking elsewhere on the line. */
+  xmlOpener?: { start: number; end: number; inherited: readonly SecretSpan[] };
   /**
    * Where the text projection masks to the end of the line: the first keyword value, failing closed
    * (`maskStart`); -1 when the line holds none.
@@ -1787,8 +1810,19 @@ export interface LineSecrets {
  * masks a default community name, and the words beside a value of the line's own); a node's source line
  * is read so, in its own context.
  */
-export const lineSecrets = (line: string, context: SecretLineContext = {}, firstOnly = false, whole = context.whole === true): LineSecrets =>
-  !whole && context.snmp !== true && !mayHoldSecret(line) ? { spans: [], from: -1 } : secretsIn(line, context, readingsOf(line, context), firstOnly, whole);
+export const lineSecrets = (line: string, context: SecretLineContext = {}, firstOnly = false, whole = context.whole === true): LineSecrets => {
+  const inherited = !whole && context.snmp !== true && !mayHoldSecret(line)
+    ? { spans: [], from: -1 }
+    : secretsIn(line, context, readingsOf(line, context), firstOnly, whole);
+  const opener = xmlPasswordOpeners?.get(context);
+  if (opener?.source !== line) return inherited;
+  const { start, end } = opener;
+  return {
+    ...inherited,
+    spans: joinSpans([{ start, end, kind: 'xml' }], inherited.spans),
+    xmlOpener: { start, end, inherited: inherited.spans },
+  };
+};
 
 /** `line` may hold a URL password, an XML element or a blob (what `spansWith` finds without a value). */
 const hasPatternHint = (line: string): boolean => line.includes('://') || line.includes('</') || BLOB_HINT.test(line);

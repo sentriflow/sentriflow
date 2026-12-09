@@ -278,9 +278,10 @@ const maskWordsOf = (
   line: string,
   spans: readonly SecretSpan[],
   nodePieces: readonly ReadonlySet<string>[] = [],
-  deactivation?: DeactivationMarker
+  deactivation?: DeactivationMarker,
+  xmlOpener?: NonNullable<LineSecrets['xmlOpener']>
 ): string => {
-  if (spans.length === 0 && !deactivation) return nodePieces.reduce(maskPieces, line);
+  if (spans.length === 0 && !deactivation && !xmlOpener) return nodePieces.reduce(maskPieces, line);
   let syntax: Map<number, number> | undefined;
   let classicAuth: SecretSpan | undefined;
   for (const span of spans) {
@@ -305,6 +306,7 @@ const maskWordsOf = (
   // and with what a blob pattern runs on over (`$1$...</phash>`)
   for (const span of patternSpans(line)) hidden.fill(1, span.start, span.end);
   if (line.includes(CDATA_OPEN)) hideXmlTexts(line, hidden);
+  if (xmlOpener) hidden.fill(1, xmlOpener.start, xmlOpener.end);
   if (deactivation) hidden.fill(0, deactivation[0], deactivation[1]);
   const masked = maskRuns(line, hidden);
   return positional ? masked : nodePieces.reduce(maskPieces, masked);
@@ -318,7 +320,10 @@ const maskWordsOf = (
  * fingerprints; `maskSecretText` is the fail-closed form.
  */
 export const maskSecretWords = (text: string, context: SecretLineContext = {}): string =>
-  eachLine(text, (line) => maskWordsOf(line, lineSecrets(line, context).spans, undefined, deactivationMarkerAt(line, context)));
+  eachLine(text, (line) => {
+    const { spans, xmlOpener } = lineSecrets(line, context);
+    return maskWordsOf(line, xmlOpener?.inherited ?? spans, undefined, deactivationMarkerAt(line, context), xmlOpener);
+  });
 
 /**
  * One line as the word projection masks it in each of `contexts` at once: every word that any of the
@@ -329,7 +334,9 @@ export const maskSecretWordsIn = (line: string, contexts: readonly SecretLineCon
   let deactivation: DeactivationMarker | undefined;
   const spans = contexts.flatMap((context) => {
     deactivation ??= deactivationMarkerAt(line, context);
-    return lineSecrets(line, context).spans;
+    const { spans, xmlOpener } = lineSecrets(line, context);
+    // The indexed line already uses its node pieces, including its established fingerprint separators.
+    return xmlOpener?.inherited ?? spans;
   });
   return maskWordsOf(line, spans, nodePieces, deactivation);
 };
