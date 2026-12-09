@@ -12,7 +12,8 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { isAlgorithm } from '../src/engine/secrets/keywords';
-import { type CorePath, K1, K2, coreOutputs, expectHiddenEverywhere, revealsIn } from './helpers/every-path';
+import { RuleEngine, type IRule } from '../src';
+import { type CorePath, K1, K2, coreOutputs, expectHiddenEverywhere, parsedDocument, revealsIn } from './helpers/every-path';
 
 describe('OSPFv3 IPsec keys', () => {
   test('an OSPFv3 IPsec key is masked on every path', () => {
@@ -67,6 +68,94 @@ describe('Net-SNMP forms', () => {
     const outputs = coreOutputs('cumulus-linux', `trapsess -v 3 -u u1 -a SHA -A ${K1} -x AES -X ${K2} -l authPriv 192.0.2.1`);
     for (const path of ['W', 'S', 'L'] as const) expect([path, outputs[path]]).toEqual([path, 'trapsess -v 3 -u u1 -a SHA -A **** -x AES -X **** -l authPriv 192.0.2.1']);
     expect(outputs.Z0).toBe('trapsess -v 3 -u u1 -a SHA -A sfsecret-1 -x AES -X sfsecret-2 -l authPriv 192.0.2.1');
+  });
+
+  test('trapsess masks separated and attached option values at their original offsets', () => {
+    const key = '0123456789abcdef0123456789abcdef';
+    for (const [prefix, value, version] of [
+      ['-A', K1, '3'], ['-X', K2, '3'], ['-c', K1, '2c'],
+      ['-3m', key, '3'], ['-3M', key, '3'], ['-3k', key, '3'], ['-3K', key, '3'],
+    ] as const) {
+      for (const separator of prefix.startsWith('-3') ? ['', ' ', '='] : ['', ' ']) {
+        const source = `trapsess -v ${version} ${prefix}${separator}${value} 192.0.2.1`;
+        const masked = `trapsess -v ${version} ${prefix}${separator}**** 192.0.2.1`;
+        const outputs = coreOutputs('cumulus-linux', source);
+        expect([prefix, separator, revealsIn(outputs, [value])]).toEqual([prefix, separator, []]);
+        for (const path of ['W', 'S', 'L'] as const) expect([prefix, separator, path, outputs[path]]).toEqual([prefix, separator, path, masked]);
+        const replacement = prefix === '-c' ? 'sfcommunity-1' : 'sfsecret-1';
+        for (const path of ['Z0', 'Z1'] as const) expect(outputs[path]).toBe(masked.replace('****', replacement));
+      }
+    }
+  });
+
+  test('a quoted trapsess v3 option keeps its quoting and the key boundaries', () => {
+    const source = 'trapsess -v 3 "-3k 0123456789abcdef0123456789abcdef" 192.0.2.1';
+    const outputs = coreOutputs('cumulus-linux', source);
+    expect(revealsIn(outputs, ['0123456789abcdef0123456789abcdef'])).toEqual([]);
+    for (const path of ['W', 'S', 'L'] as const) expect(outputs[path]).toBe('trapsess -v 3 "-3k ****" 192.0.2.1');
+    for (const path of ['Z0', 'Z1'] as const) expect(outputs[path]).toBe('trapsess -v 3 "-3k sfsecret-1" 192.0.2.1');
+  });
+
+  test('trapsess keeps protocol options and the argument to a non-secret option', () => {
+    const source = 'trapsess -v 3 -aSHA -xAES -u -Aexample-user -A';
+    const outputs = coreOutputs('cumulus-linux', source);
+    for (const path of ['T', 'W', 'S', 'L', 'Z0', 'Z1'] as const) expect(outputs[path]).toBe(source);
+  });
+
+  test('a rule masks an attached credential followed by message punctuation', () => {
+    const doc = parsedDocument('cumulus-linux', `trapsess -v 3 -A${K1} -X${K2} 192.0.2.1`);
+    const rule: IRule = {
+      id: 'T-TRAP-MESSAGE',
+      metadata: { level: 'warning', obu: 'test', owner: 'test' },
+      check: (node) => ({
+        passed: false,
+        message: `Replace -A${K1}.`,
+        remediation: `Remove -X${K2}!`,
+        ruleId: 'T-TRAP-MESSAGE',
+        level: 'warning',
+        nodeId: node.id,
+        loc: node.loc,
+      }),
+    };
+    const finding = new RuleEngine().run(doc, [rule]).find((result) => result.nodeId.startsWith('trapsess '));
+    expect(finding?.message).toBe('Replace -A****.');
+    expect(finding?.remediation).toBe('Remove -X****!');
+  });
+
+  test('trapsess shows default names only in the community option', () => {
+    const outputs = coreOutputs('cumulus-linux', 'trapsess -v 2c -cpublic 192.0.2.1');
+    for (const path of ['W', 'S', 'L', 'Z0', 'Z1'] as const) expect(outputs[path]).toContain('-cpublic');
+    const secret = coreOutputs('cumulus-linux', 'trapsess -v 3 -Apublic 192.0.2.1');
+    for (const path of ['W', 'S', 'L'] as const) expect(secret[path]).toBe('trapsess -v 3 -A**** 192.0.2.1');
+    expect(revealsIn(secret, ['public'])).toEqual([]);
+  });
+
+  test('com2sec masks the community before a comment and still masks the old rightmost field', () => {
+    for (const subject of [
+      'com2sec local 192.0.2.0/24',
+      'com2sec6 -Cn example-context sample 2001:db8::/32',
+    ]) {
+      const source = `${subject} ${K1} # Example-Tail9`;
+      const outputs = coreOutputs('cumulus-linux', source);
+      for (const path of ['W', 'S', 'L'] as const) expect(outputs[path]).toBe(`${subject} **** # ****`);
+      expect(revealsIn(outputs, [K1, 'Example-Tail9'])).toEqual([]);
+    }
+  });
+
+  test('trap sinks mask the optional community and preserve the host and port', () => {
+    for (const directive of ['trapsink', 'trap2sink', 'informsink']) {
+      const host = 'udp:192.0.2.1:162';
+      const source = `${directive} ${host} ${K1} 162`;
+      const outputs = coreOutputs('cumulus-linux', source);
+      for (const path of ['W', 'S', 'L'] as const) expect(outputs[path]).toBe(`${directive} ${host} **** 162`);
+      expect(revealsIn(outputs, [K1])).toEqual([]);
+      const defaults = coreOutputs('cumulus-linux', `${directive} ${host} private 162`);
+      for (const path of ['W', 'S', 'L', 'Z0', 'Z1'] as const) expect(defaults[path]).toContain(' private 162');
+      expect(coreOutputs('cumulus-linux', `${directive} ${host}`).S).toBe(`${directive} ${host}`);
+      expect(coreOutputs('cumulus-linux', `${directive} ${host} # example-note`).S).toBe(`${directive} ${host} # example-note`);
+      const options = `${directive} -s 192.0.2.2 -tag example-tag ${host}`;
+      expect(coreOutputs('cumulus-linux', `${options} ${K1} 162`).S).toBe(`${options} **** 162`);
+    }
   });
 
   test('the -C privacy spellings are algorithms and other words are not', () => {

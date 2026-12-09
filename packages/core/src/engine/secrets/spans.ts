@@ -484,6 +484,51 @@ const snmpHostValue = (tokens: readonly Token[]): number => {
   }
 };
 
+const startsHashComment = (line: string, token: Token): boolean => !token.quoted && line.charCodeAt(token.start) === 35;
+
+/** The documented community slot of a complete com2sec directive. */
+const com2secCommunity = (line: string, tokens: readonly Token[]): number => {
+  const first = tokens[0]?.word;
+  if (first !== 'com2sec' && first !== 'com2sec6' && first !== 'com2secunix') return -1;
+  const option = tokens[1];
+  const context = option && line.slice(option.start, option.end).replace(/^["']|["']$/g, '') === '-Cn';
+  const slot = context ? 5 : 3;
+  return tokens[slot] && !tokens.slice(1, slot + 1).some((t) => startsHashComment(line, t)) ? slot : -1;
+};
+
+/** The optional community of a Net-SNMP notification sink, after the destination. */
+const sinkCommunity = (line: string, tokens: readonly Token[]): number => {
+  const first = tokens[0]?.word;
+  if (first !== 'trapsink' && first !== 'trap2sink' && first !== 'informsink') return -1;
+  let host = 1;
+  let option = tokens[host];
+  while (option && !option.quoted && option.word.startsWith('-')) {
+    const hasArgument = /^-(?:name|tag|profile|s)$/.test(line.slice(option.start, option.end));
+    host += hasArgument ? 2 : 1;
+    option = tokens[host];
+  }
+  const candidate = tokens[host + 1];
+  return option && candidate && !startsHashComment(line, option) && !startsHashComment(line, candidate) ? host + 1 : -1;
+};
+
+/** Length of a case-sensitive Net-SNMP credential option prefix. */
+const trapCredentialPrefix = (text: string, start: number, end: number): number => {
+  if (start + 1 >= end || text.charCodeAt(start) !== 45) return 0;
+  switch (text[start + 1]) {
+    case 'A':
+    case 'X':
+    case 'c':
+      return 2;
+    case '3':
+      return start + 2 < end && /[mMkK]/.test(text[start + 2] ?? '') ? 3 : 0;
+    default:
+      return 0;
+  }
+};
+
+/** Non-credential short options taking a separate word when written without an attached argument. */
+const TRAP_OPTION_WITH_ARGUMENT = /^-[3CDEILMOPTYZaelmnprstuvx]$/;
+
 /**
  * Lines whose value is positional: ArubaOS `mgmt-user <name> <role> <hash>`,
  * `localip|masterip <ip> ... ipsec <psk>`, EXOS `create account <level> <user> <pw>`
@@ -551,8 +596,8 @@ export interface ValueStart {
   earlier?: boolean;
   /** The value is a word of a line password (`LineScan.rest`): every piece of it is masked, however short or keyword-like. */
   word?: boolean;
-  /** The value is one word (Net-SNMP `trapsess -A <v>`): the words after it are options and the host, never part of it. */
-  single?: boolean;
+  /** A one-word Net-SNMP slot. The earlier separated options keep their loose tail when the value is ambiguous. */
+  single?: 'always' | 'unless-ambiguous';
   /**
    * The word is a policy word with the value after it (`password strength-check <v>`): it has no span, and the
    * text projection masks from it, as before.
@@ -583,25 +628,61 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
     (keyword !== 'snmp-community' || tokens[token - 1]?.word === 'community-name') &&
     isDefaultCommunity(line.slice(at, tokens[token]?.end ?? at)) &&
     !tokens.some((t, k) => k > token && !t.quoted && (t.word === 'name' || t.word === 'community-name'));
-  const add = (at: number, token: number, setting: boolean, community: boolean, keyword = '', mayShow = true, earlier = !mayShow): void => {
+  const add = (at: number, token: number, setting: boolean, community: boolean, keyword = '', mayShow = true, earlier = !mayShow): ValueStart => {
     const value: ValueStart = { at, token, setting, community };
     if (earlier) value.earlier = true;
     if (mayShow && isShown(community, token, at, keyword)) value.shown = true;
     values.push(value);
+    return value;
+  };
+  const addNetSnmpValue = (at: number, token: number, community: boolean, single: ValueStart['single'] = 'always'): void => {
+    const value = add(at, token, false, community, '', true, true);
+    value.single = single;
+    value.word = true;
   };
   const host = snmpHostValue(tokens);
   const first = tokens[0]?.word ?? '';
   const fixed = [host, positionalValue(tokens)].filter((v) => v >= 0);
-  for (const v of fixed) add(tokens[v]?.start ?? 0, v, false, v === host || first.startsWith('com2sec'));
-  // Net-SNMP `trapsess … -A <key> -X <key>` and `-c <community>`, in that case only (`-a SHA` and `-x AES` name
-  // the protocols); the value is also read as any other word is, so a keyword there keeps its own value
+  const precise = first.startsWith('com2sec') ? com2secCommunity(line, tokens) : sinkCommunity(line, tokens);
+  // Retain the former rightmost com2sec reading when the line also has a precise community slot.
+  for (const v of fixed) if (v !== precise) add(tokens[v]?.start ?? 0, v, false, v === host || first.startsWith('com2sec'));
+  const communityToken = tokens[precise];
+  if (communityToken) addNetSnmpValue(communityToken.start, precise, true);
+
   if (first === 'trapsess') {
-    for (const [k, t] of tokens.entries()) {
-      const option = line.slice(t.start, t.end);
-      if (k + 1 < tokens.length && /^-[AXc]$/.test(option)) {
-        add(tokens[k + 1]?.start ?? 0, k + 1, false, option === '-c');
-        const last = values[values.length - 1];
-        if (last) last.single = true;
+    let nextOption = 1;
+    let optionsEnded = false;
+    for (let k = 1; k < tokens.length; k++) {
+      const t = tokens[k];
+      if (!t) break;
+      const start = t.start + Number(t.quoted);
+      const end = t.quoted && line[t.end - 1] === line[t.start] ? t.end - 1 : t.end;
+      const prefix = trapCredentialPrefix(line, start, end);
+      const option = line.slice(start, end);
+      const open = !optionsEnded && k >= nextOption;
+      // Keep the old separated readings even on malformed option sequences.
+      const legacy = !t.quoted && prefix === 2 && option.length === 2;
+      if (!open && !legacy) continue;
+      if (open && !t.quoted && (option === '--' || startsHashComment(line, t))) {
+        optionsEnded = true;
+        continue;
+      }
+      if (prefix === 0) {
+        if (TRAP_OPTION_WITH_ARGUMENT.test(option)) nextOption = k + 2;
+        continue;
+      }
+      let at = start + prefix;
+      if (prefix === 3 && line.charCodeAt(at) === 61) at++;
+      while (at < end && isSpaceCode(line.charCodeAt(at))) at++;
+      const isCommunity = line[start + 1] === 'c';
+      if (at < end) {
+        addNetSnmpValue(at, k, isCommunity);
+      } else {
+        const argument = tokens[k + 1];
+        if (argument && (legacy || !startsHashComment(line, argument))) {
+          addNetSnmpValue(argument.start, k + 1, isCommunity, legacy ? 'unless-ambiguous' : 'always');
+        }
+        if (open) nextOption = k + 2;
       }
     }
   }
@@ -963,11 +1044,12 @@ const readingSecrets = (line: string, { text, everyQuote }: Reading, context: Se
     if (!token) break;
     const value = starts.get(i);
     if (value) {
-      // a one-word option value never ends the later words of a value before it (`-u secret <v> -A <k> <w>`)
-      if (!value.single || owner.single) owner = value;
+      // A bounded option cannot end a previous value's loose tail.
+      const keepTail = !owner.single || (ambiguous && owner.single === 'unless-ambiguous' && value.single === 'always');
+      if (!value.single || !keepTail) owner = value;
       // a default community name is the one word shown; a policy word before a value has no span
       if (value.shown || value.policy) continue;
-    } else if (i >= comment) {
+    } else if (i >= comment || owner.single === 'always') {
       continue;
     } else if (!ambiguous) {
       // `name=value` settings: the words after the value are other settings
@@ -1041,6 +1123,17 @@ const isNameCharAt = (text: string, i: number): boolean => {
 /** A word that starts or ends with punctuation (`s3cret.`). */
 const PUNCTUATION = /^[.:!?/]|[.:!?/]$/;
 
+/** An attached credential may be echoed as part of its option, including in a rule's parameter list. */
+const attachedTrapPiece = (text: string, lower: string, start: number, end: number, pieces: ReadonlySet<string>): [number, number] | undefined => {
+  const prefix = trapCredentialPrefix(text, start, end);
+  const value = start + prefix;
+  if (prefix === 0 || value >= end) return undefined;
+  if (pieces.has(lower.slice(value, end))) return [value, end];
+  let stop = end;
+  while (stop > value && PUNCTUATION.test(lower[stop - 1] ?? '')) stop--;
+  return stop < end && pieces.has(lower.slice(value, stop)) ? [value, stop] : undefined;
+};
+
 /** Where `maskPieces` masks `text`: ranges in order, not overlapping. */
 export const pieceSpans = (text: string, pieces: ReadonlySet<string>): Array<[number, number]> => {
   if (pieces.size === 0 || text === '') return [];
@@ -1059,6 +1152,12 @@ export const pieceSpans = (text: string, pieces: ReadonlySet<string>): Array<[nu
     const segment = lower.slice(s, e);
     if (pieces.has(segment)) {
       spans.push([s, e]);
+      s = e;
+      continue;
+    }
+    const attached = attachedTrapPiece(text, lower, s, e, pieces);
+    if (attached) {
+      spans.push(attached);
       s = e;
       continue;
     }
@@ -1081,6 +1180,12 @@ export const pieceSpans = (text: string, pieces: ReadonlySet<string>): Array<[nu
         if (end > p && end - p < e - s && pieces.has(lower.slice(p, end))) {
           spans.push([p, end]);
         } else {
+          const option = p !== s || end !== e ? attachedTrapPiece(text, lower, p, end, pieces) : undefined;
+          if (option) {
+            spans.push(option);
+            p = end + 1;
+            continue;
+          }
           let r = p;
           while (r < end) {
             while (r < end && !isNameCharAt(lower, r)) r++;
