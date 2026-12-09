@@ -171,7 +171,7 @@ export const PRIV_ALGORITHMS: ReadonlySet<string> = new Set([
 
 /**
  * An authentication or privacy algorithm, listed or by its spelling (NX-OS `sha-384`, VRP `sha2-224` and
- * `3des168`, `aes-cfb-192`): where one stands before a key, the key is found after it. The lists alone stay
+ * `3des168`): where one stands before a key, the key is found after it. The lists alone stay
  * the storage words, so a word only the spelling names is read as before and finds a key besides.
  */
 export const isAlgorithm = (w: string): boolean =>
