@@ -91,6 +91,28 @@ describe('type, key-id and marker words', () => {
     }
   });
 
+  test('a policy word with more than one plain word after it reads as 0.19.1 reads it', () => {
+    // each line's reveals, per path, as 0.19.1 gives them; Z0 and Z1 follow the sanitiser's own policy statements
+    const Z = (secret: string): string[] => [`Z0:${secret}`, `Z1:${secret}`];
+    const cases: Array<[string, string, string, string[]]> = [
+      ['cisco-ios', `ip bgp-community new-format secret ${K1}`, K1, Z(K1)],
+      ['cisco-ios', `ip bgp-community new-format auth md5 ${K1}`, K1, Z(K1)],
+      ['cisco-nxos', `password strength-check auth md5 ${K1}`, K1, Z(K1)],
+      ['cisco-nxos', '  password strength-check 9 trap-community example-aaaaqq1 example-aaaaqq1 strength-check', 'example-aaaaqq1', ['S:example-aaaaqq1', ...Z('example-aaaaqq1')]],
+      ['cisco-ios', 'ip bgp-community new-format snmp-community user-name sha', 'user-name', Z('user-name')],
+      ['cisco-ios', 'ip bgp-community new-format authentication-key md5-key', 'md5-key', Z('md5-key')],
+      ['cisco-ios', 'ip bgp-community new-format encryption-key 8', '8', ['W:8', 'L:8', 'M:8', ...Z('8')]],
+      ['cisco-nxos', 'password strength-check manager', 'strength-check manager', Z('strength-check manager')],
+    ];
+    for (const [vendor, text, secret, shown] of cases) expect([text, revealsIn(coreOutputs(vendor, text), [secret])]).toEqual([text, shown]);
+  });
+
+  test('a keyword after the encrypted marker is read as a keyword', () => {
+    for (const keyword of ['secret', 'authentication-key']) {
+      expectHiddenEverywhere('cisco-ios', `snmp-server community encrypted ${keyword} snmp-community Public`, ['Public']);
+    }
+  });
+
   test('a default community after a policy word shows where 0.19.1 shows it', () => {
     const shownIn = (text: string, word: string): Record<string, boolean> =>
       Object.fromEntries(Object.entries(coreOutputs('cisco-ios', text)).map(([path, out]) => [path, out.includes(word)]));

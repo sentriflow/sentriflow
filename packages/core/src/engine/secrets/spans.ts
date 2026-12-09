@@ -118,7 +118,8 @@ const isListedAlgorithm = (token: Token | undefined): boolean =>
 const keyAfterMarker = (tokens: readonly Token[], at: number): number => {
   if (isNumber(tokens[at]?.word ?? '')) at += 1;
   const word = tokens[at]?.word;
-  return (word === 'hex' || word === 'clear' || word === 'encrypted') && at + 1 < tokens.length ? at + 1 : -1;
+  // after `encrypted` a word that may start a value of its own is read as before: as that value's keyword
+  return (word === 'hex' || word === 'clear' || (word === 'encrypted' && !mayStartSecret(tokens[at + 1]?.word ?? ''))) && at + 1 < tokens.length ? at + 1 : -1;
 };
 
 /**
@@ -299,10 +300,10 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   } else {
     return -1;
   }
-  // A policy word with a word after it is no value: that word is (NX-OS `[no] password strength-check <v>`, IOS
-  // `ip bgp-community new-format <v>`; the commands take none), where the policy command is read (a line password
-  // inside a section is all secret). Alone it reads as before.
-  if (!next.quoted && i + 2 < tokens.length && (word === 'password' ? nextWord === PASSWORD_POLICIES[0] && (topLevel || scan.guessed) && (i === 0 || (i === 1 && first === 'no')) : word === 'bgp-community' && nextWord === 'new-format' && tokens[i - 1]?.word === 'ip')) {
+  // A policy word with one plain word after it, ending the line, is no value: that word is (NX-OS `[no] password
+  // strength-check <v>`, IOS `ip bgp-community new-format <v>`; the commands take none), where the policy command is
+  // read (a line password inside a section is all secret). Alone, or with other words after it, it reads as before.
+  if (!next.quoted && i + 3 === tokens.length && isPlainWord(tokens[i + 2]?.word ?? '') && (word === 'password' ? nextWord === PASSWORD_POLICIES[0] && (topLevel || scan.guessed) && (i === 0 || (i === 1 && first === 'no')) : word === 'bgp-community' && nextWord === 'new-format' && tokens[i - 1]?.word === 'ip')) {
     from = i + 2;
     scan.policy = true;
   }
@@ -418,6 +419,9 @@ export const isBareKeyword = (text: string, snmp: boolean): boolean => {
   const word = tokens[0]?.word ?? '';
   return tokens.length === 1 && (isKeyword(word) || word === 'key' || (snmp && word === 'community'));
 };
+
+/** A word that is no keyword, type, marker or skip word: read as a value after a policy word (`valueAfter`). */
+const isPlainWord = (w: string): boolean => !mayStartSecret(w) && !STORAGE_WORDS.has(w) && !SKIP_AOS_PASSWORD.has(w) && !PASSWORD_TYPE_WORDS.has(w) && w !== 'hex';
 
 /** A word `valueAfter` may accept (a cheap test before it). */
 const mayStartSecret = (word: string): boolean => SECRET_HINT.test(word) || isAlgorithm(word);
