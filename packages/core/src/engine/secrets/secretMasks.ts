@@ -9,9 +9,9 @@ import type { ConfigNode } from '../../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../../constants';
 import type { RuleResult } from '../../types/IRule';
 import { quotedStrings } from '../../parser/lexLine';
-import { type SecretLineContext, type SecretSpan, addLonePieces, blobSpans, isSeparatorAt, isXmlSecretName, lineSecrets, mayHoldSecret, urlSpans } from './spans';
+import { type SecretLineContext, type SecretSpan, addLonePieces, blobSpans, classicSrosAlgorithmOf, isSeparatorAt, isXmlSecretName, lineSecrets, mayHoldSecret, urlSpans } from './spans';
 import { isXmlText, readContextOf, readIdContextOf } from './contexts';
-import { SECRET_MASK, maskAnywhere, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, maskUrls, spanPieces } from './project';
+import { SECRET_MASK, maskAnywhere, maskIdPieces, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, maskUrls, spanPieces } from './project';
 import { rememberUnmasked } from './results';
 import { asciiLower } from './tokens';
 import type { SecretLines } from './secretIndex';
@@ -227,6 +227,8 @@ export class SecretMasks {
   readonly #pieceCache = new Map<ConfigNode, ReadonlySet<string>>();
   /** A node's id masked as `maskSecretText` masks it, worked out with its pieces. */
   readonly #maskedIds = new Map<ConfigNode, string>();
+  /** Proved syntax in the unchanged prefix of a masked classic SR OS ID. */
+  #idAlgorithms?: Map<ConfigNode, readonly [number, number]>;
   /** `maskedId` of a node. */
   readonly #maskedFull = new Map<ConfigNode, string>();
   /** The pieces of every line below a node. */
@@ -310,7 +312,16 @@ export class SecretMasks {
       const scope = this.#lines.scopeOf(node);
       const id = lineSecrets(node.id, readIdContextOf(scope));
       for (const p of piecesOfSpans(node.id, id.spans, id.whole)) pieces.add(p);
-      this.#maskedIds.set(node, maskTextOf(node.id, id));
+      const masked = maskTextOf(node.id, id);
+      this.#maskedIds.set(node, masked);
+      if (scope?.classicSrosAuth?.id.algorithm) {
+        const auth = id.spans.find((span) => classicSrosAlgorithmOf(span));
+        const range = auth && classicSrosAlgorithmOf(auth);
+        if (range && masked.startsWith(node.id.slice(0, range[1])) &&
+            !piecesOfSpans(node.id, id.spans.filter((span) => span !== auth), id.whole).includes(asciiLower(node.id.slice(...range)))) {
+          (this.#idAlgorithms ??= new Map()).set(node, range);
+        }
+      }
       const raw = node.rawText;
       const trimmed = raw.trim();
       // XML (PAN-OS): the raw text may be a whole one-line document
@@ -552,7 +563,10 @@ export class SecretMasks {
   maskedId(node: ConfigNode): string {
     let masked = this.#maskedFull.get(node);
     if (masked === undefined) {
-      masked = maskPieces(this.#maskedIdText(node), this.pieces(node));
+      const text = this.#maskedIdText(node);
+      const pieces = this.pieces(node);
+      const algorithm = this.#idAlgorithms?.get(node);
+      masked = algorithm ? maskIdPieces(text, pieces, algorithm) : maskPieces(text, pieces);
       this.#maskedFull.set(node, masked);
     }
     return masked;
@@ -611,13 +625,18 @@ export class SecretMasks {
     /** The node whose id is the result's nodeId. */
     let idNode: ConfigNode | undefined = result.nodeId === node.id ? node : undefined;
     const line = result.loc?.startLine;
+    let others: readonly ConfigNode[] | undefined;
+    let linePieces: ReadonlySet<string> | undefined;
     if (line !== undefined && line !== node.loc?.startLine) {
-      const others = this.#lines.nodesOn(line);
+      others = this.#lines.nodesOn(line);
       for (const other of others) {
         add(this.pieces(other));
         if (!idNode && other.id === result.nodeId) idNode = other;
       }
-      if (others.length === 0) add(this.#piecesAt(line));
+      if (others.length === 0) {
+        linePieces = this.#piecesAt(line);
+        add(linePieces);
+      }
     }
     let ownId: string | undefined;
     if (!idNode && typeof result.nodeId === 'string') {
@@ -638,8 +657,19 @@ export class SecretMasks {
     const message = typeof result.message === 'string' ? text(result.message) : result.message;
     let nodeId = result.nodeId;
     if (typeof nodeId === 'string') {
-      // the node's own id with its own pieces is its masked id
-      nodeId = idNode === node && !more ? this.maskedId(node) : maskPieces(idNode ? this.#maskedIdText(idNode) : (ownId ?? ''), all);
+      const range = idNode && this.#idAlgorithms?.get(idNode);
+      if (idNode && range) {
+        const word = asciiLower(idNode.id.slice(...range));
+        // Retain inherited masking when another reported statement independently supplies the same piece.
+        const inherited = (other: ConfigNode): boolean =>
+          other !== idNode && this.pieces(other).has(word) && !this.#idAlgorithms?.has(other);
+        const shared = inherited(node) || linePieces?.has(word) || others?.some(inherited);
+        const idText = this.#maskedIdText(idNode);
+        nodeId = shared ? maskPieces(idText, all) : maskIdPieces(idText, all, range);
+      } else {
+        // the node's own id with its own pieces is its masked id
+        nodeId = idNode === node && !more ? this.maskedId(node) : maskPieces(idNode ? this.#maskedIdText(idNode) : (ownId ?? ''), all);
+      }
     }
     const remediation =
       typeof result.remediation !== 'string' ? result.remediation : result.remediation === result.message ? message : text(result.remediation);
