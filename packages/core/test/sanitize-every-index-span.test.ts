@@ -45,7 +45,17 @@ const MARKUP: readonly Case[] = [
     vendor: 'juniper-junos',
     text: `system {\n    radius-server {\n        192.0.2.1 {\n            secret "${K2}\n<x>"; secret "${K1}";\n        }\n    }\n}`,
   },
+  // a value that starts with `<` is the value's own, not a tag
+  { where: 'a secret starting with <', vendor: 'cisco-ios', text: `<x> enable secret <${K1}` },
+  { where: 'a community starting with <', vendor: 'cisco-ios', text: `<x> snmp-server community <${K1} RO` },
 ];
+
+/** In kept-text mode, the element a line starts with keeps its text when only the index's spans find a secret. */
+const KEPT_ELEMENT: Case = {
+  where: 'a secret after an element',
+  vendor: 'cisco-ios',
+  text: `<x> enable secret ${K1}\nhostname r1\ninterface Gi1\n description uplink\nend`,
+};
 
 /** An element first, a quote inside a word, then a secret setting whose value is on the next line. */
 const CARRY: Case = {
@@ -57,6 +67,11 @@ const CARRY: Case = {
 const POLICY_VALUES: readonly Case[] = [
   { where: 'a value after strength-check', vendor: 'cisco-nxos', text: `password strength-check ${K2}` },
   { where: 'a value after new-format', vendor: 'cisco-ios', text: `ip bgp-community new-format ${K2}` },
+  { where: 'a value after a password expiry', vendor: 'huawei-vrp', text: `password expire 90 ${K2}` },
+  { where: 'a value after a password alert', vendor: 'huawei-vrp', text: `password alert before-expire 7 ${K2}` },
+  // an SNMP community written in routing policy is a community, not a BGP one
+  { where: 'an SNMP community in routing policy', vendor: 'juniper-junos', text: `policy-options {\n    community ${K2} authorization read-only;\n}` },
+  { where: 'an SNMP community in routing policy, set form', vendor: 'juniper-junos', text: `set policy-options community ${K2} authorization read-only` },
 ];
 
 /** Inside a section, `password strength-check` sets the password: the word is its value. */
@@ -221,8 +236,10 @@ const keptBecause = (line: string, part: string, start: number, kind: string, ot
   // the list after a word that names methods or permissions
   const list = words.findIndex((w) => LIST_WORDS.has(w.word.toLowerCase()));
   const listStart = words[list]?.end ?? Infinity;
-  const close = line.indexOf(']', listStart);
+  const close = words[list + 1]?.word.startsWith('[') ? line.indexOf(']', listStart) : -1;
   if (list >= 0 && start >= listStart && (close < 0 ? words[list + 1]?.end === start + part.length : start < close + 1)) return 'method list';
+  // a password-policy word that the finder reads as the password (`password expire 90`)
+  if (before === 'password' && ['expire', 'history', 'alert'].includes(part.toLowerCase())) return 'password policy word';
   // until the finder no longer spans a policy word with a value after it
   if (POLICY_WORDS_SPANNED.has(part.toLowerCase())) return 'policy word';
   return undefined;
@@ -265,6 +282,12 @@ describe('the sanitiser takes every index span on markup and policy lines', () =
     for (const c of MARKUP) expect([c.where, shown(c.vendor, c.text, [K1])]).toEqual([c.where, []]);
   });
 
+  test('with kept text, an element a secret follows keeps its text as at 0.19.1', () => {
+    expect(shown(KEPT_ELEMENT.vendor, KEPT_ELEMENT.text, [K1])).toEqual([]);
+    const kept = linesOf(both(KEPT_ELEMENT.vendor, KEPT_ELEMENT.text).Z1);
+    expect(kept.slice(2)).toEqual(['interface Gi1', ' description uplink', 'end']);
+  });
+
   test('the sanitiser keeps carrying a value after a backslash on a markup line', () => {
     expect(shown(CARRY.vendor, CARRY.text, [K1, K2])).toEqual([]);
     // the `\` that continues the line stays
@@ -297,7 +320,7 @@ describe('the sanitiser takes every index span on markup and policy lines', () =
   });
 
   test("the sanitiser's spans are the index's spans on markup and policy lines", () => {
-    const cases = [...MARKUP, CARRY, ...POLICY_VALUES, ...NESTED_PASSWORD, AUTHENTICATION_ORDER, ROUTING_POLICY, ...fixtures()];
+    const cases = [...MARKUP, KEPT_ELEMENT, CARRY, ...POLICY_VALUES, ...NESTED_PASSWORD, AUTHENTICATION_ORDER, ROUTING_POLICY, ...fixtures()];
     expect(cases.every((c) => getVendor(c.vendor) !== undefined)).toBe(true);
     const found: string[] = [];
     const checked = { spans: 0, kept: new Map<string, number>() };

@@ -116,7 +116,8 @@ export const NOT_A_SECRET: readonly RegExp[] = [
   /(?:^|\s)login\s+password\s+(?:minimum-|maximum-|change-type\b|format\b)\S*\s*\S*/i,
   /(?:^|\s)authentication-key\s+\d+\s+type\s+\S+\s*;?\s*$/i, // Junos NTP key type
   ROUTING_POLICY_SET, // Junos routing policy, set form
-  /^\s*(?:undo\s+)?password\s+(?:expire|history|alert)\b.*/i, // Huawei password policy
+  // Huawei password policy: days, counts and the alert words
+  /^\s*(?:undo\s+)?password\s+(?:expire(?:\s+\d+)?|history\s+record\s+number(?:\s+\d+)?|alert\s+(?:original|before-expire(?:\s+\d+)?))\b/i,
   /^\s*local-aaa-user\s+password\s+policy\b/i, // Huawei
   /^\s*mpls\s+ldp\s+password\s+(?:required|rollover)\b/i, // IOS (`option <n> for <acl> <password>` holds one)
   /^\s*crypto\s+key\s+(?:pubkey-chain|param)\b/i, // IOS, NX-OS
@@ -159,8 +160,8 @@ export const notASecretSpans = (line: string, parents: readonly string[], words:
     const last = all[all.length - 1];
     if (!first || !last) continue;
     const text = line.slice(first.start, last.end);
-    // a routing-policy statement, or one of the Junos `login` > `password` section, is policy whole
-    const routing = up[0]?.[0] === 'policy-options' || ROUTING_POLICY_SET.test(text);
+    // a routing-policy statement (Junos, SR OS, at any depth), or one of the Junos `login` > `password` section, is policy whole
+    const routing = up.some((p) => p[0] === 'policy-options') || ROUTING_POLICY_SET.test(text);
     if (routing || isPasswordPolicy(up)) out.push({ start: first.start, end: last.end, routing });
     for (const re of NOT_A_SECRET) {
       const m = (up.length < 1 || re !== STRENGTH_CHECK) && re.exec(text);

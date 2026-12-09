@@ -209,6 +209,8 @@ export class Analyser {
   #continuing = '';
   /** Spans of the index's reading that the statement being read claims after its other values (`#secrets`). */
   #later: SecretSpan[] = [];
+  /** How many claims of the statement just read are its own readers', before the index's spans (`#later`). */
+  #own = 0;
   /**
    * Where the value an earlier line left open, or continued onto this one (`key=\`), ends on the line being
    * read: a claim before it is that value's, not one the statement's own readers found.
@@ -450,6 +452,7 @@ export class Analyser {
     }
     // the index's own spans, where no claim of the statement already holds all of them: a value a claim
     // takes in whole stays one value
+    this.#own = claims.list.length;
     for (const span of this.#later.splice(0)) {
       if (!claims.list.some((c) => c.start <= span.start && span.end <= c.end)) this.#secret(claims, text, span.start, span.end, span.kind, false);
     }
@@ -566,10 +569,10 @@ export class Analyser {
     // claimed once the statement's other values are (`#statement`). They decide no key number, so a number
     // they stand beside stays one. A line without a quote has no such view: its spans are those above. On a
     // line that starts with markup in a file that is not XML, each outside a tag is claimed too: text after
-    // a tag is statement there (`<!-- x --> password <v>`)
+    // a tag is statement there (`<!-- x --> password <v>`); a `<` right before a value is the value's own
     if (markup ? !this.#structure.xml : text.includes('"') || text.includes("'") || continues !== '') {
       this.#later = secretSpans(text, context).filter(
-        (span) => !spans.some((s) => s.start < span.end && span.start < s.end) && !(markup && text.lastIndexOf('<', span.start) > text.lastIndexOf('>', span.start))
+        (span) => !spans.some((s) => s.start < span.end && span.start < s.end) && !(markup && text.lastIndexOf('<', span.start - 2) > text.lastIndexOf('>', span.start))
       );
     }
     // Junos marks a line that holds a secret itself: when the tables found none in it, the value before the marker is
@@ -607,12 +610,14 @@ export class Analyser {
     // a placeholder of ours stays; one of another shape may be the real secret and is claimed below
     if (keyId || value === '\\' || isOwnValue(value) || isSecretDataMarker(value)) return;
     const community = kind === 'community' || (kind === 'xml' && xmlNameBefore(text, start).includes('community'));
-    // inside a statement that holds a policy word where the tables expect a secret
-    for (const span of this.#policy) if (start >= span.start && start < span.end && (community || !span.routing)) return;
-    // an option of the statement that the tables took for a value
     const [from, to] = wordBefore(text, start);
+    const before = text.slice(from, to).toLowerCase();
+    // inside a statement that holds a policy word where the tables expect a secret; in routing policy only a
+    // community the tables read after another word than `community` (`term TAG-COMMUNITY from`)
+    for (const span of this.#policy) if (start >= span.start && start < span.end && (!span.routing || (community && before !== 'community'))) return;
+    // an option of the statement that the tables took for a value
     const head = this.#words(text.length > 200 ? text.slice(0, 200) : text);
-    if (isOptionValue(value, text.slice(from, to).toLowerCase(), head[0]?.word ?? '', head[1]?.word ?? '')) return;
+    if (isOptionValue(value, before, head[0]?.word ?? '', head[1]?.word ?? '')) return;
     // a structured secret keeps its scheme whatever found it (ruling A4), with its storage word
     if (!isForeignPlaceholder(value) && (kind === 'blob' || isBlobText(value))) {
       claims.add(withStorageWord(text, start, end), end, 'secret', 'blob');
@@ -645,7 +650,8 @@ export class Analyser {
     if (text.trimStart().startsWith('<')) {
       const element = openXmlText(text);
       if (!element) return;
-      const secret = claims.holdsAfter(element.at, SECRET_CATEGORIES) || isXmlSecretName(element.name);
+      // a secret the index's spans alone found (`#later`) leaves the element's text as it is
+      const secret = claims.list.some((c, k) => k < this.#own && c.end > element.at && SECRET_CATEGORIES.includes(c.category)) || isXmlSecretName(element.name);
       if (secret) claims.add(element.at, text.length, 'secret', 'plain');
       else if (!this.#keepText) claims.add(element.at, text.length, 'text', 'plain');
       this.#open = { close: `</${element.name}>`, secret, head: '', parents, snmp };
