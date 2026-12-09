@@ -15,8 +15,7 @@ import { KEPT_COMMENT, isDirectiveComment } from './comments';
 import { isBlankAt, openXmlText, tokenValue, withStorageWord, wordBefore, xmlNameBefore } from './line-text';
 import { claimUrlCredentials, firstTokenOf } from './patterns';
 import { isForeignPlaceholder, isKeptValue, isOwnValue } from './placeholders';
-import { identityValues, isKeptCommunity, isOptionValue, notASecretSpans } from './statements';
-import type { Span } from './found';
+import { identityValues, isKeptCommunity, isOptionValue, notASecretSpans, type PolicySpan } from './statements';
 import { NO_PARENTS } from './structure';
 import type { OpaqueLine, Structure } from './structure';
 import type { SanitizeCategory } from './types';
@@ -75,7 +74,7 @@ const SECRET_CATEGORIES: readonly SanitizeCategory[] = ['secret', 'snmp-communit
 /** The Junos marker `## SECRET-DATA` is never a value, whatever stands before it. */
 const isSecretDataMarker = (value: string): boolean => value === '##' || value.toUpperCase() === 'SECRET-DATA';
 
-const NO_POLICY: readonly Span[] = [];
+const NO_POLICY: readonly PolicySpan[] = [];
 
 /** One to `max` digits. */
 const isNumberUpTo = (value: string, max: number): boolean => {
@@ -201,7 +200,7 @@ export class Analyser {
   /** The value of the line before continues on this one (RouterOS `key=\`): its category. */
   #carry: SanitizeCategory | undefined;
   /** Ranges of the statement being read where a value the tables find is a policy word (`notASecretSpans`). */
-  #policy: readonly Span[] = NO_POLICY;
+  #policy: readonly PolicySpan[] = NO_POLICY;
   /** The line just analysed is a statement of its own, not a comment or the body of a block. */
   #statementLine = false;
   /** The line being analysed sits inside a section (`SecretLineContext.nested`). */
@@ -518,8 +517,9 @@ export class Analyser {
   }
 
   /** Rule 2: the secret spans of a statement; on a `whole` line every token is one (ruling A2). */
-  #secrets(claims: LineClaims, text: string, snmp: boolean, whole: boolean, policy: readonly Span[]): void {
-    this.#policy = policy;
+  #secrets(claims: LineClaims, text: string, snmp: boolean, whole: boolean, policy: readonly PolicySpan[]): void {
+    // in an SNMP section a community is one, also in routing policy
+    this.#policy = snmp ? policy.filter((p) => !p.routing) : policy;
     const continues = this.#continuing;
     // Inside a section (`line vty 0 4` > `password all`) the word after `password` is the password; unknown, an
     // indented line counts as nested (`SecretLineContext.nested`)
@@ -549,7 +549,7 @@ export class Analyser {
       }
       return;
     }
-    // An XML line is read without its markup, outside a section (`SecretLineContext.markup`)
+    // A line that starts with markup is read without it, outside a section (`SecretLineContext.markup`)
     const markup = (continues.trim() === '' ? text : continues).trimStart().startsWith('<');
     const spans = this.#spans(text, markup ? { ...(snmp ? { snmp: true } : {}), ...(continues ? { continues } : {}), markup } : context);
     for (let k = 0; k < spans.length; k++) {
@@ -564,9 +564,13 @@ export class Analyser {
     // The spans of the line as the document's secret index reads it (`secretSpans`), also those of the view
     // that reads its quotes as blanks (`username a"b="c " password 0 <v>`): each that no span above meets is
     // claimed once the statement's other values are (`#statement`). They decide no key number, so a number
-    // they stand beside stays one. A line without a quote has no such view: its spans are those above.
-    if (!markup && (text.includes('"') || text.includes("'") || continues !== '')) {
-      this.#later = secretSpans(text, context).filter((span) => !spans.some((s) => s.start < span.end && span.start < s.end));
+    // they stand beside stays one. A line without a quote has no such view: its spans are those above. On a
+    // line that starts with markup in a file that is not XML, each outside a tag is claimed too: text after
+    // a tag is statement there (`<!-- x --> password <v>`)
+    if (markup ? !this.#structure.xml : text.includes('"') || text.includes("'") || continues !== '') {
+      this.#later = secretSpans(text, context).filter(
+        (span) => !spans.some((s) => s.start < span.end && span.start < s.end) && !(markup && text.lastIndexOf('<', span.start) > text.lastIndexOf('>', span.start))
+      );
     }
     // Junos marks a line that holds a secret itself: when the tables found none in it, the value before the marker is
     // one (the claim of a value an earlier line opened or continued, `#closes`, is not found in it)
@@ -602,8 +606,9 @@ export class Analyser {
     // a lone `\` continues the line: the value is on the next one
     // a placeholder of ours stays; one of another shape may be the real secret and is claimed below
     if (keyId || value === '\\' || isOwnValue(value) || isSecretDataMarker(value)) return;
+    const community = kind === 'community' || (kind === 'xml' && xmlNameBefore(text, start).includes('community'));
     // inside a statement that holds a policy word where the tables expect a secret
-    for (const span of this.#policy) if (start >= span.start && start < span.end) return;
+    for (const span of this.#policy) if (start >= span.start && start < span.end && (community || !span.routing)) return;
     // an option of the statement that the tables took for a value
     const [from, to] = wordBefore(text, start);
     const head = this.#words(text.length > 200 ? text.slice(0, 200) : text);
@@ -614,7 +619,6 @@ export class Analyser {
       this.#heldIn(text, start, end);
       return;
     }
-    const community = kind === 'community' || (kind === 'xml' && xmlNameBefore(text, start).includes('community'));
     if (community && isKeptCommunity(value)) return;
     claims.add(start, end, community ? 'snmp-community' : 'secret', 'plain');
   }

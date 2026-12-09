@@ -33,6 +33,11 @@ export interface Structure {
    */
   context: (line: number) => SecretLineContext;
   opaque: Map<number, OpaqueLine>;
+  /**
+   * The document's input format is XML. In any other file a line that starts with `<` also gives up the
+   * index's spans outside its tags (`<!-- x --> password <v>`).
+   */
+  xml: boolean;
 }
 
 export const NO_PARENTS: readonly string[] = [];
@@ -41,7 +46,7 @@ const HEX: OpaqueLine = { kind: 'hex' };
 const TEXT: OpaqueLine = { kind: 'text' };
 
 /** Nothing known: the parse failed (D2.4). */
-export const emptyStructure = (): Structure => ({ parents: new Map(), context: () => ({}), opaque: new Map() });
+export const emptyStructure = (): Structure => ({ parents: new Map(), context: () => ({}), opaque: new Map(), xml: false });
 
 /**
  * Whether the opening line of `block` holds a control character the parser removed before matching
@@ -91,7 +96,7 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
     // whatever tree the parser builds from the shared path
     return { ...(read.snmp ? { snmp: true } : {}), ...(read.nested ? { nested: true } : {}), ...(read.whole && !pathInLine ? { whole: true } : {}) };
   };
-  const structure: Structure = { parents: new Map(), context, opaque: new Map() };
+  const structure: Structure = { parents: new Map(), context, opaque: new Map(), xml: doc.inputFormat === 'xml' };
   const walk = (list: readonly ConfigNode[], parents: readonly string[]): void => {
     for (const node of list) {
       const real = node.type !== 'virtual_root';

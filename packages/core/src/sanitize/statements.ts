@@ -94,35 +94,36 @@ export const KEPT_COMMUNITIES: ReadonlySet<string> = new Set(['public', 'private
 
 export const isKeptCommunity = (value: string): boolean => KEPT_COMMUNITIES.has(value.toLowerCase());
 
+/** Junos routing policy in set form. */
+const ROUTING_POLICY_SET = /^\s*(?:set|delete|activate|deactivate)\s+policy-options\s/i;
+
+/** NX-OS `password strength-check`: a policy at the top level; inside a section (`line vty`) it is the password. */
+const STRENGTH_CHECK = /^\s*(?:no\s+)?password\s+strength-check\b/i;
+
 /**
- * Lines the engine masks fail-closed although they hold a policy word, not a secret (D3 rule 2).
- * Seeded from the corpus, and extended from the corpus parity run of Task 5: each entry is a
- * statement whose word after a secret keyword is an option of the platform, never a value.
+ * Statements that hold a policy word where the engine's tables expect a secret (D3 rule 2), each
+ * pattern naming the words of its statement that are policy. Seeded from the corpus, and extended from
+ * the corpus parity run: each word named is an option of the platform, never a value.
  */
 export const NOT_A_SECRET: readonly RegExp[] = [
-  /^\s*(?:no\s+)?password\s+strength-check\b/i, // NX-OS
+  STRENGTH_CHECK, // NX-OS
   /^\s*ip\s+bgp-community\s+new-format\b/i, // IOS
   /^\s*password\s+encryption\s+aes\b/i,
   /^\s*aaa\s+password\s+policy\s+\S/i,
-  /(?:^|\s)authentication-order\s/i, // Junos: method names (`password`, `radius`)
-  /(?:^|\s)permissions\s/i, // Junos login class: permission names (`secret`, `trace`)
-  /(?:^|\s)login\s+password\s+(?:minimum-|maximum-|change-type\b|format\b)/i, // Junos password policy, set form
+  // Junos: method names (`password`, `radius`) and login class permission names (`secret`, `trace`), as a list or one
+  /(?:^|\s)(?:authentication-order|permissions)\s+(?:\[[^\]]*\]?|\S+)/i,
+  // Junos password policy, set form: a limit or format and its setting
+  /(?:^|\s)login\s+password\s+(?:minimum-|maximum-|change-type\b|format\b)\S*\s*\S*/i,
   /(?:^|\s)authentication-key\s+\d+\s+type\s+\S+\s*;?\s*$/i, // Junos NTP key type
-  /^\s*(?:set|delete|activate|deactivate)\s+policy-options\s/i, // Junos routing policy: BGP communities, term names
-  /^\s*(?:undo\s+)?password\s+(?:expire|history|alert)\b/i, // Huawei password policy
+  ROUTING_POLICY_SET, // Junos routing policy, set form
+  /^\s*(?:undo\s+)?password\s+(?:expire|history|alert)\b.*/i, // Huawei password policy
   /^\s*local-aaa-user\s+password\s+policy\b/i, // Huawei
   /^\s*mpls\s+ldp\s+password\s+(?:required|rollover)\b/i, // IOS (`option <n> for <acl> <password>` holds one)
   /^\s*crypto\s+key\s+(?:pubkey-chain|param)\b/i, // IOS, NX-OS
   /^\s*password\s+encryption-key\s+common\s*$/i, // EOS: the shared default, not a key
   /^\s*key\s+controller\s*$/i, // EOS
-  /(?:^|\s)api\s+key\s+lifetime\s/i, // PAN-OS
+  /(?:^|\s)api\s+key\s+lifetime\s+\d*/i, // PAN-OS
 ];
-
-/** Sections whose statements hold no secret: routing policy (Junos and SR OS BGP communities and terms). */
-const isPolicySection = (parents: Words): boolean => {
-  for (const parent of parents) if (parent[0] === 'policy-options') return true;
-  return false;
-};
 
 /** Junos `login { password { minimum-length 8; } }`: a policy below a bare `password`. */
 const isPasswordPolicy = (parents: Words): boolean => {
@@ -130,29 +131,41 @@ const isPasswordPolicy = (parents: Words): boolean => {
   return nearest !== undefined && nearest.length === 1 && nearest[0] === 'password' && parents[parents.length - 2]?.[0] === 'login';
 };
 
-const NO_SPANS: readonly Span[] = [];
+/** A range of policy words; `routing`: a routing-policy statement, where only a community is policy (a BGP one). */
+export interface PolicySpan extends Span {
+  routing?: boolean;
+}
+
+const NO_SPANS: readonly PolicySpan[] = [];
 
 /**
- * The statements of a line that hold a policy word where the engine's tables expect a secret (D3
- * rule 2), as ranges of the line: a value the tables find inside one is no secret. A line is one
- * statement unless it is a one-line brace document, where each statement is judged on its own, so a
- * policy statement never hides the secrets of the statements beside it.
+ * The policy words of a line's statements (D3 rule 2), as ranges of the line: what a `NOT_A_SECRET`
+ * pattern matches (a list of methods, a limit and its number among them; a value is policy when the range
+ * holds its start), a statement of the Junos `login` > `password` section whole, and a routing-policy
+ * statement whole (`routing`: only a community there is policy, a BGP one). Any other value the tables find
+ * in the statement is a secret. A line is one statement unless it is a one-line brace document, where each
+ * statement is judged on its own.
  */
-export const notASecretSpans = (line: string, parents: readonly string[], words: Tokenizer = tokenize, continues = ''): readonly Span[] => {
+export const notASecretSpans = (line: string, parents: readonly string[], words: Tokenizer = tokenize, continues = ''): readonly PolicySpan[] => {
   if (continues !== '') return readAfter(continues, line, (text) => notASecretSpans(text, parents, words));
   // most lines match no pattern and stand in no such section: nothing to split
   let section = false;
   for (const parent of parents) if (parent.includes('policy-options') || parent.includes('password')) section = true;
-  const brace = line.includes('{');
-  if (!section && !NOT_A_SECRET.some((re) => re.test(line)) && !(brace && (line.includes('policy-options') || line.includes('password')))) return NO_SPANS;
-  const out: Span[] = [];
+  if (!section && !NOT_A_SECRET.some((re) => re.test(line)) && !(line.includes('{') && (line.includes('policy-options') || line.includes('password')))) return NO_SPANS;
+  const out: PolicySpan[] = [];
   const above = parents.map((p) => words(p).map((t) => t.word));
-  for (const part of statementsOf(line, words(line), above)) {
-    const first = part.all[0];
-    const last = part.all[part.all.length - 1];
+  for (const { all, parents: up } of statementsOf(line, words(line), above)) {
+    const first = all[0];
+    const last = all[all.length - 1];
     if (!first || !last) continue;
     const text = line.slice(first.start, last.end);
-    if (NOT_A_SECRET.some((re) => re.test(text)) || isPolicySection(part.parents) || isPasswordPolicy(part.parents)) out.push({ start: first.start, end: last.end });
+    // a routing-policy statement, or one of the Junos `login` > `password` section, is policy whole
+    const routing = up[0]?.[0] === 'policy-options' || ROUTING_POLICY_SET.test(text);
+    if (routing || isPasswordPolicy(up)) out.push({ start: first.start, end: last.end, routing });
+    for (const re of NOT_A_SECRET) {
+      const m = (up.length < 1 || re !== STRENGTH_CHECK) && re.exec(text);
+      if (m) out.push({ start: first.start + m.index, end: first.start + m.index + m[0].length });
+    }
   }
   return out;
 };
