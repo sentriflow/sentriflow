@@ -122,6 +122,25 @@ export const braceBannerBody = (line: string, keywordEnd: number, statementEnd: 
   return { start: quote + 1, end };
 };
 
+/** A VyOS brace banner left open here and closed by a semicolon on the next line, past paired inner quotes. */
+export const braceBannerContinuation = (line: string, keywordEnd: number, next: string): { open: number; close: number } | undefined => {
+  const open = skipSpace(line, keywordEnd);
+  if (line[open] !== '"' || closingQuoteAt(line, open + 1) >= 0) return undefined;
+  let close = next.trimEnd().length - 1;
+  if (next[close] !== ';') return undefined;
+  close--;
+  while (close > 0 && isSpace(next[close])) close--;
+  if (next[close] !== '"') return undefined;
+  let inner = 0;
+  for (let quote = closingQuoteAt(next, 0); quote >= 0 && quote <= close; quote = closingQuoteAt(next, quote + 1)) {
+    if (quote === close) return inner > 0 && inner % 2 === 0 ? { open, close } : undefined;
+    const after = next[skipSpace(next, quote + 1)];
+    if (after === ';' || after === '}') return undefined;
+    inner++;
+  }
+  return undefined;
+};
+
 /** Replaces raw Ctrl-C characters with `^C`, the way IOS displays them. */
 const withCaretC = (line: string): string => (line.includes('\u0003') ? line.replaceAll('\u0003', '^C') : line);
 

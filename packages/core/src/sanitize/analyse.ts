@@ -145,6 +145,8 @@ interface OpenValue {
   secret: boolean;
   /** The statement before the value (`add ` of `add comment="...`): what follows the close continues it. */
   head: string;
+  /** The exact terminal quote of a positively bounded VyOS banner in default mode. */
+  braceTail?: { line: number; at: number };
   parents: readonly string[];
   snmp: boolean;
 }
@@ -507,7 +509,7 @@ export class Analyser {
     const parents = this.#structure.parents.get(i) ?? NO_PARENTS;
     const scope = this.#structure.context(i);
     this.#nested = scope.nested === true;
-    if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true, xmlBanners)) {
+    if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true, xmlBanners, i)) {
       // a line the index reads as all part of a secret value gives up every word, also after the value's
       // close: each word no claim has touched that holds a letter or a digit (the close and a `;` stay)
       for (const token of scope.whole ? this.#words(head) : []) {
@@ -691,8 +693,9 @@ export class Analyser {
    * line is also read as a statement (fail safe), and what follows the close is the rest of the
    * statement that opened the value. False when the line is not part of the value after all.
    */
-  #inOpenValue(claims: LineClaims, open: OpenValue, text: string, parents: readonly string[], snmp: boolean, xmlBanners?: readonly Span[]): boolean {
-    const close = this.#closeOf(open.close, text, 0);
+  #inOpenValue(claims: LineClaims, open: OpenValue, text: string, parents: readonly string[], snmp: boolean, xmlBanners: readonly Span[] | undefined, i: number): boolean {
+    const bounded = open.braceTail?.line === i && text[open.braceTail.at] === '"' ? open.braceTail.at : undefined;
+    const close = bounded ?? this.#closeOf(open.close, text, 0);
     if (close < 0 && open.close !== '"' && text.includes('<')) {
       this.#open = undefined; // other markup before the closing tag: not this element's text
       return false;
@@ -701,7 +704,7 @@ export class Analyser {
     if (open.secret) claims.add(0, end, 'secret', 'plain');
     // kept text that an earlier line left open: a line that does not close it is read as a statement below
     else if (close >= 0 || !this.#keepText) {
-      this.#freeText(claims, text, end);
+      this.#freeText(claims, text, end, 0, bounded !== undefined);
       if (this.#keepText && close >= 0 && open.close === '"' && open.snmp) {
         this.#keptQuotes.push({ start: 0, end, context: SNMP_TEXT });
       }
@@ -897,7 +900,10 @@ export class Analyser {
     this.#keepBackslash(claims, text);
     let word = quote;
     while (word > 0 && !isBlankAt(text, word - 1)) word--;
-    this.#open = { close: '"', secret, head: text.slice(0, word), parents, snmp };
+    const open: OpenValue = { close: '"', secret, head: text.slice(0, word), parents, snmp };
+    const brace = !this.#keepText && !secret ? this.#structure.braceContinuations?.get(i) : undefined;
+    if (brace?.open === quote) open.braceTail = { line: i + 1, at: brace.close };
+    this.#open = open;
   }
 
   /**

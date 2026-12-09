@@ -212,6 +212,27 @@ describe('bounded kept configuration text', () => {
     }
   });
 
+  test('a multiline VyOS banner covers the default-mode text after an inner quote', () => {
+    const config = (first: string, last: string, host: string, newline: string) => [
+      'system {', ' login {', '  banner {', `   pre-login "${first}`,
+      `   ${last}";`, '  }', ' }', ` host-name ${host};`, '}', '',
+    ].join(newline);
+    for (const newline of ['\n', '\r\n']) {
+      const before = config('Hello', `Greeting "x" password ${K1}`, 'example-router', newline);
+      const full = check('vyos', before, false, config('sftext-1', 'sftext-2', 'sfhost-1', newline));
+      expect(full).toEqual([
+        { line: 3, start: 14, end: 22, category: 'text' },
+        { line: 4, start: 3, end: 11, category: 'text' },
+        { line: 7, start: 11, end: 19, category: 'name' },
+      ]);
+      const keep = check('vyos', before, true, config('Hello', 'Greeting "x" password sfsecret-1', 'sfhost-1', newline));
+      expect(keep).toEqual([
+        { line: 4, start: 25, end: 35, category: 'secret' },
+        { line: 7, start: 11, end: 19, category: 'name' },
+      ]);
+    }
+  });
+
   test('RouterOS scopes a kept login note to its setting', () => {
     const config = (body: string, prefix: string) => `${prefix}note="${body}" show-at-login=yes`;
     for (const prefix of ['/system note set ', '/system note\r\nset ', '/system note\r\nset show-at-cli-login=no \\\r\n    ']) {

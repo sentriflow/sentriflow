@@ -7,7 +7,7 @@ import { SecretLines } from '../engine/secrets/secretIndex';
 import type { SecretLineContext } from '../engine/secrets/spans';
 import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
-import { braceBannerBody } from '../parser/freeText';
+import { braceBannerBody, braceBannerContinuation } from '../parser/freeText';
 import type { FreeTextBlock } from '../parser/freeText';
 import { hasControlChar } from '../parser/controlChars';
 import type { Span } from './found';
@@ -88,6 +88,8 @@ export interface Structure {
   xmlBanners?: ReadonlyMap<number, readonly Span[]>;
   /** Same-line banner bodies in the parsed Junos and VyOS login paths. */
   braceBanners?: ReadonlyMap<number, BraceBannerLine>;
+  /** Open and close columns of a positively bounded VyOS banner over two lines, keyed by the opening line. */
+  braceContinuations?: ReadonlyMap<number, { open: number; close: number }>;
   /**
    * The document's input format is XML. In any other file a line that starts with `<` also gives up the
    * index's spans outside its tags (`<!-- x --> password <v>`).
@@ -158,6 +160,7 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
   const structure: Structure = { parents: new Map(), context, opaque: new Map(), xml: doc.inputFormat === 'xml' };
   const braceVendor = doc.inputFormat === 'brace' ? doc.vendor?.id : undefined;
   let braceBanners: Map<number, BraceBannerLine> | undefined;
+  let braceContinuations: Map<number, { open: number; close: number }> | undefined;
   const walk = (list: readonly ConfigNode[], parents: readonly string[]): void => {
     for (const node of list) {
       const real = node.type !== 'virtual_root';
@@ -167,12 +170,23 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
         const prior = braceBanners?.get(line);
         const found = compactBannerLine(node, parents, braceVendor, texts[line], prior);
         if (!prior && found) (braceBanners ??= new Map()).set(line, found);
+        if (!found && braceVendor === 'vyos' && node.type === 'command' && parents.length === 3) {
+          const head = node.words[0];
+          const raw = texts[line];
+          const next = texts[line + 1];
+          if (head && !head.quoted && head.start === node.indent && isLoginBanner(braceVendor, parents, head.text) &&
+              raw && raw.slice(head.start, head.end) === head.text && next && next.search(/\S/) >= node.indent) {
+            const tail = braceBannerContinuation(raw, head.end, next);
+            if (tail) (braceContinuations ??= new Map()).set(line, tail);
+          }
+        }
       }
       if (node.children.length > 0) walk(node.children, real ? [...parents, node.id] : parents);
     }
   };
   walk(nodes, NO_PARENTS);
   if (braceBanners) structure.braceBanners = braceBanners;
+  if (braceContinuations) structure.braceContinuations = braceContinuations;
   // A line after the first of a block, as the table reads it: a guessed banner's lines that the parser
   // also reads as statements are statements here too, never banner text
   const table = doc.lineTable();
