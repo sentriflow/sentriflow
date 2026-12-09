@@ -825,6 +825,38 @@ describe('sanitizeConfig: review round 1', () => {
     }
   });
 
+  test('a second split RouterOS setting masks its prefix in earlier and later script text', () => {
+    for (const keepText of [false, true]) {
+      for (const eol of ['\n', '\r\n']) {
+        const reference = '/system script add name=note source="key is example-next-key"';
+        const text = [
+          reference,
+          '/user add name=admin password=example-first\\',
+          '    example-tail xauth-password=example-next-key\\',
+          '    example-last',
+          reference,
+        ].join(eol);
+        const options = { vendorId: 'mikrotik-routeros', keepText };
+        const result = sanitizeConfig(text, options);
+        none(result.text, 'example-first', 'example-tail', 'example-next-key', 'example-last');
+        expect(result.text.match(/source="key is sfsecret-\d+"/g)).toHaveLength(2);
+        expectInvariants(text, result, options);
+      }
+    }
+  });
+
+  test('a RouterOS comment after a split password is masked once as a whole setting', () => {
+    for (const keepText of [false, true]) {
+      for (const comment of ['example-note', '"example-note"', '"example-note two"']) {
+        const text = `/user add name=admin password=example-first\\\n    example-tail comment=${comment}`;
+        const options = { vendorId: 'mikrotik-routeros', keepText };
+        const result = sanitizeConfig(text, options);
+        expect(result.text).toBe('/user add name=admin password=sfsecret-1\\\n    sfsecret-2 sfsecret-3');
+        expectInvariants(text, result, options);
+      }
+    }
+  });
+
   test('13: a bare CR ends a line and stays', () => {
     const text = 'hostname a-b-c\renable password Hunter2xyz\r\nusername carl9 secret Zzz99zzz\rinterface Gi0/0\r description to Jane\r';
     const r = ios(text);

@@ -532,7 +532,12 @@ export class Analyser {
     this.#continuing = continues;
     this.#parents = parents;
     const values = identityValues(text, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues });
-    for (const v of values) if (v.kind === 'text') claims.add(v.start, v.end, 'text', 'plain');
+    // After a split value, a whole setting wins over the text inside it. Otherwise a comment
+    // produces two adjacent placeholders that look like a new secret on the next pass.
+    const split = whole && this.#closes > 0 && (!this.#vendorId || this.#vendorId === 'mikrotik-routeros') && text.includes('=');
+    if (!split) {
+      for (const v of values) if (v.kind === 'text') claims.add(v.start, v.end, 'text', 'plain');
+    }
     // the banner keyword may stand in the statement the text takes up: the text after it is read joined to it
     const joined = continues === '' ? text : continues + text;
     if (!comment && BANNER_HINT.test(joined)) {
@@ -546,10 +551,10 @@ export class Analyser {
       // header and a real directive are machine-written and go through rules 5 to 7 only.
       if (this.#keepText && !isDirectiveComment(text) && !KEPT_COMMENT.some((re) => re.test(text))) this.#secrets(claims, text, false, false, NO_POLICY);
     } else {
-      this.#secrets(claims, text, snmp, whole, notASecretSpans(text, parents, this.#words, continues, this.#vendorId));
+      this.#secrets(claims, text, snmp, whole, notASecretSpans(text, parents, this.#words, continues, this.#vendorId), split);
     }
     for (const v of values) {
-      if (v.kind !== 'text') claims.add(v.start, v.end, v.category, v.kind === 'domain' ? 'domain' : v.kind === 'mac' ? 'mac' : 'plain');
+      if (split || v.kind !== 'text') claims.add(v.start, v.end, v.category, v.kind === 'domain' ? 'domain' : v.kind === 'mac' ? 'mac' : 'plain');
     }
     // the index's own spans, where no claim of the statement already holds all of them: a value a claim
     // takes in whole stays one value
@@ -621,7 +626,7 @@ export class Analyser {
   }
 
   /** Rule 2: the secret spans of a statement; on a `whole` line every token is one (ruling A2). */
-  #secrets(claims: LineClaims, text: string, snmp: boolean, whole: boolean, policy: readonly PolicySpan[]): void {
+  #secrets(claims: LineClaims, text: string, snmp: boolean, whole: boolean, policy: readonly PolicySpan[], split = false): void {
     // in an SNMP section a community is one, also in routing policy
     this.#policy = snmp ? policy.filter((p) => !p.routing) : policy;
     const continues = this.#continuing;
@@ -651,6 +656,11 @@ export class Analyser {
           !own.some((span) => span.start < token.end && span.end > token.start) &&
           isSecretKeyword(token.word, context);
         if (names) continue;
+        // The opening quote in name="value" is inside the token. Take its closing quote too.
+        if (split && token.start >= this.#closes && !token.quoted && token.word.includes('=')) {
+          this.#secret(claims, text, token.start, token.end, 'value', false);
+          continue;
+        }
         const value = tokenValue(text, token.start, token.end);
         if (value) this.#secret(claims, text, value[0], value[1], 'value', false);
       }
@@ -741,7 +751,9 @@ export class Analyser {
     if (!spans && !text.includes('://') && !text.includes('</')) return;
     for (const span of spans ?? patternSpans(text)) {
       if (span.kind === 'blob' || span.start < start || span.end > end || (span.start === start && span.end === end)) continue;
-      const value = text.slice(span.start, span.end);
+      // A setting that itself continues ends before the backslash, as in #continues.
+      const to = spans && span.end === text.length && text.endsWith('\\') ? span.end - 1 : span.end;
+      const value = text.slice(span.start, to);
       if (isOwnValue(value) || isKeptValue(value) || isSecretDataMarker(value)) continue;
       const community = span.kind === 'community' || (span.kind === 'xml' && xmlNameBefore(text, span.start).includes('community'));
       if (community && isKeptCommunity(value)) continue;

@@ -200,6 +200,16 @@ describe('planted secrets', () => {
     expect(outcome.reveals).toEqual([]);
   }, 120_000);
 
+  test('the sanitiser and playground collect a credential split after another split value', async () => {
+    const vendor = 'mikrotik-routeros';
+    const secret = 'example-second-key';
+    const text = `/user add name=admin password=example-first\\\n    example-tail xauth-password=${secret}\\\n    example-last\n/system script add name=note source="key is ${secret}"`;
+    const planted = { family: 'value-over-lines' as const, vendor, parseAs: vendor, text, secrets: [secret], shown: [], shape: 'split-settings' };
+    const outcome = await plantedReveals(ROOT, [planted], ['Z0', 'Z1', 'P']);
+    expect(outcome.empty).toEqual([]);
+    expect(outcome.reveals).toEqual([]);
+  }, 120_000);
+
   test('planted secrets show only where the exceptions say', async () => {
     const paths = MASK_PATHS.filter((p) => p !== 'P');
     const outcome = await plantedReveals(ROOT, plantedCases(19, 600), paths);
