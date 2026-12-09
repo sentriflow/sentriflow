@@ -3,7 +3,7 @@
 // Secret scopes: which lines sit in an SNMP section, hold a line password or sit nested.
 
 import type { ConfigNode } from '../../types/ConfigNode';
-import { type SecretLineContext, hasValue, headerWords, isBareKeyword } from './spans';
+import { type ClassicSrosAuthSlot, type SecretLineContext, hasValue, headerWords, isBareKeyword, keepClassicSrosAuth } from './spans';
 
 /** Whether a node sits in an SNMP section and whether all of it is a secret value. */
 export interface NodeScope {
@@ -80,13 +80,21 @@ export const contextOf = (scope: NodeScope | undefined): SecretLineContext => {
  * The context of a node's id: as `contextOf`, and whether the node is all part of another secret's value.
  * The node's source line is read with `contextOf`: there the first community stands in its own place.
  */
-export const idContextOf = (scope: NodeScope | undefined): SecretLineContext => (scope?.whole ? { ...contextOf(scope), whole: true } : contextOf(scope));
+export const idContextOf = (scope: IndexScope | undefined): SecretLineContext => {
+  const context = scope?.whole ? { ...contextOf(scope), whole: true } : contextOf(scope);
+  if (scope?.classicSrosAuth) keepClassicSrosAuth(context, scope.classicSrosAuth.id);
+  return context;
+};
 
 /** A node's scope as the secret index reads it, and whether it is nested only because its level is a guess (`SecretLineContext.guessed`). */
-export type IndexScope = NodeScope & { guessed?: true };
+export type IndexScope = NodeScope & { guessed?: true; classicSrosAuth?: { raw: ClassicSrosAuthSlot; id: ClassicSrosAuthSlot } };
 
 /** The context the secret index reads a node's lines in: `contextOf` of its scope, and `guessed`. */
-export const readContextOf = (scope: IndexScope | undefined): SecretLineContext => (scope?.guessed ? { ...contextOf(scope), guessed: true } : contextOf(scope));
+export const readContextOf = (scope: IndexScope | undefined): SecretLineContext => {
+  const context = scope?.guessed ? { ...contextOf(scope), guessed: true } : contextOf(scope);
+  if (scope?.classicSrosAuth) keepClassicSrosAuth(context, scope.classicSrosAuth.raw);
+  return context;
+};
 
 /** The context the secret index reads a node's id in: `idContextOf` of its scope, and `guessed`. */
 export const readIdContextOf = (scope: IndexScope | undefined): SecretLineContext => (scope?.guessed ? { ...idContextOf(scope), guessed: true } : idContextOf(scope));
@@ -115,7 +123,17 @@ interface ScopeWalkOptions {
   under?: ChildScope;
   inactiveAccess?: ReadonlySet<ConfigNode>;
   detached?: DetachedScopes;
+  classicSros?: boolean;
 }
+
+const CLASSIC_SROS_SNMP_PATH = [/^configure$/i, /^system$/i, /^security$/i, /^user[ \t]+"[^"\r\n]+"$/i, /^snmp$/i];
+
+/** An exact header advances the path in the existing walk; other branches stop carrying it. */
+const nextClassicSrosDepth = (node: ConfigNode, depth: number | undefined): number | undefined => {
+  if (depth === undefined || node.type !== 'section' || node.placedBy !== undefined) return;
+  const header = node.rawText.trim();
+  return header === node.id && CLASSIC_SROS_SNMP_PATH[depth]?.test(header) ? depth + 1 : undefined;
+};
 
 /**
  * Visits every node with its scope: whether it sits in an SNMP section (or is, or sits in, a `community`
@@ -132,13 +150,13 @@ interface ScopeWalkOptions {
  */
 export const walkSecretScopes = (
   nodes: readonly ConfigNode[],
-  visit: (node: ConfigNode, scope: NodeScope) => void,
-  { mayBeNested, under, inactiveAccess, detached }: ScopeWalkOptions = {}
+  visit: (node: ConfigNode, scope: NodeScope, classicSnmpChild: boolean) => void,
+  { mayBeNested, under, inactiveAccess, detached, classicSros }: ScopeWalkOptions = {}
 ): void => {
   /** What each statement says of the `community` section over it (`marksSnmp`), read once per statement. */
   const marks = new Map<ConfigNode, boolean>();
   /** `opened`: the line of the statement whose value the nodes of `list` are all part of (`whole`). */
-  const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean, nested: boolean, opened = -1): void => {
+  const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean, nested: boolean, opened = -1, srosDepth?: number): void => {
     /** A top-level `line vty` was seen: the statements after it may be its body. */
     let afterLine = false;
     for (const node of list) {
@@ -149,7 +167,8 @@ export const walkSecretScopes = (
       const inSnmp = snmp || (node.type !== 'comment' && (SNMP_SECTION.test(node.id) || (plain !== '' && isSnmpCommunity(node, plain, marks, inactiveOnly))));
       const here = nested || afterLine || !!mayBeNested?.(node);
       const at = node.loc?.startLine ?? -1;
-      visit(node, whole && opened >= 0 && at > opened ? { snmp: inSnmp, whole, nested: here, continued: true } : { snmp: inSnmp, whole, nested: here });
+      const scope = whole && opened >= 0 && at > opened ? { snmp: inSnmp, whole, nested: here, continued: true as const } : { snmp: inSnmp, whole, nested: here };
+      visit(node, scope, srosDepth === CLASSIC_SROS_SNMP_PATH.length);
       if (!nested && node.type !== 'comment' && LINE_SECTION.test(node.id)) afterLine = true;
       if (node.children.length === 0 && !detachedChildren) continue;
       // Children of a real node sit inside a section; the virtual root's are top level.
@@ -166,13 +185,14 @@ export const walkSecretScopes = (
         }
       }
       if (node.children.length === 0) continue;
+      const childDepth = nextClassicSrosDepth(node, srosDepth);
       if (sameLine) {
         // A child cut from its parent's own source line can belong to its value.
-        for (const child of node.children) walk([child], inSnmp, child.loc?.startLine === at, below, at);
-      } else walk(node.children, inSnmp, wholeChild, below, childOpened);
+        for (const child of node.children) walk([child], inSnmp, child.loc?.startLine === at, below, at, childDepth);
+      } else walk(node.children, inSnmp, wholeChild, below, childOpened, childDepth);
     }
   };
-  walk(nodes, under?.snmp === true, under?.whole === true, under?.nested === true, under?.opened);
+  walk(nodes, under?.snmp === true, under?.whole === true, under?.nested === true, under?.opened, classicSros ? 0 : undefined);
 };
 
 /**

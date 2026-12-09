@@ -65,6 +65,20 @@ export const deactivationMarkerAt = (line: string, context: SecretLineContext): 
   return known?.source === line ? known.marker : undefined;
 };
 
+/** The raw authentication operand of one proved classic SR OS child. @internal */
+export interface ClassicSrosAuthSlot {
+  readonly source: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+let classicSrosByContext: WeakMap<SecretLineContext, ClassicSrosAuthSlot> | undefined;
+
+/** Bind a parser-proved slot to this exact text without changing the public context. @internal */
+export const keepClassicSrosAuth = (context: SecretLineContext, slot: ClassicSrosAuthSlot): void => {
+  (classicSrosByContext ??= new WeakMap()).set(context, slot);
+};
+
 /** One line being scanned: its tokens and facts worked out once. */
 interface LineScan {
   tokens: readonly Token[];
@@ -182,10 +196,25 @@ const numericEspKey = (tokens: readonly Token[], cipher: number): number => {
 };
 
 /** A syntax word has its own unquoted spelling in the source, without lexer normalisation of punctuation. */
-const roleWord = ({ tokens, roleText }: LineScan, i: number): string | undefined => {
+const roleWord = ({ tokens, roleText }: Pick<LineScan, 'tokens' | 'roleText'>, i: number): string | undefined => {
   const token = tokens[i];
   if (roleText === undefined || !token || token.quoted || token.end - token.start !== token.word.length) return;
   return asciiLower(roleText.slice(token.start, token.end)) === token.word ? token.word : undefined;
+};
+
+/**
+ * Validates the raw terminal operands of the classic hashed child. Its caller proves the user and SNMP
+ * ancestry. Only the authentication operand is additional: the ordinary reader still masks the rest.
+ * @internal
+ */
+export const classicSrosAuthSlot = (source: string): ClassicSrosAuthSlot | undefined => {
+  const tokens = tokenize(source);
+  const raw = { tokens, roleText: source };
+  if (tokens.length !== 7 || roleWord(raw, 0) !== 'authentication' || roleWord(raw, 1) !== 'hash' ||
+      roleWord(raw, 2) !== 'md5' || roleWord(raw, 4) !== 'privacy' || roleWord(raw, 5) !== 'des-key' ||
+      !roleWord(raw, 3) || !roleWord(raw, 6)) return undefined;
+  const auth = tokens[3];
+  return auth && Object.freeze({ source, start: auth.start, end: auth.end });
 };
 
 const shortSnmpAuth = (scan: LineScan, auth: number): boolean => {
@@ -1611,6 +1640,9 @@ const secretsIn = (line: string, context: SecretLineContext, readings: readonly 
   const beside = context.whole === true;
   const all = whole && found.some((r, i) => (beside || !r.any) && readings[i]?.view !== true && readings[i]?.fromOnly === undefined);
   const rest = all ? wholeSpans(line, deactivationMarkerAt(line, context)) : [];
+  const classicAuth = context.continues || context.markup ? undefined : classicSrosByContext?.get(context);
+  // The stored slot supplements the ordinary spans, so no legacy mask is lost.
+  if (classicAuth?.source === line) rest.push({ start: classicAuth.start, end: classicAuth.end, kind: 'value', word: true });
   // `joinSpans` joins the spans of readings that overlap
   const values =
     found.length === 1 && rest.length === 0 && !netSnmp?.spans.length && !inComment?.spans.length

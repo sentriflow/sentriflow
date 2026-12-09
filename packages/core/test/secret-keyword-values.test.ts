@@ -169,6 +169,66 @@ describe('confirmed SNMPv3 key slots', () => {
     expect(revealsIn(outputs, [S2])).toEqual([]);
   });
 
+  test('classic SR OS masks the auth slot of the proved SNMP user child without dropping the prior masks', () => {
+    const privacy = 'Example-Privacy-Q9m2';
+    const raw = `     authentication hash md5 secret privacy des-key ${privacy}`;
+    const text = `configure\n system\n  security\n   user "u1"\n    snmp\n${raw}`;
+    const doc = docOf('nokia-sros', text);
+    const nodes = doc.statements();
+    const child = nodes[5];
+    if (!child) throw new Error('missing parsed SNMP child');
+    expect(doc.inputFormat).toBe('indent');
+    expect(nodes.map(({ id }) => id)).toEqual(['configure', 'system', 'security', 'user "u1"', 'snmp', raw.trimStart()]);
+    for (let at = 1; at < nodes.length; at++) {
+      const node = nodes[at];
+      if (!node) throw new Error('missing lexical node');
+      expect(doc.parentOf(node)).toBe(nodes[at - 1]);
+      expect(node.placedBy).toBeUndefined();
+    }
+    expect(child.words[3]).toEqual({ text: 'secret', start: 29, end: 35, quoted: false });
+    expect(child.words[6]).toEqual({ text: privacy, start: 52, end: 72, quoted: false });
+    const index = SecretIndex.of(doc);
+    const context = index.lineContext(5);
+    expect(context).toEqual({ snmp: true, nested: true });
+    expect(Reflect.ownKeys(context)).toEqual(['snmp', 'nested']);
+    expect(Object.isFrozen(context)).toBe(true);
+    expect(index.lineSpans(5)).toEqual([
+      { start: 29, end: 35, kind: 'value', word: true },
+      { start: 36, end: 43, kind: 'value' },
+      { start: 52, end: 72, kind: 'value' },
+    ]);
+    expect(Object.isFrozen(index.lineSpans(5))).toBe(true);
+    expect(index.lineSpans(5).every(Object.isFrozen)).toBe(true);
+    expect(secretValueOffset(raw, context)).toBe(29);
+    expect(maskSecretWords(raw, { ...context })).toBe('     authentication hash md5 secret **** des-key ****');
+    expect(index.maskedLine(5)).toBe('     authentication hash md5 **** **** des-key ****');
+    expect(index.secretWords(child)).toEqual([3, 4, 6]);
+    const nodeContext = index.contextOf(child);
+    expect(Reflect.ownKeys(nodeContext)).toEqual(['snmp', 'nested']);
+    expect(maskSecretWords(child.id, nodeContext)).toBe('authentication hash md5 **** **** des-key ****');
+    expect(index.maskedId(child)).not.toMatch(/\bsecret\b/);
+    expect(index.pieces(child).has('secret')).toBe(true);
+    const crlf = docOf('nokia-sros', text.replaceAll('\n', '\r\n'));
+    expect(SecretIndex.of(crlf).lineSpans(5)).toEqual(index.lineSpans(5));
+    const outputs = coreOutputs('nokia-sros', text);
+    for (const path of ['T', 'W', 'S', 'O', 'L', 'M', 'N'] as const) {
+      expect(outputs[path]).not.toMatch(/\bsecret\b/);
+      expect(outputs[path]).not.toContain(privacy);
+    }
+    // The serial sanitiser consumer has not yet received the parsed role.
+    for (const path of ['Z0', 'Z1'] as const) {
+      expect(outputs[path].split('\n')[5]).toBe('     authentication hash md5 secret sfsecret-1 des-key sfsecret-2');
+    }
+  });
+
+  test('the archived malformed SR OS child retains the generic reader in the same ancestry', () => {
+    const raw = '     authentication md5 secret privacy des Example-Privacy-Q9m2';
+    const doc = docOf('nokia-sros', `configure\n system\n  security\n   user "u1"\n    snmp\n${raw}`);
+    const index = SecretIndex.of(doc);
+    expect(index.lineSpans(5)).toEqual(secretSpans(raw, { ...index.lineContext(5) }));
+    expect(index.maskedLine(5)).toBe('     authentication md5 secret **** des ****');
+  });
+
   test('reviewed SNMP full SR OS auth-only syntax still masks a keyword-shaped key', () => {
     const head = 'configure system security user "u1" snmp authentication md5';
     const outputs = coreOutputs('nokia-sros', `${head} secret privacy none`);
@@ -220,7 +280,6 @@ describe('confirmed SNMPv3 key slots', () => {
       ['extreme-exos', `configure snmpv3 add user u1 authentication md5 secret privacy "des" ${S2}`, 'configure snmpv3 add user u1 authentication md5 secret', '"des" ****', '"des" sfsecret-2'],
       ['nokia-sros', `configure system security user "u1" snmp authentication "hash" md5 secret privacy des-key ${S2}`, 'configure system security user "u1" snmp authentication "hash" md5 secret', 'des-key ****', 'des-key sfsecret-2'],
       ['nokia-sros', `${header}     authentication md5 secret privacy des ${S2}`, `${header}     authentication md5 secret`, 'des ****', 'des sfsecret-2'],
-      ['nokia-sros', `${header}     authentication hash md5 secret privacy des-key ${S2}`, `${header}     authentication hash md5 secret`, 'des-key ****', 'des-key sfsecret-2'],
     ] as const;
     for (const [vendor, text, head, words, replaced] of cases) {
       const outputs = coreOutputs(vendor, text);

@@ -10,7 +10,7 @@ import type { ConfigNode } from '../../types/ConfigNode';
 import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf } from '../document';
-import { type DeactivationMarker, type SecretLineContext, type SecretSpan, keepDeactivationMarker, lineSecrets } from './spans';
+import { type ClassicSrosAuthSlot, type DeactivationMarker, type SecretLineContext, type SecretSpan, classicSrosAuthSlot, keepClassicSrosAuth, keepDeactivationMarker, lineSecrets } from './spans';
 import { type ChildScope, type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isDetachedSnmpAccess, isWholeLine, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
 
@@ -82,12 +82,13 @@ export class SecretLines {
     let guessed: ConfigNode | undefined;
     let inInactive = false;
     const junosBrace = doc.inputFormat === 'brace' && doc.vendor?.id === 'juniper-junos';
-    const visit = (node: ConfigNode, scope: IndexScope): void => {
+    const visit = (node: ConfigNode, scope: IndexScope, classicSnmpChild: boolean): void => {
       const guess = node === guessed;
       guessed = undefined;
+      const classicSrosAuth = classicSnmpChild && !guess && !scope.whole ? this.#classicSrosAuth(node) : undefined;
       places.set(node, nodes.length);
       nodes.push(node);
-      scopes.push(guess ? { ...scope, guessed: true } : scope);
+      scopes.push(classicSrosAuth ? { ...scope, classicSrosAuth } : guess ? { ...scope, guessed: true } : scope);
       if (node.type === 'virtual_root' || !node.loc) return;
       if (inInactive && junosBrace) this.#rememberDeactivation(node);
       const on = byLine[node.loc.startLine];
@@ -113,6 +114,7 @@ export class SecretLines {
     // Only a command is ever placed by a guess (`uncertainTopLevel`).
     walkSecretScopes(doc.roots, visit, {
       inactiveAccess, detached,
+      classicSros: doc.inputFormat === 'indent' && doc.vendor?.id === 'nokia-sros',
       mayBeNested: (node) => {
         guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
         return guessed !== undefined;
@@ -124,6 +126,26 @@ export class SecretLines {
     this.#at = places;
     this.#byLine = byLine;
     this.#runs(open, byLine);
+  }
+
+  /** Associate one complete physical statement and its unmodified ID with the parsed child. */
+  #classicSrosAuth(node: ConfigNode): IndexScope['classicSrosAuth'] {
+    if (node.type !== 'command' || !node.loc || node.loc.startLine !== node.loc.endLine || node.lastLine !== undefined ||
+        node.placedBy !== undefined || node.words.length !== 7) return;
+    const source = this.source(node.loc.startLine);
+    if (source === undefined || source !== node.rawText || source.trim() !== node.id) return;
+    const raw = classicSrosAuthSlot(source);
+    const auth = node.words[3];
+    if (!raw || !auth || auth.start !== raw.start || auth.end !== raw.end) return;
+    const indent = source.length - source.trimStart().length;
+    return { raw, id: Object.freeze({ source: node.id, start: raw.start - indent, end: raw.end - indent }) };
+  }
+
+  /** The exact physical authentication operand of the proved classic child. @internal */
+  classicSrosAuthAt(line: number): ClassicSrosAuthSlot | undefined {
+    const nodes = this.nodesOn(line);
+    const owner = nodes.length === 1 ? nodes[0] : undefined;
+    return owner ? this.scopeOf(owner)?.classicSrosAuth?.raw : undefined;
   }
 
   /** A deactivation directive is the first raw word of a parsed inactive statement. */
@@ -249,6 +271,7 @@ export class SecretLines {
       const scope = this.scopeOf(single);
       context = scope ? contextOf(scope) : { nested: false };
       if (scope?.continued || scope?.whole) context.whole = true;
+      if (scope?.classicSrosAuth) keepClassicSrosAuth(context, scope.classicSrosAuth.raw);
     } else if (!running && nodes.length === 0) {
       context = {};
     } else {
