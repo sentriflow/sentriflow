@@ -4,7 +4,7 @@
 // the parser recorded (a banner, a certificate hex dump).
 
 import { SecretLines } from '../engine/secrets/secretIndex';
-import type { SecretLineContext } from '../engine/secrets/spans';
+import type { ClassicSrosAuthSlot, SecretLineContext } from '../engine/secrets/spans';
 import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
 import { braceBannerBody, braceBannerContinuation } from '../parser/freeText';
@@ -107,6 +107,8 @@ export interface Structure {
   context: (line: number) => SecretLineContext;
   /** End of the raw deactivation prefix, including its indentation and first parser-visible separator. */
   deactivationEnd?: (line: number) => number | undefined;
+  /** Exact physical operand of a parsed classic SR OS authentication child. */
+  classicSrosAuth?: (line: number) => ClassicSrosAuthSlot | undefined;
   opaque: Map<number, OpaqueLine>;
   /** Bare text ranges located by the XML document reader, when scoped banner fields exist. */
   xmlBanners?: ReadonlyMap<number, readonly Span[]>;
@@ -185,6 +187,9 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
   const braceVendor = doc.inputFormat === 'brace' ? doc.vendor?.id : undefined;
   if (braceVendor === 'juniper-junos' && doc.inactive.length > 0) {
     structure.deactivationEnd = (line) => index.deactivationPrefixEnd(line);
+  }
+  if (doc.inputFormat === 'indent' && doc.vendor?.id === 'nokia-sros') {
+    structure.classicSrosAuth = (line) => index.classicSrosAuthAt(line);
   }
   let braceBanners: Map<number, BraceBannerLine> | undefined;
   let braceContinuations: Map<number, { open: number; close: number }> | undefined;

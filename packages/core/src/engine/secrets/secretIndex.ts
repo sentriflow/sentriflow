@@ -134,7 +134,13 @@ export class SecretLines {
     if (node.type !== 'command' || !node.loc || node.loc.startLine !== node.loc.endLine || node.lastLine !== undefined ||
         node.placedBy !== undefined || node.words.length !== 7) return;
     const source = this.source(node.loc.startLine);
-    if (source === undefined || source !== node.rawText || source.trim() !== node.id) return;
+    if (source === undefined) return;
+    if (source !== node.rawText) {
+      // The indent parser keeps the CR that source() strips from a CRLF line ending.
+      const next = this.#starts?.[node.loc.startLine - this.doc.startLine + 1];
+      if (next === undefined || this.doc.text?.charCodeAt(next - 2) !== 13 || node.rawText !== source + '\r') return;
+    }
+    if (source.trim() !== node.id) return;
     const raw = classicSrosAuthSlot(source);
     const auth = node.words[3];
     if (!raw || !auth || auth.start !== raw.start || auth.end !== raw.end) return;

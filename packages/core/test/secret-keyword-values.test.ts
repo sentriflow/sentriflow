@@ -215,9 +215,8 @@ describe('confirmed SNMPv3 key slots', () => {
       expect(outputs[path]).not.toMatch(/\bsecret\b/);
       expect(outputs[path]).not.toContain(privacy);
     }
-    // The serial sanitiser consumer has not yet received the parsed role.
     for (const path of ['Z0', 'Z1'] as const) {
-      expect(outputs[path].split('\n')[5]).toBe('     authentication hash md5 secret sfsecret-1 des-key sfsecret-2');
+      expect(outputs[path].split('\n')[5]).toBe('     authentication hash md5 sfsecret-1 sfsecret-2 des-key sfsecret-3');
     }
   });
 
