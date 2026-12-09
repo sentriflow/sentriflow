@@ -241,6 +241,10 @@ describe('planted secrets', () => {
     expect(outcome.reveals.map((r) => r.path).sort()).toEqual(['T', 'T', 'W', 'W']);
   });
 
+  test('the exceptions list is empty', () => {
+    expect(loadExceptions()).toEqual([]);
+  });
+
   test('the exceptions file holds known families and paths only', () => {
     const entry = { family: 'xml-short', shapes: ['paloalto-panos#1'], paths: ['O'], why: 'w', until: 'u' };
     expect(parseExceptions([entry])).toHaveLength(1);
