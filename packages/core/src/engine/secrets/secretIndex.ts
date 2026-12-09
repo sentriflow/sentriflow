@@ -7,6 +7,7 @@
 // `secretMasks.ts`), and a rule reads it with `secretsOf(context)`.
 
 import type { ConfigNode } from '../../types/ConfigNode';
+import { isControlChar } from '../../parser/controlChars';
 import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf } from '../document';
@@ -46,7 +47,7 @@ export class SecretLines {
   #byLine: ConfigNode[][] | undefined;
   /** Where each line of the text starts (`source`). */
   #starts: number[] | undefined;
-  #deactivations?: Map<number, DeactivationMarker>;
+  #deactivations?: Map<number, { marker: DeactivationMarker; prefixEnd: number }>;
   /**
    * By `loc` number, each line inside a secret value that a statement on a line above opened (`#runs`):
    * that statement's scope, `whole` and `continued`.
@@ -130,15 +131,29 @@ export class SecretLines {
   #rememberDeactivation(node: ConfigNode): void {
     const word = node.words[0];
     if (!word || word.quoted || word.start !== node.indent || word.text !== 'inactive:') return;
-    const text = this.source(node.loc.startLine);
-    if (!text || !/^inactive:\s/.test(text.slice(word.start)) || word.end - word.start !== word.text.length) return;
-    (this.#deactivations ??= new Map()).set(node.loc.startLine, Object.freeze([word.start, word.end] as const));
+    const line = node.loc.startLine;
+    const text = this.source(line);
+    if (!text?.startsWith(word.text, word.start) || word.end - word.start !== word.text.length) return;
+    // The brace parser removes these controls before recognising the directive.
+    let separator = word.end;
+    while (isControlChar(text.charCodeAt(separator))) separator++;
+    if (!/\s/.test(text.charAt(separator))) return;
+    (this.#deactivations ??= new Map()).set(line, {
+      marker: Object.freeze([word.start, word.end] as const),
+      prefixEnd: separator + 1,
+    });
   }
 
   /** Raw offsets of a parsed Junos deactivation directive. @internal */
   deactivationMarker(line: number): DeactivationMarker | undefined {
     if (!this.#at) this.#walk();
-    return this.#deactivations?.get(line);
+    return this.#deactivations?.get(line)?.marker;
+  }
+
+  /** Exclusive end of the raw directive's first parser-visible separator. @internal */
+  deactivationPrefixEnd(line: number): number | undefined {
+    if (!this.#at) this.#walk();
+    return this.#deactivations?.get(line)?.prefixEnd;
   }
 
   /**
@@ -257,7 +272,7 @@ export class SecretLines {
       const snmp = scopes.some((scope) => scope?.snmp === true);
       context = { ...(snmp ? { snmp: true } : {}), nested: scopes.some((scope) => scope?.nested === true), ...(isWholeLine(scopes) ? { whole: true } : {}) };
     }
-    const marker = context.whole ? this.#deactivations?.get(line) : undefined;
+    const marker = context.whole ? this.#deactivations?.get(line)?.marker : undefined;
     const source = marker ? this.source(line) : undefined;
     if (marker && source !== undefined) keepDeactivationMarker(context, source, marker);
     Object.freeze(context);

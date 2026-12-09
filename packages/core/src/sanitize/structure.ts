@@ -9,7 +9,7 @@ import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
 import { braceBannerBody, braceBannerContinuation } from '../parser/freeText';
 import type { FreeTextBlock } from '../parser/freeText';
-import { hasControlChar, isControlChar } from '../parser/controlChars';
+import { hasControlChar } from '../parser/controlChars';
 import type { Span } from './found';
 import { isBlankAt } from './line-text';
 import { isKeptName } from './names';
@@ -184,15 +184,7 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
   const structure: Structure = { parents: new Map(), context, opaque: new Map(), xml: doc.inputFormat === 'xml' };
   const braceVendor = doc.inputFormat === 'brace' ? doc.vendor?.id : undefined;
   if (braceVendor === 'juniper-junos' && doc.inactive.length > 0) {
-    structure.deactivationEnd = (line) => {
-      const marker = index.deactivationMarker(line);
-      const raw = texts[line];
-      if (!marker || raw === undefined) return undefined;
-      // The brace parser removes these controls before recognising the directive.
-      let end = marker[1];
-      while (isControlChar(raw.charCodeAt(end))) end++;
-      return /\s/.test(raw.charAt(end)) ? end + 1 : undefined;
-    };
+    structure.deactivationEnd = (line) => index.deactivationPrefixEnd(line);
   }
   let braceBanners: Map<number, BraceBannerLine> | undefined;
   let braceContinuations: Map<number, { open: number; close: number }> | undefined;

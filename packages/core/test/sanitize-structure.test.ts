@@ -334,6 +334,9 @@ describe('Junos detached statements in a whole secret value', () => {
 
     test(`preserves the separator after parser-stripped controls (keepText=${keepText})`, () => {
       for (const [separator, value] of [
+        ['\u0001 ', K1],
+        ['\u007f\u00a0', K1],
+        ['\u0001\u000b\u00a0', K1],
         ['\u000b\u00a0', K1],
         ['\u000c\u00a0', K1],
         ['\u000b\u0001\u00a0', K1],
