@@ -361,8 +361,13 @@ export class Analyser {
     const scope = this.#structure.context(i);
     this.#nested = scope.nested === true;
     if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true)) {
-      // a line the index reads as all part of a secret value gives up every word, also after the value's close
-      if (scope.whole) this.#secrets(claims, head, scope.snmp === true, true, NO_POLICY);
+      // a line the index reads as all part of a secret value gives up every word, also after the value's
+      // close: each word no claim has touched that holds a letter or a digit (the close and a `;` stay)
+      for (const token of scope.whole ? this.#words(head) : []) {
+        const value = tokenValue(head, token.start, token.end);
+        if (!value || claims.list.some((c) => c.start < token.end && token.start < c.end) || !/[\p{L}\p{N}]/u.test(head.slice(value[0], value[1]))) continue;
+        this.#secret(claims, head, value[0], value[1], 'value', false);
+      }
       return claims;
     }
     if (isHexDump(text)) {

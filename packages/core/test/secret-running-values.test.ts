@@ -7,7 +7,7 @@
 // value's end is read on its own again.
 
 import { describe, expect, test } from 'bun:test';
-import { ConfigDocument, SecretIndex } from '../src';
+import { ConfigDocument, SecretIndex, sanitizeConfig } from '../src';
 import { K1, K2, coreOutputs, expectHiddenEverywhere, lineContextsOf, parsedDocument, revealsIn } from './helpers/every-path';
 
 const TAIL = 'example-tail-word';
@@ -182,6 +182,30 @@ describe('secret values that run over lines', () => {
     const text = junos(`secret '${K2}\nhost-name example-r1;`);
     expect(wholeLines('juniper-junos', text)).toEqual([false, false, false, false, false, false, false, false]);
     expect(revealsIn(coreOutputs('juniper-junos', text), [K2])).toEqual([]);
+  });
+
+  test('sanitising the sanitised text of a running value changes nothing', () => {
+    const three = junos(`secret "${K2}\n${K1}\n${TAIL}"; port 1812;`);
+    const continuedTwice = `/user add name=u password=${K2}\\\n    ${K1}\\\n    ${TAIL} group=full`;
+    for (const [vendorId, text] of [
+      ['juniper-junos', JUNOS_QUOTED],
+      ['juniper-junos', JUNOS_MARKUP],
+      ['juniper-junos', three],
+      ['nokia-sros', SROS_COMMUNITY],
+      ['mikrotik-routeros', ROUTEROS_CONTINUED],
+      ['mikrotik-routeros', continuedTwice],
+    ] as const) {
+      for (const keepText of [false, true]) {
+        const once = sanitizeConfig(text, { vendorId, keepText }).text;
+        expect([vendorId, keepText, sanitizeConfig(once, { vendorId, keepText }).text]).toEqual([vendorId, keepText, once]);
+        // the quote that closes the value and what ends its statement stay as written
+        expect(once.split('"').length).toBe(text.split('"').length);
+        expect(once.split(';').length).toBe(text.split(';').length);
+      }
+    }
+    // the line that closes the value keeps its close; every word after it is replaced
+    expect(sanitizeConfig(JUNOS_QUOTED, { vendorId: 'juniper-junos' }).text.split('\n')[4]).toBe('sfsecret-2"; sfsecret-3 sfsecret-4;');
+    expect(sanitizeConfig(SROS_COMMUNITY, { vendorId: 'nokia-sros' }).text.split('\n')[5]).toMatch(/^sfsecret-\d+" sfcommunity-\d+ sfsecret-\d+ sfsecret-\d+$/);
   });
 
   test('a quoted value that is no secret, and one a statement closes itself, start no run', () => {
