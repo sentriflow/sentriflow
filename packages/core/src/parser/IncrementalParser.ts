@@ -647,7 +647,9 @@ export class IncrementalParser {
    * continues on, up to `lastLine`. The parser reads no statement there, so
    * for indentedKindCounts these lines are not configuration, as the parser
    * does not count them. A guessed text is also read as statements: only its
-   * lines that no node starts on are blanked.
+   * lines that no node starts on are blanked. parse() never reaches the
+   * guessed and lastLine rules today: a document with parser warnings, and
+   * the set and XML layouts, are parsed in full.
    */
   private statementLines(lines: readonly string[], nodes: readonly ConfigNode[], offset: number): string[] {
     const out = [...lines];

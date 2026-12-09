@@ -218,7 +218,11 @@ export class Rewriter {
     return this.#placeholders.plain(as, key, true);
   }
 
-  /** The spelling under which a value was collected: itself, or, for a host or domain name, its first spelling in any letter case. */
+  /**
+   * The spelling under which a value was collected: itself; for a host or domain name, its first spelling in
+   * any letter case; for the word before the padding of a collected value that ends in `=` or `==`, that
+   * value (so the word takes its placeholder and category wherever it stands).
+   */
   #canonical(value: string): string {
     return this.#canon.has(value) ? value : (this.#unpadded.get(value) ?? this.#names.get(value.toLowerCase()) ?? value);
   }
