@@ -110,7 +110,7 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
       const parser = new SchemaAwareParser({ vendor });
       const joined = texts.join('\n');
       const roots = parser.parse(joined);
-      const doc = ConfigDocument.from({ roots, text: joined, vendor, inputFormat: parser.getInputFormat() });
+      const doc = ConfigDocument.from({ roots, text: joined, vendor, inputFormat: parser.getInputFormat(), inactive: parser.getInactive() });
       structure = readStructure(doc, texts, doc.inputFormat === 'set' || doc.inputFormat === 'flat');
     } catch {
       structure = emptyStructure();

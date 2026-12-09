@@ -138,9 +138,13 @@ export const currentSecretMask: SecretMaskModule = Object.assign(
  */
 export const hasLineContext = (context: SecretLineContext): boolean => Object.keys(context).length > 0;
 
+/** The deactivated statements of each tree `parseFile` returned, for a checkout whose parser keeps them (`getInactive`). */
+const inactiveOf = new WeakMap<readonly ConfigNode[], readonly ConfigNode[]>();
+
 /**
  * The line contexts of the checkout whose core is `core` (`Engine.lineContexts`): each file is made a
- * document as a scan makes it (its tree, text, vendor and the layout `detectInputFormat` chooses), and every
+ * document as a scan makes it (its tree, text, vendor, the layout `detectInputFormat` chooses and, for a tree
+ * `parseFile` returned, the deactivated statements its parser kept), and every
  * source line is read from that document's secret index. A checkout without `SecretIndex` has no index to
  * read, so asking it for line contexts throws `FullResultsError`.
  */
@@ -154,7 +158,7 @@ export function lineContextsOf(core: CoreModule, root: string): Engine['lineCont
   }
   return (ast, text, vendor) => {
     const schema = core.getVendor(vendor);
-    const doc = ConfigDocument.from({ roots: [...ast], text, vendor: schema, inputFormat: detectInputFormat(schema, text) });
+    const doc = ConfigDocument.from({ roots: [...ast], text, vendor: schema, inputFormat: detectInputFormat(schema, text), inactive: inactiveOf.get(ast) });
     const index = SecretIndex.of(doc);
     const out = new Map<number, SecretLineContext>();
     const count = text.split('\n').length;
@@ -300,6 +304,9 @@ export function parseFile(engine: Engine, vendor: string, text: string): Parsed 
   const parser = new engine.core.SchemaAwareParser({ vendor: engine.core.getVendor(vendor) });
   try {
     const ast = parser.parse(text);
+    const kept: Partial<Pick<typeof parser, 'getInactive'>> = parser;
+    const inactive = kept.getInactive?.();
+    if (inactive) inactiveOf.set(ast, inactive);
     const warnings = parser.getWarnings().map((w) => ({ code: w.code, lines: [...w.lines] }));
     return { ast, inputFormat: parser.getInputFormat() ?? '', warnings, crashed: null };
   } catch (err) {

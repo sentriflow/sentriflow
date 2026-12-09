@@ -22,6 +22,10 @@ const NO_NODES: readonly ConfigNode[] = Object.freeze([]);
  * line, read when first asked for and kept. `SecretLines.of(doc)` gives the walk of a document, made on
  * its first request (the fact `core/secrets`); `SecretIndex.of(doc)` masks over the same walk.
  *
+ * The statements the configuration marks deactivated (`ConfigDocument.inactive`) are walked after the tree,
+ * by the same rules, each from the top level: their lines get contexts and spans as any other line, and no
+ * rule sees them.
+ *
  * A top-level statement whose level is a guess (`ConfigDocument.uncertainTopLevel`) is read as nested,
  * and so is every top-level statement after a `line` section: a password word that has no value at the
  * top level (`password complexity`) is a password there.
@@ -74,7 +78,8 @@ export class SecretLines {
      */
     let guessed: ConfigNode | undefined;
     walkSecretScopes(
-      doc.roots,
+      // the deactivated statements after the tree: their lines are masked like any other, no rule sees them
+      [...doc.roots, ...doc.inactive],
       (node, scope) => {
         const guess = node === guessed;
         guessed = undefined;
@@ -112,7 +117,8 @@ export class SecretLines {
    *   statements are and the parser may have taken it for a top-level statement. No such run starts on a
    *   platform whose quotes stay on one line (`ONE_LINE_QUOTES`), in `set` input (the parser joins a value
    *   quoted over lines there), or from a statement that is itself part of a value opened above it: the
-   *   line that closes a value says whether another opens after it (an even number of `"`).
+   *   line that closes a value says whether another opens after it (an even number of `"`). A deactivated
+   *   statement has no place in the tree: a line it starts on is read as inside the section.
    * Each such line takes the statement's scope, `whole` and `continued`; a node that starts on it keeps its
    * own scope, is in an SNMP section or nested when the statement is, and is `whole` and `continued`. The
    * quotes are counted, not read as the words of the line are: a `"` that is a character of a word
@@ -151,7 +157,7 @@ export class SecretLines {
         const section = doc.enclosing(node) ?? node;
         for (let text; (text = this.source(line) ?? byLine[line]?.[0]?.rawText) !== undefined || line < byLine.length; line++) {
           const closes = opens(text ?? '');
-          if (byLine[line]?.some((on) => !doc.ancestors(on)?.includes(section) && (!closes || doc.enclosing(on)))) break;
+          if (byLine[line]?.some((on) => doc.ancestors(on)?.includes(section) === false && (!closes || doc.enclosing(on)))) break;
           mark(line);
           if (closes) break;
         }
@@ -159,25 +165,29 @@ export class SecretLines {
     }
   }
 
-  /** Where `node` stands in the walk; undefined for a node that is not in the tree. @internal */
+  /** Where `node` stands in the walk; undefined for a node that is neither in the tree nor deactivated. @internal */
   placeOf(node: ConfigNode): number | undefined {
     if (!this.#at) this.#walk();
     return this.#at?.get(node);
   }
 
-  /** The scope of `node` in the walk; undefined for a node that is not in the tree. @internal */
+  /** The scope of `node` in the walk; undefined for a node that is neither in the tree nor deactivated. @internal */
   scopeOf(node: ConfigNode): IndexScope | undefined {
     const at = this.placeOf(node);
     return at === undefined ? undefined : this.#scopes[at];
   }
 
-  /** Every node of the tree, in the walk's order (document order, a node before the nodes below it). @internal */
+  /**
+   * Every node of the walk, in its order: the tree in document order, a node before the nodes below it,
+   * then the deactivated statements likewise.
+   * @internal
+   */
   get nodes(): readonly ConfigNode[] {
     if (!this.#at) this.#walk();
     return this.#nodes;
   }
 
-  /** The nodes that start on the line with the `loc` number `line`. @internal */
+  /** The nodes that start on the line with the `loc` number `line`, deactivated statements after the tree's. @internal */
   nodesOn(line: number): readonly ConfigNode[] {
     if (!this.#byLine) this.#walk();
     return this.#byLine?.[line] ?? NO_NODES;

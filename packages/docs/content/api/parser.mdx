@@ -72,7 +72,7 @@ class SchemaAwareParser {
 
 Returns the top-level `ConfigNode` objects. Line numbers in `loc` are 0-based indexes into `configText.split('\n')` (plus `startLine`).
 
-### getWarnings() and getInputFormat()
+### getWarnings(), getInputFormat() and getInactive()
 
 ```typescript
 class SchemaAwareParser {
@@ -81,6 +81,9 @@ class SchemaAwareParser {
 
   /** Layout of the last parsed text: 'indent', 'brace', 'set', 'xml' or 'flat' (full-path lines). */
   getInputFormat(): 'indent' | 'brace' | 'set' | 'xml' | 'flat' | undefined;
+
+  /** The statements the last parsed text marks deactivated (JunOS `inactive:`), kept out of the tree. */
+  getInactive(): readonly ConfigNode[];
 
   /** The vendor schema this parser uses. */
   getVendor(): VendorSchema;
@@ -102,6 +105,8 @@ interface ParseWarning {
   lines: number[];
 }
 ```
+
+`getInactive()` returns the statements a JunOS configuration in the brace layout marks `inactive:`, in line order. Each is parsed like an active statement, with the mark in its `id` and the statements of its block as its children, and none of them is in the tree `parse()` returns, so no rule sees a deactivated statement. They are for masking: pass them to `ConfigDocument.from({ ..., inactive })`, as `scan()` and `sanitizeConfig()` do, and the secret index masks the secrets on their lines. The list is empty for a vendor without the mark, and `IncrementalParser.parseDocument()` passes none.
 
 A warning means part of the configuration may not be structured the way rules expect. The CLI prints these warnings to stderr. `UNSUPPORTED_FORMAT` means the text looks like a format of the chosen vendor that the parser does not read, such as Cumulus Linux NVUE `startup.yaml` parsed with `cumulus-linux` (export the configuration with `nv config show -o commands` instead); it is reported once, at the first matching line.
 

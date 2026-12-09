@@ -43,7 +43,7 @@ export function parsedDocument(vendor: string, text: string): ConfigDocument {
   const schema = getVendor(vendor);
   const parser = new SchemaAwareParser({ vendor: schema });
   const roots = parser.parse(text);
-  return ConfigDocument.from({ roots, text, vendor: schema, inputFormat: parser.getInputFormat() });
+  return ConfigDocument.from({ roots, text, vendor: schema, inputFormat: parser.getInputFormat(), inactive: parser.getInactive() });
 }
 
 /** The secret index's context of every source line of `doc`, by its line number (from `doc.startLine`). */

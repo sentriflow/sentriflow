@@ -188,6 +188,8 @@ export class SchemaAwareParser {
   /** Set input: the line where a value quoted over several lines ends, by the line of its command. */
   private setValueEnds: ReadonlyMap<number, number> = new Map();
   private inputFormat: ParseInputFormat | undefined;
+  /** The deactivated statements of the current parse (see getInactive()). */
+  private inactive: ConfigNode[] = [];
   /**
    * The vendor's block starters by literal prefix (BlockStarterIndex.of), looked up on the first use in
    * each parse(), so a schema without usable block starters fails where it always did.
@@ -221,6 +223,18 @@ export class SchemaAwareParser {
    */
   public getInputFormat(): ParseInputFormat | undefined {
     return this.inputFormat;
+  }
+
+  /**
+   * The statements the most recent parse() found deactivated (JunOS
+   * `inactive:` in the brace layout), in line order: each is parsed like an
+   * active statement, the mark in its id, with the statements of its block
+   * below it, and is kept out of the tree parse() returns, so no rule sees
+   * it. They are for masking the secrets they hold
+   * (`ConfigDocument.inactive`). Empty for a vendor without the mark.
+   */
+  public getInactive(): readonly ConfigNode[] {
+    return this.inactive;
   }
 
   /**
@@ -259,6 +273,7 @@ export class SchemaAwareParser {
     this.warnings = [];
     this.longLines = [];
     this.setValueEnds = new Map();
+    this.inactive = [];
     this.starters = undefined;
     anonymousBlockParses.delete(this);
     this.reportUnsupportedFormat(configText);
@@ -607,14 +622,17 @@ export class SchemaAwareParser {
         }
 
         const top = frames.at(-1);
-        const currentParent = top?.container ?? null;
+        const inDiscarded = top?.discard ?? false;
+        const discard = discardLine || inDiscarded;
+        // A deactivated statement is parsed like any other, but kept out of
+        // the tree: under the deactivated block that holds it, if any
+        const currentParent = (discardLine && !inDiscarded ? null : top?.container) ?? null;
         const nodeDepth = top?.nodeDepth ?? 0;
-        const discard = discardLine || (top?.discard ?? false);
         const opensBlock = token.kind === 'open';
-        if (discard || token.text.length === 0) {
+        if (token.text.length === 0) {
           // Nothing to record; an anonymous `{` still needs its own frame
           if (opensBlock) {
-            if (token.text.length === 0) anonymousBlockParses.add(this);
+            anonymousBlockParses.add(this);
             frames.push({ container: currentParent, nodeDepth, discard, line: lineNumber });
           }
           continue;
@@ -655,7 +673,7 @@ export class SchemaAwareParser {
         if (currentParent) {
           currentParent.children.push(newNode);
         } else {
-          rootNodes.push(newNode);
+          (discard ? this.inactive : rootNodes).push(newNode);
         }
 
         if (opensBlock) {
@@ -665,7 +683,7 @@ export class SchemaAwareParser {
           frames.push({
             container: deep ? currentParent : newNode,
             nodeDepth: deep ? nodeDepth : nodeDepth + 1,
-            discard: false,
+            discard,
             line: lineNumber,
           });
         }
@@ -1650,14 +1668,15 @@ const INACTIVE_STATEMENT = /^inactive:\s/i;
 
 /**
  * An open brace in brace-hierarchy parsing. Content of a `discard` frame
- * (a deactivated block) is ignored.
+ * (a deactivated block) is kept out of the tree (see getInactive()).
  */
 interface BraceFrame {
   /**
    * Node that receives the statements inside this brace: the section the
    * brace opened, or the enclosing node for a brace that opened no node of
    * its own (a `{` on its own line, or a block deeper than MAX_NESTING_DEPTH).
-   * Null at the top level.
+   * Null at the top level, and for a brace of a `discard` frame that no
+   * deactivated node holds.
    */
   container: ConfigNode | null;
   /** Number of enclosing braces, this one included, that opened a node. */

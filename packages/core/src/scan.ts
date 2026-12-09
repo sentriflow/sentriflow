@@ -115,6 +115,7 @@ export function scan(text: string, options: ScanOptions): ScanResult {
       inputFormat: parser.getInputFormat(),
       warnings: parser.getWarnings(),
       startLine: options.startLine,
+      inactive: parser.getInactive(),
     });
   }
   return { detection, ...scanDocument(document, options) };
