@@ -115,7 +115,8 @@ describe('edits next to free text parse as a full parse does', () => {
     const before = `hostname R1\nbanner login ^C\nIOS-XE router\nAuthorized access only\n!\n${interfaces(12)}line vty 0 4\n login\n`;
     for (const at of [lineIndex(before, 'banner login ^C') + 1, lineIndex(before, 'Authorized access only') + 1]) {
       for (const line of ['ip domain-name example.net', 'Edited banner text', ' description edited']) {
-        editParsedInFull(CiscoIOSSchema, before, replaceLine(before, at, line));
+        // a guessed banner leaves a parser warning: the document is parsed in full
+        expect(editParsedInFull(CiscoIOSSchema, before, replaceLine(before, at, line))).toBe(true);
       }
     }
   });
@@ -123,8 +124,9 @@ describe('edits next to free text parse as a full parse does', () => {
   test('an edit on the line after an unterminated banner', () => {
     const before = `hostname R1\nbanner motd ^C Authorized access only\n!\n${interfaces(12)}line vty 0 4\n login\n`;
     const at = lineIndex(before, 'banner motd ^C Authorized access only') + 1;
-    editParsedInFull(CiscoIOSSchema, before, replaceLine(before, at, 'ip domain-name example.net'));
-    editParsedInFull(CiscoIOSSchema, before, replaceLine(before, at, ' description edited'));
+    // an unterminated banner leaves a parser warning: the document is parsed in full
+    expect(editParsedInFull(CiscoIOSSchema, before, replaceLine(before, at, 'ip domain-name example.net'))).toBe(true);
+    expect(editParsedInFull(CiscoIOSSchema, before, replaceLine(before, at, ' description edited'))).toBe(true);
   });
 
   test('an edit on the line after a crypto pki certificate chain body ending in quit', () => {
@@ -145,7 +147,8 @@ describe('edits next to free text parse as a full parse does', () => {
       ...Array.from({ length: 12 }, (_, i) => `set network interface ethernet ethernet1/${i} comment port-${i}`),
     ].join('\n');
     const at = lineIndex(before, 'Exit now if you are not authorized"') + 1;
-    editParsedInFull(getVendor('paloalto-panos'), before, replaceLine(before, at, 'set deviceconfig system timezone UTC'));
+    // the set layout is parsed in full
+    expect(editParsedInFull(getVendor('paloalto-panos'), before, replaceLine(before, at, 'set deviceconfig system timezone UTC'))).toBe(true);
   });
 });
 
