@@ -139,7 +139,9 @@ const PLAY_SHARE_GZIP_BUDGET = 4096;
 // Raised from 67,900 to 68,700 for the 0.20 masking fixes (68,613 B measured once merged), as in tests/browser-bundle.test.ts.
 // Raised from 68,700 to 68,900 (68,883 B measured), as in tests/browser-bundle.test.ts: the sanitiser reads a line with a quote inside a word a
 // second way only where the reading can differ, which takes two readers kept in step.
-const SANITIZE_GZIP_BUDGET = 68_900;
+// Raised from 68,900 to 69,100 (69,000 B measured), as in tests/browser-bundle.test.ts: the secret walk's speed work is in
+// this chunk too.
+const SANITIZE_GZIP_BUDGET = 69_100;
 /** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
 const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 

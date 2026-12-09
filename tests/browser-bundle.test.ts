@@ -28,10 +28,13 @@ const GZIP_BUDGET = 250_000;
 /** The main browser bundle (241,081 B measured at 0.19.1). */
 // Raised from 242,700 to 243,000 for the 0.20 masking fixes (242,999 B measured once merged): the finder reads keys
 // after type, marker, index and option words, and the secret walk reads values over lines and deactivated blocks.
-const PLAYGROUND_GZIP_CAP = 243_000;
+// Raised from 243,000 to 243,100 (243,093 B measured): the secret walk splits a section header into words once and
+// reads statements below nested `community` sections once, which takes a few more lines of code.
+const PLAYGROUND_GZIP_CAP = 243_100;
 /** The playground engine worker, a separate bundle (241,668 B measured at 0.19.1). */
 // Raised from 243,400 to 243,600 for the 0.20 masking fixes (243,587 B measured once merged), as for the main bundle.
-const WORKER_GZIP_CAP = 243_600;
+// Raised from 243,600 to 243,700 (243,684 B measured), for the secret walk's speed work, as for the main bundle.
+const WORKER_GZIP_CAP = 243_700;
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
 // Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
 // Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions
@@ -65,7 +68,8 @@ const WORKER_GZIP_CAP = 243_600;
 // above, and the sanitiser reads secrets inside kept free text and takes every index span on markup and policy lines.
 // Raised from 68,700 to 68,900 (68,883 B measured): the sanitiser reads a line with a quote inside a word a
 // second way only where the reading can differ, which takes two readers kept in step.
-const SANITIZE_GZIP_BUDGET = 68_900;
+// Raised from 68,900 to 69,100 (69,000 B measured): the secret walk's speed work above is in this chunk too.
+const SANITIZE_GZIP_BUDGET = 69_100;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
