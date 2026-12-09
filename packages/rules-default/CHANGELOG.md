@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-09
+
+No rule changes in this release; it ships with the 0.19.1 engine and CLI.
+
 ## [0.19.0] - 2026-12-08
 
 ### Security

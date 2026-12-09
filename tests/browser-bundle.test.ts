@@ -50,7 +50,10 @@ const GZIP_BUDGET = 250_000;
 // access word is shown only where it was before, as an option word and not after `encrypted`.
 // Raised from 65,900 to 66,000 for 0.19 (about 65,901 B measured): on a line that starts with markup, a value
 // runs over the elements after it, and a value a quote runs on to a trailing `\` is carried to the next line.
-const SANITIZE_GZIP_BUDGET = 66_000;
+// Raised from 66,000 to 66,200 for 0.19.1 (about 66,058 B measured): a value spelled like a keyword is the value
+// where a value starts, and the finder reads a key after an algorithm the lists do not name, after a key number
+// and on a Net-SNMP `createUser` line.
+const SANITIZE_GZIP_BUDGET = 66_200;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };

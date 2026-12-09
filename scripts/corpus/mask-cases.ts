@@ -27,7 +27,9 @@ export type MaskFamily =
   | 'banner-trailer'
   | 'blob-into-pattern'
   | 'url-space'
-  | 'marker-only';
+  | 'marker-only'
+  | 'keyword-spelled-value'
+  | 'algorithm-word';
 
 export interface PlantedCase {
   family: MaskFamily;
@@ -296,6 +298,65 @@ const SHAPES: Readonly<Record<MaskFamily, readonly Shape[]>> = {
   'marker-only': [
     shape('juniper-junos', 'system {\n    radius-server {\n        192.0.2.1 {\n            secret ; ## SECRET-DATA\n            port 1812;\n        }\n        192.0.2.2 secret {S};\n    }\n}'),
     shape('juniper-junos', 'set system radius-server 192.0.2.1 secret ; ## SECRET-DATA\nset system radius-server 192.0.2.2 secret {S}'),
+  ],
+  // a secret spelled like a keyword (`-auth-key`, `-Secret`, `-password`) where a value starts: before more
+  // words it was passed over as a chained keyword and the next word taken for the value; at the end of a
+  // line the word projection showed it. IOS XR and ASA lines are read as IOS.
+  'keyword-spelled-value': [
+    shape('cisco-ios', 'snmp-server user u1 g1 v3 auth md5 {S}-auth-key priv {S2}-priv-key'),
+    shape('cisco-ios', 'snmp-server user u1 g1 v3 auth md5 {S}-auth-key priv des {S2}-priv-key'),
+    shape('cisco-ios', 'snmp-server user u1 g1 v3 auth md5 {S}-auth-key priv aes 128 {S2}-priv-key'),
+    shape('cisco-ios', 'snmp-server user u1 g1 v3 auth sha {S}-Secret priv aes 256 {S2}-Secret access 99'),
+    shape('cisco-ios', 'snmp-server user u1 g1 v3 auth sha256 {S}-auth-key priv aes 256 {S2}-priv-key'),
+    shape('cisco-ios', 'snmp-server user u1 g1 v3 auth md5 clear {S}-auth-key priv des56 clear {S2}-priv-key'),
+    shape('cisco-ios', 'username admin privilege 15 password 0 {S}-Secret'),
+    shape('cisco-ios', 'ntp authentication-key 1 md5 {S}-md5-key 7'),
+    shape('cisco-ios', 'crypto isakmp key {S}-secret address 192.0.2.1'),
+    shape('cisco-ios', 'interface Gi1\n isis password {S}-password level-1'),
+    shape('cisco-nxos', 'snmp-server user u1 network-admin auth md5 {S}-auth-key priv {S2}-priv-key'),
+    shape('cisco-nxos', 'snmp-server user u1 network-admin auth sha {S}-auth-key priv aes-128 {S2}-priv-key'),
+    shape('cisco-nxos', 'username admin password 0 {S}-Secret role network-admin'),
+    shape('cisco-nxos', 'radius-server host 192.0.2.1 key 0 {S}-secret authentication accounting'),
+    shape('cisco-nxos', 'tacacs-server host 192.0.2.1 key 0 {S}-secret port 49'),
+    shape('arista-eos', 'snmp-server user u1 g1 v3 auth sha512 {S}-auth-key priv aes256 {S2}-priv-key'),
+    shape('arista-eos', 'username admin privilege 15 role network-admin secret 0 {S}-Secret'),
+    shape('extreme-exos', 'configure snmpv3 add user u1 authentication md5 {S}-auth-key privacy {S2}-priv-key'),
+    shape('extreme-exos', 'configure snmpv3 add user u1 authentication sha {S}-auth-key privacy aes 128 {S2}-priv-key'),
+    shape('extreme-exos', 'configure snmpv3 add user u1 authentication md5 {S} privacy {S2}-priv-key volatile'),
+    shape('extreme-voss', 'snmp-server user u1 md5 {S}-auth-key des {S2}-priv-key'),
+    shape('huawei-vrp', 'snmp-agent usm-user v3 u1 authentication-mode md5 {S}-auth-key privacy-mode des56 {S2}-priv-key'),
+    shape('huawei-vrp', 'snmp-agent usm-user v3 u1 authentication-mode sha cipher {S}-auth-key privacy-mode aes128 cipher {S2}-priv-key'),
+    shape('huawei-vrp', 'aaa\n local-user admin password irreversible-cipher {S}-Secret'),
+    shape('aruba-aosswitch', 'snmpv3 user u1 auth md5 {S}-auth-key priv des {S2}-priv-key'),
+    shape('aruba-aoscx', 'snmpv3 user u1 auth sha auth-pass plaintext {S}-auth-key priv aes priv-pass plaintext {S2}-priv-key'),
+    shape('aruba-aoscx', 'radius-server host 192.0.2.1 key plaintext {S}-secret vrf mgmt'),
+    shape('juniper-junos', 'set snmp v3 usm local-engine user u1 authentication-md5 authentication-password {S}-auth-key'),
+    shape('juniper-junos', 'set protocols isis level 2 authentication-key {S}-secret authentication-type md5'),
+    shape('juniper-junos', 'protocols {\n    bgp {\n        group G {\n            authentication-key "{S}-auth-key"; ## SECRET-DATA\n        }\n    }\n}'),
+    shape('nokia-sros', 'configure system security user "u1" snmp authentication hash md5 {S}-auth-key privacy des-key {S2}-priv-key'),
+    shape('nokia-sros', 'configure router ospf area 0 interface "i" authentication-key {S}-auth-key hash2'),
+    shape('cumulus-linux', 'nv set service snmp-server username u1 auth-md5 {S}-auth-key encrypt-des {S2}-priv-key'),
+    shape('paloalto-panos', 'set deviceconfig system snmp-setting access-setting version v3 users u1 authpwd {S}-auth-key privpwd {S2}-priv-key'),
+    shape('vyos', 'set interfaces ethernet eth0 vif 2 pppoe 0 password {S}-secret'),
+    shape('fortinet-fortigate', 'config system snmp user\n    edit "u1"\n        set auth-pwd {S}-auth-key\n        set priv-pwd {S2}-priv-key\n    next\nend'),
+    shape('mikrotik-routeros', '/snmp community add name=c1 authentication-password={S}-auth-key encryption-password={S2}-priv-key'),
+  ],
+  // an algorithm spelled as the lists do not name it, a marker or a key number before a key, and Net-SNMP
+  // `createUser` lines (no keyword at all): the key was not found, or was taken for a word after the value
+  // (shown where it reads as an option word)
+  'algorithm-word': [
+    shape('cisco-nxos', 'snmp-server user u1 network-admin auth sha-384 {S} priv aes-128 {S2}'),
+    shape('cisco-nxos', 'snmp-server user u1 network-admin auth sha-224 {S} priv {S2} localizedkey'),
+    shape('huawei-vrp', 'snmp-agent usm-user v3 u1 authentication-mode sha2-224 {t} privacy-mode 3des168 {t2}\nsnmp-agent usm-user v3 u2 authentication-mode sha {S} privacy-mode aes128 {S2}'),
+    shape('huawei-vrp', 'snmp-agent usm-user v3 u1 authentication-mode sha2-224 cipher {t}\nsnmp-agent usm-user v3 u2 authentication-mode sha cipher {S}'),
+    shape('cisco-ios', 'ntp authentication-key 1 md5 clear {t}\nntp authentication-key 2 md5 encrypted {S}'),
+    shape('cisco-ios', 'key chain K1\n key 1\n  key-string clear {t}\n key 2\n  key-string 0 {S}'),
+    shape('extreme-voss', 'snmp-server user u1 sha256 {S} aes256 {S2}'),
+    shape('extreme-exos', 'configure ospf vlan v1 authentication encrypted md5 1 {t}\nconfigure ospf vlan v2 authentication md5 1 {S}'),
+    shape('cumulus-linux', 'createUser u1 SHA {S} AES {S2}'),
+    shape('cumulus-linux', 'createUser u2 MD5 {S} DES {S2}'),
+    shape('cumulus-linux', 'createUser -e 0x8000000001020304 u3 SHA-512 {S} AES-256 {S2}'),
+    shape('cumulus-linux', 'createUser u4 SHA-224 {t} AES-128 {t2}\ncreateUser u5 SHA-384 {S} AES-192 {S2}'),
   ],
 };
 

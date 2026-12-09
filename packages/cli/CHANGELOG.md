@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-09
+
+### Security
+
+- Ships `@sentriflow/core` 0.19.1: an SNMPv3 key or other secret spelled like a keyword (`auth md5 example-auth-key`), an EXOS key after its key number and the keys of a Net-SNMP `createUser` line are masked in output, the sanitiser and SARIF fingerprints.
+
 ## [0.19.0] - 2026-12-08
 
 ### Breaking

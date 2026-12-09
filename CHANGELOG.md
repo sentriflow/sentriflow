@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-09
+
+### Security
+
+- `@sentriflow/core`: A secret value spelled like a keyword, such as an SNMPv3 key `example-auth-key` after `auth md5` or a password `Example-Secret` followed by more words, was read as a keyword and the next word taken for the value, so the value showed in masked text, node ids, result messages, the configuration sanitiser and SARIF fingerprints, and at the end of a line in masked words. Such a word is now the value wherever a value starts, and the words that were read as the value before stay masked. An SNMPv3 key is also found after an algorithm spelled as the tables did not list it (NX-OS `sha-224` and `sha-384`, VRP `sha2-224` and `3des168`, VOSS `sha256`), and a key after a `clear` or `hex` marker after any keyword (`ntp authentication-key 1 md5 clear <v>`). An EXOS key after its key number (`authentication encrypted md5 <id> <v>`) showed when written in one case, and the keys of a Net-SNMP `createUser` line (`createUser <user> SHA-512 <v> AES <v>`) were not found at all; both are masked now. SARIF `primaryLocationLineHash` values change for the lines this affects.
+
 ## [0.19.0] - 2026-12-08
 
 ### Breaking
