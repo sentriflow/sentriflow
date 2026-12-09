@@ -264,6 +264,7 @@ const parentIs = (s: Statement, back: number, ...seq: string[]): boolean => {
 };
 
 const SROS_MOTD_PATH = ['/configure', 'system', 'login-control', 'motd', 'text'] as const;
+const SROS_LOCAL_USER_PATH = ['configure', 'system', 'security', 'user-params', 'local-user'] as const;
 
 /** After an escaped quote, keep the old reader when a suffix may hold unrelated operands. */
 const srosMotdTailIsBounded = (tail: string, parents: Words): boolean => {
@@ -272,8 +273,11 @@ const srosMotdTailIsBounded = (tail: string, parents: Words): boolean => {
     if (!head || head.quoted || !arg) return false;
     const last = statement.all.at(-1);
     if (last && tail[last.start] === '{' && last.end === last.start + 1) {
-      // A block keyword has no operand, except for a user whose factory-default name is already kept.
-      if (statement.all.length === 2 || (statement.all.length === 3 && head.word === 'user' && DEFAULT_ACCOUNTS.has(arg.word))) continue;
+      // The MD-CLI account hierarchy has three bare containers under configure system.
+      const depth = statement.parents.length;
+      if (statement.all.length === 2 && depth >= 2 && SROS_LOCAL_USER_PATH[depth] === head.word &&
+          statement.parents.every((parent, i) => parent.length === 1 && parent[0] === SROS_LOCAL_USER_PATH[i])) continue;
+      if (statement.all.length === 3 && head.word === 'user' && DEFAULT_ACCOUNTS.has(arg.word)) continue;
       return false;
     }
     if (statement.all.length !== 2) return false;

@@ -301,6 +301,29 @@ describe('scoped management login banners', () => {
     }
   });
 
+  test('SR OS retains prior coverage of bare block heads outside their documented context', () => {
+    const config = (password: string, head: string) =>
+      `configure { system { login-control { motd { text "${motdPrefix}${password}" } ${head} { } } } }`;
+    const password = 'example-k9j7q2s';
+    const unknown = 'example-tail-917k';
+    const source = config(password, unknown);
+    expect(source.slice(105, 122)).toBe(unknown);
+    for (const head of [unknown, 'security']) {
+      for (const keepText of [false, true]) {
+        const options = { vendorId: 'nokia-sros', keepText };
+        const result = sanitizeConfig(config(password, head), options);
+        expect(result.text).toBe(config('sfsecret-1', 'sfsecret-2'));
+        expect(result.spans).toEqual([
+          { line: 0, start: 86, end: 96, category: 'secret' },
+          { line: 0, start: 100, end: 110, category: 'secret' },
+        ]);
+        const again = sanitizeConfig(result.text, options);
+        expect(again.text).toBe(result.text);
+        expect(again.spans).toEqual([]);
+      }
+    }
+  });
+
   test('SR OS keeps the existing reading of an unterminated banner', () => {
     const input = 'motd {\n    text "Unclosed banner\n    idle-timeout 30\n}';
     for (const keepText of [false, true]) check('nokia-sros', input, keepText, input);
