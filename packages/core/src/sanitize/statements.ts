@@ -5,6 +5,7 @@
 
 import { tokenize, type Tokenizer } from '../engine/secrets/tokens';
 import type { Token } from '../engine/secrets/tokens';
+import { closingQuoteAt } from '../parser/freeText';
 import { isHexCode } from './chars';
 import { commentValues } from './comments';
 import { xmlLineValues } from './xml-values';
@@ -18,7 +19,7 @@ export { KEPT_COMMENT } from './comments';
 export type { FoundKind, FoundValue } from './found';
 
 export interface IdentityOptions {
-  /** Keep free text (D3 rule 4): `text` values are not returned. */
+  /** Keep free text and return scoped banners so the caller can read them for secrets. */
   keepText: boolean;
   /** The parser treats the line as a comment. */
   comment: boolean;
@@ -258,6 +259,21 @@ const parentAt = (s: Statement, back: number): readonly string[] => s.parents[s.
 const parentIs = (s: Statement, back: number, ...seq: string[]): boolean => {
   const p = parentAt(s, back);
   return p.length === seq.length && startsWithSeq(p, seq);
+};
+
+const SROS_MOTD_PATH = ['/configure', 'system', 'login-control', 'motd', 'text'] as const;
+
+/** The quoted text in the SR OS MD-CLI MOTD context or its absolute path. */
+const srosMotd = (s: Statement): FoundValue[] => {
+  const flat = s.words[0] === '/configure' && startsWithSeq(s.words, SROS_MOTD_PATH);
+  const scoped = s.words[0] === 'text' && parentIs(s, 1, 'motd') &&
+    (s.parents.length === 1 || (s.parents.length === 4 && parentIs(s, 2, 'login-control') && parentIs(s, 3, 'system') && parentIs(s, 4, 'configure')));
+  if (!flat && !scoped) return [];
+  const at = flat ? SROS_MOTD_PATH.length : 1;
+  const start = s.all[at]?.start;
+  if (start === undefined || s.line[start] !== '"' || s.all.slice(0, at).some((t) => t.quoted)) return [];
+  const end = closingQuoteAt(s.line, start + 1);
+  return end < 0 ? [] : [value({ start: start + 1, end }, 'banner')];
 };
 
 /** The token at word index `i`, as a value. */
@@ -774,6 +790,7 @@ const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonl
   { vendors: ['huawei-vrp'], find: textAfter('header', 'login', 'information') },
   { vendors: ['huawei-vrp'], find: textAfter('header', 'shell', 'information') },
   { vendors: ['nokia-sros'], find: textAfter('pre-login-message') },
+  { vendors: ['nokia-sros'], find: srosMotd },
   { vendors: ['extreme-exos'], find: textAfter('description-string') },
   {
     // VOSS has no description: the `name "…"` of a port is its free-text label
@@ -805,10 +822,12 @@ const hasBlank = (s: string): boolean => s.includes(' ') || s.includes('\t');
 /** Drops kept values and settles the kind of a host name; undefined drops the value. */
 const settle = (line: string, v: FoundValue, keepText: boolean): FoundValue | undefined => {
   if (v.start >= v.end) return undefined;
+  // A banner range bounds the regular read even when the text is already a placeholder.
+  if (v.kind === 'banner') return v;
   const text = line.slice(v.start, v.end);
   if (text.trim() === '' || isOwnPlaceholder(text)) return undefined;
   // free text of several words is never a placeholder another tool left (`<Uplink to HQ, call Jane>`)
-  if (isPlaceholderValue(text) && !((v.kind === 'text' || v.kind === 'personal') && hasBlank(text.trim()))) return undefined;
+  if (isPlaceholderValue(text) && !(v.category === 'text' && hasBlank(text.trim()))) return undefined;
   switch (v.kind) {
     case 'text':
       return keepText ? undefined : v;

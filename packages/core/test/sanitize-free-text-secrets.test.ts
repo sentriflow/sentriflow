@@ -120,3 +120,122 @@ describe('the line that closes a block comment', () => {
     });
   }
 });
+
+describe('scoped management login banners', () => {
+  const message = `Welcome &amp; monitoring password ${K1}`;
+  const header = 'Notice secret example-z8w5r4k';
+  const xmlStart = '<config><devices><entry name="localhost.localdomain"><deviceconfig><system>';
+  const xmlEnd = '<message>Maintenance</message><banner-header>Unrelated notice</banner-header></system></deviceconfig></entry></devices></config>';
+  const panos = (body: string, title: string, newline: string): string =>
+    [
+      xmlStart,
+      '<motd-and-banner>',
+      `<message>${body}</message>`,
+      `<banner-header>${title}</banner-header>`,
+      '</motd-and-banner>',
+      xmlEnd,
+    ].join(newline);
+
+  const check = (vendorId: string, text: string, keepText: boolean, expected: string): void => {
+    const options = { vendorId, keepText };
+    const outcome = sanitizeConfig(text, options);
+    expect(outcome.text).toBe(expected);
+    const again = sanitizeConfig(outcome.text, options);
+    expect(again.text).toBe(expected);
+    expect(again.spans).toEqual([]);
+  };
+
+  for (const keepText of [false, true]) {
+    test(`PAN-OS scopes message and header text to the banner element with keepText ${keepText}`, () => {
+      const body = keepText ? 'Welcome &amp; monitoring password sfsecret-1' : 'sftext-1';
+      const title = keepText ? 'Notice secret sfsecret-2' : 'sftext-2';
+      for (const newline of ['', '\r\n']) {
+        check('auto', panos(message, header, newline), keepText, panos(body, title, newline));
+      }
+    });
+
+    test(`PAN-OS recognises a banner fragment under the explicit vendor with keepText ${keepText}`, () => {
+      const xml = (s: string) =>
+        `<motd-and-banner><message>${s}</message><unrelated><message>Nested notice</message></unrelated></motd-and-banner>`;
+      check('paloalto-panos', xml(message), keepText, xml(keepText ? 'Welcome &amp; monitoring password sfsecret-1' : 'sftext-1'));
+    });
+  }
+
+  test('PAN-OS skips apparent banner tags in an XML comment', () => {
+    const text =
+      '<config><!-- <sample><motd-and-banner><message>Quoted markup</message></motd-and-banner></sample> --><message>Unrelated notice</message></config>';
+    for (const keepText of [false, true]) check('paloalto-panos', text, keepText, text);
+  });
+
+  test('PAN-OS scopes a banner following a close tag on the same line', () => {
+    const xml = (s: string) =>
+      `<config>\n<motd-and-banner>\n<block>\n<other>Visitors</other>\n</block><message>${s}</message>\n</motd-and-banner>\n</config>`;
+    check('paloalto-panos', xml(message), false, xml('sftext-1'));
+    check('paloalto-panos', xml(message), true, xml('Welcome &amp; monitoring password sfsecret-1'));
+  });
+
+  const md = (text: string, newline: string): string => [
+    '# TiMOS-B-26.3.R1 both/x86_64 Nokia 7750 SR-1',
+    'configure {',
+    '    system {',
+    '        login-control {',
+    '            motd {',
+    `                text "${text}" } idle-timeout 30`,
+    '        }',
+    '    }',
+    '}',
+  ].join(newline);
+  const compact = (text: string): string =>
+    `configure { system { login-control { motd { text "${text}" } idle-timeout 30 } } }`;
+  const flat = (text: string): string =>
+    `/configure system login-control motd text "${text}"\n/configure system login-control idle-timeout 30`;
+  const fragment = (text: string): string => `motd {\n    text "${text}"\n}`;
+  const motdPrefix = String.raw`Welcome \"visitor\"; } bye password `;
+  const motd = `${motdPrefix}${K1}`;
+
+  for (const [label, vendor, config] of [
+    ['multiline hierarchy', 'auto', (s: string) => md(s, '\r\n')],
+    ['compact hierarchy', 'nokia-sros', compact],
+    ['absolute path', 'auto', flat],
+    ['motd fragment', 'nokia-sros', fragment],
+    ['compact motd fragment', 'nokia-sros', (s: string) => `motd { text "${s}" }`],
+  ] as const) {
+    for (const keepText of [false, true]) {
+      test(`SR OS MD-CLI scopes ${label} to its banner value with keepText ${keepText}`, () => {
+        const expected = keepText ? `${motdPrefix}sfsecret-1` : 'sftext-1';
+        check(vendor, config(motd), keepText, config(expected));
+      });
+    }
+  }
+
+  test('SR OS still masks a password in the security block following an inline banner', () => {
+    const config = (banner: string, password: string) =>
+      `configure { system { login-control { motd { text "${banner}" } idle-timeout 30 } security { user-params { local-user { user "admin" { password "${password}" } } } } } }`;
+    const input = config(motd, 'example-z8w5r4k');
+    const full = sanitizeConfig(input, { vendorId: 'nokia-sros' });
+    expect(full.text).toBe(config('sftext-1', 'sfsecret-1'));
+    expect(full.spans).toEqual([
+      { line: 0, start: 50, end: 58, category: 'text' },
+      { line: 0, start: 143, end: 153, category: 'secret' },
+    ]);
+    const kept = sanitizeConfig(input, { vendorId: 'nokia-sros', keepText: true });
+    expect(kept.text).toBe(config(`${motdPrefix}sfsecret-1`, 'sfsecret-2'));
+    expect(kept.spans).toEqual([
+      { line: 0, start: 86, end: 96, category: 'secret' },
+      { line: 0, start: 181, end: 191, category: 'secret' },
+    ]);
+  });
+
+  test('SR OS keeps the existing reading of an unterminated banner', () => {
+    const input = 'motd {\n    text "Unclosed banner\n    idle-timeout 30\n}';
+    for (const keepText of [false, true]) check('nokia-sros', input, keepText, input);
+  });
+
+  test('SR OS keeps text at unrelated paths', () => {
+    const text = [
+      'configure { system { motd { text "Unrelated notice" } } }',
+      '/configure system logging motd text "Other notice"',
+    ].join('\n');
+    for (const keepText of [false, true]) check('nokia-sros', text, keepText, text);
+  });
+});

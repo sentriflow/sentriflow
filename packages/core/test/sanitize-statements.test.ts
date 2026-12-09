@@ -13,6 +13,7 @@ import {
 import type { FoundValue } from '../src/sanitize/statements';
 import { TOKEN_MIN_ENTROPY, TOKEN_MIN_LENGTH, isUnknownSecretToken } from '../src/sanitize/tokens';
 import { tokenize } from '../src/engine/secrets/tokens';
+import { xmlLineValues } from '../src/sanitize/xml-values';
 
 interface Options {
   keepText?: boolean;
@@ -314,6 +315,11 @@ describe('identityValues: free text', () => {
   for (const c of FREE_TEXT) {
     test(label(c), () => expect(found(c[0], c[1], c[3])).toEqual([...c[2]]));
   }
+});
+
+test('scoped PAN-OS banner text starts after a bare start tag', () => {
+  const line = '<motd-and-banner><message note="left > right">Unrelated text</message></motd-and-banner>';
+  expect(xmlLineValues(line, [])).toEqual([]);
 });
 
 describe('identityValues: comment lines', () => {

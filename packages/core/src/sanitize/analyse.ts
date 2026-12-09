@@ -512,12 +512,20 @@ export class Analyser {
    * secrets the span finder reads in it (context `{}`, a `\n`, `\r` or `\t` escape read as a blank),
    * each replaced as a secret.
    */
-  #freeText(claims: LineClaims, text: string, end: number, start = 0): void {
-    if (!this.#keepText) return claims.add(start, end, 'text', 'plain');
+  #freeText(claims: LineClaims, text: string, end: number, start = 0, collect = false): void {
+    if (!this.#keepText) {
+      claims.add(start, end, 'text', 'plain');
+      if (!collect) return;
+    }
     const kept = new LineClaims(text.slice(start, end).replace(/\\[nrt]/g, '  '));
     this.#policy = NO_POLICY;
     for (const span of secretSpans(kept.text, {})) this.#secret(kept, kept.text, span.start, span.end, span.kind, false);
-    for (const c of kept.list) claims.add(c.start + start, c.end + start, c.category, c.how);
+    for (const c of kept.list) {
+      const from = c.start + start;
+      const to = c.end + start;
+      if (this.#keepText) claims.add(from, to, c.category, c.how);
+      else this.#held.push({ value: text.slice(from, to), category: c.category });
+    }
   }
 
   /** Where the text of a banner's last line ends, from where its delimiter stands (-1: not on the line). */
@@ -547,13 +555,26 @@ export class Analyser {
     // After a split value, a whole setting wins over the text inside it. Otherwise a comment
     // produces two adjacent placeholders that look like a new secret on the next pass.
     const split = whole && this.#closes > 0 && (!this.#vendorId || this.#vendorId === 'mikrotik-routeros') && text.includes('=');
+    let visible: string[] | undefined;
+    let end = 0;
     if (!split) {
-      for (const v of values) if (v.kind === 'text') claims.add(v.start, v.end, 'text', 'plain');
+      for (const v of values) {
+        if (v.kind === 'text') claims.add(v.start, v.end, 'text', 'plain');
+        else if (v.kind === 'banner') {
+          this.#freeText(claims, text, v.end, v.start, true);
+          // Keep the delimiters and offsets. The banner's characters cannot become
+          // statements or move a quote boundary in the regular statement reader.
+          (visible ??= []).push(text.slice(end, v.start), ' '.repeat(v.end - v.start));
+          end = v.end;
+        }
+      }
     }
+    if (visible) visible.push(text.slice(end));
+    const statement = visible?.join('') ?? text;
     // the banner keyword may stand in the statement the text takes up: the text after it is read joined to it
-    const joined = continues === '' ? text : continues + text;
+    const joined = continues === '' ? statement : continues + statement;
     if (!comment && BANNER_HINT.test(joined)) {
-      const banner = bannerText(joined, this.#words);
+      const banner = bannerText(joined, this.#words, visible !== undefined);
       const at = continues.length;
       if (banner && banner.end > at) this.#freeText(claims, text, banner.end - at, Math.max(banner.start, at) - at);
     }
@@ -563,10 +584,11 @@ export class Analyser {
       // header and a real directive are machine-written and go through rules 5 to 7 only.
       if (this.#keepText && !isDirectiveComment(text) && !KEPT_COMMENT.some((re) => re.test(text))) this.#secrets(claims, text, false, false, NO_POLICY);
     } else {
-      this.#secrets(claims, text, snmp, whole, notASecretSpans(text, parents, this.#words, continues, this.#vendorId), split);
+      this.#secrets(claims, statement, snmp, whole, notASecretSpans(statement, parents, this.#words, continues, this.#vendorId), split);
     }
     for (const v of values) {
-      if (split || v.kind !== 'text') claims.add(v.start, v.end, v.category, v.kind === 'domain' ? 'domain' : v.kind === 'mac' ? 'mac' : 'plain');
+      if (!split && (v.kind === 'text' || v.kind === 'banner')) continue;
+      claims.add(v.start, v.end, v.category, v.kind === 'domain' ? 'domain' : v.kind === 'mac' ? 'mac' : 'plain');
     }
     // the index's own spans, where no claim of the statement already holds all of them: a value a claim
     // takes in whole stays one value
