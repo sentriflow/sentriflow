@@ -205,6 +205,77 @@ describe('bounded kept configuration text', () => {
     check('juniper-junos', before, true, config('sfsecret-1', 'sfsecret-1 sfsecret-2', 'sfsecret-1'));
   });
 
+  test('a kept description preserves the hostname’s canonical category and case-insensitive references', () => {
+    const host = 'example-device';
+    const setting = (value: string) => `set system host-name ${value}`;
+    const prose = (value: string) => `set interfaces ge-0/0/0 description "Operator's password ${value}"`;
+    const reference = (value: string) => `set interfaces ge-0/0/1 description "Reference ${value}"`;
+    const mark = 'sfhost-1';
+    for (const hostnameFirst of [false, true]) {
+      for (const spelling of [host, host.toUpperCase()]) {
+        const arrange = (a: string, b: string, c: string): string[] => hostnameFirst ? [b, a, c] : [a, b, c];
+        const before = arrange(prose(spelling), setting(host), reference('Example-Device'));
+        const after = arrange(prose(mark), setting(mark), reference(mark));
+        const spans = check('juniper-junos', before.join('\n'), true, after.join('\n'));
+        expect(spans).toEqual(after.map((text, line) => {
+          const start = text.indexOf(mark);
+          return { line, start, end: start + mark.length, category: 'name' };
+        }));
+      }
+    }
+  });
+
+  test('a kept description does not split a configured key from its unpadded echo', () => {
+    const config = (prose: string, key: string) => [
+      `description "Operator password ${prose}";`,
+      `authentication-key "${key}";`,
+      `description "Reference ${prose}";`,
+    ].join('\n');
+    const spans = check('juniper-junos', config(K1, `${K1}==`), true, config('sfsecret-1', 'sfsecret-1'));
+    expect(spans).toEqual([
+      { line: 0, start: 31, end: 41, category: 'secret' },
+      { line: 1, start: 20, end: 30, category: 'secret' },
+      { line: 2, start: 23, end: 33, category: 'secret' },
+    ]);
+  });
+
+  test('kept credentials use a stable secret placeholder alongside domain placeholders', () => {
+    const description = (value: string) => `description "Operator password ${value}";`;
+    const hostname = (value: string) => `host-name ${value};`;
+    const authenticationKey = (value: string) => `authentication-key "${value}";`;
+    const reference = (value: string) => `description "Reference ${value}";`;
+    const original = 'origin-example.lan';
+    const generated = 'd1.example.net';
+    const input = [description(original), hostname(original), authenticationKey(K1), reference(original.toUpperCase()), description(original)].join('\n');
+    const expected = [description('sfsecret-1'), hostname(generated), authenticationKey('sfsecret-2'), reference(generated), description('sfsecret-1')].join('\n');
+    const first = check('juniper-junos', input, true, expected);
+    expect(first).toEqual([
+      { line: 0, start: 31, end: 41, category: 'secret' },
+      { line: 1, start: 10, end: 24, category: 'name' },
+      { line: 2, start: 20, end: 30, category: 'secret' },
+      { line: 3, start: 23, end: 37, category: 'name' },
+      { line: 4, start: 31, end: 41, category: 'secret' },
+    ]);
+    const raw = [description(generated), hostname(generated), authenticationKey(K1)].join('\n');
+    const masked = [description('sfsecret-1'), hostname('sfsecret-1'), authenticationKey('sfsecret-2')].join('\n');
+    const spans = check('juniper-junos', raw, true, masked);
+    expect(spans).toEqual([
+      { line: 0, start: 31, end: 41, category: 'secret' },
+      { line: 1, start: 10, end: 20, category: 'secret' },
+      { line: 2, start: 20, end: 30, category: 'secret' },
+    ]);
+    check('juniper-junos', description(generated), true, description('sfsecret-1'));
+
+    const keyFirst = [hostname(generated), authenticationKey(generated), description(generated)].join('\n');
+    const keyExpected = [hostname('sfsecret-1'), authenticationKey('sfsecret-1'), description('sfsecret-1')].join('\n');
+    const keySpans = check('juniper-junos', keyFirst, true, keyExpected);
+    expect(keySpans).toEqual([
+      { line: 0, start: 10, end: 20, category: 'secret' },
+      { line: 1, start: 20, end: 30, category: 'secret' },
+      { line: 2, start: 31, end: 41, category: 'secret' },
+    ]);
+  });
+
   test('a kept SNMP location uses its opener’s scope through the quote close', () => {
     const config = (first: string, last: string) => `snmp {\r\n    location "${first}\r\n    ${last}";\r\n}`;
     const before = config('rack', `community ${K1}`);
@@ -224,6 +295,15 @@ describe('bounded kept configuration text', () => {
     expect(tailSpans).toEqual([
       { line: 2, start: 14, end: 27, category: 'snmp-community' },
       { line: 2, start: 49, end: 59, category: 'secret' },
+    ]);
+  });
+
+  test('a kept SNMP closing slice preserves the category of its matching statement tail', () => {
+    const config = (value: string) => `snmp {\n    location "rack\n    community ${value}"; authentication-key ${value};\n}`;
+    const spans = check('juniper-junos', config(K1), true, config('sfsecret-1'));
+    expect(spans).toEqual([
+      { line: 2, start: 14, end: 24, category: 'secret' },
+      { line: 2, start: 46, end: 56, category: 'secret' },
     ]);
   });
 });

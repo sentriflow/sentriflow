@@ -33,7 +33,9 @@ export interface Analysis {
   claims: (readonly Claim[] | undefined)[];
   /** Lines longer than MAX_LINE_LENGTH: replaced whole, not scanned. */
   long: ReadonlySet<number>;
-  canon: ReadonlyMap<string, Collected>;
+  canon: Map<string, Collected>;
+  /** Additional values from kept text, admitted after the rewriter knows the existing aliases. */
+  keptCanon?: ReadonlyMap<string, Collected>;
   /** Words that stand as configuration: the first token of each statement and the word that names each value. */
   configWords: ReadonlySet<string>;
 }
@@ -176,7 +178,12 @@ const joinAnalyses = (text: string, list: readonly Claim[] | undefined, other: r
     // otherwise the claim joined last does
     const secret = SECRET_CATEGORIES.includes(c.category) ? undefined : met.find((d) => SECRET_CATEGORIES.includes(d.category));
     if (secret) joined.push({ start, end, category: secret.category, how: 'plain' });
-    else joined.push({ start, end, category: c.category, how: met.length === 0 || whole ? c.how : 'plain' });
+    else {
+      // Only coverage added by the kept-text reader alone can use its own replacement.
+      const kept = c.how === 'kept-plain' && met.every((d) => d.how === 'kept-plain');
+      const how = kept || ((met.length === 0 || whole) && c.how !== 'kept-plain') ? c.how : 'plain';
+      joined.push({ start, end, category: c.category, how });
+    }
   }
   return new LineClaims(text, joined.sort((a, b) => a.start - b.start)).list;
 };
@@ -188,6 +195,8 @@ export class Analyser {
   readonly #claims: (readonly Claim[] | undefined)[] = [];
   readonly #long = new Set<number>();
   readonly #canon = new Map<string, Collected>();
+  /** Values found only by the additional kept-text reads. */
+  #keptCanon?: Map<string, Collected>;
   readonly #configWords = new Set<string>();
   readonly #texts: readonly string[];
   readonly #structure: Structure;
@@ -225,8 +234,8 @@ export class Analyser {
   #closes = 0;
   /** Secret values of the line being analysed that no claim of their own holds (`#heldIn`). */
   readonly #held: Array<{ value: string; category: SanitizeCategory }> = [];
-  /** Complete quotes on this line to read after establishing its configuration words. */
-  readonly #keptQuotes: Span[] = [];
+  /** Kept text on this line to read after establishing its configuration words. */
+  readonly #keptQuotes: Array<Span & { context?: SecretLineContext }> = [];
   /** The enclosing statements of the statement being read (`Structure.parents`). */
   #parents: readonly string[] = NO_PARENTS;
   /**
@@ -322,8 +331,12 @@ export class Analyser {
     }
     const canon = first.#canon;
     for (const [value, known] of second.#canon) if (!canon.has(value)) canon.set(value, known);
+    const keptCanon = first.#keptCanon ?? second.#keptCanon;
+    if (keptCanon && second.#keptCanon && keptCanon !== second.#keptCanon) {
+      for (const [value, known] of second.#keptCanon) if (!keptCanon.has(value)) keptCanon.set(value, known);
+    }
     for (const found of words) if (!others.has(found)) words.delete(found);
-    return { claims: joined, long: first.#long, canon, configWords: words };
+    return { claims: joined, long: first.#long, canon, keptCanon, configWords: words };
   }
 
   /**
@@ -364,28 +377,33 @@ export class Analyser {
       // A value in prose is still secret, and its preceding word is never configuration syntax.
       const first = line.list.length;
       const policy = this.#policy;
-      for (const { start, end } of this.#keptQuotes.splice(0)) this.#freeText(line, text, end, start);
+      for (const { start, end, context } of this.#keptQuotes.splice(0)) this.#freeText(line, text, end, start, false, context);
       this.#policy = policy;
-      this.#rememberHeld();
-      for (let i = first; i < line.list.length; i++) {
-        const claim = line.list[i];
-        if (claim) this.#rememberClaim(text, claim);
+      if (this.#held.length || line.list.length > first) {
+        const canon = this.#keptCanon ??= new Map();
+        this.#rememberHeld(canon);
+        for (let i = first; i < line.list.length; i++) {
+          const claim = line.list[i];
+          if (!claim) continue;
+          this.#rememberClaim(text, claim, canon);
+          if (claim.how === 'plain') claim.how = 'kept-plain';
+        }
       }
     }
     if (line.list.length > 0) this.#claims[i] = line.list;
   }
 
   /** A value inside a larger claim is still replaced wherever else it stands. */
-  #rememberHeld(): void {
+  #rememberHeld(canon = this.#canon): void {
     for (const { value, category } of this.#held.splice(0)) {
-      if (!this.#canon.has(value)) this.#canon.set(value, { category, how: 'plain' });
+      if (!canon.has(value)) canon.set(value, { category, how: 'plain' });
     }
   }
 
-  #rememberClaim(text: string, claim: Claim): boolean {
+  #rememberClaim(text: string, claim: Claim, canon = this.#canon): boolean {
     if (claim.how !== 'domain' && (claim.how !== 'plain' || claim.category === 'text')) return false;
     const value = text.slice(claim.start, claim.end);
-    if (!this.#canon.has(value) && !isKeptValue(value)) this.#canon.set(value, { category: claim.category, how: claim.how });
+    if (!canon.has(value) && !isKeptValue(value)) canon.set(value, { category: claim.category, how: claim.how });
     return true;
   }
 
@@ -661,8 +679,10 @@ export class Analyser {
     if (open.secret) claims.add(0, end, 'secret', 'plain');
     // kept text that an earlier line left open: a line that does not close it is read as a statement below
     else if (close >= 0 || !this.#keepText) {
-      const context = close >= 0 && open.close === '"' && open.snmp ? SNMP_TEXT : undefined;
-      this.#freeText(claims, text, end, 0, false, context);
+      this.#freeText(claims, text, end);
+      if (this.#keepText && close >= 0 && open.close === '"' && open.snmp) {
+        this.#keptQuotes.push({ start: 0, end, context: SNMP_TEXT });
+      }
     }
     if (close >= 0) {
       this.#open = undefined;

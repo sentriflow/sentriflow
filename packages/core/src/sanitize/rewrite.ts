@@ -64,7 +64,7 @@ const isSpreadable = (value: string): boolean => {
 export class Rewriter {
   readonly #texts: readonly string[];
   readonly #analysis: Analysis;
-  readonly #canon: ReadonlyMap<string, Collected>;
+  readonly #canon: Map<string, Collected>;
   /** Host and domain names by their lower-case form: the spelling they were collected under. */
   readonly #names = new Map<string, string>();
   /** A collected value that ends in base64 padding, by the word that stands before the padding: both spellings are one value. */
@@ -107,23 +107,35 @@ export class Rewriter {
   /** The output lines, in order. */
   run(): string[] {
     const texts = this.#texts;
-    const { claims, long, configWords } = this.#analysis;
+    const { claims, long, configWords, keptCanon } = this.#analysis;
     // Rule 6: a collected value is replaced wherever it stands as a whole token, unless it doubles as a configuration word
     const propagate = new Map<string, Collected>();
     const names = new Map<string, string>();
     const domains = new Set<string>();
-    for (const [value, known] of this.#canon) {
+    const collect = (value: string, known: Collected, kept = false): void => {
       if (known.how === 'domain' && value.includes('.')) domains.add((value.endsWith('.') ? value.slice(0, -1) : value).toLowerCase());
-      if (!isSpreadable(value) || configWords.has(value)) continue;
+      if (!isSpreadable(value) || configWords.has(value)) return;
       propagate.set(value, known);
       // `=` is a word separator, so a name that ends in padding stands in other lines as the word before it
       const bare = value.replace(/={1,2}$/, '');
-      if (bare !== value && !this.#canon.has(bare) && !configWords.has(bare) && isSpreadable(bare) && !this.#unpadded.has(bare)) {
+      if (bare !== value && !this.#canon.has(bare) && !configWords.has(bare) && isSpreadable(bare) && !this.#unpadded.has(bare) &&
+          (!kept || !this.#names.has(bare.toLowerCase()))) {
         propagate.set(bare, known);
         this.#unpadded.set(bare, value);
       }
       const lower = value.toLowerCase();
       if (known.category === 'name' && !names.has(lower) && !configWords.has(lower)) names.set(lower, value);
+    };
+    for (const [value, known] of this.#canon) collect(value, known);
+    if (keptCanon) {
+      // A kept spelling may already belong to an existing name or a padded value.
+      const added: [string, Collected][] = [];
+      for (const [value, known] of keptCanon) {
+        if (this.#canon.has(value) || this.#canonical(value) !== value) continue;
+        this.#canon.set(value, known);
+        added.push([value, known]);
+      }
+      for (const [value, known] of added) collect(value, known, true);
     }
     const context = { propagate, names, domains, macSixSix: this.#macSixSix };
 
@@ -184,6 +196,8 @@ export class Rewriter {
     switch (claim.how) {
       case 'plain':
         return this.#plain(claim.category, value);
+      case 'kept-plain':
+        return this.#plain(claim.category, value, true);
       case 'blob':
         return this.#placeholders.blob(value);
       case 'domain':
@@ -202,7 +216,7 @@ export class Rewriter {
   }
 
   /** A plain placeholder, in the category the value has everywhere in the file (D2.2). */
-  #plain(category: SanitizeCategory, value: string): string {
+  #plain(category: SanitizeCategory, value: string, kept = false): string {
     // where a secret stands, a value shaped like a placeholder may be the real one (`$WINTER_2024`,
     // `xxxx`, `<anything>`): it gets a generated value of that shape, which the rules still skip
     if ((category === 'secret' || category === 'snmp-community') && isForeignPlaceholder(value)) return this.#placeholders.shaped(category, value);
@@ -212,7 +226,12 @@ export class Rewriter {
     if (isOwnWords(value) || (isKeptValue(value) && !hasBlank(value))) return value;
     const key = this.#canonical(value);
     const known = this.#canon.get(key);
-    if (known?.how === 'domain') return this.#domain(key);
+    if (known?.how === 'domain') {
+      if (!kept) return this.#domain(key);
+      // A generated domain remains valid input as a credential, so it cannot serve as its placeholder.
+      this.#as = 'secret';
+      return this.#placeholders.plain('secret', key, true);
+    }
     const as = plainCategory(known ? known.category : category);
     this.#as = as;
     return this.#placeholders.plain(as, key, true);
