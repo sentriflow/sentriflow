@@ -291,6 +291,13 @@ const ROUTEROS_USER_ADD = /^\/user[ \t]+add[ \t]/;
 const ROUTEROS_COMMENT = 'comment="';
 const ROUTEROS_XAUTH = 'xauth-password="';
 
+/** Each pair of backslashes represents a literal backslash before the physical line break. */
+const routerOsLineJoin = (text: string): boolean => {
+  let at = text.length;
+  while (at > 0 && text[at - 1] === '\\') at--;
+  return (text.length - at) % 2 === 1;
+};
+
 interface RouterOsReplacement extends Span {
   /** Where the replacement starts if its preceding setting syntax is proved. */
   body: number;
@@ -792,7 +799,7 @@ export class Analyser {
 
   /** The raw setting on a continued RouterOS user command whose prior coverage can be kept in one claim. */
   #routerOsOperand(i: number, text: string, previous: string): RouterOsReplacement | undefined {
-    if (!text.includes(ROUTEROS_COMMENT) && !text.includes(ROUTEROS_XAUTH)) return;
+    if ((!text.includes(ROUTEROS_COMMENT) && !text.includes(ROUTEROS_XAUTH)) || !routerOsLineJoin(previous)) return;
     const words = this.#words(text);
     const first = words[0];
     if (!first) return;
@@ -812,7 +819,7 @@ export class Analyser {
         }
       }
     }
-    if (wrapped || first.end !== this.#closes || !this.#open?.secret || !text.endsWith('\\')) return;
+    if (wrapped || first.end !== this.#closes || !this.#open?.secret || !routerOsLineJoin(text)) return;
     const last = words.at(-1);
     if (!last || last.start <= first.end || last.end !== text.length || !text.startsWith(ROUTEROS_XAUTH, last.start)) return;
     const body = last.start + ROUTEROS_XAUTH.length;

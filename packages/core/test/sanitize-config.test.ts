@@ -1107,6 +1107,68 @@ describe('sanitizeConfig: review round 1', () => {
     }
   });
 
+  test('an escaped join on a RouterOS user command keeps the inherited URL masks', () => {
+    const lines = [
+      '/user add name=admin password=example-q7v2m9x' + '\\'.repeat(2),
+      '  example-z8w5r4k comment="ftp://admin:example-x5r7c9z@host.example.net"',
+    ];
+    const head = '/user add name=admin password=sfsecret-1\\';
+    for (const eol of ['\n', '\r\n']) {
+      for (const vendorId of ['mikrotik-routeros', 'auto']) {
+        for (const keepText of [false, true]) {
+          const options = { vendorId, keepText };
+          const first = sanitizeConfig(lines.join(eol), options);
+          expect(first.text).toBe([head, '  sfsecret-2 sfsecret-3sfsecret-4sfsecret-5'].join(eol));
+          const again = sanitizeConfig(first.text, options);
+          expect(again.text).toBe([head, '  sfsecret-2 sfsecret-6'].join(eol));
+          expect(again.spans).toEqual([{ line: 1, start: 13, end: 23, category: 'secret' }]);
+        }
+      }
+    }
+  });
+
+  test('a quoted RouterOS setting keeps the inherited coverage when either join is escaped', () => {
+    for (const [outer, inner] of [[2, 1], [1, 2], [1, 4]] as const) {
+      const lines = [
+        '/user add name=admin password=example-q7v2m9x' + '\\'.repeat(outer),
+        '  example-z8w5r4k comment="example-note" xauth-password="example-r3w5p8y' + '\\'.repeat(inner),
+        '  example-6vq8t2z"',
+      ];
+      for (const eol of ['\n', '\r\n']) {
+        const text = lines.join(eol);
+        for (const vendorId of ['mikrotik-routeros', 'auto']) {
+          for (const keepText of [false, true]) {
+            const options = { vendorId, keepText };
+            const first = sanitizeConfig(text, options);
+            expect(first.text).toBe([
+              '/user add name=admin password=sfsecret-1\\',
+              '  sfsecret-2 sfsecret-3 sfsecret-4\\',
+              '  sfsecret-5"',
+            ].join(eol));
+            expect(first.spans[3]).toEqual({ line: 1, start: 24, end: 34, category: 'secret' });
+            expectInvariants(text, first, options);
+          }
+        }
+      }
+    }
+  });
+
+  test('an odd run of RouterOS backslashes still has an unescaped terminal join', () => {
+    const text = [
+      '/user add name=admin password=example-q7v2m9x' + '\\'.repeat(3),
+      '  example-z8w5r4k comment="example-note" xauth-password="example-r3w5p8y' + '\\'.repeat(3),
+      '  example-6vq8t2z"',
+    ].join('\r\n');
+    const options = { vendorId: 'mikrotik-routeros', keepText: true };
+    const first = sanitizeConfig(text, options);
+    expect(first.text).toBe([
+      '/user add name=admin password=sfsecret-1\\',
+      '  sfsecret-2 sfsecret-3 xauth-password="sfsecret-4\\',
+      '  sfsecret-5"',
+    ].join('\r\n'));
+    expectInvariants(text, first, options);
+  });
+
   test('13: a bare CR ends a line and stays', () => {
     const text = 'hostname a-b-c\renable password Hunter2xyz\r\nusername carl9 secret Zzz99zzz\rinterface Gi0/0\r description to Jane\r';
     const r = ios(text);
