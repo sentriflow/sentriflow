@@ -3,7 +3,7 @@
 // Secret scopes: which lines sit in an SNMP section, hold a line password or sit nested.
 
 import type { ConfigNode } from '../../types/ConfigNode';
-import { type SecretLineContext, hasValue, isBareKeyword } from './spans';
+import { type SecretLineContext, hasValue, headerWords, isBareKeyword } from './spans';
 
 /** Whether a node sits in an SNMP section and whether all of it is a secret value. */
 export interface NodeScope {
@@ -29,15 +29,21 @@ const plainId = (node: ConfigNode): string => node.id.replace(ANNOTATIONS, '');
 /**
  * Whether a statement of `list`, or one below it, says the `community` section over it is an SNMP
  * community: an access statement (`authorization`, `clients`, `view`), a secret value, or a bare secret
- * keyword over its value.
+ * keyword over its value. `marks` keeps what each statement says, so a statement below nested `community`
+ * sections is read once, not once for each of them.
  */
-const marksSnmp = (list: readonly ConfigNode[]): boolean =>
-  list.some(
-    (node) =>
-      /^(?:authorization|clients|view)\b/i.test(plainId(node)) ||
-      hasValue(node.id, { nested: true }) ||
-      (node.children.length > 0 && (isBareKeyword(plainId(node), false) || marksSnmp(node.children)))
-  );
+const marksSnmp = (list: readonly ConfigNode[], marks: Map<ConfigNode, boolean>): boolean =>
+  list.some((node) => {
+    let marked = marks.get(node);
+    if (marked === undefined) {
+      marked =
+        /^(?:authorization|clients|view)\b/i.test(plainId(node)) ||
+        hasValue(node.id, { nested: true }) ||
+        (node.children.length > 0 && (isBareKeyword(plainId(node), false) || marksSnmp(node.children, marks)));
+      marks.set(node, marked);
+    }
+    return marked;
+  });
 
 /**
  * Whether a section is an SNMP community though no SNMP section holds it: a `community <name>` section with
@@ -45,7 +51,7 @@ const marksSnmp = (list: readonly ConfigNode[]): boolean =>
  * community holds neither (`members`), and its name stays a name. A header with more words than the name
  * (SR OS `community "<v>" r version both`) is read as before: all of it after `community` is masked.
  */
-const isSnmpCommunity = (node: ConfigNode): boolean => /^community\s+(?:"[^"]*"|\S+)$/i.test(plainId(node)) && marksSnmp(node.children);
+const isSnmpCommunity = (node: ConfigNode, plain: string, marks: Map<ConfigNode, boolean>): boolean => /^community\s+(?:"[^"]*"|\S+)$/i.test(plain) && marksSnmp(node.children, marks);
 
 /**
  * Sections whose body holds a line password (`line vty 0 4` > `password <v>`). In a file that is not
@@ -103,12 +109,15 @@ export const walkSecretScopes = (
   mayBeNested?: (node: ConfigNode) => boolean,
   under?: NodeScope
 ): void => {
+  /** What each statement says of the `community` section over it (`marksSnmp`), read once per statement. */
+  const marks = new Map<ConfigNode, boolean>();
   /** `opened`: the line of the statement whose value the nodes of `list` are all part of (`whole`). */
   const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean, nested: boolean, opened = -1): void => {
     /** A top-level `line vty` was seen: the statements after it may be its body. */
     let afterLine = false;
     for (const node of list) {
-      const inSnmp = snmp || (node.type !== 'comment' && (SNMP_SECTION.test(node.id) || (node.children.length > 0 && isSnmpCommunity(node))));
+      const plain = node.children.length > 0 ? plainId(node) : '';
+      const inSnmp = snmp || (node.type !== 'comment' && (SNMP_SECTION.test(node.id) || (plain !== '' && isSnmpCommunity(node, plain, marks))));
       const here = nested || afterLine || !!mayBeNested?.(node);
       const at = node.loc?.startLine ?? -1;
       visit(node, whole && opened >= 0 && at > opened ? { snmp: inSnmp, whole, nested: here, continued: true } : { snmp: inSnmp, whole, nested: here });
@@ -116,12 +125,15 @@ export const walkSecretScopes = (
       if (node.children.length === 0) continue;
       // Children of a real node sit inside a section; the virtual root's are top level
       const below = here || node.type !== 'virtual_root';
+      // the header is split once, for a bare secret keyword and for a value; one with no words has neither
+      // (`headerWords`: no secret hint, outside SNMP)
+      const words = headerWords(plain, inSnmp);
       if (node.type === 'comment') {
         walk(node.children, inSnmp, false, below);
-      } else if (whole || isBareKeyword(plainId(node), inSnmp)) {
+      } else if (whole || isBareKeyword(plain, inSnmp, words)) {
         // `secret {` > `<value>`, also after an annotation (`protect: secret {`)
         walk(node.children, inSnmp, true, below, whole ? opened : at);
-      } else if (node.loc && hasValue(node.id, contextOf({ snmp: inSnmp, whole, nested: here }))) {
+      } else if (node.loc && words.length > 0 && hasValue(node.id, contextOf({ snmp: inSnmp, whole, nested: here }), plain === node.id ? words : undefined)) {
         // Children cut from the section's own source line belong to its value (SR OS `secret "a" {` > `b"`),
         // also after a default community name (Junos `set snmp community public` > `authorization read-only`)
         const line = node.loc.startLine;
