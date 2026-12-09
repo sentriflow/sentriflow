@@ -19,7 +19,7 @@ import { claimUrlCredentials, firstTokenOf } from './patterns';
 import { isForeignPlaceholder, isKeptValue, isOwnValue } from './placeholders';
 import { identityValues, isKeptCommunity, isOptionValue, notASecretSpans, type PolicySpan } from './statements';
 import { NO_PARENTS } from './structure';
-import type { OpaqueLine, Structure } from './structure';
+import type { BraceBannerLine, OpaqueLine, Structure } from './structure';
 import type { SanitizeCategory } from './types';
 
 /** The category and the kind of replacement a collected value has everywhere in the file (D2.2). */
@@ -145,6 +145,8 @@ interface OpenValue {
   secret: boolean;
   /** The statement before the value (`add ` of `add comment="...`): what follows the close continues it. */
   head: string;
+  /** The exact terminal quote of a positively bounded VyOS banner in default mode. */
+  braceTail?: { line: number; at: number };
   parents: readonly string[];
   snmp: boolean;
 }
@@ -379,24 +381,26 @@ export class Analyser {
       const policy = this.#policy;
       for (const { start, end, context } of this.#keptQuotes.splice(0)) this.#freeText(line, text, end, start, false, context);
       this.#policy = policy;
-      if (this.#held.length || line.list.length > first) {
-        const canon = this.#keptCanon ??= new Map();
-        this.#rememberHeld(canon);
-        for (let i = first; i < line.list.length; i++) {
-          const claim = line.list[i];
-          if (!claim) continue;
-          this.#rememberClaim(text, claim, canon);
-          if (claim.how === 'plain') claim.how = 'kept-plain';
-        }
-      }
+      this.#rememberAdditionalText(text, line.list, first);
     }
     if (line.list.length > 0) this.#claims[i] = line.list;
   }
 
   /** A value inside a larger claim is still replaced wherever else it stands. */
-  #rememberHeld(canon = this.#canon): void {
-    for (const { value, category } of this.#held.splice(0)) {
+  #rememberHeld(canon = this.#canon, from = 0): void {
+    for (const { value, category } of this.#held.splice(from)) {
       if (!canon.has(value)) canon.set(value, { category, how: 'plain' });
+    }
+  }
+
+  /** New text findings have their own coverage and inherit any established canonical spelling. */
+  #rememberAdditionalText(text: string, claims: readonly Claim[], first: number, heldFrom = 0): void {
+    if (this.#held.length <= heldFrom && claims.length <= first) return;
+    const canon = this.#keptCanon ??= new Map();
+    this.#rememberHeld(canon, heldFrom);
+    for (let i = first; i < claims.length; i++) {
+      const claim = claims[i];
+      if (claim && this.#rememberClaim(text, claim, canon) && claim.how === 'plain') claim.how = 'kept-plain';
     }
   }
 
@@ -507,7 +511,7 @@ export class Analyser {
     const parents = this.#structure.parents.get(i) ?? NO_PARENTS;
     const scope = this.#structure.context(i);
     this.#nested = scope.nested === true;
-    if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true, xmlBanners)) {
+    if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true, xmlBanners, i)) {
       // a line the index reads as all part of a secret value gives up every word, also after the value's
       // close: each word no claim has touched that holds a letter or a digit (the close and a `;` stay)
       for (const token of scope.whole ? this.#words(head) : []) {
@@ -537,7 +541,8 @@ export class Analyser {
     // to a value can split the secret itself, so keep the whole-line reading in that case.
     const previous = this.#texts[i - 1] ?? '';
     const wrapped = scope.whole && this.#vendorId === 'mikrotik-routeros' && /[ \t]\\$/.test(previous) && openQuoteAt(previous) < 0 && /^\s*[a-z][\w-]*=/i.test(head);
-    this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true && !wrapped, comment, '', xmlBanners);
+    const brace = this.#structure.braceBanners?.get(i);
+    this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true && !wrapped, comment, '', xmlBanners, 0, brace?.ambiguous ? undefined : brace);
     if (comment) {
       if (head.trimStart().startsWith('/*') && !head.includes('*/') && this.#lastCommentClose > i) this.#blockComment = true;
       return claims;
@@ -591,13 +596,35 @@ export class Analyser {
    * first (it is replaced whole, so a secret inside it needs no claim of its own), then URL
    * credentials, secrets, identity. `continues`: the statement the text takes up (`#statementTail`).
    */
-  #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean, continues = '', xmlBanners?: readonly Span[], quotedOffset = 0): void {
+  #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean, continues = '', xmlBanners?: readonly Span[], quotedOffset = 0, brace?: BraceBannerLine): void {
     this.#continuing = continues;
     this.#parents = parents;
     const readQuotedText = this.#keepText ? ({ start, end }: Span) => {
       this.#keptQuotes.push({ start: start + quotedOffset, end: end + quotedOffset });
     } : undefined;
-    const values = identityValues(text, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues, xmlBanners, readQuotedText });
+    let source = text;
+    if (brace && !comment) {
+      let at = 0;
+      const parts: string[] = [];
+      for (const { start, end } of brace.bodies) {
+        if (end > text.length) break;
+        const first = claims.list.length;
+        const held = this.#held.length;
+        this.#freeText(claims, text, end, start, true);
+        // The whole body gets first claim on its own operands, before an overlapping raw URL claim.
+        this.#rememberAdditionalText(text, claims.list, this.#keepText ? first : claims.list.length, held);
+        parts.push(text.slice(at, start), ' '.repeat(end - start));
+        at = end;
+      }
+      if (brace.host && brace.host.end <= text.length) {
+        const { start, end } = brace.host;
+        parts.push(text.slice(at, start), ' '.repeat(end - start));
+        at = end;
+      }
+      parts.push(text.slice(at));
+      source = parts.join('');
+    }
+    const values = identityValues(source, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues, xmlBanners, readQuotedText });
     // After a split value, a whole setting wins over the text inside it. Otherwise a comment
     // produces two adjacent placeholders that look like a new secret on the next pass.
     const split = whole && this.#closes > 0 && (!this.#vendorId || this.#vendorId === 'mikrotik-routeros') && text.includes('=');
@@ -610,16 +637,16 @@ export class Analyser {
           this.#freeText(claims, text, v.end, v.start, true);
           // Keep the delimiters and offsets. The banner's characters cannot become
           // statements or move a quote boundary in the regular statement reader.
-          (visible ??= []).push(text.slice(end, v.start), ' '.repeat(v.end - v.start));
+          (visible ??= []).push(source.slice(end, v.start), ' '.repeat(v.end - v.start));
           end = v.end;
         }
       }
     }
-    if (visible) visible.push(text.slice(end));
-    const statement = visible?.join('') ?? text;
+    if (visible) visible.push(source.slice(end));
+    const statement = visible?.join('') ?? source;
     // the banner keyword may stand in the statement the text takes up: the text after it is read joined to it
     const joined = continues === '' ? statement : continues + statement;
-    if (!comment && BANNER_HINT.test(joined)) {
+    if (!brace && !comment && BANNER_HINT.test(joined)) {
       const banner = bannerText(joined, this.#words, visible !== undefined);
       const at = continues.length;
       if (banner && banner.end > at) this.#freeText(claims, text, banner.end - at, Math.max(banner.start, at) - at);
@@ -642,6 +669,9 @@ export class Analyser {
     for (const span of this.#later.splice(0)) {
       if (!claims.list.some((c) => c.start <= span.start && span.end <= c.end)) this.#secret(claims, text, span.start, span.end, span.kind, false);
     }
+    if (brace?.host && !comment && brace.host.end <= text.length) {
+      this.#statementTail(claims, '', brace.host.start, ['system'], snmp, undefined, brace.host.end);
+    }
   }
 
   /**
@@ -649,8 +679,8 @@ export class Analyser {
    * before a value that an earlier line left open, '' for none): the readers read the rest after `head`
    * (`SecretLineContext.continues`), and what they find in the rest is claimed.
    */
-  #statementTail(claims: LineClaims, head: string, at: number, parents: readonly string[], snmp: boolean, xmlBanners?: readonly Span[]): void {
-    const rest = claims.text.slice(at);
+  #statementTail(claims: LineClaims, head: string, at: number, parents: readonly string[], snmp: boolean, xmlBanners?: readonly Span[], to = claims.text.length): void {
+    const rest = claims.text.slice(at, to);
     if (rest.trim() === '') return;
     const tail = new LineClaims(rest);
     // the rest is read on its own claims: none of them is a value an earlier line opened
@@ -669,8 +699,9 @@ export class Analyser {
    * line is also read as a statement (fail safe), and what follows the close is the rest of the
    * statement that opened the value. False when the line is not part of the value after all.
    */
-  #inOpenValue(claims: LineClaims, open: OpenValue, text: string, parents: readonly string[], snmp: boolean, xmlBanners?: readonly Span[]): boolean {
-    const close = this.#closeOf(open.close, text, 0);
+  #inOpenValue(claims: LineClaims, open: OpenValue, text: string, parents: readonly string[], snmp: boolean, xmlBanners: readonly Span[] | undefined, i: number): boolean {
+    const bounded = open.braceTail?.line === i && text[open.braceTail.at] === '"' ? open.braceTail.at : undefined;
+    const close = bounded ?? this.#closeOf(open.close, text, 0);
     if (close < 0 && open.close !== '"' && text.includes('<')) {
       this.#open = undefined; // other markup before the closing tag: not this element's text
       return false;
@@ -679,7 +710,7 @@ export class Analyser {
     if (open.secret) claims.add(0, end, 'secret', 'plain');
     // kept text that an earlier line left open: a line that does not close it is read as a statement below
     else if (close >= 0 || !this.#keepText) {
-      this.#freeText(claims, text, end);
+      this.#freeText(claims, text, end, 0, bounded !== undefined);
       if (this.#keepText && close >= 0 && open.close === '"' && open.snmp) {
         this.#keptQuotes.push({ start: 0, end, context: SNMP_TEXT });
       }
@@ -875,7 +906,10 @@ export class Analyser {
     this.#keepBackslash(claims, text);
     let word = quote;
     while (word > 0 && !isBlankAt(text, word - 1)) word--;
-    this.#open = { close: '"', secret, head: text.slice(0, word), parents, snmp };
+    const open: OpenValue = { close: '"', secret, head: text.slice(0, word), parents, snmp };
+    const brace = !this.#keepText && !secret ? this.#structure.braceContinuations?.get(i) : undefined;
+    if (brace?.open === quote) open.braceTail = { line: i + 1, at: brace.close };
+    this.#open = open;
   }
 
   /**

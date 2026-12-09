@@ -109,6 +109,38 @@ export const delimiterAt = (text: string, delimiter: string, from: number, escap
 /** The first `"` at or after `from` that no backslash escapes, read from inside a quoted value; -1 if none. */
 export const closingQuoteAt = (text: string, from: number): number => delimiterAt(text, '"', from);
 
+/** The body of a double-quoted brace statement with a known raw keyword end and statement end. */
+export const braceBannerBody = (line: string, keywordEnd: number, statementEnd: number): { start: number; end: number } | undefined => {
+  const quote = skipSpace(line, keywordEnd);
+  const end = statementEnd - 1;
+  if (quote >= end || line[quote] !== '"' || line[end] !== '"') return undefined;
+  let escape = end;
+  while (escape > quote && line[escape - 1] === '\\') escape--;
+  if ((end - escape) % 2 !== 0) return undefined;
+  const after = skipSpace(line, statementEnd);
+  if (after !== line.length && line[after] !== ';' && line[after] !== '}') return undefined;
+  return { start: quote + 1, end };
+};
+
+/** A VyOS brace banner left open here and closed by a semicolon on the next line, past paired inner quotes. */
+export const braceBannerContinuation = (line: string, keywordEnd: number, next: string): { open: number; close: number } | undefined => {
+  const open = skipSpace(line, keywordEnd);
+  if (line[open] !== '"' || closingQuoteAt(line, open + 1) >= 0) return undefined;
+  let close = next.trimEnd().length - 1;
+  if (next[close] !== ';') return undefined;
+  close--;
+  while (close > 0 && isSpace(next[close])) close--;
+  if (next[close] !== '"') return undefined;
+  let inner = 0;
+  for (let quote = closingQuoteAt(next, 0); quote >= 0 && quote <= close; quote = closingQuoteAt(next, quote + 1)) {
+    if (quote === close) return inner > 0 && inner % 2 === 0 ? { open, close } : undefined;
+    const after = next[skipSpace(next, quote + 1)];
+    if (after === ';' || after === '}') return undefined;
+    inner++;
+  }
+  return undefined;
+};
+
 /** Replaces raw Ctrl-C characters with `^C`, the way IOS displays them. */
 const withCaretC = (line: string): string => (line.includes('\u0003') ? line.replaceAll('\u0003', '^C') : line);
 
