@@ -67,23 +67,50 @@ const inlineCommentEnd = (text: string): number => {
 
 const PANOS_PASSWORD_PATH = ['set', 'mgt-config', 'users', '', 'password'];
 
-/** The complete password operand of the exact management-user set path, at raw offsets. */
-const panosPasswordToken = (tail: string): Token | undefined => {
+/** The raw operand positions of the exact management-user password command. */
+const panosUserOperands = (tail: string): { account: Token; password: Token } | undefined => {
   const tokens = LEXER_READING.words(tail);
-  const value = tokens[5];
-  if (tokens.length !== 6 || !tokens[3]?.word || !value || PANOS_PASSWORD_PATH.some((word, i) => {
+  const account = tokens[3];
+  const password = tokens[5];
+  if (tokens.length !== 6 || !account?.word || !password || PANOS_PASSWORD_PATH.some((word, i) => {
     const token = tokens[i];
     return word !== '' && (!token || tail.slice(token.start, token.end).toLowerCase() !== word);
   })) return undefined;
-  const quote = tail[value.start];
-  if (value.quoted && quote && delimiterAt(tail, quote, value.start + 1) !== value.end - 1) return undefined;
-  return value;
+  return { account, password };
 };
 
-/**
- * Raw command starts after closed leading comments, if the whole source is comments and set lines.
- * Only a bounded CLI password quote can own an angle bracket outside those comments.
- */
+const closedQuote = (text: string, token: Token): boolean => {
+  const quote = text[token.start];
+  return token.quoted && quote !== undefined && delimiterAt(text, quote, token.start + 1) === token.end - 1;
+};
+
+/** Whether the row can be read as CLI without taking away a boundary that could belong to XML. */
+const panosSetLine = (tail: string): boolean => {
+  // An attribute can continue a tag on the next line as `set = "value"`.
+  if (!/^set[ \t]+[^=\s]/i.test(tail)) return false;
+  const first = tail.indexOf('<');
+  if (first < 0 && !tail.includes('"') && !tail.includes("'")) return true;
+  const operands = panosUserOperands(tail);
+  if (!operands) return first < 0;
+  const { account, password } = operands;
+  const quotedPassword = closedQuote(tail, password);
+  // The ordinary reader keeps an unclosed quote when it replaces the value. Reject the same
+  // boundary even if replay no longer contains an angle.
+  if (password.quoted && !quotedPassword) return false;
+  if (first < 0) return true;
+
+  const quotedAccount = closedQuote(tail, account);
+  const passwordEnd = password.end - (quotedPassword ? 1 : 0);
+  const lastCloser = quotedPassword ? -1 : tail.lastIndexOf('>');
+  for (let angle = first; angle >= 0; angle = tail.indexOf('<', angle + 1)) {
+    if (quotedAccount && angle > account.start && angle < account.end - 1) continue;
+    // Bare punctuation must be inside the password token and cannot close a tag on this line.
+    if (angle <= password.start || angle >= passwordEnd || angle < lastCloser) return false;
+  }
+  return true;
+};
+
+/** Raw command starts after closed leading comments in a source consisting of comments and CLI set lines. */
 const panosSetTails = (texts: readonly string[]): ReadonlyMap<number, number> | undefined => {
   const tails = new Map<number, number>();
   let inComment = false;
@@ -103,13 +130,7 @@ const panosSetTails = (texts: readonly string[]): ReadonlyMap<number, number> | 
         inComment = true;
         at += 4;
       } else {
-        const tail = text.slice(at);
-        if (!/^set[ \t]+\S/i.test(tail)) return undefined;
-        const angle = tail.indexOf('<');
-        if (angle >= 0) {
-          const value = panosPasswordToken(tail);
-          if (!value?.quoted || angle <= value.start || tail.lastIndexOf('<') >= value.end - 1) return undefined;
-        }
+        if (!panosSetLine(text.slice(at))) return undefined;
         if (closed) tails.set(line, at);
         break;
       }
@@ -451,8 +472,8 @@ export class Analyser {
   /** Adds the missing ordinary credential without rereading the comment or claiming other fields. */
   #panosPassword(line: LineClaims, at: number): LineClaims {
     const tail = line.text.slice(at);
-    const value = panosPasswordToken(tail);
-    if (!value) return line;
+    const value = panosUserOperands(tail)?.password;
+    if (!value || (value.quoted && !closedQuote(tail, value))) return line;
     const range = tokenValue(tail, value.start, value.end);
     if (!range) return line;
     const span = secretSpans(tail).find(({ start, end }) => start === range[0] && end === range[1]);

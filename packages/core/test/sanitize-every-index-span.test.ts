@@ -12,6 +12,7 @@ import { join } from 'path';
 import { Glob } from 'bun';
 import { getVendor, isValidVendor, sanitizeConfig, SchemaAwareParser } from '../src';
 import { SecretIndex } from '../src/engine/secrets/secretIndex';
+import type { SanitizedSpan } from '../src/sanitize';
 import { isOwnValue } from '../src/sanitize/placeholders';
 import { isKeptCommunity, isOptionValue } from '../src/sanitize/statements';
 import { K1, K2, parsedDocument, revealsIn, type CorePath } from './helpers/every-path';
@@ -384,6 +385,55 @@ describe('the sanitiser takes every index span on markup and policy lines', () =
       expect(both('paloalto-panos', first + second + rest)).toEqual({ Z0: output, Z1: output });
       expect(both('paloalto-panos', output)).toEqual({ Z0: output, Z1: output });
     }
+  });
+
+  test('ordinary PAN-OS password and account masking cannot defer the preceding password until replay', () => {
+    const first = '<!-- note --> set mgt-config users admin password example-q7v2m9x\n';
+    const masked = '<!-- note --> set mgt-config users admin password sfsecret-1\n';
+    const cases: Array<{ sibling: string; out: string; spans: SanitizedSpan[] }> = [
+      {
+        sibling: 'set mgt-config users admin password example<literal\n',
+        out: masked + 'set mgt-config users admin password sfsecret-2\n',
+        spans: [
+          { line: 0, start: 50, end: 60, category: 'secret' },
+          { line: 1, start: 36, end: 46, category: 'secret' },
+        ],
+      },
+      {
+        sibling: 'set mgt-config users admin password "example<literal\n',
+        out: first + 'set mgt-config users admin password "sfsecret-1\n',
+        spans: [{ line: 1, start: 37, end: 47, category: 'secret' }],
+      },
+      {
+        sibling: 'set mgt-config users "example<operator" password "sample-neutral"\n',
+        out: masked + 'set mgt-config users "sfuser-1" password "sfsecret-2"\n',
+        spans: [
+          { line: 0, start: 50, end: 60, category: 'secret' },
+          { line: 1, start: 22, end: 30, category: 'account' },
+          { line: 1, start: 42, end: 52, category: 'secret' },
+        ],
+      },
+    ];
+    for (const { sibling, out, spans } of cases) {
+      for (const keepText of [false, true]) {
+        const options = { vendorId: 'paloalto-panos', keepText };
+        const result = sanitizeConfig(first + sibling, options);
+        expect(result.text, sibling).toBe(out);
+        expect(result.spans).toEqual(spans);
+        const replay = sanitizeConfig(result.text, options);
+        expect(replay.text, sibling).toBe(out);
+        expect(replay.spans).toEqual([]);
+      }
+    }
+  });
+
+  test('a row that could continue an XML attribute is never a PAN-OS set line', () => {
+    const first = '<!-- note --> set mgt-config users admin password example-q7v2m9x\n';
+    const continuation = 'set = "sample"/>\n';
+    const input = first + 'set mgt-config users admin password example<literal\n' + continuation;
+    const output = first + 'set mgt-config users admin password sfsecret-1\n' + continuation;
+    expect(both('paloalto-panos', input)).toEqual({ Z0: output, Z1: output });
+    expect(both('paloalto-panos', output)).toEqual({ Z0: output, Z1: output });
   });
 
   test('PAN-OS keeps the parser format and warnings for a closed comment followed by set', () => {
