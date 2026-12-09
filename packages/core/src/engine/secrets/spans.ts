@@ -3,7 +3,7 @@
 // The finder: where the secret values of a line are, and the spans they make.
 
 import { type Token, type Tokenizer, asciiLower, hasQuoteInWord, tokenize, tokenizeOpeningEveryQuote } from './tokens';
-import { AUTH_ALGORITHMS, BLOBS, BLOB_HINT, CDATA_CLOSE, CDATA_OPEN, CHAR_CLASS, COMMUNITY_OPTIONS, FHRP, KEY_NOT_SECRET, MIN_NUMBER_PIECE, MIN_PIECE, MODES_WITHOUT_SECRET, NETLOGIN_OPTIONS, OPTION_WORD, PASSPHRASE_POLICY, PASSWORD_POLICIES, PEM_ARMOR, PIECE_SPLIT, PRIV_ALGORITHMS, ROUTEROS_VERBS, SECRET_HINT, SKIP_ALWAYS, SKIP_AOS_PASSWORD, SKIP_AOS_PASSWORD_BEFORE, SKIP_IKE, SKIP_NONE, SKIP_PAIRS, SKIP_TEXT, SKIP_VRP_COMMUNITY, SNMP_ACCESS, SNMP_HOST_FLAGS, SNMP_HOST_NO_SECRET, SNMP_HOST_OPTIONS, STORAGE_WORDS, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET, isAlgorithm, isCommunityWord, isDefaultCommunity, isKeyword, isModeWord, isNumber, isSecretSetting, isSnmpWord, isSpelledKeyword } from './keywords';
+import { AUTH_ALGORITHMS, BLOBS, BLOB_HINT, CDATA_CLOSE, CDATA_OPEN, CHAR_CLASS, COMMUNITY_OPTIONS, FHRP, KEY_FORMATS, KEY_NOT_SECRET, MIN_NUMBER_PIECE, MIN_PIECE, MODES_WITHOUT_SECRET, NETLOGIN_OPTIONS, OPTION_WORD, PASSPHRASE_POLICY, PASSWORD_POLICIES, PASSWORD_TYPE_WORDS, PEM_ARMOR, PIECE_SPLIT, PRIV_ALGORITHMS, ROUTEROS_VERBS, SECRET_HINT, SKIP_ALWAYS, SKIP_AOS_PASSWORD, SKIP_AOS_PASSWORD_BEFORE, SKIP_IKE, SKIP_NONE, SKIP_PAIRS, SKIP_TEXT, SKIP_VRP_COMMUNITY, SNMP_ACCESS, SNMP_HOST_FLAGS, SNMP_HOST_NO_SECRET, SNMP_HOST_OPTIONS, STORAGE_WORDS, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET, isAesC, isAlgorithm, isCommunityWord, isDefaultCommunity, isKeyword, isModeWord, isNetSnmpCommunity, isNetSnmpPassphrase, isNumber, isSecretSetting, isSnmpWord, isSpelledKeyword } from './keywords';
 
 /**
  * Context of a line: whether it sits in an SNMP section
@@ -89,11 +89,20 @@ interface LineScan {
    */
   before: number;
   /**
-   * Set by `valueAfter`: the value follows an access word that was the value before these rules (EXOS
-   * `community readonly <v>`). It was then read as a word after that value, shown only as an option word, so
+   * Set by `valueAfter`: the value follows an access word or an index that was the value before these rules (EXOS
+   * `community readonly <v>`, `community <index> name <v>`). It was then read as a word after that value, shown only as an option word, so
    * it is shown as a default name only where it reads as one (`public`, not `Private`).
    */
   access: boolean;
+  /** Set by `valueAfter`: a policy word stands between the keyword and its value (`ValueStart.policy`). */
+  policy?: boolean;
+  /** Set by `valueAfter`: the value is an SNMPv3 key spelled as a listed keyword; every piece of it is masked (`ValueStart.word`). */
+  key?: boolean;
+  /**
+   * Set by `valueAfter`: what the keyword a value is spelled like took before (`rocommunity example-auth-key 7 <v>`): values,
+   * never a community, as before.
+   */
+  was: number[];
 }
 
 const hasSnmpWord = (scan: LineScan): boolean => (scan.snmpLine ??= scan.tokens.some((t) => isSnmpWord(t.word)));
@@ -108,14 +117,19 @@ const isListedAlgorithm = (token: Token | undefined): boolean =>
   token !== undefined && !token.quoted && (AUTH_ALGORITHMS.has(token.word) || PRIV_ALGORITHMS.has(token.word));
 
 /**
- * The key after a `hex` or `clear` marker at `at`, or after a key size there (EXOS `authentication md5
- * hex <v>`, `privacy aes 128 hex <v>`, IOS XR `auth md5 clear <v>`); -1 when there is no such marker.
+ * The key after a `hex`, `clear` or `encrypted` marker at `at`, or after a key size there (EXOS `authentication md5
+ * hex <v>`, `privacy aes 128 hex <v>`, IOS XR `auth md5 clear <v>`, `snmp-server community encrypted <v>`); -1 when
+ * there is no such marker.
  * The marker is read as the value, as before, and the key is a value too (`LineScan.also`).
  */
-const keyAfterMarker = (tokens: readonly Token[], at: number): number => {
+const keyAfterMarker = (tokens: readonly Token[], at: number, scan?: LineScan): number => {
   if (isNumber(tokens[at]?.word ?? '')) at += 1;
   const word = tokens[at]?.word;
-  return (word === 'hex' || word === 'clear') && at + 1 < tokens.length ? at + 1 : -1;
+  const next = tokens[at + 1]?.word ?? '';
+  // after `encrypted` a word that starts a value of its own is read as before: as that value's keyword. One that starts
+  // none is the community, and so is one spelled like a keyword (`example-my-secret RO`) unless the word after it starts
+  // a value (`authentication-key snmp-community <v>`); scanning from the marker still reads it as a keyword
+  return (word === 'hex' || word === 'clear' || (word === 'encrypted' && (scan ? !startsValue(scan, at + 1) || (isSpelledKeyword(next) && !startsValue(scan, at + 2)) : !mayStartSecret(next)))) && at + 1 < tokens.length ? at + 1 : -1;
 };
 
 /**
@@ -125,10 +139,10 @@ const keyAfterMarker = (tokens: readonly Token[], at: number): number => {
  * `authentication-mode sha2-224 [cipher] <v>`, `privacy-mode 3des168 <v>`); a key number after an algorithm,
  * last but one (EXOS `authentication encrypted md5 1 <v>`).
  */
-const keyAfterValue = (tokens: readonly Token[], v: number): number => {
+const keyAfterValue = (tokens: readonly Token[], v: number, keyword?: string, scan?: LineScan): number => {
   const word = tokens[v]?.word ?? '';
-  if (isAlgorithm(word)) return skipStorageWords(tokens, v + 1, SKIP_ALWAYS, true, false);
-  return isNumber(word) && v + 2 === tokens.length && isAlgorithm(tokens[v - 1]?.word ?? '') ? v + 1 : keyAfterMarker(tokens, v);
+  if (isAlgorithm(word)) return skipStorageWords(tokens, v + 1, SKIP_ALWAYS, true, false, keyword);
+  return isNumber(word) && v + 2 === tokens.length && isAlgorithm(tokens[v - 1]?.word ?? '') ? v + 1 : keyAfterMarker(tokens, v, scan);
 };
 
 /** An SNMPv3 authentication key before token `i`: `auth <algorithm>` or `authentication [hash] <algorithm>`, quoted or not (fail closed). */
@@ -137,11 +151,12 @@ const hasAuthBefore = (tokens: readonly Token[], i: number): boolean =>
 
 /**
  * The word at `j` starts a value of its own (`community <v>`, `auth sha <v>`, `password <v>`): it is read as
- * that value's keyword, never as the value of the word before it. `valueAfter` is asked on a copy of the scan,
- * with no such test inside it, so the test never recurses.
+ * that value's keyword, never as the value of the word before it. `ike-key` never does: a value may be spelled
+ * like it. `valueAfter` is asked on a copy of the scan, with no such test inside it, so the test never recurses.
  */
 const startsValue = (scan: LineScan, j: number): boolean => {
-  if (!mayStartSecret(scan.tokens[j]?.word ?? '')) return false;
+  const word = scan.tokens[j]?.word ?? '';
+  if (!mayStartSecret(word) || word === 'ike-key') return false;
   const v = valueAfter({ ...scan, extra: [] }, j, true);
   return v >= 0 && v < scan.tokens.length;
 };
@@ -156,8 +171,11 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   scan.before = -1;
   scan.also = -1;
   scan.args = [];
+  scan.was = [];
   scan.rest = false;
   scan.access = false;
+  scan.policy = false;
+  scan.key = false;
   const word = tokens[i]?.word ?? '';
   const next = tokens[i + 1];
   if (!next) return -1;
@@ -177,7 +195,18 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   let also = -1;
   /** An access word read as the value before these rules, which stays masked (`LineScan.args`); -1 when none. */
   let access = -1;
+  /** The community after an index and its name word (`LineScan.args` keeps the index); -1 when none. */
+  let named = -1;
+  /** An SNMPv3 `auth` or `priv` key after its algorithm: a listed keyword there may be the key. */
+  let v3 = false;
+  /**
+   * A reading 0.19.1 did not have (`ike-key`, `community-name`, the Net-SNMP words, an OSPFv3 IPsec algorithm): it gives
+   * way where a word up to its value starts one.
+   */
+  let fresh = false;
   const topLevel = !scan.nested;
+  /** The word starts its statement, also after a Junos `inactive:`, `replace:` or `protect:` annotation. */
+  const start = i === 0 || (i === 1 && /^(?:inactive|replace|protect):$/.test(first));
   // a top-level policy command; NX-OS `password strength-check` also where the line is nested only by a guess
   if (word === 'password' && (topLevel || (scan.guessed && nextWord === PASSWORD_POLICIES[0])) && (i === 0 || (i === 1 && first === 'no')) && isPasswordPolicy(tokens, i)) return -1;
   if (word === 'password' && i === 0) {
@@ -194,14 +223,19 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     // FortiOS `set psk <v>`; not VyOS `authentication psk <name> secret <v>`
     if (tokens[i - 1]?.word !== 'set') return -1;
     from = i + 1;
-  } else if (isKeyword(word)) {
+  } else if (isKeyword(word) || (start && (word === 'ike-key' || isNetSnmpPassphrase(word))) || (word === 'password-encrypt' && tokens[i - 1]?.word === 'config-key')) {
+    // IOS `key config-key password-encrypt <v>`: a keyword only there; `ike-key <v>` and Net-SNMP `defPassphrase <v>` only
+    // first in their statement, never passed over as a keyword before a value: a value may be spelled like any of them
     from = i + 1;
+    fresh = word === 'ike-key' || isNetSnmpPassphrase(word);
   } else if (word === 'key') {
     if (KEY_NOT_SECRET.has(nextWord)) return -1;
     // `key 1` alone opens a key chain entry
     if (i === 0 && tokens.length === 2 && isNumber(nextWord)) return -1;
     from = i + 1;
-  } else if (word === 'community' || isCommunityWord(word)) {
+  } else if (word === 'community' || isCommunityWord(word) || (start && (word === 'community-name' || isNetSnmpCommunity(word)))) {
+    // Junos `snmp-community <index>` > `community-name <v>` and Net-SNMP `rocommunity <v>` start their statement
+    fresh = word === 'community-name' || isNetSnmpCommunity(word);
     const snmpLine = word !== 'community' || hasSnmpWord(scan);
     // Unknown context: `community "x"` or `community x r|version|authorization ...` (SR OS, Junos)
     const guess = snmp === undefined && word === 'community' && (next.quoted || SNMP_ACCESS.has(tokens[i + 2]?.word ?? ''));
@@ -240,6 +274,14 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
       access = i + 1;
       from = i + 2;
     }
+    // EXOS `snmpv3 add community [hex] <index> name [hex] <v> user <u>`, Junos `snmp-community <index> community-name
+    // <v>`: the community follows the name word; the index, read as the value before, stays one (`LineScan.args`)
+    let at = nextWord === 'hex' ? i + 3 : i + 2;
+    if (tokens[at]?.word === (word === 'snmp-community' ? 'community-name' : tokens[i - 2]?.word === 'snmpv3' && 'name')) {
+      // `name hex <octets>`; in `name hex user <u>` the community is `hex`
+      if (tokens[++at]?.word === 'hex' && (tokens[at + 1]?.word ?? 'user') !== 'user') at += 1;
+      if (at < tokens.length) named = at;
+    }
   } else if (word === 'encrypted') {
     // EXOS `create account admin NAME encrypted <v>`; not PEM armor (`-----BEGIN ENCRYPTED PRIVATE KEY-----`)
     if (tokens.some((t) => t.word.includes('-----'))) return -1;
@@ -247,14 +289,18 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   } else if (word === 'auth') {
     if (!isAlgorithm(nextWord)) return -1;
     from = i + 2;
+    v3 = true;
   } else if (word === 'priv' || word === 'privacy') {
     // `priv aes 128 <v>`, EXOS `privacy aes 128 hex <v>`; with no algorithm (DES) when an authentication key
     // comes before it: NX-OS `auth md5 <v> priv <v>`, EXOS `authentication md5 <v> privacy [hex] <v>`. A word
     // there that starts a value of its own is that value's keyword (`priv community <v>`), as without the rule;
     // a keyword spelled like the key (`priv <example-priv-key> localizedkey`) is the key, and the value it
     // would take is one too, as for a keyword where a value starts (`skipStorageWords`).
-    if (PRIV_ALGORITHMS.has(nextWord)) from = i + 2;
-    else if (hasAuthBefore(tokens, i) && (inner || isSpelledKeyword(nextWord) || !startsValue(scan, i + 1))) from = i + 1;
+    // a Net-SNMP spelling (`AES-256-C`) is read as before, as the key: no vendor writes it there, and the algorithm is optional
+    if (PRIV_ALGORITHMS.has(nextWord)) {
+      from = i + 2;
+      v3 = true;
+    } else if (hasAuthBefore(tokens, i) && (inner || isSpelledKeyword(nextWord) || isAesC(nextWord) || !startsValue(scan, i + 1))) from = i + 1;
     else return -1;
   } else if (word === 'authentication') {
     if (tokens.some((t) => t.word === 'key-chain' || t.word === 'keychain')) return -1;
@@ -285,23 +331,79 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   } else if (isAlgorithm(word) && (first === 'createuser' ? i > 1 : i > 2 && first === 'snmp-server' && tokens[1]?.word === 'user')) {
     // VOSS `snmp-server user U [group G] md5|sha <v> [aes|des <v>]`, any algorithm (`sha256 <v> aes256 <v>`);
     // Net-SNMP `createUser [-e <engine id>] U MD5|SHA|SHA-224…SHA-512 [-l|-m] <v> [DES|AES|AES-128…AES-256 [-l|-m] <v>]`,
-    // a localized or master key after `-l` or `-m`
+    // a localized or master key after `-l` or `-m`. A Net-SNMP spelling (`AES-256-C`) names the algorithm only in its slot,
+    // right after the authentication key (`SHA [-l] <v> AES-256-C`); anywhere else it is a key, read as before
+    const lm = (k: number): boolean => /^-[lm]$/.test(tokens[k]?.word ?? '');
+    if (isAesC(word) && !(lm(i - 2) ? isAlgorithm(tokens[i - 3]?.word ?? '') : !lm(i - 1) && isAlgorithm(tokens[i - 2]?.word ?? ''))) return -1;
     from = nextWord === '-l' || nextWord === '-m' ? i + 2 : i + 1;
-  } else if (word === 'md5') {
+  } else if (word === 'md5' && (i === 0 || isNumber(tokens[i - 1]?.word ?? ''))) {
     // `message-digest-key 1 md5 <v>`, `authentication-key 1 md5 <v>`, SR OS MD-CLI `md5 <v>` (first word)
-    if (i > 0 && !isNumber(tokens[i - 1]?.word ?? '')) return -1;
     from = i + 1;
+  } else if ((isAlgorithm(word) || (word === 'aes-cbc' && tokens[i - 1]?.word === 'esp')) && tokens.some((t, j) => j < i - 1 && t.word === 'spi' && tokens[j - 1]?.word === 'ipsec')) {
+    // OSPFv3 `authentication ipsec spi <n> sha1 [7] <v>`, `encryption ipsec spi <n> esp aes-cbc|3des|des [<size>] [7] <v>
+    // sha1 [7] <v>` (`esp null sha1 <v>`), after `ipv6 ospf`, `ospfv3 [<process>]` or `area <a>`
+    from = i + 1;
+    fresh = true;
   } else {
     return -1;
+  }
+  // an algorithm only its Net-SNMP spelling names (`auth AES-256-C <v>`, `createUser … AES192C <v>`) is a new reading too
+  fresh ||= tokens.slice(i, from).some((t) => isAesC(t.word));
+  // the number before such a spelling was read as a value, and stays one, never a key number (`SHA 500 AES-256-C <v>`)
+  if (isAesC(word) && isNumber(tokens[i - 1]?.word ?? '')) scan.args.push(i - 1);
+  // A policy word with one plain word after it, ending the line, is no value: that word is (NX-OS `[no] password
+  // strength-check <v>`, IOS `ip bgp-community new-format <v>`; the commands take none), where the policy command is
+  // read (a line password inside a section is all secret). Alone, or with other words after it, it reads as before.
+  if (!next.quoted && i + 3 === tokens.length && isPlainWord(tokens[i + 2]?.word ?? '') && (word === 'password' ? nextWord === PASSWORD_POLICIES[0] && (topLevel || scan.guessed) && (i === 0 || (i === 1 && first === 'no')) : word === 'bgp-community' && nextWord === 'new-format' && tokens[i - 1]?.word === 'ip')) {
+    from = i + 2;
+    scan.policy = true;
   }
   const loose = skipStorageWords(tokens, from, looseSkip ?? skip, looseStorage ?? storage, true);
   scan.before = beforeSkip ? skipStorageWords(tokens, from, beforeSkip, looseStorage ?? storage, true) : loose;
   if (none) return -1;
-  const v = skipStorageWords(tokens, from, skip, storage, false);
+  // The value read past type, key-id and marker words (`skipStorageWords`, `keyword`); the value and key read
+  // without them (`rel`) stay values (`LineScan.args`). A line password starts at the earlier of the two.
+  let v = skipStorageWords(tokens, from, skip, storage, false, word);
+  const rel = skipStorageWords(tokens, from, skip, storage, false);
+  /** The word at `k` starts a value of its own; a word spelled like a keyword only where the word after it does too. */
+  const ownValue = (k: number): boolean => startsValue(scan, k) && (!isSpelledKeyword(tokens[k]?.word ?? '') || startsValue(scan, k + 1));
+  if (fresh && !inner) {
+    for (let k = from; k <= v; k++) {
+      if (ownValue(k)) {
+        // read as 0.19.1 reads it: no value here, so that word keeps its own (`ike-key 7 snmp-community <v>`)
+        scan.before = -1;
+        return -1;
+      }
+    }
+  }
+  if (scan.rest && rel < v) v = rel;
+  // a value spelled like a keyword (`rocommunity example-auth-key [7|hex] <w>`) was read before as that keyword: what that
+  // reading takes stays a value (`LineScan.was`)
+  if (fresh && !inner && v >= 0 && isSpelledKeyword(tokens[v]?.word ?? '')) {
+    const was: LineScan = { ...scan, extra: [] };
+    const w = valueAfter(was, v, true);
+    for (const m of [w, was.also, ...was.args, ...was.extra]) if (m > v && m < tokens.length) scan.was.push(m);
+  }
+  if (named >= 0 && !inner && !ownValue(named)) {
+    // the community was read as a word after the index: shown as a default name only where it reads as an option word
+    v = named;
+    scan.access = true;
+  }
+  // SNMPv3 `auth|priv <algorithm> <listed keyword> <word>`: the keyword is the key where the word after it starts a
+  // value of its own (`auth md5 secret priv des <v>`); the value read before stays one (`LineScan.args`)
+  if (v3 && !inner) {
+    let k = from;
+    for (let w = tokens[k]?.word ?? ''; k < v && (STORAGE_WORDS.has(w) || !(isKeyword(w) || SKIP_ALWAYS.has(w))); w = tokens[++k]?.word ?? '');
+    if (k < v && !STORAGE_WORDS.has(tokens[k + 1]?.word ?? '') && startsValue(scan, k + 1)) {
+      v = k;
+      scan.key = true;
+    }
+  }
   if (also < 0) {
-    also = keyAfterValue(tokens, v);
+    also = keyAfterValue(tokens, v, word, inner ? undefined : scan);
     // a key number read as the value before stays a secret, never a key number to keep (`SecretSpan.earlier`)
     if (also > v && isNumber(tokens[v]?.word ?? '')) scan.args.push(v);
+    for (const m of [rel, keyAfterValue(tokens, rel)]) if (m >= 0 && m < tokens.length && m !== v) scan.args.push(m);
   }
   if (v >= 0 && loose > v) scan.extra.push(loose);
   // The value as it was read before, where the loose reading passes over it (`password manager manager all <v>`)
@@ -311,6 +413,13 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   if (access >= 0 && v >= 0) {
     scan.args.push(access);
     scan.access = true;
+  }
+  // `priv` or `privacy` that starts a value of its own is that value's keyword, never a value read before
+  // (`auth md5 <example-auth-key> priv des <v>`), so it is shown as syntax
+  if (!inner) {
+    const kept = (m: number): boolean => !/^priv(?:acy)?$/.test(tokens[m]?.word ?? '') || !startsValue(scan, m);
+    scan.extra = scan.extra.filter(kept);
+    scan.args = scan.args.filter(kept);
   }
   return v;
 };
@@ -331,8 +440,13 @@ const isKeyNumberBefore = (next: string): boolean => STORAGE_WORDS.has(next) || 
  * `isSpelledKeyword`). `loose`: the earlier reading, where a skip word counts at
  * any position, quoted or not, and such a keyword is passed over as a chained
  * one; what it reads further on is a value too (`LineScan.extra`).
+ * `keyword` (the value's keyword, read with the type words): `key-id <n>` is passed
+ * over unless a keyword follows it (VyOS `key-id 1 md5-key <v>`), a key format after
+ * an algorithm (`md5 usual plain <v>`) and `text`/`clear` after a `-password` keyword
+ * (`lsp-password text clear <v>`) as storage words, and a number right after a type
+ * number (`password 3 <digits> cipher <v>`) is the value, never a key number.
  */
-const skipStorageWords = (tokens: readonly Token[], from: number, skip: ReadonlySet<string>, storage: boolean, loose: boolean): number => {
+const skipStorageWords = (tokens: readonly Token[], from: number, skip: ReadonlySet<string>, storage: boolean, loose: boolean, keyword?: string): number => {
   let v = from;
   for (;;) {
     const token = tokens[v];
@@ -342,11 +456,12 @@ const skipStorageWords = (tokens: readonly Token[], from: number, skip: Readonly
     const ownSkip = (loose || (v === from && !token.quoted)) && skip.has(w) && !SKIP_ALWAYS.has(w);
     if (rest === 1 && ownSkip) return -1;
     if (!storage) return v;
-    if (rest >= 3 && SKIP_PAIRS.has(w) && (w !== 'level' || isNumber(tokens[v + 1]?.word ?? ''))) {
+    const previous = tokens[v - 1]?.word ?? '';
+    if (rest >= 3 && SKIP_PAIRS.has(w) && ((w !== 'level' && w !== 'key-id') || isNumber(tokens[v + 1]?.word ?? '')) && (w !== 'key-id' || (keyword && !isKeyword(tokens[v + 2]?.word ?? '')))) {
       v += 2;
-    } else if (rest >= 2 && tokens[v + 1]?.word !== '' && (STORAGE_WORDS.has(w) || (isKeyword(w) && (loose || !isSpelledKeyword(w))) || ownSkip || ((loose || !token.quoted) && SKIP_ALWAYS.has(w)))) {
+    } else if (rest >= 2 && tokens[v + 1]?.word !== '' && (STORAGE_WORDS.has(w) || (isKeyword(w) && (loose || !isSpelledKeyword(w))) || ownSkip || ((loose || !token.quoted) && SKIP_ALWAYS.has(w)) || (keyword && (KEY_FORMATS.has(w) ? isAlgorithm(previous) : keyword.endsWith('-password') && PASSWORD_TYPE_WORDS.has(w))))) {
       v += 1;
-    } else if (rest >= 3 && isNumber(w) && isKeyNumberBefore(tokens[v + 1]?.word ?? '')) {
+    } else if (rest >= 3 && isNumber(w) && isKeyNumberBefore(tokens[v + 1]?.word ?? '') && !(keyword && /^[03-9]$/.test(previous))) {
       v += 1;
     } else {
       return v;
@@ -372,7 +487,7 @@ const snmpHostValue = (tokens: readonly Token[]): number => {
 /**
  * Lines whose value is positional: ArubaOS `mgmt-user <name> <role> <hash>`,
  * `localip|masterip <ip> ... ipsec <psk>`, EXOS `create account <level> <user> <pw>`
- * and `create netlogin local-user <user> <pw>`.
+ * and `create netlogin local-user <user> <pw>`, and the community of Net-SNMP `com2sec`.
  */
 const positionalValue = (tokens: readonly Token[]): number => {
   const first = tokens[0]?.word ?? '';
@@ -381,6 +496,8 @@ const positionalValue = (tokens: readonly Token[]): number => {
     const at = tokens.findIndex((t, i) => i >= 2 && t.word === 'ipsec');
     return at > 0 && at + 1 < tokens.length ? at + 1 : -1;
   }
+  // Net-SNMP `com2sec [-Cn <context>] <name> <source> <community>`
+  if (first.startsWith('com2sec') && tokens.length >= 4) return tokens.length - 1;
   if (first === 'create') {
     const second = tokens[1]?.word;
     if (second === 'account' && tokens.length >= 5 && tokens[4]?.word !== 'encrypted') return 4;
@@ -396,8 +513,11 @@ export const isBareKeyword = (text: string, snmp: boolean): boolean => {
   return tokens.length === 1 && (isKeyword(word) || word === 'key' || (snmp && word === 'community'));
 };
 
-/** A word `valueAfter` may accept (a cheap test before it). */
-const mayStartSecret = (word: string): boolean => SECRET_HINT.test(word) || isAlgorithm(word);
+/** A word that is no keyword, type, marker or skip word: read as a value after a policy word (`valueAfter`). */
+const isPlainWord = (w: string): boolean => !mayStartSecret(w) && !STORAGE_WORDS.has(w) && !SKIP_AOS_PASSWORD.has(w) && !PASSWORD_TYPE_WORDS.has(w) && w !== 'hex';
+
+/** A word `valueAfter` may accept (a cheap test before it): an OSPFv3 IPsec `aes-cbc` cipher too. */
+const mayStartSecret = (word: string): boolean => SECRET_HINT.test(word) || isAlgorithm(word) || word === 'aes-cbc';
 
 /** `name=` names an SNMP community: in an SNMP section, or on a RouterOS `/snmp community add|set` line. */
 const snmpCommunity = (tokens: readonly Token[], snmp: boolean | undefined): boolean =>
@@ -425,6 +545,13 @@ export interface ValueStart {
   earlier?: boolean;
   /** The value is a word of a line password (`LineScan.rest`): every piece of it is masked, however short or keyword-like. */
   word?: boolean;
+  /** The value is one word (Net-SNMP `trapsess -A <v>`): the words after it are options and the host, never part of it. */
+  single?: boolean;
+  /**
+   * The word is a policy word with the value after it (`password strength-check <v>`): it has no span, and the
+   * text projection masks from it, as before.
+   */
+  policy?: boolean;
 }
 
 /**
@@ -436,7 +563,7 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
   if (context.snmp !== true && !SECRET_HINT.test(line)) return none;
   const tokens = everyQuote ? tokenizeOpeningEveryQuote(line) : tokenize(line);
   if (tokens.length === 0) return none;
-  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], rest: false, before: -1, access: false };
+  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], was: [], rest: false, before: -1, access: false };
   const values: ValueStart[] = [];
   /**
    * A community value (from `at` to the end of its token) that is a default name, and not the index of a
@@ -446,7 +573,7 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
   const isShown = (community: boolean, token: number, at: number, keyword: string): boolean =>
     community &&
     context.whole !== true &&
-    keyword !== 'snmp-community' &&
+    (keyword !== 'snmp-community' || tokens[token - 1]?.word === 'community-name') &&
     isDefaultCommunity(line.slice(at, tokens[token]?.end ?? at)) &&
     !tokens.some((t, k) => k > token && !t.quoted && (t.word === 'name' || t.word === 'community-name'));
   const add = (at: number, token: number, setting: boolean, community: boolean, keyword = '', mayShow = true, earlier = !mayShow): void => {
@@ -456,8 +583,21 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
     values.push(value);
   };
   const host = snmpHostValue(tokens);
+  const first = tokens[0]?.word ?? '';
   const fixed = [host, positionalValue(tokens)].filter((v) => v >= 0);
-  for (const v of fixed) add(tokens[v]?.start ?? 0, v, false, v === host);
+  for (const v of fixed) add(tokens[v]?.start ?? 0, v, false, v === host || first.startsWith('com2sec'));
+  // Net-SNMP `trapsess … -A <key> -X <key>` and `-c <community>`, in that case only (`-a SHA` and `-x AES` name
+  // the protocols); the value is also read as any other word is, so a keyword there keeps its own value
+  if (first === 'trapsess') {
+    for (const [k, t] of tokens.entries()) {
+      const option = line.slice(t.start, t.end);
+      if (k + 1 < tokens.length && /^-[AXc]$/.test(option)) {
+        add(tokens[k + 1]?.start ?? 0, k + 1, false, option === '-c');
+        const last = values[values.length - 1];
+        if (last) last.single = true;
+      }
+    }
+  }
   let community: boolean | undefined;
   // Scanning goes on after a keyword's value. Where the value started earlier before these rules (`password
   // all <keyword> <v>`, `undo snmp-agent community read <keyword> <v>`), scanning went on from there, and a
@@ -498,19 +638,23 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
     const v = valueAfter(scan, i);
     if (v >= 0 && v < tokens.length) {
       // `valueAfter` reads `community` and `...-community` words as SNMP communities only (never as keywords)
-      const isCommunityKeyword = token.word === 'community' || isCommunityWord(token.word);
+      const isCommunityKeyword = token.word === 'community' || token.word === 'community-name' || isCommunityWord(token.word) || isNetSnmpCommunity(token.word);
       const named = tokens[v];
-      const asBefore = !scan.access || OPTION_WORD.test(line.slice(named?.start ?? 0, named?.end ?? 0).replace(/^["']|["';{]+$/g, ''));
+      // after an access or policy word that was the value before, the value was a word after it: shown as a
+      // default name only where it reads as an option word (`public`, not `Public`)
+      const asBefore = !(scan.access || scan.policy) || OPTION_WORD.test(line.slice(named?.start ?? 0, named?.end ?? 0).replace(/^["']|["';{]+$/g, ''));
       add(named?.start ?? 0, v, false, isCommunityKeyword, token.word, now && asBefore);
       const first = values[values.length - 1];
       if (scan.rest && first) {
         first.word = true;
         first.earlier = true;
       }
+      if (scan.key && first) first.word = true;
       // The earlier reading's value (`LineScan.extra`)
       for (const m of scan.extra) if (m > v && m < tokens.length) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, now, true);
       if (scan.also < tokens.length && scan.also > v) add(tokens[scan.also]?.start ?? 0, scan.also, false, isCommunityKeyword, token.word, false);
       for (const m of scan.args) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, false);
+      for (const m of scan.was) add(tokens[m]?.start ?? 0, m, false, false, token.word, false);
       // A line password: every word behind its first is part of it, never a community, an option or a key number
       if (scan.rest) {
         // from a storage word in front of it on, when that word stands in the password again (`password secret manager secret`)
@@ -525,6 +669,8 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
           if (last) last.word = true;
         }
       }
+      // The policy word before the value; a word of a line password there is read first (`byToken`)
+      if (scan.policy) values.push({ at: tokens[i + 1]?.start ?? 0, token: i + 1, setting: false, policy: true });
       // Behind the name the VRP form would give, where the reading that took it as the name went on
       if (now) next = Math.max(v, scan.also) + 1;
     }
@@ -554,6 +700,8 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
       if (words.has(v.token)) v.word = true;
     }
   }
+  // a Net-SNMP line has no key number: a number in a value is the secret
+  if (first === 'trapsess' || first.startsWith('com2sec')) for (const v of values) v.earlier = true;
   values.sort((a, b) => a.at - b.at);
   return { tokens, values };
 };
@@ -808,21 +956,23 @@ const readingSecrets = (line: string, { text, everyQuote }: Reading, context: Se
     if (!token) break;
     const value = starts.get(i);
     if (value) {
-      owner = value;
-      if (value.shown) continue; // a default community name is the one word shown
+      // a one-word option value never ends the later words of a value before it (`-u secret <v> -A <k> <w>`)
+      if (!value.single || owner.single) owner = value;
+      // a default community name is the one word shown; a policy word before a value has no span
+      if (value.shown || value.policy) continue;
     } else if (i >= comment) {
       continue;
     } else if (!ambiguous) {
       // `name=value` settings: the words after the value are other settings
       if (first.setting && text.slice(token.start, token.end).includes('=')) continue;
       const bare = text.slice(token.start, token.end).replace(/^["']|["';{]+$/g, '');
-      if (OPTION_WORD.test(bare)) continue;
+      if (owner.single || OPTION_WORD.test(bare)) continue;
     }
     const previous = tokens[i - 1];
     const before = previous?.start ?? -1;
     const lone = value?.at === token.start && isStorageBefore(previous?.word ?? '');
     for (const [start, end] of innerParts(line, value ? value.at : token.start, token.end)) {
-      const kind: SecretSpanKind = isBlobValue(line, start, end, before) ? 'blob' : owner.community ? 'community' : 'value';
+      const kind: SecretSpanKind = isBlobValue(line, start, end, before) ? 'blob' : (value ?? owner).community ? 'community' : 'value';
       const span: SecretSpan = { start, end, kind };
       if (value?.earlier) span.earlier = true;
       if (value?.word) span.word = true;
