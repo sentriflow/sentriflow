@@ -326,7 +326,9 @@ export class SecretMasks {
     // of a secret word that no piece then finds.
     const edges = new Uint8Array(value.length + 1);
     for (const at of found) {
-      edges[at.end] = 1;
+      // 1 where an id ends, 2 where one starts, 3 where two ids meet with nothing between them
+      edges[at.end] = (edges[at.end] as number) | 1;
+      edges[at.start] = (edges[at.start] as number) | 2;
       const masked = maskedOf(at.id);
       if (masked === at.id) continue;
       const shown = shownLength(at.id, masked);
@@ -339,11 +341,17 @@ export class SecretMasks {
       at.start = Math.min(at.start, from);
       at.end = to;
     }
-    // A blob the text reads across the end of an id (`exec-timeout 7 0` before `40917738215` reads as one type 7
-    // value; from the space after its storage word) is one more place, masked whole: the masks of the places
-    // alone may cut it where no pattern then finds it. A blob inside one id is left to that id's mask.
+    // A blob the text reads across two ids is one more place, masked whole: the masks of the places alone may cut
+    // it where no pattern then finds it. That is two ids that meet inside the blob with nothing between them
+    // (`exec-timeout 7 0` before `40917738215` reads as one type 7 value), or an id that ends in the blob's
+    // storage word with only white space after it (`password 7`, a line break, `40917738215`). A blob inside one
+    // id, or one that runs on over a separator between two ids, is left to the ids' masks.
     for (const { start, end } of blobSpans(value)) {
-      if (edges.subarray(start && start - 1, end).includes(1)) found.push({ start, end, id: '', from: start, whole: true });
+      let s = start;
+      while (s > 0 && /\s/.test(value[s - 1] as string)) s--;
+      // a blob that starts with a word character follows its storage word (`7`, `ENC`): here the end of an id
+      const stored = edges[s] && /\w/.test(value[start] as string);
+      if (stored || edges.subarray(start, end).includes(3)) found.push({ start, end, id: '', from: start, whole: true });
     }
     found.sort((a, b) => a.start - b.start || b.end - a.end);
     let text = '';

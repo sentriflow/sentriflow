@@ -19,13 +19,16 @@ const listing = (separator: string): IRule => ({
       : [],
 });
 
-/** The listing message of the `line vty 0 4` section made of `children`, joined by `separator`. */
-const listed = (children: readonly string[], separator: string): string => {
-  const doc = parsedDocument('cisco-ios', `line vty 0 4\n${children.map((c) => ` ${c}`).join('\n')}\n`);
-  const results = new RuleEngine().run(doc, [listing(separator)]);
+/** The listing message of the section `section` (as `vendor`) made of `children`, joined by `separator`. */
+const listedIn = (vendor: string, section: string, children: readonly string[], separator: string): string => {
+  const doc = parsedDocument(vendor, `${section}\n${children.map((c) => ` ${c}`).join('\n')}\n`);
+  const results = new RuleEngine().run(doc, [listing(separator)]).filter((r) => r.nodeId === section);
   expect(results).toHaveLength(1);
   return (results[0] as RuleResult).message;
 };
+
+/** The listing message of the `line vty 0 4` section made of `children`, joined by `separator`. */
+const listed = (children: readonly string[], separator: string): string => listedIn('cisco-ios', 'line vty 0 4', children, separator);
 
 const permutations = <T>(items: readonly T[]): T[][] =>
   items.length <= 1 ? [[...items]] : items.flatMap((item, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]));
@@ -80,6 +83,32 @@ describe('a listing glued without separators', () => {
     expect(listed(children, ' ')).toBe('password 7 **** exec-timeout 7 0 transport input ssh');
     // a blob inside one id is masked by that id alone: the words after it stay
     expect(listed(['description 7 0822455D0A16 lab', 'exec-timeout 7 0'], '; ')).toBe('description 7 **** lab; exec-timeout 7 0');
+  });
+
+  test('a masked id that ends in the type number keeps the digits after any white space masked', () => {
+    for (const separator of [' ', '  ', '\t', '\n', '\n  ', ' \n', '\r\n']) {
+      const message = listed(['password 7', D1, 'exec-timeout 7 0'], separator);
+      expect({ separator, message, shown: message.includes(D1) }).toEqual({ separator, message, shown: false });
+      expect(message.endsWith(`${separator}exec-timeout 7 0`)).toBe(true);
+    }
+  });
+
+  test('a blob that runs on over the separator after an id leaves the listing as before', () => {
+    // a Huawei cipher and a crypt hash read on over `;`, `,`, `|`, `:`, `(` and `=`: no id is glued to the next
+    const huawei = [
+      'local-user admin password irreversible-cipher %^%#example-Kx9mQ2pLr7Vw%^%#',
+      'local-user admin service-type ssh terminal',
+      'local-user admin privilege level 15',
+      'local-user ops password irreversible-cipher %^%#example-Hd8Fk2Lm9QpW%^%#',
+      'local-user ops service-type ssh',
+    ];
+    const masked = ['local-user admin password irreversible-cipher ****', huawei[1], huawei[2], 'local-user ops password irreversible-cipher ****', huawei[4]];
+    for (const separator of ['; ', ',', '\n', ' | ']) expect(listedIn('huawei-vrp', 'aaa', huawei, separator)).toBe(masked.join(separator));
+    const crypt = ['username u1 secret 5 $1$Sx3K$example-Hd8Fk2Lm', 'username u1 privilege 15', 'username u2 secret 5 $1$Ab9Q$example-Zt4Rw8Kp'];
+    const hashed = ['username u1 secret 5 ****', crypt[1], 'username u2 secret 5 ****'];
+    for (const separator of ['; ', ',', '(', '=', '\n']) expect(listedIn('cisco-ios', 'aaa', crypt, separator)).toBe(hashed.join(separator));
+    // a blob with no storage word after an id that ends in `7`: the words after it in its own id stay
+    for (const separator of [' ', '\n', '\r\n']) expect(listed(['password 7', '$9$example-Ab4Cd tail'], separator)).toBe(`password ****${separator}**** tail`);
   });
 
   test('digits glued to the word after them read as no type 7 value, as at every earlier version', () => {
