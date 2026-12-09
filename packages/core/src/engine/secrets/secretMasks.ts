@@ -324,7 +324,9 @@ export class SecretMasks {
     // What each place masks: from where its id's mask starts to its end. Where that touches a word the id is
     // only part of (`5` in `MH5TF6UF8XH`), the word is masked whole: masking part of it would leave the rest
     // of a secret word that no piece then finds.
+    const edges = new Uint8Array(value.length + 1);
     for (const at of found) {
+      edges[at.end] = 1;
       const masked = maskedOf(at.id);
       if (masked === at.id) continue;
       const shown = shownLength(at.id, masked);
@@ -337,11 +339,12 @@ export class SecretMasks {
       at.start = Math.min(at.start, from);
       at.end = to;
     }
-    // Each blob the listing reads, also across ids glued together (`exec-timeout 7 0` before `40917738215` reads
-    // as one type 7 value), is one more place, masked whole: the masks of the places alone may cut its storage
-    // word, and the patterns then no longer find it in the text. Like any overlap, a place it overlaps is masked
-    // from the blob on to its end.
-    for (const { start, end } of blobSpans(value)) found.push({ start, end, id: '', from: start, whole: true });
+    // A blob the text reads across the end of an id (`exec-timeout 7 0` before `40917738215` reads as one type 7
+    // value; from the space after its storage word) is one more place, masked whole: the masks of the places
+    // alone may cut it where no pattern then finds it. A blob inside one id is left to that id's mask.
+    for (const { start, end } of blobSpans(value)) {
+      if (edges.subarray(start && start - 1, end).includes(1)) found.push({ start, end, id: '', from: start, whole: true });
+    }
     found.sort((a, b) => a.start - b.start || b.end - a.end);
     let text = '';
     let last = 0;

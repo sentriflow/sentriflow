@@ -78,6 +78,14 @@ describe('a listing glued without separators', () => {
     const children = ['password 7 0822455D0A16', 'exec-timeout 7 0', 'transport input ssh'];
     expect(listed(children, '; ')).toBe('password 7 ****; exec-timeout 7 0; transport input ssh');
     expect(listed(children, ' ')).toBe('password 7 **** exec-timeout 7 0 transport input ssh');
+    // a blob inside one id is masked by that id alone: the words after it stay
+    expect(listed(['description 7 0822455D0A16 lab', 'exec-timeout 7 0'], '; ')).toBe('description 7 **** lab; exec-timeout 7 0');
+  });
+
+  test('digits glued to the word after them read as no type 7 value, as at every earlier version', () => {
+    // `7 040917738215password` is no pattern: the digits run on into a word
+    const glued = listed(['exec-timeout 7 0', D1, `password ${K2}`], '');
+    expect(glued).toBe(`exec-timeout 7 0${D1}password ****`);
   });
 
   test('masking a glued listing is linear in the listing', () => {
