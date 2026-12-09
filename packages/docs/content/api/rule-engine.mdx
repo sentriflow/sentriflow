@@ -295,7 +295,7 @@ Masking only changes text: the same rules fire on the same lines. Suppressions m
 | Method | What it gives |
 |--------|---------------|
 | `contextOf(node)` | The node's context: in an SNMP section (`snmp`), inside a section (`nested`, also when its level is a guess), all part of another secret's value (`whole`, below a bare `secret {`) |
-| `lineContext(line)` | The context of a line, by its `loc` number: SNMP when any node that starts there is, nested when any is, `whole` when all are or when one continues a value opened on a line above; `{}` for a line no node starts on |
+| `lineContext(line)` | The context of a line, by its `loc` number: SNMP when any node that starts there is, nested when any is, `whole` when all are or when one continues a value opened on a line above. A line inside a secret value that runs over lines (quoted over lines, continued after a `\` that ends a line, or XML element text on a line of its own) is read whole in the context of the statement that opened the value, also when no statement starts on it. `{}` for any other line no node starts on |
 | `lineSpans(line)` | The secret spans of the source line (`start`, `end`, `kind`), in its context, frozen; `[]` without the text |
 | `maskedLine(line)` | The source line with its secret words masked and the rest kept: as `maskSecretWords` reads it in its context and alone (an indented line as nested), and the words each statement on it hides in its masked id; `''` without the text |
 | `maskedId(node)` | The node id as the engine masks a result's `nodeId` |

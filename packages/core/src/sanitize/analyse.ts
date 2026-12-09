@@ -360,7 +360,11 @@ export class Analyser {
     const parents = this.#structure.parents.get(i) ?? NO_PARENTS;
     const scope = this.#structure.context(i);
     this.#nested = scope.nested === true;
-    if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true)) return claims;
+    if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true)) {
+      // a line the index reads as all part of a secret value gives up every word, also after the value's close
+      if (scope.whole) this.#secrets(claims, head, scope.snmp === true, true, NO_POLICY);
+      return claims;
+    }
     if (isHexDump(text)) {
       claims.add(0, text.length, 'secret', 'hex');
       return claims;

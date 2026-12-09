@@ -40,6 +40,11 @@ export class SecretLines {
   #byLine: ConfigNode[][] | undefined;
   /** Where each line of the text starts (`source`). */
   #starts: number[] | undefined;
+  /**
+   * By `loc` number, each line inside a secret value that a statement on a line above opened (`#runs`):
+   * that statement's scope, `whole` and `continued`.
+   */
+  readonly #running: IndexScope[] = [];
   readonly #lineContexts = new Map<number, SecretLineContext>();
   readonly #spanCache = new Map<number, readonly SecretSpan[]>();
 
@@ -58,6 +63,8 @@ export class SecretLines {
     const nodes = this.#nodes;
     const scopes = this.#scopes;
     const byLine: ConfigNode[][] = [];
+    /** The places of the statements a secret value may run on from: over several lines, or with a `"` or a last `\`. */
+    const open: number[] = [];
     const doc = this.doc;
     /**
      * The statement the guess below has just read as nested. The walk visits a statement right after asking
@@ -78,6 +85,8 @@ export class SecretLines {
         const on = byLine[node.loc.startLine];
         if (on) on.push(node);
         else byLine[node.loc.startLine] = [node];
+        // a free-text block (a banner) ends where the parser says
+        if (node.type !== 'comment' && !node.block && (node.lastLine !== undefined || /"|\\$/.test(node.id))) open.push(nodes.length - 1);
       },
       // only a command is ever placed by a guess (`uncertainTopLevel`)
       (node) => {
@@ -87,6 +96,62 @@ export class SecretLines {
     );
     this.#at = places;
     this.#byLine = byLine;
+    this.#runs(open, byLine);
+  }
+
+  /**
+   * The lines inside a secret value that an earlier line opened, each read as all part of that value
+   * (fail closed: what else stands on the line is masked with it), from the statements `open` whose id
+   * holds a secret:
+   * - the lines after the first of a statement the parser joined from several lines, up to its last;
+   * - after a statement whose last secret ends at a `\` that ends the line, the next line;
+   * - after a statement whose last secret ends the line inside a `"` left open (`opens`), each line up to
+   *   and including the one that closes it, at most to the last line of the enclosing section. A
+   *   top-level statement that is no section does not end that section here: a line of the value is not
+   *   indented as the section's statements are, so the parser may have taken it for one. A statement
+   *   that is itself part of a value opened above it opens none: the line that closes a value says
+   *   whether another opens after it (an even number of `"`).
+   * Each such line, and every node that starts on it, takes the statement's scope, `whole` and
+   * `continued`. The quotes are counted, not read as the words of the line are: a `"` that is a character
+   * of a word (`19"`) counts as one.
+   */
+  #runs(open: readonly number[], byLine: readonly ConfigNode[][]): void {
+    const doc = this.doc;
+    const scopes = this.#scopes;
+    /** Whether `text` holds an odd number of `"`, not counting one after a `\`: it leaves one open, or closes the one it starts in. */
+    const opens = (text: string): boolean => text.replace(/\\./g, '').split('"').length % 2 === 0;
+    for (const at of open) {
+      const node = this.#nodes[at];
+      const scope = scopes[at];
+      if (!node || !scope) continue;
+      const id = node.id;
+      const continues = id.endsWith('\\');
+      const quoted = !continues && !scope.continued && opens(id);
+      // most statements with a `"` close it: their secrets are not read here
+      if (node.lastLine === undefined && !continues && !quoted) continue;
+      const last = lineSecrets(id, idContextOf(scope)).spans.at(-1);
+      if (!last) continue;
+      const inside: IndexScope = { ...scope, whole: true, continued: true };
+      const mark = (line: number): void => {
+        this.#running[line] = inside;
+        for (const on of byLine[line] ?? NO_NODES) {
+          const place = this.#at?.get(on);
+          if (place !== undefined) scopes[place] = inside;
+        }
+      };
+      let line = node.loc.startLine;
+      while (++line <= (node.lastLine ?? 0)) mark(line);
+      if (last.end < id.length - 1) continue;
+      if (continues) mark(line);
+      else if (quoted) {
+        const section = doc.enclosing(node) ?? node;
+        for (let text; (text = this.source(line) ?? byLine[line]?.[0]?.rawText) !== undefined || line < byLine.length; line++) {
+          if (byLine[line]?.some((on) => !doc.ancestors(on)?.includes(section) && (on.type === 'section' || doc.enclosing(on)))) break;
+          mark(line);
+          if (opens(text ?? '')) break;
+        }
+      }
+    }
   }
 
   /** Where `node` stands in the walk; undefined for a node that is not in the tree. @internal */
@@ -116,16 +181,20 @@ export class SecretLines {
   /**
    * The context of a line, by its `loc` number: in an SNMP section when any node that starts on it is,
    * nested when any is, all part of another secret's value as `isWholeLine` reads it (so it masks what
-   * each of them masks). `{}` for a line no node starts on.
+   * each of them masks). A line inside a secret value that a line above opened and that runs over lines
+   * (quoted over lines, continued after a `\` that ends a line, XML element text on lines of its own) is
+   * read in the context of the statement that opened it and whole, also when no statement starts on it.
+   * `{}` for any other line no node starts on.
    */
   lineContext(line: number): SecretLineContext {
     let context = this.#lineContexts.get(line);
     if (context) return context;
-    const nodes = this.nodesOn(line);
-    if (nodes.length === 0) {
+    const scopes: (IndexScope | undefined)[] = this.nodesOn(line).map((node) => this.scopeOf(node));
+    const running = this.#running[line];
+    if (running) scopes.push(running);
+    if (scopes.length === 0) {
       context = {};
     } else {
-      const scopes = nodes.map((node) => this.scopeOf(node));
       const snmp = scopes.some((scope) => scope?.snmp === true);
       context = { ...(snmp ? { snmp: true } : {}), nested: scopes.some((scope) => scope?.nested === true), ...(isWholeLine(scopes) ? { whole: true } : {}) };
     }
