@@ -77,6 +77,7 @@ const SECRET_CATEGORIES: readonly SanitizeCategory[] = ['secret', 'snmp-communit
 const isSecretDataMarker = (value: string): boolean => value === '##' || value.toUpperCase() === 'SECRET-DATA';
 
 const NO_POLICY: readonly PolicySpan[] = [];
+const SNMP_TEXT: SecretLineContext = { snmp: true };
 
 /** A set statement may give two ranges. Keep distinct longer lists apart without scanning them. */
 export const samePolicy = (a: readonly PolicySpan[], b: readonly PolicySpan[]): boolean => {
@@ -224,6 +225,8 @@ export class Analyser {
   #closes = 0;
   /** Secret values of the line being analysed that no claim of their own holds (`#heldIn`). */
   readonly #held: Array<{ value: string; category: SanitizeCategory }> = [];
+  /** Complete quotes on this line to read after establishing its configuration words. */
+  readonly #keptQuotes: Span[] = [];
   /** The enclosing statements of the statement being read (`Structure.parents`). */
   #parents: readonly string[] = NO_PARENTS;
   /**
@@ -338,11 +341,9 @@ export class Analyser {
       this.#claims[i] = whole.list;
       return;
     }
-    const canon = this.#canon;
     this.#statementLine = false;
     const line = this.#analyse(i, text);
-    // a value inside a larger claim is still replaced wherever else it stands
-    for (const { value, category } of this.#held.splice(0)) if (!canon.has(value)) canon.set(value, { category, how: 'plain' });
+    this.#rememberHeld();
     // only a statement makes a word a configuration word: a banner line or a comment does not
     const statement = this.#statementLine;
     if (statement) {
@@ -353,17 +354,39 @@ export class Analyser {
       // FortiOS `config firewall policy`: every word of the path is a keyword, none a name
       else if (first === 'config') for (const token of this.#words(text)) word(text.slice(token.start, token.end));
     }
-    if (line.list.length === 0) return;
-    this.#claims[i] = line.list;
     for (const claim of line.list) {
-      if (claim.how !== 'domain' && (claim.how !== 'plain' || claim.category === 'text')) continue;
-      const value = text.slice(claim.start, claim.end);
-      if (!canon.has(value) && !isKeptValue(value)) canon.set(value, { category: claim.category, how: claim.how });
-      if (!statement) continue;
+      if (!this.#rememberClaim(text, claim) || !statement) continue;
       // the word that names the value is configuration, unless it is a value itself
       const [from, to] = wordBefore(text, claim.start);
       if (to > from && line.free(from, to)) word(text.slice(from, to));
     }
+    if (this.#keptQuotes.length) {
+      // A value in prose is still secret, and its preceding word is never configuration syntax.
+      const first = line.list.length;
+      const policy = this.#policy;
+      for (const { start, end } of this.#keptQuotes.splice(0)) this.#freeText(line, text, end, start);
+      this.#policy = policy;
+      this.#rememberHeld();
+      for (let i = first; i < line.list.length; i++) {
+        const claim = line.list[i];
+        if (claim) this.#rememberClaim(text, claim);
+      }
+    }
+    if (line.list.length > 0) this.#claims[i] = line.list;
+  }
+
+  /** A value inside a larger claim is still replaced wherever else it stands. */
+  #rememberHeld(): void {
+    for (const { value, category } of this.#held.splice(0)) {
+      if (!this.#canon.has(value)) this.#canon.set(value, { category, how: 'plain' });
+    }
+  }
+
+  #rememberClaim(text: string, claim: Claim): boolean {
+    if (claim.how !== 'domain' && (claim.how !== 'plain' || claim.category === 'text')) return false;
+    const value = text.slice(claim.start, claim.end);
+    if (!this.#canon.has(value) && !isKeptValue(value)) this.#canon.set(value, { category: claim.category, how: claim.how });
+    return true;
   }
 
   /**
@@ -511,17 +534,17 @@ export class Analyser {
 
   /**
    * Free text from `start` to `end` of the line: replaced whole, or with `keepText` kept, all but the
-   * secrets the span finder reads in it (context `{}`, a `\n`, `\r` or `\t` escape read as a blank),
+   * secrets the span finder reads in it (a `\n`, `\r` or `\t` escape is read as a blank),
    * each replaced as a secret.
    */
-  #freeText(claims: LineClaims, text: string, end: number, start = 0, collect = false): void {
+  #freeText(claims: LineClaims, text: string, end: number, start = 0, collect = false, context: SecretLineContext = {}): void {
     if (!this.#keepText) {
       claims.add(start, end, 'text', 'plain');
       if (!collect) return;
     }
     const kept = new LineClaims(text.slice(start, end).replace(/\\[nrt]/g, '  '));
     this.#policy = NO_POLICY;
-    for (const span of secretSpans(kept.text, {})) this.#secret(kept, kept.text, span.start, span.end, span.kind, false);
+    for (const span of secretSpans(kept.text, context)) this.#secret(kept, kept.text, span.start, span.end, span.kind, false);
     for (const c of kept.list) {
       const from = c.start + start;
       const to = c.end + start;
@@ -550,10 +573,13 @@ export class Analyser {
    * first (it is replaced whole, so a secret inside it needs no claim of its own), then URL
    * credentials, secrets, identity. `continues`: the statement the text takes up (`#statementTail`).
    */
-  #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean, continues = '', xmlBanners?: readonly Span[]): void {
+  #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean, continues = '', xmlBanners?: readonly Span[], quotedOffset = 0): void {
     this.#continuing = continues;
     this.#parents = parents;
-    const values = identityValues(text, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues, xmlBanners });
+    const readQuotedText = this.#keepText ? ({ start, end }: Span) => {
+      this.#keptQuotes.push({ start: start + quotedOffset, end: end + quotedOffset });
+    } : undefined;
+    const values = identityValues(text, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues, xmlBanners, readQuotedText });
     // After a split value, a whole setting wins over the text inside it. Otherwise a comment
     // produces two adjacent placeholders that look like a new secret on the next pass.
     const split = whole && this.#closes > 0 && (!this.#vendorId || this.#vendorId === 'mikrotik-routeros') && text.includes('=');
@@ -613,7 +639,7 @@ export class Analyser {
     const closes = this.#closes;
     this.#closes = 0;
     const banners = xmlBanners?.filter((span) => span.start >= at).map(({ start, end }) => ({ start: start - at, end: end - at }));
-    this.#statement(tail, rest, parents, snmp, false, false, head, banners);
+    this.#statement(tail, rest, parents, snmp, false, false, head, banners, at);
     this.#closes = closes;
     this.#continuing = '';
     for (const c of tail.list) claims.add(c.start + at, c.end + at, c.category, c.how);
@@ -634,7 +660,10 @@ export class Analyser {
     const end = close < 0 ? text.length : close;
     if (open.secret) claims.add(0, end, 'secret', 'plain');
     // kept text that an earlier line left open: a line that does not close it is read as a statement below
-    else if (close >= 0 || !this.#keepText) this.#freeText(claims, text, end);
+    else if (close >= 0 || !this.#keepText) {
+      const context = close >= 0 && open.close === '"' && open.snmp ? SNMP_TEXT : undefined;
+      this.#freeText(claims, text, end, 0, false, context);
+    }
     if (close >= 0) {
       this.#open = undefined;
       const after = close + open.close.length;

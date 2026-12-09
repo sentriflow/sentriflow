@@ -122,6 +122,112 @@ describe('the line that closes a block comment', () => {
   }
 });
 
+describe('bounded kept configuration text', () => {
+  const check = (vendorId: string, text: string, keepText: boolean, expected: string) => {
+    const options = { vendorId, keepText };
+    const result = sanitizeConfig(text, options);
+    expect(result.text).toBe(expected);
+    const again = sanitizeConfig(result.text, options);
+    expect(again.text).toBe(result.text);
+    expect(again.spans).toEqual([]);
+    return result.spans;
+  };
+
+  test('RouterOS scopes a kept login note to its setting', () => {
+    const config = (body: string, prefix: string) => `${prefix}note="${body}" show-at-login=yes`;
+    for (const prefix of ['/system note set ', '/system note\r\nset ', '/system note\r\nset show-at-cli-login=no \\\r\n    ']) {
+      for (const keepText of [false, true]) {
+        const before = config(`Welcome password ${K1}`, prefix);
+        const after = config(keepText ? 'Welcome password sfsecret-1' : 'sftext-1', prefix);
+        const spans = check('mikrotik-routeros', before, keepText, after);
+        const line = prefix.split('\r\n').length - 1;
+        const mark = keepText ? 'sfsecret-1' : 'sftext-1';
+        const start = (after.split('\r\n')[line] ?? '').indexOf(mark);
+        expect(spans).toEqual([{ line, start, end: start + mark.length, category: keepText ? 'secret' : 'text' }]);
+      }
+    }
+  });
+
+  test('RouterOS uses the actual end of a complete escaped note value', () => {
+    const body = String.raw`Welcome \"visitor\"\npassword `;
+    const setting = (menu: string, value: string) => `${menu} set note="${value}" show-at-login=yes`;
+    const note = setting('/system note', `${body}${K1}`);
+    check('mikrotik-routeros', note, true, setting('/system note', `${body}sfsecret-1`));
+    expect(sanitised('mikrotik-routeros', note, false)).toBe('/system note set note=sftext-1" show-at-login=yes');
+    const other = setting('/system identity', `${body}${K1}`);
+    check('mikrotik-routeros', other, true, other);
+
+    const physicalWrap = (first: string, last: string) => `/system note set note="${first}\\\n    ${last}" show-at-login=yes`;
+    const open = physicalWrap(`Welcome password ${K1}`, 'visitor');
+    check('mikrotik-routeros', open, true, open);
+    check('mikrotik-routeros', open, false, physicalWrap('sftext-1', 'sftext-2'));
+  });
+
+  test('a RouterOS login-note setting cannot cross an adjacent command separator', () => {
+    const other = `note="Welcome password ${K1}" show-at-login=yes`;
+    for (const tail of [`set ${other}`, `set show-at-cli-login=no \\\n    ${other}`]) {
+      const input = `/system note set show-at-login=yes;/system identity ${tail}`;
+      check('mikrotik-routeros', input, true, input);
+    }
+  });
+
+  test('a kept quoted description still masks an embedded credential', () => {
+    const config = (body: string) => `interfaces { ge-0/0/0 { description "${body}"; mtu 1500; } }`;
+    for (const keepText of [false, true]) {
+      const before = config(`Welcome password ${K1}`);
+      const mark = keepText ? 'sfsecret-1' : 'sftext-1';
+      const after = config(keepText ? `Welcome password ${mark}` : mark);
+      const spans = check('juniper-junos', before, keepText, after);
+      const start = after.indexOf(mark);
+      expect(spans).toEqual([{ line: 0, start, end: start + mark.length, category: keepText ? 'secret' : 'text' }]);
+    }
+  });
+
+  test('a quoted description and a keyword after its close are read independently', () => {
+    const key = 'example-z8w5r4k';
+    const config = (body: string, secret: string) => `description "${body}"; authentication-key ${secret};`;
+    const before = config(`Welcome password ${K1}`, key);
+    check('juniper-junos', before, false, config('sftext-1', 'sfsecret-1'));
+    check('juniper-junos', before, true, config('Welcome password sfsecret-1', 'sfsecret-2'));
+  });
+
+  test('a word in a kept description does not prevent masking a matching configured key', () => {
+    const config = (key: string, description: string, echo: string) => [
+      'interfaces {',
+      '    ge-0/0/0 {',
+      `        authentication-key "${key}";`,
+      `        description "Welcome ${description}";`,
+      `        description "Reference ${echo}";`,
+      '    }',
+      '}',
+    ].join('\n');
+    const before = config('password', `password ${K1}`, 'password');
+    check('juniper-junos', before, true, config('sfsecret-1', 'sfsecret-1 sfsecret-2', 'sfsecret-1'));
+  });
+
+  test('a kept SNMP location uses its opener’s scope through the quote close', () => {
+    const config = (first: string, last: string) => `snmp {\r\n    location "${first}\r\n    ${last}";\r\n}`;
+    const before = config('rack', `community ${K1}`);
+    check('juniper-junos', before, false, config('sftext-1', 'sftext-2'));
+    const spans = check('juniper-junos', before, true, config('rack', 'community sfcommunity-1'));
+    expect(spans).toEqual([{ line: 2, start: 14, end: 27, category: 'snmp-community' }]);
+    const defaults = config('rack', 'community public');
+    check('juniper-junos', defaults, true, defaults);
+    const privateDefault = config('rack', 'community private');
+    check('juniper-junos', privateDefault, true, privateDefault);
+    const other = before.replace('snmp {', 'system {');
+    check('juniper-junos', other, true, other);
+
+    const tail = (last: string, secret: string) => config('rack', last).replace('";', `"; authentication-key ${secret};`);
+    const key = 'example-z8w5r4k';
+    const tailSpans = check('juniper-junos', tail(`community ${K1}`, key), true, tail('community sfcommunity-1', 'sfsecret-1'));
+    expect(tailSpans).toEqual([
+      { line: 2, start: 14, end: 27, category: 'snmp-community' },
+      { line: 2, start: 49, end: 59, category: 'secret' },
+    ]);
+  });
+});
+
 describe('scoped management login banners', () => {
   const message = `Welcome &amp; monitoring password ${K1}`;
   const header = 'Notice secret example-z8w5r4k';
