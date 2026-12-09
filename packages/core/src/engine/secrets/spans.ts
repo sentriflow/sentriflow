@@ -98,6 +98,11 @@ interface LineScan {
   policy?: boolean;
   /** Set by `valueAfter`: the value is an SNMPv3 key spelled as a listed keyword; every piece of it is masked (`ValueStart.word`). */
   key?: boolean;
+  /**
+   * Set by `valueAfter`: what the keyword a value is spelled like took before (`rocommunity example-auth-key 7 <v>`): values,
+   * never a community, as before.
+   */
+  was: number[];
 }
 
 const hasSnmpWord = (scan: LineScan): boolean => (scan.snmpLine ??= scan.tokens.some((t) => isSnmpWord(t.word)));
@@ -166,6 +171,7 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   scan.before = -1;
   scan.also = -1;
   scan.args = [];
+  scan.was = [];
   scan.rest = false;
   scan.access = false;
   scan.policy = false;
@@ -325,7 +331,10 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   } else if (isAlgorithm(word) && (first === 'createuser' ? i > 1 : i > 2 && first === 'snmp-server' && tokens[1]?.word === 'user')) {
     // VOSS `snmp-server user U [group G] md5|sha <v> [aes|des <v>]`, any algorithm (`sha256 <v> aes256 <v>`);
     // Net-SNMP `createUser [-e <engine id>] U MD5|SHA|SHA-224…SHA-512 [-l|-m] <v> [DES|AES|AES-128…AES-256 [-l|-m] <v>]`,
-    // a localized or master key after `-l` or `-m`
+    // a localized or master key after `-l` or `-m`. A Net-SNMP spelling (`AES-256-C`) names the algorithm only in its slot,
+    // right after the authentication key (`SHA [-l] <v> AES-256-C`); anywhere else it is a key, read as before
+    const lm = (k: number): boolean => /^-[lm]$/.test(tokens[k]?.word ?? '');
+    if (isAesC(word) && !(lm(i - 2) ? isAlgorithm(tokens[i - 3]?.word ?? '') : !lm(i - 1) && isAlgorithm(tokens[i - 2]?.word ?? ''))) return -1;
     from = nextWord === '-l' || nextWord === '-m' ? i + 2 : i + 1;
   } else if (word === 'md5' && (i === 0 || isNumber(tokens[i - 1]?.word ?? ''))) {
     // `message-digest-key 1 md5 <v>`, `authentication-key 1 md5 <v>`, SR OS MD-CLI `md5 <v>` (first word)
@@ -368,9 +377,13 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     }
   }
   if (scan.rest && rel < v) v = rel;
-  // a value spelled like a keyword (`rocommunity example-auth-key <w>`) was read before as that keyword, with the word
-  // after it as its value: that word stays one (`LineScan.args`)
-  if (fresh && !inner && v >= 0 && isSpelledKeyword(tokens[v]?.word ?? '') && v + 1 < tokens.length) scan.args.push(v + 1);
+  // a value spelled like a keyword (`rocommunity example-auth-key [7|hex] <w>`) was read before as that keyword: what that
+  // reading takes stays a value (`LineScan.was`)
+  if (fresh && !inner && v >= 0 && isSpelledKeyword(tokens[v]?.word ?? '')) {
+    const was: LineScan = { ...scan, extra: [] };
+    const w = valueAfter(was, v, true);
+    for (const m of [w, was.also, ...was.args, ...was.extra]) if (m > v && m < tokens.length) scan.was.push(m);
+  }
   if (named >= 0 && !inner && !ownValue(named)) {
     // the community was read as a word after the index: shown as a default name only where it reads as an option word
     v = named;
@@ -550,7 +563,7 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
   if (context.snmp !== true && !SECRET_HINT.test(line)) return none;
   const tokens = everyQuote ? tokenizeOpeningEveryQuote(line) : tokenize(line);
   if (tokens.length === 0) return none;
-  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], rest: false, before: -1, access: false };
+  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], was: [], rest: false, before: -1, access: false };
   const values: ValueStart[] = [];
   /**
    * A community value (from `at` to the end of its token) that is a default name, and not the index of a
@@ -641,6 +654,7 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
       for (const m of scan.extra) if (m > v && m < tokens.length) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, now, true);
       if (scan.also < tokens.length && scan.also > v) add(tokens[scan.also]?.start ?? 0, scan.also, false, isCommunityKeyword, token.word, false);
       for (const m of scan.args) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, false);
+      for (const m of scan.was) add(tokens[m]?.start ?? 0, m, false, false, token.word, false);
       // A line password: every word behind its first is part of it, never a community, an option or a key number
       if (scan.rest) {
         // from a storage word in front of it on, when that word stands in the password again (`password secret manager secret`)
@@ -686,6 +700,8 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
       if (words.has(v.token)) v.word = true;
     }
   }
+  // a Net-SNMP line has no key number: a number in a value is the secret
+  if (first === 'trapsess' || first.startsWith('com2sec')) for (const v of values) v.earlier = true;
   values.sort((a, b) => a.at - b.at);
   return { tokens, values };
 };
@@ -940,7 +956,8 @@ const readingSecrets = (line: string, { text, everyQuote }: Reading, context: Se
     if (!token) break;
     const value = starts.get(i);
     if (value) {
-      owner = value;
+      // a one-word option value never ends the later words of a value before it (`-u secret <v> -A <k> <w>`)
+      if (!value.single || owner.single) owner = value;
       // a default community name is the one word shown; a policy word before a value has no span
       if (value.shown || value.policy) continue;
     } else if (i >= comment) {
@@ -955,7 +972,7 @@ const readingSecrets = (line: string, { text, everyQuote }: Reading, context: Se
     const before = previous?.start ?? -1;
     const lone = value?.at === token.start && isStorageBefore(previous?.word ?? '');
     for (const [start, end] of innerParts(line, value ? value.at : token.start, token.end)) {
-      const kind: SecretSpanKind = isBlobValue(line, start, end, before) ? 'blob' : owner.community ? 'community' : 'value';
+      const kind: SecretSpanKind = isBlobValue(line, start, end, before) ? 'blob' : (value ?? owner).community ? 'community' : 'value';
       const span: SecretSpan = { start, end, kind };
       if (value?.earlier) span.earlier = true;
       if (value?.word) span.word = true;

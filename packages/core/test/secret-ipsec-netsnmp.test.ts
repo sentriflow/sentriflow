@@ -214,29 +214,21 @@ const READINGS: ReadonlyArray<readonly [string, string, (words: string) => strin
   ['inactive ike-key', 'juniper-junos', (w) => `security {\n    ike {\n        inactive: ike-key ${w};\n    }\n}`, ['T', 'W', 'S', 'O', 'L', 'Z0', 'Z1']],
   ['replace community-name', 'juniper-junos', (w) => `snmp {\n    v3 {\n        snmp-community idx1 {\n            replace: community-name ${w};\n        }\n    }\n}`, PATHS],
   ['protect community-name', 'juniper-junos', (w) => `snmp {\n    v3 {\n        snmp-community idx1 {\n            protect: community-name ${w};\n        }\n    }\n}`, PATHS],
+  ['ike-key', 'juniper-junos', (w) => `security {\n    ike {\n        ike-key ${w};\n    }\n}`, PATHS],
+  ['community-name', 'juniper-junos', (w) => `snmp {\n    v3 {\n        snmp-community idx1 {\n            community-name ${w};\n        }\n    }\n}`, PATHS],
   ['inactive rocommunity', 'juniper-junos', (w) => `snmp {\n    v3 {\n        snmp-community idx1 {\n            inactive: rocommunity ${w};\n        }\n    }\n}`, PATHS],
 ];
 
 describe('a keyword written after the words these readings know', () => {
   test('keeps its value masked wherever 0.19.1 masks it', () => {
     // a word that starts a value of its own: the key after it is masked on every path
+    const keywords = [...listedKeywords(), 'key', 'snmp-community', 'auth md5', 'auth sha', 'priv des', 'authentication md5'];
     // and a word spelled like a keyword, read before as that keyword with the key as its value
-    const starters = [
-      ...listedKeywords(),
-      'key',
-      'snmp-community',
-      'auth md5',
-      'auth sha',
-      'priv des',
-      'authentication md5',
-      'authentication-key',
-      'pre-shared-key',
-      'tacacs-secret',
-      'example-my-secret',
-      'my-password',
-      'Auth-Key',
-    ];
-    expect(starters.length).toBeGreaterThan(50);
+    const spelled = ['authentication-key', 'pre-shared-key', 'tacacs-secret', 'example-my-secret', 'my-password', 'Auth-Key', 'x-secret', 'SECRET-KEY'];
+    // what the finder passes over before a keyword's value: storage words, numbers, a marker, a level, an algorithm and a size
+    const between = ['', '7', '0', '3', 'cipher', 'plain', 'encrypted', 'ascii-text', 'hex', 'clear', 'level 1', 'md5', 'sha1', 'aes 128', '128', 'key'];
+    const starters = [...keywords.flatMap((k) => (k === 'snmp-community' ? [''] : ['', '7', 'hex']).map((b) => `${k} ${b}`.trim())), ...spelled.flatMap((k) => between.map((b) => `${k} ${b}`.trim()))];
+    expect(starters.length).toBeGreaterThan(200);
     const others = ['community', '7', '0', '128', 'cipher', 'plain', 'hex', 'clear', 'level 1', 'md5', 'sha1', 'aes 128', ...ADDED, '-A', '-X', '-c'];
     const found: string[] = [];
     for (const [name, vendor, layout, atRel] of READINGS) {
@@ -248,7 +240,7 @@ describe('a keyword written after the words these readings know', () => {
       }
     }
     expect(found).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 });
 
 describe('readings that give way to the earlier one', () => {
@@ -290,5 +282,52 @@ describe('readings that give way to the earlier one', () => {
     const outputs = coreOutputs('cumulus-linux', `createUser u1 SHA 500 AES-256-C ${K1}`);
     for (const path of ['S', 'Z0', 'Z1'] as const) expect([path, outputs[path].split(' ').includes('500')]).toEqual([path, false]);
     expect(revealsIn(outputs, [K1])).toEqual([]);
+  });
+});
+
+describe('earlier readings kept in full', () => {
+  test('what a keyword-spelled value took before stays masked, past storage words, numbers and markers', () => {
+    for (const middle of ['7', '0', 'cipher', 'hex', 'level 1', 'md5', 'aes 128', 'ascii-text']) {
+      expectHiddenEverywhere('cumulus-linux', `rocommunity authentication-key ${middle} ${K1}`, [K1]);
+      expectHiddenEverywhere('cumulus-linux', `trapcommunity example-my-secret ${middle} ${K1}`, [K1]);
+    }
+    expectHiddenEverywhere('cumulus-linux', `defPassphrase authentication-key hex ${K1}`, [K1]);
+    expectHiddenEverywhere('cisco-ios', `interface Gi1\n ipv6 ospf authentication ipsec spi 500 sha1 authentication-key hex ${K1}`, [K1]);
+    expectHiddenEverywhere('cumulus-linux', `createUser u1 SHA ${K2} AES-256-C authentication-key hex ${K1}`, [K1, K2]);
+    expectHiddenEverywhere('juniper-junos', `security {\n    ike {\n        ike-key authentication-key hex ${K1};\n    }\n}`, [K1]);
+    expectHiddenEverywhere('juniper-junos', `security {\n    ike {\n        inactive: ike-key authentication-key hex ${K1};\n    }\n}`, [K1]);
+    expectHiddenEverywhere('juniper-junos', `snmp {\n    v3 {\n        snmp-community idx1 {\n            community-name tacacs-secret hex ${K1};\n        }\n    }\n}`, [K1]);
+    // a word the keyword took before stays a value, not a community the sanitiser keeps (`community`)
+    const kept = coreOutputs('cumulus-linux', `rocommunity authentication-key community ${K1}`);
+    for (const path of ['S', 'Z0', 'Z1'] as const) expect([path, kept[path].includes(' community ')]).toEqual([path, false]);
+  });
+
+  test('a trapsess option value never ends the later words of a value before it', () => {
+    for (const text of [
+      `trapsess -v 3 -u secret -A ${K2} Example-Tail9 192.0.2.1`,
+      `trapsess -v 3 -u password -X ${K2} Example-Tail9 192.0.2.1`,
+      `trapsess -v 3 -u u1 -A secret -X ${K2} Example-Tail9 192.0.2.1`,
+      `trapsess -v 3 -u secret ${K1} -A ${K2} Example-Tail9 192.0.2.1`,
+    ]) {
+      expectHiddenEverywhere('cumulus-linux', text, [K1, K2, 'Example-Tail9']);
+    }
+    // a number on a Net-SNMP line is a value, never a key number the sanitiser keeps
+    const outputs = coreOutputs('cumulus-linux', `trapsess -v 2c -c snmp-community 7 ${K1}`);
+    for (const path of ['Z0', 'Z1'] as const) expect([path, outputs[path].split(' ').includes('7')]).toEqual([path, false]);
+  });
+
+  test('an AES-C spelling names the createUser algorithm only in its slot', () => {
+    for (const [vendor, text] of [
+      ['cumulus-linux', `createUser u1 SHA example-auth-key AES-256-C AES-256-C ${K1}`],
+      ['cumulus-linux', `createUser u1 SHA example-auth-key AES-256-C -l AES-256-C ${K1}`],
+      ['extreme-voss', `snmp-server user u1 sha example-auth-key aes256c aes256c ${K1}`],
+    ] as const) {
+      const outputs = coreOutputs(vendor, text);
+      // the word in the privacy key's slot is replaced, as before (the sanitiser replaces the same text in the slot before it too)
+      for (const path of ['Z0', 'Z1'] as const) expect([text, path, /aes-?256-?c/i.test(outputs[path])]).toEqual([text, path, false]);
+      expect(revealsIn(outputs, [K1])).toEqual([]);
+    }
+    // a passphrase spelled like the algorithm, and the algorithm after it
+    expectHiddenEverywhere('cumulus-linux', `createUser u1 SHA AES-256-C AES-256-C ${K1}`, [K1]);
   });
 });
