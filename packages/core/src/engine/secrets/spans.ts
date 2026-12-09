@@ -98,6 +98,8 @@ interface LineScan {
   policy?: boolean;
   /** Set by `valueAfter`: the value is an SNMPv3 key spelled as a listed keyword; every piece of it is masked (`ValueStart.word`). */
   key?: boolean;
+  /** Syntax with the same spelling as the key, kept at this token's offset. */
+  sameSpellingSyntax: Token | undefined;
   /**
    * Set by `valueAfter`: what the keyword a value is spelled like took before (`rocommunity example-auth-key 7 <v>`): values,
    * never a community, as before.
@@ -161,6 +163,36 @@ const numericEspKey = (tokens: readonly Token[], cipher: number): number => {
   return /^\d{16,}$/.test(tokens[key]?.word ?? '') && !auth?.quoted && /^(?:md5|sha1)$/.test(auth?.word ?? '') && tokens[key + 2] ? key : -1;
 };
 
+const shortSnmpUser = (tokens: readonly Token[]): boolean =>
+  (tokens[0]?.word === 'snmp-server' || tokens[0]?.word === 'snmpv3') && tokens[1]?.word === 'user';
+
+/** An auth passphrase named `encrypted` followed by a complete short privacy clause. */
+const encryptedAuthKey = (tokens: readonly Token[], auth: number): boolean => {
+  if (!shortSnmpUser(tokens) || tokens[auth]?.word !== 'auth' || !isAlgorithm(tokens[auth + 1]?.word ?? '') || tokens[auth + 2]?.word !== 'encrypted') return false;
+  const privacy = tokens[auth + 3];
+  const algorithm = tokens[auth + 4];
+  if (privacy?.word !== 'priv' || privacy.quoted || !algorithm || algorithm.quoted || !PRIV_ALGORITHMS.has(algorithm.word)) return false;
+  let key = auth + 5;
+  if (algorithm.word === 'aes' && !tokens[key]?.quoted && /^(?:128|192|256)$/.test(tokens[key]?.word ?? '')) key++;
+  const value = tokens[key];
+  return value !== undefined && (value.quoted || value.word !== 'access');
+};
+
+/** The EXOS or SR OS long auth operand followed by its privacy clause. */
+const longSnmpAuth = (tokens: readonly Token[], auth: number, key: number): boolean => {
+  const privacy = tokens[key + 1];
+  if (privacy?.word !== 'privacy' || privacy.quoted || !tokens[key + 2]) return false;
+  if (tokens[0]?.word === 'configure' && tokens[1]?.word === 'snmpv3' && tokens[2]?.word === 'add' && tokens[3]?.word === 'user') {
+    const afterUser = tokens[4]?.word === 'hex' && !tokens[4]?.quoted ? 6 : 5;
+    return auth === (tokens[afterUser]?.word === 'engine-id' ? afterUser + 2 : afterUser);
+  }
+  return auth === 0 || (auth === 6 && tokens[0]?.word === 'configure' && tokens[1]?.word === 'system' && tokens[2]?.word === 'security' && tokens[3]?.word === 'user' && tokens[5]?.word === 'snmp');
+};
+
+/** The first algorithm's index in the two positional SNMP user grammars. */
+const positionalSnmpAuth = (tokens: readonly Token[], first: string): number =>
+  first === 'createuser' ? (tokens[1]?.word === '-e' ? 4 : 2) : (tokens[3]?.word === 'group' ? 5 : 3);
+
 /**
  * The word at `j` starts a value of its own (`community <v>`, `auth sha <v>`, `password <v>`): it is read as
  * that value's keyword, never as the value of the word before it. `ike-key` never does: a value may be spelled
@@ -188,6 +220,7 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   scan.access = false;
   scan.policy = false;
   scan.key = false;
+  scan.sameSpellingSyntax = undefined;
   const word = tokens[i]?.word ?? '';
   const next = tokens[i + 1];
   if (!next) return -1;
@@ -297,12 +330,14 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     }
   } else if (word === 'encrypted') {
     // EXOS `create account admin NAME encrypted <v>`; not PEM armor (`-----BEGIN ENCRYPTED PRIVATE KEY-----`)
+    if (encryptedAuthKey(tokens, i + 1)) return -1;
     if (tokens.some((t) => t.word.includes('-----'))) return -1;
     from = i + 1;
   } else if (word === 'auth') {
     if (!isAlgorithm(nextWord)) return -1;
     from = i + 2;
     v3 = true;
+    if (encryptedAuthKey(tokens, i)) exact = from;
   } else if (word === 'priv' || word === 'privacy') {
     // `priv aes 128 <v>`, EXOS `privacy aes 128 hex <v>`; with no algorithm (DES) when an authentication key
     // comes before it: NX-OS `auth md5 <v> priv <v>`, EXOS `authentication md5 <v> privacy [hex] <v>`. A word
@@ -330,6 +365,7 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
       if (tokens[a]?.word === 'hash') a += 1;
       if (!isAlgorithm(tokens[a]?.word ?? '')) return -1;
       from = a + 1;
+      v3 = longSnmpAuth(tokens, i, from);
       if (isNumber(tokens[from]?.word ?? '') && from + 1 < tokens.length) from += 1;
     }
   } else if (isModeWord(word)) {
@@ -349,6 +385,8 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
     const lm = (k: number): boolean => /^-[lm]$/.test(tokens[k]?.word ?? '');
     if (isAesC(word) && !(lm(i - 2) ? isAlgorithm(tokens[i - 3]?.word ?? '') : !lm(i - 1) && isAlgorithm(tokens[i - 2]?.word ?? ''))) return -1;
     from = nextWord === '-l' || nextWord === '-m' ? i + 2 : i + 1;
+    const privacy = tokens[from + 1];
+    if (i === positionalSnmpAuth(tokens, first) && (AUTH_ALGORITHMS.has(word) || /^sha-?(?:1|224|256|384|512)$/.test(word)) && isNumber(tokens[from]?.word ?? '') && privacy && !privacy.quoted && PRIV_ALGORITHMS.has(privacy.word) && tokens[from + 2]) exact = from;
   } else if (word === 'md5' && (i === 0 || isNumber(tokens[i - 1]?.word ?? ''))) {
     // `message-digest-key 1 md5 <v>`, `authentication-key 1 md5 <v>`, SR OS MD-CLI `md5 <v>` (first word)
     from = i + 1;
@@ -412,6 +450,16 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
       v = k;
       scan.key = true;
     }
+  }
+  if (!inner && word === 'auth' && exact === from) {
+    scan.key = true;
+    const storageFlag = tokens[i - 1];
+    if (storageFlag?.word === 'encrypted' && !storageFlag.quoted) scan.sameSpellingSyntax = storageFlag;
+  }
+  if (!inner && v3 && word === 'priv' && shortSnmpUser(tokens) && tokens[v]?.word === 'priv') {
+    scan.key = true;
+    const privacy = tokens[i];
+    if (privacy && !privacy.quoted) scan.sameSpellingSyntax = privacy;
   }
   if (also < 0) {
     also = keyAfterValue(tokens, v, word, inner ? undefined : scan);
@@ -612,6 +660,8 @@ export interface ValueStart {
   earlier?: boolean;
   /** The value is a word of a line password (`LineScan.rest`): every piece of it is masked, however short or keyword-like. */
   word?: boolean;
+  /** Where the same spelling is syntax, kept at its original offset in the word projection. */
+  sameSpellingSyntax?: Token;
   /** A one-word option in the older trapsess reading, which keeps its loose tail when the value is ambiguous. */
   single?: boolean;
   /**
@@ -631,7 +681,7 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
   // `read`: the line already split by `tokenize`
   const tokens = read ?? (everyQuote ? tokenizeOpeningEveryQuote(line) : tokenize(line));
   if (tokens.length === 0) return none;
-  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], was: [], rest: false, before: -1, access: false };
+  const scan: LineScan = { tokens, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], was: [], rest: false, before: -1, access: false, sameSpellingSyntax: undefined };
   const values: ValueStart[] = [];
   /**
    * A community value (from `at` to the end of its token) that is a default name, and not the index of a
@@ -718,6 +768,7 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
         first.earlier = true;
       }
       if (scan.key && first) first.word = true;
+      if (scan.sameSpellingSyntax && first) first.sameSpellingSyntax = scan.sameSpellingSyntax;
       // The earlier reading's value (`LineScan.extra`)
       for (const m of scan.extra) if (m > v && m < tokens.length) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, now, true);
       if (scan.also < tokens.length && scan.also > v) add(tokens[scan.also]?.start ?? 0, scan.also, false, isCommunityKeyword, token.word, false);
@@ -866,6 +917,8 @@ export interface SecretSpan {
   earlier?: true;
   /** The span is a word of a line password: every piece of it is secret, however short or keyword-like. */
   word?: true;
+  /** The exact range where the credential's spelling is syntax and stays visible in the word projection. */
+  sameSpellingSyntax?: readonly [start: number, end: number];
   /**
    * The span is a word after a value, not where a value starts: a storage word in it (`cipher`, `simple`)
    * is not a secret piece of a message.
@@ -1132,6 +1185,7 @@ const readingSecrets = (line: string, { text, everyQuote }: Reading, context: Se
       const span: SecretSpan = { start, end, kind };
       if (value?.earlier) span.earlier = true;
       if (value?.word) span.word = true;
+      if (value?.sameSpellingSyntax) span.sameSpellingSyntax = [value.sameSpellingSyntax.start, value.sameSpellingSyntax.end];
       if (!value) span.later = true;
       if (lone) span.lone = true;
       spans.push(span);
@@ -1407,6 +1461,8 @@ const joinSpans = (found: readonly SecretSpan[], values: readonly SecretSpan[]):
     const span: SecretSpan = { start, end, kind };
     if (group.some((s) => s.earlier)) span.earlier = true;
     if (group.some((s) => s.word)) span.word = true;
+    const syntax = group.find((s) => s.sameSpellingSyntax && s.start === start && s.end === end)?.sameSpellingSyntax;
+    if (syntax) span.sameSpellingSyntax = syntax;
     if (group.every((s) => s.later)) span.later = true;
     if (group.some((s) => s.whole)) span.whole = true;
     if (group.some((s) => s.lone)) span.lone = true;
@@ -1650,6 +1706,8 @@ const joinOverlaps = (spans: readonly SecretSpan[]): SecretSpan[] => {
     else delete last.tail;
     if (span.earlier) last.earlier = true;
     if (span.word) last.word = true;
+    if (span.start !== last.start || span.end !== last.end) delete last.sameSpellingSyntax;
+    else if (span.sameSpellingSyntax) last.sameSpellingSyntax = span.sameSpellingSyntax;
     if (span.whole) last.whole = true;
     if (span.lone) last.lone = true;
     if (!span.later) delete last.later;

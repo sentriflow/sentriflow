@@ -145,12 +145,12 @@ export class SecretMasks {
     const text = this.#lines.source(line);
     if (text === undefined) return '';
     const context = this.#lines.lineContext(line);
-    let masked = maskSecretWordsIn(text, [context, {}]);
+    const pieces: ReadonlySet<string>[] = [];
     for (const node of this.#lines.nodesOn(line)) {
       const own = idPieces(node.id, this.pieces(node));
-      if (own.size > 0) masked = maskPieces(masked, own);
+      if (own.size > 0) pieces.push(own);
     }
-    return masked;
+    return maskSecretWordsIn(text, [context, {}], pieces);
   }
 
   /** The pieces of a source line in its context. */
