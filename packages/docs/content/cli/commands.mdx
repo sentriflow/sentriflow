@@ -721,7 +721,7 @@ The sanitised config goes to stdout, byte for byte. The report goes to stderr, s
 | Option | Description | Default |
 |--------|-------------|---------|
 | `<file>` | The config to sanitise. Use `-` to read stdin | Required |
-| `--keep-text` | Keep descriptions, remarks, comments and banners | Replaced |
+| `--keep-text` | Keep descriptions, remarks, comments and banners. A secret written inside a comment, or inside a banner form listed below, is still replaced | Replaced |
 | `-q`, `--quiet` | Do not print the report. Notices and errors still print | Report printed |
 | `-v`, `--vendor <id>` | The platform whose statements to read. It can stand before or after `sanitize` | `auto` |
 | `--allow-external` | Allow reading a file outside the current directory, as for a scan | `false` |
@@ -735,7 +735,7 @@ The sanitised config goes to stdout, byte for byte. The report goes to stderr, s
 - Host names, domain names and e-mail addresses.
 - Serial numbers named by a statement or a header.
 - PPPoE, dial-out and dynamic-DNS user names, a person's `full-name`, the values of certificate subjects and LDAP distinguished names, and call-home contact data.
-- Descriptions, remarks, comments and banners, unless you pass `--keep-text`.
+- Descriptions, remarks, comments and banners, unless you pass `--keep-text`. With `--keep-text`, a secret written inside a comment is still replaced, and so is one inside these banners: a banner block (`banner motd ^C ... ^C` and the like), a one-line `banner` statement, Junos `message` and `announcement`, VyOS `pre-login` and `post-login`, PAN-OS `login-banner`, FortiOS `set buffer`, Huawei `header ... information`, and the SR OS classic CLI's `motd text` and `pre-login-message`. Other banner statements are kept as written.
 - Long random-looking tokens that no rule named.
 
 Each value gets one placeholder in every place it appears, so the sanitised config keeps its structure. A value that stands where a secret stands is replaced even when it already looks like a placeholder (`$WINTER_2024`, `xxxx`, `<removed>`): it becomes `$SF_SECRET_N` or `<sf-secret-N>`. A line longer than 16 KiB is replaced whole.

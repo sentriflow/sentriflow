@@ -15,8 +15,7 @@ import { KEPT_COMMENT, isDirectiveComment } from './comments';
 import { isBlankAt, openXmlText, tokenValue, withStorageWord, wordBefore, xmlNameBefore } from './line-text';
 import { claimUrlCredentials, firstTokenOf } from './patterns';
 import { isForeignPlaceholder, isKeptValue, isOwnValue } from './placeholders';
-import { identityValues, isKeptCommunity, isOptionValue, notASecretSpans } from './statements';
-import type { Span } from './found';
+import { identityValues, isKeptCommunity, isOptionValue, notASecretSpans, type PolicySpan } from './statements';
 import { NO_PARENTS } from './structure';
 import type { OpaqueLine, Structure } from './structure';
 import type { SanitizeCategory } from './types';
@@ -62,8 +61,8 @@ const inlineCommentEnd = (text: string): number => {
   return -1;
 };
 
-/** A cheap test before `bannerText` splits the line. */
-const BANNER_HINT = /banner/i;
+/** A cheap test before `bannerText` splits the line (not every banner form names `banner`). */
+const BANNER_HINT = /banner|-login|message|announcement|buffer|header|motd/i;
 /** `ntp` as a word: `ntp server A key 1` names a key, it does not hold one. */
 const NTP_WORD = /(?:^|\s)ntp(?:\s|$)/i;
 
@@ -75,7 +74,7 @@ const SECRET_CATEGORIES: readonly SanitizeCategory[] = ['secret', 'snmp-communit
 /** The Junos marker `## SECRET-DATA` is never a value, whatever stands before it. */
 const isSecretDataMarker = (value: string): boolean => value === '##' || value.toUpperCase() === 'SECRET-DATA';
 
-const NO_POLICY: readonly Span[] = [];
+const NO_POLICY: readonly PolicySpan[] = [];
 
 /** One to `max` digits. */
 const isNumberUpTo = (value: string, max: number): boolean => {
@@ -201,7 +200,7 @@ export class Analyser {
   /** The value of the line before continues on this one (RouterOS `key=\`): its category. */
   #carry: SanitizeCategory | undefined;
   /** Ranges of the statement being read where a value the tables find is a policy word (`notASecretSpans`). */
-  #policy: readonly Span[] = NO_POLICY;
+  #policy: readonly PolicySpan[] = NO_POLICY;
   /** The line just analysed is a statement of its own, not a comment or the body of a block. */
   #statementLine = false;
   /** The line being analysed sits inside a section (`SecretLineContext.nested`). */
@@ -210,6 +209,8 @@ export class Analyser {
   #continuing = '';
   /** Spans of the index's reading that the statement being read claims after its other values (`#secrets`). */
   #later: SecretSpan[] = [];
+  /** How many claims of the statement just read are its own readers', before the index's spans (`#later`). */
+  #own = 0;
   /**
    * Where the value an earlier line left open, or continued onto this one (`key=\`), ends on the line being
    * read: a claim before it is that value's, not one the statement's own readers found.
@@ -340,7 +341,7 @@ export class Analyser {
       if (opaque.kind === 'hex') claims.add(0, to, 'secret', 'hex');
       else if (opaque.kind === 'text') {
         const until = opaque.until === undefined ? -1 : delimiterAt(text, opaque.until, 0);
-        if (!this.#keepText) claims.add(0, opaque.whole ? to : Math.max(this.#textEnd(until, to), this.#ownTextEnd(opaque, text, to)), 'text', 'plain');
+        this.#freeText(claims, text, opaque.whole ? to : Math.max(this.#textEnd(until, to), this.#ownTextEnd(opaque, text, to)));
         // what follows the delimiter that ends the text is a statement, read as any statement line
         // (a `^C` delimiter may stand as a raw Ctrl-C, one character)
         if (opaque.until && until >= 0 && until < to) {
@@ -352,8 +353,12 @@ export class Analyser {
     }
     if (this.#blockComment) {
       const close = text.indexOf('*/');
-      if (!this.#keepText) claims.add(0, close < 0 ? to : Math.min(close, to), 'text', 'plain');
-      if (close >= 0) this.#blockComment = false;
+      this.#freeText(claims, text, close < 0 ? to : Math.min(close, to));
+      if (close >= 0) {
+        this.#blockComment = false;
+        // what follows the close is a statement
+        this.#statementTail(claims, '', close + 2, this.#structure.parents.get(i) ?? NO_PARENTS, this.#structure.context(i).snmp === true);
+      }
       return claims;
     }
     const head = to < text.length ? text.slice(0, to) : text;
@@ -399,6 +404,19 @@ export class Analyser {
     return claims;
   }
 
+  /**
+   * Free text from `start` to `end` of the line: replaced whole, or with `keepText` kept, all but the
+   * secrets the span finder reads in it (context `{}`, a `\n`, `\r` or `\t` escape read as a blank),
+   * each replaced as a secret.
+   */
+  #freeText(claims: LineClaims, text: string, end: number, start = 0): void {
+    if (!this.#keepText) return claims.add(start, end, 'text', 'plain');
+    const kept = new LineClaims(text.slice(start, end).replace(/\\[nrt]/g, '  '));
+    this.#policy = NO_POLICY;
+    for (const span of secretSpans(kept.text, {})) this.#secret(kept, kept.text, span.start, span.end, span.kind, false);
+    for (const c of kept.list) claims.add(c.start + start, c.end + start, c.category, c.how);
+  }
+
   /** Where the text of a banner's last line ends, from where its delimiter stands (-1: not on the line). */
   #textEnd(at: number, to: number): number {
     return at < 0 ? to : Math.min(at, to);
@@ -425,10 +443,10 @@ export class Analyser {
     for (const v of values) if (v.kind === 'text') claims.add(v.start, v.end, 'text', 'plain');
     // the banner keyword may stand in the statement the text takes up: the text after it is read joined to it
     const joined = continues === '' ? text : continues + text;
-    if (!comment && !this.#keepText && BANNER_HINT.test(joined)) {
+    if (!comment && BANNER_HINT.test(joined)) {
       const banner = bannerText(joined, this.#words);
       const at = continues.length;
-      if (banner && banner.end > at) claims.add(Math.max(banner.start, at) - at, banner.end - at, 'text', 'plain');
+      if (banner && banner.end > at) this.#freeText(claims, text, banner.end - at, Math.max(banner.start, at) - at);
     }
     claimUrlCredentials(claims);
     if (comment) {
@@ -443,6 +461,7 @@ export class Analyser {
     }
     // the index's own spans, where no claim of the statement already holds all of them: a value a claim
     // takes in whole stays one value
+    this.#own = claims.list.length;
     for (const span of this.#later.splice(0)) {
       if (!claims.list.some((c) => c.start <= span.start && span.end <= c.end)) this.#secret(claims, text, span.start, span.end, span.kind, false);
     }
@@ -480,7 +499,8 @@ export class Analyser {
     }
     const end = close < 0 ? text.length : close;
     if (open.secret) claims.add(0, end, 'secret', 'plain');
-    else if (!this.#keepText) claims.add(0, end, 'text', 'plain');
+    // kept text that an earlier line left open: a line that does not close it is read as a statement below
+    else if (close >= 0 || !this.#keepText) this.#freeText(claims, text, end);
     if (close >= 0) {
       this.#open = undefined;
       const after = close + open.close.length;
@@ -509,8 +529,9 @@ export class Analyser {
   }
 
   /** Rule 2: the secret spans of a statement; on a `whole` line every token is one (ruling A2). */
-  #secrets(claims: LineClaims, text: string, snmp: boolean, whole: boolean, policy: readonly Span[]): void {
-    this.#policy = policy;
+  #secrets(claims: LineClaims, text: string, snmp: boolean, whole: boolean, policy: readonly PolicySpan[]): void {
+    // in an SNMP section a community is one, also in routing policy
+    this.#policy = snmp ? policy.filter((p) => !p.routing) : policy;
     const continues = this.#continuing;
     // Inside a section (`line vty 0 4` > `password all`) the word after `password` is the password; unknown, an
     // indented line counts as nested (`SecretLineContext.nested`)
@@ -540,7 +561,7 @@ export class Analyser {
       }
       return;
     }
-    // An XML line is read without its markup, outside a section (`SecretLineContext.markup`)
+    // A line that starts with markup is read without it, outside a section (`SecretLineContext.markup`)
     const markup = (continues.trim() === '' ? text : continues).trimStart().startsWith('<');
     const spans = this.#spans(text, markup ? { ...(snmp ? { snmp: true } : {}), ...(continues ? { continues } : {}), markup } : context);
     for (let k = 0; k < spans.length; k++) {
@@ -555,9 +576,13 @@ export class Analyser {
     // The spans of the line as the document's secret index reads it (`secretSpans`), also those of the view
     // that reads its quotes as blanks (`username a"b="c " password 0 <v>`): each that no span above meets is
     // claimed once the statement's other values are (`#statement`). They decide no key number, so a number
-    // they stand beside stays one. A line without a quote has no such view: its spans are those above.
-    if (!markup && (text.includes('"') || text.includes("'") || continues !== '')) {
-      this.#later = secretSpans(text, context).filter((span) => !spans.some((s) => s.start < span.end && span.start < s.end));
+    // they stand beside stays one. A line without a quote has no such view: its spans are those above. On a
+    // line that starts with markup in a file that is not XML, each outside a tag is claimed too: text after
+    // a tag is statement there (`<!-- x --> password <v>`); a `<` right before a value is the value's own
+    if (markup ? !this.#structure.xml : text.includes('"') || text.includes("'") || continues !== '') {
+      this.#later = secretSpans(text, context).filter(
+        (span) => !spans.some((s) => s.start < span.end && span.start < s.end) && !(markup && text.lastIndexOf('<', span.start - 2) > text.lastIndexOf('>', span.start))
+      );
     }
     // Junos marks a line that holds a secret itself: when the tables found none in it, the value before the marker is
     // one (the claim of a value an earlier line opened or continued, `#closes`, is not found in it)
@@ -593,19 +618,21 @@ export class Analyser {
     // a lone `\` continues the line: the value is on the next one
     // a placeholder of ours stays; one of another shape may be the real secret and is claimed below
     if (keyId || value === '\\' || isOwnValue(value) || isSecretDataMarker(value)) return;
-    // inside a statement that holds a policy word where the tables expect a secret
-    for (const span of this.#policy) if (start >= span.start && start < span.end) return;
-    // an option of the statement that the tables took for a value
+    const community = kind === 'community' || (kind === 'xml' && xmlNameBefore(text, start).includes('community'));
     const [from, to] = wordBefore(text, start);
+    const before = text.slice(from, to).toLowerCase();
+    // inside a statement that holds a policy word where the tables expect a secret; in routing policy only a
+    // community the tables read after another word than `community` (`term TAG-COMMUNITY from`)
+    for (const span of this.#policy) if (start >= span.start && start < span.end && (!span.routing || (community && before !== 'community'))) return;
+    // an option of the statement that the tables took for a value
     const head = this.#words(text.length > 200 ? text.slice(0, 200) : text);
-    if (isOptionValue(value, text.slice(from, to).toLowerCase(), head[0]?.word ?? '', head[1]?.word ?? '')) return;
+    if (isOptionValue(value, before, head[0]?.word ?? '', head[1]?.word ?? '')) return;
     // a structured secret keeps its scheme whatever found it (ruling A4), with its storage word
     if (!isForeignPlaceholder(value) && (kind === 'blob' || isBlobText(value))) {
       claims.add(withStorageWord(text, start, end), end, 'secret', 'blob');
       this.#heldIn(text, start, end);
       return;
     }
-    const community = kind === 'community' || (kind === 'xml' && xmlNameBefore(text, start).includes('community'));
     if (community && isKeptCommunity(value)) return;
     claims.add(start, end, community ? 'snmp-community' : 'secret', 'plain');
   }
@@ -632,7 +659,8 @@ export class Analyser {
     if (text.trimStart().startsWith('<')) {
       const element = openXmlText(text);
       if (!element) return;
-      const secret = claims.holdsAfter(element.at, SECRET_CATEGORIES) || isXmlSecretName(element.name);
+      // a secret the index's spans alone found (`#later`) leaves the element's text as it is
+      const secret = claims.list.some((c, k) => k < this.#own && c.end > element.at && SECRET_CATEGORIES.includes(c.category)) || isXmlSecretName(element.name);
       if (secret) claims.add(element.at, text.length, 'secret', 'plain');
       else if (!this.#keepText) claims.add(element.at, text.length, 'text', 'plain');
       this.#open = { close: `</${element.name}>`, secret, head: '', parents, snmp };
