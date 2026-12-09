@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import { sanitizeConfig } from '../src/index';
+import { parseXml } from '../src/parser/xmlFormat';
 import { K1, revealsIn, type CorePath } from './helpers/every-path';
 
 const sanitised = (vendorId: string, text: string, keepText: boolean): string => sanitizeConfig(text, { vendorId, keepText }).text;
@@ -174,6 +175,67 @@ describe('scoped management login banners', () => {
     check('paloalto-panos', xml(message), true, xml('Welcome &amp; monitoring password sfsecret-1'));
   });
 
+  const xmlConfig = (body: string): string => xmlStart + body + xmlEnd;
+  const xmlBanner = (body: string): string => `<motd-and-banner><message>${body}</message></motd-and-banner>`;
+
+  for (const [label, start, end] of [
+    ['comment', '<!--', '-->'],
+    ['CDATA', '<literal><![CDATA[', ']]></literal>'],
+    ['processing instruction', '<?sample', '?>'],
+  ]) {
+    test(`PAN-OS skips literal banner markup in a multiline XML ${label}`, () => {
+      const literal = xmlBanner(`password ${K1}`);
+      const duplicate = `<ordinary>${K1}</ordinary>`;
+      const maskedBody = 'Welcome &amp; monitoring password sfsecret-1';
+      for (const newline of ['\n', '\r\n']) {
+        for (const keepText of [false, true]) {
+          const masked = xmlBanner(keepText ? maskedBody : 'sftext-1');
+          const inside = xmlConfig(`${start}${newline}${literal}${newline}${end}${duplicate}`);
+          const mixed = (banner: string) => xmlConfig(`${start}${newline}${literal}${end}${banner}${duplicate}`);
+          // The real banner's secret differs from the literal one, so the duplicate must stay.
+          const actual = xmlBanner(message.replace(K1, 'example-z8w5r4k'));
+          expect(parseXml(inside).problems).toEqual([]);
+          expect(parseXml(mixed(masked)).problems).toEqual([]);
+          check('auto', inside, keepText, inside);
+          check('auto', mixed(actual), keepText, mixed(masked));
+        }
+      }
+    });
+  }
+
+  test('PAN-OS scopes real banner text after a quoted greater-than sign in a self-closing sibling', () => {
+    const config = (body: string) => xmlConfig(`<motd-and-banner><banner-footer origin="left > right"/><message>${body}</message \t ></motd-and-banner>`);
+    for (const keepText of [false, true]) {
+      const expected = config(keepText ? 'Welcome &amp; monitoring password sfsecret-1' : 'sftext-1');
+      expect(parseXml(config(message)).problems).toEqual([]);
+      expect(parseXml(expected).problems).toEqual([]);
+      check('auto', config(message), keepText, expected);
+    }
+  });
+
+  test('PAN-OS records raw banner columns from XML tags and skips attributed or nested fields', () => {
+    const body = `<motd-and-banner><banner-footer origin="left > right"/><message>${message}</message><banner-header origin="local">${header}</banner-header><other><message>${header}</message></other></motd-and-banner>`;
+    const input = [xmlStart, body, xmlEnd].join('\r\n');
+    const ranges: number[][] = [];
+    const document = parseXml(input, {
+      parent: 'motd-and-banner',
+      elements: new Set(['message', 'banner-header']),
+      add: (line, start, end) => ranges.push([line, start, end]),
+    });
+    expect(document).toEqual(parseXml(input));
+    expect(document.problems).toEqual([]);
+    expect(ranges).toEqual([[1, body.indexOf(message), body.indexOf(message) + message.length]]);
+    for (const keepText of [false, true]) {
+      check('paloalto-panos', input, keepText, input.replace(message, keepText ? 'Welcome &amp; monitoring password sfsecret-1' : 'sftext-1'));
+    }
+  });
+
+  test('PAN-OS skips banner text followed by a malformed closing tag', () => {
+    const malformed = xmlConfig(`<motd-and-banner><message>${message}</message junk></motd-and-banner>`);
+    expect(parseXml(malformed).problems).toHaveLength(2);
+    for (const keepText of [false, true]) check('paloalto-panos', malformed, keepText, malformed);
+  });
+
   const md = (text: string, newline: string): string => [
     '# TiMOS-B-26.3.R1 both/x86_64 Nokia 7750 SR-1',
     'configure {',
@@ -224,6 +286,19 @@ describe('scoped management login banners', () => {
       { line: 0, start: 86, end: 96, category: 'secret' },
       { line: 0, start: 181, end: 191, category: 'secret' },
     ]);
+  });
+
+  test('SR OS retains prior masking of data after an ambiguously quoted inline banner', () => {
+    const operand = 'example-z8w5r4k';
+    const prefix = String.raw`configure { system { login-control { motd { text "Reminder \"one\" password `;
+    const input = (tail: string) => `${prefix}${K1}" } ${tail} } } }`;
+    const description = `idle-timeout 30 } security { management-access-filter { description "${operand}" }`;
+    const oldDescription = 'sfsecret-2 sfsecret-3 } sfsecret-4 { sfsecret-5 { sfsecret-6 "sfsecret-7" }';
+    check('nokia-sros', input(description), true, input(oldDescription).replace(K1, 'sfsecret-1'));
+    check('nokia-sros', input(description), false, input(oldDescription.replace('sfsecret-7', 'sftext-1')).replace(K1, 'sfsecret-1'));
+    for (const keepText of [false, true]) {
+      check('nokia-sros', input(`foo "${operand}"`), keepText, input('sfsecret-2 "sfsecret-3"').replace(K1, 'sfsecret-1'));
+    }
   });
 
   test('SR OS keeps the existing reading of an unterminated banner', () => {

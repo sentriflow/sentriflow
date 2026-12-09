@@ -13,6 +13,7 @@ import { bannerText, closingQuoteAt, delimiterAt } from '../parser/freeText';
 import { LineClaims } from './claims';
 import type { Claim, How } from './claims';
 import { KEPT_COMMENT, isDirectiveComment } from './comments';
+import type { Span } from './found';
 import { isBlankAt, openXmlText, tokenValue, withStorageWord, wordBefore, xmlNameBefore } from './line-text';
 import { claimUrlCredentials, firstTokenOf } from './patterns';
 import { isForeignPlaceholder, isKeptValue, isOwnValue } from './placeholders';
@@ -394,6 +395,7 @@ export class Analyser {
 
   #analyse(i: number, text: string): LineClaims {
     const claims = new LineClaims(text);
+    const xmlBanners = this.#structure.xmlBanners?.get(i);
     this.#closes = 0;
     if (this.#carry) {
       // the first word continues the value of the line before
@@ -445,7 +447,7 @@ export class Analyser {
         // (a `^C` delimiter may stand as a raw Ctrl-C, one character)
         if (opaque.until && until >= 0 && until < to) {
           const after = until + (text.startsWith(opaque.until, until) ? opaque.until.length : 1);
-          this.#statementTail(claims, '', after, this.#structure.parents.get(i) ?? NO_PARENTS, this.#structure.context(i).snmp === true);
+          this.#statementTail(claims, '', after, this.#structure.parents.get(i) ?? NO_PARENTS, this.#structure.context(i).snmp === true, xmlBanners);
         }
       }
       return claims;
@@ -456,7 +458,7 @@ export class Analyser {
       if (close >= 0) {
         this.#blockComment = false;
         // what follows the close is a statement
-        this.#statementTail(claims, '', close + 2, this.#structure.parents.get(i) ?? NO_PARENTS, this.#structure.context(i).snmp === true);
+        this.#statementTail(claims, '', close + 2, this.#structure.parents.get(i) ?? NO_PARENTS, this.#structure.context(i).snmp === true, xmlBanners);
       }
       return claims;
     }
@@ -464,7 +466,7 @@ export class Analyser {
     const parents = this.#structure.parents.get(i) ?? NO_PARENTS;
     const scope = this.#structure.context(i);
     this.#nested = scope.nested === true;
-    if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true)) {
+    if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true, xmlBanners)) {
       // a line the index reads as all part of a secret value gives up every word, also after the value's
       // close: each word no claim has touched that holds a letter or a digit (the close and a `;` stay)
       for (const token of scope.whole ? this.#words(head) : []) {
@@ -484,9 +486,9 @@ export class Analyser {
     if (tail >= 0) {
       // the comment ends at its close; what follows it on the line is a statement and is read as one
       const note = new LineClaims(head.slice(0, tail));
-      this.#statement(note, note.text, parents, scope.snmp === true, false, true);
+      this.#statement(note, note.text, parents, scope.snmp === true, false, true, '', xmlBanners);
       for (const c of note.list) claims.add(c.start, c.end, c.category, c.how);
-      this.#statementTail(claims, '', tail, parents, scope.snmp === true);
+      this.#statementTail(claims, '', tail, parents, scope.snmp === true, xmlBanners);
       this.#statementLine = true;
       return claims;
     }
@@ -494,7 +496,7 @@ export class Analyser {
     // to a value can split the secret itself, so keep the whole-line reading in that case.
     const previous = this.#texts[i - 1] ?? '';
     const wrapped = scope.whole && this.#vendorId === 'mikrotik-routeros' && /[ \t]\\$/.test(previous) && openQuoteAt(previous) < 0 && /^\s*[a-z][\w-]*=/i.test(head);
-    this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true && !wrapped, comment);
+    this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true && !wrapped, comment, '', xmlBanners);
     if (comment) {
       if (head.trimStart().startsWith('/*') && !head.includes('*/') && this.#lastCommentClose > i) this.#blockComment = true;
       return claims;
@@ -548,10 +550,10 @@ export class Analyser {
    * first (it is replaced whole, so a secret inside it needs no claim of its own), then URL
    * credentials, secrets, identity. `continues`: the statement the text takes up (`#statementTail`).
    */
-  #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean, continues = ''): void {
+  #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean, continues = '', xmlBanners?: readonly Span[]): void {
     this.#continuing = continues;
     this.#parents = parents;
-    const values = identityValues(text, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues });
+    const values = identityValues(text, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues, xmlBanners });
     // After a split value, a whole setting wins over the text inside it. Otherwise a comment
     // produces two adjacent placeholders that look like a new secret on the next pass.
     const split = whole && this.#closes > 0 && (!this.#vendorId || this.#vendorId === 'mikrotik-routeros') && text.includes('=');
@@ -603,14 +605,15 @@ export class Analyser {
    * before a value that an earlier line left open, '' for none): the readers read the rest after `head`
    * (`SecretLineContext.continues`), and what they find in the rest is claimed.
    */
-  #statementTail(claims: LineClaims, head: string, at: number, parents: readonly string[], snmp: boolean): void {
+  #statementTail(claims: LineClaims, head: string, at: number, parents: readonly string[], snmp: boolean, xmlBanners?: readonly Span[]): void {
     const rest = claims.text.slice(at);
     if (rest.trim() === '') return;
     const tail = new LineClaims(rest);
     // the rest is read on its own claims: none of them is a value an earlier line opened
     const closes = this.#closes;
     this.#closes = 0;
-    this.#statement(tail, rest, parents, snmp, false, false, head);
+    const banners = xmlBanners?.filter((span) => span.start >= at).map(({ start, end }) => ({ start: start - at, end: end - at }));
+    this.#statement(tail, rest, parents, snmp, false, false, head, banners);
     this.#closes = closes;
     this.#continuing = '';
     for (const c of tail.list) claims.add(c.start + at, c.end + at, c.category, c.how);
@@ -622,7 +625,7 @@ export class Analyser {
    * line is also read as a statement (fail safe), and what follows the close is the rest of the
    * statement that opened the value. False when the line is not part of the value after all.
    */
-  #inOpenValue(claims: LineClaims, open: OpenValue, text: string, parents: readonly string[], snmp: boolean): boolean {
+  #inOpenValue(claims: LineClaims, open: OpenValue, text: string, parents: readonly string[], snmp: boolean, xmlBanners?: readonly Span[]): boolean {
     const close = this.#closeOf(open.close, text, 0);
     if (close < 0 && open.close !== '"' && text.includes('<')) {
       this.#open = undefined; // other markup before the closing tag: not this element's text
@@ -638,13 +641,13 @@ export class Analyser {
       // a quote left open after the close: this quote opened a value of the line's own statement
       // (`snmp-server location "DC1"` after a stray quote), so the line is read whole below
       if (open.close !== '"' || quotesIn(text.slice(after)) % 2 === 0) {
-        this.#statementTail(claims, open.close === '"' ? open.head : '', after, open.parents, open.snmp);
+        this.#statementTail(claims, open.close === '"' ? open.head : '', after, open.parents, open.snmp, xmlBanners);
         this.#continues(claims, text, open.snmp);
         return true;
       }
     }
     this.#closes = Math.max(this.#closes, end);
-    this.#statement(claims, text, parents, snmp, false, isComment(text));
+    this.#statement(claims, text, parents, snmp, false, isComment(text), '', xmlBanners);
     if (close < 0) this.#keepBackslash(claims, text);
     return true;
   }
