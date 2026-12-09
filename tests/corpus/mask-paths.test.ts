@@ -106,7 +106,7 @@ describe('the differential', () => {
     const sanitised = await maskPaths(ROOT, throwing, { files: FIXTURES }, ['Z0', 'Z1']);
     expect(sanitised.counts.Z0.errors).toBeGreaterThan(0);
     expect(maskPathsFails(sanitised.counts, ['Z0', 'Z1'], sanitised.files)).toBe(true);
-    const silent: PathEngine = { ...real, secretMask: { ...real.secretMask, lineSecretContexts: () => new Map() } };
+    const silent: PathEngine = { ...real, lineContexts: () => new Map() };
     const lines = await maskPaths(ROOT, silent, { files: FIXTURES }, ['T']);
     expect(lines.counts.T.errors).toBeGreaterThan(0);
     const planted = await plantedReveals(throwing, plantedCases(19, 26), ['Z0', 'T'], []);

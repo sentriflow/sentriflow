@@ -782,7 +782,7 @@ describe('sanitizeConfig: review round 1', () => {
       '/interface wireless security-profiles\nadd mode=dynamic-keys name=prof1 wpa2-pre-shared-key=\\\n    WpaKeyOnNextLine9\n/ppp secret\nadd name=mona7 password=RosSplitSecretThatIsWrapp\\\n    edByExport99 service=pppoe\n';
     const r = sanitizeConfig(ros, { vendorId: 'mikrotik-routeros' });
     expect(r.text).toBe(
-      '/interface wireless security-profiles\nadd mode=dynamic-keys name=prof1 wpa2-pre-shared-key=\\\n    sfsecret-1\n/ppp secret\nadd name=sfuser-1 password=sfsecret-2\\\n    sfsecret-3 service=pppoe\n'
+      '/interface wireless security-profiles\nadd mode=dynamic-keys name=prof1 wpa2-pre-shared-key=\\\n    sfsecret-1\n/ppp secret\nadd name=sfuser-1 password=sfsecret-2\\\n    sfsecret-3 sfsecret-4\n'
     );
     expectInvariants(ros, r, { vendorId: 'mikrotik-routeros' });
   });

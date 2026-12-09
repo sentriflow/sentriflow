@@ -8,8 +8,8 @@
  *
  * The paths, each one way a secret leaves the engine:
  *   T   `maskSecretText` of every source line (split at `\n`, a trailing `\r` dropped), in the context the engine's
- *       tree gives the line (SNMP section, nested, all part of another secret's value); a line no node starts
- *       on is read with no context
+ *       secret index gives the line (`Engine.lineContexts`: SNMP section, nested, all part of another secret's
+ *       value); a line no node starts on is read with no context
  *   W   `maskSecretWords` of the same lines
  *   S   the same lines with the spans of `secretSpans` masked
  *   O   the same lines masked from `secretValueOffset` to their end
@@ -56,7 +56,7 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 import vm from 'vm';
 import type { ConfigDocument, ConfigNode, IRule, RuleResult } from '@sentriflow/core';
-import { REPO_ROOT, corpusFiles, fixtureFiles, loadEngine, parseFile, type CorpusFile, type Engine } from './full-results';
+import { REPO_ROOT, corpusFiles, fixtureFiles, hasLineContext, loadEngine, parseFile, type CorpusFile, type Engine } from './full-results';
 import { textLines, PIECE_SEPARATORS } from './invariants';
 import { classify, type MaskClass, type MaskDifference } from './mask-diff';
 import { MASK_FAMILIES, differentialCases, hasWord, plantedCases, type MaskFamily, type PlantedCase } from './mask-cases';
@@ -216,7 +216,7 @@ type Finding = { ruleId: string; message: string; loc?: { startLine: number } };
 interface FileOutputs {
   /** Per 0-based source line, every line of the text. */
   lines: Map<number, LineOutputs>;
-  /** How many lines the engine's context walk gave: none means the walk read nothing. */
+  /** How many lines the engine's secret index gave a context (a line a node starts on): none means the walk read nothing. */
   walked: number;
   results: RuleResult[];
   /** Per sanitiser mode, the output lines; null when it threw. */
@@ -338,15 +338,11 @@ async function fileOutputs(
   const parsed = parseFile(engine, file.vendor, file.text);
   const out: FileOutputs = { lines: new Map(), walked: 0, results: [], Z0: null, Z1: null, F: new Map(), sarif: '', sarifFailed: false };
   if (paths.has('T') || paths.has('W') || paths.has('S') || paths.has('O')) {
-    const contexts = engine.secretMask.lineSecretContexts(parsed.ast);
-    const nested = engine.secretMask.nestedSecretLines(parsed.ast);
-    out.walked = contexts.size;
+    const contexts = engine.lineContexts(parsed.ast, file.text, file.vendor);
+    for (const context of contexts.values()) if (hasLineContext(context)) out.walked++;
     textLines(file.text).forEach((line, index) => {
-      const scope = contexts.get(index);
-      // a line that is all part of another secret's value (below a bare secret keyword) is read as one;
-      // a line no node starts on has no context
-      const context = scope ? { snmp: scope.snmp, nested: nested.has(index), ...(scope.whole ? { whole: true } : {}) } : {};
-      out.lines.set(index, lineOutputs(engine, line, context));
+      // a line that is all part of another secret's value (below a bare secret keyword) is read as one
+      out.lines.set(index, lineOutputs(engine, line, contexts.get(index) ?? {}));
     });
   }
   if ((paths.has('M') || paths.has('N') || paths.has('F')) && !parsed.crashed) {

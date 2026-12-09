@@ -6,16 +6,14 @@
 
 import { describe, expect, test } from 'bun:test';
 import * as core from '../src';
-import { SchemaAwareParser, getVendor, maskSecretWords } from '../src';
+import { maskSecretWords } from '../src';
 import type { SecretLineContext } from '../src';
 import { tokenize } from '../src/engine/secrets/tokens';
 import { secretSpans } from '../src/engine/secrets/spans';
-import { lineSecretContexts } from '../src/engine/secrets/contexts';
 import { SECRET_LINES } from './helpers/secret-lines';
+import { lineContextsOf, parsedDocument } from './helpers/every-path';
 
 const cut = (line: string, ctx?: SecretLineContext) => secretSpans(line, ctx).map((s) => `${s.kind}:${line.slice(s.start, s.end)}`);
-
-const parse = (vendor: string, text: string) => new SchemaAwareParser({ vendor: getVendor(vendor) }).parse(text);
 
 /** 0-based index of the first line that holds `needle`. */
 const lineOf = (text: string, needle: string): number => text.split('\n').findIndex((l) => l.includes(needle));
@@ -157,16 +155,19 @@ describe('secretSpans', () => {
   });
 });
 
-describe('lineSecretContexts', () => {
+describe('line contexts from the secret index', () => {
+  /** Whether each source line of `text` read as `vendor` sits in an SNMP section and is all part of a secret value, from the index. */
+  const contextsOf = (vendor: string, text: string): Map<number, { snmp: boolean; whole: boolean }> =>
+    new Map([...lineContextsOf(parsedDocument(vendor, text))].map(([line, c]) => [line, { snmp: c.snmp === true, whole: c.whole === true }]));
+
   test('contexts come from the AST', () => {
     // Junos brace form: `snmp { community lab-ro { authorization read-only; } }`
-    const nodes = new SchemaAwareParser({ vendor: getVendor('juniper-junos') }).parse(JUNOS_SNMP);
-    expect(lineSecretContexts(nodes).get(lineOf(JUNOS_SNMP, 'community lab-ro'))).toEqual({ snmp: true, whole: false });
+    expect(contextsOf('juniper-junos', JUNOS_SNMP).get(lineOf(JUNOS_SNMP, 'community lab-ro'))).toEqual({ snmp: true, whole: false });
   });
 
   test('a value below a bare secret keyword is a whole line', () => {
     const text = 'system {\n    radius-server {\n        10.1.1.1 {\n            secret {\n                "$9$abcdefgh";\n            }\n        }\n    }\n}\n';
-    const contexts = lineSecretContexts(parse('juniper-junos', text));
+    const contexts = contextsOf('juniper-junos', text);
     expect(contexts.get(lineOf(text, '"$9$abcdefgh"'))).toEqual({ snmp: false, whole: true });
     expect(contexts.get(lineOf(text, 'secret {'))).toEqual({ snmp: false, whole: false });
   });
@@ -174,13 +175,13 @@ describe('lineSecretContexts', () => {
   test('nodes sharing a line: snmp if any is, whole only if all are', () => {
     // One line: `community lab-ro` holds the value, its child cut from the same line is `whole`
     const text = 'snmp { community lab-ro { authorization read-only; } }\n';
-    const contexts = lineSecretContexts(parse('juniper-junos', text));
+    const contexts = contextsOf('juniper-junos', text);
     expect(contexts.get(0)).toEqual({ snmp: true, whole: false });
   });
 
   test('SNMP by the line\'s own words, not by its neighbours', () => {
     const text = 'hostname R1\nsnmp-server community S3cretComm RO\n';
-    const contexts = lineSecretContexts(parse('cisco-ios', text));
+    const contexts = contextsOf('cisco-ios', text);
     expect(contexts.get(0)).toEqual({ snmp: false, whole: false });
     expect(contexts.get(1)).toEqual({ snmp: true, whole: false });
   });

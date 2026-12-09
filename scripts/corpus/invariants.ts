@@ -10,8 +10,8 @@
  * - coverage: every statement line (not blank, not a comment, not a block ender) has a node that starts on
  *   it or a childless node over several lines around it, in the layouts read line by line where they stand
  *   (`indent`, `brace`); a line the parser shortened (`LINE_TOO_LONG`) is left out (`lineCoverage`).
- * - masking: on every line a node starts on, with that line's context from the tree, the three masking
- *   outputs agree: `maskSecretWords` shows nothing of a span beyond the documented allowances
+ * - masking: on every line the secret index gives a context (every line a node starts on), in that
+ *   context, the three masking outputs agree: `maskSecretWords` shows nothing of a span beyond the documented allowances
  *   (`wordsMayShow`) and hides nothing outside the spans, and `maskSecretText` masks from the first span's
  *   start, to the end of the line when the line holds a keyword's value; the differences the outputs have by design are listed at
  *   `maskingDisagreements`.
@@ -39,6 +39,7 @@ import {
   currentSecretMask as secretMask,
   fileResults,
   fixtureFiles,
+  hasLineContext,
   loadEngine,
   parseFile,
   type CorpusFile,
@@ -367,8 +368,6 @@ export const shownPieces = (text: string, mask: string): Map<string, number> => 
   return counts;
 };
 
-type Context = { snmp: boolean; nested: boolean };
-
 /** Pieces the word masker never takes for a secret: words that are not values, and placeholders a sanitiser leaves. */
 const NEVER_SECRET: ReadonlySet<string> = new Set(['key', 'community', 'passphrase', 'auth', 'priv', 'redacted', 'removed', 'hidden', 'sanitized', 'sanitised']);
 /** A word that names a secret: the word masker reads it as a keyword, not as a value. */
@@ -409,9 +408,9 @@ const expectedWords = (line: string, spans: ReadonlyArray<{ start: number; end: 
 };
 
 /**
- * The disagreements of the three masking outputs on every line a node starts on, each line with the
- * context the engine's own walk gives it (`lineSecretContexts`, and the nested flag of `nestedSecretLines`).
- * `lines` are the source lines (`textLines`); `masker` is the secret masker checked, by default this
+ * The disagreements of the three masking outputs on every line the engine's secret index gives a context
+ * (`contexts`, from `Engine.lineContexts`; `hasLineContext`: every line a node starts on), each line in that
+ * context. `lines` are the source lines (`textLines`); `masker` is the secret masker checked, by default this
  * repository's.
  *
  * `maskSecretWords` (W) must show no piece, or part of a piece, that the spans of `secretSpans` (S) hide,
@@ -426,24 +425,23 @@ const expectedWords = (line: string, spans: ReadonlyArray<{ start: number; end: 
  * - A blob, URL password or XML element found outside a keyword's value is masked where it stands, so T
  *   goes on after it.
  * - T masks a quoted value whole, from its opening quote; S leaves the quotes outside the span.
+ * - On a line that is all part of another secret's value (`whole`), T masks every piece where it stands
+ *   and keeps the separators (`****;`), so it need not end in the mask (`text-not-to-end` is not asked).
  * - T fails closed: with no span it may still mask the line from some point to its end (an empty quoted
  *   value, a block opened after a bare secret keyword, armored key text, the options after a default
  *   SNMP community name, which T masks and S leaves out).
  */
 export function maskingDisagreements(
-  ast: readonly ConfigNode[],
+  contexts: ReadonlyMap<number, SecretLineContext>,
   lines: readonly string[],
   masker: SecretMaskModule = secretMask
 ): MaskingDisagreement[] {
-  const contexts = masker.lineSecretContexts(ast);
-  const nested = masker.nestedSecretLines(ast);
   const mask = masker.SECRET_MASK;
   const out: MaskingDisagreement[] = [];
   for (const index of [...contexts.keys()].sort((a, b) => a - b)) {
     const line = lines[index];
-    const scope = contexts.get(index);
-    if (line === undefined || !scope) continue;
-    const context: Context = { snmp: scope.snmp, nested: nested.has(index) };
+    const context = contexts.get(index);
+    if (line === undefined || !context || !hasLineContext(context)) continue;
     const spans = masker.secretSpans(line, context);
     const report = (shape: MaskingShape): void => {
       out.push({ line: index, shape });
@@ -482,7 +480,9 @@ export function maskingDisagreements(
     // a line whose secrets are all URL passwords and XML elements holds no keyword's value: T masks each where it
     // stands, and the value offset, which covers every secret, starts at the first
     const found = spans.every((s) => s.kind === 'url-password' || s.kind === 'xml');
-    if (!found && masker.secretValueOffset(line, context) >= 0 && !masked.endsWith(mask)) report('text-not-to-end');
+    // a line that is all part of another secret's value: T masks every piece where it stands and keeps the
+    // separators (`****;`), so it need not end in the mask; the checks above still read every piece
+    if (!found && context.whole !== true && masker.secretValueOffset(line, context) >= 0 && !masked.endsWith(mask)) report('text-not-to-end');
   }
   return out;
 }
@@ -491,8 +491,8 @@ export function maskingDisagreements(
  * `maskingDisagreements` as lines, `<1-based line> <shape>`: empty when the three outputs agree.
  * `masker` defaults to this repository's secret masker.
  */
-export function maskingAgreement(ast: readonly ConfigNode[], lines: readonly string[], masker: SecretMaskModule = secretMask): string[] {
-  return maskingDisagreements(ast, lines, masker).map((d) => `${d.line + 1} ${d.shape}`);
+export function maskingAgreement(contexts: ReadonlyMap<number, SecretLineContext>, lines: readonly string[], masker: SecretMaskModule = secretMask): string[] {
+  return maskingDisagreements(contexts, lines, masker).map((d) => `${d.line + 1} ${d.shape}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -614,8 +614,9 @@ export function checkFile(engine: Engine, file: CorpusFile, checks: ReadonlySet<
     }
   }
   if (checks.has('masking')) {
-    counts.maskingLines += engine.secretMask.lineSecretContexts(parsed.ast).size;
-    for (const d of maskingDisagreements(parsed.ast, textLines(file.text), engine.secretMask)) {
+    const contexts = engine.lineContexts(parsed.ast, file.text, file.vendor);
+    for (const context of contexts.values()) if (hasLineContext(context)) counts.maskingLines++;
+    for (const d of maskingDisagreements(contexts, textLines(file.text), engine.secretMask)) {
       if (excepted('masking', d.shape)) counts.disagreementsExcepted++;
       else {
         counts.disagreements++;

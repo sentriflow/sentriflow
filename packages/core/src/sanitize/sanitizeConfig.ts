@@ -10,6 +10,7 @@ import { SchemaAwareParser } from '../parser/SchemaAwareParser';
 import { ConfigDocument } from '../engine/document';
 import type { VendorSchema } from '../parser/VendorSchema';
 import { defaultVendor, detectVendorWithConfidence, getVendor, isValidVendor } from '../parser/vendors';
+import { ONE_LINE_QUOTES } from '../engine/secrets/contexts';
 import { hasQuoteInWord } from '../engine/secrets/tokens';
 import { EVERY_QUOTE_READING, LEXER_READING } from '../engine/secrets/spans';
 import { Analyser, joinAnalyses } from './analyse';
@@ -44,9 +45,6 @@ export interface SanitizeResult {
   spans: SanitizedSpan[];
   report: SanitizeReport;
 }
-
-/** Platforms whose quoted values never run over several lines (their banners are the parser's free-text blocks). */
-const ONE_LINE_QUOTES: ReadonlySet<string> = new Set(['arista-eos', 'aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc', 'cisco-ios', 'cisco-nxos', 'cumulus-linux']);
 
 const BOM = '\uFEFF';
 
@@ -112,7 +110,7 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
       const parser = new SchemaAwareParser({ vendor });
       const joined = texts.join('\n');
       const roots = parser.parse(joined);
-      const doc = ConfigDocument.from({ roots, text: joined, vendor, inputFormat: parser.getInputFormat() });
+      const doc = ConfigDocument.from({ roots, text: joined, vendor, inputFormat: parser.getInputFormat(), inactive: parser.getInactive() });
       structure = readStructure(doc, texts, doc.inputFormat === 'set' || doc.inputFormat === 'flat');
     } catch {
       structure = emptyStructure();

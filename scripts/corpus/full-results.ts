@@ -41,7 +41,7 @@ import { createHash } from 'crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { Glob } from 'bun';
-import type { ConfigNode, IRule } from '@sentriflow/core';
+import type { ConfigNode, IRule, SecretLineContext } from '@sentriflow/core';
 import * as contextsModule from '../../packages/core/src/engine/secrets/contexts';
 import * as projectModule from '../../packages/core/src/engine/secrets/project';
 import * as resultsModule from '../../packages/core/src/engine/secrets/results';
@@ -70,6 +70,12 @@ export interface Engine {
   root: string;
   core: CoreModule;
   secretMask: SecretMaskModule;
+  /**
+   * The secret context of every source line of a parsed file (split at `\n`), by its 0-based line number, as
+   * the checkout's secret index reads it (`SecretIndex.lineContext`): `{}` for a line no node starts on.
+   * Throws `FullResultsError` for a checkout without a secret index.
+   */
+  lineContexts: (ast: readonly ConfigNode[], text: string, vendor: string) => ReadonlyMap<number, SecretLineContext>;
   /** Vendor id -> every rule defined in rules-default that applies to it, as scripts/corpus/rules.ts builds it. */
   rulesByVendor: Map<string, IRule[]>;
 }
@@ -90,9 +96,10 @@ const isRule = (v: unknown): v is IRule =>
 const engines = new Map<string, Promise<Engine>>();
 
 /**
- * Loads the engine of the checkout at `root` by dynamic import: its core, its secret masker, and the rule
- * set of every vendor, built as scripts/corpus/rules.ts builds it (every rule defined under
- * rules-default/src, shipped or not; NX-OS also runs the IOS rules). Loaded once per root.
+ * Loads the engine of the checkout at `root` by dynamic import: its core, its secret masker, its line
+ * contexts (`lineContextsOf`), and the rule set of every vendor, built as scripts/corpus/rules.ts builds it
+ * (every rule defined under rules-default/src, shipped or not; NX-OS also runs the IOS rules). Loaded once
+ * per root.
  */
 export function loadEngine(root: string = REPO_ROOT): Promise<Engine> {
   const at = resolve(root);
@@ -124,6 +131,41 @@ export const currentSecretMask: SecretMaskModule = Object.assign(
   projectModule,
   resultsModule
 ) as SecretMaskModule;
+
+/**
+ * Whether the secret index gave a line a context: every line a node starts on has one (`nested` at least);
+ * a line no node starts on reads `{}`.
+ */
+export const hasLineContext = (context: SecretLineContext): boolean => Object.keys(context).length > 0;
+
+/** The deactivated statements of each tree `parseFile` returned, for a checkout whose parser keeps them (`getInactive`). */
+const inactiveOf = new WeakMap<readonly ConfigNode[], readonly ConfigNode[]>();
+
+/**
+ * The line contexts of the checkout whose core is `core` (`Engine.lineContexts`): each file is made a
+ * document as a scan makes it (its tree, text, vendor, the layout `detectInputFormat` chooses and, for a tree
+ * `parseFile` returned, the deactivated statements its parser kept), and every
+ * source line is read from that document's secret index. A checkout without `SecretIndex` has no index to
+ * read, so asking it for line contexts throws `FullResultsError`.
+ */
+export function lineContextsOf(core: CoreModule, root: string): Engine['lineContexts'] {
+  const loaded: Partial<Pick<CoreModule, 'SecretIndex' | 'ConfigDocument' | 'detectInputFormat'>> = core;
+  const { SecretIndex, ConfigDocument, detectInputFormat } = loaded;
+  if (SecretIndex === undefined || ConfigDocument === undefined || detectInputFormat === undefined) {
+    return () => {
+      throw new FullResultsError(`${root} has no secret index (SecretIndex); its line contexts cannot be read`);
+    };
+  }
+  return (ast, text, vendor) => {
+    const schema = core.getVendor(vendor);
+    const doc = ConfigDocument.from({ roots: [...ast], text, vendor: schema, inputFormat: detectInputFormat(schema, text), inactive: inactiveOf.get(ast) });
+    const index = SecretIndex.of(doc);
+    const out = new Map<number, SecretLineContext>();
+    const count = text.split('\n').length;
+    for (let i = 0; i < count; i++) out.set(doc.startLine + i, index.lineContext(doc.startLine + i));
+    return out;
+  };
+}
 
 async function importEngine(root: string): Promise<Engine> {
   const coreIndex = join(root, 'packages', 'core', 'src', 'index.ts');
@@ -162,7 +204,7 @@ async function importEngine(root: string): Promise<Engine> {
     }
     rulesByVendor.set(vendor, list);
   }
-  return { root, core, secretMask, rulesByVendor };
+  return { root, core, secretMask, lineContexts: lineContextsOf(core, root), rulesByVendor };
 }
 
 // ---------------------------------------------------------------------------
@@ -262,6 +304,9 @@ export function parseFile(engine: Engine, vendor: string, text: string): Parsed 
   const parser = new engine.core.SchemaAwareParser({ vendor: engine.core.getVendor(vendor) });
   try {
     const ast = parser.parse(text);
+    const kept: Partial<Pick<typeof parser, 'getInactive'>> = parser;
+    const inactive = kept.getInactive?.();
+    if (inactive) inactiveOf.set(ast, inactive);
     const warnings = parser.getWarnings().map((w) => ({ code: w.code, lines: [...w.lines] }));
     return { ast, inputFormat: parser.getInputFormat() ?? '', warnings, crashed: null };
   } catch (err) {
