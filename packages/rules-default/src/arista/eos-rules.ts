@@ -161,7 +161,7 @@ export const LoggingRequired: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure logging host: logging host <ip-address>',
+    remediation: 'Configure "logging host <ip-address>" and enable "logging on".',
   },
   scope: 'config',
   check: judgeOnce((statements, anchor, context: Context) => {
@@ -174,6 +174,16 @@ export const LoggingRequired: IRule = {
         'warning',
         'No remote logging host is configured ("logging host" or "logging vrf <name> host"): EOS sends its syslog messages to no remote host. Centralized logging is recommended.', context
       );
+    }
+    // EOS treats both "no" and "default" as disabling system logging.
+    // https://www.arista.com/en/um-eos/eos-system-event-logging
+    // In flat input the parser can place an unindented toggle under the host.
+    const doc = docOf(context);
+    const last = doc.statements().findLast((line) =>
+      /^(?:(?:no|default) )?logging on$/i.test(line.id) && (doc.isTopLevel(line) || doc.uncertainTopLevel(line))
+    );
+    if (last?.params.length === 3) {
+      return failResult('ARI-SYS-003', last, 'System logging is disabled. Enable it with "logging on".', 'warning', context);
     }
     return passResult('ARI-SYS-003', first, 'Logging host is configured.', context);
   }),

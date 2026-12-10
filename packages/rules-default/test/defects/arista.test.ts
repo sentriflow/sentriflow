@@ -36,6 +36,7 @@ const MSG = {
     logAbsent:
         'No remote logging host is configured ("logging host" or "logging vrf <name> host"): EOS sends its syslog messages to no remote host. Centralized logging is recommended.',
     logPass: 'Logging host is configured.',
+    logDisabled: 'System logging is disabled. Enable it with "logging on".',
     bannerAbsent:
         'No login or MOTD banner is configured: EOS shows none unless "banner login" or "banner motd" is set. Consider adding a legal warning banner.',
     bannerPass: 'Banner is configured.',
@@ -99,6 +100,55 @@ const absenceCases: DefectCase[] = [
     // ARI-SYS-003: log host
     { rule: 'ARI-SYS-003', vendor: 'arista', name: 'no-logging', config: NO_LOGGING, expect: absent('warning', MSG.logAbsent) },
     { rule: 'ARI-SYS-003', vendor: 'arista', name: 'vrf host', config: 'hostname sw1\nlogging vrf MGMT host 192.0.2.10\n', expect: passes(MSG.logPass) },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'a host followed by no logging on cannot send messages',
+        config: 'hostname sw1\nlogging host 192.0.2.10\nno logging on\n',
+        expect: present(2, MSG.logDisabled),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'the last logging toggle disables all configured hosts',
+        config: 'hostname sw1\nlogging host 192.0.2.10\nlogging on\nNO  LOGGING ON\nlogging vrf MGMT host 192.0.2.11\n',
+        expect: present(3, MSG.logDisabled),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'a disabled VRF host is reported even in a fragment',
+        config: 'no logging on\nlogging vrf MGMT host 192.0.2.10\nlogging buffered 10000\n',
+        expect: present(0, MSG.logDisabled),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'default logging on disables logging',
+        config: 'hostname sw1\nlogging host 192.0.2.10\nlogging on\ndefault logging on\n',
+        expect: present(3, MSG.logDisabled),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'logging on restores remote logging',
+        config: 'hostname sw1\nno logging on\nlogging host 192.0.2.10\nlogging on\n',
+        expect: passes(MSG.logPass),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'only a complete global logging toggle counts',
+        config: 'hostname sw1\nlogging host 192.0.2.10\nno logging on-call\n! no logging on\ninterface Ethernet1\n   no logging on\n',
+        expect: passes(MSG.logPass),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'disabled without a host still reports the missing host once',
+        config: 'hostname sw1\nno logging on\n',
+        expect: absent('warning', MSG.logAbsent),
+    },
     {
         rule: 'ARI-SYS-003',
         vendor: 'arista',
