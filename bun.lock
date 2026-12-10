@@ -17,7 +17,7 @@
     },
     "packages/cli": {
       "name": "@sentriflow/cli",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "bin": {
         "sentriflow": "dist/index.js",
       },
@@ -33,7 +33,7 @@
     },
     "packages/core": {
       "name": "@sentriflow/core",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "devDependencies": {
         "@types/node": "^20.0.0",
         "bun-types": "latest",
@@ -73,7 +73,7 @@
     },
     "packages/rules-default": {
       "name": "@sentriflow/rules-default",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "dependencies": {
         "@sentriflow/core": "workspace:*",
       },
@@ -100,7 +100,7 @@
     },
     "packages/vscode": {
       "name": "sentriflow-vscode",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "devDependencies": {
         "@sentriflow/core": "workspace:*",
         "@sentriflow/rules-default": "workspace:*",

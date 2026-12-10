@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-10
+
 ### Added
 
 - Vendor detection explanations identify the winning syntax markers and their source lines on request. Use `--explain-vendor` in the CLI or **SentriFlow: Explain Vendor Detection** in VS Code to see the evidence and any comparable alternative.
