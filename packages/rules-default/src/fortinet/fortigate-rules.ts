@@ -1522,7 +1522,7 @@ export const PrivateDataEncryptionEnabled: IRule = {
 };
 
 /**
- * FGT-MGMT-004: Password policy must be enabled and properly configured
+ * FGT-MGMT-004: Administrator password policy must be enabled and properly configured
  * Defaults: status disable, minimum-length 8, character-class minimums 0.
  */
 export const PasswordPolicyEnabled: IRule = {
@@ -1551,6 +1551,16 @@ export const PasswordPolicyEnabled: IRule = {
         node,
         false,
         'Password policy is not enabled. Enable under "config system password-policy" with "set status enable".',
+        'error'
+      );
+    }
+
+    if (getSetValue(node, 'apply-to') === 'ipsec-preshared-key') {
+      return fgtResult(
+        'FGT-MGMT-004',
+        node,
+        false,
+        'Password policy applies only to IPsec pre-shared keys. Include "admin-password" in "set apply-to" to cover administrator passwords.',
         'error'
       );
     }

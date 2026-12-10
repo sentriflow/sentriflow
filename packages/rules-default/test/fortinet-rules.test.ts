@@ -1203,6 +1203,38 @@ end`;
     expect(failuresOf(PasswordPolicyEnabled, config.replace('set status enable', 'set status enable\n    set minimum-length 12'))).toEqual([]);
   });
 
+  describe('FGT-MGMT-004: password policy scope', () => {
+    const enabledPolicy = (settings: string) => `config system password-policy
+    set status enable
+${settings}    set minimum-length 12
+    set min-upper-case-letter 1
+    set min-lower-case-letter 1
+    set min-number 1
+    set min-non-alphanumeric 1
+end`;
+
+    test('reports when a strong policy applies only to IPsec pre-shared keys', () => {
+      const config = enabledPolicy('    set apply-to ipsec-preshared-key\n');
+      expect(runRule(PasswordPolicyEnabled, config)).toMatchObject([{
+        ruleId: 'FGT-MGMT-004',
+        passed: false,
+        level: 'error',
+        nodeId: 'config system password-policy',
+        loc: { startLine: 0 },
+      }]);
+    });
+
+    test.each(['', 'admin-password', 'ipsec-preshared-key admin-password'])(
+      'passes policies with the default scope or administrator scope (%s)',
+      (scope) => {
+        const settings = scope ? `    set apply-to ${scope}\n` : '';
+        expect(runRule(PasswordPolicyEnabled, enabledPolicy(settings))).toMatchObject([
+          { passed: true, level: 'info' },
+        ]);
+      },
+    );
+  });
+
   test('FGT-MGMT-004: an empty password-policy block is disabled (default); the guest-admin policy is not this rule', () => {
     expect(failuresOf(PasswordPolicyEnabled, `config system password-policy\nend`)[0]?.level).toBe('error');
     // The guest-admin policy is not this rule: the admin policy is absent and reported once, at global.
