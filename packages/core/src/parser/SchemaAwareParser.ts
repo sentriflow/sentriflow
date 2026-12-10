@@ -32,7 +32,7 @@ import {
   blockKindOf,
   closesBraceDisplayBlock,
   configText,
-  indentedKindCounts,
+  indentedBodies,
   isBlockEnderLine,
   isCommentLine,
   isConfigLine,
@@ -152,8 +152,8 @@ interface ParsedLine extends NodeLine {
   /** A blank or comment line (IOS `!`) comes right before this line. */
   afterSeparator?: boolean;
   /**
-   * An unindented section delimiter line that ends every open block comes
-   * before this line (see VendorSchema.delimiterEndsBlocks).
+   * An unindented section delimiter comes before this statement. The schema
+   * decides whether it closes all blocks (see VendorSchema.delimiterEndsBlocks).
    */
   afterDelimiter?: boolean;
 }
@@ -631,7 +631,7 @@ export class SchemaAwareParser {
       if (
         !scan.inBlockComment &&
         !sanitizedLine.startsWith('/*') &&
-        this.isComment(sanitizedLine)
+        isCommentLine(this.vendor, sanitizedLine)
       ) {
         // A deactivated JunOS block (`inactive: syslog {`) is ignored like an
         // inactive statement, but its braces must still be matched.
@@ -778,14 +778,15 @@ export class SchemaAwareParser {
       const sanitized = sanitizeText(lines[j] ?? '');
       return (
         sanitized.length === 0 ||
-        this.isComment(sanitized) ||
+        isCommentLine(this.vendor, sanitized) ||
         /^\s*[a-z]/.test(sanitized) ||
         (!/^\s/.test(rawLines[j] ?? '') && this.getBlockStarterDepth(sanitized) >= 0)
       );
     };
     let afterSeparator = false;
     let afterDelimiter = false;
-    const delimiter = this.vendor.delimiterEndsBlocks ? this.vendor.sectionDelimiter : undefined;
+    const eos = this.vendor.id === 'arista-eos';
+    const delimiter = this.vendor.sectionDelimiter;
 
     for (let i = 0; i < lines.length; i++) {
       const originalLine = lines[i];
@@ -798,7 +799,7 @@ export class SchemaAwareParser {
       const sanitizedLine = lexed.sanitized;
 
       // Skip empty lines and comments
-      if (sanitizedLine.length === 0 || this.isComment(sanitizedLine)) {
+      if (sanitizedLine.length === 0 || isCommentLine(this.vendor, sanitizedLine)) {
         afterSeparator = true;
         if (sanitizedLine === delimiter && !/^\s/.test(originalLine)) afterDelimiter = true;
         continue;
@@ -834,7 +835,7 @@ export class SchemaAwareParser {
         endLineNumber: this.options.startLine + endIndex,
         indent,
         blockStarterDepth,
-        isBlockEnder: this.isSchemaBlockEnder(sanitizedLine),
+        isBlockEnder: isBlockEnderLine(this.vendor, sanitizedLine),
         block,
         afterSeparator,
         afterDelimiter,
@@ -876,18 +877,11 @@ export class SchemaAwareParser {
     // Keep lexical classification (including indented values that start
     // like global commands) until the rule tree is complete.
     let leaf: ConfigNode | undefined;
+    let globalProfile = true;
     // Block starter definitions with an indented body somewhere in this text,
     // read over the lines that start a statement (the text of a free-text
     // block is not configuration), each of which is a configuration line
-    const indentedKinds = new Set(
-      indentedKindCounts(
-        this.vendor,
-        lineContexts.map((line) => lines[line.lineNumber - this.options.startLine] ?? ''),
-        0,
-        lineContexts.length - 1,
-        () => true
-      ).keys()
-    );
+    const indentedKinds = indentedBodies(this.vendor, lineContexts);
     // A section without children ends at the next unindented command when the
     // text is laid out by indentation and its kind of block never has an
     // indented body here (a one-line `ntp server ...`), so its header alone is
@@ -1049,7 +1043,7 @@ export class SchemaAwareParser {
 
       // An unindented command right after an unindented section delimiter
       // (VRP `#`) is top level; block starters keep their depth
-      if (currentLine.afterDelimiter && currentLine.indent === 0 && !isBlockStarter) {
+      if (currentLine.afterDelimiter && this.vendor.delimiterEndsBlocks && currentLine.indent === 0 && !isBlockStarter) {
         parentStack.length = 0;
       }
 
@@ -1117,10 +1111,22 @@ export class SchemaAwareParser {
         }
       }
 
+      // A profile can serve one interface or the whole switch. Accept the
+      // global reading at the start, after an explicit boundary, after a
+      // dedent or after a known global setting. Other flat forms stay intact.
+      if (eos) {
+        if (isBlockStarter && !currentLine.indent && (globalProfile || currentLine.afterDelimiter) &&
+            /^ntp serve ssl profile [^\s"']+$/i.test(newNode.id)) {
+          newNode.lexicalScope = 'serving';
+        }
+        globalProfile = currentLine.indent > 0 || currentLine.isBlockEnder;
+      }
       if (currentLine.block) continue;
       if (isBlockStarter) {
-        if (isEosLeaf(currentLine.sanitized, this.vendor)) leaf = newNode;
-        else if (this.blockBody(currentLine.sanitized) === false) continue;
+        if (isEosLeaf(currentLine.sanitized, this.vendor) || newNode.lexicalScope === 'serving') {
+          leaf = newNode;
+          globalProfile = true;
+        } else if (this.blockBody(currentLine.sanitized) === false) continue;
       }
       parentStack.push(newNode);
     }
@@ -1172,13 +1178,6 @@ export class SchemaAwareParser {
     }
 
     return this.applyVirtualContext(rootNodes);
-  }
-
-  /**
-   * Checks if a line is a comment according to the vendor's comment patterns.
-   */
-  private isComment(sanitizedLine: string): boolean {
-    return isCommentLine(this.vendor, sanitizedLine);
   }
 
   /**
@@ -1266,13 +1265,6 @@ export class SchemaAwareParser {
       }
     }
     return [];
-  }
-
-  /**
-   * Checks if a sanitized line matches any of the defined BlockEnders regexes.
-   */
-  private isSchemaBlockEnder(sanitizedLine: string): boolean {
-    return isBlockEnderLine(this.vendor, sanitizedLine);
   }
 
   /**

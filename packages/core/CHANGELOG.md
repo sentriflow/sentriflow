@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Parse unindented Arista EOS `ip routing vrf` commands at the global scope while preserving configuration masking.
 - Parse supported Arista EOS `snmp-server` settings at the global scope and preserve masking in filtered trees and excerpts.
 - Keep global Arista EOS NTP settings from taking the next command as a child in flattened configurations.
+- Recognise a global EOS `ntp serve ssl profile` setting when its scope is clear. Preserve masking for values quoted in findings on that setting.
 
 ## [0.21.0] - 2026-12-10
 

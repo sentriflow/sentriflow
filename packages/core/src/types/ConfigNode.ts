@@ -122,8 +122,9 @@ export interface ConfigNode {
      * A line offset from the child to its original header preserves masking
      * scope even when the tree is copied, sliced or shifted by an edit.
      * A possible child keeps the conservative reading of a loose statement.
+     * A global serving profile owns lexical children only when its scope is clear.
      */
-    lexicalScope?: number | 'possible';
+    lexicalScope?: number | 'possible' | 'serving';
 
     /**
      * The last line (numbered as `loc` numbers lines) of a statement the

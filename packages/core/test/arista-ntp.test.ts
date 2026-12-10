@@ -52,6 +52,85 @@ describe('Arista NTP settings', () => {
     }
   });
 
+  test('a serving profile is global after an explicit boundary or outside an interface', () => {
+    for (const prefix of [[], ['ntp serve all'], ['interface Vlan25', '  shutdown'], ['interface Vlan25', '!'],
+      ['interface Vlan25', 'exit'], ['interface Vlan25', 'ntp serve', '!']]) {
+      const doc = parsedDocument(eos, [...prefix, profile, 'hostname example-switch'].join('\n'));
+      const header = doc.statements().at(-2);
+      expect(header).toMatchObject({ id: profile, type: 'section', blockDepth: 0, children: [] });
+      expect(doc.topLevel().at(-1)?.id).toBe('hostname example-switch');
+    }
+  });
+
+  test('quoted profile names keep their original grouping even at the start of input', () => {
+    for (const name of ['""', "''", '"example-nts"', "'example nts'"]) {
+      const command = 'ntp serve ssl profile ' + name;
+      const doc = parsedDocument(eos, [command, 'hostname example-switch'].join('\n'));
+      const header = doc.firstStatement();
+      expect(header?.id).toBe(command);
+      expect(header?.lexicalScope).toBeUndefined();
+      expect(header?.children[0]?.id).toBe('hostname example-switch');
+    }
+  });
+
+  test('a flat profile with either reading retains its original scope', () => {
+    for (const gap of [[], [''], ['! example comment'], ['! sentriflow-disable-next-line EXAMPLE']]) {
+      const doc = parsedDocument(eos, ['interface Vlan25', ...gap, profile, 'description example-port'].join('\n'));
+      expect(doc.topLevel().at(-1)?.id).toBe(profile);
+      expect(doc.topLevel().at(-1)?.children[0]?.id).toBe('description example-port');
+    }
+  });
+
+  test('an overlapping flat interface command does not establish a global profile', () => {
+    for (const command of ['vrf blue', 'spanning-tree portfast', 'ip pim sparse-mode', 'ptp enable', 'lldp receive',
+      'ntp serve', 'no ntp serve', 'default ntp serve']) {
+      const lines = ['interface Vlan25', command, profile, 'description example-port'];
+      const doc = parsedDocument(eos, lines.join('\n'));
+      const setting = doc.statements().at(-2);
+      expect(setting?.id).toBe(profile);
+      expect(setting?.lexicalScope).toBeUndefined();
+      expect(setting?.children[0]?.id).toBe('description example-port');
+    }
+  });
+
+  test('an edit beneath a flat profile retains the scope seen by a full parse', () => {
+    const lines = ['router bgp 64512', 'interface Ethernet1', profile, 'shutdown', 'ntp serve all', 'interface Ethernet7'];
+    for (const command of ['description example-next', 'ntp serve', '  shutdown']) {
+      const parser = new IncrementalParser({ vendor });
+      parser.parseDocument('example', lines.join('\n'), 1);
+      const text = lines.with(3, command).join('\n');
+      const edited = parser.parseDocument('example', text, 2);
+      expect(edited.roots).toEqual(parsedDocument(eos, text).roots);
+    }
+  });
+
+  test('an edit before loose commands rechecks the following profile', () => {
+    const lines = ['router bgp 64512', '  router-id 192.0.2.1', 'interface Vlan25', 'shutdown',
+      profile, 'description example-port', 'ntp serve all', 'interface Ethernet2', 'interface Ethernet3'];
+    const parser = new IncrementalParser({ vendor });
+    parser.parseDocument('example', lines.join('\n'), 1);
+    const text = lines.with(2, '!').join('\n');
+    const edited = parser.parseDocument('example', text, 2);
+    expect(edited.roots).toEqual(parsedDocument(eos, text).roots);
+  });
+
+  test('a global profile keeps a quoted key masked in copies without a vendor', () => {
+    const text = ['interface Vlan25', '!', profile, 'ip ospf authentication-key ' + marker].join('\r\n');
+    const roots = new SchemaAwareParser({ vendor, startLine: 31 }).parse(text);
+    for (const source of [text, undefined]) {
+      const doc = ConfigDocument.from({ roots: structuredClone(roots), text: source, startLine: 31 });
+      const node = doc.byFirstWord('ntp')[0];
+      if (!node) throw new Error('missing serving profile');
+      expect(node.lexicalScope).toBe('serving');
+      const result = SecretIndex.of(doc).maskResult({
+        ruleId: 'T-SERVE', passed: false, level: 'warning', nodeId: node.id, loc: node.loc,
+        message: 'Review "' + marker + '"', remediation: "Replace '" + marker + "'",
+      }, node);
+      expect(JSON.stringify(result)).not.toContain(marker);
+    }
+    expectHiddenEverywhere(eos, text, [marker]);
+  });
+
   test('an explicit boundary leaves the next statement at the root', () => {
     for (const end of ['!', 'exit']) {
       const doc = parsedDocument(eos, ['ntp serve all', end, 'hostname example-leaf'].join('\r\n'));
@@ -77,7 +156,7 @@ describe('Arista NTP settings', () => {
   });
 
   test('only the documented positive forms change scope', () => {
-    for (const other of ['serve all extra', 'serve ssl profile', 'serve unknown', 'server-group example', 'server', 'locality', 'authenticate extra']) {
+    for (const other of ['serve all extra', 'serve ssl profile', 'serve ssl profile ""', 'serve unknown', 'server-group example', 'server', 'locality', 'authenticate extra']) {
       const doc = parsedDocument(eos, 'interface Ethernet1\nntp ' + other + '\nhostname example-leaf');
       expect(doc.topLevel().at(-1)?.children[0]?.id).toBe('hostname example-leaf');
     }

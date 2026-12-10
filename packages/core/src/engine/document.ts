@@ -123,7 +123,7 @@ const EXPLICIT_FORMATS: ReadonlySet<ParseInputFormat> = new Set<ParseInputFormat
  * block's end is known.
  */
 const mayTakeNext = (section: ConfigNode, vendor: VendorSchema | undefined): boolean => {
-  if (section.block) return false;
+  if (section.block || section.lexicalScope === 'serving') return false;
   const first = section.children[0];
   if (first) return first.indent <= section.indent;
   return !vendor || (!isEosLeaf(section.id, vendor) && vendor.blockStarters[blockKindOf(vendor, section.id)]?.body !== false);

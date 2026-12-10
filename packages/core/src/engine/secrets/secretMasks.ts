@@ -369,7 +369,7 @@ export class SecretMasks {
   #childrenOf(node: ConfigNode, header: number | undefined): readonly ConfigNode[] {
     if (header === undefined) {
       if (node.children.length || node.blockDepth !== 0 || !node.loc ||
-          !isEosLeaf(node.id, this.#lines.doc.vendor ?? AristaEOSSchema)) return node.children;
+          (node.lexicalScope !== 'serving' && !isEosLeaf(node.id, this.#lines.doc.vendor ?? AristaEOSSchema))) return node.children;
       header = node.loc.startLine;
     }
     if (!this.#lexicalChildren) {
