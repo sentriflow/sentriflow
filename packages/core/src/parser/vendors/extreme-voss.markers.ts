@@ -1,5 +1,5 @@
 import {
-  compatibilityWeight, reportSampleLine, sampleMarker,
+  compatibilityWeight, reportSamplePattern, sampleMarker,
   type DetectionInput, type DetectionMarker, type DetectionWitnessSink,
 } from './detectionMarker';
 
@@ -21,8 +21,8 @@ function hasIsisSpbm({ lines }: DetectionInput, witness?: DetectionWitnessSink):
     if (start < 0) continue;
     if (spbm.test(line)) {
       /* @capture */ if (witness) {
-        reportSampleLine(lines, start, 'router-isis', witness);
-        reportSampleLine(lines, i, 'spbm', witness);
+        reportSamplePattern(lines, start, ['router-isis', isisStart], witness);
+        reportSamplePattern(lines, i, ['spbm', spbm], witness);
       }
       return true;
     }

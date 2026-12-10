@@ -1,5 +1,5 @@
 import type { VendorSchema } from '../VendorSchema';
-import { looksLikeXml } from '../xmlFormat';
+import { looksLikeXml, reportXmlDetectionWitnesses } from '../xmlFormat';
 import { IOS_STRONG_PATTERNS, IOS_WEAK_PATTERNS, PANOS_XML_MARKERS, UNSUPPORTED_PLATFORMS } from './detectionGates';
 import {
   compatibilityWeight, matchesPattern, reportPatternMatch, type DetectionInput, type DetectionMarker, type DetectionWitnessSink,
@@ -120,16 +120,6 @@ function firstPattern(
     if (matchesPattern(text, pattern, constituentIds?.[index] ?? id, witness)) return true;
   }
   return false;
-}
-
-function reportXml(sample: string, witness: DetectionWitnessSink | undefined): void {
-  if (!witness) return;
-  const start = sample.length - sample.trimStart().length;
-  const tag = sample.slice(start);
-  const id = tag.startsWith('<?xml') ? 'xml-prolog'
-    : tag.startsWith('<!--') ? 'xml-comment'
-    : /^<!DOCTYPE\s/i.test(tag) ? 'xml-doctype' : 'xml-root';
-  witness(id, 'sample', start, start + 1);
 }
 
 function confidence(decision: Decision): VendorDetectionResult {
@@ -268,7 +258,7 @@ export function createDetectionSelector(
     }
 
     if (allowXml && looksLikeXml(sample)) {
-      reportXml(sample, witness);
+      if (witness) reportXmlDetectionWitnesses(sample, (id, start, end) => witness(id, 'sample', start, end));
       const vendor = firstPattern(sample, PANOS_XML_MARKERS, witness, GATE_IDS.xml, XML_MARKER_IDS) ? panos : null;
       return finish({ id: GATE_IDS.xml, vendor, kind: vendor ? 'marker' : 'unknown-xml', weight: XML_WEIGHT });
     }

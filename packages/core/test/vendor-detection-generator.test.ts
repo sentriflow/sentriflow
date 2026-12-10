@@ -128,11 +128,23 @@ describe('ordinary vendor selector generation', () => {
     });
   });
 
+  test('validates a named label in a witness-only pattern', () => {
+    withSources((dir) => {
+      const file = join(dir, 'nokia-sros.markers.ts');
+      const source = readFileSync(file, 'utf8');
+      const pattern = "['quoted-key-brace', quotedOpener]";
+      expect(source).toContain(pattern);
+      writeFileSync(file, source.replace(pattern, '[invalidEvidenceLabel, quotedOpener]') +
+        "\nfunction invalidEvidenceLabel(_match: RegExpExecArray): string { throw new Error('invalid label'); }\n");
+      expect(() => { compileOrdinarySelector(dir); }).toThrow(/Capture statement changes matcher control flow/);
+    });
+  });
+
   test('emits only the Boolean stages and their lightweight imports', () => {
     const generated = readFileSync(join(vendors, artifact), 'utf8');
     expect([...generated.matchAll(/^export function (\w+)\(/gm)].map((match) => match[1]))
       .toEqual(['leading', 'footer', 'beforeShared', 'afterShared']);
-    expect(generated).not.toMatch(/\.markers|detectionMarker|detectionRegistry|from '\.\/detect'|\bwitness\b|reportSampleLine/);
+    expect(generated).not.toMatch(/\.markers|detectionMarker|detectionRegistry|from '\.\/detect'|\bwitness\b|reportSamplePattern|samplePatternMatch/);
     for (const { id } of [...rankedDecisions, ...outerDecisions]) {
       expect(generated).not.toContain("'" + id + "'");
     }

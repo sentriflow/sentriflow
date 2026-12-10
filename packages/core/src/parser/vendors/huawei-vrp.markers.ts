@@ -1,5 +1,5 @@
 import {
-  compatibilityWeight, reportSampleLine, sampleMarker,
+  compatibilityWeight, reportSamplePattern, sampleMarker,
   type DetectionInput, type DetectionMarker, type DetectionWitnessSink,
 } from './detectionMarker';
 
@@ -21,11 +21,8 @@ function hasAaaBlock({ lines }: DetectionInput, witness?: DetectionWitnessSink):
     if (start < 0) continue;
     if (aaaBody.test(line)) {
       /* @capture */ if (witness) {
-        const name = aaaBody.exec(line)?.[1];
-        if (name) {
-          reportSampleLine(lines, start, 'aaa', witness);
-          reportSampleLine(lines, i, name, witness);
-        }
+        reportSamplePattern(lines, start, ['aaa', aaaStart], witness);
+        reportSamplePattern(lines, i, [(match) => match[1] ?? 'aaa-statement', aaaBody], witness);
       }
       return true;
     }

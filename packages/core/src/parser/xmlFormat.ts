@@ -107,6 +107,34 @@ export function looksLikeXml(text: string): boolean {
   return XML_EXPORT_ROOTS.has(root.name) || /<\/|\/>/.test(sample.slice(next));
 }
 
+/** Locate the cues for an input that already passed `looksLikeXml`. */
+export function reportXmlDetectionWitnesses(text: string, report: (id: string, start: number, end: number) => void): void {
+  const sample = text.slice(0, XML_SAMPLE);
+  const trimmed = sample.trimStart();
+  const start = sample.length - trimmed.length;
+  const opener = trimmed.startsWith('<!--') ? 'xml-comment'
+    : /^<\?xml[\s?]/.test(trimmed) ? 'xml-prolog'
+    : /^<!DOCTYPE\s/i.test(trimmed) ? 'xml-doctype' : undefined;
+  if (opener) {
+    report(opener, start, start + 1);
+    return;
+  }
+
+  const root = readStartTag(sample, start);
+  if (!root || root.error !== undefined) return;
+  report('xml-root', start, root.end);
+  if (root.selfClosing) return;
+
+  const following = sample.slice(root.end).trimStart();
+  const next = sample.length - following.length;
+  if (!following.startsWith('<')) return;
+  report('xml-following-markup', next, next + 1);
+  if (XML_EXPORT_ROOTS.has(root.name)) return;
+
+  const ending = /<\/|\/>/.exec(following);
+  if (ending) report('xml-closing-marker', next + ending.index, next + ending.index + ending[0].length);
+}
+
 /**
  * XML name characters (XML 1.0 NameStartChar / NameChar; characters outside
  * the Basic Multilingual Plane are accepted as surrogate pairs). `<`, `>`,

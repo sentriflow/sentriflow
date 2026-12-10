@@ -1,5 +1,5 @@
 import {
-  compatibilityWeight, reportSampleLine, sampleMarker,
+  compatibilityWeight, reportSamplePattern, sampleMarker,
   type DetectionMarker, type DetectionPattern, type DetectionWitnessSink,
 } from './detectionMarker';
 
@@ -23,17 +23,6 @@ const profilesContents: DetectionPattern = [
   /(virus|spyware|vulnerability|url-filtering|wildfire-analysis)/,
 ];
 
-function reportBlockLine(
-  lines: readonly string[], index: number, [id, pattern]: DetectionPattern, witness: DetectionWitnessSink,
-): void {
-  if (typeof id === 'string') {
-    reportSampleLine(lines, index, id, witness);
-  } else {
-    const match = pattern.exec(lines[index] ?? '');
-    if (match) reportSampleLine(lines, index, id(match), witness);
-  }
-}
-
 /** The legacy brace walk tests the body before discarding a closing line. */
 /* @ordinary-helper */
 function hasBlockContents(
@@ -55,8 +44,8 @@ function hasBlockContents(
     depth -= (line.match(/\}/g) || []).length;
     if (body.test(line)) {
       /* @capture */ if (witness) {
-        reportBlockLine(lines, start, opening, witness);
-        reportBlockLine(lines, i, contents, witness);
+        reportSamplePattern(lines, start, opening, witness);
+        reportSamplePattern(lines, i, contents, witness);
       }
       return true;
     }

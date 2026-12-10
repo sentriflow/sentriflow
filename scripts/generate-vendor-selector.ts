@@ -38,7 +38,7 @@ const sharedPatterns = new Map([
   ['JUNOS_SET_MARKER', './detectionSetForm'],
 ]);
 const markerImports = new Set([
-  'compatibilityWeight', 'matchesPattern', 'reportSampleLine', 'sampleMarker',
+  'compatibilityWeight', 'matchesPattern', 'reportSamplePattern', 'sampleMarker', 'samplePatternMatch',
   'DetectionInput', 'DetectionMarker', 'DetectionPattern', 'DetectionWitnessSink',
 ]);
 const witnessBindings = new Set(['witness', 'undefined', 'Set']);
@@ -92,8 +92,6 @@ class MarkerModule {
   readonly functions = new Map<string, ts.FunctionDeclaration>();
   readonly importedPatterns = new Set<string>();
   private readonly activeHelpers = new Set<string>();
-  private readonly captureReporters = new Set<string>();
-  private readonly activeReporters = new Set<string>();
   private readonly checkedLabels = new Set<ts.Node>();
   private rowContext = '';
 
@@ -477,10 +475,9 @@ class MarkerModule {
     } else if (!labelOnly && ts.isIdentifier(target)) {
       const name = target.text;
       if (name === 'witness' && call.arguments.length === 4 || scope.labels.has(name) && call.arguments.length === 1) return;
-      if (name === 'reportSampleLine' || name === 'matchesPattern') {
+      if (name === 'matchesPattern') {
         this.canonicalMarkerImport(name, call, scope);
         if (call.arguments.length === 4 && named(call.arguments[3], 'witness')) {
-          if (name === 'reportSampleLine') return;
           const pattern = call.arguments[1];
           if (pattern && (ts.isRegularExpressionLiteral(pattern) ||
               ts.isIdentifier(pattern) && this.capturePattern(pattern.text, pattern, scope))) {
@@ -489,23 +486,36 @@ class MarkerModule {
           }
         }
       }
-      if (name === 'reportBlockLine' || name === 'reportBraceLine') {
-        if (scope.locals.has(name) || scope.captures.has(name) || scope.labels.has(name)) {
-          this.fail(call, 'Capture reporter is shadowed');
-        }
-        this.checkCaptureReporter(name, call);
-        const pattern = call.arguments[2];
-        if (call.arguments.length === 4 && named(call.arguments[3], 'witness') && pattern) {
-          if (ts.isArrayLiteralExpression(pattern)) {
-            const value = this.patternTuple(pattern, call);
-            if (ts.isRegularExpressionLiteral(value) ||
-                ts.isIdentifier(value) && this.capturePattern(value.text, value, scope)) return;
-          }
-          if (ts.isIdentifier(pattern) && scope.locals.get(pattern.text)?.type === 'DetectionPattern') return;
-        }
+      if (name === 'samplePatternMatch' && call.arguments.length === 3) {
+        this.canonicalMarkerImport(name, call, scope);
+        if (this.captureTuple(call.arguments[1], call, scope)) return;
+      }
+      if (name === 'reportSamplePattern') {
+        this.canonicalMarkerImport(name, call, scope);
+        if (call.arguments.length === 4 && named(call.arguments[3], 'witness') &&
+            this.captureTuple(call.arguments[2], call, scope)) return;
       }
     }
     this.fail(call, 'Unsupported capture call');
+  }
+
+  private captureTuple(pattern: ts.Expression | undefined, at: ts.Node, scope: Scope): boolean {
+    if (!pattern) return false;
+    if (ts.isArrayLiteralExpression(pattern)) {
+      const value = this.tuple(pattern, at);
+      this.patternLabel(pattern.elements[0], at, scope);
+      return ts.isRegularExpressionLiteral(value) ||
+        ts.isIdentifier(value) && this.capturePattern(value.text, value, scope);
+    }
+    if (ts.isParenthesizedExpression(pattern)) return this.captureTuple(pattern.expression, at, scope);
+    if (ts.isConditionalExpression(pattern)) {
+      return this.captureTuple(pattern.whenTrue, at, scope) && this.captureTuple(pattern.whenFalse, at, scope);
+    }
+    if (ts.isBinaryExpression(pattern) && pattern.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
+      return this.bindingFor(pattern.left, scope)?.type === 'OptionalDetectionPattern' &&
+        this.captureTuple(pattern.right, at, scope);
+    }
+    return this.bindingFor(pattern, scope)?.type === 'DetectionPattern';
   }
 
   private capturePattern(name: string, at: ts.Node, scope: Scope): boolean {
@@ -515,31 +525,6 @@ class MarkerModule {
     if (!initializer || !ts.isRegularExpressionLiteral(initializer)) return false;
     this.regex(initializer);
     return !scope.captures.has(name) || this.fail(at, 'Capture pattern shadows a module regex');
-  }
-
-  private checkCaptureReporter(name: string, at: ts.Node): void {
-    if (this.captureReporters.has(name)) return;
-    if (this.activeReporters.has(name)) this.fail(at, 'Recursive capture reporter');
-    const helper = this.functions.get(name);
-    const [lines, index, tuple, witness] = helper?.parameters ?? [];
-    if (!helper?.body || helper.parameters.length !== 4 || !lines || !ts.isIdentifier(lines.name) ||
-        !index || !ts.isIdentifier(index.name) || !tuple || !ts.isArrayBindingPattern(tuple.name) ||
-        tuple.type?.getText(this.source) !== 'DetectionPattern' || !witness || !named(witness.name, 'witness') ||
-        helper.parameters.some(({ initializer, dotDotDotToken }) => initializer || dotDotDotToken)) {
-      this.fail(at, 'Unsupported capture reporter declaration');
-    }
-    const pattern = this.pairBinding(tuple.name, tuple);
-    const label = tuple.name.elements[0];
-    if (!label || !ts.isBindingElement(label) || !ts.isIdentifier(label.name)) this.fail(tuple, 'Unsupported capture reporter label');
-    this.activeReporters.add(name);
-    const scope = this.scope([
-      [lines.name.text, { value: lines.name.text, type: 'readonly string[]' }],
-      [index.name.text, { value: index.name.text, type: 'number' }],
-      [pattern, { value: pattern, type: 'RegExp' }],
-    ], false);
-    this.checkCaptureEffects(helper.body, { ...scope, labels: new Set([label.name.text]) }, false);
-    this.activeReporters.delete(name);
-    this.captureReporters.add(name);
   }
 
   private checkLabel(label: ts.ArrowFunction | ts.FunctionDeclaration): void {
@@ -755,7 +740,12 @@ class MarkerModule {
         this.fail(declaration, 'Ordinary declaration shadows a witness binding');
       }
       const value = this.expression(initializer, scope);
-      scope.locals.set(name, { value: name, type: pair ? 'RegExp' : '' });
+      const target = ts.isCallExpression(initializer) && initializer.expression;
+      const patternList = target && ts.isPropertyAccessExpression(target) && target.name.text === 'find' &&
+        ts.isIdentifier(target.expression) && this.constants.get(target.expression.text);
+      const type = pair ? 'RegExp' : patternList && this.tagged(patternList.parent.parent, 'ordinary-pattern-list')
+        ? 'OptionalDetectionPattern' : '';
+      scope.locals.set(name, { value: name, type });
       return name + ' = ' + value;
     }).join(', ');
   }

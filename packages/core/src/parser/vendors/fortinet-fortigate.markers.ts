@@ -1,5 +1,5 @@
 import {
-  compatibilityWeight, matchesPattern, reportSampleLine, sampleMarker,
+  compatibilityWeight, matchesPattern, reportSamplePattern, sampleMarker,
   type DetectionInput, type DetectionMarker, type DetectionWitnessSink,
 } from './detectionMarker';
 
@@ -26,9 +26,9 @@ function hasEditNext({ lines }: DetectionInput, witness?: DetectionWitnessSink):
     }
     if (nextLine.test(line) && edit >= 0) {
       /* @capture */ if (witness) {
-        reportSampleLine(lines, editConfig, 'config', witness);
-        reportSampleLine(lines, edit, 'edit', witness);
-        reportSampleLine(lines, i, 'next', witness);
+        reportSamplePattern(lines, editConfig, ['config', configStart], witness);
+        reportSamplePattern(lines, edit, ['edit', editLine], witness);
+        reportSamplePattern(lines, i, ['next', nextLine], witness);
       }
       return true;
     }
@@ -50,8 +50,8 @@ function hasSetEnd({ lines, sample }: DetectionInput, witness?: DetectionWitness
     if (config >= 0 && setLine.test(line)) {
       if (!endInSample.test(sample)) return false;
       /* @capture */ if (witness) {
-        reportSampleLine(lines, config, 'config', witness);
-        reportSampleLine(lines, i, 'set', witness);
+        reportSamplePattern(lines, config, ['config', configStart], witness);
+        reportSamplePattern(lines, i, ['set', setLine], witness);
         matchesPattern(sample, endInSample, 'end', witness);
       }
       return true;

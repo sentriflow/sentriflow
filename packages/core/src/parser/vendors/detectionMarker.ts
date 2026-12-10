@@ -29,10 +29,16 @@ export function reportPatternMatch(
   region: DetectionRegion,
   offset = 0,
 ): void {
+  const { start, end } = patternMatchSpan(match, offset);
+  if (start < end) witness(typeof id === 'string' ? id : id(match), region, start, end);
+}
+
+function patternMatchSpan(match: RegExpExecArray, offset: number): { start: number; end: number } {
   const text = match[0];
-  const start = match.index + text.length - text.trimStart().length;
-  const end = match.index + text.trimEnd().length;
-  if (start < end) witness(typeof id === 'string' ? id : id(match), region, offset + start, offset + end);
+  return {
+    start: offset + match.index + text.length - text.trimStart().length,
+    end: offset + match.index + text.trimEnd().length,
+  };
 }
 
 /** Detection patterns are non-stateful. Use the same expression on both paths. */
@@ -50,18 +56,26 @@ export function matchesPattern(
   return true;
 }
 
-/** Report a participating line after its complete compound predicate succeeds. */
-export function reportSampleLine(
+/** Report the actual match inside a participating LF-split record. */
+export function reportSamplePattern(
   lines: readonly string[],
   line: number,
-  id: string,
+  pattern: DetectionPattern,
   witness: DetectionWitnessSink,
-): void {
-  let start = 0;
-  for (let n = 0; n < line; n++) start += (lines[n]?.length ?? 0) + 1;
-  const text = lines[line];
-  if (!text?.trim()) return;
-  witness(id, 'sample', start + text.length - text.trimStart().length, start + text.trimEnd().length);
+): boolean {
+  let offset = 0;
+  for (let n = 0; n < line; n++) offset += (lines[n]?.length ?? 0) + 1;
+  const match = samplePatternMatch(lines[line] ?? '', pattern, offset);
+  if (!match) return false;
+  witness(match.id, 'sample', match.start, match.end);
+  return true;
+}
+
+export function samplePatternMatch(text: string, [id, pattern]: DetectionPattern, offset: number) {
+  const match = pattern.exec(text);
+  if (!match) return undefined;
+  const { start, end } = patternMatchSpan(match, offset);
+  return start < end ? { id: typeof id === 'string' ? id : id(match), start, end } : undefined;
 }
 
 export type DetectionPattern = readonly [constituentId: ConstituentId, pattern: RegExp];

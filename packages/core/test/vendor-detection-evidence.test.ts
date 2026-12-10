@@ -77,6 +77,28 @@ describe('opt-in vendor detection evidence', () => {
     expect(evidence.runnerUp?.lines).toEqual([1]);
   });
 
+  test('maps compound witnesses to the physical lines containing their matches', () => {
+    for (const [markerId, text, lines] of [
+      ['vyos/service-contents', 'service {\n  ssh\r# unrelated\n}\n', [0, 1]],
+      ['vyos/brace-leaf-without-semicolon', 'service {\n  ssh\r# unrelated\n}\n', [0, 1]],
+      ['vyos/brace-leaf-without-semicolon', 'system {\n nested {\r value\n}\n', [0, 2]],
+      ['vyos/brace-leaf-without-semicolon', 'system {\n command; # note\r value\n}\n', [0, 2]],
+      ['vyos/brace-leaf-without-semicolon', 'system {\n nested {\r# comment\n}\n', [0, 1, 2]],
+      ['vyos/brace-leaf-without-semicolon', 'system {\n nested {\r# unused\r# trailing\n}\n', [0, 1, 3]],
+      ['vyos/service-contents', 'service {\n  # unrelated\r  ssh\n}\n', [0, 2]],
+      ['paloalto-panos/network-contents', 'network {\n zone\r# unrelated\n}\n', [0, 1]],
+      ['fortinet-fortigate/config-edit-next', 'config switch-controller managed-switch\r# unrelated\n edit "example"\r# unrelated\n next\nend\n', [0, 2, 4]],
+      ['extreme-voss/router-isis-spbm', 'router isis\r# unrelated\n spbm 1\r# unrelated\n', [0, 2]],
+      ['huawei-vrp/aaa-block', 'aaa\n local-user example\r# unrelated\n', [0, 1]],
+      ['nokia-sros/md-cli-structure', '# Configuration format version example\r# unrelated\n', [0]],
+      ['nokia-sros/port-admin-state', 'port 1/1/1\r# unrelated\n admin-state enable\r# unrelated\n', [0, 2]],
+    ] as const) {
+      const evidence = explainVendorDetection(text);
+      expect(evidence.selection).toEqual(detectVendorWithConfidence(text));
+      expect(evidence.matches.find((match) => match.markerId === markerId)?.lines).toEqual([...lines]);
+    }
+  });
+
   test('keeps early evidence exact before a long irrelevant suffix', () => {
     const suffix = '.'.repeat(512 * 1024);
     for (const ending of ['\n', '\r\n', '\r']) {
@@ -86,6 +108,33 @@ describe('opt-in vendor detection evidence', () => {
       expect(withSuffix).toEqual(expected);
       expect(withSuffix.matches[0]?.lines).toEqual([0]);
       expect(withSuffix.runnerUp?.lines).toEqual([1]);
+    }
+  });
+
+  test('includes the opener that enabled a retained VyOS intermediate match', () => {
+    for (const [markerId, outer, middle] of [
+      ['vyos/nat-rule', 'nat', 'source'],
+      ['vyos/firewall-contents', 'firewall', 'name edge'],
+    ] as const) {
+      const text = [outer + ' {', ' ' + middle + ' {', '  ' + outer + ' {', '   rule 2 {', '   }', '  }', ' }', '}', ''].join('\n');
+      const evidence = explainVendorDetection(text);
+      expect(evidence.selection).toEqual(detectVendorWithConfidence(text));
+      expect(evidence.matches.find((match) => match.markerId === markerId)?.lines).toEqual([0, 1, 2, 3]);
+    }
+  });
+
+  test('reports the markup that distinguishes a bare XML root from a prompt', () => {
+    for (const [text, lines] of [
+      ['<sample>\n</sample>\n', [0, 1]],
+      ['<sample>\n<child>\ntext\n</child>\n</sample>', [0, 1, 3]],
+      ['<sample\n/>\n', [0, 1]],
+      ['<response>\n<child>\n', [0, 1]],
+      ['\r\n<!-- comment -->\n<sample>\n</sample>\n', [1]],
+      ['<!DOCTYPE sample>\n<sample>\n</sample>\n', [0]],
+    ] as const) {
+      const evidence = explainVendorDetection(text);
+      expect(evidence.selection).toEqual(detectVendorWithConfidence(text));
+      expect(evidence.matches[0]).toMatchObject({ markerId: 'xml-terminal', lines: [...lines] });
     }
   });
 

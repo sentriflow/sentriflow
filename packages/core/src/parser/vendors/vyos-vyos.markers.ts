@@ -1,7 +1,7 @@
 import {
   compatibilityWeight,
   matchesPattern,
-  reportSampleLine,
+  reportSamplePattern,
   sampleMarker,
   type DetectionMarker,
   type DetectionPattern,
@@ -25,21 +25,6 @@ const vyosSetPatterns: readonly DetectionPattern[] = VYOS_SET_MARKERS.map((patte
   vyosSetConstituents[index] ?? 'vyos/set-specific', pattern,
 ]);
 
-/** Emit the accepted line and, when needed, the alternative identified by the predicate. */
-function reportBraceLine(
-  lines: readonly string[],
-  index: number,
-  [id, pattern]: DetectionPattern,
-  witness: DetectionWitnessSink,
-): void {
-  if (typeof id === 'string') {
-    reportSampleLine(lines, index, id, witness);
-  } else {
-    const match = pattern.exec(lines[index] ?? '');
-    if (match) reportSampleLine(lines, index, id(match), witness);
-  }
-}
-
 /**
  * The original bounded brace scans each start at the named outer block, count
  * braces on following lines, and test the body before closing the block.
@@ -59,6 +44,7 @@ function braceBlockMarker(
     matches({ lines }, witness) {
       let block = -1;
       let middle = -1;
+      /* @capture */ let middleBlock = -1;
       let braceDepth = 0;
       for (const [index, line] of lines.entries()) {
         if (opener[1].test(line)) {
@@ -70,11 +56,17 @@ function braceBlockMarker(
         braceDepth += (line.match(/\{/g) || []).length;
         braceDepth -= (line.match(/\}/g) || []).length;
         if (intermediate?.[1].test(line)) middle = index;
+        /* @capture */ if (witness) {
+          if (middle === index) middleBlock = block;
+        }
         if ((!intermediate || middle >= 0) && body[1].test(line)) {
           /* @capture */ if (witness) {
-            reportBraceLine(lines, block, opener, witness);
-            if (intermediate) reportBraceLine(lines, middle, intermediate, witness);
-            reportBraceLine(lines, index, body, witness);
+            reportSamplePattern(lines, block, opener, witness);
+            if (intermediate) {
+              if (middleBlock !== block) reportSamplePattern(lines, middleBlock, opener, witness);
+              reportSamplePattern(lines, middle, intermediate, witness);
+            }
+            reportSamplePattern(lines, index, body, witness);
           }
           return true;
         }
@@ -92,6 +84,7 @@ function braceBlockMarker(
 function hasVyOSFirewallRuleBlock(lines: readonly string[], witness?: DetectionWitnessSink): boolean {
   let block = -1;
   let named = -1;
+  /* @capture */ let namedBlock = -1;
   let braceDepth = 0;
   for (const [index, line] of lines.entries()) {
     if (firewallOpener.test(line)) {
@@ -103,19 +96,22 @@ function hasVyOSFirewallRuleBlock(lines: readonly string[], witness?: DetectionW
     braceDepth += (line.match(/\{/g) || []).length;
     braceDepth -= (line.match(/\}/g) || []).length;
     if (firewallName.test(line)) named = index;
+    /* @capture */ if (witness) {
+      if (named === index) namedBlock = block;
+    }
     if (named >= 0 && numberedRule.test(line)) {
       /* @capture */ if (witness) {
-        reportSampleLine(lines, block, 'firewall-block', witness);
-        reportSampleLine(lines, named, 'name-block', witness);
-        reportSampleLine(lines, index, 'numbered-rule', witness);
+        reportSamplePattern(lines, block, ['firewall-block', firewallOpener], witness);
+        if (namedBlock !== block) reportSamplePattern(lines, namedBlock, ['firewall-block', firewallOpener], witness);
+        reportSamplePattern(lines, named, ['name-block', firewallName], witness);
+        reportSamplePattern(lines, index, ['numbered-rule', numberedRule], witness);
       }
       return true;
     }
     if (firewallStatement.test(line)) {
       /* @capture */ if (witness) {
-        const group = firewallStatement.exec(line)?.[2];
-        reportSampleLine(lines, block, 'firewall-block', witness);
-        reportSampleLine(lines, index, group ? group + '-group-block' : 'numbered-rule', witness);
+        reportSamplePattern(lines, block, ['firewall-block', firewallOpener], witness);
+        reportSamplePattern(lines, index, [(match) => match[2] ? match[2] + '-group-block' : 'numbered-rule', firewallStatement], witness);
       }
       return true;
     }
@@ -133,6 +129,8 @@ const braceOpener =
   /^(interfaces|system|service|protocols|firewall|nat|policy|vpn|high-availability|vrf|qos|container|load-balancing|pki)\s*\{\s*$/;
 const braceComment = /^(\/\*|\*|#|\/\/)/;
 const semicolonStatement = /;\s*(#.*|\/\*.*|\/\/.*)?$/;
+const physicalBraceLeaf =
+  /^(?![^\S\r\n]*(?:\/\*|\*|#|\/\/))(?![^\r\n]*;[^\S\r\n]*(?:(?:#|\/\*|\/\/)[^\r\n]*)?$)[^\r\n]*[^\s{}][^\S\r\n]*$/m;
 
 /** A bounded brace sample needs an opener, a complete leaf and no statement ending in a semicolon. */
 /* @ordinary-helper */
@@ -153,8 +151,12 @@ function looksLikeVyosBrace(lines: readonly string[], witness?: DetectionWitness
   }
   if (opener < 0 || leaf < 0) return false;
   /* @capture */ if (witness) {
-    reportBraceLine(lines, opener, [(match) => match[1] + '-block', braceOpener], witness);
-    reportSampleLine(lines, leaf, 'leaf-statement', witness);
+    reportSamplePattern(lines, opener, [(match) => match[1] + '-block', braceOpener], witness);
+    // A bare CR can join two physical lines into one accepted LF record.
+    if (!reportSamplePattern(lines, leaf, ['leaf-statement', physicalBraceLeaf], witness)) {
+      reportSamplePattern(lines, leaf, ['leaf-record-start', /^\s*\S+/], witness);
+      reportSamplePattern(lines, leaf, ['leaf-record-end', /\S+\s*$/], witness);
+    }
   }
   return true;
 }

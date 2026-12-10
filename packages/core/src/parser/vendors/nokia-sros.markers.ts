@@ -1,8 +1,9 @@
 import {
   compatibilityWeight,
   matchesPattern,
-  reportSampleLine,
+  reportSamplePattern,
   sampleMarker,
+  samplePatternMatch,
   type DetectionMarker,
   type DetectionPattern,
   type DetectionWitnessSink,
@@ -38,8 +39,8 @@ interface SampleRange {
   readonly end: number;
 }
 
-interface MdCliWitness extends SampleRange {
-  readonly id: string;
+interface MdCliWitness {
+  readonly match: NonNullable<ReturnType<typeof samplePatternMatch>>;
   readonly system?: SampleRange;
 }
 
@@ -72,13 +73,10 @@ function looksLikeNokiaMdCli(lines: readonly string[], witness?: DetectionWitnes
     if (explicit || quoted || named) {
       nokia++;
       /* @capture */ if (contributors) {
-        const id = explicit?.[0] ?? (quoted ? 'quoted-key-brace' : 'quoted-name');
-        contributors.push({
-          id,
-          start: lineStart + indent,
-          end: lineStart + line.trimEnd().length,
-          system: named ? systemRange : undefined,
-        });
+        const match = samplePatternMatch(
+          line, explicit ?? (quoted ? ['quoted-key-brace', quotedOpener] : ['quoted-name', quotedSystemName]), lineStart,
+        );
+        if (match) contributors.push({ match, system: named ? systemRange : undefined });
       }
     } else if (junosMarkers.some((pattern) => pattern.test(line))) {
       junos++;
@@ -90,12 +88,12 @@ function looksLikeNokiaMdCli(lines: readonly string[], witness?: DetectionWitnes
     // The earliest winning quorum is sufficient. Retain the opener when a
     // quoted system name contributes a vote.
     const reportedSystems = new Set<number>();
-    for (const { id, start, end, system } of contributors.slice(0, junos + 1)) {
+    for (const { match, system } of contributors.slice(0, junos + 1)) {
       if (system && !reportedSystems.has(system.start)) {
         reportedSystems.add(system.start);
         witness('system-brace', 'sample', system.start, system.end);
       }
-      witness(id, 'sample', start, end);
+      witness(match.id, 'sample', match.start, match.end);
     }
   }
   return true;
@@ -143,11 +141,8 @@ function indentedBlockMarker(
         if (block < 0) continue;
         if (body.test(line)) {
           /* @capture */ if (witness) {
-            const header = lines[block] ?? '';
-            const matchedOpener = typeof openerId === 'function' ? opener.exec(header) : null;
-            if (typeof openerId === 'string') reportSampleLine(lines, block, openerId, witness);
-            else if (matchedOpener) reportSampleLine(lines, block, openerId(matchedOpener), witness);
-            reportSampleLine(lines, index, bodyId, witness);
+            reportSamplePattern(lines, block, [openerId, opener], witness);
+            reportSamplePattern(lines, index, [bodyId, body], witness);
           }
           return true;
         }
