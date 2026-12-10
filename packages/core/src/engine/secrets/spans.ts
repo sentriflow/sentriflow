@@ -772,6 +772,11 @@ export interface ValueStart {
   policy?: boolean;
 }
 
+/** The operand of the EOS custom password encryption command beginning at token i. @internal */
+export const eosCustomPasswordKey = (tokens: readonly Token[], i: number): Token | undefined =>
+  tokens[i]?.word === 'password' && tokens[i + 1]?.word === 'encryption-key' &&
+    tokens[i + 2]?.word === 'common' && tokens[i + 3]?.word === 'custom' ? tokens[i + 4] : undefined;
+
 /**
  * Every secret value of a line, in line order: the value of each secret
  * keyword (`snmp-server user U auth sha <v> priv aes <v>` has two).
@@ -825,6 +830,7 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
   /** The next word to read after the value found by these rules, and after the value as it was read before. */
   let next = 0;
   let nextBefore = 0;
+  let eosCustomKey = -1;
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
     if (!token) break;
@@ -869,11 +875,19 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
         first.earlier = true;
       }
       if (scan.key && first) first.word = true;
+      // An adjacent legacy value keeps its classification when the added operand also names that value.
+      if (first && i === eosCustomKey && v === i + 1) first.earlier = true;
       if (scan.sameSpellingSyntax && first) first.sameSpellingSyntax = scan.sameSpellingSyntax;
       // The earlier reading's value (`LineScan.extra`)
       for (const m of scan.extra) if (m > v && m < tokens.length) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, now, true);
       if (scan.also < tokens.length && scan.also > v) add(tokens[scan.also]?.start ?? 0, scan.also, false, isCommunityKeyword, token.word, false);
       for (const m of scan.args) add(tokens[m]?.start ?? 0, m, false, isCommunityKeyword, token.word, false);
+      // EOS takes a key after these words. Keep earlier claims and read later keywords as before.
+      const key = eosCustomPasswordKey(tokens, i);
+      if (key) {
+        eosCustomKey = i + 4;
+        add(key.start, eosCustomKey, false, false, '', false).word = true;
+      }
       for (const m of scan.was) add(tokens[m]?.start ?? 0, m, false, false, token.word, false);
       // A line password: every word behind its first is part of it, never a community, an option or a key number
       if (scan.rest) {

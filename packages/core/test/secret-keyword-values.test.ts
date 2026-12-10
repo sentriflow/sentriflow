@@ -75,6 +75,121 @@ const showing = (vendor: string, text: string, secrets: readonly string[]): stri
     .filter(([, out]) => secrets.some((s) => out.toLowerCase().includes(s.toLowerCase())))
     .map(([path]) => path);
 
+describe('Arista EOS custom password encryption keys', () => {
+  const vendorId = 'arista-eos';
+  const key = 'example-0123456789abcdefghijklmn';
+
+  test('masks the custom key in pasted fragments on every core path', () => {
+    for (const command of [
+      `password encryption-key common custom ${key}`,
+      `PaSsWoRd  EnCryption-Key\tcommon  CustOm "${key}"`,
+      `password encryption-key common custom '${key}'`,
+      'password encryption-key common custom encryption-key',
+    ]) {
+      const out = coreOutputs(vendorId, command);
+      expect(revealsIn(out, [key])).toEqual([]);
+      for (const path of ['W', 'S', 'L'] as const) {
+        expect(out[path]).toMatch(/\s["']?\*{4}["']?$/);
+      }
+      for (const path of ['Z0', 'Z1'] as const) expect(out[path]).toMatch(/\s["']?sfsecret-\d+["']?$/);
+    }
+  });
+
+  test('keeps the first value offset and still reads a secret after the custom key', () => {
+    const line = `password encryption-key common custom ${key} secret ${S2}`;
+    const out = coreOutputs(vendorId, line);
+    expect(secretValueOffset(line)).toBe('password encryption-key '.length);
+    expect(out.T).toBe('password encryption-key ****');
+    expect(out.O).toBe('password encryption-key ****');
+    expect(revealsIn(out, [key, S2])).toEqual([]);
+    for (const path of ['W', 'S', 'L'] as const) {
+      expect(out[path]).toBe('password encryption-key **** custom **** secret ****');
+    }
+    for (const path of ['Z0', 'Z1'] as const) {
+      expect(out[path]).toBe('password encryption-key sfsecret-1 custom sfsecret-2 secret sfsecret-3');
+    }
+  });
+
+  test('keeps a repeated value redacted with the same alias', () => {
+    const out = coreOutputs(vendorId, `password encryption-key common custom ${key} secret ${key}`);
+    expect(revealsIn(out, [key])).toEqual([]);
+    for (const path of ['Z0', 'Z1'] as const) {
+      expect(out[path]).toBe('password encryption-key sfsecret-1 custom sfsecret-2 secret sfsecret-2');
+    }
+  });
+
+  test('masks nested and flat management security input with explicit and automatic vendor selection', () => {
+    for (const indent of ['', '   ']) {
+      const text = [
+        '! device: leaf (DCS-7050SX3-48YC8, EOS-4.31.2F)',
+        'management security',
+        `${indent}password encryption-key common custom ${key}`,
+        '!',
+      ].join('\r\n');
+      expect(revealsIn(coreOutputs(vendorId, text), [key])).toEqual([]);
+      for (const selection of [undefined, vendorId]) {
+        for (const keepText of [false, true]) {
+          const options = { vendorId: selection, keepText };
+          const output = sanitizeConfig(text, options).text;
+          expect(output).not.toContain(key);
+          expect(output.split('\r\n')).toHaveLength(4);
+          expect(sanitizeConfig(output, options).text).toBe(output);
+        }
+      }
+    }
+  });
+
+  test('masks a short numeric custom key when followed by another secret', () => {
+    const line = 'password encryption-key common custom 123 secret example-next-key';
+    const out = coreOutputs(vendorId, line);
+    expect(revealsIn(out, ['123', 'example-next-key'])).toEqual([]);
+    for (const path of ['Z0', 'Z1'] as const) {
+      expect(out[path]).toBe('password encryption-key sfsecret-1 custom sfsecret-2 secret sfsecret-3');
+    }
+  });
+
+  test('keeps a short legacy secret after a custom key spelled like a keyword', () => {
+    const out = coreOutputs(vendorId, 'password encryption-key common custom secret 123');
+    for (const path of ['Z0', 'Z1'] as const) {
+      expect(out[path]).toBe('password encryption-key sfsecret-1 custom sfsecret-2 sfsecret-3');
+    }
+  });
+
+  test('keeps an existing alias when a configuration repeats the key in nested and flat statements', () => {
+    const text = [
+      'management security',
+      `   password encryption-key common custom "${key}"`,
+      '!',
+      `password encryption-key common custom ${key}`,
+    ].join('\r\n');
+    const out = coreOutputs(vendorId, text);
+    expect(revealsIn(out, [key])).toEqual([]);
+    for (const path of ['Z0', 'Z1'] as const) {
+      expect(out[path].split('\n').at(-1)).toBe('password encryption-key sfsecret-1 sfsecret-2 sfsecret-3');
+    }
+  });
+
+  test('masks a custom key with the same spelling as the custom option', () => {
+    const out = coreOutputs(vendorId, 'password encryption-key common custom custom');
+    for (const path of ['W', 'S', 'L'] as const) expect(out[path]).toMatch(/\s\*{4}$/);
+    for (const path of ['Z0', 'Z1'] as const) {
+      expect(out[path]).toMatch(/\ssfsecret-2$/);
+    }
+  });
+
+  test('keeps the shared default and the existing handling of a missing or direct key', () => {
+    for (const [line, masked, sanitized] of [
+      ['password encryption-key common', 'password encryption-key ****', 'password encryption-key common'],
+      ['password encryption-key common custom', 'password encryption-key **** custom', 'password encryption-key sfsecret-1 custom'],
+      [`password encryption-key ${key}`, 'password encryption-key ****', 'password encryption-key sfsecret-1'],
+    ] as const) {
+      const out = coreOutputs(vendorId, line);
+      for (const path of ['W', 'S', 'L'] as const) expect(out[path]).toBe(masked);
+      for (const path of ['Z0', 'Z1'] as const) expect(out[path]).toBe(sanitized);
+    }
+  });
+});
+
 describe('confirmed SNMPv3 key slots', () => {
   test('an authentication value spelled encrypted stays separate from the storage flag', () => {
     const line = `snmp-server user u1 g1 v3 encrypted auth sha encrypted priv aes 128 ${S2}`;
