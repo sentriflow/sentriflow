@@ -439,6 +439,18 @@
     "source": "99629fb99172a6a47e9a47de10d699a2a5df6a5a35a79a2f956eacd961716fb4",
     "behaviour": "bb10f3a19966c91f55b9fd22ec3824512d7dcce851d30f09ecaf5aa7c5fdae47"
   },
+  "FGT-IF-001": {
+    "source": "2fc8e6a17048106a71b51f92232bdd536abcffcd4377db25e9e2da73ef51c76c",
+    "behaviour": "eb84f8efab771b05c0861995b64a38077bb58878db2001542f648b00f911e14e"
+  },
+  "FGT-IF-002": {
+    "source": "ddf4706c0762a9756dbbea857c237600501b76a667c370bc87da5b035cefa010",
+    "behaviour": "a55153ae216786800359c4584397ed8f8212d2d305e1e37f9d02e6d013adbb5c"
+  },
+  "FGT-IF-003": {
+    "source": "6d7bf32d1fc3cc6b03492d3e2900f46ffa7acaa2af9754fdeed30ce06ca34945",
+    "behaviour": "08452bb32e5baf2a3d46f54ef93634ffa16d50d035a8fed47b922b44a89f0979"
+  },
   "FGT-MGMT-005": {
     "source": "250b938973ece0d5bb5dd2f28acd58e83bbb6f78cd8c914282fc22fa1b9da3a3",
     "behaviour": "a3af78800f6d6af92f6d6842868363533099e7bfaf3bbb7d41e709a5497b53e4"
@@ -466,6 +478,10 @@
   "FGT-SYS-005": {
     "source": "940b26f530c1cfdc2469755a65ad4cac74883191e98402598e7d58babf1940bc",
     "behaviour": "1ddd7cfada3423bdac532796046f4a3b853cd192ffb738bfe6cd4edd0571ff8e"
+  },
+  "FGT-VPN-005": {
+    "source": "84545e0b9d7fce2f93ed4ea58cfaa2d7f367781ee3da8b58d6a234dc8947fede",
+    "behaviour": "4544ed07af5835f3661608111edb4cf2a2dfc20f1016995226bc8919c34950ee"
   },
   "HUAWEI-AAA-001": {
     "source": "a38b74a8fd03f75703a3e983e2615bc4d2a3ae60dae033af6a495b69879838a8",

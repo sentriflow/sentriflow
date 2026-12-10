@@ -448,9 +448,10 @@ export const hasSshAccess = (interfaceNode: ConfigNode): boolean => {
  * The management-access list `key` of `node` after its statements ran in
  * order: `set` and `select` replace the list, `append` adds to it, `unselect`
  * removes values and `unset` empties it (FortiOS multi-option settings).
+ * A reopened block can continue from the prior list.
  */
-const accessList = (node: ConfigNode, key: string): string[] => {
-  let list: string[] = [];
+const accessList = (node: ConfigNode, key: string, initial: string[] = []): string[] => {
+  let list = initial;
   for (const child of node.children ?? []) {
     const params = child.params ?? [];
     const verb = params[0]?.toLowerCase();
@@ -460,6 +461,17 @@ const accessList = (node: ConfigNode, key: string): string[] => {
     else if (verb === 'append') list = [...list, ...values];
     else if (verb === 'unselect') list = list.filter((v) => !values.includes(v));
     else if (verb === 'unset') list = [];
+  }
+  return list;
+};
+
+/** Read the IPv6 management-access list across the interface's `config ipv6` blocks in order. */
+export const getInterfaceIpv6AllowAccess = (interfaceNode: ConfigNode): string[] => {
+  let list: string[] = [];
+  for (const child of interfaceNode.children ?? []) {
+    if (child.params?.[0]?.toLowerCase() === 'config' && child.params[1]?.toLowerCase() === 'ipv6') {
+      list = accessList(child, 'ip6-allowaccess', list);
+    }
   }
   return list;
 };

@@ -28,6 +28,7 @@ import {
   hasAnyService,
   hasSecurityProfile,
   getInterfaceAllowAccess,
+  getInterfaceIpv6AllowAccess,
   getTelnetAccessSettings,
   hasHttpManagement,
   isHAEnabled,
@@ -578,7 +579,7 @@ export const NoHttpManagement: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Remove "http" from allowaccess on all interfaces. Use HTTPS for web management.',
+    remediation: 'Remove "http" from interface allowaccess and ip6-allowaccess. Use HTTPS for web management.',
     security: {
       cwe: ['CWE-319'],
     },
@@ -588,10 +589,11 @@ export const NoHttpManagement: IRule = {
     const findings: RuleResult[] = [];
 
     for (const iface of interfaces) {
-      const access = getInterfaceAllowAccess(iface);
-      if (access.some((a) => equalsIgnoreCase(a, 'http'))) {
+      const ipv4Http = getInterfaceAllowAccess(iface).some((a) => equalsIgnoreCase(a, 'http'));
+      if (ipv4Http || getInterfaceIpv6AllowAccess(iface).includes('http')) {
         const ifName = getEditEntryName(iface);
-        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access. Use HTTPS instead for secure management.`, 'warning'));
+        const setting = ipv4Http ? '' : ' via ip6-allowaccess';
+        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access${setting}. Use HTTPS instead for secure management.`, 'warning'));
       }
     }
 
@@ -974,6 +976,23 @@ export const HARecommended: IRule = {
   }),
 };
 
+// Later scalar commands replace earlier values in a CLI block. An unset HA
+// mode returns to standalone, and unset heartbeat encryption returns to disable.
+const readHaSetting = (node: ConfigNode, key: 'mode' | 'encryption'): string | undefined => {
+  const children = node.children ?? [];
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index];
+    if (!child) continue;
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, value] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && words.length === 2) return undefined;
+    if (operation === 'set' && words.length === 3) return value?.text.trim();
+  }
+  return undefined;
+};
+
 /**
  * FGT-HA-002: HA encryption should be enabled
  */
@@ -986,10 +1005,10 @@ export const HAEncryptionRequired: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable HA heartbeat encryption using "set hbdev-vlan-id", "set session-sync-dev" with encryption.',
+    remediation: 'Enable HA heartbeat encryption using "set encryption enable" under "config system ha".',
   },
   check: (node: ConfigNode): RuleResult => {
-    const mode = getHAMode(node);
+    const mode = readHaSetting(node, 'mode');
     if (!mode || equalsIgnoreCase(mode, 'standalone')) {
       return {
         passed: true,
@@ -1001,7 +1020,7 @@ export const HAEncryptionRequired: IRule = {
       };
     }
 
-    const encryption = getSetValue(node, 'encryption');
+    const encryption = readHaSetting(node, 'encryption');
     if (!isFeatureEnabled(encryption)) {
       return {
         passed: false,

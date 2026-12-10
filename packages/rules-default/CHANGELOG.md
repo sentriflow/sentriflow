@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - FGT-SYS-002 requires at least one custom FortiGate NTP entry with a single nonblank `server` value.
 - FGT-SYS-003 accepts a configured IPv6 primary FortiGate DNS server.
+- FGT-IF-002 checks IPv6 HTTP management access, including reopened IPv6 blocks in configuration order.
+- FGT-HA-002 uses the last valid mode and encryption settings in a FortiGate HA block.
 
 ## [0.21.0] - 2026-12-10
 

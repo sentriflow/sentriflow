@@ -453,6 +453,72 @@ end`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    const ipv6Config = (statements: string[], ipv4Access = 'ping https') => `config system interface
+    edit "example-mgmt"
+        set ip 192.0.2.1 255.255.255.0
+        set allowaccess ${ipv4Access}
+        config ipv6
+            set ip6-address 2001:db8::1/64
+            ${statements.join('\n            ')}
+        end
+    next
+end`;
+
+    test.each([
+      ['set', ['set ip6-allowaccess ping http https']],
+      ['append', ['set ip6-allowaccess https', 'append ip6-allowaccess HTTP']],
+      ['select', ['set ip6-allowaccess ping http https', 'select ip6-allowaccess ping http']],
+    ])('warns when IPv6 permits HTTP through %s', (_verb, statements) => {
+      const results = runRule(NoHttpManagement, ipv6Config(statements));
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({
+        passed: false,
+        level: 'warning',
+        nodeId: 'edit "example-mgmt"',
+        loc: { startLine: 1 },
+      });
+      expect(results[0]?.message).toContain('ip6-allowaccess');
+    });
+
+    test.each([
+      ['HTTPS alone', ['set ip6-allowaccess https']],
+      ['unset', ['set ip6-allowaccess http', 'unset ip6-allowaccess']],
+      ['unselect', ['set ip6-allowaccess http https', 'unselect ip6-allowaccess http']],
+      ['select', ['set ip6-allowaccess http https', 'select ip6-allowaccess https']],
+      ['replacement', ['set ip6-allowaccess http', 'set ip6-allowaccess https']],
+    ])('passes with IPv6 HTTP absent after %s', (_case, statements) => {
+      const results = runRule(NoHttpManagement, ipv6Config(statements));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+    });
+
+    test.each([
+      ['append', 'https', 'append ip6-allowaccess http', false],
+      ['unset', 'http https', 'unset ip6-allowaccess', true],
+      ['unselect', 'http https', 'unselect ip6-allowaccess https', false],
+    ])('applies %s when a command excerpt reopens config ipv6', (_verb, initial, update, passed) => {
+      const config = `config system interface
+    edit "example-mgmt"
+        config ipv6
+            set ip6-address 2001:db8::1/64
+            set ip6-allowaccess ${initial}
+        end
+        config ipv6
+            ${update}
+        end
+    next
+end`;
+      const results = runRule(NoHttpManagement, config);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passed);
+    });
+
+    test('warns once if both IPv4 and IPv6 permit HTTP', () => {
+      const results = runRule(NoHttpManagement, ipv6Config(['set ip6-allowaccess http'], 'http'));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(false);
+    });
   });
 
   describe('FGT-IF-003: Interface Description Required', () => {
@@ -772,6 +838,55 @@ end`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test.each(['set encryption disable', 'unset encryption'])(
+      'should warn when enabled encryption is followed by %s',
+      (command) => {
+        const config = `config system ha
+    set mode a-p
+    set encryption enable
+    ${command}
+end`;
+        expect(runRule(HAEncryptionRequired, config)).toMatchObject([
+          { passed: false, level: 'warning', nodeId: 'config system ha', loc: { startLine: 0 } },
+        ]);
+      }
+    );
+
+    test('should pass when encryption is enabled after a reset', () => {
+      const config = `config system ha
+    set mode a-a
+    set encryption disable
+    unset encryption
+    set encryption enable
+end`;
+      expect(runRule(HAEncryptionRequired, config)).toMatchObject([
+        { passed: true, message: 'HA encryption is enabled.' },
+      ]);
+    });
+
+    test('should warn when standalone mode is replaced by active-passive mode', () => {
+      const config = `config system ha
+    set mode standalone
+    set mode a-p
+end`;
+      expect(runRule(HAEncryptionRequired, config)).toMatchObject([
+        { passed: false, level: 'warning' },
+      ]);
+    });
+
+    test.each(['set mode standalone', 'unset mode'])(
+      'should skip encryption when active-passive mode is followed by %s',
+      (command) => {
+        const config = `config system ha
+    set mode a-p
+    ${command}
+end`;
+        expect(runRule(HAEncryptionRequired, config)).toMatchObject([
+          { passed: true, message: 'HA not configured, encryption check not applicable.' },
+        ]);
+      }
+    );
   });
 });
 

@@ -1,2 +1,16 @@
 title: "Telnet should not be allowed on interfaces"
 topic: telnet
+checks: |
+  SentriFlow checks each interface entry under `config system interface`. It looks for `telnet` in the interface's `allowaccess` list, the `ip6-allowaccess` list under `config ipv6`, and the `allowaccess` list on each secondary IPv4 address under `config secondaryip`.
+
+  Each list starts empty and is read in configuration order. `set` and `select` replace the list, `append` adds entries, `unselect` removes entries, and `unset` clears it. The rule matches `telnet` regardless of case and reports one error at each interface entry with Telnet in any resulting list.
+why: |
+  SSH encrypts remote command-line sessions. Keeping Telnet off avoids offering an unencrypted way to administer the FortiGate.
+sources:
+  - title: FortiOS 7.6.0 hardening guide
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/555436/hardening
+  - title: FortiOS 7.6.6 system interface CLI reference
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/317104469/config-system-interface
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/555436/hardening
+  date: 2026-12-10
