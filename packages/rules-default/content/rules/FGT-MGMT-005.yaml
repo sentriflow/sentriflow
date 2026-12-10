@@ -10,4 +10,7 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/631730/setting-the-administrator-password-retries-and-lockout-time
   - title: "FortiOS 7.6.6 CLI reference for config system global"
     url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/339914554/config-system-global
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/631730/setting-the-administrator-password-retries-and-lockout-time
+  date: 2026-12-10
 topic: login-lockout
