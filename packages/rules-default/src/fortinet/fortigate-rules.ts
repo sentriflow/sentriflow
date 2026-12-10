@@ -8,6 +8,7 @@ import {
   equalsIgnoreCase,
   isFeatureEnabled,
   isFeatureDisabled,
+  lexLine,
   parseInteger,
   locOf,
   toRuleResults,
@@ -208,7 +209,14 @@ export const NtpRequired: IRule = {
     // Custom servers live under "config ntpserver"
     const serverSection = findConfigSection(node, 'ntpserver');
     const ntpservers = [...getEditEntries(node), ...(serverSection ? getEditEntries(serverSection) : [])];
-    if (ntpservers.length === 0) {
+    const hasServer = ntpservers.some((entry) => {
+      const command = entry.children?.find((child) => /^set\s+server\s+.+$/i.test(child?.id ?? ''));
+      if (!command) return false;
+      // Words retain empty quotes, so they cannot hide extra operands in this scalar setting.
+      const words = command.words?.length ? command.words : lexLine(command.id).words;
+      return words.length === 3 && !!words[2]?.text.trim();
+    });
+    if (!hasServer) {
       return {
         passed: false,
         message: `NTP type is ${type} but no NTP servers are configured.`,
@@ -230,6 +238,14 @@ export const NtpRequired: IRule = {
   }),
 };
 
+// Test the hexadecimal IPv6 form emitted by FortiOS, including :: compression.
+const isConfiguredIpv6 = (address: string): boolean => {
+  const halves = address.split('::');
+  const groups = halves.flatMap((half) => half ? half.split(':') : []);
+  const fits = halves.length === 1 ? groups.length === 8 : halves.length === 2 && groups.length < 8;
+  return fits && groups.every((group) => /^[\da-f]{1,4}$/.test(group)) && /[1-9a-f]/.test(address);
+};
+
 /**
  * FGT-SYS-003: DNS servers must be configured
  */
@@ -242,29 +258,16 @@ export const DnsRequired: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure DNS servers under "config system dns" using "set primary" and "set secondary".',
+    remediation: 'Configure a primary DNS server under "config system dns" using "set primary" or "set ip6-primary".',
   },
   check: (node: ConfigNode): RuleResult => {
     const primary = getSetValue(node, 'primary');
-    if (!primary || primary === '0.0.0.0') {
-      return {
-        passed: false,
-        message: 'Primary DNS server is not configured.',
-        ruleId: 'FGT-SYS-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'DNS servers are configured.',
-      ruleId: 'FGT-SYS-003',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    const configured = !!(primary && primary !== '0.0.0.0') || isConfiguredIpv6(getSetValue(node, 'ip6-primary') ?? '');
+    return fgtResult(
+      'FGT-SYS-003', node, configured,
+      configured ? 'DNS servers are configured.' : 'Primary DNS server is not configured.',
+      'warning',
+    );
   },
 };
 

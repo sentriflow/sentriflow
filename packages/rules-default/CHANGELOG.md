@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- FGT-SYS-002 requires at least one custom FortiGate NTP entry with a single nonblank `server` value.
+- FGT-SYS-003 accepts a configured IPv6 primary FortiGate DNS server.
+
 ## [0.21.0] - 2026-12-10
 
 No shipped rule changes in this release.

@@ -108,6 +108,75 @@ end`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    const customNtp = (servers: string) => `config system ntp
+    set ntpsync enable
+    set type custom
+${servers}
+end`;
+
+    test.each([
+      ['an empty edit', ''],
+      ['a valueless server command', '\n            set server'],
+      ['an empty quoted server', '\n            set server ""'],
+      ['a whitespace-only quoted server', '\n            set server "   "'],
+      ['two empty quoted server operands', '\n            set server "" ""'],
+      ['an empty operand before a hostname', '\n            set server "" ntp.example.test'],
+      ['an empty operand after a hostname', '\n            set server ntp.example.test ""'],
+    ])('should reject a custom NTP table with %s', (_description, server) => {
+      const config = customNtp(`    config ntpserver
+        edit 1${server}
+        next
+    end`);
+      expect(failuresOf(NtpRequired, config)).toEqual([
+        expect.objectContaining({
+          nodeId: 'config system ntp',
+          level: 'warning',
+          message: 'NTP type is custom but no NTP servers are configured.',
+        }),
+      ]);
+    });
+
+    test('should reject a custom NTP server set in the table outside an edit', () => {
+      const config = customNtp(`    config ntpserver
+        set server 192.0.2.123
+    end`);
+      expect(failuresOf(NtpRequired, config)).toHaveLength(1);
+    });
+
+    test('should require a server value in a direct custom NTP edit', () => {
+      const edit = (server: string) => customNtp(`    edit 1${server}
+    next`);
+      expect(failuresOf(NtpRequired, edit(''))).toHaveLength(1);
+      expect(failuresOf(NtpRequired, edit('\n        set server 192.0.2.123'))).toEqual([]);
+    });
+
+    test('should find a custom NTP server after a gap in a programmatic edit', () => {
+      const [ntp] = parseFortigate(customNtp(`    edit 1
+        set server 192.0.2.123
+    next`));
+      const entry = ntp?.children.find((child) => child.id === 'edit 1');
+      const server = entry?.children[0];
+      if (!ntp || !entry || !server) throw new Error('Expected a custom NTP server in the fixture');
+      entry.children[1] = server;
+      delete entry.children[0];
+
+      expect(NtpRequired.check(ntp, {})).toMatchObject({ passed: true });
+    });
+
+    test.each(['192.0.2.123', '2001:db8::123', '"ntp.example.test"'])(
+      'should accept custom NTP server %s alongside an empty edit',
+      (server) => {
+        const config = customNtp(`    config ntpserver
+        edit 1
+        next
+        edit 2
+            set server ${server}
+        next
+    end`);
+        expect(failuresOf(NtpRequired, config)).toEqual([]);
+      },
+    );
   });
 
   describe('FGT-SYS-003: DNS Required', () => {
@@ -128,6 +197,56 @@ end`;
       const results = runRule(DnsRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    test.each([
+      ['an omitted IPv4 primary', ''],
+      ['an unspecified IPv4 primary', '    set primary 0.0.0.0\n'],
+    ])('should accept a configured IPv6 primary with %s', (_description, ipv4) => {
+      const config = `config system dns
+${ipv4}    set ip6-primary 2001:db8::53
+    set ip6-secondary 2001:db8::54
+end`;
+      expect(runRule(DnsRequired, config)).toEqual([
+        expect.objectContaining({ passed: true, nodeId: 'config system dns', level: 'info' }),
+      ]);
+    });
+
+    test('should accept a fully expanded IPv6 primary', () => {
+      expect(failuresOf(DnsRequired, `config system dns
+    set ip6-primary 2001:DB8:0000:0000:0000:0000:0000:0053
+end`)).toEqual([]);
+    });
+
+    test('should give no result when the DNS block is absent', () => {
+      expect(runRule(DnsRequired, `config system global
+    set hostname example-firewall
+end`)).toEqual([]);
+    });
+
+    test.each([
+      'set primary 0.0.0.0',
+      'set ip6-primary ::',
+      'set ip6-primary 0:0:0:0:0:0:0:0',
+      'set ip6-primary 0000::0000',
+      'set ip6-primary 192.0.2.53',
+      'set ip6-primary 2001:db8:::53',
+      'set ip6-primary 2001:db8::53/64',
+      'set ip6-primary 2001:db8::53 2001:db8::54',
+      'set ip6-secondary 2001:db8::54',
+    ])('should warn at the DNS block for %s', (setting) => {
+      const config = `# DNS settings
+config system dns
+    ${setting}
+end`;
+      expect(runRule(DnsRequired, config)).toEqual([
+        expect.objectContaining({
+          passed: false,
+          nodeId: 'config system dns',
+          level: 'warning',
+          loc: expect.objectContaining({ startLine: 1 }),
+        }),
+      ]);
     });
   });
 
