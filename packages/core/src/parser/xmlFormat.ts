@@ -118,6 +118,8 @@ const NAME_START_CHAR =
 const NAME_CHAR =
   /[-.0-9:A-Z_a-z\u00B7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C-\u200D\u203F\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\uD800-\uDFFF]/;
 const WHITESPACE = /\s/;
+const CDATA_OPEN = '<![CDATA[';
+const CDATA_CLOSE = ']]>';
 
 /** Predefined XML entities. */
 const ENTITIES: ReadonlyMap<string, string> = new Map([
@@ -145,7 +147,32 @@ export function decodeXmlEntities(text: string): string {
   });
 }
 
+/** @internal A bare, single-line text field whose original columns a caller needs. */
+export interface XmlTextCapture {
+  parent: string;
+  elements: ReadonlySet<string>;
+  add: (line: number, start: number, end: number) => void;
+}
+
+/**
+ * @internal Reports a selected leaf's nonempty raw text or CDATA body after its exact own close.
+ * The half-open UTF-16 offsets index the input and exclude the XML delimiters.
+ */
+export interface XmlBodyCapture {
+  select: (name: string, parent: string | undefined) => boolean;
+  /** The tag offsets start at the raw names and end after the closing tag. */
+  add: (element: XmlElement, kind: 'text' | 'cdata', start: number, end: number, openName: number, closeName: number, closeEnd: number) => void;
+}
+
 interface Frame {
+  /** Offset immediately after a start tag selected for source text capture. */
+  textStart?: number;
+  /** Offset immediately after a start tag selected for raw body capture. */
+  bodyStart?: number;
+  /** Start of the element name of the opening tag selected for body capture. */
+  bodyOpenName?: number;
+  /** End of the CDATA payload if it starts immediately after that start tag. */
+  cdataEnd?: number;
   element: XmlElement;
   /** Element that receives the children of this one (itself unless flattened). */
   container: XmlElement;
@@ -157,7 +184,7 @@ interface Frame {
  * Reads an XML document into an element tree. Never throws on malformed
  * input; see the module comment for the safety limits.
  */
-export function parseXml(text: string): XmlDocument {
+export function parseXml(text: string, capture?: XmlTextCapture, bodyCapture?: XmlBodyCapture): XmlDocument {
   const roots: XmlElement[] = [];
   const problems: XmlProblem[] = [];
   const stack: Frame[] = [];
@@ -167,11 +194,15 @@ export function parseXml(text: string): XmlDocument {
 
   // Line tracking: positions only move forward
   let lineCursor = 0;
+  let lineStart = 0;
   let line = 0;
   const lineAt = (pos: number): number => {
     const end = Math.min(pos, n);
     for (let i = lineCursor; i < end; i++) {
-      if (text.charCodeAt(i) === 10) line++;
+      if (text.charCodeAt(i) === 10) {
+        line++;
+        lineStart = i + 1;
+      }
     }
     if (end > lineCursor) lineCursor = end;
     return line;
@@ -220,16 +251,21 @@ export function parseXml(text: string): XmlDocument {
       continue;
     }
 
-    if (text.startsWith('<![CDATA[', lt)) {
-      const end = text.indexOf(']]>', lt + 9);
+    if (text.startsWith(CDATA_OPEN, lt)) {
+      const start = lt + CDATA_OPEN.length;
+      const end = text.indexOf(CDATA_CLOSE, start);
       if (end === -1) {
         malformed('unterminated CDATA section', lt);
-        addText(text.slice(lt + 9), lt + 9, n);
+        addText(text.slice(start), start, n);
         pos = n;
         break;
       }
-      addText(text.slice(lt + 9, end), lt + 9, end);
-      pos = end + 3;
+      if (bodyCapture) {
+        const top = stack.at(-1);
+        if (top?.bodyStart === lt) top.cdataEnd = end;
+      }
+      addText(text.slice(start, end), start, end);
+      pos = end + CDATA_CLOSE.length;
       continue;
     }
 
@@ -269,6 +305,29 @@ export function parseXml(text: string): XmlDocument {
         break;
       }
       const name = text.slice(lt + 2, end).trim();
+      if (capture || bodyCapture) {
+        const top = stack.at(-1);
+        if (top?.element.name === name) {
+          const banner = capture && top.textStart === pos && lt > pos && lineAt(lt) === top.element.line;
+          const bodyStart = top.bodyStart;
+          // These captures require the actual end tag before permissive recovery.
+          if ((banner || bodyStart !== undefined) && text.startsWith(name, lt + 2) &&
+              /^[\t\r\n ]*$/.test(text.slice(lt + 2 + name.length, end))) {
+            if (capture && banner) capture.add(line, pos - lineStart, lt - lineStart);
+            const openName = top.bodyOpenName;
+            if (bodyCapture && bodyStart !== undefined && openName !== undefined) {
+              const cdataEnd = top.cdataEnd;
+              // Adjacent bounds exclude children, comments, and mixed or repeated bodies.
+              if (cdataEnd !== undefined) {
+                const start = bodyStart + CDATA_OPEN.length;
+                if (cdataEnd > start && cdataEnd + CDATA_CLOSE.length === lt) bodyCapture.add(top.element, 'cdata', start, cdataEnd, openName, lt + 2, end + 1);
+              } else if (bodyStart === pos && lt > pos) {
+                bodyCapture.add(top.element, 'text', pos, lt, openName, lt + 2, end + 1);
+              }
+            }
+          }
+        }
+      }
       closeElement(name, lt);
       pos = end + 1;
       continue;
@@ -303,11 +362,20 @@ export function parseXml(text: string): XmlDocument {
       const parentDepth = parent?.depth ?? 0;
       const deep = parentDepth >= MAX_NESTING_DEPTH;
       if (deep && parent) element.flattened = true;
-      stack.push({
+      const frame: Frame = {
         element,
         container: deep && parent ? parent.container : element,
         depth: deep ? parentDepth : parentDepth + 1,
-      });
+      };
+      if (capture && parent?.element.name === capture.parent && capture.elements.has(tag.name) &&
+          tag.error === undefined && tag.attributes.size === 0 && tagEnd === element.line) {
+        frame.textStart = tag.end;
+      }
+      if (bodyCapture && !deep && tag.error === undefined && bodyCapture.select(element.name, parent?.element.name)) {
+        frame.bodyStart = tag.end;
+        frame.bodyOpenName = lt + 1;
+      }
+      stack.push(frame);
       openCount.set(element.name, (openCount.get(element.name) ?? 0) + 1);
     }
     pos = tag.end;

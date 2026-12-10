@@ -25,7 +25,7 @@
 import { quotedStrings } from '../../parser/lexLine';
 import { asciiLower } from './tokens';
 import { BLOBS, BLOB_HINT, CDATA_OPEN, PEM_ARMOR, PIECE_SPLIT, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET } from './keywords';
-import { type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, blobSpans, isSeparatorAt, isXmlSecret, lineSecrets, patternSpans, pieceSpans, pieceTexts } from './spans';
+import { type DeactivationMarker, type LineSecrets, type SecretLineContext, type SecretSpan, addPieces, blobSpans, classicSrosAlgorithmOf, deactivationMarkerAt, isSeparatorAt, isXmlSecret, lineSecrets, patternSpans, pieceSpans, pieceTexts, sameSpellingSyntax } from './spans';
 
 /** Replaces a secret value in messages and node ids. */
 export const SECRET_MASK = '****';
@@ -199,6 +199,10 @@ export function spanPieces(line: string, spans: readonly SecretSpan[], whole = f
  */
 export const maskPieces = (text: string, pieces: ReadonlySet<string>): string => maskSpans(text, pieceSpans(text, pieces));
 
+/** Masks the pieces of a structured ID, keeping its one proved syntax word at its existing offset. @internal */
+export const maskIdPieces = (text: string, pieces: ReadonlySet<string>, syntax: readonly [number, number]): string =>
+  maskSpans(text, pieceSpans(text, pieces).filter(([start, end]) => start !== syntax[0] || end !== syntax[1]));
+
 /** `text` with each of `spans` (in order, not overlapping) replaced by the mask. */
 const maskSpans = (text: string, spans: ReadonlyArray<readonly [number, number]>): string => {
   if (spans.length === 0) return text;
@@ -270,16 +274,42 @@ const hideQuotedPieces = (text: string, pieces: ReadonlySet<string>, masked: Uin
  * password and XML element whole. Masked characters next to each other are
  * one mask.
  */
-const maskWordsOf = (line: string, spans: readonly SecretSpan[]): string => {
-  if (spans.length === 0) return line;
+const maskWordsOf = (
+  line: string,
+  spans: readonly SecretSpan[],
+  nodePieces: readonly ReadonlySet<string>[] = [],
+  deactivation?: DeactivationMarker,
+  xmlOpener?: NonNullable<LineSecrets['xmlOpener']>
+): string => {
+  if (spans.length === 0 && !deactivation && !xmlOpener) return nodePieces.reduce(maskPieces, line);
+  let syntax: Map<number, number> | undefined;
+  let classicAuth: SecretSpan | undefined;
+  for (const span of spans) {
+    const range = sameSpellingSyntax(span);
+    if (range) (syntax ??= new Map()).set(range[0], range[1]);
+    if (classicSrosAlgorithmOf(span)) classicAuth = span;
+  }
+  if (classicAuth) {
+    const range = classicSrosAlgorithmOf(classicAuth);
+    // Only the new slot may be excluded. Earlier spans can independently contribute the same piece.
+    if (range && !spanPieces(line, spans.filter((span) => span !== classicAuth)).includes(asciiLower(line.slice(...range)))) {
+      (syntax ??= new Map()).set(range[0], range[1]);
+    }
+  }
+  const pieces = new Set(spanPieces(line, spans));
+  const positional = syntax !== undefined || deactivation !== undefined;
+  if (positional) for (const source of nodePieces) for (const piece of source) pieces.add(piece);
   const hidden = new Uint8Array(line.length);
-  for (const [a, b] of pieceSpans(line, new Set(spanPieces(line, spans)))) hidden.fill(1, a, b);
+  for (const [a, b] of pieceSpans(line, pieces)) if (syntax?.get(a) !== b) hidden.fill(1, a, b);
   for (const span of spans) if (span.kind !== 'value' && span.kind !== 'community') hidden.fill(1, span.start, span.end);
   // each URL password, XML element and blob whole, also inside a keyword value's span (`name="a"><phash>b="c</phash>`)
   // and with what a blob pattern runs on over (`$1$...</phash>`)
   for (const span of patternSpans(line)) hidden.fill(1, span.start, span.end);
   if (line.includes(CDATA_OPEN)) hideXmlTexts(line, hidden);
-  return maskRuns(line, hidden);
+  if (xmlOpener) hidden.fill(1, xmlOpener.start, xmlOpener.end);
+  if (deactivation) hidden.fill(0, deactivation[0], deactivation[1]);
+  const masked = maskRuns(line, hidden);
+  return positional ? masked : nodePieces.reduce(maskPieces, masked);
 };
 
 /**
@@ -290,15 +320,26 @@ const maskWordsOf = (line: string, spans: readonly SecretSpan[]): string => {
  * fingerprints; `maskSecretText` is the fail-closed form.
  */
 export const maskSecretWords = (text: string, context: SecretLineContext = {}): string =>
-  eachLine(text, (line) => maskWordsOf(line, lineSecrets(line, context).spans));
+  eachLine(text, (line) => {
+    const { spans, xmlOpener } = lineSecrets(line, context);
+    return maskWordsOf(line, xmlOpener?.inherited ?? spans, undefined, deactivationMarkerAt(line, context), xmlOpener);
+  });
 
 /**
  * One line as the word projection masks it in each of `contexts` at once: every word that any of the
  * readings hides is hidden.
  * @internal
  */
-export const maskSecretWordsIn = (line: string, contexts: readonly SecretLineContext[]): string =>
-  maskWordsOf(line, contexts.flatMap((context) => lineSecrets(line, context).spans));
+export const maskSecretWordsIn = (line: string, contexts: readonly SecretLineContext[], nodePieces?: readonly ReadonlySet<string>[]): string => {
+  let deactivation: DeactivationMarker | undefined;
+  const spans = contexts.flatMap((context) => {
+    deactivation ??= deactivationMarkerAt(line, context);
+    const { spans, xmlOpener } = lineSecrets(line, context);
+    // The indexed line already uses its node pieces, including its established fingerprint separators.
+    return xmlOpener?.inherited ?? spans;
+  });
+  return maskWordsOf(line, spans, nodePieces, deactivation);
+};
 
 /**
  * True when `text` is one blob, whole (`$9$...`, `%^%#...`, `-AQ==...`, `0x...`): the config sanitiser

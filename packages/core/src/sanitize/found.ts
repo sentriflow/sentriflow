@@ -5,8 +5,9 @@ import type { SanitizeCategory } from './types';
 /**
  * `text` is free text, kept with `keepText`. `personal` is text that names a person or a place by
  * its statement (a street address, a telephone number): replaced as text, also with `keepText`.
+ * A `banner` is scoped free text that is still read for secrets with `keepText`.
  */
-export type FoundKind = 'host' | 'domain' | 'user' | 'serial' | 'mac' | 'name' | 'text' | 'personal' | 'key';
+export type FoundKind = 'host' | 'domain' | 'user' | 'serial' | 'mac' | 'name' | 'text' | 'banner' | 'personal' | 'key';
 
 /** One identity or free-text value of a line, by offsets into the line. */
 export interface FoundValue {
@@ -24,6 +25,7 @@ export const CATEGORY: Readonly<Record<FoundKind, SanitizeCategory>> = {
   serial: 'serial',
   mac: 'mac',
   text: 'text',
+  banner: 'text',
   personal: 'text',
   key: 'token',
 };

@@ -22,7 +22,7 @@ import {
   type SetFormatStatement,
   type SetSourceLine,
 } from './setFormat';
-import { buildXmlStatements, looksLikeXml, parseXml } from './xmlFormat';
+import { buildXmlStatements, looksLikeXml, parseXml, type XmlBodyCapture, type XmlTextCapture } from './xmlFormat';
 import { buildFlatPathHierarchy } from './flatPathFormat';
 import { BlockStarterIndex } from './blockDispatch';
 import { LineSearch } from './lineSearch';
@@ -38,6 +38,7 @@ import {
   isFullPathLine,
   opensBraceDisplayBlock,
 } from './lineClass';
+import { rememberXmlPasswordBodySource, type XmlPasswordBodyRange } from '../engine/document';
 
 /**
  * Options for the SchemaAwareParser.
@@ -170,6 +171,24 @@ const anonymousBlockParses = new WeakSet<SchemaAwareParser>();
 export function opensAnonymousBlocks(parser: SchemaAwareParser): boolean {
   return anonymousBlockParses.has(parser);
 }
+
+const xmlTextCaptures = new WeakMap<SchemaAwareParser, XmlTextCapture>();
+
+/** @internal Parses normally, collecting selected XML ranges before their columns are discarded. */
+export function parseWithXmlTextCapture(parser: SchemaAwareParser, text: string, capture: XmlTextCapture): ConfigNode[] {
+  xmlTextCaptures.set(parser, capture);
+  try {
+    return parser.parse(text);
+  } finally {
+    xmlTextCaptures.delete(parser);
+  }
+}
+
+type XmlPasswordTags = readonly [openName: number, closeName: number, closeEnd: number];
+const xmlPasswordTags = new WeakMap<XmlPasswordBodyRange, XmlPasswordTags>();
+
+/** The raw tag boundaries of a proved CDATA body. @internal */
+export const xmlPasswordTagsOf = (range: XmlPasswordBodyRange): XmlPasswordTags | undefined => xmlPasswordTags.get(range);
 
 /** The section each deactivated statement (getInactive()) was written in; none for one at the top level. */
 const inactiveSections = new WeakMap<ConfigNode, ConfigNode>();
@@ -465,7 +484,19 @@ export class SchemaAwareParser {
   private parseXmlFormat(text: string, lines: string[]): ConfigNode[] {
     const hints = this.vendor.xmlFormat;
     if (!hints) return [];
-    const document = parseXml(text);
+    let bodies: XmlPasswordBodyRange[] | undefined;
+    const bodyCapture: XmlBodyCapture | undefined = this.vendor.id === 'paloalto-panos' ? {
+      select: (name, parent) => name === 'password' && parent === 'config',
+      add: (element, kind, start, end, openName, closeName, closeEnd) => {
+        // Keep only bodies with text past the line of the opening tag's end.
+        if ((element.textEndLine ?? -1) > (element.tagEndLine ?? element.line)) {
+          const range = Object.freeze({ kind, start, end });
+          (bodies ??= []).push(range);
+          if (kind === 'cdata') xmlPasswordTags.set(range, Object.freeze([openName, closeName, closeEnd] as const));
+        }
+      },
+    } : undefined;
+    const document = parseXml(text, xmlTextCaptures.get(this), bodyCapture);
     const { statements, longLines } = buildXmlStatements(document.roots, hints);
     const terminator = this.vendor.setFormat?.statementTerminator ?? ';';
     const nodes = statements.map((statement) => this.statementToNode(lines, statement, 0, terminator, 'xml'));
@@ -495,7 +526,9 @@ export class SchemaAwareParser {
       );
     }
 
-    return this.applyVirtualContext(nodes);
+    const roots = this.applyVirtualContext(nodes);
+    if (bodies) rememberXmlPasswordBodySource(roots, { text, startLine: this.options.startLine, ranges: Object.freeze(bodies) });
+    return roots;
   }
 
   /**

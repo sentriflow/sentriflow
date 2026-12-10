@@ -7,7 +7,8 @@
 // value's end is read on its own again.
 
 import { describe, expect, test } from 'bun:test';
-import { ConfigDocument, SecretIndex, sanitizeConfig } from '../src';
+import { ConfigDocument, SchemaAwareParser, SecretIndex, getVendor, maskSecretText, maskSecretWords, sanitizeConfig, secretValueOffset } from '../src';
+import { secretSpans } from '../src/engine/secrets/spans';
 import { K1, K2, coreOutputs, expectHiddenEverywhere, lineContextsOf, parsedDocument, revealsIn } from './helpers/every-path';
 
 const TAIL = 'example-tail-word';
@@ -48,6 +49,97 @@ describe('secret values that run over lines', () => {
     const contexts = lineContextsOf(parsedDocument('paloalto-panos', PANOS_DOCUMENT));
     expect(contexts.get(5)).toEqual({ nested: true, whole: true });
     expect(contexts.get(6)).toEqual({});
+  });
+
+  test('proved PAN-OS password opener payloads mask on every direct line path', () => {
+    const after = '<description>Example ordinary neighbor</description>';
+    for (const [open, close, maskedClose] of [
+      ['<password>', '</password>', '****<****>'],
+      ['<password><![CDATA[', ']]></password>', '****]]><****>'],
+    ] as const) {
+      const text = `<config>\n${open}${K1}\nexample-z8w5r4k${close}\n${after}\n</config>\n`;
+      const outputs = coreOutputs('paloalto-panos', text);
+      for (const path of ['T', 'W', 'S', 'O', 'L'] as const) {
+        expect(outputs[path].split('\n').slice(1, 4), path).toEqual([
+          `${open}****`, path === 'O' ? '****' : maskedClose, after,
+        ]);
+      }
+      const index = SecretIndex.of(parsedDocument('paloalto-panos', text));
+      const context = index.lineContext(1);
+      const spans = index.lineSpans(1);
+      expect(context).toEqual({ nested: true });
+      expect(Object.isFrozen(context)).toBe(true);
+      expect(spans).toEqual([{ start: open.length, end: open.length + K1.length, kind: 'xml' }]);
+      expect(Object.isFrozen(spans)).toBe(true);
+      expect(spans.every(Object.isFrozen)).toBe(true);
+      expect(revealsIn(outputs, [K1, 'example-z8w5r4k']).filter((hit) => !hit.startsWith('Z'))).toEqual([]);
+    }
+  });
+
+  test('proved PAN-OS CDATA delimiters and XML attributes stay outside direct word masks', () => {
+    for (const [open, body, close, maskedLine] of [
+      ['<password><![CDATA[', 'CDATA', ']]></password>', '<password><![****[****'],
+      [`<password label="${K1}">`, K1, '</password>', '<password label="****">****'],
+    ] as const) {
+      const text = `<config>\n${open}${body}\nexample-z8w5r4k${close}\n</config>`;
+      const outputs = coreOutputs('paloalto-panos', text);
+      expect(outputs.W.split('\n')[1]).toBe(`${open}****`);
+      expect(outputs.L.split('\n')[1]).toBe(maskedLine);
+    }
+  });
+
+  test('PAN-OS indexed line masks keep the word separators used by fingerprints', () => {
+    for (const [open, close] of [
+      ['<password>', '</password>'],
+      ['<password><![CDATA[', ']]></password>'],
+    ] as const) {
+      const text = `<config>\n${open}example first\nexample second${close}\n</config>`;
+      const outputs = coreOutputs('paloalto-panos', text);
+      expect(outputs.W.split('\n')[1]).toBe(`${open}****`);
+      expect(outputs.L.split('\n')[1]).toBe(`${open}**** ****`);
+    }
+  });
+
+  test('a PAN-OS opener does not supply rule pieces to an ordinary sibling on its row', () => {
+    const value = 'example ordinary neighbor';
+    const description = `<description>${value}</description>`;
+    const text = `<config>\n${description}<password>${value}\nexample second</password>\n</config>`;
+    const outputs = coreOutputs('paloalto-panos', text);
+    expect(outputs.W.split('\n')[1]).toBe(`${description}<password>****`);
+    expect(outputs.L.split('\n')[1]).toBe('<description>**** **** ****</description><password>**** **** ****');
+    expect(outputs.M).toContain(`description "${value}" [description|${value}]`);
+    expect(outputs.N.split('\n')).toEqual(['config', `description "${value}"`, 'password ****']);
+    expect(outputs.M).toContain('password "**** **** **** **** ****" [password|**** **** **** **** ****]');
+  });
+
+  test('PAN-OS opener ranges use raw columns and the matching source at a nonzero origin', () => {
+    const vendor = getVendor('paloalto-panos');
+    const parser = new SchemaAwareParser({ vendor, startLine: 100 });
+    const open = '<password label="\u{1f642}">';
+    const body = 'example&amp; first';
+    const row = `${open}${body}`;
+    const following = '<snmp-community-string>public</snmp-community-string>';
+    const text = ['\uFEFF<config>', row, 'example second</password>', following, '</config>'].join('\r\n');
+    const doc = ConfigDocument.from({ roots: parser.parse(text), text, vendor, inputFormat: parser.getInputFormat(), startLine: 100 });
+    const index = SecretIndex.of(doc);
+    const context = index.lineContext(101);
+    const spans = [{ start: open.length, end: row.length, kind: 'xml' as const }];
+    expect(secretSpans(row, context)).toEqual(spans);
+    expect(index.lineSpans(101)).toEqual(spans);
+    expect(secretValueOffset(row, context)).toBe(open.length);
+    expect(maskSecretText(row, context)).toBe(`${open}****`);
+    expect(maskSecretWords(row, context)).toBe(`${open}****`);
+    expect(index.maskedLine(101)).toBe(`${open}****&amp; ****`);
+    expect(index.maskedLine(103)).toBe(following);
+    expect(secretSpans(row, { ...context })).toEqual([]);
+
+    const substituted = text.replace('&amp;', '&lt;');
+    const stale = ConfigDocument.from({ roots: parser.parse(text), text: substituted, vendor, inputFormat: 'xml', startLine: 100 });
+    expect(SecretIndex.of(stale).lineSpans(101)).toEqual([]);
+    const copied = ConfigDocument.from({ roots: [...doc.roots], text, vendor, inputFormat: 'xml', startLine: 100 });
+    expect(SecretIndex.of(copied).lineSpans(101)).toEqual([]);
+    const nodesOnly = ConfigDocument.of(parser.parse(text));
+    expect(SecretIndex.of(nodesOnly).lineSpans(101)).toEqual([]);
   });
 
   test('a CRLF file masks as LF, and a bare-CR file as the one line the parser reads', () => {

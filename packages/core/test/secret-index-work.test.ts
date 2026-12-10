@@ -107,6 +107,21 @@ describe('the work of building the secret index', () => {
     expect(child && lines.scopeOf(child)).toMatchObject({ snmp: true, whole: true });
   });
 
+  test('a bare section with many detached blocks preserves scope and linear work', () => {
+    const docAt = (n: number): ConfigDocument => {
+      const out = ['system {', '    secret {'];
+      for (let i = 0; i < n; i++) out.push('        inactive: example-block {', `            ${K1}${i};`, '        }');
+      return parsedDocument('juniper-junos', [...out, '    }', '}'].join('\n'));
+    };
+    const doc = docAt(32);
+    const walk = SecretLines.of(doc);
+    expect(doc.inactive).toHaveLength(32);
+    expect(walk.lineContext(2)).toEqual({ nested: true, whole: true });
+    expect(walk.lineContext(3)).toEqual({ nested: true, whole: true });
+    expect(walk.lineContext(95)).toEqual({ nested: true, whole: true });
+    expectLinearWork((n) => walkWork(docAt(n)), 32);
+  });
+
   test('nested routing-policy communities are read in time linear in their lines', () => {
     const doc = parsedDocument('juniper-junos', nestedCommunities(50, 200));
     // none is an SNMP community: the member lines keep no SNMP context

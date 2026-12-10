@@ -355,7 +355,7 @@ export const PASSWORD_POLICIES: readonly string[] = ['strength-check', 'secure-m
 export const NETLOGIN_OPTIONS: ReadonlySet<string> = new Set(['vlan-vsa', 'security-profile', 'encrypted']);
 
 /** Every line with a secret keyword holds one of these (a cheap test before tokenizing). */
-export const SECRET_HINT = /pass|secret|key|cak|ckn|securityname|plaintext|encrypt|phash|psk|communit|auth|priv|md5|snmp|mgmt-user|ipsec|pwd|-hex|account|local-user|pin=|createuser|trapsess|com2sec/i;
+export const SECRET_HINT = /pass|secret|key|cak|ckn|securityname|plaintext|encrypt|phash|psk|communit|auth|priv|md5|snmp|mgmt-user|ipsec|pwd|-hex|account|local-user|pin=|createuser|trapsess|com2sec|trap2?sink|informsink/i;
 
 /**
  * Hashes and encrypted values masked wherever they appear: crypt hashes and

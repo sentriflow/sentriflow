@@ -6,7 +6,7 @@
 //
 // Pass 1 (analyse.ts) reads what each line holds; pass 2 (rewrite.ts) replaces it.
 
-import { SchemaAwareParser } from '../parser/SchemaAwareParser';
+import { parseWithXmlTextCapture, SchemaAwareParser } from '../parser/SchemaAwareParser';
 import { ConfigDocument } from '../engine/document';
 import type { VendorSchema } from '../parser/VendorSchema';
 import { defaultVendor, detectVendorWithConfidence, getVendor, isValidVendor } from '../parser/vendors';
@@ -16,6 +16,7 @@ import { Rewriter } from './rewrite';
 import type { SanitizedSpan } from './rewrite';
 import { emptyStructure, readStructure } from './structure';
 import type { Structure } from './structure';
+import type { Span } from './found';
 import { SANITIZE_CATEGORIES, SanitizeError } from './types';
 import type { SanitizeCategory, SanitizeNotice } from './types';
 
@@ -45,6 +46,7 @@ export interface SanitizeResult {
 }
 
 const BOM = '\uFEFF';
+const PANOS_BANNER_FIELDS: ReadonlySet<string> = new Set(['message', 'banner-header']);
 
 /** The lines of `text` and the ending of each: `\n`, `\r\n`, a bare `\r`, or '' for a last line without one. */
 const splitLines = (text: string): { texts: string[]; endings: string[] } => {
@@ -107,9 +109,21 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
       const vendor = schema ?? defaultVendor;
       const parser = new SchemaAwareParser({ vendor });
       const joined = texts.join('\n');
-      const roots = parser.parse(joined);
+      let xmlBanners: Map<number, Span[]> | undefined;
+      const roots = vendor.id === 'paloalto-panos' ? parseWithXmlTextCapture(parser, joined, {
+        parent: 'motd-and-banner',
+        elements: PANOS_BANNER_FIELDS,
+        add: (line, start, end) => {
+          xmlBanners ??= new Map();
+          const spans = xmlBanners.get(line);
+          const span = { start, end };
+          if (spans) spans.push(span);
+          else xmlBanners.set(line, [span]);
+        },
+      }) : parser.parse(joined);
       const doc = ConfigDocument.from({ roots, text: joined, vendor, inputFormat: parser.getInputFormat(), inactive: parser.getInactive() });
       structure = readStructure(doc, texts, doc.inputFormat === 'set' || doc.inputFormat === 'flat');
+      if (xmlBanners) structure.xmlBanners = xmlBanners;
     } catch {
       structure = emptyStructure();
       parsed = false;

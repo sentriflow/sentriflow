@@ -4,7 +4,7 @@
 // configuration. Nothing is replaced here, and no pattern is built from the input.
 
 import { MAX_LINE_LENGTH } from '../constants';
-import { BOTH_READINGS, EVERY_QUOTE_READING, LEXER_READING, type QuoteReading, type SecretLineContext, type SecretSpan, type SecretSpanKind, isXmlSecretName, patternSpans, secretSpans } from '../engine/secrets/spans';
+import { BOTH_READINGS, EVERY_QUOTE_READING, LEXER_READING, type ClassicSrosAuthSlot, type QuoteReading, type SecretLineContext, type SecretSpan, type SecretSpanKind, isXmlSecretName, patternSpans, secretSpans } from '../engine/secrets/spans';
 import { type Token, hasQuoteInWord } from '../engine/secrets/tokens';
 import { isSecretKeyword } from '../engine/secrets/keywords';
 import { isBlobText } from '../engine/secrets/project';
@@ -13,12 +13,13 @@ import { bannerText, closingQuoteAt, delimiterAt } from '../parser/freeText';
 import { LineClaims } from './claims';
 import type { Claim, How } from './claims';
 import { KEPT_COMMENT, isDirectiveComment } from './comments';
+import type { Span } from './found';
 import { isBlankAt, openXmlText, tokenValue, withStorageWord, wordBefore, xmlNameBefore } from './line-text';
 import { claimUrlCredentials, firstTokenOf } from './patterns';
 import { isForeignPlaceholder, isKeptValue, isOwnValue } from './placeholders';
 import { identityValues, isKeptCommunity, isOptionValue, notASecretSpans, type PolicySpan } from './statements';
 import { NO_PARENTS } from './structure';
-import type { OpaqueLine, Structure } from './structure';
+import type { BraceBannerLine, OpaqueLine, Structure, XmlCdataPart } from './structure';
 import type { SanitizeCategory } from './types';
 
 /** The category and the kind of replacement a collected value has everywhere in the file (D2.2). */
@@ -30,12 +31,33 @@ export interface Collected {
 export interface Analysis {
   /** Per line: the claims of rules 1 to 4, not overlapping. */
   claims: (readonly Claim[] | undefined)[];
-  /** Lines longer than MAX_LINE_LENGTH: replaced whole, not scanned. */
+  /** Lines longer than MAX_LINE_LENGTH: replaced without scanning. */
   long: ReadonlySet<number>;
   canon: ReadonlyMap<string, Collected>;
+  /** Additional values from kept text, admitted after the rewriter knows the existing aliases. */
+  keptCanon?: ReadonlyMap<string, Collected>;
   /** Words that stand as configuration: the first token of each statement and the word that names each value. */
   configWords: ReadonlySet<string>;
+  deactivationEnd?: Structure['deactivationEnd'];
+  /** The setting and opening quote of proved continued RouterOS credential operands. */
+  routerOsPrefixes?: ReadonlyMap<number, Span>;
+  xmlCdata?: Structure['xmlCdata'];
 }
+
+/** CDATA is character data. Its exterior syntax can be read without interpreting the payload as markup. */
+const cdataView = (text: string, parts: readonly XmlCdataPart[]): string => {
+  let at = 0;
+  let view = '';
+  for (const part of parts) {
+    // Angles before the parser-proved end of this tag are inside its attribute quotes.
+    const inside = part.kind === 'tag-attributes'
+      ? text.slice(part.start, part.end).replace(/[<>]/g, ' ')
+      : ' '.repeat(part.end - part.start);
+    view += text.slice(at, part.start) + inside;
+    at = part.end;
+  }
+  return view + text.slice(at);
+};
 
 /**
  * Comment leaders of the supported CLIs. A line that starts with one is a comment on every platform:
@@ -43,6 +65,7 @@ export interface Analysis {
  * `inactive:`, SR OS `echo`) is read as a statement, so its secrets are found.
  */
 const COMMENT_LEADERS: readonly string[] = ['!', '#', ';', '//', '/*'];
+const JUNOS_KEY_COMMENT = /^[ \t]*\/\*[ \t]*(?=(?:ike-key|community-name)[ \t])/i;
 const isComment = (text: string): boolean => {
   const trimmed = text.trimStart();
   return COMMENT_LEADERS.some((leader) => trimmed.startsWith(leader));
@@ -62,6 +85,80 @@ const inlineCommentEnd = (text: string): number => {
   return -1;
 };
 
+const PANOS_PASSWORD_PATH = ['set', 'mgt-config', 'users', '', 'password'];
+
+/** The raw operand positions of the exact management-user password command. */
+const panosUserOperands = (tail: string): { account: Token; password: Token } | undefined => {
+  const tokens = LEXER_READING.words(tail);
+  const account = tokens[3];
+  const password = tokens[5];
+  if (tokens.length !== 6 || !account?.word || !password || PANOS_PASSWORD_PATH.some((word, i) => {
+    const token = tokens[i];
+    return word !== '' && (!token || tail.slice(token.start, token.end).toLowerCase() !== word);
+  })) return undefined;
+  return { account, password };
+};
+
+const closedQuote = (text: string, token: Token): boolean => {
+  const quote = text[token.start];
+  return token.quoted && quote !== undefined && delimiterAt(text, quote, token.start + 1) === token.end - 1;
+};
+
+/** Whether the row can be read as CLI without taking away a boundary that could belong to XML. */
+const panosSetLine = (tail: string): boolean => {
+  // An attribute can continue a tag on the next line as `set = "value"`.
+  if (!/^set[ \t]+[^=\s]/i.test(tail)) return false;
+  const first = tail.indexOf('<');
+  if (first < 0 && !tail.includes('"') && !tail.includes("'")) return true;
+  const operands = panosUserOperands(tail);
+  if (!operands) return first < 0;
+  const { account, password } = operands;
+  const quotedPassword = closedQuote(tail, password);
+  // The ordinary reader keeps an unclosed quote when it replaces the value. Reject the same
+  // boundary even if replay no longer contains an angle.
+  if (password.quoted && !quotedPassword) return false;
+  if (first < 0) return true;
+
+  const quotedAccount = closedQuote(tail, account);
+  const passwordEnd = password.end - (quotedPassword ? 1 : 0);
+  for (let angle = first; angle >= 0; angle = tail.indexOf('<', angle + 1)) {
+    if (quotedAccount && angle > account.start && angle < account.end - 1) continue;
+    if (angle <= password.start || angle >= passwordEnd) return false;
+    // A bare angle must introduce an incomplete name at the end of the operand.
+    if (!quotedPassword && !/^[a-z][a-z0-9_.:-]*$/i.test(tail.slice(angle + 1, passwordEnd))) return false;
+  }
+  return true;
+};
+
+/** Raw command starts after closed leading comments in a source consisting of comments and CLI set lines. */
+const panosSetTails = (texts: readonly string[]): ReadonlyMap<number, number> | undefined => {
+  const tails = new Map<number, number>();
+  let inComment = false;
+  for (const [line, text] of texts.entries()) {
+    let at = 0;
+    let closed = false;
+    while (at < text.length) {
+      if (inComment) {
+        const close = text.indexOf('--', at);
+        if (close < 0) break;
+        if (!text.startsWith('-->', close)) return undefined;
+        inComment = false;
+        closed = true;
+        at = close + 3;
+      } else if (isBlankAt(text, at)) at++;
+      else if (text.startsWith('<!--', at)) {
+        inComment = true;
+        at += 4;
+      } else {
+        if (!panosSetLine(text.slice(at))) return undefined;
+        if (closed) tails.set(line, at);
+        break;
+      }
+    }
+  }
+  return inComment ? undefined : tails;
+};
+
 /** A cheap test before `bannerText` splits the line (not every banner form names `banner`). */
 const BANNER_HINT = /banner|-login|message|announcement|buffer|header|motd/i;
 /** `ntp` as a word: `ntp server A key 1` names a key, it does not hold one. */
@@ -76,6 +173,7 @@ const SECRET_CATEGORIES: readonly SanitizeCategory[] = ['secret', 'snmp-communit
 const isSecretDataMarker = (value: string): boolean => value === '##' || value.toUpperCase() === 'SECRET-DATA';
 
 const NO_POLICY: readonly PolicySpan[] = [];
+const SNMP_TEXT: SecretLineContext = { snmp: true };
 
 /** A set statement may give two ranges. Keep distinct longer lists apart without scanning them. */
 export const samePolicy = (a: readonly PolicySpan[], b: readonly PolicySpan[]): boolean => {
@@ -141,6 +239,8 @@ interface OpenValue {
   secret: boolean;
   /** The statement before the value (`add ` of `add comment="...`): what follows the close continues it. */
   head: string;
+  /** The exact terminal quote of a positively bounded VyOS banner in default mode. */
+  braceTail?: { line: number; at: number };
   parents: readonly string[];
   snmp: boolean;
 }
@@ -174,7 +274,12 @@ const joinAnalyses = (text: string, list: readonly Claim[] | undefined, other: r
     // otherwise the claim joined last does
     const secret = SECRET_CATEGORIES.includes(c.category) ? undefined : met.find((d) => SECRET_CATEGORIES.includes(d.category));
     if (secret) joined.push({ start, end, category: secret.category, how: 'plain' });
-    else joined.push({ start, end, category: c.category, how: met.length === 0 || whole ? c.how : 'plain' });
+    else {
+      // Only coverage added by the kept-text reader alone can use its own replacement.
+      const kept = c.how === 'kept-plain' && met.every((d) => d.how === 'kept-plain');
+      const how = kept || ((met.length === 0 || whole) && c.how !== 'kept-plain') ? c.how : 'plain';
+      joined.push({ start, end, category: c.category, how });
+    }
   }
   return new LineClaims(text, joined.sort((a, b) => a.start - b.start)).list;
 };
@@ -182,10 +287,48 @@ const joinAnalyses = (text: string, list: readonly Claim[] | undefined, other: r
 /** Told each text a reader is about to split into words, or to look for secrets in, in the context it is read in. */
 type Told = (text: string, context?: SecretLineContext) => void;
 
+const ROUTEROS_USER_ADD = /^\/user[ \t]+add[ \t]/;
+const ROUTEROS_COMMENT = 'comment="';
+const ROUTEROS_XAUTH = 'xauth-password="';
+
+/** Each pair of backslashes represents a literal backslash before the physical line break. */
+const routerOsLineJoin = (text: string): boolean => {
+  let at = text.length;
+  while (at > 0 && text[at - 1] === '\\') at--;
+  return (text.length - at) % 2 === 1;
+};
+
+interface RouterOsReplacement extends Span {
+  /** Where the replacement starts if its preceding setting syntax is proved. */
+  body: number;
+  /** Coverage the previous reader must already provide, excluding a proved stray closing quote. */
+  coveredEnd: number;
+}
+
+/** A complete operand may have several old claims, each of which keeps its original canonical value. */
+const replaceRouterOsOperand = (line: LineClaims, range: RouterOsReplacement): LineClaims => {
+  const other: Claim[] = [];
+  let covered = 0;
+  for (const claim of line.list) {
+    if (claim.end <= range.start || claim.start >= range.end) other.push(claim);
+    else {
+      if (claim.start < range.start || claim.end > range.end) return line;
+      if (range.body === range.start && claim.start === range.start && claim.end === range.end) return line;
+      covered += Math.min(claim.end, range.coveredEnd) - Math.min(claim.start, range.coveredEnd);
+    }
+  }
+  if (covered !== range.coveredEnd - range.start) return line;
+  const adjusted = new LineClaims(line.text, other);
+  adjusted.add(range.body, range.end, 'secret', 'plain');
+  return adjusted;
+};
+
 export class Analyser {
   readonly #claims: (readonly Claim[] | undefined)[] = [];
   readonly #long = new Set<number>();
   readonly #canon = new Map<string, Collected>();
+  /** Values found only by the additional kept-text reads. */
+  #keptCanon?: Map<string, Collected>;
   readonly #configWords = new Set<string>();
   readonly #texts: readonly string[];
   readonly #structure: Structure;
@@ -221,8 +364,12 @@ export class Analyser {
    * read: a claim before it is that value's, not one the statement's own readers found.
    */
   #closes = 0;
+  #routerOsReplacement: RouterOsReplacement | undefined;
+  #routerOsPrefixes?: Map<number, Span>;
   /** Secret values of the line being analysed that no claim of their own holds (`#heldIn`). */
   readonly #held: Array<{ value: string; category: SanitizeCategory }> = [];
+  /** Kept text on this line to read after establishing its configuration words. */
+  readonly #keptQuotes: Array<Span & { context?: SecretLineContext }> = [];
   /** The enclosing statements of the statement being read (`Structure.parents`). */
   #parents: readonly string[] = NO_PARENTS;
   /**
@@ -280,6 +427,8 @@ export class Analyser {
    */
   static read(texts: readonly string[], structure: Structure, vendorId: string | undefined, quotesRunOn: boolean, keepText: boolean): Analysis {
     const reader = (reading: QuoteReading, told?: Told): Analyser => new Analyser(texts, structure, vendorId, quotesRunOn, keepText, reading, told);
+    const panosTails = structure.xml && vendorId === 'paloalto-panos' ? panosSetTails(texts) : undefined;
+    const classicAuthAt = vendorId === 'nokia-sros' ? structure.classicSrosAuth : undefined;
     const two = texts.some(hasQuoteInWord);
     // the line being read gave the first reading a text that the second may split otherwise: one with a quote
     // inside a word, or a line of markup (it is also read with its markup blanked out, which moves its quotes)
@@ -307,62 +456,178 @@ export class Analyser {
     };
     for (let i = 0; i < texts.length; i++) {
       differs = false;
-      first.#read(i, word);
+      const tail = panosTails?.get(i);
+      const auth = classicAuthAt?.(i);
+      const ordinary = (tail !== undefined || auth !== undefined) && !first.#insideValue() && (!two || !second.#insideValue());
+      const panosTail = ordinary ? tail : undefined;
+      const classicAuth = ordinary ? auth : undefined;
+      first.#read(i, word, panosTail, classicAuth);
       if (!two) continue;
       if (apart || differs) {
-        second.#read(i, other);
+        second.#read(i, other, panosTail, classicAuth);
         apart = !second.#follows(first);
         const text = texts[i] ?? '';
         joined[i] = joinAnalyses(text, joined[i], second.#claims[i]);
+        const prefix = first.#routerOsPrefixes?.get(i);
+        const otherPrefix = second.#routerOsPrefixes?.get(i);
+        if (prefix && (otherPrefix?.start !== prefix.start || otherPrefix.end !== prefix.end)) first.#routerOsPrefixes?.delete(i);
       } else second.#follow(first);
     }
     const canon = first.#canon;
     for (const [value, known] of second.#canon) if (!canon.has(value)) canon.set(value, known);
+    const keptCanon = first.#keptCanon ?? second.#keptCanon;
+    if (keptCanon && second.#keptCanon && keptCanon !== second.#keptCanon) {
+      for (const [value, known] of second.#keptCanon) if (!keptCanon.has(value)) keptCanon.set(value, known);
+    }
     for (const found of words) if (!others.has(found)) words.delete(found);
-    return { claims: joined, long: first.#long, canon, configWords: words };
+    return {
+      claims: joined, long: first.#long, canon, keptCanon, configWords: words,
+      deactivationEnd: structure.deactivationEnd, xmlCdata: structure.xmlCdata, routerOsPrefixes: first.#routerOsPrefixes,
+    };
   }
 
   /**
    * Reads line `i`: its claims, the values it collects, and the words that stand as configuration on it,
    * each given to `word`. The lines are read in order.
    */
-  #read(i: number, word: (text: string) => void): void {
+  #read(i: number, word: (text: string) => void, panosTail?: number, classicAuth?: ClassicSrosAuthSlot): void {
     const text = this.#texts[i] ?? '';
     if (text === '') return;
+    const directiveEnd = this.#structure.deactivationEnd?.(i);
     if (text.length > MAX_LINE_LENGTH) {
-      // too long to read: replaced whole (linear, and nothing of it survives)
+      // Too long to read: replace the whole body after any proved directive and its separator.
       this.#long.add(i);
       const whole = new LineClaims(text);
-      whole.add(0, text.length, 'token', 'plain');
+      whole.add(directiveEnd ?? 0, text.length, 'token', 'plain');
       this.#claims[i] = whole.list;
       return;
     }
-    const canon = this.#canon;
     this.#statementLine = false;
-    const line = this.#analyse(i, text);
-    // a value inside a larger claim is still replaced wherever else it stands
-    for (const { value, category } of this.#held.splice(0)) if (!canon.has(value)) canon.set(value, { category, how: 'plain' });
+    const cdata = this.#structure.xmlCdata?.get(i);
+    const visible = cdata ? cdataView(text, cdata) : text;
+    if (cdata) this.#collectCdata(i, text, cdata, word);
+    let line = this.#analyse(i, visible, directiveEnd, classicAuth, cdata);
+    if (cdata) line = new LineClaims(text, line.list);
+    this.#rememberHeld();
     // only a statement makes a word a configuration word: a banner line or a comment does not
     const statement = this.#statementLine;
-    if (statement) {
-      const first = firstTokenOf(text);
+    // A deactivation marker is syntax at its source range only. The same spelling can be a value elsewhere.
+    if (statement && directiveEnd === undefined) {
+      const first = firstTokenOf(visible);
       word(first);
       // in set form every line starts alike: the top of the path is the configuration word
       if (SET_WORDS.has(first)) word(this.#words(text)[1]?.word ?? first);
       // FortiOS `config firewall policy`: every word of the path is a keyword, none a name
       else if (first === 'config') for (const token of this.#words(text)) word(text.slice(token.start, token.end));
     }
-    if (line.list.length === 0) return;
-    this.#claims[i] = line.list;
     for (const claim of line.list) {
-      if (claim.how !== 'domain' && (claim.how !== 'plain' || claim.category === 'text')) continue;
-      const value = text.slice(claim.start, claim.end);
-      if (!canon.has(value) && !isKeptValue(value)) canon.set(value, { category: claim.category, how: claim.how });
-      if (!statement) continue;
+      if (!this.#rememberClaim(text, claim) || !statement) continue;
       // the word that names the value is configuration, unless it is a value itself
       const [from, to] = wordBefore(text, claim.start);
       if (to > from && line.free(from, to)) word(text.slice(from, to));
     }
+    if (panosTail !== undefined) line = this.#panosPassword(line, panosTail);
+    if (this.#keptQuotes.length) {
+      // A value in prose is still secret, and its preceding word is never configuration syntax.
+      const first = line.list.length;
+      const policy = this.#policy;
+      for (const { start, end, context } of this.#keptQuotes.splice(0)) this.#freeText(line, text, end, start, false, context);
+      this.#policy = policy;
+      this.#rememberAdditionalText(text, line.list, first);
+    }
+    if (cdata) for (const part of cdata) {
+      if (part.kind === 'payload') line.add(part.start, part.end, 'secret', 'kept-plain');
+    }
+    const routerOs = this.#routerOsReplacement;
+    if (routerOs) {
+      const adjusted = replaceRouterOsOperand(line, routerOs);
+      // Preserve the ordinary canonical entries above, including real URL components.
+      if (adjusted !== line && routerOs.body > routerOs.start) {
+        (this.#routerOsPrefixes ??= new Map()).set(i, { start: routerOs.start, end: routerOs.body });
+      }
+      line = adjusted;
+    }
+    if (line.list.length > 0) this.#claims[i] = line.list;
+  }
+
+  /** Retains the ordinary aliases of complete claims inside the proved payload. */
+  #collectCdata(i: number, text: string, parts: readonly XmlCdataPart[], word: (text: string) => void): void {
+    if (!parts.some((part) => part.kind === 'payload')) return;
+    const claims = new LineClaims(text);
+    const scope = this.#structure.context(i);
+    const comment = isComment(text);
+    const kept = this.#keptQuotes.length;
+    this.#closes = 0;
+    this.#nested = scope.nested === true;
+    this.#statement(claims, text, this.#structure.parents.get(i) ?? NO_PARENTS, scope.snmp === true, scope.whole === true, comment);
+    this.#keptQuotes.length = kept;
+    this.#rememberHeld();
+    if (!comment && parts.some((part) => part.kind === 'payload' && part.start === 0)) word(firstTokenOf(text));
+    for (const claim of claims.list) {
+      if (parts.some((part) => part.kind === 'payload' && part.start <= claim.start && claim.end <= part.end)) {
+        this.#rememberClaim(text, claim);
+      }
+    }
+  }
+
+  /** A command-shaped tail inside an earlier value or body has no statement boundary of its own. */
+  #insideValue(): boolean {
+    return this.#open !== undefined || this.#carry !== undefined || this.#pem || this.#blockComment;
+  }
+
+  /** Adds the missing ordinary credential without rereading the comment or claiming other fields. */
+  #panosPassword(line: LineClaims, at: number): LineClaims {
+    const tail = line.text.slice(at);
+    const value = panosUserOperands(tail)?.password;
+    if (!value || (value.quoted && !closedQuote(tail, value))) return line;
+    const range = tokenValue(tail, value.start, value.end);
+    if (!range) return line;
+    const span = secretSpans(tail).find(({ start, end }) => start === range[0] && end === range[1]);
+    if (!span) return line;
+
+    const start = at + span.start;
+    const end = at + span.end;
+    let combined = line;
+    if (!line.free(start, end)) {
+      // The ordinary claims have already collected their values. The output needs one claim for the whole
+      // operand, while an existing whole claim or a claim that crosses its boundary keeps precedence.
+      const other: Claim[] = [];
+      for (const claim of line.list) {
+        if (claim.end <= start || claim.start >= end) other.push(claim);
+        else if (claim.start < start || claim.end > end || (claim.start === start && claim.end === end)) return line;
+      }
+      combined = new LineClaims(line.text, other);
+    }
+    const first = combined.list.length;
+    const held = this.#held.length;
+    this.#secret(combined, line.text, start, end, span.kind, false);
+    this.#rememberAdditionalText(line.text, combined.list, first, held);
+    return combined.list.length > first ? combined : line;
+  }
+
+  /** A value inside a larger claim is still replaced wherever else it stands. */
+  #rememberHeld(canon = this.#canon, from = 0): void {
+    for (const { value, category } of this.#held.splice(from)) {
+      if (!canon.has(value)) canon.set(value, { category, how: 'plain' });
+    }
+  }
+
+  /** New text findings have their own coverage and inherit any established canonical spelling. */
+  #rememberAdditionalText(text: string, claims: readonly Claim[], first: number, heldFrom = 0): void {
+    if (this.#held.length <= heldFrom && claims.length <= first) return;
+    const canon = this.#keptCanon ??= new Map();
+    this.#rememberHeld(canon, heldFrom);
+    for (let i = first; i < claims.length; i++) {
+      const claim = claims[i];
+      if (claim && this.#rememberClaim(text, claim, canon) && claim.how === 'plain') claim.how = 'kept-plain';
+    }
+  }
+
+  #rememberClaim(text: string, claim: Claim, canon = this.#canon): boolean {
+    if (claim.how !== 'domain' && (claim.how !== 'plain' || claim.category === 'text')) return false;
+    const value = text.slice(claim.start, claim.end);
+    if (!canon.has(value) && !isKeptValue(value)) canon.set(value, { category: claim.category, how: claim.how });
+    return true;
   }
 
   /**
@@ -392,9 +657,13 @@ export class Analyser {
     return this.#open === other.#open && this.#carry === other.#carry && samePolicy(this.#policy, other.#policy);
   }
 
-  #analyse(i: number, text: string): LineClaims {
+  #analyse(i: number, text: string, directiveEnd?: number, classicAuth?: ClassicSrosAuthSlot, cdata?: readonly XmlCdataPart[]): LineClaims {
     const claims = new LineClaims(text);
+    if (directiveEnd !== undefined) claims.protect(0, directiveEnd);
+    if (cdata) for (const part of cdata) if (part.kind !== 'tag-attributes') claims.protect(part.start, part.end);
+    const xmlBanners = this.#structure.xmlBanners?.get(i);
     this.#closes = 0;
+    this.#routerOsReplacement = undefined;
     if (this.#carry) {
       // the first word continues the value of the line before
       let start = 0;
@@ -445,7 +714,7 @@ export class Analyser {
         // (a `^C` delimiter may stand as a raw Ctrl-C, one character)
         if (opaque.until && until >= 0 && until < to) {
           const after = until + (text.startsWith(opaque.until, until) ? opaque.until.length : 1);
-          this.#statementTail(claims, '', after, this.#structure.parents.get(i) ?? NO_PARENTS, this.#structure.context(i).snmp === true);
+          this.#statementTail(claims, '', after, this.#structure.parents.get(i) ?? NO_PARENTS, this.#structure.context(i).snmp === true, xmlBanners);
         }
       }
       return claims;
@@ -456,18 +725,19 @@ export class Analyser {
       if (close >= 0) {
         this.#blockComment = false;
         // what follows the close is a statement
-        this.#statementTail(claims, '', close + 2, this.#structure.parents.get(i) ?? NO_PARENTS, this.#structure.context(i).snmp === true);
+        this.#statementTail(claims, '', close + 2, this.#structure.parents.get(i) ?? NO_PARENTS, this.#structure.context(i).snmp === true, xmlBanners);
       }
       return claims;
     }
     const head = to < text.length ? text.slice(0, to) : text;
     const parents = this.#structure.parents.get(i) ?? NO_PARENTS;
     const scope = this.#structure.context(i);
+    const whole = !cdata && scope.whole === true;
     this.#nested = scope.nested === true;
-    if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true)) {
+    if (this.#open && this.#inOpenValue(claims, this.#open, head, parents, scope.snmp === true, xmlBanners, i)) {
       // a line the index reads as all part of a secret value gives up every word, also after the value's
       // close: each word no claim has touched that holds a letter or a digit (the close and a `;` stay)
-      for (const token of scope.whole ? this.#words(head) : []) {
+      for (const token of whole ? this.#words(head) : []) {
         const value = tokenValue(head, token.start, token.end);
         if (!value || claims.list.some((c) => c.start < token.end && token.start < c.end) || !/[\p{L}\p{N}]/u.test(head.slice(value[0], value[1]))) continue;
         this.#secret(claims, head, value[0], value[1], 'value', false);
@@ -484,9 +754,9 @@ export class Analyser {
     if (tail >= 0) {
       // the comment ends at its close; what follows it on the line is a statement and is read as one
       const note = new LineClaims(head.slice(0, tail));
-      this.#statement(note, note.text, parents, scope.snmp === true, false, true);
+      this.#statement(note, note.text, parents, scope.snmp === true, false, true, '', xmlBanners);
       for (const c of note.list) claims.add(c.start, c.end, c.category, c.how);
-      this.#statementTail(claims, '', tail, parents, scope.snmp === true);
+      this.#statementTail(claims, '', tail, parents, scope.snmp === true, xmlBanners);
       this.#statementLine = true;
       return claims;
     }
@@ -494,30 +764,113 @@ export class Analyser {
     // to a value can split the secret itself, so keep the whole-line reading in that case.
     const previous = this.#texts[i - 1] ?? '';
     const wrapped = scope.whole && this.#vendorId === 'mikrotik-routeros' && /[ \t]\\$/.test(previous) && openQuoteAt(previous) < 0 && /^\s*[a-z][\w-]*=/i.test(head);
-    this.#statement(claims, head, parents, scope.snmp === true, scope.whole === true && !wrapped, comment);
+    const brace = this.#structure.braceBanners?.get(i);
+    this.#statement(claims, head, parents, scope.snmp === true, whole && !wrapped, comment, '', xmlBanners, 0, brace?.ambiguous ? undefined : brace);
+    if (!comment && !scope.whole && classicAuth?.source === head) {
+      const { start, end } = classicAuth;
+      // The raw slot is a credential even when the value spells a keyword or a key number.
+      // Inherited claims keep precedence, including structured values on either side.
+      if (claims.free(start, end) && !isOwnValue(head.slice(start, end))) {
+        const first = claims.list.length;
+        claims.add(start, end, 'secret', 'plain');
+        this.#rememberAdditionalText(head, claims.list, first, this.#held.length);
+      }
+    }
     if (comment) {
-      if (head.trimStart().startsWith('/*') && !head.includes('*/') && this.#lastCommentClose > i) this.#blockComment = true;
+      if (head.trimStart().startsWith('/*') && !head.includes('*/') && this.#lastCommentClose > i) {
+        this.#blockComment = true;
+        if (this.#keepText && to === text.length && (this.#vendorId === 'juniper-junos' || this.#vendorId === undefined)) {
+          this.#blockCommentCredential(claims, head);
+        }
+      }
       return claims;
     }
     this.#statementLine = true;
     if (to === text.length) {
       this.#opens(i, text, claims, parents, scope.snmp === true);
       if (!this.#open) this.#continues(claims, text, scope.snmp === true);
+      if (whole && !wrapped && directiveEnd === undefined && (this.#vendorId === undefined || this.#vendorId === 'mikrotik-routeros') &&
+          previous.endsWith('\\') && ROUTEROS_USER_ADD.test(previous)) {
+        this.#routerOsReplacement = this.#routerOsOperand(i, text, previous);
+      }
     }
     return claims;
   }
 
+  /** The raw setting on a continued RouterOS user command whose prior coverage can be kept in one claim. */
+  #routerOsOperand(i: number, text: string, previous: string): RouterOsReplacement | undefined {
+    if ((!text.includes(ROUTEROS_COMMENT) && !text.includes(ROUTEROS_XAUTH)) || !routerOsLineJoin(previous)) return;
+    const words = this.#words(text);
+    const first = words[0];
+    if (!first) return;
+    const wrapped = this.#closes === 0;
+    const comment = wrapped ? first : words[1];
+    if (comment && text.startsWith(ROUTEROS_COMMENT, comment.start)) {
+      const body = comment.start + ROUTEROS_COMMENT.length;
+      const close = closingQuoteAt(text, body);
+      if (close > body && close + 1 === comment.end) {
+        if (wrapped && this.#vendorId === undefined && /[ \t]\\$/.test(previous) && openQuoteAt(previous) < 0 &&
+            words.length === 3 && words[1]?.word.startsWith('xauth-password=') && words[2]?.word === '\\') {
+          return { start: comment.start, end: comment.end, body: comment.start, coveredEnd: close };
+        }
+        const scheme = text.indexOf('://', body);
+        if (!wrapped && first.end === this.#closes && scheme >= body && scheme < close) {
+          return { start: comment.start, end: comment.end, body: comment.start, coveredEnd: comment.end };
+        }
+      }
+    }
+    if (wrapped || first.end !== this.#closes || !this.#open?.secret || !routerOsLineJoin(text)) return;
+    const last = words.at(-1);
+    if (!last || last.start <= first.end || last.end !== text.length || !text.startsWith(ROUTEROS_XAUTH, last.start)) return;
+    const body = last.start + ROUTEROS_XAUTH.length;
+    if (body >= text.length - 1 || openQuoteAt(text) !== body - 1) return;
+    const next = this.#texts[i + 1];
+    if (!next || next.length > MAX_LINE_LENGTH) return;
+    const close = closingQuoteAt(next, 0);
+    if (close < 1 || !next.slice(0, close).trim() || next.slice(close + 1).trim() !== '') return;
+    return { start: last.start, end: text.length - 1, body, coveredEnd: text.length - 1 };
+  }
+
+  /** Read one complete credential on the opening line of an already bounded Junos comment. */
+  #blockCommentCredential(claims: LineClaims, text: string): void {
+    const leader = JUNOS_KEY_COMMENT.exec(text)?.[0];
+    if (leader === undefined) return;
+    const offset = leader.length;
+    const statement = text.slice(offset);
+    const words = this.#words(statement);
+    const key = words[1];
+    if (words.length !== 2 || !key) return;
+    const range = tokenValue(statement, key.start, key.end);
+    if (!range || (key.quoted && !closedQuote(statement, { ...key, end: range[1] + 1 }))) return;
+    const [start, end] = range;
+    if (!claims.free(offset + start, offset + end)) return;
+    const span = this.#spans(statement).find((value) => value.start === start && value.end === end);
+    if (!span) return;
+    const first = claims.list.length;
+    const held = this.#held.length;
+    this.#secret(claims, text, offset + start, offset + end, span.kind, false);
+    this.#rememberAdditionalText(text, claims.list, first, held);
+  }
+
   /**
    * Free text from `start` to `end` of the line: replaced whole, or with `keepText` kept, all but the
-   * secrets the span finder reads in it (context `{}`, a `\n`, `\r` or `\t` escape read as a blank),
+   * secrets the span finder reads in it (a `\n`, `\r` or `\t` escape is read as a blank),
    * each replaced as a secret.
    */
-  #freeText(claims: LineClaims, text: string, end: number, start = 0): void {
-    if (!this.#keepText) return claims.add(start, end, 'text', 'plain');
+  #freeText(claims: LineClaims, text: string, end: number, start = 0, collect = false, context: SecretLineContext = {}): void {
+    if (!this.#keepText) {
+      claims.add(start, end, 'text', 'plain');
+      if (!collect) return;
+    }
     const kept = new LineClaims(text.slice(start, end).replace(/\\[nrt]/g, '  '));
     this.#policy = NO_POLICY;
-    for (const span of secretSpans(kept.text, {})) this.#secret(kept, kept.text, span.start, span.end, span.kind, false);
-    for (const c of kept.list) claims.add(c.start + start, c.end + start, c.category, c.how);
+    for (const span of secretSpans(kept.text, context)) this.#secret(kept, kept.text, span.start, span.end, span.kind, false);
+    for (const c of kept.list) {
+      const from = c.start + start;
+      const to = c.end + start;
+      if (this.#keepText) claims.add(from, to, c.category, c.how);
+      else this.#held.push({ value: text.slice(from, to), category: c.category });
+    }
   }
 
   /** Where the text of a banner's last line ends, from where its delimiter stands (-1: not on the line). */
@@ -540,20 +893,58 @@ export class Analyser {
    * first (it is replaced whole, so a secret inside it needs no claim of its own), then URL
    * credentials, secrets, identity. `continues`: the statement the text takes up (`#statementTail`).
    */
-  #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean, continues = ''): void {
+  #statement(claims: LineClaims, text: string, parents: readonly string[], snmp: boolean, whole: boolean, comment: boolean, continues = '', xmlBanners?: readonly Span[], quotedOffset = 0, brace?: BraceBannerLine): void {
     this.#continuing = continues;
     this.#parents = parents;
-    const values = identityValues(text, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues });
+    const readQuotedText = this.#keepText ? ({ start, end }: Span) => {
+      this.#keptQuotes.push({ start: start + quotedOffset, end: end + quotedOffset });
+    } : undefined;
+    let source = text;
+    if (brace && !comment) {
+      let at = 0;
+      const parts: string[] = [];
+      for (const { start, end } of brace.bodies) {
+        if (end > text.length) break;
+        const first = claims.list.length;
+        const held = this.#held.length;
+        this.#freeText(claims, text, end, start, true);
+        // The whole body gets first claim on its own operands, before an overlapping raw URL claim.
+        this.#rememberAdditionalText(text, claims.list, this.#keepText ? first : claims.list.length, held);
+        parts.push(text.slice(at, start), ' '.repeat(end - start));
+        at = end;
+      }
+      if (brace.host && brace.host.end <= text.length) {
+        const { start, end } = brace.host;
+        parts.push(text.slice(at, start), ' '.repeat(end - start));
+        at = end;
+      }
+      parts.push(text.slice(at));
+      source = parts.join('');
+    }
+    const values = identityValues(source, this.#vendorId, { keepText: this.#keepText, comment, parents, words: this.#words, continues, xmlBanners, readQuotedText });
     // After a split value, a whole setting wins over the text inside it. Otherwise a comment
     // produces two adjacent placeholders that look like a new secret on the next pass.
     const split = whole && this.#closes > 0 && (!this.#vendorId || this.#vendorId === 'mikrotik-routeros') && text.includes('=');
+    let visible: string[] | undefined;
+    let end = 0;
     if (!split) {
-      for (const v of values) if (v.kind === 'text') claims.add(v.start, v.end, 'text', 'plain');
+      for (const v of values) {
+        if (v.kind === 'text') claims.add(v.start, v.end, 'text', 'plain');
+        else if (v.kind === 'banner') {
+          this.#freeText(claims, text, v.end, v.start, true);
+          // Keep the delimiters and offsets. The banner's characters cannot become
+          // statements or move a quote boundary in the regular statement reader.
+          (visible ??= []).push(source.slice(end, v.start), ' '.repeat(v.end - v.start));
+          end = v.end;
+        }
+      }
     }
+    if (visible) visible.push(source.slice(end));
+    const statement = visible?.join('') ?? source;
     // the banner keyword may stand in the statement the text takes up: the text after it is read joined to it
-    const joined = continues === '' ? text : continues + text;
-    if (!comment && BANNER_HINT.test(joined)) {
-      const banner = bannerText(joined, this.#words);
+    const joined = continues === '' ? statement : continues + statement;
+    if (!brace && !comment && BANNER_HINT.test(joined)) {
+      const banner = bannerText(joined, this.#words, visible !== undefined);
       const at = continues.length;
       if (banner && banner.end > at) this.#freeText(claims, text, banner.end - at, Math.max(banner.start, at) - at);
     }
@@ -563,16 +954,20 @@ export class Analyser {
       // header and a real directive are machine-written and go through rules 5 to 7 only.
       if (this.#keepText && !isDirectiveComment(text) && !KEPT_COMMENT.some((re) => re.test(text))) this.#secrets(claims, text, false, false, NO_POLICY);
     } else {
-      this.#secrets(claims, text, snmp, whole, notASecretSpans(text, parents, this.#words, continues, this.#vendorId), split);
+      this.#secrets(claims, statement, snmp, whole, notASecretSpans(statement, parents, this.#words, continues, this.#vendorId), split);
     }
     for (const v of values) {
-      if (split || v.kind !== 'text') claims.add(v.start, v.end, v.category, v.kind === 'domain' ? 'domain' : v.kind === 'mac' ? 'mac' : 'plain');
+      if (!split && (v.kind === 'text' || v.kind === 'banner')) continue;
+      claims.add(v.start, v.end, v.category, v.kind === 'domain' ? 'domain' : v.kind === 'mac' ? 'mac' : 'plain');
     }
     // the index's own spans, where no claim of the statement already holds all of them: a value a claim
     // takes in whole stays one value
     this.#own = claims.list.length;
     for (const span of this.#later.splice(0)) {
       if (!claims.list.some((c) => c.start <= span.start && span.end <= c.end)) this.#secret(claims, text, span.start, span.end, span.kind, false);
+    }
+    if (brace?.host && !comment && brace.host.end <= text.length) {
+      this.#statementTail(claims, '', brace.host.start, ['system'], snmp, undefined, brace.host.end);
     }
   }
 
@@ -581,14 +976,15 @@ export class Analyser {
    * before a value that an earlier line left open, '' for none): the readers read the rest after `head`
    * (`SecretLineContext.continues`), and what they find in the rest is claimed.
    */
-  #statementTail(claims: LineClaims, head: string, at: number, parents: readonly string[], snmp: boolean): void {
-    const rest = claims.text.slice(at);
+  #statementTail(claims: LineClaims, head: string, at: number, parents: readonly string[], snmp: boolean, xmlBanners?: readonly Span[], to = claims.text.length): void {
+    const rest = claims.text.slice(at, to);
     if (rest.trim() === '') return;
     const tail = new LineClaims(rest);
     // the rest is read on its own claims: none of them is a value an earlier line opened
     const closes = this.#closes;
     this.#closes = 0;
-    this.#statement(tail, rest, parents, snmp, false, false, head);
+    const banners = xmlBanners?.filter((span) => span.start >= at).map(({ start, end }) => ({ start: start - at, end: end - at }));
+    this.#statement(tail, rest, parents, snmp, false, false, head, banners, at);
     this.#closes = closes;
     this.#continuing = '';
     for (const c of tail.list) claims.add(c.start + at, c.end + at, c.category, c.how);
@@ -600,8 +996,9 @@ export class Analyser {
    * line is also read as a statement (fail safe), and what follows the close is the rest of the
    * statement that opened the value. False when the line is not part of the value after all.
    */
-  #inOpenValue(claims: LineClaims, open: OpenValue, text: string, parents: readonly string[], snmp: boolean): boolean {
-    const close = this.#closeOf(open.close, text, 0);
+  #inOpenValue(claims: LineClaims, open: OpenValue, text: string, parents: readonly string[], snmp: boolean, xmlBanners: readonly Span[] | undefined, i: number): boolean {
+    const bounded = open.braceTail?.line === i && text[open.braceTail.at] === '"' ? open.braceTail.at : undefined;
+    const close = bounded ?? this.#closeOf(open.close, text, 0);
     if (close < 0 && open.close !== '"' && text.includes('<')) {
       this.#open = undefined; // other markup before the closing tag: not this element's text
       return false;
@@ -609,20 +1006,25 @@ export class Analyser {
     const end = close < 0 ? text.length : close;
     if (open.secret) claims.add(0, end, 'secret', 'plain');
     // kept text that an earlier line left open: a line that does not close it is read as a statement below
-    else if (close >= 0 || !this.#keepText) this.#freeText(claims, text, end);
+    else if (close >= 0 || !this.#keepText) {
+      this.#freeText(claims, text, end, 0, bounded !== undefined);
+      if (this.#keepText && close >= 0 && open.close === '"' && open.snmp) {
+        this.#keptQuotes.push({ start: 0, end, context: SNMP_TEXT });
+      }
+    }
     if (close >= 0) {
       this.#open = undefined;
       const after = close + open.close.length;
       // a quote left open after the close: this quote opened a value of the line's own statement
       // (`snmp-server location "DC1"` after a stray quote), so the line is read whole below
       if (open.close !== '"' || quotesIn(text.slice(after)) % 2 === 0) {
-        this.#statementTail(claims, open.close === '"' ? open.head : '', after, open.parents, open.snmp);
+        this.#statementTail(claims, open.close === '"' ? open.head : '', after, open.parents, open.snmp, xmlBanners);
         this.#continues(claims, text, open.snmp);
         return true;
       }
     }
     this.#closes = Math.max(this.#closes, end);
-    this.#statement(claims, text, parents, snmp, false, isComment(text));
+    this.#statement(claims, text, parents, snmp, false, isComment(text), '', xmlBanners);
     if (close < 0) this.#keepBackslash(claims, text);
     return true;
   }
@@ -801,7 +1203,10 @@ export class Analyser {
     this.#keepBackslash(claims, text);
     let word = quote;
     while (word > 0 && !isBlankAt(text, word - 1)) word--;
-    this.#open = { close: '"', secret, head: text.slice(0, word), parents, snmp };
+    const open: OpenValue = { close: '"', secret, head: text.slice(0, word), parents, snmp };
+    const brace = !this.#keepText && !secret ? this.#structure.braceContinuations?.get(i) : undefined;
+    if (brace?.open === quote) open.braceTail = { line: i + 1, at: brace.close };
+    this.#open = open;
   }
 
   /**

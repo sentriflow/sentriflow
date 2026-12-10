@@ -5,6 +5,7 @@
 
 import { tokenize, type Tokenizer } from '../engine/secrets/tokens';
 import type { Token } from '../engine/secrets/tokens';
+import { closingQuoteAt } from '../parser/freeText';
 import { isHexCode } from './chars';
 import { commentValues } from './comments';
 import { xmlLineValues } from './xml-values';
@@ -18,7 +19,7 @@ export { KEPT_COMMENT } from './comments';
 export type { FoundKind, FoundValue } from './found';
 
 export interface IdentityOptions {
-  /** Keep free text (D3 rule 4): `text` values are not returned. */
+  /** Keep free text and return scoped banners so the caller can read them for secrets. */
   keepText: boolean;
   /** The parser treats the line as a comment. */
   comment: boolean;
@@ -35,6 +36,10 @@ export interface IdentityOptions {
    * (`SecretLineContext.continues`): the line is read after it, and only values on the line are returned.
    */
   continues?: string;
+  /** Actual XML banner fields on this line, in columns of the raw text passed in here. */
+  xmlBanners?: readonly Span[];
+  /** Receives a complete quoted free-text value that is kept but still read for secrets. */
+  readQuotedText?: (span: Span) => void;
 }
 
 /**
@@ -222,6 +227,10 @@ interface Statement {
   words: readonly string[];
   /** Words of each parent, outermost first. */
   parents: readonly (readonly string[])[];
+  /** Only RouterOS or an unknown vendor can supply a login-note range. */
+  readNote?: (span: Span) => void;
+  /** Raw parent of a RouterOS setting, before token punctuation is discarded. */
+  noteParent?: string;
 }
 
 interface IdentityRow {
@@ -258,6 +267,46 @@ const parentAt = (s: Statement, back: number): readonly string[] => s.parents[s.
 const parentIs = (s: Statement, back: number, ...seq: string[]): boolean => {
   const p = parentAt(s, back);
   return p.length === seq.length && startsWithSeq(p, seq);
+};
+
+const SROS_MOTD_PATH = ['/configure', 'system', 'login-control', 'motd', 'text'] as const;
+const SROS_LOCAL_USER_PATH = ['configure', 'system', 'security', 'user-params', 'local-user'] as const;
+
+/** After an escaped quote, keep the old reader when a suffix may hold unrelated operands. */
+const srosMotdTailIsBounded = (tail: string, parents: Words): boolean => {
+  for (const statement of statementsOf(tail, tokenize(tail), parents, true)) {
+    const [head, arg] = statement.all;
+    if (!head || head.quoted || !arg) return false;
+    const last = statement.all.at(-1);
+    if (last && tail[last.start] === '{' && last.end === last.start + 1) {
+      // The MD-CLI account hierarchy has three bare containers under configure system.
+      const depth = statement.parents.length;
+      if (statement.all.length === 2 && depth >= 2 && SROS_LOCAL_USER_PATH[depth] === head.word &&
+          statement.parents.every((parent, i) => parent.length === 1 && parent[0] === SROS_LOCAL_USER_PATH[i])) continue;
+      if (statement.all.length === 3 && head.word === 'user' && DEFAULT_ACCOUNTS.has(arg.word)) continue;
+      return false;
+    }
+    if (statement.all.length !== 2) return false;
+    const parent = statement.parents.at(-1);
+    if (parent?.[0] === 'login-control' && head.word === 'idle-timeout' && !arg.quoted && /^\d+$/.test(arg.word)) continue;
+    // This is the ordinary account password statement, independently masked by the secret finder.
+    if (parent?.[0] === 'user' && DEFAULT_ACCOUNTS.has(parent[1] ?? '') && head.word === 'password' && arg.quoted) continue;
+    return false;
+  }
+  return true;
+};
+
+/** The quoted text in the SR OS MD-CLI MOTD context or its absolute path. */
+const srosMotd = (s: Statement): FoundValue | undefined => {
+  const flat = s.words[0] === '/configure' && startsWithSeq(s.words, SROS_MOTD_PATH);
+  const scoped = s.words[0] === 'text' && parentIs(s, 1, 'motd') &&
+    (s.parents.length === 1 || (s.parents.length === 4 && parentIs(s, 2, 'login-control') && parentIs(s, 3, 'system') && parentIs(s, 4, 'configure')));
+  if (!flat && !scoped) return undefined;
+  const at = flat ? SROS_MOTD_PATH.length : 1;
+  const start = s.all[at]?.start;
+  if (start === undefined || s.line[start] !== '"' || s.all.slice(0, at).some((t) => t.quoted)) return undefined;
+  const end = closingQuoteAt(s.line, start + 1);
+  return end < 0 ? undefined : value({ start: start + 1, end }, 'banner');
 };
 
 /** The token at word index `i`, as a value. */
@@ -473,6 +522,12 @@ const setting = (s: Statement, name: string, kind: FoundKind, from = 0): FoundVa
   return [];
 };
 
+const readQuoted = (line: string, at: number, read: (span: Span) => void): void => {
+  if (line[at] !== '"') return;
+  const end = closingQuoteAt(line, at + 1);
+  if (end > at + 1) read({ start: at + 1, end });
+};
+
 /** The text of a one-line XML element `<tag>text</tag>` that starts the line. */
 const xmlElement = (s: Statement, tag: string, kind: FoundKind): FoundValue[] => {
   const open = `<${tag}>`;
@@ -525,6 +580,28 @@ const routeros =
     return m.menu === menu && s.words[m.at] === command ? setting(s, name, kind, m.at + 1) : [];
   };
 
+const isNoteCommand = (s: Statement): boolean => {
+  const { menu, at } = routerosMenu(s);
+  return s.words[0] === '/system/note/set' || ((menu === '/system note' || menu === '/system/note') && s.words[at] === 'set');
+};
+
+const noteSetting = (s: Statement): FoundValue[] => {
+  const found = setting(s, 'note', 'text');
+  const range = found[0];
+  if (!range || !s.readNote) return found;
+  const opener = s.line[range.start - 1] === '"' ? range.start - 1 : range.start;
+  const separator = s.line.indexOf(';');
+  if (separator >= 0 && separator < opener) return found;
+
+  // A wrapped setting is inside the command that ends with a separate backslash.
+  const above = s.parents.at(-1);
+  if (isNoteCommand(s) || (s.words[0]?.includes('=') && above?.at(-1) === '\\' && s.noteParent !== undefined && !s.noteParent.includes(';') &&
+      isNoteCommand({ ...s, words: above, parents: s.parents.slice(0, -1) }))) {
+    readQuoted(s.line, opener, s.readNote);
+  }
+  return found;
+};
+
 /** The nearest parent holds SNMP system contact and location. */
 const isSnmpSection = (s: Statement): boolean => parentIs(s, 1, 'snmp') || parentIs(s, 1, 'system') || parentIs(s, 1, 'snmp-system');
 
@@ -537,7 +614,7 @@ const ALL = 'all' as const;
 const IDENTITY_STATEMENTS: readonly IdentityRow[] = /* @__PURE__ */ ((): readonly IdentityRow[] => [
   // Free text everywhere (D3 rule 4)
   { vendors: ALL, find: (s) => setting(s, 'comment', 'text') },
-  { vendors: ALL, find: (s) => setting(s, 'note', 'text') },
+  { vendors: ALL, find: noteSetting },
   { vendors: ALL, find: (s) => xmlElement(s, 'description', 'text') },
   { vendors: ALL, find: (s) => xmlElement(s, 'comment', 'text') },
   { vendors: ALL, find: textAfter('snmp-server', 'contact') },
@@ -805,10 +882,12 @@ const hasBlank = (s: string): boolean => s.includes(' ') || s.includes('\t');
 /** Drops kept values and settles the kind of a host name; undefined drops the value. */
 const settle = (line: string, v: FoundValue, keepText: boolean): FoundValue | undefined => {
   if (v.start >= v.end) return undefined;
+  // A banner range bounds the regular read even when the text is already a placeholder.
+  if (v.kind === 'banner') return v;
   const text = line.slice(v.start, v.end);
   if (text.trim() === '' || isOwnPlaceholder(text)) return undefined;
   // free text of several words is never a placeholder another tool left (`<Uplink to HQ, call Jane>`)
-  if (isPlaceholderValue(text) && !((v.kind === 'text' || v.kind === 'personal') && hasBlank(text.trim()))) return undefined;
+  if (isPlaceholderValue(text) && !(v.category === 'text' && hasBlank(text.trim()))) return undefined;
   switch (v.kind) {
     case 'text':
       return keepText ? undefined : v;
@@ -853,10 +932,10 @@ const MAX_PARENTS = 8;
  * statement is read on its own, below the blocks the line opened before it, so the rows find the
  * same values as in the multi-line form. Offsets stay those of the line.
  */
-const statementsOf = (line: string, all: readonly Token[], parents: Words): { all: readonly Token[]; parents: Words }[] => {
+const statementsOf = (line: string, all: readonly Token[], parents: Words, insideBraces = false): { all: readonly Token[]; parents: Words }[] => {
   // a brace of its own, as the brace forms write it; `:(){` in free text is not one
   const opens = (t: Token): boolean => t.end - t.start === 1 && line[t.start] === '{';
-  let oneLine = false;
+  let oneLine = insideBraces;
   for (let i = 0; i + 1 < all.length && !oneLine; i++) {
     const t = all[i];
     if (!t) continue;
@@ -896,10 +975,21 @@ const statementsOf = (line: string, all: readonly Token[], parents: Words): { al
 
 /** Identity and free-text values of one line (D3 rules 3 and 4, D8). `vendorId` undefined applies every platform's rows. */
 export const identityValues = (line: string, vendorId: string | undefined, options: IdentityOptions): FoundValue[] => {
-  const { continues } = options;
-  if (continues) return readAfter(continues, line, (text) => identityValues(text, vendorId, { ...options, continues: '' }));
+  const { continues, xmlBanners, readQuotedText } = options;
+  const finish = (values: FoundValue[]): FoundValue[] => {
+    if (xmlBanners) for (const span of xmlBanners) if (span.end <= line.length) values.push(value(span, 'banner'));
+    return ordered(values);
+  };
+  if (continues) {
+    const offset = continues.length;
+    const read = readQuotedText && (({ start, end }: Span) => {
+      if (start >= offset) readQuotedText({ start: start - offset, end: end - offset });
+    });
+    const spans = readAfter(continues, line, (text) => identityValues(text, vendorId, { ...options, continues: '', xmlBanners: undefined, readQuotedText: read }));
+    return xmlBanners ? finish(spans) : spans;
+  }
   const settleAll = (values: readonly FoundValue[]): FoundValue[] =>
-    ordered(values.map((v) => settle(line, v, options.keepText)).filter((v): v is FoundValue => v !== undefined));
+    finish(values.map((v) => settle(line, v, options.keepText)).filter((v): v is FoundValue => v !== undefined));
 
   if (options.comment) {
     const values = commentValues(line);
@@ -911,6 +1001,8 @@ export const identityValues = (line: string, vendorId: string | undefined, optio
   const all = words(line);
   const parents = (options.parents ?? []).map((p) => words(p).map((t) => t.word));
   const found: FoundValue[] = [];
+  const readNote = vendorId === undefined || vendorId === 'mikrotik-routeros' ? readQuotedText : undefined;
+  let lookForMotd = vendorId === undefined || vendorId === 'nokia-sros';
   for (const part of statementsOf(line, all, parents)) {
     // the first free-text word that has a value after it: what follows it is text, not statements
     let textAt = -1;
@@ -922,8 +1014,22 @@ export const identityValues = (line: string, vendorId: string | undefined, optio
       }
     }
     const words = (textAt < 0 ? part.all : part.all.slice(0, textAt)).map((t) => t.word);
-    const s: Statement = { line, all: part.all, words, parents: part.parents };
-    if (textAt >= 0) found.push(...restFrom(s, textAt + 1));
+    const noteParent = readNote && part.parents === parents ? options.parents?.at(-1) : undefined;
+    const s: Statement = { line, all: part.all, words, parents: part.parents, readNote, noteParent };
+    if (lookForMotd) {
+      const motd = srosMotd(s);
+      if (motd) {
+        // The configuration has one MOTD field. Check its suffix only once, including on malformed input.
+        lookForMotd = false;
+        const escaped = line.indexOf('\\"', motd.start);
+        if (escaped < 0 || escaped >= motd.end || srosMotdTailIsBounded(line.slice(motd.end + 1), part.parents)) found.push(motd);
+      }
+    }
+    if (textAt >= 0) {
+      found.push(...restFrom(s, textAt + 1));
+      const body = part.all[textAt + 1];
+      if (readQuotedText && body && part.all[textAt]?.word === 'description') readQuoted(line, body.start, readQuotedText);
+    }
     for (const row of IDENTITY_STATEMENTS) {
       if (row.vendors !== ALL && row.always !== true && vendorId !== undefined && !row.vendors.includes(vendorId)) continue;
       found.push(...row.find(s));

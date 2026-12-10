@@ -7,11 +7,12 @@
 // `secretMasks.ts`), and a rule reads it with `secretsOf(context)`.
 
 import type { ConfigNode } from '../../types/ConfigNode';
+import { isControlChar } from '../../parser/controlChars';
 import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
-import { type ConfigDocument, type Fact, defineFact, documentOf } from '../document';
-import { type SecretLineContext, type SecretSpan, lineSecrets } from './spans';
-import { type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isWholeLine, walkSecretScopes } from './contexts';
+import { type ConfigDocument, type Fact, defineFact, documentOf, xmlPasswordBodyRangesOf } from '../document';
+import { type ClassicSrosAuthSlot, type DeactivationMarker, type SecretLineContext, type SecretSpan, type XmlPasswordOpener, classicSrosAuthSlot, keepClassicSrosAuth, keepDeactivationMarker, keepXmlPasswordOpener, lineSecrets, xmlPasswordOpener } from './spans';
+import { type ChildScope, type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isDetachedSnmpAccess, isWholeLine, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
 
 const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
@@ -46,6 +47,9 @@ export class SecretLines {
   #byLine: ConfigNode[][] | undefined;
   /** Where each line of the text starts (`source`). */
   #starts: number[] | undefined;
+  #xmlOpeners: Map<number, XmlPasswordOpener> | false | undefined;
+  #xmlInheritedSpans?: Map<number, readonly SecretSpan[]>;
+  #deactivations?: Map<number, { marker: DeactivationMarker; prefixEnd: number }>;
   /**
    * By `loc` number, each line inside a secret value that a statement on a line above opened (`#runs`):
    * that statement's scope, `whole` and `continued`.
@@ -79,30 +83,113 @@ export class SecretLines {
      * is never read as a guess (fail closed).
      */
     let guessed: ConfigNode | undefined;
-    const visit = (node: ConfigNode, scope: IndexScope): void => {
+    let inInactive = false;
+    const junosBrace = doc.inputFormat === 'brace' && doc.vendor?.id === 'juniper-junos';
+    const visit = (node: ConfigNode, scope: IndexScope, classicSnmpChild: boolean): void => {
       const guess = node === guessed;
       guessed = undefined;
+      const classicSrosAuth = classicSnmpChild && !guess && !scope.whole ? this.#classicSrosAuth(node) : undefined;
       places.set(node, nodes.length);
       nodes.push(node);
-      scopes.push(guess ? { ...scope, guessed: true } : scope);
+      scopes.push(classicSrosAuth ? { ...scope, classicSrosAuth } : guess ? { ...scope, guessed: true } : scope);
       if (node.type === 'virtual_root' || !node.loc) return;
+      if (inInactive && junosBrace) this.#rememberDeactivation(node);
       const on = byLine[node.loc.startLine];
       if (on) on.push(node);
       else byLine[node.loc.startLine] = [node];
       // a free-text block (a banner) ends where the parser says
       if (node.type !== 'comment' && !node.block && (node.lastLine !== undefined || /"|\\$/.test(node.id))) open.push(nodes.length - 1);
     };
-    // only a command is ever placed by a guess (`uncertainTopLevel`)
-    walkSecretScopes(doc.roots, visit, (node) => {
-      guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
-      return guessed !== undefined;
+    let inactiveAccess: Set<ConfigNode> | undefined;
+    const detached = doc.inactive.length > 0 ? { children: new Map<ConfigNode, ConfigNode[]>(), scopes: new Map<ConfigNode, ChildScope>() } : undefined;
+    if (detached) {
+      for (const node of doc.inactive) {
+        const parent = inactiveSectionOf(node);
+        if (!parent) continue;
+        const children = detached.children.get(parent);
+        if (children) children.push(node);
+        else detached.children.set(parent, [node]);
+        if (junosBrace && parent.type === 'section' && parent.children.length === 0 && isDetachedSnmpAccess(node)) {
+          (inactiveAccess ??= new Set()).add(parent);
+        }
+      }
+    }
+    // Only a command is ever placed by a guess (`uncertainTopLevel`).
+    walkSecretScopes(doc.roots, visit, {
+      inactiveAccess, detached,
+      classicSros: doc.inputFormat === 'indent' && doc.vendor?.id === 'nokia-sros',
+      mayBeNested: (node) => {
+        guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
+        return guessed !== undefined;
+      },
     });
-    // the deactivated statements after the tree, each in the scope of the section it was written in: their
-    // lines are masked like any other, no rule sees them
-    for (const node of doc.inactive) walkSecretScopes([node], visit, undefined, scopes[places.get(inactiveSectionOf(node) as ConfigNode) ?? -1]);
+    // A detached node keeps its lexical child scope without entering the active tree or changing order.
+    inInactive = true;
+    for (const node of doc.inactive) walkSecretScopes([node], visit, { under: detached?.scopes.get(node) });
     this.#at = places;
     this.#byLine = byLine;
     this.#runs(open, byLine);
+  }
+
+  /** Associate one complete physical statement and its unmodified ID with the parsed child. */
+  #classicSrosAuth(node: ConfigNode): IndexScope['classicSrosAuth'] {
+    if (node.type !== 'command' || !node.loc || node.loc.startLine !== node.loc.endLine || node.lastLine !== undefined ||
+        node.placedBy !== undefined || node.words.length !== 7) return;
+    const source = this.source(node.loc.startLine);
+    if (source === undefined) return;
+    if (source !== node.rawText) {
+      // The indent parser keeps the CR that source() strips from a CRLF line ending.
+      const next = this.#starts?.[node.loc.startLine - this.doc.startLine + 1];
+      if (next === undefined || this.doc.text?.charCodeAt(next - 2) !== 13 || node.rawText !== source + '\r') return;
+    }
+    if (source.trim() !== node.id) return;
+    const raw = classicSrosAuthSlot(source);
+    const auth = node.words[3];
+    if (!raw || !auth || auth.start !== raw.start || auth.end !== raw.end) return;
+    const indent = source.length - source.trimStart().length;
+    const id = { source: node.id, start: raw.start - indent, end: raw.end - indent };
+    return {
+      raw,
+      id: Object.freeze(raw.algorithm
+        ? { ...id, algorithm: Object.freeze([raw.algorithm[0] - indent, raw.algorithm[1] - indent] as const) }
+        : id),
+    };
+  }
+
+  /** The exact physical authentication operand of the proved classic child. @internal */
+  classicSrosAuthAt(line: number): ClassicSrosAuthSlot | undefined {
+    const nodes = this.nodesOn(line);
+    const owner = nodes.length === 1 ? nodes[0] : undefined;
+    return owner ? this.scopeOf(owner)?.classicSrosAuth?.raw : undefined;
+  }
+
+  /** A deactivation directive is the first raw word of a parsed inactive statement. */
+  #rememberDeactivation(node: ConfigNode): void {
+    const word = node.words[0];
+    if (!word || word.quoted || word.start !== node.indent || word.text !== 'inactive:') return;
+    const line = node.loc.startLine;
+    const text = this.source(line);
+    if (!text?.startsWith(word.text, word.start) || word.end - word.start !== word.text.length) return;
+    // The brace parser removes these controls before recognising the directive.
+    let separator = word.end;
+    while (isControlChar(text.charCodeAt(separator))) separator++;
+    if (!/\s/.test(text.charAt(separator))) return;
+    (this.#deactivations ??= new Map()).set(line, {
+      marker: Object.freeze([word.start, word.end] as const),
+      prefixEnd: separator + 1,
+    });
+  }
+
+  /** Raw offsets of a parsed Junos deactivation directive. @internal */
+  deactivationMarker(line: number): DeactivationMarker | undefined {
+    if (!this.#at) this.#walk();
+    return this.#deactivations?.get(line)?.marker;
+  }
+
+  /** Exclusive end of the raw directive's first parser-visible separator. @internal */
+  deactivationPrefixEnd(line: number): number | undefined {
+    if (!this.#at) this.#walk();
+    return this.#deactivations?.get(line)?.prefixEnd;
   }
 
   /**
@@ -213,6 +300,7 @@ export class SecretLines {
       const scope = this.scopeOf(single);
       context = scope ? contextOf(scope) : { nested: false };
       if (scope?.continued || scope?.whole) context.whole = true;
+      if (scope?.classicSrosAuth) keepClassicSrosAuth(context, scope.classicSrosAuth.raw);
     } else if (!running && nodes.length === 0) {
       context = {};
     } else {
@@ -221,9 +309,49 @@ export class SecretLines {
       const snmp = scopes.some((scope) => scope?.snmp === true);
       context = { ...(snmp ? { snmp: true } : {}), nested: scopes.some((scope) => scope?.nested === true), ...(isWholeLine(scopes) ? { whole: true } : {}) };
     }
+    const marker = context.whole ? this.#deactivations?.get(line)?.marker : undefined;
+    const source = marker ? this.source(line) : undefined;
+    if (marker && source !== undefined) keepDeactivationMarker(context, source, marker);
+    const openers = (this.#xmlOpeners ??= this.#readXmlOpeners() ?? false);
+    const opener = openers && openers.get(line);
+    if (opener) keepXmlPasswordOpener(context, opener);
     Object.freeze(context);
     this.#lineContexts.set(line, context);
     return context;
+  }
+
+  /** The password row where raw payload first starts. Continuation lines retain their existing masks. */
+  #readXmlOpeners(): Map<number, XmlPasswordOpener> | undefined {
+    const { text, startLine } = this.doc;
+    if (text === undefined) return undefined;
+    const ranges = xmlPasswordBodyRangesOf(this.doc);
+    if (!ranges?.length) return undefined;
+    const starts = this.#sourceStarts(text);
+    let at = 0;
+    let openers: Map<number, XmlPasswordOpener> | undefined;
+    for (const range of ranges) {
+      let next = starts[at + 1];
+      while (next !== undefined && next <= range.start) {
+        at++;
+        next = starts[at + 1];
+      }
+      const line = startLine + at;
+      const source = this.source(line);
+      const start = starts[at];
+      if (source === undefined || start === undefined) continue;
+      const opener = xmlPasswordOpener(source, range.start - start, Math.min(range.end - start, source.length));
+      if (opener) (openers ??= new Map()).set(line, opener);
+    }
+    return openers;
+  }
+
+  #sourceStarts(text: string): readonly number[] {
+    if (!this.#starts) {
+      const starts = [0];
+      for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) starts.push(at + 1);
+      this.#starts = starts;
+    }
+    return this.#starts;
   }
 
   /**
@@ -234,15 +362,11 @@ export class SecretLines {
   source(line: number): string | undefined {
     const text = this.doc.text;
     if (text === undefined) return undefined;
-    if (!this.#starts) {
-      const starts = [0];
-      for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) starts.push(at + 1);
-      this.#starts = starts;
-    }
+    const starts = this.#sourceStarts(text);
     const at = line - this.doc.startLine;
-    const start = this.#starts[at];
+    const start = starts[at];
     if (start === undefined) return undefined;
-    const next = this.#starts[at + 1];
+    const next = starts[at + 1];
     const end = next === undefined ? text.length : text.charCodeAt(next - 2) === 13 && next - 2 >= start ? next - 2 : next - 1;
     return text.slice(start, end);
   }
@@ -255,12 +379,23 @@ export class SecretLines {
     if (text === undefined) spans = NO_SPANS;
     else {
       // shared by every reader of the line: no reader may change them
-      const read = lineSecrets(text, this.lineContext(line)).spans;
-      for (const span of read) Object.freeze(span);
-      spans = Object.freeze(read);
+      const read = lineSecrets(text, this.lineContext(line));
+      for (const span of read.spans) Object.freeze(span);
+      spans = Object.freeze(read.spans);
+      if (read.xmlOpener) {
+        const { inherited } = read.xmlOpener;
+        for (const span of inherited) Object.freeze(span);
+        (this.#xmlInheritedSpans ??= new Map()).set(line, Object.freeze(inherited));
+      }
     }
     this.#spanCache.set(line, spans);
     return spans;
+  }
+
+  /** Spans used to collect pieces for rule results, before parser-local XML masks are added. @internal */
+  inheritedLineSpans(line: number): readonly SecretSpan[] {
+    const spans = this.lineSpans(line);
+    return this.#xmlInheritedSpans?.get(line) ?? spans;
   }
 
 }

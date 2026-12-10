@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Masking rule messages skips section-wide hash setup for short command lists and skips reading descendant words when the message has no usable quote pair.
 - Sanitising reuses equivalent line contexts and stops the second quote reader earlier when both readers reach the same masking state.
 
+### Fixed
+
+- Mask credentials in supported Net-SNMP trap sessions, community and user directives, numeric OSPFv3 ESP key slots, and documented SNMP user statements. The classic SR OS SNMP authentication child uses its actual parsed ancestry and preserves the real algorithm when a credential has the same spelling.
+- Preserve masking when a finding combines adjacent listed statements, keeping independent IDs and separators visible.
+- Preserve parser-owned Junos deactivation markers and mask the proved detached child value. Treat a standalone Junos community with a direct detached access statement as an SNMP community for masking.
+- Read bounded comments, quoted descriptions, RouterOS notes and supported banners in the sanitiser. Cover compact Junos and VyOS banners and the proved closing line of a multiline VyOS banner in default mode.
+- Mask a supported PAN-OS set-style password after a closed leading comment. Direct source projections cover the opening payload of complete multiline PAN-OS XML password elements under `config`. Within its line limit, the sanitiser preserves delimiters of a single complete CDATA body in that element and replays the output without adding replacement spans.
+- The sanitiser preserves quote delimiters and replays identical output for supported RouterOS `/user add` continuations.
+
 ## [0.20.0] - 2026-12-09
 
 ### Breaking
