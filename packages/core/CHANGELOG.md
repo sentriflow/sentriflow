@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-10
+
 ### Added
 
 - `explainVendorDetection` reports the existing vendor selection, the matching markers and their source lines, and the closest comparable alternative. Its advisory confidence is separate from the confidence used for parsing and scanning.
