@@ -472,7 +472,7 @@ export class IncrementalParser {
     // A slice can start on a serving profile, hiding the preceding
     // statement that determined whether it was global or per interface.
     if (vendor.id === 'arista-eos') {
-      const profile = (root: ConfigNode): boolean => /^ntp serve ssl profile [^\s"']+$/i.test(root.id);
+      const profile = (root: ConfigNode): boolean => /^ntp serve ssl profile (?:[^\s"']+|(["'])[^\s"'\\][^"'\\]*\1)$/i.test(root.id);
       if (oldAst.some(profile) || reparsed.some(profile)) return 'not_self_contained';
     }
 

@@ -229,7 +229,7 @@ line?.children[0]?.placedBy; // 'schema': not indented, kept in the block by wha
 
 The parser sets this field when an Arista EOS routing, global SNMP or global NTP statement changes the rule tree while the original layout still matters for masking. A number is the original header's line offset relative to this node's `loc.startLine`. The value `'possible'` preserves the conservative masking context for a loose statement. An indented line that could belong to the preceding fragment keeps the parser's original classification.
 
-The value `'serving'` marks a global EOS `ntp serve ssl profile <name>` command. The parser marks only profiles with a single unquoted name. It preserves the original grouping for quoted names. A following statement keeps its own place in the rule tree. Masking still checks values from the original group when a finding quotes one. The same command can apply to an interface. When a flat interface has no clear end, the parser keeps the earlier grouping.
+The value `'serving'` marks a global EOS `ntp serve ssl profile <name>` command. The parser recognizes a single unquoted name and simple quoted names that start with a non-space character. A following statement keeps its own place in the rule tree. Masking still checks values from the original group when a finding quotes one. The same command can apply to an interface. When a flat interface has no clear end, the parser keeps the earlier grouping.
 
 Preserve `lexicalScope` when copying or serializing parser nodes for masking. If a stored copy omits parser metadata, reparse the original configuration before deriving masked output.
 
