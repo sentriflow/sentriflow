@@ -12,3 +12,6 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/339914554/config-system-global
   - title: "FortiOS 7.6.1 change to private data encryption key generation"
     url: https://docs.fortinet.com/document/fortigate/7.6.0/new-features/723457/use-per-fortigate-generated-random-password-for-private-data-encryption-7-6-1
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/555436/hardening
+  date: 2026-12-10
