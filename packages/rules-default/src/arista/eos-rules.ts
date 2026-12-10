@@ -43,7 +43,6 @@ import {
   isManagementInterface,
   isExternalInterface,
   hasNoIpRedirects,
-  isAccessPort,
   getStormControlStatus,
   hasPortSecurity,
   hasBgpGracefulRestart,
@@ -2236,7 +2235,7 @@ export const EosStormControl: IRule = {
     remediation: 'Configure storm control: storm-control broadcast level <percent> / storm-control multicast level <percent>',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    if (isShutdown(node) || !isAccessPort(node)) {
+    if (isShutdown(node) || switchportMode(node, docOf(context).memo(routedDefaultFact).value) !== 'access') {
       return passResult('ARISTA-DATA-001', node, 'Not an active access port.', context);
     }
     const storm = getStormControlStatus(node);

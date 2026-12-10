@@ -793,6 +793,53 @@ describe('ARISTA-MGMT-006 reads every no shutdown under management telnet', () =
     });
 });
 
+// ---- ARISTA-DATA-001 ------------------------------------------------------
+
+describe('ARISTA-DATA-001 checks storm control on active Ethernet access ports', () => {
+    const id = 'ARISTA-DATA-001';
+    const missing = 'Access port missing storm control for: broadcast, multicast';
+    const skipped = 'Not an active access port.';
+
+    test.each([
+        ['an otherwise bare interface', ''],
+        ['an access VLAN without a mode line', '   switchport access vlan 10\n'],
+        ['explicit access mode', '   switchport mode access\n'],
+        ['an explicit access member of a channel group', '   switchport mode access\n   channel-group 1 mode on\n'],
+    ])('reports missing controls for %s at the interface line', (_name, lines) => {
+        const config = `hostname sw1\n!\ninterface Ethernet1\n${lines}`;
+        expect(outcomes(id, config)).toEqual([bad('warning', 2, missing)]);
+    });
+
+    test('reports only the missing control on an interface with default access mode', () => {
+        const config = 'interface Ethernet1\n   storm-control broadcast level 1\n';
+        expect(outcomes(id, config)).toEqual([bad('warning', 0, 'Access port missing storm control for: multicast')]);
+        expect(outcomes(id, `${config}   storm-control multicast level 1\n`)).toEqual([good(0, 'Storm control is configured.')]);
+    });
+
+    test.each([
+        ['a trunk', 'Ethernet1', 'switchport mode trunk'],
+        ['a routed port', 'Ethernet1', 'no switchport'],
+        ['a dot1q tunnel', 'Ethernet1', 'switchport mode dot1q-tunnel'],
+        ['an addressed interface', 'Ethernet1', 'ip address 192.0.2.1/31'],
+        ['a subinterface', 'Ethernet1.100', 'encapsulation dot1q vlan 100'],
+        ['a member without its own mode', 'Ethernet1', 'channel-group 1 mode active'],
+        ['a shut down port', 'Ethernet1', 'shutdown'],
+    ])('skips %s', (_name, iface, line) => {
+        expect(outcomes(id, `interface ${iface}\n   ${line}\n`)).toEqual([good(0, skipped)]);
+    });
+
+    test('honors the global switchport default and the local switchport override', () => {
+        const routedDefault = 'switchport default mode routed\n';
+        expect(outcomes(id, `${routedDefault}interface Ethernet1\n`)).toEqual([good(1, skipped)]);
+        expect(outcomes(id, `${routedDefault}interface Ethernet1\n   switchport\n`)).toEqual([bad('warning', 1, missing)]);
+        expect(outcomes(id, `${routedDefault}switchport default mode access\ninterface Ethernet1\n`)).toEqual([bad('warning', 2, missing)]);
+    });
+
+    test('keeps Port-Channel interfaces outside the Ethernet selector', () => {
+        expect(outcomes(id, 'interface Port-Channel1\n   switchport mode access\n')).toEqual([]);
+    });
+});
+
 // ---- ARISTA-DATA-004 ------------------------------------------------------
 
 const PORTSEC = {
