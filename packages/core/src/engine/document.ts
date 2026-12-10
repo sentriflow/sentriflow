@@ -172,6 +172,24 @@ type Outcome = { value: unknown } | { error: unknown };
 /** Lets ancestorsOf read a document's parents again (set in the class body). */
 let dropParents: (doc: ConfigDocument) => void;
 
+/** Absolute UTF-16 bounds of a selected multiline PAN-OS password body. @internal */
+export interface XmlPasswordBodyRange {
+  readonly kind: 'text' | 'cdata';
+  readonly start: number;
+  readonly end: number;
+}
+
+interface XmlPasswordBodySource {
+  readonly text: string;
+  readonly startLine: number;
+  readonly ranges: readonly XmlPasswordBodyRange[];
+}
+
+/** Associates the parser's source evidence with the document of the returned roots. @internal */
+export let rememberXmlPasswordBodySource: (roots: ConfigNode[], source: XmlPasswordBodySource) => void;
+/** Reads the ranges only when the document describes the same raw text and line origin. @internal */
+export let xmlPasswordBodyRangesOf: (doc: ConfigDocument) => readonly XmlPasswordBodyRange[] | undefined;
+
 /**
  * The document of each root array. A parser returns a new array for every
  * text it parses, and a tree is not changed in place after parsing, so a
@@ -195,11 +213,19 @@ export class ConfigDocument {
   /** Facts being computed, to refuse a fact that asks for itself. */
   private readonly pending = new Set<Fact<unknown>>();
   private lineCache: readonly string[] | undefined;
+  #xmlPasswordBodySource?: XmlPasswordBodySource;
 
   static {
     dropParents = (doc) => {
       doc.values.delete(linksFact);
       doc.counts.delete(linksFact.name);
+    };
+    rememberXmlPasswordBodySource = (roots, source) => {
+      ConfigDocument.of(roots).#xmlPasswordBodySource = source;
+    };
+    xmlPasswordBodyRangesOf = (doc) => {
+      const source = doc.#xmlPasswordBodySource;
+      return source && source.text === doc.text && source.startLine === doc.startLine ? source.ranges : undefined;
     };
   }
 

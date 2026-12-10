@@ -38,6 +38,7 @@ import {
   isFullPathLine,
   opensBraceDisplayBlock,
 } from './lineClass';
+import { rememberXmlPasswordBodySource, type XmlPasswordBodyRange } from '../engine/document';
 
 /**
  * Options for the SchemaAwareParser.
@@ -183,34 +184,8 @@ export function parseWithXmlTextCapture(parser: SchemaAwareParser, text: string,
   }
 }
 
-interface XmlPasswordBodyRange {
-  readonly kind: 'text' | 'cdata';
-  readonly start: number;
-  readonly end: number;
-}
-
-const xmlPasswordBodies = new WeakMap<readonly ConfigNode[], {
-  text: string;
-  startLine: number;
-  ranges: readonly XmlPasswordBodyRange[];
-}>();
 type XmlPasswordTags = readonly [openName: number, closeName: number, closeEnd: number];
 const xmlPasswordTags = new WeakMap<XmlPasswordBodyRange, XmlPasswordTags>();
-
-/**
- * Absolute UTF-16 bounds of complete multiline PAN-OS password bodies directly under `config`.
- * The same roots, raw text and parser start line must still describe the document.
- * @internal
- */
-export function xmlPasswordBodyRangesOf(
-  roots: readonly ConfigNode[],
-  text: string | undefined,
-  startLine: number
-): readonly XmlPasswordBodyRange[] | undefined {
-  if (text === undefined) return undefined;
-  const known = xmlPasswordBodies.get(roots);
-  return known?.text === text && known.startLine === startLine ? known.ranges : undefined;
-}
 
 /** The raw tag boundaries of a proved CDATA body. @internal */
 export const xmlPasswordTagsOf = (range: XmlPasswordBodyRange): XmlPasswordTags | undefined => xmlPasswordTags.get(range);
@@ -552,7 +527,7 @@ export class SchemaAwareParser {
     }
 
     const roots = this.applyVirtualContext(nodes);
-    if (bodies) xmlPasswordBodies.set(roots, { text, startLine: this.options.startLine, ranges: Object.freeze(bodies) });
+    if (bodies) rememberXmlPasswordBodySource(roots, { text, startLine: this.options.startLine, ranges: Object.freeze(bodies) });
     return roots;
   }
 
