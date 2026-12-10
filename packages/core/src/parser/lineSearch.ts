@@ -28,15 +28,18 @@ export interface IndexedBy {
  * searches).
  */
 export class LineSearch {
-  private readonly scans = new Map<string, { from: number; hit: number }>();
+  readonly #scans = new Map<string, { from: number; hit: number }>();
   /** Characters read by scans, each line counting one more than its length. */
-  private read = 0;
-  private readonly size: number;
+  #read = 0;
+  readonly #size: number;
   /** Per kind: for each code unit's code, the indexed lines that list it, ascending. */
-  private readonly indexes = new Map<string, Map<number, number[]>>();
+  readonly #indexes = new Map<string, Map<number, number[]>>();
 
-  constructor(private readonly lines: readonly string[]) {
-    this.size = lines.reduce((size, line) => size + line.length + 1, 0);
+  readonly #lines: readonly string[];
+
+  constructor(lines: readonly string[]) {
+    this.#lines = lines;
+    this.#size = lines.reduce((size, line) => size + line.length + 1, 0);
   }
 
   /**
@@ -44,17 +47,17 @@ export class LineSearch {
    * `test`, and `by.kind` and `by.unit` must identify `by.units`.
    */
   next(key: string, from: number, test: (line: string) => boolean, by?: IndexedBy): number {
-    const scan = this.scans.get(key);
+    const scan = this.#scans.get(key);
     if (scan && from >= scan.from && (scan.hit === -1 || scan.hit >= from)) {
       return scan.hit;
     }
     let hit = -1;
-    if (by && this.read > 4 * this.size) {
-      let index = this.indexes.get(by.kind);
+    if (by && this.#read > 4 * this.#size) {
+      let index = this.#indexes.get(by.kind);
       if (!index) {
-        this.indexes.set(by.kind, (index = new Map()));
-        for (let j = from; j < this.lines.length; j++) {
-          for (const unit of by.units(this.lines[j] ?? '')) {
+        this.#indexes.set(by.kind, (index = new Map()));
+        for (let j = from; j < this.#lines.length; j++) {
+          for (const unit of by.units(this.#lines[j] ?? '')) {
             const listed = index.get(unit);
             if (listed) listed.push(j);
             else index.set(unit, [j]);
@@ -64,22 +67,22 @@ export class LineSearch {
       const listed = index.get(by.unit) ?? [];
       for (let k = firstAtOrAfter(listed, from); k < listed.length; k++) {
         const j = listed[k] ?? 0;
-        if (test(this.lines[j] ?? '')) {
+        if (test(this.#lines[j] ?? '')) {
           hit = j;
           break;
         }
       }
     } else {
-      for (let j = from; j < this.lines.length; j++) {
-        const line = this.lines[j] ?? '';
-        this.read += line.length + 1;
+      for (let j = from; j < this.#lines.length; j++) {
+        const line = this.#lines[j] ?? '';
+        this.#read += line.length + 1;
         if (test(line)) {
           hit = j;
           break;
         }
       }
     }
-    this.scans.set(key, { from, hit });
+    this.#scans.set(key, { from, hit });
     return hit;
   }
 }
