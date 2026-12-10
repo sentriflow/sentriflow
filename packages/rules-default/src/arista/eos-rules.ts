@@ -2068,10 +2068,19 @@ const ospfFindings = (process: ConfigNode, context: Context): RuleResult[] => {
 type IsisKind = 'none' | 'text' | 'strong' | 'missing-key';
 interface IsisAuth {
   kinds: [IsisKind, IsisKind];
-  /** The line that set each level, as written. */
+  /** The text mode and its recognized options, for findings. */
   via: [string, string];
   lines: [ConfigNode | undefined, ConfigNode | undefined];
 }
+
+const isisWords = (line: ConfigNode): string[] =>
+  line.words?.length ? line.words.map((word) => word.text) : line.params;
+
+const isisKeyId = (word: string | undefined): number | undefined => {
+  if (!/^\d+$/.test(word ?? '')) return undefined;
+  const id = Number(word);
+  return id >= 1 && id <= 65535 ? id : undefined;
+};
 
 /**
  * Read the authentication mode and keys in one scope. The unnumbered key is for MD5;
@@ -2079,10 +2088,11 @@ interface IsisAuth {
  */
 const isisAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): IsisAuth => {
   const auth: IsisAuth = { kinds: ['none', 'none'], via: ['', ''], lines: [undefined, undefined] };
-  const keys = [new Set<string>(), new Set<string>()] as const;
+  const keys = [new Set<number>(), new Set<number>()] as const;
   const offset = prefix.length;
   for (const line of lines) {
-    const words = lowerWords(line);
+    const original = isisWords(line);
+    const words = original.map((word) => word.toLowerCase());
     const negated = words[0] === 'no' || words[0] === 'default';
     const head = negated ? words.slice(1) : words;
     if (!startsWords(head, prefix)) continue;
@@ -2091,11 +2101,14 @@ const isisAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): 
     const last = line.words?.at(-1)?.quoted ? undefined : head.at(-1);
     const levels = isisLevels(last);
     if (command === 'mode') {
-      if (!negated && argument === undefined) continue;
+      if (!negated && !argument) continue;
+      const via = !negated && argument === 'text'
+        ? original.filter((word, index) => index < offset + 2 || /^(?:level-[12]|rx-disabled)$/i.test(word)).join(' ')
+        : '';
       for (const level of [0, 1] as const) {
         if (!levels[level]) continue;
         auth.kinds[level] = negated ? 'none' : argument === 'text' ? 'text' : 'strong';
-        auth.via[level] = negated ? '' : line.params.join(' ');
+        auth.via[level] = via;
         auth.lines[level] = negated ? undefined : line;
       }
       continue;
@@ -2103,19 +2116,19 @@ const isisAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): 
 
     const numbered = command === 'key-id';
     if (command !== 'key' && !numbered) continue;
-    if (numbered && !/^\d+$/.test(argument ?? '')) continue;
-    const id = numbered ? (argument ?? '') : '';
+    const id = numbered ? isisKeyId(argument) : 0;
+    if (id === undefined) continue;
     if (!negated) {
       let value = offset + 1;
       if (numbered) {
         const key = offset + (head[offset + 4] === 'rfc-5310' ? 5 : 4);
-        if (head[offset + 2] !== 'algorithm' || !head[offset + 3] || head[key] !== 'key') continue;
+        if (head[offset + 2] !== 'algorithm' || !/^sha-(?:1|224|256|384|512)$/.test(head[offset + 3] ?? '') || head[key] !== 'key') continue;
         value = key + 1;
       }
       if (!line.words?.[value]?.quoted && (head[value] === '0' || head[value] === '7' || head[value] === '8a')) value += 1;
       const end = levels[0] && levels[1] ? head.length : head.length - 1;
       const key = line.words?.[value];
-      if (value >= end || !(key?.text ?? head[value])?.trim()) continue;
+      if (value !== end - 1 || !head[value]?.trim()) continue;
       if (key?.quoted) {
         const raw = line.rawText.slice(key.start, key.end);
         if (raw.indexOf(raw.charAt(0), 1) !== raw.length - 1) continue;
@@ -2131,10 +2144,10 @@ const isisAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): 
   for (const level of [0, 1] as const) {
     const line = auth.lines[level];
     if (!line) continue;
-    const words = lowerWords(line);
+    const words = isisWords(line).map((word) => word.toLowerCase());
     const mode = words[offset + 1];
     if (mode !== 'md5' && mode !== 'sha') continue;
-    const id = mode === 'md5' ? '' : words[offset + 2] === 'key-id' ? words[offset + 3] : undefined;
+    const id = mode === 'md5' ? 0 : words[offset + 2] === 'key-id' ? isisKeyId(words[offset + 3]) : undefined;
     if (id === undefined || !keys[level].has(id)) auth.kinds[level] = 'missing-key';
   }
   return auth;
@@ -2207,14 +2220,14 @@ const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
     const text = inherited.kinds.indexOf('text');
     const line = text < 0 ? undefined : inherited.lines[text as 0 | 1];
     if (line) {
-      return [
-        failResult(
-          'ARISTA-CTRL-004',
-          line,
-          `IS-IS instance ${name} uses plain text authentication ("${line.params.join(' ')}"): the key is sent unprotected. Use "authentication mode sha key-id <id>" or md5.`,
-          'error', context
-        ),
-      ];
+      const via = inherited.via[text as 0 | 1];
+      const result = failResult(
+        'ARISTA-CTRL-004',
+        line,
+        `IS-IS instance ${name} uses plain text authentication ("${via}"): the key is sent unprotected. Use "authentication mode sha key-id <id>" or md5.`,
+        'error', context
+      );
+      return [{ ...result, nodeId: via }];
     }
     return [passResult('ARISTA-CTRL-004', instance, `No non-passive interface enables IS-IS instance ${name}, so there is nothing to authenticate.`, context)];
   }

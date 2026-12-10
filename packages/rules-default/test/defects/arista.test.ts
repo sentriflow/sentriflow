@@ -827,6 +827,33 @@ describe('ARISTA-CTRL-004 judges every IS-IS interface', () => {
         expect(outcomes('ARISTA-CTRL-004', isis1(`   isis authentication mode sha\n${key}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
         expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}${key.replace(' example-sha', '')}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
     });
+    test.each(['sha-1', 'sha-224', 'sha-256', 'sha-384', 'sha-512'])('accepts the documented key algorithm %s', (algorithm) => {
+        const config = isis1('', `   authentication mode sha key-id 65535\n   authentication key-id 65535 algorithm ${algorithm} key 0 example-sha\n`);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
+    });
+    test.each([['1', 'invalid'], ['1', 'sha-128'], ['0', 'sha-256'], ['65536', 'sha-256']])('rejects SHA key ID %s with algorithm %s when either is invalid', (id, algorithm) => {
+        const config = isis1('', `   authentication mode sha key-id ${id}\n   authentication key-id ${id} algorithm ${algorithm} key 0 example-sha\n`);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test('uses decimal key IDs consistently when setting, selecting, and clearing', () => {
+        const config = '   authentication mode sha key-id 001\n   authentication key-id 1 algorithm sha-256 key 0 example-sha\n';
+        expect(outcomes('ARISTA-CTRL-004', isis1('', config))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1('', `${config}   no authentication key-id 01 level-2\n`))).toEqual([bad('error', 0, ISIS.keyMissing(2))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1('', config.replace('key-id 1 algorithm', 'key-id 0001 algorithm')))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
+    });
+    test.each(['"" algorithm sha-256 key 0 "example-unclosed', 'algorithm sha-256 key 0 example-sha extra'])('rejects malformed SHA key fields %s', (fields) => {
+        const config = isis1('', `   authentication mode sha key-id 1\n   authentication key-id 1 ${fields}\n`);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test.each([
+        [isis1('   isis authentication mode text example-private level-2\n', '   is-type level-2\n'), 0, ISIS.plain('Ethernet1', 'isis authentication mode text level-2')],
+        [isis1('', '   authentication mode text example-private\n'), 0, ISIS.plain('Ethernet1', 'authentication mode text')],
+        ['router isis CORE\n   authentication mode text rx-disabled example-private level-2\n', 1, ISIS.plainInstance('CORE', 'authentication mode text rx-disabled level-2')],
+    ])('never displays unexpected text-mode operands', (config, line, message) => {
+        const results = runExample(ruleOf('ARISTA-CTRL-004'), 'arista', config);
+        expect(JSON.stringify(results)).not.toContain('example-private');
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', line, message)]);
+    });
     test('removing a key clears only the specified levels and never displays key material', () => {
         const md5 = '   isis authentication mode md5\n   isis authentication key example-md5\n';
         expect(outcomes('ARISTA-CTRL-004', isis1(`${md5}   no isis authentication key level-2\n`))).toEqual([bad('error', 0, ISIS.keyMissing(2))]);
