@@ -15,6 +15,7 @@ export {
   cmdSetLanguage,
   cmdToggleDebug,
 } from './scanning';
+export { cmdExplainVendorDetection } from './vendorDetection';
 
 // ============================================================================
 // Pack Commands

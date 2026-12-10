@@ -264,6 +264,32 @@ function detectVendor(configText: string): VendorSchema
 
 `detectVendor()` always returns a schema and falls back to Cisco IOS when nothing matches. Prefer `detectVendorWithConfidence()`, which tells you when the answer is a guess.
 
+### explainVendorDetection()
+
+Use `explainVendorDetection(configText)` to see which syntax markers led to a vendor selection and where they occur in the original text.
+
+```typescript
+import { explainVendorDetection } from '@sentriflow/core';
+
+const evidence = explainVendorDetection('frr version 9.1\n/interface ethernet\n');
+evidence.selection.vendor?.id;  // 'cumulus-linux'
+evidence.runnerUp?.vendorId;    // 'mikrotik-routeros'
+evidence.margin;                // 1
+evidence.confidence;            // 'low'
+```
+
+`VendorDetectionExplanation` has these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `selection` | The same schema, confidence and reason as `detectVendorWithConfidence(configText)`. |
+| `matches` | Ranked witness rows. Each contains a stable `markerId`, a nullable `vendorId`, an optional `unsupportedLabel`, a static `note`, `rank`, `weight` and sorted zero-based `lines`. Line numbers follow LF, CRLF and bare CR breaks in the source. A gate outside the ranked positions has null rank and weight. |
+| `runnerUp` | Highest-priority matching row for a different supported vendor in the same comparable rank band, or null. |
+| `margin` | The difference in compatibility ranks between the winner and runner, or null. |
+| `confidence` | Advisory confidence. A comparable runner one rank away lowers a high-confidence selection to low in the explanation. |
+
+Unknown XML and no-marker decisions have null `vendorId` and omit `unsupportedLabel`. For compound markers, the row lists the lines covered by the participating witness spans. Unsupported platforms, terminal XML, shared-set and tail gates, and IOS fallback show the deciding gate without a comparable runner. Evidence contains marker names and source line numbers. Use `selection.confidence` for the confidence reported by scanning and sanitising.
+
 ### Example
 
 ```typescript

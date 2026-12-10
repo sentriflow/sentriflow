@@ -5,7 +5,7 @@
 // the same findings whichever path scans it.
 
 import { afterAll, describe, expect, test } from 'bun:test';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 
@@ -23,6 +23,8 @@ writeFileSync(
   'hostname r1\n! sentriflow-disable-next-line NET-AAA-003 -- lab only\nenable password cisco\nsnmp-server community Xy7-monitoring RO\n'
 );
 const names = ['ios.txt', 'junos.txt', 'r1.cfg'];
+const conflictingText = 'frr version 9.1\r\n/interface ethernet\r\n';
+writeFileSync(join(dir, 'conflicting.cfg'), conflictingText);
 // A set-format line the parser cannot structure: a parse warning on stderr
 writeFileSync(
   join(dir, 'junos-set.conf'),
@@ -38,15 +40,15 @@ function cli(args: string[], stdin?: string): string {
   return run(args, stdin).stdout;
 }
 
-function run(args: string[], stdin?: string): { stdout: string; stderr: string } {
-  const p = Bun.spawnSync(['bun', entry, ...args, '--no-config', '-f', 'json'], {
+function run(args: string[], stdin?: string, format = 'json') {
+  const p = Bun.spawnSync(['bun', entry, ...args, '--no-config', '-f', format], {
     cwd: dir,
     stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin),
     stdout: 'pipe',
     stderr: 'pipe',
     env: { ...process.env, SENTRIFLOW_PLUGINS: '', NO_COLOR: '1' },
   });
-  return { stdout: p.stdout.toString(), stderr: p.stderr.toString() };
+  return { code: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
 }
 
 const findings = (f: FileOut) => ({ results: f.results, suppressed: f.suppressed ?? [] });
@@ -76,5 +78,60 @@ describe('scan paths', () => {
       const { stderr } = run(['junos-set.conf', 'ios.txt', '--jobs', jobs]);
       expect(stderr.match(new RegExp(file.source, 'gm'))?.length).toBe(1);
     }
+  }, 60_000);
+});
+
+describe('--explain-vendor', () => {
+  test.each(['json', 'sarif'])('keeps %s and the exit code exact for stdin and a single file', (format) => {
+    for (const { args, input, label } of [
+      { args: ['conflicting.cfg'], input: undefined, label: 'conflicting.cfg' },
+      { args: ['-'], input: conflictingText, label: '<stdin>' },
+    ]) {
+      const ordinary = run([...args, '--quiet'], input, format);
+      expect(ordinary.code).not.toBe(2);
+      expect(ordinary.stdout.trim().startsWith('{')).toBe(true);
+      const explained = run([...args, '--quiet', '--explain-vendor'], input, format);
+      expect(explained.code).toBe(ordinary.code);
+      expect(explained.stdout).toBe(ordinary.stdout);
+      expect(explained.stderr).toContain(`Vendor detection for ${label}: NVIDIA Cumulus Linux (cumulus-linux)`);
+      expect(explained.stderr).toContain('Advisory runner-up: MikroTik RouterOS (mikrotik-routeros)');
+      expect(explained.stderr).toContain('cumulus-linux/frr-config) [line 1]');
+      expect(explained.stderr).toContain('mikrotik-routeros/interface-path) [line 2]');
+      expect(explained.stderr).not.toContain('Detected vendor:');
+      expect(explained.stderr).not.toContain('frr version 9.1');
+      expect(explained.stderr).not.toContain('/interface ethernet');
+    }
+  }, 60_000);
+
+  test('keeps forced and unknown vendor behavior', () => {
+    const forced = ['conflicting.cfg', '--vendor', 'cumulus-linux'];
+    expect(run([...forced, '--explain-vendor'])).toEqual(run(forced));
+
+    const ordinary = run(['-', '--quiet'], 'ordinary text\n');
+    const explained = run(['-', '--quiet', '--explain-vendor'], 'ordinary text\n');
+    expect(ordinary.code).toBe(2);
+    expect(explained.code).toBe(2);
+    expect(explained.stdout).toBe(ordinary.stdout);
+    expect(explained.stderr.startsWith(ordinary.stderr)).toBe(true);
+    expect(explained.stderr).toContain('Vendor detection for <stdin>: No vendor-specific syntax recognised');
+  }, 60_000);
+
+  test('covers directory AST and repeated paths', () => {
+    mkdirSync(join(dir, 'ast-configs'));
+    writeFileSync(join(dir, 'ast-configs', 'conflicting.cfg'), conflictingText);
+    const ast = ['--directory', 'ast-configs', '--ast', '--quiet'];
+    const ordinaryAst = run(ast);
+    const explainedAst = run([...ast, '--explain-vendor']);
+    expect(ordinaryAst.code).toBe(0);
+    expect(explainedAst.code).toBe(ordinaryAst.code);
+    expect(explainedAst.stdout).toBe(ordinaryAst.stdout);
+    expect(explainedAst.stderr).toMatch(/Vendor detection for .*ast-configs[/\\]conflicting\.cfg: NVIDIA Cumulus Linux/);
+
+    const paths = ['conflicting.cfg', 'conflicting.cfg', '--jobs', '2', '--quiet'];
+    const ordinaryPaths = run(paths);
+    const explainedPaths = run([...paths, '--explain-vendor']);
+    expect(explainedPaths.code).toBe(ordinaryPaths.code);
+    expect(explainedPaths.stdout).toBe(ordinaryPaths.stdout);
+    expect(explainedPaths.stderr.match(/^Vendor detection for .*conflicting\.cfg: NVIDIA Cumulus Linux/gm)).toHaveLength(2);
   }, 60_000);
 });

@@ -14,17 +14,36 @@ import { basename } from 'path';
 import {
   MAX_CONFIG_SIZE,
   detectVendorWithConfidence,
+  explainVendorDetection,
   getVendor,
   getAvailableVendors,
   extractIPSummary,
   filterIPSummary,
   scan,
 } from '@sentriflow/core';
-import type { RuleEngine, RuleResult, RuleSource, ScanResult, VendorSchema } from '@sentriflow/core';
+import type {
+  RuleEngine, RuleResult, RuleSource, ScanResult, VendorSchema, VendorDetectionExplanation,
+} from '@sentriflow/core';
 import { maskedLinesOf, type FileResults } from './sarif';
 import type { CliSuppressor } from './suppressions';
 import { formatParseWarnings } from './parseWarnings';
 import { validateInputFilePath } from './security/pathValidator';
+
+function formatVendorExplanation(label: string, { selection, matches, runnerUp }: VendorDetectionExplanation): string {
+  const vendor = selection.vendor;
+  const selected = vendor ? `${vendor.name} (${vendor.id})` : selection.reason;
+  const lines = [`Vendor detection for ${label}: ${selected}`];
+  if (runnerUp?.vendorId) {
+    const runner = getVendor(runnerUp.vendorId);
+    lines.push(`  Advisory runner-up: ${runner.name} (${runner.id})`);
+  }
+  for (const { note, markerId, lines: sourceLines } of matches) {
+    const numbers = sourceLines.map((line) => line + 1).join(', ');
+    const location = numbers ? ` [${sourceLines.length === 1 ? 'line' : 'lines'} ${numbers}]` : '';
+    lines.push(`  ${note} (${markerId})${location}`);
+  }
+  return lines.join('\n');
+}
 
 /**
  * Auto-detect the vendor for a file. Never falls back silently to Cisco IOS:
@@ -34,22 +53,23 @@ import { validateInputFilePath } from './security/pathValidator';
 export function detectVendorForFile(
   content: string,
   label: string,
-  quiet: boolean
+  quiet: boolean,
+  explainVendor = false,
 ): { vendor: VendorSchema | null; reason: string } {
-  const detection = detectVendorWithConfidence(content);
+  const explanation = explainVendor ? explainVendorDetection(content) : undefined;
+  const detection = explanation?.selection ?? detectVendorWithConfidence(content);
   if (!detection.vendor) {
     console.error(
       `Warning: could not auto-detect vendor for ${label} (${detection.reason}). ` +
         `Skipping file; re-run with -v <vendor> (${getAvailableVendors().join(', ')}).`
     );
-    return { vendor: null, reason: detection.reason };
-  }
-  if (detection.confidence === 'low' && !quiet) {
+  } else if (detection.confidence === 'low' && !quiet) {
     console.error(
       `Warning: low-confidence vendor detection for ${label}: ${detection.vendor.name} ` +
         `(${detection.reason}). Use -v <vendor> to set it explicitly.`
     );
   }
+  if (explanation) console.error(formatVendorExplanation(label, explanation));
   return { vendor: detection.vendor, reason: detection.reason };
 }
 
@@ -108,6 +128,7 @@ export interface ScanSettings {
   /** -v/--vendor value ('auto' or a vendor id). */
   vendor: string;
   quiet: boolean;
+  explainVendor?: boolean;
   filterSpecialIps: boolean;
   /** SEC-011: allowed base directories (undefined with --allow-external). */
   allowedBaseDirs?: string[];
@@ -178,7 +199,7 @@ export async function scanOneFile(
     let vendor: VendorSchema | null;
     let skipReason = '';
     if (settings.vendor === 'auto') {
-      const detected = detectVendorForFile(content, filePath, settings.quiet);
+      const detected = detectVendorForFile(content, filePath, settings.quiet, settings.explainVendor);
       vendor = detected.vendor;
       skipReason = detected.reason;
     } else {

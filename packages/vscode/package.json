@@ -159,6 +159,11 @@
         "icon": "$(server)"
       },
       {
+        "command": "sentriflow.explainVendorDetection",
+        "title": "Explain Vendor Detection",
+        "category": "SentriFlow"
+      },
+      {
         "command": "sentriflow.showRulePacks",
         "title": "Show Rule Packs",
         "category": "SentriFlow",

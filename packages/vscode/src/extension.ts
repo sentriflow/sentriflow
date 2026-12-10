@@ -75,6 +75,7 @@ import { updateStatusBar, updateVendorStatusBar } from './ui/statusBar';
 import {
   // Scanning commands
   cmdScanFile,
+  cmdExplainVendorDetection,
   cmdScanSelection,
   cmdScanBulk,
   cmdSetLanguage,
@@ -557,6 +558,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // Register commands
     context.subscriptions.push(
       vscode.commands.registerCommand('sentriflow.scan', cmdScanFile),
+      vscode.commands.registerCommand('sentriflow.explainVendorDetection', cmdExplainVendorDetection),
       vscode.commands.registerCommand(
         'sentriflow.scanSelection',
         cmdScanSelection

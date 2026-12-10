@@ -150,7 +150,9 @@ export function updateVendorStatusBar(): void {
 
   // Build rich markdown tooltip
   const tooltip = new vscode.MarkdownString();
-  tooltip.isTrusted = true;
+  tooltip.isTrusted = {
+    enabledCommands: ['sentriflow.selectVendor', 'sentriflow.explainVendorDetection'],
+  };
   tooltip.supportThemeIcons = true;
 
   const undetectedReason = uri && !hasOverride ? getVendorUndetectedReason(uri) : undefined;
@@ -195,9 +197,8 @@ export function updateVendorStatusBar(): void {
   }
 
   tooltip.appendMarkdown('---\n\n');
-  tooltip.appendMarkdown(
-    '[$(server) Change Vendor](command:sentriflow.selectVendor)'
-  );
+  tooltip.appendMarkdown('[$(server) Change Vendor](command:sentriflow.selectVendor) · ');
+  tooltip.appendMarkdown('[Explain Vendor Detection](command:sentriflow.explainVendorDetection)');
 
   vendorStatusBarItem.tooltip = tooltip;
 }

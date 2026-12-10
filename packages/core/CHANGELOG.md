@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `explainVendorDetection` reports the existing vendor selection, the matching markers and their source lines, and the closest comparable alternative. Its advisory confidence is separate from the confidence used for parsing and scanning.
+
 ### Changed
 
 - Masking rule messages skips section-wide hash setup for short command lists and skips reading descendant words when the message has no usable quote pair.
