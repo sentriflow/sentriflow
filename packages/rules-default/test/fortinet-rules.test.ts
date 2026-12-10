@@ -1322,9 +1322,49 @@ end`;
     expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp ${groups}\n    next\nend`)).toEqual([]);
   });
 
-  test('FGT-VPN-005: PFS is enabled by default; only "set pfs disable" fails', () => {
-    expect(failuresOf(VpnPfsEnabled, `config vpn ipsec phase2-interface\n    edit "t1-p2"\n        set phase1name "t1"\n    next\nend`)).toEqual([]);
-    expect(failuresOf(VpnPfsEnabled, `config vpn ipsec phase2-interface\n    edit "t1-p2"\n        set pfs disable\n    next\nend`)).toHaveLength(1);
+  describe('FGT-VPN-005: Phase 2 PFS', () => {
+    test.each(['phase2-interface', 'phase2'])('reports disabled PFS at each offending edit in %s', (table) => {
+      const config = `CONFIG  vpn	ipsec   ${table}
+    edit "disabled"
+        set pfs DISABLE
+    next
+    edit "default"
+        set phase1name "t1"
+    next
+    edit "first-value"
+        set pfs disable
+        set pfs enable
+    next
+end`;
+      expect(runRule(VpnPfsEnabled, config)).toMatchObject([
+        { ruleId: 'FGT-VPN-005', passed: false, level: 'warning', nodeId: 'edit "disabled"', loc: { startLine: 1 } },
+        { ruleId: 'FGT-VPN-005', passed: false, level: 'warning', nodeId: 'edit "first-value"', loc: { startLine: 7 } },
+      ]);
+    });
+
+    test.each(['phase2-interface', 'phase2'])('passes enabled and default PFS in %s', (table) => {
+      const config = `config vpn ipsec ${table}
+    edit "enabled"
+        set pfs EnAbLe
+    next
+    edit "default"
+        set phase1name "t1"
+    next
+end`;
+      expect(runRule(VpnPfsEnabled, config)).toMatchObject([{ passed: true, level: 'info' }]);
+    });
+
+    test.each(['phase2-extra', 'phase2-interface-extra', 'phase2 interface', 'phase1', 'phase1-interface'])(
+      'ignores the %s table',
+      (table) => {
+        const config = `config vpn ipsec ${table}
+    edit "other"
+        set pfs disable
+    next
+end`;
+        expect(runRule(VpnPfsEnabled, config)).toEqual([]);
+      }
+    );
   });
 
   test('FGT-VPN-006: defaults pass; SSL VPN not listening on any interface is not judged', () => {

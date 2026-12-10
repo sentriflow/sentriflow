@@ -2051,11 +2051,12 @@ export const VpnStrongDhGroup: IRule = {
 
 /**
  * FGT-VPN-005: IPsec Phase 2 should have PFS enabled
- * Default pfs is enable, so only an explicit "set pfs disable" fails.
+ * PFS defaults to enable for route-based and policy-based tunnels.
  */
 export const VpnPfsEnabled: IRule = {
   id: 'FGT-VPN-005',
   selector: 'config vpn ipsec phase2-interface',
+  selectors: ['config vpn ipsec phase2'],
   vendor: 'fortinet-fortigate',
   category: 'VPN',
   metadata: {
@@ -2073,6 +2074,10 @@ export const VpnPfsEnabled: IRule = {
     ],
   },
   check: (node: ConfigNode): RuleCheckResult => {
+    // The engine dispatches by prefix, so require a complete Phase 2 header.
+    const header = normaliseId(node);
+    if (header !== 'config vpn ipsec phase2' && header !== 'config vpn ipsec phase2-interface') return [];
+
     const tunnels = getEditEntries(node);
     if (tunnels.length === 0) {
       return fgtResult('FGT-VPN-005', node, true, 'No IPsec Phase 2 tunnels configured.', 'info');
