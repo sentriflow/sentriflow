@@ -10,7 +10,7 @@ import { NXOS_STATEMENT_MARKERS as optionalNxos } from '../src/parser/vendors/ci
 import { afterShared, beforeShared, footer, leading } from '../src/parser/vendors/detectionOrdinary.generated';
 import { createDetectionMarkers } from '../src/parser/vendors/detectionRegistry';
 import { detectionSample } from '../src/parser/vendors/detectionSample';
-import { outerDecisions, rankedDecisions } from './fixtures/vendor-detection-witnesses';
+import { outerDecisions, rankedDecisions } from './helpers/vendor-detection-witnesses';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const vendors = join(root, 'packages/core/src/parser/vendors');

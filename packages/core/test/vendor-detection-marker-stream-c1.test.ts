@@ -8,7 +8,7 @@ import { ciscoNxosMarkers, NXOS_STATEMENT_MARKERS } from '../src/parser/vendors/
 import { createDetectionSelector, type DetectionObservation } from '../src/parser/vendors/detect';
 import { compatibilityWeight } from '../src/parser/vendors/detectionMarker';
 import { detectionSample } from '../src/parser/vendors/detectionSample';
-import { rankedDecisions } from './fixtures/vendor-detection-witnesses';
+import { rankedDecisions } from './helpers/vendor-detection-witnesses';
 
 const owned = rankedDecisions.filter(({ rank }) => rank >= 62 && rank <= 101);
 const rows = [...arubaWlcMarkers, ...arubaAosCxMarkers, ...arubaAosSwitchMarkers, ...ciscoNxosMarkers, ...aristaEosMarkers];

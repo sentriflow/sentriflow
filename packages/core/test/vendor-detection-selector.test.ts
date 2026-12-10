@@ -4,7 +4,7 @@ import { cumulusLinuxMarkers } from '../src/parser/vendors/cumulus-linux.markers
 import { createDetectionSelector, type DetectionObservation } from '../src/parser/vendors/detect';
 import { compatibilityWeight, matchesPattern, type DetectionMarker } from '../src/parser/vendors/detectionMarker';
 import { mikrotikRouterOsMarkers } from '../src/parser/vendors/mikrotik-routeros.markers';
-import { high, outerDecisions, rankedDecisions, type DetectionTuple } from './fixtures/vendor-detection-witnesses';
+import { high, outerDecisions, rankedDecisions, type DetectionTuple } from './helpers/vendor-detection-witnesses';
 
 const representativeIds = new Set([
   'cumulus-linux/bridge-vids-and-pvid',

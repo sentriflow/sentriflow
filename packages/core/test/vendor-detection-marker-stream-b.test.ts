@@ -7,7 +7,7 @@ import { detectionSample } from '../src/parser/vendors/detectionSample';
 import { juniperJunosMarkers } from '../src/parser/vendors/juniper-junos.markers';
 import { nokiaSrosMarkers } from '../src/parser/vendors/nokia-sros.markers';
 import { vyosMarkers } from '../src/parser/vendors/vyos-vyos.markers';
-import { rankedDecisions } from './fixtures/vendor-detection-witnesses';
+import { rankedDecisions } from './helpers/vendor-detection-witnesses';
 
 const owned = rankedDecisions.filter(({ vendor }) => vendor === 'nokia-sros' || vendor === 'vyos' || vendor === 'juniper-junos');
 const rows = [...nokiaSrosMarkers, ...vyosMarkers, ...juniperJunosMarkers];

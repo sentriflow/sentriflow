@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { detectVendorWithConfidence, explainVendorDetection, getVendor } from '../src';
-import { outerDecisions, rankedDecisions } from './fixtures/vendor-detection-witnesses';
+import { outerDecisions, rankedDecisions } from './helpers/vendor-detection-witnesses';
 
 describe('opt-in vendor detection evidence', () => {
   test('adjacent Cumulus and RouterOS ranks lower only advisory confidence', () => {

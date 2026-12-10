@@ -7,7 +7,7 @@ import { detectionSample } from '../src/parser/vendors/detectionSample';
 import { fortinetFortiGateMarkers } from '../src/parser/vendors/fortinet-fortigate.markers';
 import { mikrotikRouterOsMarkers } from '../src/parser/vendors/mikrotik-routeros.markers';
 import { paloAltoPanosMarkers } from '../src/parser/vendors/paloalto-panos.markers';
-import { rankedDecisions } from './fixtures/vendor-detection-witnesses';
+import { rankedDecisions } from './helpers/vendor-detection-witnesses';
 
 const markers = [...cumulusLinuxMarkers, ...mikrotikRouterOsMarkers, ...fortinetFortiGateMarkers, ...paloAltoPanosMarkers];
 const audited = rankedDecisions.filter(({ rank }) => rank >= 5 && rank <= 46);
