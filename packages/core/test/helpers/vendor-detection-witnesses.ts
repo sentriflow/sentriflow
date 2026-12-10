@@ -126,9 +126,9 @@ const farSet = 'set load-balancing wan rule 1 description example\n'.repeat(60);
 
 const orderedDecisions: readonly Decision[] = [
   decision('xml-terminal', null, high('paloalto-panos'), [
-    clause('config-version-attribute', '<config detail-version="10.0"></config>\n', ['xml-root', 'config-version-attribute']),
-    clause('own-device-entry', '<config><entry name="localhost.localdomain"/></config>\n', ['xml-root', 'own-device-entry']),
-    clause('device-config-element', '<deviceconfig><system/></deviceconfig>\n', ['xml-root', 'device-config-element']),
+    clause('config-version-attribute', '<config detail-version="10.0"></config>\n', ['xml-root', 'xml-following-markup', 'config-version-attribute']),
+    clause('own-device-entry', '<config><entry name="localhost.localdomain"/></config>\n', ['xml-root', 'xml-following-markup', 'own-device-entry']),
+    clause('device-config-element', '<deviceconfig><system/></deviceconfig>\n', ['xml-root', 'xml-following-markup', 'xml-closing-marker', 'device-config-element']),
     {
       ...clause('unknown-xml-does-not-use-cli-markers', '<?xml version="1.0"?>\n<sample>\nnet add interface swp1\n</sample>\n', ['xml-prolog']),
       expected: unknownXml,

@@ -70,8 +70,8 @@ test('multi-line helpers preserve the actual legacy participants and their sourc
       text: 'config sample initial\n edit example\nconfig sample later\n next\nend',
       winner: 'fortinet-fortigate/config-edit-next',
       parts: [
-        ['config', 'config sample initial'],
-        ['edit', 'edit example'],
+        ['config', 'config sample', 'config sample initial'],
+        ['edit', 'edit', 'edit example'],
         ['next', 'next'],
       ],
     },
@@ -79,8 +79,8 @@ test('multi-line helpers preserve the actual legacy participants and their sourc
       text: 'end\nconfig sample active\n set example value',
       winner: 'fortinet-fortigate/config-set-end',
       parts: [
-        ['config', 'config sample active'],
-        ['set', 'set example value'],
+        ['config', 'config sample', 'config sample active'],
+        ['set', 'set example', 'set example value'],
         ['end', 'end'],
       ],
     },
@@ -89,7 +89,7 @@ test('multi-line helpers preserve the actual legacy participants and their sourc
       winner: 'paloalto-panos/network-contents',
       parts: [
         ['network', 'network  {'],
-        ['zone', 'zone example ethernet1/1 {'],
+        ['zone', 'zone', 'zone example ethernet1/1 {'],
       ],
     },
   ] as const;
@@ -99,8 +99,8 @@ test('multi-line helpers preserve the actual legacy participants and their sourc
     const events: DetectionObservation[] = [];
     expect(selector.withConfidence(config, (event) => events.push(event))).toEqual(detectVendorWithConfidence(config));
     expect(events.map(({ id }) => id)).toEqual([winner]);
-    expect(events[0]?.spans).toEqual(parts.map(([id, evidence]) => {
-      const start = config.indexOf(evidence);
+    expect(events[0]?.spans).toEqual(parts.map(([id, evidence, anchor = evidence]) => {
+      const start = config.indexOf(anchor);
       return { id, start, end: start + evidence.length };
     }));
   }

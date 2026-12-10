@@ -55,12 +55,12 @@ test('a compound witness uses the active header and its actual matching body', (
     {
       text: 'router isis\nordinary header\nrouter isis 1\n! comment\nspbm 2 b-vid 4051-4052\n',
       decision: 'extreme-voss/router-isis-spbm',
-      parts: [['router-isis', 'router isis 1'], ['spbm', 'spbm 2 b-vid 4051-4052']],
+      parts: [['router-isis', 'router isis', 'router isis 1'], ['spbm', 'spbm 2', 'spbm 2 b-vid 4051-4052']],
     },
     {
       text: 'aaa\nordinary header\naaa \t\n# comment\n authorization-scheme sample\n',
       decision: 'huawei-vrp/aaa-block',
-      parts: [['aaa', 'aaa'], ['authorization-scheme', 'authorization-scheme sample']],
+      parts: [['aaa', 'aaa'], ['authorization-scheme', 'authorization-scheme', 'authorization-scheme sample']],
     },
   ] as const;
   const preamble = '# inventory note\r\n'.repeat(145);
@@ -69,8 +69,8 @@ test('a compound witness uses the active header and its actual matching body', (
     const events: DetectionObservation[] = [];
     expect(selector.withConfidence(source, (event) => events.push(event))).toEqual(detectVendorWithConfidence(source));
     expect(events.map(({ id }) => id)).toEqual([decision]);
-    expect(events[0]?.spans).toEqual(parts.map(([id, raw]) => {
-      const start = source.lastIndexOf(raw);
+    expect(events[0]?.spans).toEqual(parts.map(([id, raw, anchor = raw]) => {
+      const start = source.lastIndexOf(anchor);
       return { id, start, end: start + raw.length };
     }));
   }
