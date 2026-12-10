@@ -7,7 +7,7 @@
  */
 
 import { detectVendorWithConfidence, getVendor, isValidVendor } from '@sentriflow/core';
-import type { DetectionConfidence, ParseWarning, VendorSchema } from '@sentriflow/core';
+import type { DetectionConfidence, ParseWarning, VendorDetectionExplanation, VendorSchema } from '@sentriflow/core';
 
 /** Diagnostic source for vendor-detection notices. */
 export const VENDOR_NOTICE_SOURCE = 'sentriflow-vendor';
@@ -42,14 +42,18 @@ export interface VendorResolutionInput {
   text: string;
 }
 
-/**
- * Decide the vendor for a scan. An explicit choice (per-document override,
- * then the global setting) always wins; otherwise the vendor is auto-detected
- * and an undetectable document is reported instead of being scanned as Cisco IOS.
- */
-export function resolveVendorForScan(input: VendorResolutionInput): VendorResolution {
-  const { override, setting, text } = input;
+interface ExplicitVendorResolution {
+  kind: 'vendor';
+  option: VendorSchema;
+  confidence: 'explicit';
+  reason: string;
+}
 
+/** Read explicit choices in the same order for scans and their explanation. */
+export function resolveExplicitVendor(
+  override: string | undefined,
+  setting: string
+): ExplicitVendorResolution | undefined {
   if (override && isValidVendor(override)) {
     return {
       kind: 'vendor',
@@ -67,6 +71,20 @@ export function resolveVendorForScan(input: VendorResolutionInput): VendorResolu
     };
   }
 
+  return undefined;
+}
+
+/**
+ * Decide the vendor for a scan. An explicit choice (per-document override,
+ * then the global setting) always wins; otherwise the vendor is auto-detected
+ * and an undetectable document is reported instead of being scanned as Cisco IOS.
+ */
+export function resolveVendorForScan(input: VendorResolutionInput): VendorResolution {
+  const { override, setting, text } = input;
+
+  const explicit = resolveExplicitVendor(override, setting);
+  if (explicit) return explicit;
+
   const detection = detectVendorWithConfidence(text);
   if (!detection.vendor) {
     return { kind: 'undetected', reason: detection.reason };
@@ -77,6 +95,42 @@ export function resolveVendorForScan(input: VendorResolutionInput): VendorResolu
     confidence: detection.confidence,
     reason: detection.reason,
   };
+}
+
+/** Format evidence from the current document separately from a previous scan's choice. */
+export function formatVendorDetectionExplanation(
+  explanation: VendorDetectionExplanation,
+  cachedVendor: VendorSchema | undefined
+): string[] {
+  const { selection, confidence, runnerUp, margin, matches } = explanation;
+  const lines: string[] = [];
+  if (cachedVendor && cachedVendor.id !== selection.vendor?.id) {
+    lines.push(`Cached scan vendor is ${cachedVendor.name}.`);
+  }
+
+  if (selection.vendor) {
+    lines.push(`Fresh automatic detection selected ${selection.vendor.name}.`);
+    lines.push(`Advisory confidence is ${confidence}.`);
+    if (selection.confidence !== confidence) {
+      lines.push(`Automatic scan confidence is ${selection.confidence}.`);
+    }
+  } else {
+    lines.push('Fresh automatic detection did not identify a vendor.');
+  }
+  lines.push(selection.reason);
+
+  if (runnerUp?.vendorId && margin !== null) {
+    const unit = margin === 1 ? 'rank' : 'ranks';
+    lines.push(`Closest alternative is ${getVendor(runnerUp.vendorId).name} (${margin} ${unit} apart).`);
+  }
+
+  if (matches.length) lines.push('Fresh evidence');
+  for (const match of matches) {
+    const label = match.lines.length === 1 ? 'line' : 'lines';
+    const locations = match.lines.map((line) => line + 1).join(', ');
+    lines.push(locations ? `  ${match.note} (${label} ${locations})` : `  ${match.note}`);
+  }
+  return lines;
 }
 
 /** A diagnostic to show, independent of the vscode API (severity is always Information). */

@@ -6,22 +6,25 @@
  * The commands run on the fake `vscode` module in fake-vscode.ts, with the
  * real parser, rule engine, built-in rules and suppression handling.
  */
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, spyOn } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { editors, env, fake, resetFake } from './fake-vscode';
+import { editors, env, fake, messages, resetFake, scopes } from './fake-vscode';
 import type { ExtensionState } from '../src/state/context';
 import type { RuleResult, RuleSource, ScanOptions } from '@sentriflow/core';
 
 const { initState, disposeState, getState, isStateInitialized } = await import('../src/state/context');
 const scanning = await import('../src/commands/scanning');
+const commands = await import('../src/commands');
+const { onActiveEditorChange, onDocumentChange } = await import('../src/handlers/events');
+const { forgetEditor } = await import('../src/services/recentEditor');
+const { updateVendorStatusBar } = await import('../src/ui/statusBar');
 const { runScan, mapSeverity } = await import('../src/services/scanner');
 const { ruleSource } = await import('../src/services/ruleManager');
 const { SuppressionManager } = await import('../src/services/suppressionManager');
-const { IncrementalParser, RuleEngine, scan, getVendor, isValidVendor, detectVendorWithConfidence } = await import(
-  '@sentriflow/core'
-);
+const core = await import('@sentriflow/core');
+const { IncrementalParser, RuleEngine, scan, getVendor, isValidVendor, detectVendorWithConfidence } = core;
 const { getRulesByVendor } = await import('@sentriflow/rules-default');
 
 const ROOT = join(import.meta.dir, '..', '..', '..');
@@ -422,5 +425,163 @@ describe('scan parity', () => {
     diagnostics.clear();
     await scanning.cmdScanSelection();
     expect(editorFindings(doc)).toContainEqual(moved);
+  });
+});
+
+describe('on-demand vendor detection explanation', () => {
+  beforeEach(() => {
+    forgetEditor();
+    const state = getState();
+    state.incrementalParser.clearAll();
+    state.documentVendorOverrides.clear();
+    state.currentVendor = null;
+  });
+
+  it('explains the open file once and keeps the scan cache and diagnostics intact', () => {
+    const doc = makeDoc(
+      '/work/explain-current.cfg',
+      'frr version 9.1\r\n/interface ethernet\r\n# example-private-comment\r\n'
+    );
+    const current = { document: doc } as never;
+    editors.active = current;
+    editors.tabs = [doc.uri];
+    const state = getState();
+    const explain = spyOn(core, 'explainVendorDetection');
+    const output = spyOn(state.outputChannel, 'appendLine');
+    const show = spyOn(state.outputChannel, 'show');
+    const uri = doc.uri.toString();
+    try {
+      onActiveEditorChange(current);
+      runScan(doc as never, false);
+      onDocumentChange({ document: doc, contentChanges: [{}] } as never);
+      expect(explain).not.toHaveBeenCalled();
+      const diagnosticsBefore = diagnostics.get(uri);
+      const timer = state.debounceTimers.get(uri);
+      const version = state.scanVersions.get(uri);
+      const cache = state.incrementalParser.getCachedVendor(uri);
+      expect(diagnosticsBefore).toBeDefined();
+      expect(timer).toBeDefined();
+      expect(cache?.id).toBe('cumulus-linux');
+
+      commands.cmdExplainVendorDetection();
+
+      expect(explain).toHaveBeenCalledTimes(1);
+      const text = output.mock.calls.map(([line]) => line).join('\n');
+      expect(text).toContain('Fresh automatic detection selected NVIDIA Cumulus Linux.');
+      expect(text).toContain('Advisory confidence is low.');
+      expect(text).toContain('Automatic scan confidence is high.');
+      expect(text).toContain(getVendor('mikrotik-routeros').name);
+      expect(text).toContain('frr config (line 1)');
+      expect(text).toContain('interface path (line 2)');
+      expect(text).not.toContain('frr version 9.1');
+      expect(text).not.toContain('example-private-comment');
+      expect(show.mock.calls).toEqual([[true]]);
+      expect(diagnostics.get(uri)).toBe(diagnosticsBefore);
+      expect(state.debounceTimers.get(uri)).toBe(timer);
+      expect(state.scanVersions.get(uri)).toBe(version);
+      expect(state.incrementalParser.getCachedVendor(uri)).toBe(cache);
+    } finally {
+      clearTimeout(state.debounceTimers.get(uri));
+      state.debounceTimers.delete(uri);
+      show.mockRestore();
+      output.mockRestore();
+      explain.mockRestore();
+    }
+  });
+
+  it('uses the recent open tab URI and separates cached choice from fresh evidence', () => {
+    const doc = makeDoc('/work/explain-recent.cfg', 'Building configuration...\nhostname example\n');
+    const other = makeDoc('/work/explain-other.cfg', 'system { host-name example; }\n');
+    const state = getState();
+    runScan(doc as never, false);
+    runScan(other as never, false);
+    const uri = doc.uri.toString();
+    expect(state.incrementalParser.getCachedVendor(uri)?.id).toBe('cisco-ios');
+    expect(state.incrementalParser.getCachedVendor(other.uri.toString())?.id).toBe('juniper-junos');
+    const recent = { document: doc } as never;
+    editors.active = recent;
+    editors.tabs = [doc.uri, other.uri];
+    onActiveEditorChange(recent);
+    editors.active = { document: { uri: { scheme: 'output' } } } as never;
+    editors.visible = [{ document: other }];
+    doc.setText(other.getText());
+    const cached = spyOn(state.incrementalParser, 'getCachedVendor');
+    const output = spyOn(state.outputChannel, 'appendLine');
+    try {
+      commands.cmdExplainVendorDetection();
+      expect(cached.mock.calls).toEqual([[uri]]);
+      const text = output.mock.calls.map(([line]) => line).join('\n');
+      expect(text).toContain('Cached scan vendor is ' + getVendor('cisco-ios').name + '.');
+      expect(text).toContain('Fresh automatic detection selected ' + getVendor('juniper-junos').name + '.');
+      expect(text).toContain('Fresh evidence');
+      expect(text).not.toContain('host-name example');
+    } finally {
+      output.mockRestore();
+      cached.mockRestore();
+    }
+  });
+
+  it('follows live file and settings overrides and reports an unknown automatic choice', () => {
+    const doc = makeDoc('/work/explain-overrides.cfg', 'ordinary unknown text\n');
+    editors.active = { document: doc };
+    const state = getState();
+    const uri = doc.uri.toString();
+    const explain = spyOn(core, 'explainVendorDetection');
+    const read = spyOn(doc, 'getText');
+    const output = spyOn(state.outputChannel, 'appendLine');
+    const text = () => output.mock.calls.map(([line]) => line).join('\n');
+    try {
+      scopes.workspace = { defaultVendor: 'cisco-ios' };
+      state.documentVendorOverrides.set(uri, 'juniper-junos');
+      commands.cmdExplainVendorDetection();
+      expect(text()).toContain('Vendor chosen for this file: juniper-junos');
+      expect(text()).not.toContain('Vendor set in settings');
+      expect(explain).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+
+      output.mockClear();
+      state.documentVendorOverrides.delete(uri);
+      commands.cmdExplainVendorDetection();
+      expect(text()).toContain('Vendor set in settings: cisco-ios');
+      expect(explain).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+
+      output.mockClear();
+      state.documentVendorOverrides.set(uri, 'invalid-old-override');
+      commands.cmdExplainVendorDetection();
+      expect(text()).toContain('Fresh automatic detection did not identify a vendor.');
+      expect(text()).toContain('No vendor-specific syntax recognised');
+      expect(text()).not.toContain('ordinary unknown text');
+      expect(explain).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(state.documentVendorOverrides.get(uri)).toBe('invalid-old-override');
+      expect(diagnostics.has(uri)).toBe(false);
+    } finally {
+      output.mockRestore();
+      read.mockRestore();
+      explain.mockRestore();
+    }
+  });
+
+  it('offers a static trusted link and skips an unsupported active document', () => {
+    const doc = makeDoc('/work/explain-notes.md', '[example](command:workbench.action.closeAllEditors)');
+    doc.languageId = 'markdown';
+    editors.active = { document: doc };
+    const explain = spyOn(core, 'explainVendorDetection');
+    const read = spyOn(doc, 'getText');
+    try {
+      updateVendorStatusBar();
+      expect(getState().vendorStatusBarItem.tooltip).toMatchObject({
+        isTrusted: { enabledCommands: ['sentriflow.selectVendor', 'sentriflow.explainVendorDetection'] },
+        value: expect.stringContaining('[Explain Vendor Detection](command:sentriflow.explainVendorDetection)'),
+      });
+      commands.cmdExplainVendorDetection();
+      expect(messages).toEqual([{ kind: 'warning', text: 'SentriFlow: Open a configuration file first.' }]);
+      expect(explain).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+      explain.mockRestore();
+    }
   });
 });
