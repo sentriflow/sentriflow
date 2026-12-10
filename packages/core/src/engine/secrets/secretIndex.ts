@@ -44,7 +44,7 @@ export class SecretLines {
   readonly #nodes: ConfigNode[] = [];
   readonly #scopes: IndexScope[] = [];
   /** The nodes that start on each line, by `loc` number. */
-  #byLine: ConfigNode[][] | undefined;
+  readonly #byLine: ConfigNode[][] = [];
   /** Where each line of the text starts (`source`). */
   #starts: number[] | undefined;
   #xmlOpeners: Map<number, XmlPasswordOpener> | false | undefined;
@@ -72,7 +72,7 @@ export class SecretLines {
     const places = new Map<ConfigNode, number>();
     const nodes = this.#nodes;
     const scopes = this.#scopes;
-    const byLine: ConfigNode[][] = [];
+    const byLine = this.#byLine;
     /** The places of the statements a secret value may run on from: over several lines, or with a `"` or a last `\`. */
     const open: number[] = [];
     const doc = this.doc;
@@ -110,9 +110,7 @@ export class SecretLines {
       if (node.type === 'virtual_root' || !node.loc) return;
       nextLine = node.loc.endLine + 1;
       if (inInactive && junosBrace) this.#rememberDeactivation(node);
-      const on = byLine[node.loc.startLine];
-      if (on) on.push(node);
-      else byLine[node.loc.startLine] = [node];
+      (byLine[node.loc.startLine] ??= []).push(node);
       // a free-text block (a banner) ends where the parser says
       if (node.type !== 'comment' && !node.block && (node.lastLine !== undefined || /"|\\$/.test(node.id))) open.push(nodes.length - 1);
     };
@@ -143,7 +141,6 @@ export class SecretLines {
     inInactive = true;
     for (const node of doc.inactive) walkSecretScopes([node], visit, { under: detached?.scopes.get(node) });
     this.#at = places;
-    this.#byLine = byLine;
     this.#runs(open, byLine);
   }
 
@@ -301,8 +298,8 @@ export class SecretLines {
 
   /** The nodes that start on the line with the `loc` number `line`, deactivated statements after the tree's. @internal */
   nodesOn(line: number): readonly ConfigNode[] {
-    if (!this.#byLine) this.#walk();
-    return this.#byLine?.[line] ?? NO_NODES;
+    if (!this.#at) this.#walk();
+    return this.#byLine[line] ?? NO_NODES;
   }
 
   /**

@@ -28,12 +28,8 @@ const plainId = (node: ConfigNode): string => node.id.replace(ANNOTATIONS, '');
 
 const SNMP_ACCESS = /^(?:authorization|clients|view)\b/i;
 
-/** A detached statement whose first word is a supported SNMP access directive. */
-export const isDetachedSnmpAccess = (node: ConfigNode): boolean => {
-  const plain = plainId(node);
-  const head = SNMP_ACCESS.exec(plain)?.[0];
-  return head !== undefined && (head.length === plain.length || plain[head.length] === ' ');
-};
+/** The same access heads on a detached statement require an exact ID word, delimited by a space or the end. */
+export const isDetachedSnmpAccess = (node: ConfigNode): boolean => /^(?:authorization|clients|view)(?: |$)/i.test(plainId(node));
 
 /**
  * Whether a statement of `list`, or one below it, says the `community` section over it is an SNMP

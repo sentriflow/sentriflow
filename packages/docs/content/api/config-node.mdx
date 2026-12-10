@@ -227,7 +227,7 @@ line?.children[0]?.placedBy; // 'schema': not indented, kept in the block by wha
 
 ### lexicalScope
 
-The parser sets this field when an Arista EOS routing or global SNMP statement changes the rule tree while the original layout still matters for masking. A number is the original header's line offset relative to this node's `loc.startLine`. The value `'possible'` preserves the conservative masking context for a loose statement. An indented line that could belong to the preceding fragment keeps the parser's original classification.
+The parser sets this field when an Arista EOS routing, global SNMP or global NTP statement changes the rule tree while the original layout still matters for masking. A number is the original header's line offset relative to this node's `loc.startLine`. The value `'possible'` preserves the conservative masking context for a loose statement. An indented line that could belong to the preceding fragment keeps the parser's original classification.
 
 Preserve `lexicalScope` when copying or serializing parser nodes for masking. If a stored copy omits parser metadata, reparse the original configuration before deriving masked output.
 
