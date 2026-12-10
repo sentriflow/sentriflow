@@ -1,6 +1,6 @@
 title: "Local user passwords should be stored as SHA-512 hashes"
 checks: |
-  Reads every `username` line on Arista EOS that sets a password with `secret` or `password`. A cleartext password (`secret 0` or `password 0`) is an `error`. Any other form without the `sha512` keyword or a `$6$` hash, such as `secret 5` or a value with no type, is a `warning`. `secret sha512 $6$...` passes. Lines with `nopassword` or only an `ssh-key` store no password and are not judged.
+  Reads the `secret` or `password` clause of each Arista EOS `username` line. A cleartext password (`secret 0` or `password 0`) is an `error`. The clause passes when it declares `sha512` and supplies a complete, nonblank value, as in `secret sha512 $6$...`. Other password clauses, including `secret 5` and untyped values, receive a `warning`. The username and privilege and role options are read separately from the password clause. Lines with `nopassword`, only an `ssh-key`, or only privilege and role options are skipped.
 
   The enable password is checked by ARISTA-MGMT-002, and other stored keys (AAA servers, routing protocols and similar) by ARISTA-SEC-001.
 topic: plaintext-passwords

@@ -7,6 +7,7 @@ import {
   defineFact,
   documentOf,
   equalsIgnoreCase,
+  freeTextOf,
   startsWithIgnoreCase,
   includesIgnoreCase,
   parseInteger,
@@ -37,12 +38,10 @@ import {
   isSvi,
   getInterfaceVrf,
   hasEvpnAddressFamily,
-  hasPlaintextPassword,
-  hasStrongPasswordEncryption,
+  localPasswordStorage,
   isManagementInterface,
   isExternalInterface,
   hasNoIpRedirects,
-  isAccessPort,
   getStormControlStatus,
   hasPortSecurity,
   hasBgpGracefulRestart,
@@ -161,7 +160,7 @@ export const LoggingRequired: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure logging host: logging host <ip-address>',
+    remediation: 'Configure "logging host <ip-address>" and enable "logging on".',
   },
   scope: 'config',
   check: judgeOnce((statements, anchor, context: Context) => {
@@ -175,14 +174,24 @@ export const LoggingRequired: IRule = {
         'No remote logging host is configured ("logging host" or "logging vrf <name> host"): EOS sends its syslog messages to no remote host. Centralized logging is recommended.', context
       );
     }
+    // EOS treats both "no" and "default" as disabling system logging.
+    // https://www.arista.com/en/um-eos/eos-system-event-logging
+    // In flat input the parser can place an unindented toggle under the host.
+    const doc = docOf(context);
+    const last = doc.statements().findLast((line) =>
+      /^(?:(?:no|default) )?logging on$/i.test(line.id) && (doc.isTopLevel(line) || doc.uncertainTopLevel(line))
+    );
+    if (last?.params.length === 3) {
+      return failResult('ARI-SYS-003', last, 'System logging is disabled. Enable it with "logging on".', 'warning', context);
+    }
     return passResult('ARI-SYS-003', first, 'Logging host is configured.', context);
   }),
 };
 
 /**
  * ARI-SYS-004: Login banner should be configured
- * EOS shows a login or MOTD banner only when one is configured. Judged once
- * for the whole configuration.
+ * At least one login or MOTD banner must contain text. Judged once for the
+ * whole configuration.
  */
 export const BannerRequired: IRule = {
   id: 'ARI-SYS-004',
@@ -196,7 +205,7 @@ export const BannerRequired: IRule = {
   },
   scope: 'config',
   check: judgeOnce((statements, anchor, context: Context) => {
-    const first = statementsMatching(statements, /^banner\s+(login|motd)\b/i)[0];
+    const first = statements.find((s) => /^banner\s+(login|motd)\s*$/i.test(s.id) && freeTextOf(s)?.trim());
     if (!first) {
       return absentFinding(
         'ARI-SYS-004',
@@ -1101,12 +1110,11 @@ export const EosUsernamePasswordEncryption: IRule = {
     tags: generalTags('authentication', 'password-storage'),
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const words = node.params.map((p) => p.toLowerCase());
-    // "username X ssh-key ..." and "username X nopassword" lines store no password.
-    if (words[0] !== 'username' || !(words.includes('secret') || words.includes('password'))) {
+    const storage = node.params[0]?.toLowerCase() === 'username' ? localPasswordStorage(node) : 'none';
+    if (storage === 'none') {
       return passResult('ARISTA-MGMT-001', node, 'No password on this username line.', context);
     }
-    if (hasPlaintextPassword(node)) {
+    if (storage === 'cleartext') {
       return failResult(
         'ARISTA-MGMT-001',
         node,
@@ -1114,7 +1122,7 @@ export const EosUsernamePasswordEncryption: IRule = {
         'error', context
       );
     }
-    if (!hasStrongPasswordEncryption(node)) {
+    if (storage !== 'sha512') {
       return failResult(
         'ARISTA-MGMT-001',
         node,
@@ -1150,12 +1158,13 @@ export const EosEnableSecretEncryption: IRule = {
     if (!/^enable\s+(secret|password)\s/i.test(node.id)) {
       return passResult('ARISTA-MGMT-002', node, 'Not enable password configuration.', context);
     }
+    const storage = localPasswordStorage(node);
     // EOS stores "enable password" hashed ("enable password sha512 $6$..."), so the
     // keyword alone is not a weakness; the stored form is.
-    if (hasPlaintextPassword(node)) {
+    if (storage === 'cleartext') {
       return failResult('ARISTA-MGMT-002', node, 'Enable password is stored in plaintext. Use SHA-512.', 'error', context);
     }
-    if (!hasStrongPasswordEncryption(node)) {
+    if (storage !== 'sha512') {
       return failResult('ARISTA-MGMT-002', node, 'Enable password should use SHA-512 encryption.', 'error', context);
     }
     return passResult('ARISTA-MGMT-002', node, 'Enable password uses SHA-512 encryption.', context);
@@ -1910,14 +1919,15 @@ interface OspfAuth {
 }
 
 /**
- * The authentication set by the lines of `lines` that start with `prefix` ("ip ospf authentication"), read in order: a later line replaces an earlier one and a
- * "no <prefix> ..." line removes it.
+ * Reads the authentication mode in order. A later mode replaces an earlier
+ * one, and "no ip ospf authentication" or "default ip ospf authentication" clears it.
  */
 const ospfAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): OspfAuth => {
   let auth: OspfAuth = { kind: 'none', via: '' };
   for (const line of lines) {
     const words = lowerWords(line);
-    if (words[0] === 'no' && startsWords(words.slice(1), prefix)) {
+    const resetsToDefault = words[0] === 'default' && line.words.length === prefix.length + 1;
+    if ((words[0] === 'no' || resetsToDefault) && startsWords(words.slice(1), prefix)) {
       auth = { kind: 'none', via: '' };
     } else if (startsWords(words, prefix) && words.length >= prefix.length) {
       const arg = words[prefix.length];
@@ -1927,6 +1937,35 @@ const ospfAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): 
     }
   }
   return auth;
+};
+
+/** Reads installed OSPF keys in order. EOS removes a key by ID, leaving other IDs in place. */
+const hasOspfDigestKey = (lines: readonly ConfigNode[]): boolean => {
+  const keys = new Set<number>();
+  for (const line of lines) {
+    const command = /^(?:(no|default)\s+)?ip\s+ospf\s+message-digest-key\s+(\d+)(?=\s|$)/i.exec(line.id);
+    if (!command) continue;
+    const id = Number(command[2]);
+    if (id < 1 || id > 255) continue;
+    if (command[1]) {
+      if (line.words.length === 5) keys.delete(id);
+      continue;
+    }
+    const algorithm = line.words[4]?.text;
+    if (!algorithm || !/^(?:md5|sha1|sha256|sha384|sha512)$/i.test(algorithm)) continue;
+    // Read words to retain quoted empty values and distinguish a quoted key from a type marker.
+    const first = line.words[5];
+    const typed = first && !first.quoted && EOS_TYPES.has(first.text.toLowerCase());
+    const key = typed ? line.words[6] : first;
+    if (!key?.text.trim() || line.words.length !== (typed ? 7 : 6)) continue;
+    if (key.quoted) {
+      // The lexer keeps unfinished words, so check where the raw quote closes.
+      const raw = line.rawText.slice(key.start, key.end);
+      if (raw.indexOf(raw.charAt(0), 1) !== raw.length - 1) continue;
+    }
+    keys.add(id);
+  }
+  return keys.size > 0;
 };
 
 /** The interfaces a process makes passive: a predicate read from its "passive-interface" lines once. */
@@ -1949,8 +1988,8 @@ const ospfPassiveOf = (process: ConfigNode): ((name: string) => boolean) => {
 /**
  * One finding for every interface of one "router ospf" process that is not authenticated with
  * message-digest. An interface is in the process when it has "ip ospf area" or an address inside a
- * "network" range, and is in the process's VRF. Its own "ip ospf authentication" line decides: the
- * EOS manual configures OSPFv2 authentication per interface only and lists no "area <id>
+ * "network" range, and is in the process's VRF. It needs both the message-digest mode and a key
+ * on the interface. The EOS manual configures OSPFv2 authentication per interface and lists no "area <id>
  * authentication" command (EOS 4.20.1F "Configuring Authentication"; the OSPFv2 pages of the
  * current manual on arista.com describe the same per-interface commands), so an area line is not read.
  * Loopbacks and passive interfaces form no adjacency and are not judged. The process lines are read
@@ -2000,7 +2039,9 @@ const ospfFindings = (process: ConfigNode, context: Context): RuleResult[] => {
     const fix = 'Use "ip ospf authentication message-digest" with "ip ospf message-digest-key".';
     const message =
       auth.kind === 'strong'
-        ? undefined
+        ? hasOspfDigestKey(iface.children)
+          ? undefined
+          : `${where} uses message-digest authentication without a configured key. Configure "ip ospf message-digest-key <id> md5 <key>" on the interface.`
         : auth.kind === 'plain'
           ? `${where} uses plain text (simple) authentication ("${auth.via}"): the key is sent unprotected. ${fix}`
           : auth.kind === 'off'
@@ -2023,36 +2064,91 @@ const ospfFindings = (process: ConfigNode, context: Context): RuleResult[] => {
   return [passResult('ARISTA-CTRL-003', process, `All ${judged} OSPF interface(s) of process ${label} use message-digest authentication.`, context)];
 };
 
-/** IS-IS authentication per level: none, plain text, or a keyed mode. */
-type IsisKind = 'none' | 'text' | 'strong';
+/** IS-IS authentication per level. A mode with a missing key still overrides an inherited mode. */
+type IsisKind = 'none' | 'text' | 'strong' | 'missing-key';
 interface IsisAuth {
   kinds: [IsisKind, IsisKind];
-  /** The line that set each level, as written. */
+  /** The text mode and its recognized options, for findings. */
   via: [string, string];
   lines: [ConfigNode | undefined, ConfigNode | undefined];
 }
 
+const isisWords = (line: ConfigNode): string[] =>
+  line.words?.length ? line.words.map((word) => word.text) : line.params;
+
+const isisKeyId = (word: string | undefined): number | undefined => {
+  if (!/^\d+$/.test(word ?? '')) return undefined;
+  const id = Number(word);
+  return id >= 1 && id <= 65535 ? id : undefined;
+};
+
 /**
- * The IS-IS authentication set by the lines of `lines` that start with `prefix`
- * ("isis authentication mode" on an interface, "authentication mode" under the instance),
- * read in order. "level-1" or "level-2" at the end limits a line to that level; a
- * "no <prefix> ..." line removes it.
+ * Read the authentication mode and keys in one scope. The unnumbered key is for MD5;
+ * SHA selects a numbered key. A trailing level restricts either setting to that level.
  */
 const isisAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): IsisAuth => {
   const auth: IsisAuth = { kinds: ['none', 'none'], via: ['', ''], lines: [undefined, undefined] };
+  const keys = [new Set<number>(), new Set<number>()] as const;
+  const offset = prefix.length;
   for (const line of lines) {
-    const words = lowerWords(line);
-    const negated = words[0] === 'no';
+    const original = isisWords(line);
+    const words = original.map((word) => word.toLowerCase());
+    const negated = words[0] === 'no' || words[0] === 'default';
     const head = negated ? words.slice(1) : words;
     if (!startsWords(head, prefix)) continue;
-    const mode = head[prefix.length];
-    if (!negated && mode === undefined) continue;
-    const levels: Array<0 | 1> = head.includes('level-1') ? [0] : head.includes('level-2') ? [1] : [0, 1];
-    for (const level of levels) {
-      auth.kinds[level] = negated ? 'none' : mode === 'text' ? 'text' : 'strong';
-      auth.via[level] = negated ? '' : line.params.join(' ');
-      auth.lines[level] = negated ? undefined : line;
+    const command = head[offset];
+    const argument = head[offset + 1];
+    const last = line.words?.at(-1)?.quoted ? undefined : head.at(-1);
+    const levels = isisLevels(last);
+    if (command === 'mode') {
+      if (!negated && !argument) continue;
+      const via = !negated && argument === 'text'
+        ? original.filter((word, index) => index < offset + 2 || /^(?:level-[12]|rx-disabled)$/i.test(word)).join(' ')
+        : '';
+      for (const level of [0, 1] as const) {
+        if (!levels[level]) continue;
+        auth.kinds[level] = negated ? 'none' : argument === 'text' ? 'text' : 'strong';
+        auth.via[level] = via;
+        auth.lines[level] = negated ? undefined : line;
+      }
+      continue;
     }
+
+    const numbered = command === 'key-id';
+    if (command !== 'key' && !numbered) continue;
+    const id = numbered ? isisKeyId(argument) : 0;
+    if (id === undefined) continue;
+    if (!negated) {
+      let value = offset + 1;
+      if (numbered) {
+        const key = offset + (head[offset + 4] === 'rfc-5310' ? 5 : 4);
+        if (head[offset + 2] !== 'algorithm' || !/^sha-(?:1|224|256|384|512)$/.test(head[offset + 3] ?? '') || head[key] !== 'key') continue;
+        value = key + 1;
+      }
+      if (!line.words?.[value]?.quoted && (head[value] === '0' || head[value] === '7' || head[value] === '8a')) value += 1;
+      const end = levels[0] && levels[1] ? head.length : head.length - 1;
+      const key = line.words?.[value];
+      if (value !== end - 1 || !head[value]?.trim()) continue;
+      if (key?.quoted) {
+        const raw = line.rawText.slice(key.start, key.end);
+        if (raw.indexOf(raw.charAt(0), 1) !== raw.length - 1) continue;
+      }
+    }
+    for (const level of [0, 1] as const) {
+      if (!levels[level]) continue;
+      if (negated) keys[level].delete(id);
+      else keys[level].add(id);
+    }
+  }
+
+  for (const level of [0, 1] as const) {
+    const line = auth.lines[level];
+    if (!line) continue;
+    const words = isisWords(line).map((word) => word.toLowerCase());
+    const mode = words[offset + 1];
+    if (mode !== 'md5' && mode !== 'sha') continue;
+    const id = mode === 'md5' ? 0 : words[offset + 2] === 'key-id' ? isisKeyId(words[offset + 3]) : undefined;
+    if (id === undefined || !keys[level].has(id)) auth.kinds[level] = 'missing-key';
   }
   return auth;
 };
@@ -2083,7 +2179,7 @@ const isisLevelsFrom = (lines: readonly ConfigNode[], prefix: readonly string[])
  */
 const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
   const name = instance.params[2] ?? '';
-  const inherited = isisAuthFrom(instance.children, ['authentication', 'mode']);
+  const inherited = isisAuthFrom(instance.children, ['authentication']);
   const instanceLevels = isisLevelsFrom(instance.children, ['is-type']);
   const results: RuleResult[] = [];
   let judged = 0;
@@ -2098,7 +2194,7 @@ const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
     const run = [instanceLevels[0] && circuit[0], instanceLevels[1] && circuit[1]];
     if (!run[0] && !run[1]) continue;
     judged += 1;
-    const own = isisAuthFrom(iface.children, ['isis', 'authentication', 'mode']);
+    const own = isisAuthFrom(iface.children, ['isis', 'authentication']);
     const levels = ([0, 1] as const).filter((l) => run[l]);
     const kinds = levels.map((l) => (own.kinds[l] !== 'none' ? own.kinds[l] : inherited.kinds[l]));
     const vias = levels.map((l) => (own.kinds[l] !== 'none' ? own.via[l] : inherited.via[l]));
@@ -2106,7 +2202,11 @@ const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
     const missing = missingAt < 0 ? -1 : (levels[missingAt] ?? 0);
     const where = `IS-IS interface ${iface.params[1]}`;
     let message: string | undefined;
-    if (missing >= 0 && kinds.some((k) => k !== 'none')) {
+    const missingKeyAt = kinds.indexOf('missing-key');
+    if (missingKeyAt >= 0) {
+      const level = (levels[missingKeyAt] ?? 0) + 1;
+      message = `${where} has an authentication mode without a matching key for level ${level}. Configure a matching MD5 key or SHA key-ID entry in the same scope as the mode.`;
+    } else if (missing >= 0 && kinds.some((k) => k !== 'none')) {
       message = `${where} is authenticated for one level only: level-${missing + 1} has no authentication. Set the mode without a level, or for both levels.`;
     } else if (missing >= 0) {
       message = `${where} has no authentication: instance ${name} sets no "authentication mode" and the interface sets no "isis authentication mode". Configure "isis authentication mode sha key-id <id>" on the interface or "authentication mode sha key-id <id>" under "router isis ${name}".`;
@@ -2120,14 +2220,14 @@ const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
     const text = inherited.kinds.indexOf('text');
     const line = text < 0 ? undefined : inherited.lines[text as 0 | 1];
     if (line) {
-      return [
-        failResult(
-          'ARISTA-CTRL-004',
-          line,
-          `IS-IS instance ${name} uses plain text authentication ("${line.params.join(' ')}"): the key is sent unprotected. Use "authentication mode sha key-id <id>" or md5.`,
-          'error', context
-        ),
-      ];
+      const via = inherited.via[text as 0 | 1];
+      const result = failResult(
+        'ARISTA-CTRL-004',
+        line,
+        `IS-IS instance ${name} uses plain text authentication ("${via}"): the key is sent unprotected. Use "authentication mode sha key-id <id>" or md5.`,
+        'error', context
+      );
+      return [{ ...result, nodeId: via }];
     }
     return [passResult('ARISTA-CTRL-004', instance, `No non-passive interface enables IS-IS instance ${name}, so there is nothing to authenticate.`, context)];
   }
@@ -2147,7 +2247,7 @@ export const EosOspfAuthentication: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation:
-      'Configure OSPF authentication: area <id> authentication message-digest, or per interface: ip ospf authentication message-digest',
+      'On each OSPF interface, configure "ip ospf authentication message-digest" and "ip ospf message-digest-key <id> md5 <key>".',
     security: {
       cwe: ['CWE-287'],
       cvssScore: 8.1,
@@ -2225,7 +2325,7 @@ export const EosStormControl: IRule = {
     remediation: 'Configure storm control: storm-control broadcast level <percent> / storm-control multicast level <percent>',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    if (isShutdown(node) || !isAccessPort(node)) {
+    if (isShutdown(node) || switchportMode(node, docOf(context).memo(routedDefaultFact).value) !== 'access') {
       return passResult('ARISTA-DATA-001', node, 'Not an active access port.', context);
     }
     const storm = getStormControlStatus(node);

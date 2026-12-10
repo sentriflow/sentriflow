@@ -34,7 +34,7 @@ export {
 
 ### hasStrongPasswordEncryption
 
-Check if password uses SHA-512 encryption (strong).
+Checks the declared storage type on an EOS `username` or `enable` password command.
 
 **Signature:**
 ```typescript
@@ -46,7 +46,7 @@ function hasStrongPasswordEncryption(node: ConfigNode): boolean
 |------|------|-------------|
 | node | `ConfigNode` | The config node containing password |
 
-**Returns:** `boolean` - `true` if using sha512 encryption
+**Returns:** `boolean` - `true` if the password clause declares `sha512` and supplies a value.
 
 **Example:**
 ```typescript
@@ -62,7 +62,7 @@ if (!hasStrongPasswordEncryption(usernameNode)) {
 
 ### hasPlaintextPassword
 
-Check if password is plaintext (cleartext).
+Checks whether an EOS `username` or `enable` password command stores its password in cleartext.
 
 **Signature:**
 ```typescript
@@ -74,7 +74,7 @@ function hasPlaintextPassword(node: ConfigNode): boolean
 |------|------|-------------|
 | node | `ConfigNode` | The config node containing password |
 
-**Returns:** `boolean` - `true` if password appears to be plaintext. A typed (hashed) password such as `enable password sha512 ...` is not plaintext.
+**Returns:** `boolean` - `true` for a password clause with type `0` and a value, or an untyped `enable password` with a cleartext value.
 
 **Example:**
 ```typescript

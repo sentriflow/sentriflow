@@ -36,6 +36,7 @@ const MSG = {
     logAbsent:
         'No remote logging host is configured ("logging host" or "logging vrf <name> host"): EOS sends its syslog messages to no remote host. Centralized logging is recommended.',
     logPass: 'Logging host is configured.',
+    logDisabled: 'System logging is disabled. Enable it with "logging on".',
     bannerAbsent:
         'No login or MOTD banner is configured: EOS shows none unless "banner login" or "banner motd" is set. Consider adding a legal warning banner.',
     bannerPass: 'Banner is configured.',
@@ -102,6 +103,55 @@ const absenceCases: DefectCase[] = [
     {
         rule: 'ARI-SYS-003',
         vendor: 'arista',
+        name: 'a host followed by no logging on cannot send messages',
+        config: 'hostname sw1\nlogging host 192.0.2.10\nno logging on\n',
+        expect: present(2, MSG.logDisabled),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'the last logging toggle disables all configured hosts',
+        config: 'hostname sw1\nlogging host 192.0.2.10\nlogging on\nNO  LOGGING ON\nlogging vrf MGMT host 192.0.2.11\n',
+        expect: present(3, MSG.logDisabled),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'a disabled VRF host is reported even in a fragment',
+        config: 'no logging on\nlogging vrf MGMT host 192.0.2.10\nlogging buffered 10000\n',
+        expect: present(0, MSG.logDisabled),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'default logging on disables logging',
+        config: 'hostname sw1\nlogging host 192.0.2.10\nlogging on\ndefault logging on\n',
+        expect: present(3, MSG.logDisabled),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'logging on restores remote logging',
+        config: 'hostname sw1\nno logging on\nlogging host 192.0.2.10\nlogging on\n',
+        expect: passes(MSG.logPass),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'only a complete global logging toggle counts',
+        config: 'hostname sw1\nlogging host 192.0.2.10\nno logging on-call\n! no logging on\ninterface Ethernet1\n   no logging on\n',
+        expect: passes(MSG.logPass),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
+        name: 'disabled without a host still reports the missing host once',
+        config: 'hostname sw1\nno logging on\n',
+        expect: absent('warning', MSG.logAbsent),
+    },
+    {
+        rule: 'ARI-SYS-003',
+        vendor: 'arista',
         name: 'logging lines but no host',
         config: 'hostname sw1\nlogging buffered 10000\nlogging console errors\n',
         expect: absent('warning', MSG.logAbsent),
@@ -116,6 +166,10 @@ const absenceCases: DefectCase[] = [
         expect: passes(MSG.bannerPass),
     },
     { rule: 'ARI-SYS-004', vendor: 'arista', name: 'motd banner', config: 'hostname sw1\nbanner motd\nAuthorized access only\nEOF\n', expect: passes(MSG.bannerPass) },
+    { rule: 'ARI-SYS-004', vendor: 'arista', name: 'empty login banner', config: 'hostname sw1\nbanner login\nEOF\n', expect: absent('info', MSG.bannerAbsent) },
+    { rule: 'ARI-SYS-004', vendor: 'arista', name: 'whitespace-only MOTD banner', config: 'hostname sw1\r\nbanner motd\r\n\r\n \t\r\nEOF\r\n', expect: absent('info', MSG.bannerAbsent) },
+    { rule: 'ARI-SYS-004', vendor: 'arista', name: 'unterminated banner', config: 'hostname sw1\nbanner login\nAuthorized access only\n', expect: absent('info', MSG.bannerAbsent) },
+    { rule: 'ARI-SYS-004', vendor: 'arista', name: 'unsupported inline banner', config: 'hostname sw1\nbanner login Authorized access only\n', expect: absent('info', MSG.bannerAbsent) },
     // Only a login or MOTD banner counts: an exec banner shows after login.
     { rule: 'ARI-SYS-004', vendor: 'arista', name: 'exec banner only', config: 'hostname sw1\nbanner exec\nx\nEOF\n', expect: absent('info', MSG.bannerAbsent) },
     {
@@ -350,6 +404,22 @@ const ruleOf = (id: string) => {
     return rule;
 };
 
+describe('ARI-SYS-004 banner body', () => {
+    test('the first banner with text qualifies and the result omits the body', () => {
+        const config = 'hostname sw1\nbanner login\nEOF\nBANNER MOTD\n\nAuthorized access only\nEOF\n';
+        const results = runExample(ruleOf('ARI-SYS-004'), 'arista', config);
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({ passed: true, message: MSG.bannerPass, nodeId: 'BANNER MOTD', loc: { startLine: 3 } });
+    });
+
+    test('an empty banner in a fragment does not prove absence', () => {
+        const results = runExample(ruleOf('ARI-SYS-004'), 'arista', 'banner motd\nEOF\n');
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({ passed: true, loc: { startLine: 0 } });
+        expect(results[0]?.message).toContain('fragment');
+    });
+});
+
 describe('Arista absence rules: whole configuration only', () => {
     // A fragment (one interface stanza linted in the editor) is not evidence
     // that a setting is missing: no absent finding, at most one result, at the
@@ -424,6 +494,72 @@ const outcomes = (id: string, config: string): Outcome[] =>
 const bad = (level: 'error' | 'warning' | 'info', line: number, message: string): Outcome => ({ ok: false, level, line, message });
 const good = (line: number, message: string): Outcome => ({ ok: true, level: undefined, line, message });
 
+describe('Arista password rules read the declared encryption type', () => {
+    test.each([
+        'username sha512 secret 5 example',
+        'username netops privilege 15 role sha512 secret 5 example',
+        'username netops secret example-$6$-text',
+    ])('rejects an unrelated SHA-512 marker in %s', (statement) => {
+        expect(outcomes('ARISTA-MGMT-001', `${statement}\n`)).toEqual([
+            bad('warning', 0, 'Username password should use SHA-512 encryption for maximum security.'),
+        ]);
+    });
+
+    test.each([
+        'enable secret example-sha512-text',
+        'enable secret $6$example',
+        'enable secret sha512',
+    ])('requires the SHA-512 type to have a separate value in %s', (statement) => {
+        expect(outcomes('ARISTA-MGMT-002', `${statement}\n`)).toEqual([
+            bad('error', 0, 'Enable password should use SHA-512 encryption.'),
+        ]);
+    });
+
+    test('accepts the declared type after username options', () => {
+        const config = 'username netops role secret privilege 15 secret SHA512 $6$example\n';
+        expect(outcomes('ARISTA-MGMT-001', config)).toEqual([
+            good(0, 'Username uses SHA-512 password encryption.'),
+        ]);
+    });
+
+    test('accepts a declared type on an enable password', () => {
+        expect(outcomes('ARISTA-MGMT-002', 'enable password sha512 $6$example\n')).toEqual([
+            good(0, 'Enable password uses SHA-512 encryption.'),
+        ]);
+    });
+
+    test.each([
+        'username secret role sha512 nopassword',
+        'username netops role password privilege 15',
+        'username netops ssh-key file password',
+    ])('recognises a password-free username command in %s', (statement) => {
+        expect(outcomes('ARISTA-MGMT-001', `${statement}\n`)).toEqual([good(0, 'No password on this username line.')]);
+    });
+
+    test.each(['""', '" "', '"synthetic-unclosed'])('requires a complete, nonblank value after SHA-512 for username and enable %#', (value) => {
+        expect(outcomes('ARISTA-MGMT-001', `username netops secret sha512 ${value} role network-admin\n`)).toEqual([
+            bad('warning', 0, 'Username password should use SHA-512 encryption for maximum security.'),
+        ]);
+        expect(outcomes('ARISTA-MGMT-002', `enable password sha512 ${value}\n`)).toEqual([
+            bad('error', 0, 'Enable password should use SHA-512 encryption.'),
+        ]);
+    });
+
+    test('a following role option is not a password value', () => {
+        expect(outcomes('ARISTA-MGMT-001', 'username netops secret sha512 role network-admin\n')).toEqual([
+            bad('warning', 0, 'Username password should use SHA-512 encryption for maximum security.'),
+        ]);
+    });
+
+    test('accepts an account hash before options and masks the value', () => {
+        const marker = '$6$SyntheticReviewMarker';
+        const config = `username  netops\tsecret sha512 "${marker}" role network-admin privilege 15\n`;
+        const [result] = runExample(ruleOf('ARISTA-MGMT-001'), 'arista', config);
+        expect(result).toMatchObject({ passed: true, message: 'Username uses SHA-512 password encryption.' });
+        expect(JSON.stringify(result)).not.toContain(marker);
+    });
+});
+
 describe('ARISTA-MGMT-011 reports the configured management VRF', () => {
     test.each([
         ['vrf MGMT', 'MGMT'],
@@ -448,6 +584,8 @@ const OSPF_FIX = 'Use "ip ospf authentication message-digest" with "ip ospf mess
 const OSPF = {
     missing: (iface: string, proc: string) =>
         `OSPF interface ${iface} (process ${proc}) has no authentication. Configure "ip ospf authentication message-digest" with "ip ospf message-digest-key <id> md5 <key>" on the interface.`,
+    missingKey: (iface: string, proc: string) =>
+        `OSPF interface ${iface} (process ${proc}) uses message-digest authentication without a configured key. Configure "ip ospf message-digest-key <id> md5 <key>" on the interface.`,
     plain: (iface: string, proc: string, via: string) =>
         `OSPF interface ${iface} (process ${proc}) uses plain text (simple) authentication ("${via}"): the key is sent unprotected. ${OSPF_FIX}`,
     off: (iface: string, proc: string, via: string) =>
@@ -469,6 +607,69 @@ const OSPF_PLAINTEXT =
 /** One OSPF interface in 198.51.100.0/24 (line 0) with `extra` lines, and a process `body`. */
 const ospf1 = (extra: string, body = '   network 198.51.100.0/24 area 0.0.0.0\n'): string =>
     `interface Ethernet1\n   no switchport\n   ip address 198.51.100.1/31\n${extra}router ospf 1\n${body}`;
+const OSPF_MD = '   ip ospf authentication message-digest\n';
+const OSPF_KEY = '   ip ospf message-digest-key 1 md5 7 ExampleKey\n';
+
+describe('ARISTA-CTRL-003 requires an effective message-digest key', () => {
+    test.each([
+        ['no key command', ''],
+        ['simple-authentication key', '   ip ospf authentication-key 7 ExampleKey\n'],
+        ['missing key text', '   ip ospf message-digest-key 1 md5\n'],
+        ['type marker alone', '   ip ospf message-digest-key 1 md5 7\n'],
+        ['empty key', '   ip ospf message-digest-key 1 md5 ""\n'],
+        ['blank typed key', '   ip ospf message-digest-key 1 md5 0 " "\n'],
+        ['unterminated typed key', '   ip ospf message-digest-key 1 md5 0 "example-key\n'],
+        ['unterminated single-quoted key', "   ip ospf message-digest-key 1 md5 'example-key\n"],
+        ['an unterminated quote after a closed quote', `   ip ospf message-digest-key 1 md5 "example"'suffix"\n`],
+        ['unrecognised algorithm', '   ip ospf message-digest-key 1 unknown ExampleKey\n'],
+        ['out-of-range ID', '   ip ospf message-digest-key 256 md5 ExampleKey\n'],
+    ])('%s leaves message-digest without a key', (_name, commands) => {
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + commands))).toEqual([bad('error', 0, OSPF.missingKey('Ethernet1', '1'))]);
+    });
+
+    test.each([
+        'ip ospf message-digest-key 1 md5 ExampleKey',
+        'ip ospf message-digest-key 1 md5 0 ExampleKey',
+        'ip ospf message-digest-key 1 md5 7 ExampleKey',
+        'IP OSPF MESSAGE-DIGEST-KEY 255 SHA512 8A ExampleKey',
+        'ip  ospf message-digest-key 1 md5 0 "Example Key"',
+        "ip ospf message-digest-key 1 md5 'example key'",
+        'ip ospf message-digest-key 1 md5 "7"',
+    ])('accepts the supported key syntax form %#', (command) => {
+        expect(outcomes('ARISTA-CTRL-003', ospf1(`${OSPF_MD}   ${command}\n`))).toEqual([good(5, OSPF.pass(1, '1'))]);
+    });
+
+    test.each(['no', 'default'])('%s removes the key only for its ID and permits re-adding it', (command) => {
+        const remove = `   ${command} ip ospf message-digest-key 01\n`;
+        const removed = ospf1(OSPF_MD + OSPF_KEY + remove);
+        expect(outcomes('ARISTA-CTRL-003', removed)).toEqual([bad('error', 0, OSPF.missingKey('Ethernet1', '1'))]);
+        const [result] = runExample(ruleOf('ARISTA-CTRL-003'), 'arista', removed);
+        expect(result?.nodeId).toBe('interface Ethernet1');
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + remove + OSPF_KEY))).toEqual([good(6, OSPF.pass(1, '1'))]);
+        const second = '   ip ospf message-digest-key 2 sha256 7 ExampleKey2\n';
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY + second + remove))).toEqual([good(7, OSPF.pass(1, '1'))]);
+    });
+
+    test('a key on another interface or under the process does not qualify', () => {
+        const config = OSPF_ONE_OF_TWO.replace('   ip ospf area 0.0.0.0\n', `   ip ospf area 0.0.0.0\n${OSPF_MD}`) + OSPF_KEY;
+        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 5, OSPF.missingKey('Ethernet2', '1'))]);
+    });
+
+    test('a key without message-digest mode still reports no authentication', () => {
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_KEY))).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
+    });
+
+    test('default clears message-digest mode and leaves the key available to a later enable', () => {
+        const reset = '   DEFAULT IP OSPF AUTHENTICATION\n';
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY + reset))).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY + reset + OSPF_MD))).toEqual([good(7, OSPF.pass(1, '1'))]);
+    });
+
+    test('default on a different setting or with an extra argument leaves the mode in place', () => {
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY + '   default ip ospf authentication-key\n'))).toEqual([good(6, OSPF.pass(1, '1'))]);
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY + '   default ip ospf authentication ""\n'))).toEqual([good(6, OSPF.pass(1, '1'))]);
+    });
+});
 
 describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     test('one-of-two: the interface without authentication fails, at its own line', () => {
@@ -478,8 +679,8 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
         expect(outcomes('ARISTA-CTRL-003', OSPF_PLAINTEXT)).toEqual([bad('error', 0, OSPF.plain('Ethernet1', '1', 'ip ospf authentication'))]);
     });
     test('message-digest on every interface passes and says how many were judged', () => {
-        const config = OSPF_ONE_OF_TWO.replace('ip ospf area 0.0.0.0', 'ip ospf area 0.0.0.0\n   ip ospf authentication message-digest');
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(10, OSPF.pass(2, '1'))]);
+        const config = OSPF_ONE_OF_TWO.replace('   ip ospf area 0.0.0.0\n', `   ip ospf area 0.0.0.0\n${OSPF_MD}${OSPF_KEY}`);
+        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(11, OSPF.pass(2, '1'))]);
     });
     test('three interfaces without authentication give three findings, one per line', () => {
         const config =
@@ -502,7 +703,7 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     });
     test('interface message-digest passes beside an area line, and interface null still fails', () => {
         const area = '   network 198.51.100.0/24 area 0.0.0.0\n   area 0.0.0.0 authentication message-digest\n';
-        expect(outcomes('ARISTA-CTRL-003', ospf1('   ip ospf authentication message-digest\n', area))).toEqual([good(4, OSPF.pass(1, '1'))]);
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY, area))).toEqual([good(5, OSPF.pass(1, '1'))]);
         expect(outcomes('ARISTA-CTRL-003', ospf1('   ip ospf authentication null\n', area))).toEqual([
             bad('error', 0, OSPF.off('Ethernet1', '1', 'ip ospf authentication null')),
         ]);
@@ -529,8 +730,8 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
         ]);
     });
     test('an interface outside every network range and without "ip ospf area" is not judged', () => {
-        const config = ospf1('   ip ospf authentication message-digest\n') + 'interface Ethernet9\n   no switchport\n   ip address 192.0.2.1/31\n';
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(4, OSPF.pass(1, '1'))]);
+        const config = ospf1(OSPF_MD + OSPF_KEY) + 'interface Ethernet9\n   no switchport\n   ip address 192.0.2.1/31\n';
+        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(5, OSPF.pass(1, '1'))]);
     });
     test('an interface with "ip ospf area" is judged without any network statement', () => {
         const config = 'interface Ethernet1\n   no switchport\n   ip address 192.0.2.1/31\n   ip ospf area 0.0.0.5\nrouter ospf 1\n   router-id 203.0.113.1\n';
@@ -543,8 +744,8 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
         expect(outcomes('ARISTA-CTRL-003', outside)).toEqual([good(3, OSPF.none('1'))]);
     });
     test('a loopback has no neighbor: it needs no authentication', () => {
-        const config = 'interface Loopback0\n   ip address 203.0.113.1/32\n   ip ospf area 0.0.0.0\n' + ospf1('   ip ospf authentication message-digest\n');
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(7, OSPF.pass(1, '1'))]);
+        const config = 'interface Loopback0\n   ip address 203.0.113.1/32\n   ip ospf area 0.0.0.0\n' + ospf1(OSPF_MD + OSPF_KEY);
+        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(8, OSPF.pass(1, '1'))]);
     });
     test('a passive interface is not judged, "passive-interface default" with "no passive-interface" is', () => {
         const passive = ospf1('', '   network 198.51.100.0/24 area 0.0.0.0\n   passive-interface Ethernet1\n');
@@ -562,13 +763,13 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     });
     test('VRF processes: an interface belongs to the process of its own VRF', () => {
         const config =
-            'interface Ethernet1\n   no switchport\n   ip address 198.51.100.1/31\n   ip ospf authentication message-digest\n   ip ospf area 0.0.0.0\n' +
+            `interface Ethernet1\n   no switchport\n   ip address 198.51.100.1/31\n${OSPF_MD}${OSPF_KEY}   ip ospf area 0.0.0.0\n` +
             'interface Ethernet2\n   no switchport\n   vrf RED\n   ip address 198.51.100.3/31\n   ip ospf area 0.0.0.0\n' +
             'router ospf 1\n   router-id 203.0.113.1\n' +
             'router ospf 2 vrf RED\n   router-id 203.0.113.2\n';
         expect(outcomes('ARISTA-CTRL-003', config)).toEqual([
-            good(10, OSPF.pass(1, '1')),
-            bad('error', 5, OSPF.missing('Ethernet2', '2 vrf RED')),
+            good(11, OSPF.pass(1, '1')),
+            bad('error', 6, OSPF.missing('Ethernet2', '2 vrf RED')),
         ]);
     });
 });
@@ -584,6 +785,8 @@ const ISIS = {
         `IS-IS instance ${inst} uses plain text authentication ("${via}"): the key is sent unprotected. Use "authentication mode sha key-id <id>" or md5.`,
     partial: (iface: string, level: string) =>
         `IS-IS interface ${iface} is authenticated for one level only: ${level} has no authentication. Set the mode without a level, or for both levels.`,
+    keyMissing: (level: number) =>
+        `IS-IS interface Ethernet1 has an authentication mode without a matching key for level ${level}. Configure a matching MD5 key or SHA key-ID entry in the same scope as the mode.`,
     pass: (n: number, inst: string) => `All ${n} IS-IS interface(s) of instance ${inst} have "authentication mode" set, on the interface or on the instance.`,
     none: (inst: string) => `No non-passive interface enables IS-IS instance ${inst}, so there is nothing to authenticate.`,
 };
@@ -597,11 +800,90 @@ const isis1 = (extra: string, body = '   net 49.0001.0000.0000.0001.00\n'): stri
     `interface Ethernet1\n   no switchport\n   isis enable CORE\n${extra}router isis CORE\n${body}`;
 
 describe('ARISTA-CTRL-004 judges every IS-IS interface', () => {
+    test.each(['md5', 'sha key-id 1'])('mode %s without a key fails in either scope', (mode) => {
+        expect(outcomes('ARISTA-CTRL-004', isis1(`   isis authentication mode ${mode}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1('', `   authentication mode ${mode}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test('MD5 needs a value in the same scope and for the same level as the selected mode', () => {
+        const mode = '   isis authentication mode md5\n';
+        const config = isis1(`${mode}   isis authentication key 7 example-md5 level-1\n`);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.keyMissing(2))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}   isis authentication key 0\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(mode, '   authentication mode md5\n   authentication key example-md5\n'))).toEqual([
+            bad('error', 0, ISIS.keyMissing(1)),
+        ]);
+        expect(outcomes('ARISTA-CTRL-004', isis1('   isis authentication key example-md5\n', '   authentication mode md5\n'))).toEqual([
+            bad('error', 0, ISIS.keyMissing(1)),
+        ]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`   isis authentication key 0 example-md5\n${mode}`))).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+    });
+    test('SHA needs a key with the selected ID and scope; an unnumbered key does not count', () => {
+        const mode = '   isis authentication mode sha key-id 1\n';
+        const key = '   isis authentication key-id 1 algorithm sha-256 rfc-5310 key 0 example-sha';
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}${key}\n`))).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}${key} level-1\n`))).toEqual([bad('error', 0, ISIS.keyMissing(2))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}${key.replace('key-id 1', 'key-id 2')}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}   isis authentication key 0 example-sha\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`   isis authentication mode sha\n${key}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}${key.replace(' example-sha', '')}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test.each(['sha-1', 'sha-224', 'sha-256', 'sha-384', 'sha-512'])('accepts the documented key algorithm %s', (algorithm) => {
+        const config = isis1('', `   authentication mode sha key-id 65535\n   authentication key-id 65535 algorithm ${algorithm} key 0 example-sha\n`);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
+    });
+    test.each([['1', 'invalid'], ['1', 'sha-128'], ['0', 'sha-256'], ['65536', 'sha-256']])('rejects SHA key ID %s with algorithm %s when either is invalid', (id, algorithm) => {
+        const config = isis1('', `   authentication mode sha key-id ${id}\n   authentication key-id ${id} algorithm ${algorithm} key 0 example-sha\n`);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test('uses decimal key IDs consistently when setting, selecting, and clearing', () => {
+        const config = '   authentication mode sha key-id 001\n   authentication key-id 1 algorithm sha-256 key 0 example-sha\n';
+        expect(outcomes('ARISTA-CTRL-004', isis1('', config))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1('', `${config}   no authentication key-id 01 level-2\n`))).toEqual([bad('error', 0, ISIS.keyMissing(2))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1('', config.replace('key-id 1 algorithm', 'key-id 0001 algorithm')))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
+    });
+    test.each(['"" algorithm sha-256 key 0 "example-unclosed', 'algorithm sha-256 key 0 example-sha extra'])('rejects malformed SHA key fields %s', (fields) => {
+        const config = isis1('', `   authentication mode sha key-id 1\n   authentication key-id 1 ${fields}\n`);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test.each([
+        [isis1('   isis authentication mode text example-private level-2\n', '   is-type level-2\n'), 0, ISIS.plain('Ethernet1', 'isis authentication mode text level-2')],
+        [isis1('', '   authentication mode text example-private\n'), 0, ISIS.plain('Ethernet1', 'authentication mode text')],
+        ['router isis CORE\n   authentication mode text rx-disabled example-private level-2\n', 1, ISIS.plainInstance('CORE', 'authentication mode text rx-disabled level-2')],
+    ])('never displays unexpected text-mode operands', (config, line, message) => {
+        const results = runExample(ruleOf('ARISTA-CTRL-004'), 'arista', config);
+        expect(JSON.stringify(results)).not.toContain('example-private');
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', line, message)]);
+    });
+    test('removing a key clears only the specified levels and never displays key material', () => {
+        const md5 = '   isis authentication mode md5\n   isis authentication key example-md5\n';
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${md5}   no isis authentication key level-2\n`))).toEqual([bad('error', 0, ISIS.keyMissing(2))]);
+        const sha = '   authentication mode sha key-id 1\n   authentication key-id 1 algorithm sha-256 key 0 example-sha\n';
+        const config = isis1('', `${sha}   default authentication key-id 1 level-1\n`);
+        const results = runExample(ruleOf('ARISTA-CTRL-004'), 'arista', config);
+        expect(JSON.stringify(results)).not.toContain('example-sha');
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test.each(['"level-2"', '"7"'])('a quoted key %s is a value, not a command option', (key) => {
+        const config = isis1(`   isis authentication mode md5\n   isis authentication key ${key}\n`);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+    });
+    test('quoted whitespace is not an MD5 or SHA key', () => {
+        const md5 = isis1('   isis authentication mode md5\n   isis authentication key 0 "   "\n');
+        const sha = isis1('', '   authentication mode sha key-id 1\n   authentication key-id 1 algorithm sha-256 key 0 "   "\n');
+        expect(outcomes('ARISTA-CTRL-004', md5)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', sha)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test('an unterminated quoted key does not count for MD5 or SHA', () => {
+        const md5 = isis1('   isis authentication mode md5\n   isis authentication key 0 "example-md5\n');
+        const sha = isis1('', "   authentication mode sha key-id 1\n   authentication key-id 1 algorithm sha-256 key 0 'example-sha\n");
+        expect(outcomes('ARISTA-CTRL-004', md5)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', sha)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
     test('one-of-two: the interface without authentication fails, at its own line', () => {
         expect(outcomes('ARISTA-CTRL-004', ISIS_ONE_OF_TWO)).toEqual([bad('error', 5, ISIS.missing('Ethernet2', 'CORE'))]);
     });
     test('instance authentication mode covers every interface', () => {
-        const config = ISIS_ONE_OF_TWO.replace('   net 49', '   authentication mode sha key-id 1\n   net 49');
+        const config = ISIS_ONE_OF_TWO.replace('   net 49', '   authentication mode sha key-id 1\n   authentication key-id 1 algorithm sha-256 key 0 example-router\n   net 49');
         expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(8, ISIS.pass(2, 'CORE'))]);
     });
     test('instance authentication mode text fails each interface it covers', () => {
@@ -612,30 +894,33 @@ describe('ARISTA-CTRL-004 judges every IS-IS interface', () => {
         ]);
     });
     test('an interface mode of text overrides an instance mode of sha', () => {
-        const config = isis1('   isis authentication mode text\n', '   authentication mode sha key-id 1\n');
+        const config = isis1('   isis authentication mode text\n', '   authentication mode sha key-id 1\n   authentication key-id 1 algorithm sha-256 key 0 example-router\n');
         expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.plain('Ethernet1', 'isis authentication mode text'))]);
     });
     test('an interface mode of sha overrides an instance mode of text', () => {
-        const config = isis1('   isis authentication mode sha key-id 1\n', '   authentication mode text\n');
-        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(4, ISIS.pass(1, 'CORE'))]);
+        const config = isis1('   isis authentication mode sha key-id 1\n   isis authentication key-id 1 algorithm sha-256 key 0 example-interface\n', '   authentication mode text\n');
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
     });
     test('a later "no isis authentication mode" removes the authentication', () => {
-        const config = isis1('   isis authentication mode md5\n   no isis authentication mode\n');
+        const config = isis1('   isis authentication mode md5\n   isis authentication key example-interface\n   no isis authentication mode\n');
         expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.missing('Ethernet1', 'CORE'))]);
     });
     test('"isis authentication key" without a mode is not authentication', () => {
         expect(outcomes('ARISTA-CTRL-004', isis1('   isis authentication key 7 abc\n'))).toEqual([bad('error', 0, ISIS.missing('Ethernet1', 'CORE'))]);
     });
     test('authentication for level-1 only leaves level-2 open', () => {
-        const config = isis1('   isis authentication mode md5 level-1\n');
+        const config = isis1('   isis authentication mode md5 level-1\n   isis authentication key example-interface level-1\n');
         expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.partial('Ethernet1', 'level-2'))]);
     });
     test('level-1 and level-2 lines together cover the interface', () => {
-        const config = isis1('   isis authentication mode md5 level-1\n   isis authentication mode sha key-id 1 level-2\n');
-        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+        const config = isis1(
+            '   isis authentication mode md5 level-1\n   isis authentication key example-interface level-1\n' +
+            '   isis authentication mode sha key-id 1 level-2\n   isis authentication key-id 1 algorithm sha-256 key 0 example-sha level-2\n',
+        );
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(7, ISIS.pass(1, 'CORE'))]);
     });
     test('level-2-only instance: authentication for level-2 is enough, level-1-only needs level-1', () => {
-        const l2 = (is: string, mode: string) => isis1('', `   is-type ${is}\n   authentication mode ${mode}\n`);
+        const l2 = (is: string, mode: string) => isis1('', `   is-type ${is}\n   authentication mode ${mode}\n   authentication key example-router\n`);
         expect(outcomes('ARISTA-CTRL-004', l2('level-2', 'md5 level-2'))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
         expect(outcomes('ARISTA-CTRL-004', l2('level-1', 'md5 level-1'))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
         expect(outcomes('ARISTA-CTRL-004', l2('level-2', 'md5 level-1'))).toEqual([bad('error', 0, ISIS.missing('Ethernet1', 'CORE'))]);
@@ -644,9 +929,9 @@ describe('ARISTA-CTRL-004 judges every IS-IS interface', () => {
         expect(outcomes('ARISTA-CTRL-004', l2('level-1-2', 'md5'))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
     });
     test('interface circuit-type limits the levels an interface runs', () => {
-        const c = (circuit: string, mode: string) => isis1(`   isis circuit-type ${circuit}\n   isis authentication mode ${mode}\n`);
-        expect(outcomes('ARISTA-CTRL-004', c('level-2', 'md5 level-2'))).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
-        expect(outcomes('ARISTA-CTRL-004', c('level-1', 'md5 level-1'))).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+        const c = (circuit: string, mode: string) => isis1(`   isis circuit-type ${circuit}\n   isis authentication mode ${mode}\n   isis authentication key example-interface\n`);
+        expect(outcomes('ARISTA-CTRL-004', c('level-2', 'md5 level-2'))).toEqual([good(6, ISIS.pass(1, 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', c('level-1', 'md5 level-1'))).toEqual([good(6, ISIS.pass(1, 'CORE'))]);
         expect(outcomes('ARISTA-CTRL-004', c('level-2', 'md5 level-1'))).toEqual([bad('error', 0, ISIS.missing('Ethernet1', 'CORE'))]);
         expect(outcomes('ARISTA-CTRL-004', c('level-1-2', 'md5 level-2'))).toEqual([bad('error', 0, ISIS.partial('Ethernet1', 'level-1'))]);
     });
@@ -662,16 +947,17 @@ describe('ARISTA-CTRL-004 judges every IS-IS interface', () => {
     });
     test('each instance is judged for its own interfaces', () => {
         const config =
-            'interface Ethernet1\n   isis enable CORE\n   isis authentication mode md5\n' +
+            'interface Ethernet1\n   isis enable CORE\n   isis authentication mode md5\n   isis authentication key example-interface\n' +
             'interface Ethernet2\n   isis enable EDGE\n' +
             'router isis CORE\n   net 49.0001.0000.0000.0001.00\n' +
             'router isis EDGE\n   net 49.0002.0000.0000.0001.00\n';
-        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(5, ISIS.pass(1, 'CORE')), bad('error', 3, ISIS.missing('Ethernet2', 'EDGE'))]);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(6, ISIS.pass(1, 'CORE')), bad('error', 4, ISIS.missing('Ethernet2', 'EDGE'))]);
     });
     test('loopback and passive interfaces are not judged', () => {
         const config =
-            'interface Loopback0\n   isis enable CORE\ninterface Ethernet3\n   isis enable CORE\n   isis passive\n' + isis1('   isis authentication mode md5\n');
-        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(9, ISIS.pass(1, 'CORE'))]);
+            'interface Loopback0\n   isis enable CORE\ninterface Ethernet3\n   isis enable CORE\n   isis passive\n' +
+            isis1('   isis authentication mode md5\n   isis authentication key example-interface\n');
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(10, ISIS.pass(1, 'CORE'))]);
     });
     test('an instance without interfaces says so instead of claiming authentication', () => {
         expect(outcomes('ARISTA-CTRL-004', 'router isis CORE\n   net 49.0001.0000.0000.0001.00\n')).toEqual([good(0, ISIS.none('CORE'))]);
@@ -720,6 +1006,53 @@ describe('ARISTA-MGMT-006 reads every no shutdown under management telnet', () =
     test('shutdown, or no shutdown line at all, passes and claims only that', () => {
         expect(outcomes('ARISTA-MGMT-006', 'management telnet\n   shutdown\n')).toEqual([good(0, TELNET.pass)]);
         expect(outcomes('ARISTA-MGMT-006', 'management telnet\n   idle-timeout 5\n')).toEqual([good(0, TELNET.pass)]);
+    });
+});
+
+// ---- ARISTA-DATA-001 ------------------------------------------------------
+
+describe('ARISTA-DATA-001 checks storm control on active Ethernet access ports', () => {
+    const id = 'ARISTA-DATA-001';
+    const missing = 'Access port missing storm control for: broadcast, multicast';
+    const skipped = 'Not an active access port.';
+
+    test.each([
+        ['an otherwise bare interface', ''],
+        ['an access VLAN without a mode line', '   switchport access vlan 10\n'],
+        ['explicit access mode', '   switchport mode access\n'],
+        ['an explicit access member of a channel group', '   switchport mode access\n   channel-group 1 mode on\n'],
+    ])('reports missing controls for %s at the interface line', (_name, lines) => {
+        const config = `hostname sw1\n!\ninterface Ethernet1\n${lines}`;
+        expect(outcomes(id, config)).toEqual([bad('warning', 2, missing)]);
+    });
+
+    test('reports only the missing control on an interface with default access mode', () => {
+        const config = 'interface Ethernet1\n   storm-control broadcast level 1\n';
+        expect(outcomes(id, config)).toEqual([bad('warning', 0, 'Access port missing storm control for: multicast')]);
+        expect(outcomes(id, `${config}   storm-control multicast level 1\n`)).toEqual([good(0, 'Storm control is configured.')]);
+    });
+
+    test.each([
+        ['a trunk', 'Ethernet1', 'switchport mode trunk'],
+        ['a routed port', 'Ethernet1', 'no switchport'],
+        ['a dot1q tunnel', 'Ethernet1', 'switchport mode dot1q-tunnel'],
+        ['an addressed interface', 'Ethernet1', 'ip address 192.0.2.1/31'],
+        ['a subinterface', 'Ethernet1.100', 'encapsulation dot1q vlan 100'],
+        ['a member without its own mode', 'Ethernet1', 'channel-group 1 mode active'],
+        ['a shut down port', 'Ethernet1', 'shutdown'],
+    ])('skips %s', (_name, iface, line) => {
+        expect(outcomes(id, `interface ${iface}\n   ${line}\n`)).toEqual([good(0, skipped)]);
+    });
+
+    test('honors the global switchport default and the local switchport override', () => {
+        const routedDefault = 'switchport default mode routed\n';
+        expect(outcomes(id, `${routedDefault}interface Ethernet1\n`)).toEqual([good(1, skipped)]);
+        expect(outcomes(id, `${routedDefault}interface Ethernet1\n   switchport\n`)).toEqual([bad('warning', 1, missing)]);
+        expect(outcomes(id, `${routedDefault}switchport default mode access\ninterface Ethernet1\n`)).toEqual([bad('warning', 2, missing)]);
+    });
+
+    test('keeps Port-Channel interfaces outside the Ethernet selector', () => {
+        expect(outcomes(id, 'interface Port-Channel1\n   switchport mode access\n')).toEqual([]);
     });
 });
 

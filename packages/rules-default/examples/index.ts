@@ -2105,6 +2105,7 @@ router ospf 1
    no switchport
    isis enable CORE
    isis authentication mode sha key-id 1
+   isis authentication key-id 1 algorithm sha-256 key 0 example-interface
 interface Ethernet2
    no switchport
    isis enable CORE
@@ -2113,7 +2114,7 @@ router isis CORE
 `,
         // Ethernet1 is authenticated, Ethernet2 is not: one finding for it.
         failCount: 1,
-        // The instance's mode covers both interfaces.
+        // The rule uses the instance's mode and key for both interfaces.
         pass: `interface Ethernet1
    no switchport
    isis enable CORE
@@ -2123,6 +2124,7 @@ interface Ethernet2
 router isis CORE
    net 49.0001.0000.0000.0001.00
    authentication mode sha key-id 1
+   authentication key-id 1 algorithm sha-256 key 0 example-router
 `,
     },
     'ARISTA-CTRL-005': {

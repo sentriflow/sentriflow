@@ -30,9 +30,8 @@
  * block). Only failed results are returned. Rule applicability and parsing
  * mirror the CLI.
  *
- * Inline `sentriflow-disable*` comments are applied as the CLI applies them
- * (core's scan(), the CLI's pipeline); there is no suppression file in the
- * browser. `suppressed` counts the findings they hid; those are not listed.
+ * The playground uses the CLI's scan pipeline for inline `sentriflow-disable*`
+ * comments. `suppressed` counts the findings these comments hid.
  * `directiveWarnings` are the warnings scan() returns for malformed or
  * misplaced directives and for rule ids that no built-in rule has, the ones
  * the CLI prints: core words each as "line N: ...", split here into
@@ -45,7 +44,8 @@
  * [] and missing `suppressed` as 0, and lists a warning without `message` by
  * its lines.
  */
-import { RuleEngine, RuleSet, getVendor, scan } from '../packages/core/src/index';
+import { RuleEngine, RuleSet, getVendor } from '../packages/core/src/index';
+import { scanInline } from '../packages/core/src/scan';
 import { allRules, builtInRuleDocsUrl } from '../packages/rules-default/src/index';
 
 export interface BrowserFinding {
@@ -98,7 +98,7 @@ function directiveWarning(text: string): DirectiveWarning {
 }
 
 export function scanConfig(content: string, vendorId?: string): ScanOutcome {
-  const scanned = scan(content, {
+  const scanned = scanInline(content, {
     vendor: vendorId && vendorId !== 'auto' ? getVendor(vendorId) : 'auto',
     rules: RULES,
     engine: ENGINE,
