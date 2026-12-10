@@ -9,10 +9,10 @@ import type { ConfigNode } from '../../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../../constants';
 import type { RuleResult } from '../../types/IRule';
 import { quotedStrings } from '../../parser/lexLine';
-import { EOS_ROUTING_VRF } from '../../parser/vendors/arista-eos';
+import { AristaEOSSchema, isEosLeaf } from '../../parser/vendors/arista-eos';
 import { type SecretLineContext, type SecretSpan, addLonePieces, blobSpans, classicSrosAlgorithmOf, isSeparatorAt, isXmlSecretName, lineSecrets, mayHoldSecret, urlSpans } from './spans';
 import { isXmlText, lexicalParentLineOf, readContextOf, readIdContextOf } from './contexts';
-import { SECRET_MASK, maskAnywhere, maskIdPieces, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, maskUrls, spanPieces } from './project';
+import { SECRET_MASK, maskAnywhere, maskIdPieces, maskMessage, maskPieces, maskSecretParams, maskSecretText, maskSecretWordsIn, maskTextOf, maskUrls, spanPieces } from './project';
 import { rememberUnmasked } from './results';
 import { asciiLower } from './tokens';
 import type { SecretLines } from './secretIndex';
@@ -310,6 +310,19 @@ export class SecretMasks {
     const cached = this.#pieceCache.get(node);
     if (cached) return cached;
     const pieces = new Set<string>();
+    // A parent-oriented finding used to be checked on the lexical header.
+    // Keep its values hidden if the finding or its line repeats one.
+    const child = node.type === 'virtual_root' ? node.children[0] : node;
+    const header = child && lexicalParentLineOf(child);
+    if (header !== undefined && header < node.loc.startLine) {
+      const parent = this.#lines.nodesOn(header)[0];
+      for (const p of parent ? this.pieces(parent) : this.#piecesAt(header)) pieces.add(p);
+      // A filtered copy without the header or its source can still repeat
+      // a header value in a sibling. A parent rule can cite it unquoted.
+      if (node.type === 'virtual_root' && !parent && this.#lines.source(header) === undefined) {
+        this.#addChildren(pieces, this.#childrenOf(node, header));
+      }
+    }
     if (node.type !== 'virtual_root') {
       const scope = this.#lines.scopeOf(node);
       const id = lineSecrets(node.id, readIdContextOf(scope));
@@ -349,9 +362,16 @@ export class SecretMasks {
     return pieces;
   }
 
-  /** The original children of a routing header before the parser projected them into rule roots. */
-  #childrenOf(node: ConfigNode): readonly ConfigNode[] {
-    if (node.children.length || node.blockDepth !== 0 || !EOS_ROUTING_VRF.test(node.id)) return node.children;
+  /**
+   * Only findings need the original sibling list. Key it by source line so
+   * a filtered copy can still use it after losing a childless header.
+   */
+  #childrenOf(node: ConfigNode, header: number | undefined): readonly ConfigNode[] {
+    if (header === undefined) {
+      if (node.children.length || node.blockDepth !== 0 || !node.loc ||
+          !isEosLeaf(node.id, this.#lines.doc.vendor ?? AristaEOSSchema)) return node.children;
+      header = node.loc.startLine;
+    }
     if (!this.#lexicalChildren) {
       const groups: ConfigNode[][] = this.#lexicalChildren = [];
       for (const child of this.#lines.nodes) {
@@ -359,7 +379,7 @@ export class SecretMasks {
         if (line !== undefined) (groups[line] ??= []).push(child);
       }
     }
-    return this.#lexicalChildren[node.loc.startLine] ?? node.children;
+    return this.#lexicalChildren[header] ?? node.children;
   }
 
   /** The pieces of every line below a node. */
@@ -367,12 +387,16 @@ export class SecretMasks {
     const cached = this.#below.get(node);
     if (cached) return cached;
     const pieces = new Set<string>();
+    this.#addChildren(pieces, children);
+    this.#below.set(node, pieces);
+    return pieces;
+  }
+
+  #addChildren(pieces: Set<string>, children: readonly ConfigNode[]): void {
     for (const child of children) {
       for (const p of this.pieces(child)) pieces.add(p);
       if (child.children.length > 0) for (const p of this.#piecesBelow(child)) pieces.add(p);
     }
-    this.#below.set(node, pieces);
-    return pieces;
   }
 
   /**
@@ -382,11 +406,15 @@ export class SecretMasks {
   #runOf(node: ConfigNode, last: ConfigNode): readonly [number, number] | undefined {
     const at = this.#lines.placeOf(node);
     if (at === undefined) return undefined;
-    let end = this.#ends[at];
+    // A projected virtual root can extend its lexical header's range with
+    // loose commands. Cache the final branch independently of the header.
+    const branch = this.#lines.placeOf(last);
+    if (branch === undefined) return undefined;
+    let end = this.#ends[branch];
     if (end === undefined) {
       for (let n = last.children.length; n > 0; n = last.children.length) last = last.children[n - 1] as ConfigNode;
       end = this.#lines.placeOf(last) ?? -1;
-      this.#ends[at] = end;
+      this.#ends[branch] = end;
     }
     return end < 0 ? undefined : [at + 1, end + 1];
   }
@@ -631,7 +659,9 @@ export class SecretMasks {
    */
   maskResult(result: RuleResult, node: ConfigNode): RuleResult {
     const own = this.pieces(node);
-    const projected = node.type === 'virtual_root' && node.children.some((child) => typeof child.lexicalScope === 'number');
+    const projected = node.type === 'virtual_root' ? node.children.find((child) => typeof child.lexicalScope === 'number') : undefined;
+    const header = projected && lexicalParentLineOf(projected);
+    const owner = header === undefined ? node : this.#lines.nodesOn(header)[0];
     /** The pieces of the other lines the result reports on, when there are any. */
     let more: Set<string> | undefined;
     const add = (found: Iterable<string>): void => {
@@ -655,16 +685,33 @@ export class SecretMasks {
     }
     let ownId: string | undefined;
     if (!idNode && typeof result.nodeId === 'string') {
-      const read = lineSecrets(result.nodeId, readContextOf(this.#lines.scopeOf(node)));
+      // A gap at a configuration rule's anchor does not nest a separate
+      // global section. Require its exact masked path before changing scope.
+      let scope = this.#lines.scopeOf(node);
+      const reported = others?.length === 1 ? others[0] : undefined;
+      if (scope?.guessed && !scope.whole && !scope.snmp && node.lexicalScope === undefined &&
+          !this.#lines.doc.uncertainTopLevel(node) && reported?.type === 'section' && reported.blockDepth === 0 &&
+          reported.words?.length === reported.params.length && result.nodeId.endsWith(SECRET_MASK)) {
+        const first = this.secretWords(reported)[0];
+        if (first !== undefined && result.nodeId === maskSecretParams(reported.params, first)) scope = this.#lines.scopeOf(reported);
+      }
+      const read = lineSecrets(result.nodeId, readContextOf(scope));
       ownId = maskTextOf(result.nodeId, read);
       add(piecesOfSpans(result.nodeId, read.spans, read.whole));
     }
     const all: ReadonlySet<string> = more ? new Set([...own, ...more]) : own;
     // a rule that judges a section may list the lines below it or quote a value of one ("community "public" is a default")
-    const children = this.#childrenOf(node);
+    // Projected children may have siblings in a separate branch of the
+    // original header. Keep both those and any loose commands in this root.
+    let children = this.#childrenOf(node, header);
+    if (header !== undefined) {
+      const loose = node.children.filter((child) => typeof child.lexicalScope !== 'number');
+      if (loose.length) children = [...children, ...loose];
+    }
     const last = children.at(-1);
     const quotes = last && (node.type !== 'virtual_root' || projected);
-    const run = last ? this.#runOf(node, last) : undefined;
+    // Without the header the siblings need not form a contiguous run.
+    const run = owner && last ? this.#runOf(owner, last) : undefined;
     const text = (value: string): string => {
       const listed = last ? this.#maskListed(children, run, value) : value;
       const below = quotes && (mayQuote(listed, '"') || mayQuote(listed, "'")) ? this.#piecesBelow(node, children) : undefined;

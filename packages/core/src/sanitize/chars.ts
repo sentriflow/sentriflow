@@ -13,7 +13,4 @@ export const isHexCode = (code: number): boolean =>
 export const isBase64Code = (code: number): boolean => isAlnumCode(code) || code === 43 || code === 47 || code === 61;
 
 /** A nonempty string of ASCII digits. */
-export const allDigits = (text: string): boolean => {
-  for (let i = 0; i < text.length; i++) if (!isDigitCode(text.charCodeAt(i))) return false;
-  return text !== '';
-};
+export const allDigits = (text: string): boolean => text !== '' && !/\D/.test(text);

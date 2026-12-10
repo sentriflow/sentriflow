@@ -2,6 +2,7 @@
 //
 // The finder: where the secret values of a line are, and the spans they make.
 
+import { isAsciiSpace } from '../../parser/controlChars';
 import { type Token, type Tokenizer, asciiLower, hasQuoteInWord, tokenize, tokenizeOpeningEveryQuote } from './tokens';
 import { AUTH_ALGORITHMS, BLOBS, BLOB_HINT, CDATA_CLOSE, CDATA_OPEN, CHAR_CLASS, COMMUNITY_OPTIONS, FHRP, KEY_FORMATS, KEY_NOT_SECRET, MIN_NUMBER_PIECE, MIN_PIECE, MODES_WITHOUT_SECRET, NETLOGIN_OPTIONS, OPTION_WORD, PASSPHRASE_POLICY, PASSWORD_POLICIES, PASSWORD_TYPE_WORDS, PEM_ARMOR, PIECE_SPLIT, PRIV_ALGORITHMS, ROUTEROS_VERBS, SECRET_HINT, SKIP_ALWAYS, SKIP_AOS_PASSWORD, SKIP_AOS_PASSWORD_BEFORE, SKIP_IKE, SKIP_NONE, SKIP_PAIRS, SKIP_TEXT, SKIP_VRP_COMMUNITY, SNMP_ACCESS, SNMP_HOST_FLAGS, SNMP_HOST_NO_SECRET, SNMP_HOST_OPTIONS, STORAGE_WORDS, URL_PASSWORD, WHOLE_BLOBS, XML_SECRET, isAesC, isAlgorithm, isCommunityWord, isDefaultCommunity, isKeyword, isModeWord, isNetSnmpCommunity, isNetSnmpPassphrase, isNumber, isSecretSetting, isSnmpWord, isSpelledKeyword } from './keywords';
 
@@ -965,8 +966,8 @@ export const isXmlSecret = (name: string, text: string): boolean => {
 
 /** Trims XML text edges in the proved password payload, leaving source syntax outside the range. @internal */
 export const xmlPasswordOpener = (source: string, start: number, end: number): XmlPasswordOpener | undefined => {
-  while (start < end && isSpaceCode(source.charCodeAt(start))) start++;
-  while (end > start && isSpaceCode(source.charCodeAt(end - 1))) end--;
+  while (start < end && isAsciiSpace(source.charCodeAt(start))) start++;
+  while (end > start && isAsciiSpace(source.charCodeAt(end - 1))) end--;
   return end > start && isXmlSecret('password', source.slice(start, end)) ? { source, start, end } : undefined;
 };
 
@@ -1085,13 +1086,11 @@ const isBlobValue = (line: string, start: number, end: number, before: number): 
 
 const isQuoteCode = (c: number): boolean => c === 34 || c === 39;
 
-const isSpaceCode = (c: number): boolean => c === 32 || (c >= 9 && c <= 13);
-
 /** `start`..`end` holds a character other than braces, `;`, whitespace and quotes: a brace-only word is structure, not a secret. */
 const hasSecretText = (line: string, start: number, end: number): boolean => {
   for (let i = start; i < end; i++) {
     const c = line.charCodeAt(i);
-    if (c !== 123 && c !== 125 && c !== 59 && !isSpaceCode(c) && !isQuoteCode(c)) return true;
+    if (c !== 123 && c !== 125 && c !== 59 && !isAsciiSpace(c) && !isQuoteCode(c)) return true;
   }
   return false;
 };
@@ -1113,8 +1112,8 @@ const innerParts = (line: string, start: number, end: number): Array<[number, nu
   const parts: Array<[number, number]> = [];
   let from = 0;
   const keep = (a: number, b: number): void => {
-    while (a < b && (isSpaceCode(text.charCodeAt(a)) || isQuoteCode(text.charCodeAt(a)))) a++;
-    while (b > a && (isSpaceCode(text.charCodeAt(b - 1)) || isQuoteCode(text.charCodeAt(b - 1)))) b--;
+    while (a < b && (isAsciiSpace(text.charCodeAt(a)) || isQuoteCode(text.charCodeAt(a)))) a++;
+    while (b > a && (isAsciiSpace(text.charCodeAt(b - 1)) || isQuoteCode(text.charCodeAt(b - 1)))) b--;
     if (hasSecretText(text, a, b)) parts.push([s + a, s + b]);
   };
   for (const m of text.matchAll(PEM_ARMOR)) {
@@ -1176,7 +1175,7 @@ const trapArguments = (line: string, afterDirective: number): NetSnmpArgument[] 
   const args: NetSnmpArgument[] = [];
   let pos = afterDirective;
   while (pos < line.length) {
-    while (isSpaceCode(line.charCodeAt(pos))) pos++;
+    while (isAsciiSpace(line.charCodeAt(pos))) pos++;
     if (pos >= line.length || line.charCodeAt(pos) === 35) break;
     const start = pos;
     const quote = isQuoteCode(line.charCodeAt(pos)) ? line.charCodeAt(pos++) : 0;
@@ -1184,7 +1183,7 @@ const trapArguments = (line: string, afterDirective: number): NetSnmpArgument[] 
     while (pos < line.length) {
       const c = line.charCodeAt(pos);
       if (c === 92 && pos + 1 < line.length) pos += 2;
-      else if (quote ? c === quote : isSpaceCode(c)) break;
+      else if (quote ? c === quote : isAsciiSpace(c)) break;
       else pos++;
     }
     args.push({ start, body, end: pos });
@@ -1241,7 +1240,7 @@ const netSnmpSecrets = (line: string, context: SecretLineContext, firstOnly: boo
     }
     let at = option.body + prefix;
     if (prefix === 3 && line.charCodeAt(at) === 61) at++;
-    while (at < option.end && isSpaceCode(line.charCodeAt(at))) at++;
+    while (at < option.end && isAsciiSpace(line.charCodeAt(at))) at++;
     const community = line[option.body + 1] === 'c';
     if (at < option.end) {
       add(at, option.end, at, args[i + 1]?.start ?? -1, community);
@@ -1545,8 +1544,8 @@ const xmlSpans = (line: string): SecretSpan[] => {
       start += CDATA_OPEN.length;
       end -= CDATA_CLOSE.length;
     }
-    while (start < end && isSpaceCode(line.charCodeAt(start))) start++;
-    while (end > start && isSpaceCode(line.charCodeAt(end - 1))) end--;
+    while (start < end && isAsciiSpace(line.charCodeAt(start))) start++;
+    while (end > start && isAsciiSpace(line.charCodeAt(end - 1))) end--;
     if (end > start) spans.push({ start, end, kind: 'xml' });
   }
   return spans;
@@ -1709,7 +1708,7 @@ const secretsIn = (line: string, context: SecretLineContext, readings: readonly 
   return all ? { spans, from, whole: true } : { spans, from };
 };
 
-const isBlankable = (c: number): boolean => isSpaceCode(c) || isQuoteCode(c);
+const isBlankable = (c: number): boolean => isAsciiSpace(c) || isQuoteCode(c);
 
 /**
  * `line` with each URL password replaced by the mask (`ftp://u:****@h`), as the text projection read it
@@ -1916,7 +1915,7 @@ type SpanReader = (line: string, context: SecretLineContext) => SecretSpan[];
 
 /** No blank in `start`..`end` of `text`. */
 const isBare = (text: string, start: number, end: number): boolean => {
-  for (let i = start; i < end; i++) if (isSpaceCode(text.charCodeAt(i))) return false;
+  for (let i = start; i < end; i++) if (isAsciiSpace(text.charCodeAt(i))) return false;
   return true;
 };
 
@@ -1996,7 +1995,7 @@ const markupSpans = (line: string, context: SecretLineContext, read: SpanReader)
     }
     let { start, end } = span;
     let at = start;
-    while (at < end && line[at] !== '=' && !isQuoteCode(line.charCodeAt(at)) && !isSpaceCode(line.charCodeAt(at))) at++;
+    while (at < end && line[at] !== '=' && !isQuoteCode(line.charCodeAt(at)) && !isAsciiSpace(line.charCodeAt(at))) at++;
     if (at > start && line[at] === '=' && isQuoteCode(line.charCodeAt(at + 1))) {
       const close = line.indexOf(line[at + 1] ?? '"', at + 2);
       start = at + 2;

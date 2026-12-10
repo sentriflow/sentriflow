@@ -13,7 +13,7 @@ import {
 } from './lineClass';
 import type { VendorSchema } from './VendorSchema';
 import { defaultVendor, detectVendor } from './vendors';
-import { EOS_ROUTING_VRF } from './vendors/arista-eos';
+import { isEosLeaf } from './vendors/arista-eos';
 import { INCREMENTAL_PARSE_THRESHOLD } from '../constants';
 import { ConfigDocument } from '../engine/document';
 
@@ -603,8 +603,8 @@ export class IncrementalParser {
       if (!anyKindDiffers && sliceKinds.has(kind) === documentKinds.has(kind)) return true;
       // A free-text block never holds the lines after it
       if (section.block !== undefined) return true;
-      // The projected routing header can still have lexical children.
-      if (section.children.length > 0 || (vendor.id === 'arista-eos' && EOS_ROUTING_VRF.test(section.id))) return false;
+      // The projected header can still have lexical children.
+      if (section.children.length > 0 || isEosLeaf(section.id, vendor)) return false;
       // An indented section without children ends at the next line not
       // indented deeper, whatever the kinds
       if (section.indent > 0) return true;

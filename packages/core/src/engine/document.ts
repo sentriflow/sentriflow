@@ -7,6 +7,7 @@ import type { VendorSchema } from '../parser/VendorSchema';
 import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser';
 import { buildLineTable, type LineTable } from '../parser/lines';
 import { blockKindOf } from '../parser/lineClass';
+import { isEosLeaf } from '../parser/vendors/arista-eos';
 import { selectorText } from './selector';
 import { SentriflowError } from '../errors';
 
@@ -117,15 +118,15 @@ const EXPLICIT_FORMATS: ReadonlySet<ParseInputFormat> = new Set<ParseInputFormat
 /**
  * Whether the statements after a top-level section may belong to it: its body was placed by the
  * vendor's blocks (a child indented no deeper than the header), or it has no children and its kind
- * of block may have a body (anything but a `BlockStarterDef.body` of `false`; without the vendor,
- * any kind may). A statement that opens a free-text block (a banner) takes nothing after it: the
+ * of block may have a body. Projected EOS settings and sections with `body: false` take no body.
+ * Without the vendor, any kind may. A statement that opens a free-text block (a banner) takes nothing after it: the
  * block's end is known.
  */
 const mayTakeNext = (section: ConfigNode, vendor: VendorSchema | undefined): boolean => {
   if (section.block) return false;
   const first = section.children[0];
   if (first) return first.indent <= section.indent;
-  return !vendor || vendor.blockStarters[blockKindOf(vendor, section.id)]?.body !== false;
+  return !vendor || (!isEosLeaf(section.id, vendor) && vendor.blockStarters[blockKindOf(vendor, section.id)]?.body !== false);
 };
 
 /**

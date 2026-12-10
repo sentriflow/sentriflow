@@ -84,8 +84,23 @@ export class SecretLines {
      */
     let guessed: ConfigNode | undefined;
     let inInactive = false;
+    // A filtered copy can lose the enclosing header or an intervening value
+    // opener. The gap is 0 for neither, 1 for a possible missing statement,
+    // and 2 for a possible missing value opener.
+    let nextLine = doc.startLine;
+    let gap = 0;
     const junosBrace = doc.inputFormat === 'brace' && doc.vendor?.id === 'juniper-junos';
-    const visit = (node: ConfigNode, scope: IndexScope, classicSnmpChild: boolean): void => {
+    const visit = (node: ConfigNode, scope: IndexScope, classicSnmpChild: boolean, header: number | undefined): void => {
+      if (node.blockDepth === 0) gap = 0;
+      else if (gap < 2 && node.loc && (header !== undefined || (node.type === 'virtual_root' && (!doc.vendor || doc.vendor.id === 'arista-eos')))) {
+        for (let i = header !== undefined && header < doc.startLine ? header : nextLine; i < node.loc.startLine; i++) {
+          const text = this.source(i)?.trim();
+          if (text === '' || text?.startsWith('!')) continue;
+          gap = header !== undefined && (!text || text.endsWith('\\') || (!doc.vendor && text.includes('"'))) ? 2 : 1;
+          if (gap === 2 || header === undefined) break;
+        }
+      }
+      if (gap === 2) scope = { ...scope, whole: true, continued: true };
       const guess = node === guessed;
       guessed = undefined;
       const classicSrosAuth = classicSnmpChild && !guess && !scope.whole ? this.#classicSrosAuth(node) : undefined;
@@ -93,6 +108,7 @@ export class SecretLines {
       nodes.push(node);
       scopes.push(classicSrosAuth ? { ...scope, classicSrosAuth } : guess ? { ...scope, guessed: true } : scope);
       if (node.type === 'virtual_root' || !node.loc) return;
+      nextLine = node.loc.endLine + 1;
       if (inInactive && junosBrace) this.#rememberDeactivation(node);
       const on = byLine[node.loc.startLine];
       if (on) on.push(node);
@@ -119,7 +135,7 @@ export class SecretLines {
       inactiveAccess, detached,
       classicSros: doc.inputFormat === 'indent' && doc.vendor?.id === 'nokia-sros',
       mayBeNested: (node) => {
-        guessed = node.type === 'command' && (node.lexicalScope === 'possible' || doc.uncertainTopLevel(node)) ? node : undefined;
+        guessed = node.type === 'command' && (gap || node.lexicalScope === 'possible' || doc.uncertainTopLevel(node)) ? node : undefined;
         return guessed !== undefined;
       },
     });
@@ -139,7 +155,7 @@ export class SecretLines {
     if (source === undefined) return;
     if (source !== node.rawText) {
       // The indent parser keeps the CR that source() strips from a CRLF line ending.
-      const next = this.#starts?.[node.loc.startLine - this.doc.startLine + 1];
+      const next = this.#sourceStarts(this.doc.text ?? '')[node.loc.startLine - this.doc.startLine + 1];
       if (next === undefined || this.doc.text?.charCodeAt(next - 2) !== 13 || node.rawText !== source + '\r') return;
     }
     if (source.trim() !== node.id) return;
@@ -363,19 +379,11 @@ export class SecretLines {
 
   /**
    * The source line with the `loc` number `line`, as `ConfigDocument.lines()` splits the text (at `\n`,
-   * without a `\r` before it); undefined without the text or past its end. Only where lines start is kept.
+   * without a `\r` before it). The document owns the cache. Returns undefined without text or past its end.
    * @internal
    */
   source(line: number): string | undefined {
-    const text = this.doc.text;
-    if (text === undefined) return undefined;
-    const starts = this.#sourceStarts(text);
-    const at = line - this.doc.startLine;
-    const start = starts[at];
-    if (start === undefined) return undefined;
-    const next = starts[at + 1];
-    const end = next === undefined ? text.length : text.charCodeAt(next - 2) === 13 && next - 2 >= start ? next - 2 : next - 1;
-    return text.slice(start, end);
+    return this.doc.lines()[line - this.doc.startLine];
   }
 
   /** The secret spans of the source line `line` (a `loc` number), in its context; `[]` without the text. Frozen, with each span. */

@@ -150,7 +150,7 @@ const nextClassicSrosDepth = (node: ConfigNode, depth: number | undefined): numb
  */
 export const walkSecretScopes = (
   nodes: readonly ConfigNode[],
-  visit: (node: ConfigNode, scope: NodeScope, classicSnmpChild: boolean) => void,
+  visit: (node: ConfigNode, scope: NodeScope, classicSnmpChild: boolean, header: number | undefined) => void,
   { mayBeNested, under, inactiveAccess, detached, classicSros }: ScopeWalkOptions = {}
 ): void => {
   /** What each statement says of the `community` section over it (`marksSnmp`), read once per statement. */
@@ -174,7 +174,7 @@ export const walkSecretScopes = (
       if (node.blockDepth === 0) nonSnmpHeader = inSnmp ? undefined : at;
       const here = nested || afterLine || fragment || !!mayBeNested?.(node);
       const scope = whole && opened >= 0 && at > opened ? { snmp: inSnmp, whole, nested: here, continued: true as const } : { snmp: inSnmp, whole, nested: here };
-      visit(node, scope, srosDepth === CLASSIC_SROS_SNMP_PATH.length);
+      visit(node, scope, srosDepth === CLASSIC_SROS_SNMP_PATH.length, header);
       if (!nested && !fragment && node.type !== 'comment' && LINE_SECTION.test(node.id)) afterLine = true;
       if (node.children.length === 0 && !detachedChildren) continue;
       // Children of a real node sit inside a section; the virtual root's are top level.

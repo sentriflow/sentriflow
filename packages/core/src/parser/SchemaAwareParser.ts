@@ -3,7 +3,7 @@
 import type { ConfigNode, NodeType } from '../types/ConfigNode';
 import type { VendorSchema, BlockStarterDef, FlatPathHints } from './VendorSchema';
 import { defaultVendor } from './vendors';
-import { EOS_ROUTING_VRF } from './vendors/arista-eos';
+import { isEosLeaf } from './vendors/arista-eos';
 import { sanitizeText } from './Sanitizer';
 import { hasControlChar, isControlChar } from './controlChars';
 import { collapseSpacing, lexLine, paramsOf, scanParameters, type LexedLine, type Word } from './lexLine';
@@ -875,7 +875,7 @@ export class SchemaAwareParser {
     const parentStack: ConfigNode[] = [];
     // Keep lexical classification (including indented values that start
     // like global commands) until the rule tree is complete.
-    let routing: ConfigNode | undefined;
+    let leaf: ConfigNode | undefined;
     // Block starter definitions with an indented body somewhere in this text,
     // read over the lines that start a statement (the text of a free-text
     // block is not configuration), each of which is a configuration line
@@ -1103,29 +1103,29 @@ export class SchemaAwareParser {
       }
 
       if (currentParent) currentParent.children.push(newNode);
-      if (!currentParent || currentParent === routing) {
+      if (!currentParent || currentParent === leaf) {
         rootNodes.push(newNode);
-        if (routing) {
+        if (leaf) {
           // A real child keeps its lexical header for masking. Orphan
           // commands after a flat or empty header keep the possible reading.
           if (currentParent) newNode.lexicalScope = currentParent.loc.startLine - newNode.loc.startLine;
           else if (isBlockStarter) {
-            routing.children = [];
-            routing = undefined;
-          } else if ((routing.children[0]?.indent ?? 0) <= routing.indent) newNode.lexicalScope = 'possible';
-          if (routing) delete newNode.placedBy;
+            leaf.children = [];
+            leaf = undefined;
+          } else if ((leaf.children[0]?.indent ?? 0) <= leaf.indent) newNode.lexicalScope = 'possible';
+          if (leaf) delete newNode.placedBy;
         }
       }
 
       if (currentLine.block) continue;
-      if (isBlockStarter && this.blockBody(currentLine.sanitized) === false) {
-        if (this.vendor.id !== 'arista-eos' || !EOS_ROUTING_VRF.test(currentLine.sanitized)) continue;
-        routing = newNode;
+      if (isBlockStarter) {
+        if (isEosLeaf(currentLine.sanitized, this.vendor)) leaf = newNode;
+        else if (this.blockBody(currentLine.sanitized) === false) continue;
       }
       parentStack.push(newNode);
     }
 
-    if (routing) routing.children = [];
+    if (leaf) leaf.children = [];
     return this.applyVirtualContext(rootNodes);
   }
 

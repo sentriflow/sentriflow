@@ -2,8 +2,16 @@
 
 import type { VendorSchema } from '../VendorSchema';
 
-/** @internal A global routing toggle, even in flattened EOS text. */
-export const EOS_ROUTING_VRF = /^ip\s+routing\s+vrf\s+\S+/i;
+const EOS_ROUTING_VRF = /^ip\s+routing\s+vrf\s+\S+/i;
+const EOS_SNMP_SETTING = /^snmp-server\s+(?:community|group|view|user|host|contact|vrf)\s+\S+/i;
+
+/**
+ * @internal Global settings with no body in the rule tree. Keep snmp-server
+ * under a single block starter so all its forms still share indentation
+ * evidence when assigning lexical scope for masking.
+ */
+export const isEosLeaf = (text: string, vendor: VendorSchema): boolean =>
+  vendor.id === 'arista-eos' && (EOS_ROUTING_VRF.test(text) || EOS_SNMP_SETTING.test(text));
 
 /**
  * Arista EOS (Extensible Operating System) configuration schema.

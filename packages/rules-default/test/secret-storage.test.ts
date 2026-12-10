@@ -540,6 +540,17 @@ exit`;
 describe('AOSSW-SEC-004 (Aruba AOS-Switch)', () => {
     const rule = AosSwitchSecretStorage;
 
+    test('a leading comment preserves the reported global password path on a bare tree', () => {
+        const text = ['hostname example-device', 'password operator user-name "example-user" plaintext "example-source-marker"'].join('\n');
+        const control = run(rule, text, ArubaAOSSwitchSchema);
+        const results = run(rule, '; sample\n' + text, ArubaAOSSwitchSchema);
+        expect(results).toHaveLength(1);
+        expect(results[0]?.loc?.startLine).toBe(2);
+        expect(results[0]?.nodeId).toBe('password operator user-name example-user plaintext ****');
+        expect(results[0]?.message).toBe(control[0]?.message);
+        expectNoLeak(results, ['example-source-marker']);
+    });
+
     test('include-credentials without encrypt-credentials shows plain-text credentials', () => {
         const config = `hostname "sw1"
 include-credentials
