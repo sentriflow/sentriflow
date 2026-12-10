@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserve parser-owned Junos deactivation markers and mask the proved detached child value. Treat a standalone Junos community with a direct detached access statement as an SNMP community for masking.
 - Read bounded comments, quoted descriptions, RouterOS notes and supported banners in the sanitiser. Cover compact Junos and VyOS banners and the proved closing line of a multiline VyOS banner in default mode.
 - Mask a supported PAN-OS set-style password after a closed leading comment. Direct source projections cover the opening payload of complete multiline PAN-OS XML password elements under `config`. Within its line limit, the sanitiser preserves delimiters of a single complete CDATA body in that element and replays the output without adding replacement spans.
+- The sanitiser preserves quote delimiters and replays identical output for supported RouterOS `/user add` continuations.
 
 ## [0.20.0] - 2026-12-09
 
