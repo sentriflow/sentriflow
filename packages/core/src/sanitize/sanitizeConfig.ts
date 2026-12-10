@@ -8,8 +8,8 @@
 
 import { parseWithXmlTextCapture, SchemaAwareParser } from '../parser/SchemaAwareParser';
 import { ConfigDocument } from '../engine/document';
-import type { VendorSchema } from '../parser/VendorSchema';
-import { defaultVendor, detectVendorWithConfidence, getVendor, isValidVendor } from '../parser/vendors';
+import { defaultVendor, detectVendorWithConfidence, vendorSchemas } from '../parser/vendors';
+import type { VendorDetectionResult } from '../parser/vendors';
 import { ONE_LINE_QUOTES } from '../engine/secrets/contexts';
 import { Analyser } from './analyse';
 import { Rewriter } from './rewrite';
@@ -69,16 +69,16 @@ const splitLines = (text: string): { texts: string[]; endings: string[] } => {
 };
 
 /** The platform, and whether it is certain: named by the caller, or detected with high confidence. */
-const resolveVendor = (content: string, vendorId: string | undefined): { schema: VendorSchema | undefined; certain: boolean } => {
+const resolveVendor = (content: string, vendorId: string | undefined): Pick<VendorDetectionResult, 'vendor' | 'confidence'> => {
   if (vendorId !== undefined && vendorId !== 'auto') {
-    if (!isValidVendor(vendorId)) throw new SanitizeError('unknown vendor id');
-    return { schema: getVendor(vendorId), certain: true };
+    const vendor = vendorSchemas.find((schema) => schema?.id === vendorId);
+    if (!vendor) throw new SanitizeError('unknown vendor id');
+    return { vendor, confidence: 'high' };
   }
   try {
-    const detected = detectVendorWithConfidence(content);
-    return { schema: detected.vendor ?? undefined, certain: detected.confidence === 'high' };
+    return detectVendorWithConfidence(content);
   } catch {
-    return { schema: undefined, certain: false };
+    return { vendor: null, confidence: 'none' };
   }
 };
 
@@ -90,7 +90,7 @@ const resolveVendor = (content: string, vendorId: string | undefined): { schema:
  * vendor id or when the text cannot be sanitised; the input is never returned unsanitised.
  */
 export function sanitizeConfig(content: string, options: SanitizeOptions = {}): SanitizeResult {
-  const { schema, certain } = resolveVendor(content, options.vendorId);
+  const { vendor: schema, confidence } = resolveVendor(content, options.vendorId);
   try {
     const notices: SanitizeNotice[] = [];
     if (!schema) notices.push('vendor-unknown');
@@ -133,7 +133,7 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
     const vendorId = parsed ? schema?.id : undefined;
     const quotesRunOn = vendorId === undefined || !ONE_LINE_QUOTES.has(vendorId);
     // a platform that was only guessed still shapes the tree, but every platform's statements are read (D2.4)
-    const identity = certain ? vendorId : undefined;
+    const identity = confidence === 'high' ? vendorId : undefined;
     const keepText = options.keepText === true;
     // a quote inside a word (`l'admin`) is read both ways, as a character and as opening a quoted string,
     // and every range either reading claims is replaced; only the lines it can change are read twice
