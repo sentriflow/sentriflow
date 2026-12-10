@@ -1,17 +1,11 @@
 ---
-title: "GitLab CI: Network Config Validation with SAST Integration"
-description: "Integrate SentriFlow with GitLab CI/CD pipelines for automated network configuration validation. Publish SAST reports to the GitLab Security Dashboard and show findings in merge request widgets."
+title: "GitLab CI: Lint Network Configurations"
+description: "Run SentriFlow as a GitLab CI/CD job, review findings in the job log, and optionally save a downloadable JSON report."
 ---
-
-import { Callout, Steps, Tabs } from 'nextra/components'
 
 # GitLab CI
 
-Integrate SentriFlow into your GitLab CI/CD pipeline to validate network configurations automatically. Results appear in the GitLab Security Dashboard and Merge Request widgets.
-
-<Callout type="info">
-  SAST integration requires GitLab Ultimate for the Security Dashboard, but basic validation works on all tiers.
-</Callout>
+Run SentriFlow as a regular GitLab CI/CD job. Review findings in the job log. By default, a finding at `error` severity or above fails the job.
 
 ## Basic Pipeline
 
@@ -26,41 +20,33 @@ sentriflow:
   stage: validate
   image: node:22-alpine
   before_script:
-    - npm install -g @sentriflow/cli
+    - npm install -g @sentriflow/cli@0.20.0
   script:
-    - sentriflow -f json -D configs/ -R > gl-sast-report.json
-  artifacts:
-    reports:
-      sast: gl-sast-report.json
-    paths:
-      - gl-sast-report.json
-    when: always
+    - sentriflow -D configs/ -R -f human
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
 ## Pipeline Configuration Options
 
 ### Path-Based Triggering
 
-Only run validation when configuration files change:
+To restrict merge request runs to relevant changes and keep every push to the default branch, replace the basic job’s `rules` with:
 
 ```yaml filename="Path triggers"
-sentriflow:
-  stage: validate
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes:
-        - configs/**/*.conf
-        - configs/**/*.cfg
-        - sentriflow.config.ts
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+rules:
+  - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    changes:
+      - configs/**/*
+      - sentriflow.config.*
+      - .sentriflowrc.*
+  - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
 ### Multi-Vendor Parallel Jobs
 
-Validate different vendors concurrently:
+Validate each changed vendor directory in merge requests and on pushes to the default branch. A change to the shared linter configuration runs all three jobs.
 
 ```yaml filename="Parallel vendor validation"
 stages:
@@ -70,293 +56,87 @@ stages:
   stage: validate
   image: node:22-alpine
   before_script:
-    - npm install -g @sentriflow/cli
-  artifacts:
-    reports:
-      sast: gl-sast-report.json
-    when: always
+    - npm install -g @sentriflow/cli@0.20.0
 
 validate:cisco:
   extends: .sentriflow-base
   script:
-    - sentriflow -v cisco-ios -f json -D configs/cisco/ -R > gl-sast-report.json
+    - sentriflow -v cisco-ios -D configs/cisco/ -R -f human
   rules:
-    - changes:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH)
+      changes:
         - configs/cisco/**/*
+        - sentriflow.config.*
+        - .sentriflowrc.*
 
 validate:juniper:
   extends: .sentriflow-base
   script:
-    - sentriflow -v juniper-junos -f json -D configs/juniper/ -R > gl-sast-report.json
+    - sentriflow -v juniper-junos -D configs/juniper/ -R -f human
   rules:
-    - changes:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH)
+      changes:
         - configs/juniper/**/*
+        - sentriflow.config.*
+        - .sentriflowrc.*
 
 validate:paloalto:
   extends: .sentriflow-base
   script:
-    - sentriflow -v paloalto-panos -f json -D configs/paloalto/ -R > gl-sast-report.json
+    - sentriflow -v paloalto-panos -D configs/paloalto/ -R -f human
   rules:
-    - changes:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH)
+      changes:
         - configs/paloalto/**/*
+        - sentriflow.config.*
+        - .sentriflowrc.*
 ```
 
 ### Custom Rules
 
-Include organization-specific rules:
+To include organization-specific rules, replace the basic job’s `script` with:
 
 ```yaml filename="Custom rules"
-sentriflow:
-  stage: validate
-  script:
-    - sentriflow --json-rules rules/org-rules.json -f json -D configs/ -R > gl-sast-report.json
+script:
+  - sentriflow --json-rules rules/org-rules.json -D configs/ -R -f human
 ```
 
-## Complete Production Pipeline
+## Downloadable JSON Report
 
-A comprehensive pipeline with caching, parallel validation, and compliance reporting:
+To keep a machine-readable result instead of printing findings in the job log, replace the basic job’s `script` and add `artifacts` to the same job:
 
-```yaml filename=".gitlab-ci.yml"
-stages:
-  - prepare
-  - validate
-  - report
-
-variables:
-  SENTRIFLOW_VERSION: "latest"
-  NODE_IMAGE: node:22-alpine
-
-# Cache npm packages across jobs
-.npm-cache:
-  cache:
-    key: sentriflow-npm-$CI_COMMIT_REF_SLUG
-    paths:
-      - .npm/
-    policy: pull-push
-
-# Base template for all validation jobs
-.sentriflow-validate:
-  stage: validate
-  image: $NODE_IMAGE
-  extends: .npm-cache
-  before_script:
-    - npm config set cache .npm --global
-    - npm install -g @sentriflow/cli@$SENTRIFLOW_VERSION
-  artifacts:
-    reports:
-      sast: gl-sast-report.json
-    paths:
-      - "*.sarif"
-      - "*.json"
-    expire_in: 1 week
-    when: always
-
-# Prepare stage - detect which configs changed
-detect-changes:
-  stage: prepare
-  image: alpine:latest
-  script:
-    - |
-      if git diff --name-only $CI_MERGE_REQUEST_DIFF_BASE_SHA..$CI_COMMIT_SHA | grep -q "configs/cisco"; then
-        echo "CISCO_CHANGED=true" >> build.env
-      fi
-      if git diff --name-only $CI_MERGE_REQUEST_DIFF_BASE_SHA..$CI_COMMIT_SHA | grep -q "configs/juniper"; then
-        echo "JUNIPER_CHANGED=true" >> build.env
-      fi
-      if git diff --name-only $CI_MERGE_REQUEST_DIFF_BASE_SHA..$CI_COMMIT_SHA | grep -q "configs/paloalto"; then
-        echo "PALOALTO_CHANGED=true" >> build.env
-      fi
-  artifacts:
-    reports:
-      dotenv: build.env
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-
-# Validation jobs
-validate:cisco:
-  extends: .sentriflow-validate
-  script:
-    - sentriflow -v cisco-ios -f json -D configs/cisco/ -R > gl-sast-report.json
-    - sentriflow -v cisco-ios -f sarif -D configs/cisco/ -R > cisco.sarif
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: manual
-      allow_failure: true
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      changes:
-        - configs/cisco/**/*
-  needs:
-    - job: detect-changes
-      optional: true
-
-validate:juniper:
-  extends: .sentriflow-validate
-  script:
-    - sentriflow -v juniper-junos -f json -D configs/juniper/ -R > gl-sast-report.json
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: manual
-      allow_failure: true
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      changes:
-        - configs/juniper/**/*
-
-validate:paloalto:
-  extends: .sentriflow-validate
-  script:
-    - sentriflow -v paloalto-panos -f json -D configs/paloalto/ -R > gl-sast-report.json
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: manual
-      allow_failure: true
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      changes:
-        - configs/paloalto/**/*
-
-# Full validation on main branch
-validate:all:
-  extends: .sentriflow-validate
-  script:
-    - sentriflow -f json -D configs/ -R > gl-sast-report.json
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-
-# Generate compliance report
-compliance-report:
-  stage: report
-  image: $NODE_IMAGE
-  extends: .npm-cache
-  before_script:
-    - npm config set cache .npm --global
-    - npm install -g @sentriflow/cli@$SENTRIFLOW_VERSION
-  script:
-    - sentriflow -f json -D configs/ -R > compliance-report.json
-    - |
-      echo "## Compliance Summary" > compliance-summary.md
-      echo "" >> compliance-summary.md
-      echo "Generated: $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> compliance-summary.md
-  artifacts:
-    paths:
-      - compliance-report.json
-      - compliance-summary.md
-    expire_in: 90 days
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
+```yaml filename="JSON artifact"
+script:
+  - sentriflow -D configs/ -R -f json > sentriflow-report.json
+artifacts:
+  when: always
+  expire_in: 1 week
+  paths:
+    - sentriflow-report.json
 ```
 
-## Security Dashboard Integration
+Download `sentriflow-report.json` from the job’s artifacts. `when: always` preserves the report when findings fail the lint job. Only retain artifacts where your repository’s data-handling rules allow it.
 
-### GitLab SAST Report Format
-
-SentriFlow generates reports compatible with GitLab's SAST schema:
-
-```json filename="gl-sast-report.json structure"
-{
-  "version": "15.0.0",
-  "vulnerabilities": [
-    {
-      "id": "unique-finding-id",
-      "category": "sast",
-      "name": "SSH timeout not configured",
-      "message": "SSH session timeout should be configured",
-      "severity": "High",
-      "confidence": "High",
-      "scanner": {
-        "id": "sentriflow",
-        "name": "SentriFlow"
-      },
-      "location": {
-        "file": "configs/router.conf",
-        "start_line": 45
-      },
-      "identifiers": [
-        {
-          "type": "sentriflow_rule",
-          "name": "NET-MGMT-003",
-          "value": "NET-MGMT-003"
-        }
-      ]
-    }
-  ]
-}
-```
-
-### Viewing Results
-
-**Merge Request Widget:**
-1. Open the merge request
-2. Look for the "Security scanning" section
-3. Expand to see SentriFlow findings
-
-**Security Dashboard:**
-1. Navigate to **Security & Compliance > Vulnerability Report**
-2. Filter by Scanner: "SentriFlow"
-3. View trends over time
+SentriFlow’s JSON is its own lint result format, not a [GitLab SAST report](https://docs.gitlab.com/user/application_security/detect/security_report_validation/). Keep it under `artifacts:paths`, not `artifacts:reports:sast`. These examples do not publish findings to the GitLab security dashboard or merge request security widget.
 
 ## Scheduled Scanning
 
-Run full validation on a schedule for compliance monitoring:
+To run the basic job in scheduled pipelines, add this entry to its `rules` and create a GitLab schedule for the branch you want to lint:
 
-```yaml filename="Scheduled pipeline"
-# In .gitlab-ci.yml
-validate:scheduled:
-  stage: validate
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-  script:
-    - sentriflow -f json -D configs/ -R > gl-sast-report.json
+```yaml filename="Scheduled pipeline rule"
+- if: $CI_PIPELINE_SOURCE == "schedule"
 ```
-
-Create a schedule in GitLab:
-1. Navigate to **CI/CD > Schedules**
-2. Click **New schedule**
-3. Set cron expression: `0 0 * * *` (daily at midnight)
-4. Set target branch: `main`
 
 ## Troubleshooting
 
-### Report Not Appearing in MR
+- `0`: no finding at or above the `--fail-on` threshold.
+- `1`: a finding reached that threshold. The default is `error`.
+- `2`: the scan encountered an execution error, such as an undetected vendor or a rule source that could not be loaded. Do not treat this as a clean result.
 
-<Callout type="warning">
-  Ensure the artifact path matches exactly: `gl-sast-report.json`
-</Callout>
-
-```yaml
-artifacts:
-  reports:
-    sast: gl-sast-report.json  # Must match output filename
-```
-
-### Job Failing But No Findings
-
-Check exit codes:
-- `0` - No failed rules at or above `--fail-on` (default `error`)
-- `1` - Failed rules at or above `--fail-on` (may not fail job depending on `allow_failure`)
-- `2` - Error, for example a file whose vendor cannot be detected or a rule source or plugin that fails to load (see [Exit Codes](/cli/commands#exit-codes))
-
-```yaml
-# Report issues but don't fail the job (errors, exit code 2, still fail it)
-sentriflow:
-  script:
-    - sentriflow -f json -D configs/ -R --fail-on never > gl-sast-report.json
-```
-
-### Cache Issues
-
-Clear the cache if validation seems stale:
-
-```yaml
-variables:
-  CLEAR_CACHE: "true"  # Set in CI/CD variables to clear
-
-.npm-cache:
-  cache:
-    key: sentriflow-npm-$CLEAR_CACHE-$CI_COMMIT_REF_SLUG
-```
+Use `--fail-on never` for a reporting-only job that should still fail on scan errors. See [Exit codes](/cli/commands#exit-codes).
 
 ## Next Steps
 
-- [Azure DevOps Integration](/integrations/azure-devops) - Azure Pipelines configuration
-- [Jenkins Integration](/integrations/jenkins) - Jenkins Pipeline setup
-- [SARIF Format](/cli/sarif) - Understand report formats
+- [Azure DevOps Integration](/integrations/azure-devops)
+- [Jenkins Integration](/integrations/jenkins)
+- [CLI Output Formats](/cli/commands)

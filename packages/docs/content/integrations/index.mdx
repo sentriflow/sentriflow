@@ -12,7 +12,7 @@ Automate network configuration validation in your continuous integration and dep
 ## Supported Platforms
 
 - **[GitHub Actions](/integrations/github-actions/)** - Native workflow integration with SARIF upload
-- **[GitLab CI](/integrations/gitlab-ci/)** - Pipeline configuration with SAST reports
+- **[GitLab CI](/integrations/gitlab-ci/)** - Lint job with optional downloadable reports
 - **[Azure DevOps](/integrations/azure-devops/)** - Azure Pipelines with security scanning
 - **[Jenkins](/integrations/jenkins/)** - Declarative pipelines with Warnings NG plugin
 - **[Docker and pre-commit](/integrations/docker-pre-commit/)** - `ghcr.io/sentriflow/cli` image and local git hook
@@ -23,8 +23,7 @@ All CI/CD integrations follow a similar pattern:
 
 1. Install SentriFlow CLI
 2. Run validation on configuration files
-3. Output results in SARIF format
-4. Upload results to your platform's security dashboard
+3. Review results in the job log or generate a report in a format your CI platform supports
 
 ```bash
 # Basic CI/CD command

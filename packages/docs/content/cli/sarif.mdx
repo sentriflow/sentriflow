@@ -1,13 +1,13 @@
 ---
 title: "SARIF Output: Security Dashboard Integration"
-description: "Generate SARIF 2.1.0 reports from SentriFlow for GitHub Code Scanning, GitLab SAST, Azure DevOps, and Jenkins. Includes schema structure, CWE mappings, severity levels, and integration examples."
+description: "Generate SARIF 2.1.0 reports from SentriFlow for GitHub Code Scanning, GitLab CI, Azure DevOps, and Jenkins. Includes schema structure, CWE mappings, severity levels, and integration examples."
 ---
 
 import { Callout, Tabs, Steps } from 'nextra/components'
 
 # SARIF Output
 
-SARIF (Static Analysis Results Interchange Format) is a standard JSON-based format for static analysis tool results. SentriFlow generates SARIF 2.1.0 compliant output that integrates with GitHub Advanced Security, GitLab SAST, Azure DevOps, and other security dashboards.
+SARIF (Static Analysis Results Interchange Format) is a standard JSON-based format for static analysis tool results. SentriFlow generates SARIF 2.1.0 compliant output that integrates with compatible code scanning tools and CI reporting systems.
 
 <Callout type="info">
 SARIF output includes enhanced security metadata (CWE mappings, CVSS scores) when available in rule definitions, enabling prioritization of findings in security dashboards.
@@ -287,35 +287,20 @@ After the workflow runs:
 GitHub Code Scanning is available for public repositories and GitHub Enterprise with Advanced Security. The `category` parameter helps distinguish SentriFlow results from other analysis tools.
 </Callout>
 
-### GitLab SAST
+### GitLab CI
 
-GitLab accepts SARIF files through its Security Reports feature.
+Use the [GitLab lint job](/integrations/gitlab-ci/) and replace its `script` and `artifacts` to save a downloadable SARIF report.
 
-```yaml filename=".gitlab-ci.yml"
-stages:
-  - test
-
-sentriflow:
-  stage: test
-  image: node:22
-  before_script:
-    - npm install -g @sentriflow/cli
-  script:
-    - sentriflow --directory ./configs --recursive
-        --format sarif --relative-paths
-        > gl-sast-report.sarif
-  artifacts:
-    reports:
-      sast: gl-sast-report.sarif
-    paths:
-      - gl-sast-report.sarif
-    when: always
-  allow_failure: true
+```yaml filename="SARIF artifact"
+script:
+  - sentriflow -D configs/ -R -f sarif --relative-paths > sentriflow.sarif
+artifacts:
+  when: always
+  paths:
+    - sentriflow.sarif
 ```
 
-<Callout type="warning">
-GitLab's SARIF support may vary by version. Check your GitLab version's documentation for SARIF compatibility requirements.
-</Callout>
+GitLab Ultimate instances with [SARIF ingestion](https://docs.gitlab.com/user/application_security/detect/sarif/) can use `artifacts:reports:sarif`. GitLab ingests findings only if the job succeeds. Use `--fail-on never` for a reporting job that should succeed when it finds violations and still fail on scan errors.
 
 ### Azure DevOps
 
