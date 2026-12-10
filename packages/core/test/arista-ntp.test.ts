@@ -62,15 +62,28 @@ describe('Arista NTP settings', () => {
     }
   });
 
-  test('quoted profile names keep their original grouping even at the start of input', () => {
-    for (const name of ['""', "''", '"example-nts"', "'example nts'"]) {
+  test('a clearly global quoted profile is a leaf', () => {
+    for (const name of ['"example-nts"', "'example nts'"]) {
+      const command = 'ntp serve ssl profile ' + name;
+      for (const prefix of [[], ['interface Vlan25', '!']]) {
+        const doc = parsedDocument(eos, [...prefix, command, 'hostname example-switch'].join('\n'));
+        const [header, host] = doc.topLevel().slice(-2);
+        expect(header).toMatchObject({ id: command, lexicalScope: 'serving', children: [] });
+        expect(host?.id).toBe('hostname example-switch');
+      }
+    }
+  });
+
+  test('empty, malformed and ambiguous quoted profiles keep their original grouping', () => {
+    for (const name of ['""', "''", '"   "', '" example"', '"unclosed', '"escaped\\"', '"example" other']) {
       const command = 'ntp serve ssl profile ' + name;
       const doc = parsedDocument(eos, [command, 'hostname example-switch'].join('\n'));
-      const header = doc.firstStatement();
-      expect(header?.id).toBe(command);
-      expect(header?.lexicalScope).toBeUndefined();
-      expect(header?.children[0]?.id).toBe('hostname example-switch');
+      expect(doc.firstStatement()?.lexicalScope).toBeUndefined();
+      expect(doc.firstStatement()?.children[0]?.id).toBe('hostname example-switch');
     }
+    const doc = parsedDocument(eos, ['interface Vlan25', 'ntp serve ssl profile "example-nts"', 'shutdown'].join('\n'));
+    expect(doc.topLevel().at(-1)?.lexicalScope).toBeUndefined();
+    expect(doc.topLevel().at(-1)?.children[0]?.id).toBe('shutdown');
   });
 
   test('a flat profile with either reading retains its original scope', () => {
@@ -93,16 +106,17 @@ describe('Arista NTP settings', () => {
     }
   });
 
-  test('an edit beneath a flat profile retains the scope seen by a full parse', () => {
-    const lines = ['router bgp 64512', 'interface Ethernet1', profile, 'shutdown', 'ntp serve all', 'interface Ethernet7'];
-    for (const command of ['description example-next', 'ntp serve', '  shutdown']) {
-      const parser = new IncrementalParser({ vendor });
-      parser.parseDocument('example', lines.join('\n'), 1);
-      const text = lines.with(3, command).join('\n');
-      const edited = parser.parseDocument('example', text, 2);
-      expect(edited.roots).toEqual(parsedDocument(eos, text).roots);
-    }
-  });
+  test.each([profile, 'ntp serve ssl profile "example nts"'])(
+    'an edit beneath a flat profile retains the scope seen by a full parse (%s)', (header) => {
+      const lines = ['router bgp 64512', 'interface Ethernet1', header, 'shutdown', 'ntp serve all', 'interface Ethernet7'];
+      for (const command of ['description example-next', 'ntp serve', '  shutdown', 'ntp serve ssl profile "example nts"']) {
+        const parser = new IncrementalParser({ vendor });
+        parser.parseDocument('example', lines.join('\n'), 1);
+        const text = lines.with(3, command).join('\n');
+        const edited = parser.parseDocument('example', text, 2);
+        expect(edited.roots).toEqual(parsedDocument(eos, text).roots);
+      }
+    });
 
   test('an edit before loose commands rechecks the following profile', () => {
     const lines = ['router bgp 64512', '  router-id 192.0.2.1', 'interface Vlan25', 'shutdown',

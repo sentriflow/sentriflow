@@ -1116,7 +1116,7 @@ export class SchemaAwareParser {
       // dedent or after a known global setting. Other flat forms stay intact.
       if (eos) {
         if (isBlockStarter && !currentLine.indent && (globalProfile || currentLine.afterDelimiter) &&
-            /^ntp serve ssl profile [^\s"']+$/i.test(newNode.id)) {
+            /^ntp serve ssl profile (?:[^\s"']+|(["'])[^\s"'\\][^"'\\]*\1)$/i.test(newNode.id)) {
           newNode.lexicalScope = 'serving';
         }
         globalProfile = currentLine.indent > 0 || currentLine.isBlockEnder;
