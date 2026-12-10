@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Custom password encryption keys in Arista EOS configuration are masked in findings and sanitised output.
 - Arista EOS rules report disabled remote logging, empty banners, missing storm control on default access ports, passwords without a declared SHA-512 type, and missing keys for OSPF and IS-IS authentication.
 
 ### Changed

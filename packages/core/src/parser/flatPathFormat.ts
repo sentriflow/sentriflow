@@ -156,14 +156,18 @@ function insert(
 }
 
 class FlatPathRenderer {
-  constructor(private readonly hints: FlatPathHints) {}
+  readonly #hints: FlatPathHints;
+
+  constructor(hints: FlatPathHints) {
+    this.#hints = hints;
+  }
 
   children(node: PathNode, depth: number): SetFormatStatement[] {
-    return [...node.children].flatMap(([keyword, child]) => this.keyword(keyword, child, depth));
+    return [...node.children].flatMap(([keyword, child]) => this.#keyword(keyword, child, depth));
   }
 
   /** The statements a keyword and everything below it display as. */
-  private keyword(keyword: string, node: PathNode, depth: number): SetFormatStatement[] {
+  #keyword(keyword: string, node: PathNode, depth: number): SetFormatStatement[] {
     if (node.children.size === 0) return [statement(keyword, node.block === true, node, [])];
     if (depth >= MAX_NESTING_DEPTH - 1) return paths(keyword, node);
 
@@ -174,8 +178,8 @@ class FlatPathRenderer {
     for (const [token, below] of node.children) {
       if (below.children.size === 0 && below.block !== true) {
         out.push(statement(`${keyword} ${token}`, false, below, []));
-      } else if (this.isKey(keyword, token)) {
-        out.push(...this.entry(keyword, token, below, depth));
+      } else if (this.#isKey(keyword, token)) {
+        out.push(...this.#entry(keyword, token, below, depth));
       } else {
         if (containerAt < 0) containerAt = out.length;
         container.children.set(token, below);
@@ -188,10 +192,10 @@ class FlatPathRenderer {
   }
 
   /** A list entry: `router "Base" { ... }`, or a leaf with a value suffix. */
-  private entry(keyword: string, key: string, node: PathNode, depth: number): SetFormatStatement[] {
+  #entry(keyword: string, key: string, node: PathNode, depth: number): SetFormatStatement[] {
     let label = `${keyword} ${key}`;
     let body = node;
-    const second = this.hints.compoundKeys?.[keyword];
+    const second = this.#hints.compoundKeys?.[keyword];
     const secondNode = second ? body.children.get(second) : undefined;
     const secondKey = secondNode && body.children.size === 1 ? only(secondNode) : undefined;
     if (secondKey) {
@@ -203,15 +207,15 @@ class FlatPathRenderer {
       suffix &&
       suffix[1].children.size === 0 &&
       body.block !== true &&
-      this.hints.valueSuffix?.test(suffix[0])
+      this.#hints.valueSuffix?.test(suffix[0])
     ) {
       return [statement(`${label} ${suffix[0]}`, false, suffix[1], [])];
     }
     return [statement(label, true, node, this.children(body, depth + 1))];
   }
 
-  private isKey(keyword: string, token: string): boolean {
-    return this.hints.keyToken.test(token) || (this.hints.keyKeywords?.includes(keyword) ?? false);
+  #isKey(keyword: string, token: string): boolean {
+    return this.#hints.keyToken.test(token) || (this.#hints.keyKeywords?.includes(keyword) ?? false);
   }
 }
 

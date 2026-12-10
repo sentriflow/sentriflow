@@ -4,7 +4,7 @@
 // configuration. Nothing is replaced here, and no pattern is built from the input.
 
 import { MAX_LINE_LENGTH } from '../constants';
-import { BOTH_READINGS, EVERY_QUOTE_READING, LEXER_READING, type ClassicSrosAuthSlot, type QuoteReading, type SecretLineContext, type SecretSpan, type SecretSpanKind, isXmlSecretName, patternSpans, secretSpans } from '../engine/secrets/spans';
+import { BOTH_READINGS, EVERY_QUOTE_READING, LEXER_READING, type ClassicSrosAuthSlot, type QuoteReading, type SecretLineContext, type SecretSpan, type SecretSpanKind, eosCustomPasswordKey, isXmlSecretName, patternSpans, secretSpans } from '../engine/secrets/spans';
 import { type Token, hasQuoteInWord } from '../engine/secrets/tokens';
 import { isSecretKeyword } from '../engine/secrets/keywords';
 import { isBlobText } from '../engine/secrets/project';
@@ -520,11 +520,26 @@ export class Analyser {
       // FortiOS `config firewall policy`: every word of the path is a keyword, none a name
       else if (first === 'config') for (const token of this.#words(text)) word(text.slice(token.start, token.end));
     }
+    let eosCustomOptions: Set<number> | undefined;
     for (const claim of line.list) {
       if (!this.#rememberClaim(text, claim) || !statement) continue;
       // the word that names the value is configuration, unless it is a value itself
       const [from, to] = wordBefore(text, claim.start);
-      if (to > from && line.free(from, to)) word(text.slice(from, to));
+      if (to <= from || !line.free(from, to)) continue;
+      const preceding = text.slice(from, to);
+      if (preceding.toLowerCase() === 'custom') {
+        // The added EOS claim must not block propagation of a previously collected value spelled custom.
+        if (!eosCustomOptions) {
+          eosCustomOptions = new Set();
+          const tokens = this.#words(text);
+          for (let i = 3; i + 1 < tokens.length; i++) {
+            const option = tokens[i];
+            if (option?.word === 'custom' && eosCustomPasswordKey(tokens, i - 3)) eosCustomOptions.add(option.start);
+          }
+        }
+        if (eosCustomOptions.has(from)) continue;
+      }
+      word(preceding);
     }
     if (panosTail !== undefined) line = this.#panosPassword(line, panosTail);
     if (this.#keptQuotes.length) {

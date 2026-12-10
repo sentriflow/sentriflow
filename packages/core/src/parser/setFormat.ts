@@ -325,18 +325,21 @@ interface ResolvedRule {
 }
 
 class SetHierarchyBuilder {
-  private readonly hints: SetFormatHints;
-  private readonly terminator: string;
-  private readonly bareBlockCache = new Map<string, boolean>();
+  readonly #hints: SetFormatHints;
+  readonly #terminator: string;
+  readonly #bareBlockCache = new Map<string, boolean>();
 
-  constructor(private readonly vendor: VendorSchema) {
-    this.hints = vendor.setFormat ?? DEFAULT_HINTS;
-    this.terminator = this.hints.statementTerminator ?? '';
+  readonly #vendor: VendorSchema;
+
+  constructor(vendor: VendorSchema) {
+    this.#vendor = vendor;
+    this.#hints = vendor.setFormat ?? DEFAULT_HINTS;
+    this.#terminator = this.#hints.statementTerminator ?? '';
   }
 
   build(lines: readonly SetSourceLine[]): SetHierarchy {
     const root = newTrieNode(lines[0]?.lineIndex ?? 0);
-    const singleQuotes = this.hints.singleQuoteStrings ?? false;
+    const singleQuotes = this.#hints.singleQuoteStrings ?? false;
     const unapplied: number[] = [];
 
     for (const line of lines) {
@@ -358,18 +361,18 @@ class SetHierarchyBuilder {
       node.explicit = true;
     }
 
-    return { statements: this.renderChildren(activeTrie(root), '', 0), unapplied };
+    return { statements: this.#renderChildren(activeTrie(root), '', 0), unapplied };
   }
 
-  private renderChildren(node: TrieNode, parentKw: string, depth: number): SetFormatStatement[] {
+  #renderChildren(node: TrieNode, parentKw: string, depth: number): SetFormatStatement[] {
     const out: SetFormatStatement[] = [];
     for (const [token, child] of node.children) {
-      out.push(...this.renderKeyword(token, child, parentKw, depth));
+      out.push(...this.#renderKeyword(token, child, parentKw, depth));
     }
     return out;
   }
 
-  private renderKeyword(
+  #renderKeyword(
     kw: string,
     node: TrieNode,
     parentKw: string,
@@ -377,52 +380,52 @@ class SetHierarchyBuilder {
   ): SetFormatStatement[] {
     // Bound nesting: below the limit, keep each remaining path as one statement
     if (depth >= MAX_NESTING_DEPTH - 1) {
-      return this.renderPaths(kw, node);
+      return this.#renderPaths(kw, node);
     }
 
     if (node.children.size === 0) {
       // Bare keyword; contextual containers in the hints are (empty) blocks.
-      return [this.statement(kw, !this.isPlainValue(parentKw, kw, node), node, [])];
+      return [this.#statement(kw, !this.#isPlainValue(parentKw, kw, node), node, [])];
     }
 
-    const rule = this.resolveRule(parentKw, kw, depth);
+    const rule = this.#resolveRule(parentKw, kw, depth);
 
     switch (rule.kind) {
       case 'tag':
       case 'tag-oneliner':
-        return this.renderTag(kw, node, rule, depth);
+        return this.#renderTag(kw, node, rule, depth);
 
       case 'container':
-        if (rule.derived && depth > 0 && this.holdsOnlyValues(kw, node)) {
+        if (rule.derived && depth > 0 && this.#holdsOnlyValues(kw, node)) {
           // Block starters name keywords that usually open a block, but a
           // nested one holding only plain values is displayed as statement(s)
           // (PAN-OS `protocol tcp;`). Top-level keywords are always blocks.
-          return this.renderAuto(kw, node, depth);
+          return this.#renderAuto(kw, node, depth);
         }
-        return [this.statement(kw, true, node, this.renderChildren(node, kw, depth + 1))];
+        return [this.#statement(kw, true, node, this.#renderChildren(node, kw, depth + 1))];
 
       case 'container-oneliner': {
         const chain = singleChain(node);
         if (chain) {
-          return [this.statement(`${kw} ${chain.tokens.join(' ')}`, false, chain.last, [])];
+          return [this.#statement(`${kw} ${chain.tokens.join(' ')}`, false, chain.last, [])];
         }
-        return [this.statement(kw, true, node, this.renderChildren(node, kw, depth + 1))];
+        return [this.#statement(kw, true, node, this.#renderChildren(node, kw, depth + 1))];
       }
 
       case 'collection': {
         const entries: SetFormatStatement[] = [];
         for (const [name, entry] of node.children) {
           if (entry.children.size === 0) {
-            entries.push(this.statement(name, false, entry, []));
+            entries.push(this.#statement(name, false, entry, []));
           } else {
-            entries.push(this.statement(name, true, entry, this.renderChildren(entry, name, depth + 2)));
+            entries.push(this.#statement(name, true, entry, this.#renderChildren(entry, name, depth + 2)));
           }
         }
-        return [this.statement(kw, true, node, entries)];
+        return [this.#statement(kw, true, node, entries)];
       }
 
       case 'values-block':
-        return this.renderAuto(kw, node, depth, 'block');
+        return this.#renderAuto(kw, node, depth, 'block');
 
       case 'list': {
         if (allTerminal(node)) {
@@ -431,19 +434,19 @@ class SetHierarchyBuilder {
           );
           const last = lastChild(node);
           const text = values.length === 1 ? `${kw} ${values[0]}` : `${kw} [ ${values.join(' ')} ]`;
-          return [this.statement(text, false, last ?? node, [])];
+          return [this.#statement(text, false, last ?? node, [])];
         }
-        return this.renderAuto(kw, node, depth);
+        return this.#renderAuto(kw, node, depth);
       }
 
       case 'leaf':
-        return this.renderPaths(kw, node);
+        return this.#renderPaths(kw, node);
 
       case 'auto':
-        if (this.isTagByBlockStarters(kw, node, depth)) {
-          return this.renderTag(kw, node, { kind: 'tag', args: 1 }, depth);
+        if (this.#isTagByBlockStarters(kw, node, depth)) {
+          return this.#renderTag(kw, node, { kind: 'tag', args: 1 }, depth);
         }
-        return this.renderAuto(kw, node, depth);
+        return this.#renderAuto(kw, node, depth);
     }
   }
 
@@ -452,41 +455,41 @@ class SetHierarchyBuilder {
    * statement, several plain values follow the vendor's multi-value style,
    * anything with nested content is a block.
    */
-  private renderAuto(
+  #renderAuto(
     kw: string,
     node: TrieNode,
     depth: number,
-    multiValue: SetFormatHints['multiValue'] = this.hints.multiValue
+    multiValue: SetFormatHints['multiValue'] = this.#hints.multiValue
   ): SetFormatStatement[] {
     const entries = [...node.children];
-    const allValues = this.holdsOnlyValues(kw, node);
+    const allValues = this.#holdsOnlyValues(kw, node);
 
     if (allValues) {
       const single = entries.length === 1 ? entries[0] : undefined;
       if (single) {
         const [value, child] = single;
-        return [this.statement(`${kw} ${value}`, false, child, [])];
+        return [this.#statement(`${kw} ${value}`, false, child, [])];
       }
       if (multiValue === 'repeat') {
-        return entries.map(([value, child]) => this.statement(`${kw} ${value}`, false, child, []));
+        return entries.map(([value, child]) => this.#statement(`${kw} ${value}`, false, child, []));
       }
       return [
-        this.statement(
+        this.#statement(
           kw,
           true,
           node,
-          entries.map(([value, child]) => this.statement(value, false, child, []))
+          entries.map(([value, child]) => this.#statement(value, false, child, []))
         ),
       ];
     }
 
-    return [this.statement(kw, true, node, this.renderChildren(node, kw, depth + 1))];
+    return [this.#statement(kw, true, node, this.#renderChildren(node, kw, depth + 1))];
   }
 
   /**
    * Named entries: `unit 0 { ... }`, `rule 10 { ... }`.
    */
-  private renderTag(
+  #renderTag(
     kw: string,
     node: TrieNode,
     rule: ResolvedRule,
@@ -496,17 +499,17 @@ class SetHierarchyBuilder {
     for (const { tokens, node: entry } of tagEntries(node, rule.args)) {
       const label = [kw, ...tokens].join(' ');
       if (entry.children.size === 0) {
-        out.push(this.statement(label, false, entry, []));
+        out.push(this.#statement(label, false, entry, []));
         continue;
       }
       if (rule.kind === 'tag-oneliner') {
         const chain = singleChain(entry);
         if (chain) {
-          out.push(this.statement(`${label} ${chain.tokens.join(' ')}`, false, chain.last, []));
+          out.push(this.#statement(`${label} ${chain.tokens.join(' ')}`, false, chain.last, []));
           continue;
         }
       }
-      out.push(this.statement(label, true, entry, this.renderChildren(entry, kw, depth + 1)));
+      out.push(this.#statement(label, true, entry, this.#renderChildren(entry, kw, depth + 1)));
     }
     return out;
   }
@@ -515,16 +518,16 @@ class SetHierarchyBuilder {
    * One statement per path below `kw` (used for 'leaf' keywords and as the
    * nesting-limit fallback).
    */
-  private renderPaths(kw: string, node: TrieNode): SetFormatStatement[] {
+  #renderPaths(kw: string, node: TrieNode): SetFormatStatement[] {
     if (node.children.size === 0) {
-      return [this.statement(kw, false, node, [])];
+      return [this.#statement(kw, false, node, [])];
     }
     const out: SetFormatStatement[] = [];
     const walk = (current: TrieNode, tokens: string[]): void => {
       for (const [token, child] of current.children) {
         const path = [...tokens, token];
         if (child.children.size === 0) {
-          out.push(this.statement(path.join(' '), false, child, []));
+          out.push(this.#statement(path.join(' '), false, child, []));
         } else {
           walk(child, path);
         }
@@ -534,7 +537,7 @@ class SetHierarchyBuilder {
     return out;
   }
 
-  private statement(
+  #statement(
     text: string,
     block: boolean,
     node: TrieNode,
@@ -550,17 +553,17 @@ class SetHierarchyBuilder {
    * contextual rules count: a global rule such as PAN-OS `allow` (a block of
    * URL categories) must not turn `action allow` into a block.
    */
-  private isPlainValue(parentKw: string, token: string, node: TrieNode): boolean {
+  #isPlainValue(parentKw: string, token: string, node: TrieNode): boolean {
     if (node.children.size > 0 || node.emptied) return false;
-    const rule = ownRule(this.hints.keywords, `${parentKw} ${token}`);
+    const rule = ownRule(this.#hints.keywords, `${parentKw} ${token}`);
     const kind = typeof rule === 'object' ? rule.kind : rule;
     return kind !== 'container' && kind !== 'collection';
   }
 
-  private explicitRule(parentKw: string, kw: string): ResolvedRule | undefined {
+  #explicitRule(parentKw: string, kw: string): ResolvedRule | undefined {
     const rule =
-      (parentKw ? ownRule(this.hints.keywords, `${parentKw} ${kw}`) : undefined) ??
-      ownRule(this.hints.keywords, kw);
+      (parentKw ? ownRule(this.#hints.keywords, `${parentKw} ${kw}`) : undefined) ??
+      ownRule(this.#hints.keywords, kw);
     if (rule === undefined) return undefined;
     return typeof rule === 'string'
       ? { kind: rule, args: 1 }
@@ -571,19 +574,19 @@ class SetHierarchyBuilder {
    * Rule for a keyword that has content below it: the hints first, then the
    * vendor's block starters (a keyword that opens a block on its own).
    */
-  private resolveRule(parentKw: string, kw: string, depth: number): ResolvedRule {
-    const explicit = this.explicitRule(parentKw, kw);
+  #resolveRule(parentKw: string, kw: string, depth: number): ResolvedRule {
+    const explicit = this.#explicitRule(parentKw, kw);
     if (explicit) return explicit;
-    if (this.matchesBareBlockStarter(kw, depth)) {
+    if (this.#matchesBareBlockStarter(kw, depth)) {
       return { kind: 'container', args: 1, derived: true };
     }
     return { kind: 'auto', args: 1 };
   }
 
   /** Whether every token below `kw` is a plain terminal value. */
-  private holdsOnlyValues(kw: string, node: TrieNode): boolean {
+  #holdsOnlyValues(kw: string, node: TrieNode): boolean {
     for (const [token, child] of node.children) {
-      if (!this.isPlainValue(kw, token, child)) return false;
+      if (!this.#isPlainValue(kw, token, child)) return false;
     }
     return true;
   }
@@ -593,14 +596,14 @@ class SetHierarchyBuilder {
    * (`system`, `services`, `ssh`). Top-level patterns only apply at the top
    * level and nested patterns only below it.
    */
-  private matchesBareBlockStarter(kw: string, depth: number): boolean {
+  #matchesBareBlockStarter(kw: string, depth: number): boolean {
     const key = `${depth === 0 ? 0 : 1}:${kw}`;
-    const cached = this.bareBlockCache.get(key);
+    const cached = this.#bareBlockCache.get(key);
     if (cached !== undefined) return cached;
-    const result = this.vendor.blockStarters.some(
+    const result = this.#vendor.blockStarters.some(
       (def) => (depth === 0 ? def.depth === 0 : def.depth > 0) && def.pattern.test(kw)
     );
-    this.bareBlockCache.set(key, result);
+    this.#bareBlockCache.set(key, result);
     return result;
   }
 
@@ -609,12 +612,12 @@ class SetHierarchyBuilder {
    * starters recognise `keyword argument` as a statement (`unit 0`,
    * `ethernet eth0`, `host-name R1`).
    */
-  private isTagByBlockStarters(kw: string, node: TrieNode, depth: number): boolean {
+  #isTagByBlockStarters(kw: string, node: TrieNode, depth: number): boolean {
     for (const token of node.children.keys()) {
       if (isBracketList(token)) continue;
       const candidate = `${kw} ${token}`;
-      const statement = candidate + this.terminator;
-      const matched = this.vendor.blockStarters.some(
+      const statement = candidate + this.#terminator;
+      const matched = this.#vendor.blockStarters.some(
         (def) =>
           (depth === 0 ? def.depth === 0 : def.depth > 0) &&
           (def.pattern.test(candidate) || def.pattern.test(statement))
