@@ -11,3 +11,6 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/790613/phase-1-configuration
   - title: FortiOS 7.6.6 route-based Phase 1 CLI reference
     url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/305883427/config-vpn-ipsec-phase1-interface
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/790613/phase-1-configuration
+  date: 2026-12-10
