@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Vendor detection explanations identify the winning syntax markers and their source lines on request. Use `--explain-vendor` in the CLI or **SentriFlow: Explain Vendor Detection** in VS Code to see the evidence and any comparable alternative.
+
 ### Changed
 
 - `@sentriflow/core`: Masking rule messages skips section-wide hash setup for short command lists and skips reading descendant words when the message has no usable quote pair.

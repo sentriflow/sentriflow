@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--explain-vendor` prints vendor evidence, source line numbers and any comparable alternative to stderr during a scan.
+
 ### Fixed
 
 - `sanitize --keep-text` masks recognised values inside supported Net-SNMP and Junos comments, bounded Junos block-comment openers, complete quoted descriptions, RouterOS notes and supported compact banners.

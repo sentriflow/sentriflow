@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **SentriFlow: Explain Vendor Detection** shows the vendor evidence and any comparable alternative in the SentriFlow output. Open it from the Command Palette or the vendor status tooltip. It shows a manual override when one applies.
+
 ## [0.10.0] - 2026-12-07
 
 ### Breaking
