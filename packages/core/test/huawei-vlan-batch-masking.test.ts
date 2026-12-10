@@ -1,0 +1,42 @@
+import { describe, expect, test } from 'bun:test';
+import { ConfigDocument, SecretIndex } from '../src';
+import { parsedDocument } from './helpers/every-path';
+
+const batch = 'vlan batch 10 20';
+const marker = 'example-vlan-value';
+
+describe('Huawei VLAN batch masking in copied configurations', () => {
+  test.each([
+    ['password AAA ' + marker, 'password **** ****'],
+    ['password\n  ' + marker, '  ****'],
+  ])('protects source rows and source-less header findings for %j', (body, expected) => {
+    const text = batch + '\n' + body;
+    const original = parsedDocument('huawei-vrp', text);
+    const roots = structuredClone(original.roots.filter((node) => node.type === 'section'));
+    const vendor = original.vendor;
+    const copy = ConfigDocument.from({ roots, vendor, text });
+    expect(SecretIndex.of(copy).maskedLine(text.split('\n').length - 1)).toBe(expected);
+
+    const excerpt = ConfigDocument.from({ roots: structuredClone(roots), vendor });
+    const header = excerpt.firstStatement();
+    if (!header) throw new Error('missing VLAN batch header');
+    const finding = SecretIndex.of(excerpt).maskResult({
+      ruleId: 'T-VLAN-HEADER', passed: false, level: 'warning', nodeId: header.id, loc: header.loc,
+      message: 'Review "' + marker + '"', remediation: 'Replace password AAA ' + marker,
+    }, header);
+    expect(finding.message).toBe('Review "****"');
+    expect(finding.remediation).toContain('Replace password');
+    expect(finding.remediation).not.toContain(marker);
+  });
+
+  test('preserves public uncertainty when the preceding interface is clipped', () => {
+    const text = ['interface GE0/0/1', ' description uplink', batch, 'password all'].join('\n');
+    const original = parsedDocument('huawei-vrp', text);
+    const roots = structuredClone(original.roots.filter((node) => node.loc.startLine >= 2));
+    const excerpt = ConfigDocument.from({ roots, vendor: original.vendor, startLine: 2 });
+    const password = excerpt.byFirstWord('password')[0];
+    if (!password) throw new Error('missing password statement');
+    expect(excerpt.uncertainTopLevel(password)).toBe(true);
+    expect(SecretIndex.of(excerpt).maskedId(password)).toBe('password ****');
+  });
+});
