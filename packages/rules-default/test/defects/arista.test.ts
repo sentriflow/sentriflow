@@ -424,6 +424,24 @@ const outcomes = (id: string, config: string): Outcome[] =>
 const bad = (level: 'error' | 'warning' | 'info', line: number, message: string): Outcome => ({ ok: false, level, line, message });
 const good = (line: number, message: string): Outcome => ({ ok: true, level: undefined, line, message });
 
+describe('ARISTA-MGMT-011 reports the configured management VRF', () => {
+    test.each([
+        ['vrf MGMT', 'MGMT'],
+        ['vrf forwarding MgmtTransit', 'MgmtTransit'],
+        ['vrf forwarding', 'forwarding'],
+    ])('reports the name from %s', (statement, name) => {
+        const config = `hostname sw1\ninterface Management1\n   ${statement}\n`;
+        expect(outcomes('ARISTA-MGMT-011', config)).toEqual([good(1, `Management interface is in VRF ${name}.`)]);
+    });
+
+    test('keeps the warning when no VRF is configured', () => {
+        const config = 'hostname sw1\ninterface Management1\n   ip address 192.0.2.5/24\n';
+        expect(outcomes('ARISTA-MGMT-011', config)).toEqual([
+            bad('warning', 1, 'Management interface should be in a dedicated VRF for isolation.'),
+        ]);
+    });
+});
+
 // ---- ARISTA-CTRL-003 ------------------------------------------------------
 
 const OSPF_FIX = 'Use "ip ospf authentication message-digest" with "ip ospf message-digest-key".';
