@@ -1147,7 +1147,7 @@ export const getInterfaceVrf = (interfaceNode: ConfigNode): string | undefined =
   );
   if (!vrfCmd) return undefined;
 
-  const match = vrfCmd.id.match(/vrf\s+(\S+)/i);
+  const match = vrfCmd.id.match(/vrf\s+(?:forwarding\s+)?(\S+)/i);
   return match ? match[1] : undefined;
 };
 
