@@ -475,7 +475,8 @@ describe('on-demand vendor detection explanation', () => {
       expect(text).toContain('interface path (line 2)');
       expect(text).not.toContain('frr version 9.1');
       expect(text).not.toContain('example-private-comment');
-      expect(show.mock.calls).toEqual([[true]]);
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(show).toHaveBeenCalledWith(true);
       expect(diagnostics.get(uri)).toBe(diagnosticsBefore);
       expect(state.debounceTimers.get(uri)).toBe(timer);
       expect(state.scanVersions.get(uri)).toBe(version);
