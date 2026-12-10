@@ -1271,12 +1271,26 @@ end`;
     expect(failuresOf(VpnIkeVersion2, `config vpn ipsec phase1-interface\n    edit "t1"\n        set ike-version 2\n    next\nend`)).toEqual([]);
   });
 
-  test('FGT-VPN-004: an explicit weak group is an error; an absent dhgrp is the default 14', () => {
-    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 14 5\n    next\nend`)[0]?.level).toBe('error');
-    const absent = runRule(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set interface "wan1"\n    next\nend`);
-    expect(absent.filter((r) => !r.passed)).toEqual([]);
-    expect(absent[0]?.message).toContain('default');
-    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 20 21\n    next\nend`)).toEqual([]);
+  test('FGT-VPN-004: a weak group finding recommends groups supported by both peers', () => {
+    const [failure] = failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 14 5\n    next\nend`);
+    expect(failure?.level).toBe('error');
+    expect(failure?.message).toContain('weak DH group(s): 5.');
+    expect(failure?.message).toContain('Use group 20 or 21 if both peers support it.');
+    expect(VpnStrongDhGroup.metadata?.remediation).toContain('group 20 or 21');
+    expect(VpnStrongDhGroup.metadata?.remediation).not.toContain('14');
+  });
+
+  test('FGT-VPN-004: an omitted dhgrp passes and prompts verification of the device default', () => {
+    const results = runRule(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set interface "wan1"\n    next\nend`);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.passed).toBe(true);
+    expect(results[0]?.message).toContain('No IPsec tunnel explicitly lists DH groups 1, 2, or 5.');
+    expect(results[0]?.message).toContain('Verify the effective dhgrp for "t1".');
+    expect(results[0]?.message).toContain('FortiOS 7.6.0 used group 14 by default.');
+  });
+
+  test.each(['14', '20 21'])('FGT-VPN-004: explicitly configured %s passes the targeted check', (groups) => {
+    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp ${groups}\n    next\nend`)).toEqual([]);
   });
 
   test('FGT-VPN-005: PFS is enabled by default; only "set pfs disable" fails', () => {

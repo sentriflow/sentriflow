@@ -3,7 +3,7 @@ topic: ike-dh-group
 checks: |
   SentriFlow checks each tunnel entry under `config vpn ipsec phase1-interface`. It gathers values from all direct `set dhgrp` lines and reads each value as a leading base-ten integer. The rule reports one error at the tunnel entry if any parsed group is `1`, `2`, or `5`, even when another offered group passes the check.
 
-  If the rule finds no numeric group, the tunnel passes. The rule uses `14` as its fallback, based on the FortiOS 7.6.0 CLI reference. The FortiOS 7.6.6 administration guide says Security Rating also flags group `14` and groups `22` through `27`. The same guide gives groups `20` and `21` as the defaults for newly configured VPNs.
+  If the rule finds no numeric group, the tunnel passes. The FortiOS 7.6.0 CLI reference lists group `14` as the default. The FortiOS 7.6.6 administration guide says Security Rating also flags group `14` and groups `22` through `27`. The same guide gives groups `20` and `21` as the defaults for newly configured VPNs.
 why: |
   The peers need a Diffie-Hellman group in common to establish shared key material. Removing weak choices from the proposals keeps the peers from negotiating one of those groups.
 sources:

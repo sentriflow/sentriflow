@@ -1989,8 +1989,7 @@ export const VpnIkeVersion2: IRule = {
 };
 
 /**
- * FGT-VPN-004: IPsec VPN should use strong DH groups
- * dhgrp defaults to 14 (CLI Reference 6.4.16-7.6), so an absent value passes.
+ * FGT-VPN-004: IPsec Phase 1 should avoid DH groups 1, 2, and 5.
  */
 export const VpnStrongDhGroup: IRule = {
   id: 'FGT-VPN-004',
@@ -2001,7 +2000,7 @@ export const VpnStrongDhGroup: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure IPsec tunnels with DH groups 14, 20, or 21. Avoid DH groups 1, 2, and 5.',
+    remediation: 'Configure a shared Phase 1 DH group, such as group 20 or 21. Remove groups 1, 2, and 5.',
     security: {
       cwe: ['CWE-327'],
       cvssScore: 7.4,
@@ -2018,28 +2017,29 @@ export const VpnStrongDhGroup: IRule = {
       return fgtResult('FGT-VPN-004', node, true, 'No IPsec tunnels configured.', 'info');
     }
 
-    // One finding per tunnel: weak groups are errors. An unset
-    // dhgrp is the FortiOS default, group 14.
     const findings: RuleResult[] = [];
-    const defaulted: string[] = [];
+    const tunnelsWithoutGroups: string[] = [];
     for (const tunnel of tunnels) {
       const name = getEditEntryName(tunnel);
       const groups = getSetValues(tunnel, 'dhgrp')
         .map((g) => parseInteger(g))
         .filter((g): g is number => g !== null);
       if (groups.length === 0) {
-        defaulted.push(name);
+        tunnelsWithoutGroups.push(name);
         continue;
       }
       const weak = groups.filter((g) => WEAK_DH_GROUPS.has(g));
       if (weak.length > 0) {
-        findings.push(offenderResult('FGT-VPN-004', tunnel, `IPsec tunnel "${name}" uses weak DH group(s): ${weak.join(', ')}. Use groups 14, 20, or 21.`, 'error'));
+        const message = `IPsec tunnel "${name}" uses weak DH group(s): ${weak.join(', ')}. Use group 20 or 21 if both peers support it.`;
+        findings.push(offenderResult('FGT-VPN-004', tunnel, message, 'error'));
       }
     }
 
     if (findings.length > 0) return findings;
-    const note = defaulted.length > 0 ? ` (${defaulted.map((n) => `"${n}"`).join(', ')}: FortiOS default dhgrp 14)` : '';
-    return fgtResult('FGT-VPN-004', node, true, `All IPsec tunnels use strong DH groups${note}.`, 'info');
+    const note = tunnelsWithoutGroups.length > 0
+      ? ` Verify the effective dhgrp for ${tunnelsWithoutGroups.map((name) => `"${name}"`).join(', ')}. FortiOS 7.6.0 used group 14 by default.`
+      : '';
+    return fgtResult('FGT-VPN-004', node, true, `No IPsec tunnel explicitly lists DH groups 1, 2, or 5.${note}`, 'info');
   },
 };
 
