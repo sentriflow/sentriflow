@@ -5,12 +5,12 @@
 
 import { SecretLines } from '../engine/secrets/secretIndex';
 import type { ClassicSrosAuthSlot, SecretLineContext } from '../engine/secrets/spans';
-import type { ConfigDocument } from '../engine/document';
+import { type ConfigDocument, xmlPasswordBodyRangesOf } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
 import { braceBannerBody, braceBannerContinuation } from '../parser/freeText';
 import type { FreeTextBlock } from '../parser/freeText';
 import { hasControlChar } from '../parser/controlChars';
-import { xmlPasswordBodyRangesOf, xmlPasswordTagsOf } from '../parser/SchemaAwareParser';
+import { xmlPasswordTagsOf } from '../parser/SchemaAwareParser';
 import { MAX_LINE_LENGTH } from '../constants';
 import type { Span } from './found';
 import { isBlankAt } from './line-text';
@@ -145,7 +145,7 @@ const CDATA_CLOSE_LENGTH = ']]>'.length;
 
 /** Maps parser offsets in the LF-joined source onto the existing raw text rows. */
 const xmlCdataLines = (doc: ConfigDocument, texts: readonly string[]): Structure['xmlCdata'] => {
-  const ranges = xmlPasswordBodyRangesOf(doc.roots, doc.text, doc.startLine);
+  const ranges = xmlPasswordBodyRangesOf(doc);
   if (!ranges) return undefined;
   let parts: Map<number, XmlCdataPart[]> | undefined;
   let line = 0;

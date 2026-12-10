@@ -8,9 +8,9 @@
 
 import type { ConfigNode } from '../../types/ConfigNode';
 import { isControlChar } from '../../parser/controlChars';
-import { inactiveSectionOf, xmlPasswordBodyRangesOf } from '../../parser/SchemaAwareParser';
+import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
-import { type ConfigDocument, type Fact, defineFact, documentOf } from '../document';
+import { type ConfigDocument, type Fact, defineFact, documentOf, xmlPasswordBodyRangesOf } from '../document';
 import { type ClassicSrosAuthSlot, type DeactivationMarker, type SecretLineContext, type SecretSpan, type XmlPasswordOpener, classicSrosAuthSlot, keepClassicSrosAuth, keepDeactivationMarker, keepXmlPasswordOpener, lineSecrets, xmlPasswordOpener } from './spans';
 import { type ChildScope, type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isDetachedSnmpAccess, isWholeLine, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
@@ -322,9 +322,9 @@ export class SecretLines {
 
   /** The password row where raw payload first starts. Continuation lines retain their existing masks. */
   #readXmlOpeners(): Map<number, XmlPasswordOpener> | undefined {
-    const { roots, text, startLine } = this.doc;
+    const { text, startLine } = this.doc;
     if (text === undefined) return undefined;
-    const ranges = xmlPasswordBodyRangesOf(roots, text, startLine);
+    const ranges = xmlPasswordBodyRangesOf(this.doc);
     if (!ranges?.length) return undefined;
     const starts = this.#sourceStarts(text);
     let at = 0;
