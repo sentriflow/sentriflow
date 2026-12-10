@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Arista EOS rules report disabled remote logging, empty banners, missing storm control on default access ports, passwords without a declared SHA-512 type, and missing keys for OSPF and IS-IS authentication.
+
+### Changed
+
+- The website playground loads only inline suppression matching, reducing the size of its engine bundle.
+
 ## [0.21.0] - 2026-12-10
 
 ### Added
