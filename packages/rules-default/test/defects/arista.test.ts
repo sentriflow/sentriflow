@@ -494,6 +494,41 @@ const outcomes = (id: string, config: string): Outcome[] =>
 const bad = (level: 'error' | 'warning' | 'info', line: number, message: string): Outcome => ({ ok: false, level, line, message });
 const good = (line: number, message: string): Outcome => ({ ok: true, level: undefined, line, message });
 
+describe('Arista password rules read the declared encryption type', () => {
+    test.each([
+        'username sha512 secret 5 example',
+        'username netops privilege 15 role sha512 secret 5 example',
+        'username netops secret example-$6$-text',
+    ])('rejects an unrelated SHA-512 marker in %s', (statement) => {
+        expect(outcomes('ARISTA-MGMT-001', `${statement}\n`)).toEqual([
+            bad('warning', 0, 'Username password should use SHA-512 encryption for maximum security.'),
+        ]);
+    });
+
+    test.each([
+        'enable secret example-sha512-text',
+        'enable secret $6$example',
+        'enable secret sha512',
+    ])('requires the SHA-512 type to have a separate value in %s', (statement) => {
+        expect(outcomes('ARISTA-MGMT-002', `${statement}\n`)).toEqual([
+            bad('error', 0, 'Enable password should use SHA-512 encryption.'),
+        ]);
+    });
+
+    test('accepts the declared type after username options', () => {
+        const config = 'username netops role secret privilege 15 secret SHA512 $6$example\n';
+        expect(outcomes('ARISTA-MGMT-001', config)).toEqual([
+            good(0, 'Username uses SHA-512 password encryption.'),
+        ]);
+    });
+
+    test('accepts a declared type on an enable password', () => {
+        expect(outcomes('ARISTA-MGMT-002', 'enable password sha512 $6$example\n')).toEqual([
+            good(0, 'Enable password uses SHA-512 encryption.'),
+        ]);
+    });
+});
+
 describe('ARISTA-MGMT-011 reports the configured management VRF', () => {
     test.each([
         ['vrf MGMT', 'MGMT'],

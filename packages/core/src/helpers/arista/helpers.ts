@@ -27,7 +27,7 @@ export { hasChildCommand, getChildCommand, getChildCommands, parseIp } from '../
  * @returns true if using sha512 encryption
  */
 export const hasStrongPasswordEncryption = (node: ConfigNode): boolean => {
-  return includesIgnoreCase(node.id, 'sha512') || includesIgnoreCase(node.id, '$6$');
+  return /^(?:enable|username\s+\S+(?:\s+(?:privilege|role)\s+\S+)*)\s+(?:secret|password)\s+sha512\s+\S/i.test(node.id);
 };
 
 /** EOS password encryption-type keywords (0 is cleartext and handled separately). */
