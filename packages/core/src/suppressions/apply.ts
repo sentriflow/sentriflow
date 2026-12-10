@@ -33,7 +33,8 @@ function lineKey(line: number, ruleId: string): string {
   return `${line}\u0000${ruleId}`;
 }
 
-function buildInlineIndex(inline: ParsedInlineDirectives): InlineIndex {
+function buildInlineIndex(inline: ParsedInlineDirectives | undefined): InlineIndex | undefined {
+  if (!inline || inline.directives.length === 0) return undefined;
   const fileWide = new Map<string, InlineDirective>();
   const byLine = new Map<string, InlineDirective>();
   const ranges = new Map<string, Range[]>();
@@ -234,21 +235,12 @@ function matchFileEntry(
  * Messages are matched as the rule wrote them, before the engine masked their
  * secrets, so a suppression keeps matching (the output stays masked).
  */
-export function applySuppressions(
+function applySuppressionMatches(
   results: RuleResult[],
-  options: ApplySuppressionsOptions
+  index: InlineIndex | undefined,
+  matchExternal?: (result: RuleResult) => SuppressionInfo | undefined
 ): ApplySuppressionsResult {
-  const index = options.inline && options.inline.directives.length > 0
-    ? buildInlineIndex(options.inline)
-    : undefined;
-  const entries =
-    options.filePath !== undefined && options.file
-      ? options.file.filter((e) => matchSuppressionGlob(e.file, options.filePath ?? ''))
-      : [];
-  if (!index && entries.length === 0) return { kept: results, suppressed: [] };
-
-  const lines = options.sourceText?.split('\n');
-  const anchors = new Map<SuppressionFileEntry, number>();
+  if (!index && !matchExternal) return { kept: results, suppressed: [] };
   const kept: RuleResult[] = [];
   const suppressed: SuppressedResult[] = [];
   for (const result of results) {
@@ -257,19 +249,37 @@ export function applySuppressions(
       continue;
     }
     const directive = index ? matchInline(result, index) : undefined;
-    if (directive) {
-      suppressed.push({ result, suppression: inlineInfo(directive) });
-      continue;
-    }
-    const entry = entries.length > 0 ? matchFileEntry(result, entries, lines, anchors) : undefined;
-    if (entry) {
-      suppressed.push({
-        result,
-        suppression: { kind: 'external', source: 'file', justification: entry.reason, entry },
-      });
-      continue;
-    }
-    kept.push(result);
+    const suppression = directive ? inlineInfo(directive) : matchExternal?.(result);
+    if (suppression) suppressed.push({ result, suppression });
+    else kept.push(result);
   }
   return { kept, suppressed };
+}
+
+/** Applies the inline directives for a host without suppression files. */
+export function applyInlineSuppressions(
+  results: RuleResult[],
+  options: Pick<ApplySuppressionsOptions, 'inline'>
+): ApplySuppressionsResult {
+  return applySuppressionMatches(results, buildInlineIndex(options.inline));
+}
+
+/** Applies inline directives and suppression-file entries, with inline precedence. */
+export function applySuppressions(
+  results: RuleResult[],
+  options: ApplySuppressionsOptions
+): ApplySuppressionsResult {
+  const index = buildInlineIndex(options.inline);
+  const entries =
+    options.filePath !== undefined && options.file
+      ? options.file.filter((e) => matchSuppressionGlob(e.file, options.filePath ?? ''))
+      : [];
+  if (entries.length === 0) return applySuppressionMatches(results, index);
+
+  const lines = options.sourceText?.split('\n');
+  const anchors = new Map<SuppressionFileEntry, number>();
+  return applySuppressionMatches(results, index, (result) => {
+    const entry = matchFileEntry(result, entries, lines, anchors);
+    return entry && { kind: 'external', source: 'file', justification: entry.reason, entry };
+  });
 }

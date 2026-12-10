@@ -15,7 +15,7 @@ import { RuleEngine } from './engine/Runner';
 import { ConfigDocument } from './engine/document';
 import type { IRule, RuleResult } from './types/IRule';
 import { ruleAppliesToVendor } from './validation/rule-validation';
-import { applySuppressions } from './suppressions/apply';
+import { applyInlineSuppressions, applySuppressions } from './suppressions/apply';
 import { parseInlineDirectives } from './suppressions/inline';
 import type { ParsedInlineDirectives, SuppressedResult, SuppressionFileEntry } from './suppressions/types';
 import { SentriflowError } from './errors';
@@ -95,6 +95,20 @@ export interface ScanResult {
  * found, `document` is null and every list is empty.
  */
 export function scan(text: string, options: ScanOptions): ScanResult {
+  return scanWithSuppressions(text, options, applySuppressions);
+}
+
+/** Internal scan entry for the playground, which reads inline directives only. */
+export function scanInline(
+  text: string,
+  options: Omit<ScanOptions, 'suppressions'> & {
+    suppressions?: Pick<ScanSuppressions, 'inline' | 'knownRuleIds'> | false;
+  }
+): ScanResult {
+  return scanWithSuppressions(text, options, applyInlineSuppressions);
+}
+
+function scanWithSuppressions(text: string, options: ScanOptions, apply: typeof applySuppressions): ScanResult {
   const given = options.vendor && options.vendor !== 'auto' ? options.vendor : undefined;
   const detection: VendorDetectionResult = given
     ? { vendor: given, confidence: 'high', reason: 'vendor set by the caller' }
@@ -118,7 +132,7 @@ export function scan(text: string, options: ScanOptions): ScanResult {
       inactive: parser.getInactive(),
     });
   }
-  return { detection, ...scanDocument(document, options) };
+  return { detection, ...scanDocumentWithSuppressions(document, options, apply) };
 }
 
 /**
@@ -128,6 +142,14 @@ export function scan(text: string, options: ScanOptions): ScanResult {
 export function scanDocument(
   doc: ConfigDocument,
   options: Pick<ScanOptions, 'rules' | 'engine' | 'suppressions'>
+): Omit<ScanResult, 'detection'> {
+  return scanDocumentWithSuppressions(doc, options, applySuppressions);
+}
+
+function scanDocumentWithSuppressions(
+  doc: ConfigDocument,
+  options: Pick<ScanOptions, 'rules' | 'engine' | 'suppressions'>,
+  apply: typeof applySuppressions
 ): Omit<ScanResult, 'detection'> {
   const { vendor, text } = doc;
   if (!vendor) throw new SentriflowError('SCAN_NO_VENDOR', 'the document has no vendor');
@@ -139,7 +161,7 @@ export function scanDocument(
     if (text === undefined) throw new SentriflowError('SCAN_NO_TEXT', 'the document has no text for inline directives');
     inline = parseInlineDirectives(text, vendor, { document: doc, knownRuleIds: suppressions.knownRuleIds });
   }
-  const { kept, suppressed } = applySuppressions(all, { ...suppressions, inline, sourceText: text });
+  const { kept, suppressed } = apply(all, { ...suppressions, inline, sourceText: text });
   return {
     document: doc,
     results: kept,
