@@ -1919,14 +1919,15 @@ interface OspfAuth {
 }
 
 /**
- * The authentication set by the lines of `lines` that start with `prefix` ("ip ospf authentication"), read in order: a later line replaces an earlier one and a
- * "no <prefix> ..." line removes it.
+ * Reads the authentication mode in order. A later mode replaces an earlier
+ * one, and "no ip ospf authentication" or "default ip ospf authentication" clears it.
  */
 const ospfAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): OspfAuth => {
   let auth: OspfAuth = { kind: 'none', via: '' };
   for (const line of lines) {
     const words = lowerWords(line);
-    if (words[0] === 'no' && startsWords(words.slice(1), prefix)) {
+    const resetsToDefault = words[0] === 'default' && line.words.length === prefix.length + 1;
+    if ((words[0] === 'no' || resetsToDefault) && startsWords(words.slice(1), prefix)) {
       auth = { kind: 'none', via: '' };
     } else if (startsWords(words, prefix) && words.length >= prefix.length) {
       const arg = words[prefix.length];
@@ -1956,7 +1957,13 @@ const hasOspfDigestKey = (lines: readonly ConfigNode[]): boolean => {
     const first = line.words[5];
     const typed = first && !first.quoted && EOS_TYPES.has(first.text.toLowerCase());
     const key = typed ? line.words[6] : first;
-    if (key?.text.trim() && line.words.length === (typed ? 7 : 6)) keys.add(id);
+    if (!key?.text.trim() || line.words.length !== (typed ? 7 : 6)) continue;
+    if (key.quoted) {
+      // The lexer keeps unfinished words, so check where the raw quote closes.
+      const raw = line.rawText.slice(key.start, key.end);
+      if (raw.indexOf(raw.charAt(0), 1) !== raw.length - 1) continue;
+    }
+    keys.add(id);
   }
   return keys.size > 0;
 };

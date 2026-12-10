@@ -618,6 +618,9 @@ describe('ARISTA-CTRL-003 requires an effective message-digest key', () => {
         ['type marker alone', '   ip ospf message-digest-key 1 md5 7\n'],
         ['empty key', '   ip ospf message-digest-key 1 md5 ""\n'],
         ['blank typed key', '   ip ospf message-digest-key 1 md5 0 " "\n'],
+        ['unterminated typed key', '   ip ospf message-digest-key 1 md5 0 "example-key\n'],
+        ['unterminated single-quoted key', "   ip ospf message-digest-key 1 md5 'example-key\n"],
+        ['an unterminated quote after a closed quote', `   ip ospf message-digest-key 1 md5 "example"'suffix"\n`],
         ['unrecognised algorithm', '   ip ospf message-digest-key 1 unknown ExampleKey\n'],
         ['out-of-range ID', '   ip ospf message-digest-key 256 md5 ExampleKey\n'],
     ])('%s leaves message-digest without a key', (_name, commands) => {
@@ -629,6 +632,9 @@ describe('ARISTA-CTRL-003 requires an effective message-digest key', () => {
         'ip ospf message-digest-key 1 md5 0 ExampleKey',
         'ip ospf message-digest-key 1 md5 7 ExampleKey',
         'IP OSPF MESSAGE-DIGEST-KEY 255 SHA512 8A ExampleKey',
+        'ip  ospf message-digest-key 1 md5 0 "Example Key"',
+        "ip ospf message-digest-key 1 md5 'example key'",
+        'ip ospf message-digest-key 1 md5 "7"',
     ])('accepts the supported key syntax form %#', (command) => {
         expect(outcomes('ARISTA-CTRL-003', ospf1(`${OSPF_MD}   ${command}\n`))).toEqual([good(5, OSPF.pass(1, '1'))]);
     });
@@ -651,6 +657,17 @@ describe('ARISTA-CTRL-003 requires an effective message-digest key', () => {
 
     test('a key without message-digest mode still reports no authentication', () => {
         expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_KEY))).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
+    });
+
+    test('default clears message-digest mode and leaves the key available to a later enable', () => {
+        const reset = '   DEFAULT IP OSPF AUTHENTICATION\n';
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY + reset))).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY + reset + OSPF_MD))).toEqual([good(7, OSPF.pass(1, '1'))]);
+    });
+
+    test('default on a different setting or with an extra argument leaves the mode in place', () => {
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY + '   default ip ospf authentication-key\n'))).toEqual([good(6, OSPF.pass(1, '1'))]);
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY + '   default ip ospf authentication ""\n'))).toEqual([good(6, OSPF.pass(1, '1'))]);
     });
 });
 
