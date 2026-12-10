@@ -1,7 +1,7 @@
 // Unknown secret tokens of the config sanitiser: a long random-looking
 // token that no keyword names. Linear in the token length; nothing here builds a RegExp from input.
 
-import { isHexCode } from './chars';
+import { isDigitCode, isHexCode, isLowerCode, isUpperCode } from './chars';
 
 /** Shortest token judged by its entropy (Task 5 may tune it while its recall test passes). */
 export const TOKEN_MIN_LENGTH = 24;
@@ -16,9 +16,6 @@ const HEX_MIN_LENGTH = 32;
  */
 const NAME_SEPARATOR_SPAN = 14;
 
-const isDigit = (c: number): boolean => c >= 48 && c <= 57;
-const isUpper = (c: number): boolean => c >= 65 && c <= 90;
-const isLower = (c: number): boolean => c >= 97 && c <= 122;
 /** `+`, `/`, `=`, `_`, `-`: the rest of the base64 and base64url alphabets. */
 const isTokenPunct = (c: number): boolean => c === 43 || c === 47 || c === 61 || c === 95 || c === 45;
 
@@ -55,9 +52,9 @@ export const isUnknownSecretToken = (token: string): boolean => {
   let letterAfterDigit = false;
   for (let i = 0; i < token.length; i++) {
     const c = token.charCodeAt(i);
-    if (isDigit(c)) digit = true;
-    else if (isUpper(c) || isLower(c)) {
-      if (isUpper(c)) upper = true;
+    if (isDigitCode(c)) digit = true;
+    else if (isUpperCode(c) || isLowerCode(c)) {
+      if (isUpperCode(c)) upper = true;
       else lower = true;
       if (digit) letterAfterDigit = true;
     } else if (!isTokenPunct(c)) return false;

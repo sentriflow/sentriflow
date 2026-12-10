@@ -3,6 +3,7 @@
 import type { ConfigNode, NodeType } from '../types/ConfigNode';
 import type { VendorSchema, BlockStarterDef, FlatPathHints } from './VendorSchema';
 import { defaultVendor } from './vendors';
+import { EOS_ROUTING_VRF } from './vendors/arista-eos';
 import { sanitizeText } from './Sanitizer';
 import { hasControlChar, isControlChar } from './controlChars';
 import { collapseSpacing, lexLine, paramsOf, scanParameters, type LexedLine, type Word } from './lexLine';
@@ -127,10 +128,8 @@ export interface ParseWarning {
 /**
  * Represents a line processed during parsing, including its content and indentation level.
  */
-interface ParsedLine {
+interface NodeLine {
   original: string;
-  /** `lexed.sanitized`. */
-  sanitized: string;
   /**
    * The statement lexed once: the node's `id`, `params` and `words` come
    * from it. Word offsets index `original` (its first line), or the
@@ -139,15 +138,17 @@ interface ParsedLine {
   lexed: LexedLine;
   lineNumber: number;
   indent: number;
-  isBlockStarter: boolean;
-  blockStarterDepth: number;
-  isBlockEnder: boolean;
-  hasBraceOpen: boolean;
-  hasBraceClose: boolean;
   /** Last line of a multi-line node (defaults to lineNumber). */
   endLineNumber?: number;
   /** The free-text block the line opens (see parser/freeText.ts): its node never has children. */
   block?: FreeTextBlock;
+}
+
+interface ParsedLine extends NodeLine {
+  /** The sanitized statement matched by the indentation parser. */
+  sanitized: string;
+  blockStarterDepth: number;
+  isBlockEnder: boolean;
   /** A blank or comment line (IOS `!`) comes right before this line. */
   afterSeparator?: boolean;
   /**
@@ -444,15 +445,9 @@ export class SchemaAwareParser {
           this.createConfigNode(
             {
               original: originalLine,
-              sanitized: lexed.sanitized,
               lexed,
               lineNumber: this.options.startLine + lineIndex,
               indent: originalLine.search(/\S|$/),
-              isBlockStarter: false,
-              blockStarterDepth: -1,
-              isBlockEnder: false,
-              hasBraceOpen: false,
-              hasBraceClose: false,
             },
             'command'
           )
@@ -584,17 +579,12 @@ export class SchemaAwareParser {
     const node = this.createConfigNode(
       {
         original: originalLine,
-        sanitized: lexed.sanitized,
         lexed,
         lineNumber: this.options.startLine + statement.lineIndex,
         indent: originalLine.search(/\S|$/),
-        isBlockStarter: isSection,
-        blockStarterDepth: blockStarterDepth >= 0 ? blockStarterDepth : depth,
-        isBlockEnder: false,
-        hasBraceOpen: statement.block,
-        hasBraceClose: false,
       },
-      isSection ? 'section' : 'command'
+      isSection ? 'section' : 'command',
+      blockStarterDepth >= 0 ? blockStarterDepth : depth
     );
     const lastIndex =
       statement.lastLineIndex ?? (source === 'set' && text.includes('\n') ? this.setValueEnds.get(statement.lineIndex) : undefined);
@@ -703,18 +693,12 @@ export class SchemaAwareParser {
         const newNode = this.createConfigNode(
           {
             original: originalLine,
-            sanitized: lexed.sanitized,
             lexed,
             lineNumber,
             indent,
-            isBlockStarter: isSection,
-            blockStarterDepth:
-              blockStarterDepth >= 0 ? blockStarterDepth : frames.length,
-            isBlockEnder: false,
-            hasBraceOpen: opensBlock,
-            hasBraceClose: false,
           },
-          nodeType
+          nodeType,
+          blockStarterDepth >= 0 ? blockStarterDepth : frames.length
         );
 
         if (currentParent) {
@@ -849,11 +833,8 @@ export class SchemaAwareParser {
         lineNumber: this.options.startLine + i,
         endLineNumber: this.options.startLine + endIndex,
         indent,
-        isBlockStarter: blockStarterDepth >= 0,
         blockStarterDepth,
         isBlockEnder: this.isSchemaBlockEnder(sanitizedLine),
-        hasBraceOpen: false,
-        hasBraceClose: false,
         block,
         afterSeparator,
         afterDelimiter,
@@ -892,6 +873,9 @@ export class SchemaAwareParser {
 
     const rootNodes: ConfigNode[] = [];
     const parentStack: ConfigNode[] = [];
+    // Keep lexical classification (including indented values that start
+    // like global commands) until the rule tree is complete.
+    let routing: ConfigNode | undefined;
     // Block starter definitions with an indented body somewhere in this text,
     // read over the lines that start a statement (the text of a free-text
     // block is not configuration), each of which is a configuration line
@@ -935,8 +919,8 @@ export class SchemaAwareParser {
       // an iface/auto block, treat it as a child command, not a new block.
       // This fixes the issue where "vrf mgmt" inside "iface eth0" was incorrectly
       // parsed as a new top-level section instead of a child command.
-      let isBlockStarter = currentLine.isBlockStarter;
       let blockStarterDepth = currentLine.blockStarterDepth;
+      let isBlockStarter = blockStarterDepth >= 0;
 
       // Block starters scoped to some parents are commands elsewhere, and only
       // the definitions allowed under the enclosing section give the depth
@@ -1053,12 +1037,7 @@ export class SchemaAwareParser {
       }
 
       const newNodeType: NodeType = isBlockStarter ? 'section' : 'command';
-      const modifiedLine: ParsedLine = {
-        ...currentLine,
-        isBlockStarter,
-        blockStarterDepth,
-      };
-      const newNode = this.createConfigNode(modifiedLine, newNodeType);
+      const newNode = this.createConfigNode(currentLine, newNodeType, blockStarterDepth);
       // Whether the line left a section that indentation alone would have kept it in (leavesSection)
       let leftBySchema = false;
 
@@ -1123,19 +1102,30 @@ export class SchemaAwareParser {
         newNode.placedBy = 'schema';
       }
 
-      if (currentParent) {
-        currentParent.children.push(newNode);
-      } else {
+      if (currentParent) currentParent.children.push(newNode);
+      if (!currentParent || currentParent === routing) {
         rootNodes.push(newNode);
+        if (routing) {
+          // A real child keeps its lexical header for masking. Orphan
+          // commands after a flat or empty header keep the possible reading.
+          if (currentParent) newNode.lexicalScope = currentParent.loc.startLine - newNode.loc.startLine;
+          else if (isBlockStarter) {
+            routing.children = [];
+            routing = undefined;
+          } else if ((routing.children[0]?.indent ?? 0) <= routing.indent) newNode.lexicalScope = 'possible';
+          if (routing) delete newNode.placedBy;
+        }
       }
 
-      // A free-text block has no children, nor has a block starter that never
-      // has a body (BlockStarterDef.body): following lines go to its parent
-      if (!currentLine.block && !(isBlockStarter && this.blockBody(currentLine.sanitized) === false)) {
-        parentStack.push(newNode);
+      if (currentLine.block) continue;
+      if (isBlockStarter && this.blockBody(currentLine.sanitized) === false) {
+        if (this.vendor.id !== 'arista-eos' || !EOS_ROUTING_VRF.test(currentLine.sanitized)) continue;
+        routing = newNode;
       }
+      parentStack.push(newNode);
     }
 
+    if (routing) routing.children = [];
     return this.applyVirtualContext(rootNodes);
   }
 
@@ -1165,10 +1155,11 @@ export class SchemaAwareParser {
       }
 
       const isSection =
-        line.isBlockStarter && this.blockStarterDepthsUnder(line.sanitized, parent).length > 0;
+        line.blockStarterDepth >= 0 && this.blockStarterDepthsUnder(line.sanitized, parent).length > 0;
       const node = this.createConfigNode(
-        { ...line, isBlockStarter: isSection, blockStarterDepth: isSection ? stack.length : -1 },
-        isSection ? 'section' : 'command'
+        line,
+        isSection ? 'section' : 'command',
+        stack.length
       );
 
       if (parent) {
@@ -1285,9 +1276,9 @@ export class SchemaAwareParser {
   }
 
   /**
-   * Creates a ConfigNode object from a ParsedLine.
+   * Creates a ConfigNode from a line and its assigned type and depth.
    */
-  private createConfigNode(parsedLine: ParsedLine, type: NodeType): ConfigNode {
+  private createConfigNode(parsedLine: NodeLine, type: NodeType, blockDepth = -1): ConfigNode {
     const { words } = parsedLine.lexed;
 
     // `id` has each run of spaces and tabs outside quotes as one space;
@@ -1307,9 +1298,7 @@ export class SchemaAwareParser {
       indent: parsedLine.indent,
     };
 
-    if (type === 'section' && parsedLine.blockStarterDepth >= 0) {
-      node.blockDepth = parsedLine.blockStarterDepth;
-    }
+    if (type === 'section' && blockDepth >= 0) node.blockDepth = blockDepth;
     if (parsedLine.block) node.block = parsedLine.block;
 
     return node;

@@ -2,6 +2,9 @@
 
 import type { VendorSchema } from '../VendorSchema';
 
+/** @internal A global routing toggle, even in flattened EOS text. */
+export const EOS_ROUTING_VRF = /^ip\s+routing\s+vrf\s+\S+/i;
+
 /**
  * Arista EOS (Extensible Operating System) configuration schema.
  *
@@ -95,7 +98,7 @@ export const AristaEOSSchema: VendorSchema = {
     // VRF
     { pattern: /^vrf\s+instance\s+\S+/i, depth: 0, parents: [] },
     { pattern: /^vrf\s+definition\s+\S+/i, depth: 0, parents: [] },
-    { pattern: /^ip\s+routing\s+vrf\s+\S+/i, depth: 0, parents: [] },
+    { pattern: EOS_ROUTING_VRF, depth: 0, parents: [], body: false },
 
     // ============ Arista-specific top-level blocks ============
 

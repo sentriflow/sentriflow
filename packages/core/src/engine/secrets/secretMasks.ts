@@ -9,8 +9,9 @@ import type { ConfigNode } from '../../types/ConfigNode';
 import { MAX_LINE_LENGTH } from '../../constants';
 import type { RuleResult } from '../../types/IRule';
 import { quotedStrings } from '../../parser/lexLine';
+import { EOS_ROUTING_VRF } from '../../parser/vendors/arista-eos';
 import { type SecretLineContext, type SecretSpan, addLonePieces, blobSpans, classicSrosAlgorithmOf, isSeparatorAt, isXmlSecretName, lineSecrets, mayHoldSecret, urlSpans } from './spans';
-import { isXmlText, readContextOf, readIdContextOf } from './contexts';
+import { isXmlText, lexicalParentLineOf, readContextOf, readIdContextOf } from './contexts';
 import { SECRET_MASK, maskAnywhere, maskIdPieces, maskMessage, maskPieces, maskSecretText, maskSecretWordsIn, maskTextOf, maskUrls, spanPieces } from './project';
 import { rememberUnmasked } from './results';
 import { asciiLower } from './tokens';
@@ -233,6 +234,7 @@ export class SecretMasks {
   readonly #maskedFull = new Map<ConfigNode, string>();
   /** The pieces of every line below a node. */
   readonly #below = new Map<ConfigNode, ReadonlySet<string>>();
+  #lexicalChildren?: ConfigNode[][];
 
   constructor(lines: SecretLines) {
     this.#lines = lines;
@@ -347,12 +349,25 @@ export class SecretMasks {
     return pieces;
   }
 
+  /** The original children of a routing header before the parser projected them into rule roots. */
+  #childrenOf(node: ConfigNode): readonly ConfigNode[] {
+    if (node.children.length || node.blockDepth !== 0 || !EOS_ROUTING_VRF.test(node.id)) return node.children;
+    if (!this.#lexicalChildren) {
+      const groups: ConfigNode[][] = this.#lexicalChildren = [];
+      for (const child of this.#lines.nodes) {
+        const line = lexicalParentLineOf(child);
+        if (line !== undefined) (groups[line] ??= []).push(child);
+      }
+    }
+    return this.#lexicalChildren[node.loc.startLine] ?? node.children;
+  }
+
   /** The pieces of every line below a node. */
-  #piecesBelow(node: ConfigNode): ReadonlySet<string> {
+  #piecesBelow(node: ConfigNode, children: readonly ConfigNode[] = node.children): ReadonlySet<string> {
     const cached = this.#below.get(node);
     if (cached) return cached;
     const pieces = new Set<string>();
-    for (const child of node.children) {
+    for (const child of children) {
       for (const p of this.pieces(child)) pieces.add(p);
       if (child.children.length > 0) for (const p of this.#piecesBelow(child)) pieces.add(p);
     }
@@ -364,12 +379,11 @@ export class SecretMasks {
    * Where the lines below `node` stand in the walk: they follow it, up to its last line (the last line
    * below its last child, and so on). Undefined for a node that is not in the tree; read once per node.
    */
-  #runOf(node: ConfigNode): readonly [number, number] | undefined {
+  #runOf(node: ConfigNode, last: ConfigNode): readonly [number, number] | undefined {
     const at = this.#lines.placeOf(node);
     if (at === undefined) return undefined;
     let end = this.#ends[at];
     if (end === undefined) {
-      let last = node;
       for (let n = last.children.length; n > 0; n = last.children.length) last = last.children[n - 1] as ConfigNode;
       end = this.#lines.placeOf(last) ?? -1;
       this.#ends[at] = end;
@@ -389,7 +403,7 @@ export class SecretMasks {
    * then by a rolling hash of each id length, so a long listing is read in time linear in its length per
    * length of id.
    */
-  #maskListed(node: ConfigNode, run: readonly [number, number] | undefined, value: string): string {
+  #maskListed(children: readonly ConfigNode[], run: readonly [number, number] | undefined, value: string): string {
     /** The lines that may be listed, by id: a node whose masked id masks something is the one an id stands for. */
     let byId: Map<string, ConfigNode> | undefined;
     const holds = (line: ConfigNode): void => {
@@ -406,7 +420,7 @@ export class SecretMasks {
           visit(line.children);
         }
       };
-      visit(node.children);
+      visit(children);
     } else {
       const [start, end] = run;
       const nodes = this.#lines.nodes;
@@ -617,6 +631,7 @@ export class SecretMasks {
    */
   maskResult(result: RuleResult, node: ConfigNode): RuleResult {
     const own = this.pieces(node);
+    const projected = node.type === 'virtual_root' && node.children.some((child) => typeof child.lexicalScope === 'number');
     /** The pieces of the other lines the result reports on, when there are any. */
     let more: Set<string> | undefined;
     const add = (found: Iterable<string>): void => {
@@ -627,7 +642,7 @@ export class SecretMasks {
     const line = result.loc?.startLine;
     let others: readonly ConfigNode[] | undefined;
     let linePieces: ReadonlySet<string> | undefined;
-    if (line !== undefined && line !== node.loc?.startLine) {
+    if (line !== undefined && (line !== node.loc?.startLine || projected)) {
       others = this.#lines.nodesOn(line);
       for (const other of others) {
         add(this.pieces(other));
@@ -646,12 +661,13 @@ export class SecretMasks {
     }
     const all: ReadonlySet<string> = more ? new Set([...own, ...more]) : own;
     // a rule that judges a section may list the lines below it or quote a value of one ("community "public" is a default")
-    const section = node.children.length > 0;
-    const quotes = section && node.type !== 'virtual_root';
-    const run = section ? this.#runOf(node) : undefined;
+    const children = this.#childrenOf(node);
+    const last = children.at(-1);
+    const quotes = last && (node.type !== 'virtual_root' || projected);
+    const run = last ? this.#runOf(node, last) : undefined;
     const text = (value: string): string => {
-      const listed = section ? this.#maskListed(node, run, value) : value;
-      const below = quotes && (mayQuote(listed, '"') || mayQuote(listed, "'")) ? this.#piecesBelow(node) : undefined;
+      const listed = last ? this.#maskListed(children, run, value) : value;
+      const below = quotes && (mayQuote(listed, '"') || mayQuote(listed, "'")) ? this.#piecesBelow(node, children) : undefined;
       return maskAnywhere(maskMessage(listed, all, below));
     };
     const message = typeof result.message === 'string' ? text(result.message) : result.message;

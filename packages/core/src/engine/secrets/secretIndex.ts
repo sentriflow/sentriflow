@@ -12,7 +12,7 @@ import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf, xmlPasswordBodyRangesOf } from '../document';
 import { type ClassicSrosAuthSlot, type DeactivationMarker, type SecretLineContext, type SecretSpan, type XmlPasswordOpener, classicSrosAuthSlot, keepClassicSrosAuth, keepDeactivationMarker, keepXmlPasswordOpener, lineSecrets, xmlPasswordOpener } from './spans';
-import { type ChildScope, type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isDetachedSnmpAccess, isWholeLine, walkSecretScopes } from './contexts';
+import { type ChildScope, type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isDetachedSnmpAccess, isWholeLine, lexicalParentLineOf, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
 
 const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
@@ -119,7 +119,7 @@ export class SecretLines {
       inactiveAccess, detached,
       classicSros: doc.inputFormat === 'indent' && doc.vendor?.id === 'nokia-sros',
       mayBeNested: (node) => {
-        guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
+        guessed = node.type === 'command' && (node.lexicalScope === 'possible' || doc.uncertainTopLevel(node)) ? node : undefined;
         return guessed !== undefined;
       },
     });
@@ -244,9 +244,16 @@ export class SecretLines {
       else if (quoted) {
         // a deactivated statement has no place in the tree: its section is the one it was written in
         const section = doc.enclosing(node) ?? inactiveSectionOf(node) ?? node;
+        const sectionLine = lexicalParentLineOf(node) ?? section.loc.startLine;
         for (let text; (text = this.source(line) ?? byLine[line]?.[0]?.rawText) !== undefined || line < byLine.length; line++) {
           const closes = opens(text ?? '');
-          if (byLine[line]?.some((on) => doc.ancestors(on)?.includes(section) === false && (!closes || doc.enclosing(on)))) break;
+          if (byLine[line]?.some((on) => {
+            const parents = doc.ancestors(on);
+            const header = lexicalParentLineOf(on);
+            return parents !== undefined && !parents.includes(section) &&
+              header !== sectionLine && !parents.some((parent) => lexicalParentLineOf(parent) === sectionLine) &&
+              (!closes || header !== undefined || doc.enclosing(on));
+          })) break;
           mark(line);
           if (closes) break;
         }

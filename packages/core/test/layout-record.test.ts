@@ -78,6 +78,32 @@ describe('layout record', () => {
     expect(doc.hierarchy()).toBe('schema');
   });
 
+  test.each([
+    ['flat', '', 'schema'],
+    ['indented', '   ', 'indentation'],
+  ] as const)('Arista IPv4 routing ends the VRF and leaves the next command at the root in %s text', (_layout, indent, hierarchy) => {
+    const text = [
+      'vrf instance BLUE',
+      `${indent}description example-blue`,
+      'IP  ROUTING VRF BLUE',
+      'hostname example-leaf',
+      '',
+    ].join('\r\n');
+    const doc = documentOf(text, getVendor('arista-eos'));
+    const vrf = find(doc, 'vrf instance BLUE');
+    const routing = find(doc, 'IP ROUTING VRF BLUE');
+    const hostname = find(doc, 'hostname example-leaf');
+
+    expect(doc.parentOf(find(doc, 'description example-blue'))).toBe(vrf);
+    expect(doc.topLevel().map((node) => node.id)).toEqual([vrf.id, routing.id, hostname.id]);
+    expect(routing.type).toBe('section');
+    expect(routing.children).toEqual([]);
+    expect(doc.lineTable()?.statementAt(3)).toBe(hostname);
+    expect(hostname.placedBy).toBeUndefined();
+    expect(doc.uncertainTopLevel(hostname)).toBe(false);
+    expect(doc.hierarchy()).toBe(hierarchy);
+  });
+
   test('a statement that left a section by schema knowledge may belong to it', () => {
     const doc = documentOf(
       [

@@ -2,14 +2,11 @@
 // PEM armour, hex dumps and values quoted over several lines (banner statements are read by
 // parser/freeText.ts). Every test walks the line once; the two patterns are static and anchored.
 
-import { isHexCode } from './chars';
+import { isBase64Code, isBlankCode, isHexCode } from './chars';
 
 export const PEM_BEGIN = '-----BEGIN ';
 export const PEM_END = '-----END ';
 const PEM_DASHES = '-----';
-
-const isBlank = (code: number): boolean => code === 32 || (code >= 9 && code <= 13);
-const isAlnum = (code: number): boolean => (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 
 /** The offset after the armour line that starts at `at` (`-----BEGIN X-----`), or the end of the line. */
 export const armourEnd = (text: string, at: number, opener: string): number => {
@@ -26,7 +23,7 @@ export const isPemBody = (text: string): boolean => {
   if (PEM_HEADER.test(body)) return true;
   for (let i = 0; i < body.length; i++) {
     const c = body.charCodeAt(i);
-    if (!isAlnum(c) && c !== 43 && c !== 47 && c !== 61) return false;
+    if (!isBase64Code(c)) return false;
   }
   return true;
 };
@@ -37,7 +34,7 @@ export const isHexDump = (text: string): boolean => {
   let digits = 0;
   for (let i = 0; i <= text.length; i++) {
     const c = i < text.length ? text.charCodeAt(i) : 32;
-    if (isBlank(c)) {
+    if (isBlankCode(c)) {
       if (digits === 0) continue;
       if (digits !== 8) return false;
       groups++;
@@ -67,7 +64,7 @@ export const openQuoteAt = (text: string): number => {
       continue;
     }
     if (c === 34 && wordStart) open = i;
-    wordStart = isBlank(c) || c === 61;
+    wordStart = isBlankCode(c) || c === 61;
   }
   return open;
 };

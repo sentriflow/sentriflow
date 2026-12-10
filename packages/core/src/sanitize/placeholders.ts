@@ -2,6 +2,7 @@
 // Values are only ever matched by string scanning or Map/Set lookup; nothing
 // here builds a RegExp from input, and no message holds an input value.
 
+import { allDigits, isDigitCode, isHexCode, isLowerCode } from './chars';
 import { isPlaceholderValue } from './placeholder-values';
 import type { SanitizeCategory } from './types';
 import { SANITIZE_CATEGORIES, SanitizeError } from './types';
@@ -35,16 +36,9 @@ const FIXED_BODY = 16;
 const MAX_ATTEMPTS = 64;
 const HASH_HEX_LENGTHS: ReadonlySet<number> = new Set([32, 40, 56, 64, 96, 128]);
 
-const isDigit = (c: string): boolean => c >= '0' && c <= '9';
-const isHexChar = (c: string): boolean => isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 const isHex = (s: string): boolean => {
   if (s === '') return false;
-  for (const c of s) if (!isHexChar(c)) return false;
-  return true;
-};
-const allDigits = (s: string): boolean => {
-  if (s === '') return false;
-  for (const c of s) if (!isDigit(c)) return false;
+  for (let i = 0; i < s.length; i++) if (!isHexCode(s.charCodeAt(i))) return false;
   return true;
 };
 
@@ -98,7 +92,7 @@ const HUAWEI_MARKS: readonly string[] = ['%^%#', '%$%$', '@%@%'];
 
 /** Scheme ids of a crypt value, as the engine masks them: `\d[a-z]?` (`1`, `5`, `6`, `8`, `9`, `2y`) and `sha\d*`. */
 const isSchemeId = (id: string): boolean => {
-  if (id.length >= 1 && id.length <= 2 && isDigit(id[0] ?? '')) return id.length === 1 || ((id[1] ?? '') >= 'a' && (id[1] ?? '') <= 'z');
+  if (id.length >= 1 && id.length <= 2 && isDigitCode(id.charCodeAt(0))) return id.length === 1 || isLowerCode(id.charCodeAt(1));
   return id.startsWith('sha') && (id.length === 3 || allDigits(id.slice(3)));
 };
 
@@ -199,7 +193,7 @@ export class Placeholders {
       let at = text.indexOf(prefix);
       while (at !== -1) {
         let end = at + prefix.length;
-        while (end < text.length && end - at - prefix.length < 9 && isDigit(text[end] ?? '')) end++;
+        while (end < text.length && end - at - prefix.length < 9 && isDigitCode(text.charCodeAt(end))) end++;
         if (end > at + prefix.length) max = Math.max(max, Number(text.slice(at + prefix.length, end)));
         at = text.indexOf(prefix, at + prefix.length);
       }

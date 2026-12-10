@@ -1,6 +1,7 @@
 // What the config sanitiser replaces in one line: ranges that never
 // overlap, each with the way its replacement is made. The first rule that claims a range wins.
 
+import { isBlankCode } from './chars';
 import type { SanitizeCategory } from './types';
 
 /**
@@ -30,8 +31,6 @@ const CUT: Readonly<Record<How, How | undefined>> = {
   hex: 'plain',
   base64: 'plain',
 };
-
-const isBlank = (code: number): boolean => code === 32 || (code >= 9 && code <= 13);
 
 /** The claims of one line. */
 export class LineClaims {
@@ -75,8 +74,8 @@ export class LineClaims {
     const text = this.text;
     let s = Math.max(0, start);
     let e = Math.min(text.length, end);
-    while (s < e && isBlank(text.charCodeAt(s))) s++;
-    while (e > s && isBlank(text.charCodeAt(e - 1))) e--;
+    while (s < e && isBlankCode(text.charCodeAt(s))) s++;
+    while (e > s && isBlankCode(text.charCodeAt(e - 1))) e--;
     if (s >= e) return;
     if (this.free(s, e)) {
       this.#push(s, e, category, how);
@@ -93,8 +92,8 @@ export class LineClaims {
         let a = from;
         let b = i;
         from = -1;
-        while (a < b && isBlank(text.charCodeAt(a))) a++;
-        while (b > a && isBlank(text.charCodeAt(b - 1))) b--;
+        while (a < b && isBlankCode(text.charCodeAt(a))) a++;
+        while (b > a && isBlankCode(text.charCodeAt(b - 1))) b--;
         if (a < b) this.#push(a, b, category, cut);
       }
     }

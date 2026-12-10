@@ -6,7 +6,7 @@
 import { tokenize, type Tokenizer } from '../engine/secrets/tokens';
 import type { Token } from '../engine/secrets/tokens';
 import { closingQuoteAt } from '../parser/freeText';
-import { isHexCode } from './chars';
+import { allDigits, isAlnumCode, isHexCode } from './chars';
 import { commentValues } from './comments';
 import { xmlLineValues } from './xml-values';
 import type { FoundKind, FoundValue, Span } from './found';
@@ -77,12 +77,6 @@ export const DEFAULT_ACCOUNTS: ReadonlySet<string> = new Set([
  * IOS default `router`. Kept in any letter case.
  */
 export const DEFAULT_HOSTNAMES: ReadonlySet<string> = new Set(['switch', 'aruba', 'cx', 'router', 'mikrotik', 'routerboard']);
-
-const allDigits = (s: string): boolean => {
-  if (s === '') return false;
-  for (const c of s) if (c < '0' || c > '9') return false;
-  return true;
-};
 
 /** True for a factory-default host name (`cx` followed by digits included). */
 export const isDefaultHostname = (name: string): boolean => {
@@ -358,7 +352,6 @@ const restAfterFirst =
 // ---------------------------------------------------------------------------
 // Distinguished names (certificate subjects, LDAP)
 
-const isLetterOrDigit = (c: number): boolean => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 /** What may stand before an attribute of a distinguished name: `,`, `/`, `+`, `;`, a blank or a quote. */
 const isDnBoundary = (c: string | undefined): boolean => c === undefined || c === ',' || c === '/' || c === '+' || c === ';' || c === ' ' || c === '\t' || c === '"' || c === "'";
 
@@ -397,7 +390,7 @@ const rdnsOf = (line: string, start: number, end: number): Rdn[] => {
   while (i < end) {
     if (i === start || isDnBoundary(line[i - 1])) {
       let k = i;
-      while (k < end && k - i <= DN_KEY_MAX && isLetterOrDigit(line.charCodeAt(k))) k++;
+      while (k < end && k - i <= DN_KEY_MAX && isAlnumCode(line.charCodeAt(k))) k++;
       if (k > i && k - i <= DN_KEY_MAX && line[k] === '=' && k < end) {
         const key = line.slice(i, k).toLowerCase();
         if (DN_ATTRIBUTES.has(key)) {

@@ -118,6 +118,14 @@ export interface ConfigNode {
     placedBy?: 'schema';
 
     /**
+     * Masking evidence on a statement detached from a one-line header.
+     * A line offset from the child to its original header preserves masking
+     * scope even when the tree is copied, sliced or shifted by an edit.
+     * A possible child keeps the conservative reading of a loose statement.
+     */
+    lexicalScope?: number | 'possible';
+
+    /**
      * The last line (numbered as `loc` numbers lines) of a statement the
      * parser joined from several lines of the text: a `set` command whose
      * quoted value runs over several lines, or an XML element whose text or

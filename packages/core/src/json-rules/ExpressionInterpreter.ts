@@ -257,162 +257,166 @@ const KEYWORD_LITERALS: ReadonlyMap<string, null | boolean | undefined> = new Ma
 ]);
 
 class Parser {
-    private pos = 0;
-    private depth = 0;
+    #pos = 0;
+    #depth = 0;
 
-    constructor(private readonly tokens: readonly Token[]) {}
+    readonly #tokens: readonly Token[];
+
+    constructor(tokens: readonly Token[]) {
+        this.#tokens = tokens;
+    }
 
     parse(): ExprNode {
-        const expr = this.conditional();
-        const tok = this.peek();
+        const expr = this.#conditional();
+        const tok = this.#peek();
         if (tok.kind !== 'eof') {
             throw new ExpressionError(`Unexpected token at ${tok.pos}`);
         }
         return expr;
     }
 
-    private peek(): Token {
-        const tok = this.tokens[this.pos];
+    #peek(): Token {
+        const tok = this.#tokens[this.#pos];
         if (!tok) throw new ExpressionError('Unexpected end of expression');
         return tok;
     }
 
-    private next(): Token {
-        const tok = this.peek();
-        this.pos++;
+    #next(): Token {
+        const tok = this.#peek();
+        this.#pos++;
         return tok;
     }
 
-    private isPunct(value: string): boolean {
-        const tok = this.peek();
+    #isPunct(value: string): boolean {
+        const tok = this.#peek();
         return tok.kind === 'punct' && tok.value === value;
     }
 
-    private eatPunct(...values: string[]): string | undefined {
-        const tok = this.peek();
+    #eatPunct(...values: string[]): string | undefined {
+        const tok = this.#peek();
         if (tok.kind === 'punct' && values.includes(tok.value)) {
-            this.pos++;
+            this.#pos++;
             return tok.value;
         }
         return undefined;
     }
 
-    private expectPunct(value: string): void {
-        if (!this.eatPunct(value)) {
-            throw new ExpressionError(`Expected '${value}' at ${this.peek().pos}`);
+    #expectPunct(value: string): void {
+        if (!this.#eatPunct(value)) {
+            throw new ExpressionError(`Expected '${value}' at ${this.#peek().pos}`);
         }
     }
 
-    private enter(): void {
-        this.depth++;
-        if (this.depth > MAX_EXPR_DEPTH) {
+    #enter(): void {
+        this.#depth++;
+        if (this.#depth > MAX_EXPR_DEPTH) {
             throw new ExpressionError('Expression nested too deeply');
         }
     }
 
-    private leave(): void {
-        this.depth--;
+    #leave(): void {
+        this.#depth--;
     }
 
     /** Every nested sub-expression passes through here, so depth is counted once per level. */
-    private conditional(): ExprNode {
-        this.enter();
-        const test = this.or();
+    #conditional(): ExprNode {
+        this.#enter();
+        const test = this.#or();
         let result = test;
-        if (this.eatPunct('?')) {
-            const consequent = this.conditional();
-            this.expectPunct(':');
-            const alternate = this.conditional();
+        if (this.#eatPunct('?')) {
+            const consequent = this.#conditional();
+            this.#expectPunct(':');
+            const alternate = this.#conditional();
             result = { type: 'conditional', test, consequent, alternate };
         }
-        this.leave();
+        this.#leave();
         return result;
     }
 
-    private or(): ExprNode {
-        let left = this.and();
-        while (this.eatPunct('||')) {
-            left = { type: 'logical', op: '||', left, right: this.and() };
+    #or(): ExprNode {
+        let left = this.#and();
+        while (this.#eatPunct('||')) {
+            left = { type: 'logical', op: '||', left, right: this.#and() };
         }
         return left;
     }
 
-    private and(): ExprNode {
-        let left = this.equality();
-        while (this.eatPunct('&&')) {
-            left = { type: 'logical', op: '&&', left, right: this.equality() };
+    #and(): ExprNode {
+        let left = this.#equality();
+        while (this.#eatPunct('&&')) {
+            left = { type: 'logical', op: '&&', left, right: this.#equality() };
         }
         return left;
     }
 
-    private equality(): ExprNode {
-        let left = this.relational();
+    #equality(): ExprNode {
+        let left = this.#relational();
         let op: string | undefined;
-        while ((op = this.eatPunct('===', '!==', '==', '!='))) {
-            left = { type: 'binary', op: op as BinaryOp, left, right: this.relational() };
+        while ((op = this.#eatPunct('===', '!==', '==', '!='))) {
+            left = { type: 'binary', op: op as BinaryOp, left, right: this.#relational() };
         }
         return left;
     }
 
-    private relational(): ExprNode {
-        let left = this.additive();
+    #relational(): ExprNode {
+        let left = this.#additive();
         let op: string | undefined;
-        while ((op = this.eatPunct('<', '<=', '>', '>='))) {
-            left = { type: 'binary', op: op as BinaryOp, left, right: this.additive() };
+        while ((op = this.#eatPunct('<', '<=', '>', '>='))) {
+            left = { type: 'binary', op: op as BinaryOp, left, right: this.#additive() };
         }
         return left;
     }
 
-    private additive(): ExprNode {
-        let left = this.multiplicative();
+    #additive(): ExprNode {
+        let left = this.#multiplicative();
         let op: string | undefined;
-        while ((op = this.eatPunct('+', '-'))) {
-            left = { type: 'binary', op: op as BinaryOp, left, right: this.multiplicative() };
+        while ((op = this.#eatPunct('+', '-'))) {
+            left = { type: 'binary', op: op as BinaryOp, left, right: this.#multiplicative() };
         }
         return left;
     }
 
-    private multiplicative(): ExprNode {
-        let left = this.unary();
+    #multiplicative(): ExprNode {
+        let left = this.#unary();
         let op: string | undefined;
-        while ((op = this.eatPunct('*', '/', '%'))) {
-            left = { type: 'binary', op: op as BinaryOp, left, right: this.unary() };
+        while ((op = this.#eatPunct('*', '/', '%'))) {
+            left = { type: 'binary', op: op as BinaryOp, left, right: this.#unary() };
         }
         return left;
     }
 
-    private unary(): ExprNode {
-        const op = this.eatPunct('!', '-', '+');
+    #unary(): ExprNode {
+        const op = this.#eatPunct('!', '-', '+');
         if (op === '!' || op === '-' || op === '+') {
-            this.enter();
-            const argument = this.unary();
-            this.leave();
+            this.#enter();
+            const argument = this.#unary();
+            this.#leave();
             return { type: 'unary', op, argument };
         }
-        return this.postfix();
+        return this.#postfix();
     }
 
-    private postfix(): ExprNode {
-        let expr = this.primary();
+    #postfix(): ExprNode {
+        let expr = this.#primary();
         for (;;) {
-            if (this.eatPunct('.')) {
-                const tok = this.next();
+            if (this.#eatPunct('.')) {
+                const tok = this.#next();
                 if (tok.kind !== 'ident') {
                     throw new ExpressionError(`Expected property name at ${tok.pos}`);
                 }
                 expr = { type: 'member', object: expr, property: { type: 'literal', value: tok.value }, computed: false };
-            } else if (this.eatPunct('[')) {
-                const property = this.conditional();
-                this.expectPunct(']');
+            } else if (this.#eatPunct('[')) {
+                const property = this.#conditional();
+                this.#expectPunct(']');
                 expr = { type: 'member', object: expr, property, computed: true };
-            } else if (this.eatPunct('(')) {
+            } else if (this.#eatPunct('(')) {
                 const args: ExprNode[] = [];
-                if (!this.isPunct(')')) {
+                if (!this.#isPunct(')')) {
                     do {
-                        args.push(this.conditional());
-                    } while (this.eatPunct(','));
+                        args.push(this.#conditional());
+                    } while (this.#eatPunct(','));
                 }
-                this.expectPunct(')');
+                this.#expectPunct(')');
                 expr = { type: 'call', callee: expr, args };
             } else {
                 return expr;
@@ -420,8 +424,8 @@ class Parser {
         }
     }
 
-    private primary(): ExprNode {
-        const tok = this.next();
+    #primary(): ExprNode {
+        const tok = this.#next();
         switch (tok.kind) {
             case 'num':
                 return { type: 'literal', value: tok.value };
@@ -434,8 +438,8 @@ class Parser {
                 return { type: 'identifier', name: tok.value };
             case 'punct':
                 if (tok.value === '(') {
-                    const expr = this.conditional();
-                    this.expectPunct(')');
+                    const expr = this.#conditional();
+                    this.#expectPunct(')');
                     return expr;
                 }
                 throw new ExpressionError(`Unexpected '${tok.value}' at ${tok.pos}`);
@@ -793,24 +797,28 @@ function prepareMethodCall(name: string, receiver: string | readonly unknown[], 
 
 /** One evaluation of one expression, with its own step and work budget. */
 class Evaluation {
-    private steps = 0;
-    private work = 0;
+    #steps = 0;
+    #work = 0;
 
-    constructor(private readonly scope: ExpressionScope) {}
+    readonly #scope: ExpressionScope;
 
-    run(ast: ExprNode): unknown {
-        return this.eval(ast);
+    constructor(scope: ExpressionScope) {
+        this.#scope = scope;
     }
 
-    private charge(units: number): void {
-        this.work += units;
-        if (this.work > MAX_EVAL_WORK) {
+    run(ast: ExprNode): unknown {
+        return this.#eval(ast);
+    }
+
+    #charge(units: number): void {
+        this.#work += units;
+        if (this.#work > MAX_EVAL_WORK) {
             throw new ExpressionLimitError(`Expression exceeded its work budget of ${MAX_EVAL_WORK} units`);
         }
     }
 
-    private eval(ast: ExprNode): unknown {
-        if (++this.steps > MAX_EVAL_STEPS) {
+    #eval(ast: ExprNode): unknown {
+        if (++this.#steps > MAX_EVAL_STEPS) {
             throw new ExpressionLimitError(`Expression exceeded ${MAX_EVAL_STEPS} evaluation steps`);
         }
 
@@ -819,20 +827,20 @@ class Evaluation {
                 return ast.value;
 
             case 'identifier':
-                if (ast.name === 'node') return this.scope.node;
+                if (ast.name === 'node') return this.#scope.node;
                 throw new ExpressionError(`Unknown identifier '${ast.name}'`);
 
             case 'member': {
-                const target = this.eval(ast.object);
-                const key = this.eval(ast.property);
+                const target = this.#eval(ast.object);
+                const key = this.#eval(ast.property);
                 return getProperty(target, key);
             }
 
             case 'call':
-                return this.evalCall(ast);
+                return this.#evalCall(ast);
 
             case 'unary': {
-                const value = this.eval(ast.argument);
+                const value = this.#eval(ast.argument);
                 if (ast.op === '!') return !value;
                 if (!isPrimitive(value)) {
                     throw new ExpressionError(`Operator '${ast.op}' requires a primitive operand`);
@@ -841,19 +849,19 @@ class Evaluation {
             }
 
             case 'logical': {
-                const left = this.eval(ast.left);
-                if (ast.op === '&&') return left ? this.eval(ast.right) : left;
-                return left ? left : this.eval(ast.right);
+                const left = this.#eval(ast.left);
+                if (ast.op === '&&') return left ? this.#eval(ast.right) : left;
+                return left ? left : this.#eval(ast.right);
             }
 
             case 'conditional':
-                return this.eval(ast.test)
-                    ? this.eval(ast.consequent)
-                    : this.eval(ast.alternate);
+                return this.#eval(ast.test)
+                    ? this.#eval(ast.consequent)
+                    : this.#eval(ast.alternate);
 
             case 'binary': {
-                const result = evaluateBinary(ast.op, this.eval(ast.left), this.eval(ast.right));
-                if (typeof result === 'string') this.charge(result.length);
+                const result = evaluateBinary(ast.op, this.#eval(ast.left), this.#eval(ast.right));
+                if (typeof result === 'string') this.#charge(result.length);
                 return result;
             }
         }
@@ -864,8 +872,8 @@ class Evaluation {
      * come back. Each call is charged a fixed cost plus the length of its
      * string arguments, and then the size of its result.
      */
-    private callHelper(helper: HelperFunction, label: string, argNodes: readonly ExprNode[]): unknown {
-        const args = argNodes.map(arg => this.eval(arg));
+    #callHelper(helper: HelperFunction, label: string, argNodes: readonly ExprNode[]): unknown {
+        const args = argNodes.map(arg => this.#eval(arg));
         let cost = HELPER_CALL_COST;
         for (const arg of args) {
             if (!isDataValue(arg)) {
@@ -873,24 +881,24 @@ class Evaluation {
             }
             if (typeof arg === 'string') cost += arg.length;
         }
-        this.charge(cost);
+        this.#charge(cost);
         const result: unknown = Reflect.apply(helper, undefined, args);
         if (!isDataValue(result)) {
             throw new ExpressionError(`Helper '${label}' returned a value that is not plain data`);
         }
         if (typeof result === 'string' || Array.isArray(result)) {
-            this.charge(result.length);
+            this.#charge(result.length);
         }
         return result;
     }
 
-    private evalCall(ast: Extract<ExprNode, { type: 'call' }>): unknown {
+    #evalCall(ast: Extract<ExprNode, { type: 'call' }>): unknown {
         const callee = ast.callee;
 
         if (callee.type === 'identifier') {
-            const helper = lookupHelper(this.scope.registry, callee.name);
+            const helper = lookupHelper(this.#scope.registry, callee.name);
             if (!helper) throw new ExpressionError(`Unknown helper '${callee.name}'`);
-            return this.callHelper(helper, callee.name, ast.args);
+            return this.#callHelper(helper, callee.name, ast.args);
         }
 
         if (callee.type !== 'member' || callee.computed) {
@@ -902,13 +910,13 @@ class Evaluation {
         // Vendor-namespaced helper: cisco.isTrunkPort(node)
         if (callee.object.type === 'identifier' && callee.object.name !== 'node') {
             const label = `${callee.object.name}.${name}`;
-            const helper = lookupNamespacedHelper(this.scope.registry, callee.object.name, name);
+            const helper = lookupNamespacedHelper(this.#scope.registry, callee.object.name, name);
             if (!helper) throw new ExpressionError(`Unknown helper '${label}'`);
-            return this.callHelper(helper, label, ast.args);
+            return this.#callHelper(helper, label, ast.args);
         }
 
         // Allowlisted method on a string or array value
-        const receiver = this.eval(callee.object);
+        const receiver = this.#eval(callee.object);
         let method: NativeMethod | undefined;
         let target: string | unknown[] | undefined;
         if (typeof receiver === 'string') {
@@ -924,14 +932,14 @@ class Evaluation {
 
         const primitiveArgs: Primitive[] = [];
         for (const argNode of ast.args) {
-            const arg = this.eval(argNode);
+            const arg = this.#eval(argNode);
             if (!isPrimitive(arg)) {
                 throw new ExpressionError(`Method '${name}' only accepts primitive arguments`);
             }
             primitiveArgs.push(arg);
         }
         const call = prepareMethodCall(name, target, primitiveArgs);
-        this.charge(call.cost);
+        this.#charge(call.cost);
         return checkBuiltValue(Reflect.apply(method, target, call.args));
     }
 }

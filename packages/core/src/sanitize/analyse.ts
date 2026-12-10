@@ -12,6 +12,7 @@ import { PEM_BEGIN, PEM_END, armourEnd, isHexDump, isPemBody, openQuoteAt } from
 import { bannerText, closingQuoteAt, delimiterAt } from '../parser/freeText';
 import { LineClaims } from './claims';
 import type { Claim, How } from './claims';
+import { allDigits } from './chars';
 import { KEPT_COMMENT, isDirectiveComment } from './comments';
 import type { Span } from './found';
 import { isBlankAt, openXmlText, tokenValue, withStorageWord, wordBefore, xmlNameBefore } from './line-text';
@@ -188,11 +189,7 @@ export const samePolicy = (a: readonly PolicySpan[], b: readonly PolicySpan[]): 
 };
 
 /** One to `max` digits. */
-const isNumberUpTo = (value: string, max: number): boolean => {
-  if (value.length > max) return false;
-  for (let i = 0; i < value.length; i++) if (value.charCodeAt(i) < 48 || value.charCodeAt(i) > 57) return false;
-  return value !== '';
-};
+const isNumberUpTo = (value: string, max: number): boolean => value.length <= max && allDigits(value);
 
 /** One to three digits. */
 const isSmallNumber = (value: string): boolean => isNumberUpTo(value, 3);
