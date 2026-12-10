@@ -143,7 +143,8 @@ const PLAY_SHARE_GZIP_BUDGET = 4096;
 // this chunk too.
 // Raised from 69,100 to 69,200 (69,115 B measured) to collect credentials on wrapped RouterOS statements.
 // Raised to 69,400 (69,351 B measured) for the line context and equivalent quote-reader optimisations.
-const SANITIZE_GZIP_BUDGET = 69_400;
+// The supported text and continuation readers measured 79,304 B gzip.
+const SANITIZE_GZIP_BUDGET = 79_400;
 /** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
 const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 

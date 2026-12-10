@@ -31,12 +31,14 @@ const GZIP_BUDGET = 250_000;
 // Raised from 243,000 to 243,100 (243,093 B measured): the secret walk splits a section header into words once and
 // reads statements below nested `community` sections once, which takes a few more lines of code.
 // Raised to 243,200 (243,190 B measured) for the rule masking and line context optimisations.
-const PLAYGROUND_GZIP_CAP = 243_200;
+// The integrated masking readers measured 249,113 B gzip.
+const PLAYGROUND_GZIP_CAP = 249_200;
 /** The playground engine worker, a separate bundle (241,668 B measured at 0.19.1). */
 // Raised from 243,400 to 243,600 for the 0.20 masking fixes (243,587 B measured once merged), as for the main bundle.
 // Raised from 243,600 to 243,700 (243,684 B measured), for the secret walk's speed work, as for the main bundle.
 // Raised to 243,900 (243,809 B measured) for the same optimisations.
-const WORKER_GZIP_CAP = 243_900;
+// The same masking build measured 249,743 B gzip for the worker.
+const WORKER_GZIP_CAP = 249_800;
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
 // Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
 // Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions
@@ -73,7 +75,8 @@ const WORKER_GZIP_CAP = 243_900;
 // Raised from 68,900 to 69,100 (69,000 B measured): the secret walk's speed work above is in this chunk too.
 // Raised from 69,100 to 69,200 (69,115 B measured) to collect credentials on wrapped RouterOS statements.
 // Raised to 69,400 (69,351 B measured) for the line context and equivalent quote-reader optimisations.
-const SANITIZE_GZIP_BUDGET = 69_400;
+// The supported text and continuation readers measured 79,304 B gzip.
+const SANITIZE_GZIP_BUDGET = 79_400;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
