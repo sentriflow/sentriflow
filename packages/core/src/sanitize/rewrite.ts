@@ -110,7 +110,7 @@ export class Rewriter {
   /** The output lines, in order. */
   run(): string[] {
     const texts = this.#texts;
-    const { claims, long, configWords, keptCanon, deactivationEnd, xmlCdata } = this.#analysis;
+    const { claims, long, configWords, keptCanon, deactivationEnd, xmlCdata, routerOsPrefixes } = this.#analysis;
     // Rule 6: a collected value is replaced wherever it stands as a whole token, unless it doubles as a configuration word
     const propagate = new Map<string, Collected>();
     const names = new Map<string, string>();
@@ -153,6 +153,8 @@ export class Rewriter {
       if (!long.has(i)) {
         const directiveEnd = deactivationEnd?.(i);
         if (directiveEnd !== undefined) line.protect(0, directiveEnd);
+        const routerOs = routerOsPrefixes?.get(i);
+        if (routerOs) line.protect(routerOs.start, routerOs.end);
         const cdata = xmlCdata?.get(i);
         if (cdata) for (const part of cdata) if (part.kind !== 'tag-attributes') line.protect(part.start, part.end);
         scanPatterns(line, context);

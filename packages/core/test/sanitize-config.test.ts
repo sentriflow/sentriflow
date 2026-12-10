@@ -967,6 +967,208 @@ describe('sanitizeConfig: review round 1', () => {
     }
   });
 
+  test('a URL comment after a split RouterOS password becomes one stable replacement', () => {
+    const lines = [
+      '/user add name=admin password=example-q7v2m9x\\',
+      '  example-z8w5r4k comment="ftp://admin:example-x5r7c9z@host.example.net"',
+    ];
+    for (const eol of ['\n', '\r\n']) {
+      const text = lines.join(eol);
+      for (const vendorId of ['mikrotik-routeros', 'auto']) {
+        for (const keepText of [false, true]) {
+          const options = { vendorId, keepText };
+          const first = sanitizeConfig(text, options);
+          expect(first.text).toBe(['/user add name=admin password=sfsecret-1\\', '  sfsecret-2 sfsecret-3'].join(eol));
+          expect(first.spans).toEqual([
+            { line: 0, start: 30, end: 40, category: 'secret' },
+            { line: 1, start: 2, end: 12, category: 'secret' },
+            { line: 1, start: 13, end: 23, category: 'secret' },
+          ]);
+          expect(first.report.notices).toEqual(vendorId === 'auto' ? ['vendor-unknown'] : []);
+          expectInvariants(text, first, options);
+        }
+      }
+    }
+  });
+
+  test('a RouterOS wrap with unknown vendor keeps its quoted comment covered', () => {
+    const lines = [
+      '/user add name=admin password=example-q7v2m9x \\',
+      '  comment="example-note" xauth-password=example-z8w5r4k \\',
+    ];
+    for (const eol of ['\n', '\r\n']) {
+      const text = lines.join(eol);
+      expect(detectVendorWithConfidence(text).vendor).toBeNull();
+      for (const keepText of [false, true]) {
+        const options = { vendorId: 'auto', keepText };
+        const first = sanitizeConfig(text, options);
+        expect(first.text).toBe(['/user add name=admin password=sfsecret-1 \\', '  sfsecret-2 sfsecret-3 \\'].join(eol));
+        expect(first.spans).toEqual([
+          { line: 0, start: 30, end: 40, category: 'secret' },
+          { line: 1, start: 2, end: 12, category: 'secret' },
+          { line: 1, start: 13, end: 23, category: 'secret' },
+        ]);
+        expect(first.report).toMatchObject({ vendor: null, notices: ['vendor-unknown'] });
+        expectInvariants(text, first, options);
+
+        const explicitOptions = { vendorId: 'mikrotik-routeros', keepText };
+        const explicit = sanitizeConfig(text, explicitOptions);
+        const comment = keepText ? 'example-note' : 'sftext-1';
+        expect(explicit.text).toBe([
+          '/user add name=admin password=sfsecret-1 \\',
+          '  comment="' + comment + '" xauth-password=sfsecret-2 \\',
+        ].join(eol));
+        expectInvariants(text, explicit, explicitOptions);
+      }
+    }
+  });
+
+  test('a second quoted split RouterOS password preserves its opening and closing quotes', () => {
+    const lines = [
+      '/user add name=admin password=example-q7v2m9x\\',
+      '  example-z8w5r4k comment="example-note" xauth-password="example-r3w5p8y\\',
+      '  example-6vq8t2z"',
+    ];
+    for (const eol of ['\n', '\r\n']) {
+      const text = lines.join(eol);
+      for (const vendorId of ['mikrotik-routeros', 'auto']) {
+        for (const keepText of [false, true]) {
+          const options = { vendorId, keepText };
+          const first = sanitizeConfig(text, options);
+          expect(first.text).toBe([
+            '/user add name=admin password=sfsecret-1\\',
+            '  sfsecret-2 sfsecret-3 xauth-password="sfsecret-4\\',
+            '  sfsecret-5"',
+          ].join(eol));
+          expect(first.spans).toEqual([
+            { line: 0, start: 30, end: 40, category: 'secret' },
+            { line: 1, start: 2, end: 12, category: 'secret' },
+            { line: 1, start: 13, end: 23, category: 'secret' },
+            { line: 1, start: 40, end: 50, category: 'secret' },
+            { line: 2, start: 2, end: 12, category: 'secret' },
+          ]);
+          expect(first.report.notices).toEqual(vendorId === 'auto' ? ['vendor-unknown'] : []);
+          expectInvariants(text, first, options);
+        }
+      }
+    }
+  });
+
+  test('RouterOS continuation formatting keeps URL values and matching credential references masked', () => {
+    const probes = [
+      {
+        before: [
+          ':put "example-x5r7c9z"',
+          '/user add name=admin password=example-q7v2m9x\\',
+          '  example-z8w5r4k comment="ftp://admin:example-x5r7c9z@host.example.net"',
+          ':put "example-x5r7c9z"',
+        ],
+        after: [
+          ':put "sfsecret-1"',
+          '/user add name=admin password=sfsecret-2\\',
+          '  sfsecret-3 sfsecret-4',
+          ':put "sfsecret-1"',
+        ],
+      },
+      {
+        before: [
+          ':put "xauth-password"',
+          '/user add name=admin password=xauth-password',
+          '/user add name=admin password=example-q7v2m9x\\',
+          '  example-z8w5r4k comment="example-note" xauth-password="example-r3w5p8y\\',
+          '  example-6vq8t2z"',
+          ':put "xauth-password"',
+        ],
+        after: [
+          ':put "sfsecret-1"',
+          '/user add name=admin password=sfsecret-1',
+          '/user add name=admin password=sfsecret-2\\',
+          '  sfsecret-3 sfsecret-4 xauth-password="sfsecret-5\\',
+          '  sfsecret-6"',
+          ':put "sfsecret-1"',
+        ],
+      },
+    ];
+    for (const { before, after } of probes) {
+      for (const eol of ['\n', '\r\n']) {
+        const text = before.join(eol);
+        for (const vendorId of ['mikrotik-routeros', 'auto']) {
+          for (const keepText of [false, true]) {
+            const options = { vendorId, keepText };
+            const result = sanitizeConfig(text, options);
+            expect(result.text).toBe(after.join(eol));
+            expect(result.spans[0]).toEqual({ line: 0, start: 6, end: 16, category: 'secret' });
+            expect(result.spans.at(-1)).toEqual({ line: after.length - 1, start: 6, end: 16, category: 'secret' });
+            expect(result.report.notices).toEqual(vendorId === 'auto' ? ['vendor-unknown'] : []);
+            expectInvariants(text, result, options);
+          }
+        }
+      }
+    }
+  });
+
+  test('an escaped join on a RouterOS user command keeps the inherited URL masks', () => {
+    const lines = [
+      '/user add name=admin password=example-q7v2m9x' + '\\'.repeat(2),
+      '  example-z8w5r4k comment="ftp://admin:example-x5r7c9z@host.example.net"',
+    ];
+    const head = '/user add name=admin password=sfsecret-1\\';
+    for (const eol of ['\n', '\r\n']) {
+      for (const vendorId of ['mikrotik-routeros', 'auto']) {
+        for (const keepText of [false, true]) {
+          const options = { vendorId, keepText };
+          const first = sanitizeConfig(lines.join(eol), options);
+          expect(first.text).toBe([head, '  sfsecret-2 sfsecret-3sfsecret-4sfsecret-5'].join(eol));
+          const again = sanitizeConfig(first.text, options);
+          expect(again.text).toBe([head, '  sfsecret-2 sfsecret-6'].join(eol));
+          expect(again.spans).toEqual([{ line: 1, start: 13, end: 23, category: 'secret' }]);
+        }
+      }
+    }
+  });
+
+  test('a quoted RouterOS setting keeps the inherited coverage when either join is escaped', () => {
+    for (const [outer, inner] of [[2, 1], [1, 2], [1, 4]] as const) {
+      const lines = [
+        '/user add name=admin password=example-q7v2m9x' + '\\'.repeat(outer),
+        '  example-z8w5r4k comment="example-note" xauth-password="example-r3w5p8y' + '\\'.repeat(inner),
+        '  example-6vq8t2z"',
+      ];
+      for (const eol of ['\n', '\r\n']) {
+        const text = lines.join(eol);
+        for (const vendorId of ['mikrotik-routeros', 'auto']) {
+          for (const keepText of [false, true]) {
+            const options = { vendorId, keepText };
+            const first = sanitizeConfig(text, options);
+            expect(first.text).toBe([
+              '/user add name=admin password=sfsecret-1\\',
+              '  sfsecret-2 sfsecret-3 sfsecret-4\\',
+              '  sfsecret-5"',
+            ].join(eol));
+            expect(first.spans[3]).toEqual({ line: 1, start: 24, end: 34, category: 'secret' });
+            expectInvariants(text, first, options);
+          }
+        }
+      }
+    }
+  });
+
+  test('an odd run of RouterOS backslashes still has an unescaped terminal join', () => {
+    const text = [
+      '/user add name=admin password=example-q7v2m9x' + '\\'.repeat(3),
+      '  example-z8w5r4k comment="example-note" xauth-password="example-r3w5p8y' + '\\'.repeat(3),
+      '  example-6vq8t2z"',
+    ].join('\r\n');
+    const options = { vendorId: 'mikrotik-routeros', keepText: true };
+    const first = sanitizeConfig(text, options);
+    expect(first.text).toBe([
+      '/user add name=admin password=sfsecret-1\\',
+      '  sfsecret-2 sfsecret-3 xauth-password="sfsecret-4\\',
+      '  sfsecret-5"',
+    ].join('\r\n'));
+    expectInvariants(text, first, options);
+  });
+
   test('13: a bare CR ends a line and stays', () => {
     const text = 'hostname a-b-c\renable password Hunter2xyz\r\nusername carl9 secret Zzz99zzz\rinterface Gi0/0\r description to Jane\r';
     const r = ios(text);
