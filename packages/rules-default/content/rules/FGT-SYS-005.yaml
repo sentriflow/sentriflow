@@ -1,2 +1,17 @@
 title: "Admin lockout threshold should be 5 or less and strong crypto enabled"
-topic: password-complexity
+checks: |
+  Checks `set admin-lockout-threshold` and `set strong-crypto` in each `config system global` block. SentriFlow reports an `error` on the block header if the threshold exceeds five failed attempts or cannot be read as an integer. The strong crypto setting also triggers an `error` unless its value matches `enable`, `enabled`, `yes`, `true`, `on` or `1` after trimming and ignoring case.
+
+  For each setting the rule reads the first direct `set` line with a value. It parses a leading base-ten integer for the threshold and can accept trailing characters. For settings without a valued line, the rule uses the FortiOS defaults of three attempts for the threshold and `enable` for strong crypto. The rule produces results only for matching blocks.
+
+  `FGT-MGMT-005` checks lockout duration. `FGT-MGMT-004` checks the password policy.
+why: |
+  A lower retry threshold gives someone guessing an administrator password fewer chances before a lockout can start. Enabling `strong-crypto` restricts HTTPS, SSH, TLS and SSL functions to strong ciphers and message digests.
+sources:
+  - title: "FortiOS 7.6.6 administration guide for administrator retries and lockout"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/631730/setting-the-administrator-password-retries-and-lockout-time
+  - title: "FortiOS 7.6.6 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/339914554/config-system-global
+  - title: "FortiOS 7.6.0 best practices for hardening"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/555436
+topic: login-lockout

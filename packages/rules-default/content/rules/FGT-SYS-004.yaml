@@ -1,2 +1,13 @@
-title: "Admin timeout should be configured"
+title: "Admin idle timeout should be at most 30 minutes"
+checks: |
+  Checks each `config system global` block for `set admintimeout`. SentriFlow reports a `warning` on the block header if it cannot read an integer or the number exceeds 30 minutes. Without a valued `set admintimeout` line, the FortiOS default of five minutes passes.
+
+  The rule reads the first direct `set admintimeout` line with a value. It parses a leading base-ten integer and can accept trailing characters. It produces results only for matching blocks.
+why: |
+  A shorter idle timeout closes an inactive administrator session sooner, reducing the time it stays open after the administrator steps away. Fortinet recommends an idle timeout of less than ten minutes where possible.
+sources:
+  - title: "FortiOS 7.6.6 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/339914554/config-system-global
+  - title: "FortiOS 7.6.0 best practices for administrative settings"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/103945/administrative-settings
 topic: session-timeout
