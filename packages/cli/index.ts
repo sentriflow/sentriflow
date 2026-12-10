@@ -125,9 +125,10 @@ let undetectedVendorFiles = 0;
 function autoDetectVendor(
   content: string,
   label: string,
-  quiet: boolean
+  quiet: boolean,
+  explainVendor = false,
 ): { vendor: VendorSchema | null; reason: string } {
-  const detected = detectVendorForFile(content, label, quiet);
+  const detected = detectVendorForFile(content, label, quiet, explainVendor);
   if (!detected.vendor) undetectedVendorFiles++;
   return detected;
 }
@@ -316,6 +317,7 @@ program
     `Vendor type (${getAvailableVendors().join(', ')}, auto). With auto, files whose vendor cannot be detected are skipped (exit code 2)`,
     'auto'
   )
+  .option('--explain-vendor', 'Show vendor auto-detection evidence on stderr')
   .option('--list-vendors', 'List all supported vendors and exit')
   .option('-D, --directory <path>', 'Scan all config files in a directory')
   .option(
@@ -593,6 +595,7 @@ program
           mode,
           vendor: options.vendor,
           quiet: !!options.quiet,
+          ...(options.explainVendor && { explainVendor: true }),
           filterSpecialIps,
           allowedBaseDirs,
           ...(options.format === 'sarif' && {
@@ -786,7 +789,7 @@ program
               let vendor: VendorSchema | null;
               let skipReason = '';
               if (options.vendor === 'auto') {
-                const detected = autoDetectVendor(content, filePath, !!options.quiet);
+                const detected = autoDetectVendor(content, filePath, !!options.quiet, !!options.explainVendor);
                 vendor = detected.vendor;
                 skipReason = detected.reason;
               } else {
@@ -943,7 +946,7 @@ program
         // Resolve vendor (FR-018: auto-detect unless --vendor specified)
         let vendor: VendorSchema;
         if (options.vendor === 'auto') {
-          const detected = autoDetectVendor(content, '<stdin>', !!options.quiet);
+          const detected = autoDetectVendor(content, '<stdin>', !!options.quiet, !!options.explainVendor);
           if (!detected.vendor) {
             if (!options.ast) {
               if (options.format === 'sarif') {
@@ -1181,7 +1184,7 @@ program
       // Resolve vendor BEFORE rule resolution (so vendor filter is applied)
       let vendor: VendorSchema;
       if (options.vendor === 'auto') {
-        const detected = autoDetectVendor(content, file, !!options.quiet);
+        const detected = autoDetectVendor(content, file, !!options.quiet, !!options.explainVendor);
         if (!detected.vendor) {
           if (!options.ast) {
             if (options.format === 'sarif') {

@@ -187,6 +187,32 @@ describe('--jobs 4 output is byte-identical to --jobs 1', () => {
   }, 60_000);
 });
 
+test('--explain-vendor preserves directory output and explanation order with four workers', () => {
+  const dir = join(root, 'vendor-explanations');
+  mkdirSync(join(dir, 'cfg'), { recursive: true });
+  const inputs = [
+    ['a-conflicting.cfg', 'frr version 9.1\r\n/interface ethernet\r\n'],
+    ['b-low.cfg', 'hostname example\n'],
+    ['c-vyos.cfg', 'set interfaces ethernet eth0 address dhcp\n'],
+    ['d-junos.cfg', 'set system host-name example\nset version 23.4R1\n'],
+    ['z-unknown.cfg', 'ordinary text\n'],
+  ] as const;
+  for (const [name, content] of inputs) writeFileSync(join(dir, 'cfg', name), content);
+  const args = ['-D', 'cfg', '--no-config', '--quiet', '-f', 'json'];
+  const ordinary = run(dir, [...args, '--jobs', '1']);
+  expect(ordinary.code).toBe(2);
+  expect(scanned(ordinary)).toBe(inputs.length);
+
+  const explained = expectSameRuns(dir, [...args, '--explain-vendor']);
+  expect(explained.code).toBe(ordinary.code);
+  expect(explained.stdout).toBe(ordinary.stdout);
+  expect(explained.stderr).not.toContain('parallel scanning is unavailable');
+  const files = [...explained.stderr.matchAll(/^Vendor detection for (.+\.cfg): /gm)]
+    .map((match) => match[1]?.split(/[/\\]/).at(-1));
+  expect(files).toEqual(inputs.map(([name]) => name));
+  expect(explained.stderr).toContain('Advisory runner-up: MikroTik RouterOS (mikrotik-routeros)');
+}, 60_000);
+
 describe('workers load the same rule sources as the main process', () => {
   const dir = makeProject('sources');
   const threadLog = join(dir, 'threads.log');

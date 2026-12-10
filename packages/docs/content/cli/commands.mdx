@@ -134,6 +134,7 @@ SentriFlow supports multiple network equipment vendors with vendor-specific pars
 | Option | Description | Default |
 |--------|-------------|---------|
 | `-v, --vendor <vendor>` | Specify vendor type | `auto` |
+| `--explain-vendor` | Show vendor auto-detection evidence on stderr | `false` |
 | `--list-vendors` | List all supported vendors and exit | - |
 
 ### Supported Vendors
@@ -190,6 +191,17 @@ notification. Pass `--vendor <vendor>` to scan it explicitly.
 A Dell OS9 file is recognised by a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>`
 line; other OS9 text is still read as Cisco IOS. Pass `-v cisco-ios` to check an OS9 file
 with the Cisco IOS rules, as earlier releases did.
+
+### Explain Auto-Detection
+
+Use `--explain-vendor` to see the selected vendor, any advisory runner-up,
+and the evidence markers with one-based source line numbers. The explanation
+goes to stderr even with `--quiet`, alongside the scan results on stdout.
+The option applies when the vendor is set to `auto`.
+
+```bash
+sentriflow --explain-vendor --quiet router.conf
+```
 
 ### Explicit Vendor
 
