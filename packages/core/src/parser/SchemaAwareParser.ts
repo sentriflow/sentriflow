@@ -559,7 +559,7 @@ export class SchemaAwareParser {
     const blockStarterDepth =
       source === 'set'
         ? this.getBlockStarterDepth(contentLine)
-        : (this.blockStarterDepthsUnder(contentLine, parent)[0] ?? -1);
+        : (this.blockDepths(contentLine, parent)[0] ?? -1);
     const isSection = statement.block || blockStarterDepth >= 0;
     const originalLine =
       source === 'flat'
@@ -680,7 +680,7 @@ export class SchemaAwareParser {
         const contentLine =
           token.kind === 'statement' && token.terminated ? `${token.text};` : token.text;
         const blockStarterDepth =
-          this.blockStarterDepthsUnder(contentLine, currentParent ?? undefined)[0] ?? -1;
+          this.blockDepths(contentLine, currentParent ?? undefined)[0] ?? -1;
         const isSection = opensBlock || blockStarterDepth >= 0;
         const nodeType: NodeType = isSection ? 'section' : 'command';
 
@@ -775,10 +775,9 @@ export class SchemaAwareParser {
     // blank line, a comment line, an unindented line that opens a block, or a
     // line that starts with a lowercase letter, as configuration statements do
     const endsText = (j: number): boolean => {
-      const sanitized = sanitizeText(lines[j] ?? '');
+      const sanitized = configText(this.vendor, lines[j] ?? '');
       return (
-        sanitized.length === 0 ||
-        isCommentLine(this.vendor, sanitized) ||
+        sanitized === undefined ||
         /^\s*[a-z]/.test(sanitized) ||
         (!/^\s/.test(rawLines[j] ?? '') && this.getBlockStarterDepth(sanitized) >= 0)
       );
@@ -908,76 +907,29 @@ export class SchemaAwareParser {
     };
 
     for (const currentLine of lineContexts) {
-      // SEC-FIX: Context-aware block starter override (CUMULUS_FIX.md)
-      // If a depth-0 pattern matches but the line is indented AND we're inside
-      // an iface/auto block, treat it as a child command, not a new block.
-      // This fixes the issue where "vrf mgmt" inside "iface eth0" was incorrectly
-      // parsed as a new top-level section instead of a child command.
       let blockStarterDepth = currentLine.blockStarterDepth;
       let isBlockStarter = blockStarterDepth >= 0;
-
-      // Block starters scoped to some parents are commands elsewhere, and only
-      // the definitions allowed under the enclosing section give the depth
-      let allowedDepths: number[] = [];
       if (isBlockStarter && currentLine.indent > 0) {
-        allowedDepths = this.blockStarterDepthsUnder(
-          currentLine.sanitized,
-          enclosingSection(parentStack, currentLine.indent)
-        );
-        const firstAllowed = allowedDepths[0];
-        if (firstAllowed === undefined) {
+        // Resolve scoped starters against the enclosing section only once.
+        const parent = parentStack.findLast((node) => node.type === 'section' && node.indent < currentLine.indent);
+        const depths = [...new Set(this.blockDepths(currentLine.sanitized, parent))];
+        const first = depths[0];
+        if (first === undefined || (first === 0 && parent && /^(?:iface|auto)(?:\s|$)/.test(parent.id))) {
+          // Under Cumulus iface/auto, a top-level pattern is a command.
           isBlockStarter = false;
           blockStarterDepth = -1;
         } else {
-          blockStarterDepth = firstAllowed;
-        }
-      }
-
-      if (isBlockStarter && currentLine.indent > 0) {
-        // The section the line is indented under, not a sibling block before it
-        const sectionParent = enclosingSection(parentStack, currentLine.indent);
-
-        if (sectionParent) {
-          const parentType = sectionParent.id.split(/\s+/)[0];
-
-          // For iface/auto blocks specifically, depth-0 patterns should be commands
-          // This must be checked FIRST before multi-depth logic
-          if (
-            (parentType === 'iface' || parentType === 'auto') &&
-            blockStarterDepth === 0
-          ) {
-            // Override: treat as child command, not new block
-            isBlockStarter = false;
-            blockStarterDepth = -1;
-          } else {
-            if (currentLine.indent > sectionParent.indent) {
-              const uniqueDepths = [...new Set(allowedDepths)];
-              const parentDepth = sectionParent.blockDepth ?? 0;
-              const expectedChildDepth = parentDepth + 1;
-
-              if (uniqueDepths.length > 1) {
-                if (uniqueDepths.includes(expectedChildDepth)) {
-                  blockStarterDepth = expectedChildDepth;
-                } else {
-                  const deeperDepth = Math.min(
-                    ...uniqueDepths.filter((depth) => depth > parentDepth)
-                  );
-                  if (Number.isFinite(deeperDepth)) {
-                    blockStarterDepth = deeperDepth;
-                  } else {
-                    // Deeper than every defined depth (FortiOS `config` table in
-                    // a table inside an `edit`): a child of the section it is
-                    // indented under, not a new top-level block
-                    blockStarterDepth = expectedChildDepth;
-                  }
-                }
-              } else if (
-                sectionParent.blockDepth !== undefined &&
-                blockStarterDepth <= parentDepth
-              ) {
-                // Support nested Fortinet config/edit tables by forcing child depth
-                blockStarterDepth = expectedChildDepth;
-              }
+          blockStarterDepth = first;
+          if (parent) {
+            const parentDepth = parent.blockDepth ?? 0;
+            const expected = parentDepth + 1;
+            // Pick the nearest allowed child depth. Nested FortiOS tables
+            // can go deeper than every defined depth.
+            if (depths.length > 1) {
+              const deeper = Math.min(...depths.filter((depth) => depth > parentDepth));
+              blockStarterDepth = depths.includes(expected) || !Number.isFinite(deeper) ? expected : deeper;
+            } else if (parent.blockDepth !== undefined && first <= parentDepth) {
+              blockStarterDepth = expected;
             }
           }
         }
@@ -989,7 +941,7 @@ export class SchemaAwareParser {
       // Only applies when the SAME pattern (identical regex) is defined at multiple depths.
       if (isBlockStarter && currentLine.indent === 0) {
         const multiDepthsForSamePattern =
-          this.getMultiDepthsForSamePattern(currentLine.sanitized);
+          this.blockDepths(currentLine.sanitized, undefined, true);
 
         if (multiDepthsForSamePattern.length > 1) {
           // Cache block type extraction (first word) for sibling detection
@@ -1161,7 +1113,7 @@ export class SchemaAwareParser {
       }
 
       const isSection =
-        line.blockStarterDepth >= 0 && this.blockStarterDepthsUnder(line.sanitized, parent).length > 0;
+        line.blockStarterDepth >= 0 && this.blockDepths(line.sanitized, parent).length > 0;
       const node = this.createConfigNode(
         line,
         isSection ? 'section' : 'command',
@@ -1191,11 +1143,6 @@ export class SchemaAwareParser {
     return this.vendor.blockStarters[this.blockStarterIndex(sanitizedLine)]?.depth ?? -1;
   }
 
-  /** Indexes of the block starter definitions that can match a line, ascending (BlockStarterIndex). */
-  private starterCandidates(sanitizedLine: string): readonly number[] {
-    return (this.starters ??= BlockStarterIndex.of(this.vendor)).candidates(sanitizedLine);
-  }
-
   /** Index of the first block starter definition matching a line, or -1 (blockKindOf). */
   private blockStarterIndex(sanitizedLine: string): number {
     return blockKindOf(this.vendor, sanitizedLine, (this.starters ??= BlockStarterIndex.of(this.vendor)));
@@ -1209,62 +1156,29 @@ export class SchemaAwareParser {
   }
 
   /**
-   * Depths, in definition order, of the block starter definitions that match
-   * a line and open a block under `parent` (the section it is indented under;
-   * undefined at the top level): those not scoped by `parents` or allowing
-   * that parent (see BlockStarterDef.parents). Empty when the line is an
-   * ordinary command there.
+   * Depths in definition order. Indentation allows only definitions
+   * permitted under this parent. For a flat block, only repeated identical
+   * patterns establish alternative depths, and the first such pattern wins.
+   * Two overlapping patterns (e.g. vrf definition vs vrf) do not count.
    */
-  private blockStarterDepthsUnder(sanitizedLine: string, parent: ConfigNode | undefined): number[] {
+  private blockDepths(text: string, parent: ConfigNode | undefined, repeatedOnly = false): number[] {
     const depths: number[] = [];
-    const defs = this.vendor.blockStarters;
-    for (const i of this.starterCandidates(sanitizedLine)) {
-      const def = defs[i];
-      if (!def?.pattern.test(sanitizedLine)) continue;
-      if (!parent || !def.parents || def.parents.some((re) => re.test(parent.id))) {
+    const repeated = repeatedOnly && new Map<string, number[]>();
+    const index = this.starters ??= BlockStarterIndex.of(this.vendor);
+    for (const i of index.candidates(text)) {
+      const def = this.vendor.blockStarters[i];
+      if (!def?.pattern.test(text)) continue;
+      if (repeated) {
+        const key = `${def.pattern.source}|${def.pattern.flags}`;
+        const matches = repeated.get(key);
+        if (matches) matches.push(def.depth);
+        else repeated.set(key, [def.depth]);
+      } else if (!parent || !def.parents || def.parents.some((re) => re.test(parent.id))) {
         depths.push(def.depth);
       }
     }
+    if (repeated) for (const matches of repeated.values()) if (matches.length > 1) return matches;
     return depths;
-  }
-
-  /**
-   * Returns depths only for patterns where the SAME regex pattern is defined
-   * at multiple depth levels. This is used for flat config parsing where we need
-   * to detect intentional multi-depth patterns (like address-family at depth 1 AND 2)
-   * vs accidental overlaps (like vrf definition matching both vrf\s+definition and vrf\s+\S+).
-   *
-   * Example: address-family\s+\S+ at depth 1 AND depth 2 → returns [1, 2]
-   * Example: vrf definition X matching vrf\s+definition (depth 0) AND vrf\s+\S+ (depth 2) → returns []
-   */
-  private getMultiDepthsForSamePattern(sanitizedLine: string): number[] {
-    const patternToDepths = new Map<string, number[]>();
-
-    const defs = this.vendor.blockStarters;
-    for (const i of this.starterCandidates(sanitizedLine)) {
-      const def = defs[i];
-      if (def?.pattern.test(sanitizedLine)) {
-        // Include regex flags in key to properly distinguish patterns
-        // e.g., /pattern/i and /pattern/ are different patterns
-        const key = `${def.pattern.source}|${def.pattern.flags}`;
-        if (!patternToDepths.has(key)) {
-          patternToDepths.set(key, []);
-        }
-        patternToDepths.get(key)!.push(def.depth);
-      }
-    }
-
-    // Return depths for the FIRST pattern that appears at multiple depths.
-    // This enables multi-depth nesting (e.g., address-family at depth 1 AND 2).
-    // Note: If multiple different patterns have multi-depth definitions, only
-    // the first one found is returned. This is sufficient for current use cases
-    // where we just need to know IF multi-depth nesting applies.
-    for (const depths of patternToDepths.values()) {
-      if (depths.length > 1) {
-        return depths;
-      }
-    }
-    return [];
   }
 
   /**
@@ -1303,23 +1217,34 @@ export class SchemaAwareParser {
     const processedNodes: ConfigNode[] = [];
     let currentVirtualRoot: ConfigNode | null = null;
 
+    // A bare EOS serving command belongs to the adjacent interface.
+    // Keep the header if anything follows it, since filtered excerpts
+    // may still need that lexical context to mask later statements.
+    const last = nodes.at(-1);
+    const port = nodes.at(-2);
+    if (
+      this.vendor.id === 'arista-eos' && last && !last.indent && !last.children.length &&
+      /^ntp serve$/i.test(last.id) && port && !port.indent && /^interface /i.test(port.id) &&
+      port.loc.endLine + 1 === last.loc.startLine
+    ) {
+      last.type = 'command';
+      last.placedBy = 'schema';
+      delete last.blockDepth;
+      port.children.push(last);
+      nodes.pop();
+    }
+
     for (const node of nodes) {
       if (node.type === 'command') {
         if (!currentVirtualRoot) {
-          currentVirtualRoot = {
-            id: `virtual_root_line_${node.loc.startLine}`,
-            type: 'virtual_root',
-            rawText: 'virtual_root',
-            params: ['virtual_root'],
-            words: lexLine('virtual_root').words,
-            children: [],
-            source: this.options.source,
-            loc: {
-              startLine: node.loc.startLine,
-              endLine: node.loc.endLine,
-            },
+          currentVirtualRoot = this.createConfigNode({
+            original: 'virtual_root',
+            lexed: lexLine('virtual_root'),
+            lineNumber: node.loc.startLine,
+            endLineNumber: node.loc.endLine,
             indent: 0,
-          };
+          }, 'virtual_root');
+          currentVirtualRoot.id = `virtual_root_line_${node.loc.startLine}`;
           processedNodes.push(currentVirtualRoot);
         }
         currentVirtualRoot!.children.push(node);
@@ -1334,17 +1259,6 @@ export class SchemaAwareParser {
     }
     return processedNodes;
   }
-}
-
-/**
- * The innermost open section that a line at `indent` is indented under.
- */
-function enclosingSection(parentStack: readonly ConfigNode[], indent: number): ConfigNode | undefined {
-  for (let i = parentStack.length - 1; i >= 0; i--) {
-    const node = parentStack[i];
-    if (node?.type === 'section' && node.indent < indent) return node;
-  }
-  return undefined;
 }
 
 /**
@@ -1472,8 +1386,8 @@ function scanSetCommands(
     const originalLine = lines[i];
     if (!originalLine) continue;
 
-    let sanitizedLine = sanitizeText(originalLine);
-    if (sanitizedLine.length === 0 || isCommentLine(vendor, sanitizedLine)) continue;
+    let sanitizedLine = configText(vendor, originalLine);
+    if (sanitizedLine === undefined) continue;
 
     if (shortened.has(i)) longLines.push(i);
     total++;

@@ -52,6 +52,98 @@ describe('Arista NTP settings', () => {
     }
   });
 
+  test('a flat interface owns an adjacent bare serving command at the end of input', () => {
+    for (const command of ['ntp serve', 'NTP\tSERVE']) {
+      for (const after of [[], ['!'], [''], ['! note', '!']]) {
+        const text = ['interface Vlan25', command, ...after].join('\r\n');
+        const doc = parsedDocument(eos, text);
+        const [port, serve] = doc.statements();
+        if (!port || !serve) throw new Error('missing serving command');
+        expect(port.children).toEqual([serve]);
+        expect(serve.type).toBe('command');
+        expect(serve.blockDepth).toBeUndefined();
+        expect(serve.placedBy).toBe('schema');
+        expect(doc.parentOf(serve)).toBe(port);
+        expect(doc.lineTable()?.statementAt(1)).toBe(serve);
+      }
+    }
+  });
+
+  test('a flat serving header keeps its group when it has children or no adjacent interface', () => {
+    for (const gap of [[], ['!'], ['exit'], ['shutdown'], ['description example-port'], ['  shutdown']]) {
+      const text = ['interface Vlan25', ...gap, 'ntp serve', 'ip ospf authentication-key ' + marker].join('\n');
+      const doc = parsedDocument(eos, text);
+      const serve = doc.byFirstWord('ntp')[0];
+      if (!serve) throw new Error('missing serving header');
+      expect(serve.type).toBe('section');
+      if (gap.length === 0) expect(serve.children[0]?.id).toContain(marker);
+    }
+  });
+
+  test('a bare serving command needs an adjacent interface and a clear end', () => {
+    for (const gap of ['', '!', '! example comment', 'exit', 'shutdown', '  shutdown']) {
+      const text = ['interface Vlan25', gap, 'ntp serve'].join('\n');
+      expect(parsedDocument(eos, text).byFirstWord('ntp')[0]?.type).toBe('section');
+    }
+    const mixed = ['router bgp 64512', '  router-id 192.0.2.1', 'interface Vlan25', 'ntp serve', 'shutdown'];
+    expect(parsedDocument(eos, mixed.join('\n')).byFirstWord('ntp')[0]?.type).toBe('section');
+  });
+
+  test('a later virtual root still masks listed keys in filtered copies', () => {
+    const text = ['interface Vlan25', 'ntp serve', 'ntp serve all', 'hostname example-leaf',
+      'ip ospf authentication-key ' + marker].join('\r\n');
+    const roots = new SchemaAwareParser({ vendor, startLine: 23 }).parse(text);
+    for (const source of [text, undefined]) {
+      for (const filtered of [false, true]) {
+        const copy = structuredClone(roots).filter((node) => !filtered || node.id !== 'interface Vlan25');
+        const doc = ConfigDocument.from({ roots: copy, text: source, startLine: 23 });
+        const host = doc.byFirstWord('hostname')[0];
+        const listed = doc.byFirstWord('ip')[0];
+        const anchor = host && doc.parentOf(host);
+        if (!host || !listed || !anchor) throw new Error('missing loose statements');
+        expect(anchor.type).toBe('virtual_root');
+        const result = SecretIndex.of(doc).maskResult({
+          ruleId: 'T-SERVE', passed: false, level: 'warning', nodeId: host.id, loc: host.loc,
+          message: 'Review example-leaf', remediation: 'Replace ' + listed.id,
+        }, anchor);
+        expect(result.remediation).toContain('ip ospf authentication-key');
+        expect(result.remediation).not.toContain(marker);
+        expect(result.message).toBe('Review example-leaf');
+      }
+    }
+  });
+
+  test('clipping all interfaces from an excerpt preserves masking after a serving header', () => {
+    for (const end of [['exit'], ['end'], ['interface Vlan26', 'exit']]) {
+      const lines = ['interface Vlan25', 'ntp serve', ...end, 'password AAA ' + marker];
+      const roots = new SchemaAwareParser({ vendor }).parse(lines.join('\n'));
+      const copy = roots.filter((node) => !node.id.startsWith('interface '));
+      const first = copy[0]?.loc.startLine;
+      if (first === undefined) throw new Error('missing excerpt');
+      for (const text of [lines.slice(first).join('\n'), undefined]) {
+        const doc = ConfigDocument.from({ roots: structuredClone(copy), startLine: first, text });
+        const password = doc.byFirstWord('password')[0];
+        if (!password) throw new Error('missing password statement');
+        const index = SecretIndex.of(doc);
+        expect(index.maskedId(password)).not.toContain(marker);
+        if (text) expect(index.maskedLine(password.loc.startLine)).not.toContain(marker);
+        expect(doc.firstStatement()?.id).toBe('ntp serve');
+      }
+    }
+  });
+
+  test('editing an adjacent bare serving command or its boundary agrees with a full parse', () => {
+    const lines = ['router bgp 64512', 'interface Vlan25', 'ntp serve', '!'];
+    const parser = new IncrementalParser({ vendor });
+    parser.parseDocument('example', lines.join('\n'), 1);
+    const edits = [lines.with(3, 'shutdown'), lines, [...lines, 'interface Vlan7'], lines,
+      lines.with(1, '!'), lines, lines.with(2, 'ntp serve all')];
+    for (const [i, edit] of edits.entries()) {
+      const text = edit.join('\n');
+      expect(parser.parseDocument('example', text, i + 2).roots).toEqual(parsedDocument(eos, text).roots);
+    }
+  });
+
   test('a serving profile is global after an explicit boundary or outside an interface', () => {
     for (const prefix of [[], ['ntp serve all'], ['interface Vlan25', '  shutdown'], ['interface Vlan25', '!'],
       ['interface Vlan25', 'exit'], ['interface Vlan25', 'ntp serve', '!']]) {

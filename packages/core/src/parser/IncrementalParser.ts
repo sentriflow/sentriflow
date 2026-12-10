@@ -469,11 +469,13 @@ export class IncrementalParser {
     const sectionParser = new SchemaAwareParser({ startLine: sliceStart, vendor });
     const reparsed = sectionParser.parse(sliceLines.join('\n'));
 
-    // A slice can start on a serving profile, hiding the preceding
-    // statement that determined whether it was global or per interface.
+    // A slice may leave out the interface before a serving command
+    // or the boundary that ended it.
     if (vendor.id === 'arista-eos') {
-      const profile = (root: ConfigNode): boolean => /^ntp serve ssl profile (?:[^\s"']+|(["'])[^\s"'\\][^"'\\]*\1)$/i.test(root.id);
-      if (oldAst.some(profile) || reparsed.some(profile)) return 'not_self_contained';
+      const serving = (root: ConfigNode): boolean =>
+        /^ntp serve(?: ssl profile (?:[^\s"']+|(["'])[^\s"'\\][^"'\\]*\1))?$/i.test(root.id) ||
+        (root.type === 'section' && /^ntp serve$/i.test(root.children[0]?.id ?? ''));
+      if (oldAst.some(serving) || reparsed.some(serving)) return 'not_self_contained';
     }
 
     // A warning (unbalanced braces, unterminated banner) means the lines are
