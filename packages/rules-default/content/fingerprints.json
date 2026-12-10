@@ -431,6 +431,18 @@
     "source": "00d40acb0b47090718b3729064ca50438798e7729e2695ceea424816f8d59f64",
     "behaviour": "046efca5b1620806697e5e1d46b4f3d7a8341c4aa6e3cba49381fc17787ab8a5"
   },
+  "FGT-MGMT-005": {
+    "source": "250b938973ece0d5bb5dd2f28acd58e83bbb6f78cd8c914282fc22fa1b9da3a3",
+    "behaviour": "a3af78800f6d6af92f6d6842868363533099e7bfaf3bbb7d41e709a5497b53e4"
+  },
+  "FGT-SYS-004": {
+    "source": "f7d8b699e369bc8b712355023da61cf642985f9e247edb062c7ff7ed01f4aad2",
+    "behaviour": "575bae2846204d70ed5601cd2789e38822197fe3b044a0f850c3eb5af0dc6a23"
+  },
+  "FGT-SYS-005": {
+    "source": "940b26f530c1cfdc2469755a65ad4cac74883191e98402598e7d58babf1940bc",
+    "behaviour": "1ddd7cfada3423bdac532796046f4a3b853cd192ffb738bfe6cd4edd0571ff8e"
+  },
   "HUAWEI-AAA-001": {
     "source": "c8e0a9d3426d9ef512d479e406da18021407a3dc53bb9bb19e6e9d5da7ec8c71",
     "behaviour": "c0b0754f4ddda21208e37ee3ba37ad94f80e8313bd4479fd6213983bd2052f52"
