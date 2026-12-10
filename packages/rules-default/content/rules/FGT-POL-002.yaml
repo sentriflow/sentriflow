@@ -1,2 +1,16 @@
 title: "Accept policies should have UTM/security profiles attached"
+checks: |
+  Checks direct `edit` entries in `config firewall policy` that specify `set action accept`. SentriFlow skips entries with `set status disable` and includes accept entries with no `status` setting.
+
+  For each selected entry, the rule reads `av-profile`, `webfilter-profile`, `ips-sensor`, `application-list`, `dnsfilter-profile`, `emailfilter-profile` and `dlp-sensor`. It reports an `error` at the entry header when every one of these fields is empty or missing. Settings such as `utm-status`, `profile-group` and `ssl-ssh-profile` are outside the check, as are profile definitions and whether inspection is active.
+why: |
+  An antivirus profile lets FortiGate scan files in traffic that a firewall policy allows. Depending on the profile settings, FortiGate can block malicious files or allow the traffic and log the detection.
+sources:
+  - title: "FortiOS 7.6.6 administration guide on configuring an antivirus profile"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/922423/configuring-an-antivirus-profile
+  - title: "FortiOS 7.6.6 CLI reference for config firewall policy"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/333889629/config-firewall-policy
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/922423/configuring-an-antivirus-profile
+  date: 2026-12-10
 topic: security-profiles

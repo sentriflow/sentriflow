@@ -443,6 +443,22 @@
     "source": "250b938973ece0d5bb5dd2f28acd58e83bbb6f78cd8c914282fc22fa1b9da3a3",
     "behaviour": "a3af78800f6d6af92f6d6842868363533099e7bfaf3bbb7d41e709a5497b53e4"
   },
+  "FGT-MGMT-009": {
+    "source": "bd95fc9dd1538b4e5cdf390079319ba1751ca54a97a3bacf143d976717a3f349",
+    "behaviour": "91412dfc8e37adbbadc1ac3eba9bbb226a171c3d5148e7a363ba18a2957a0e85"
+  },
+  "FGT-MGMT-009B": {
+    "source": "730a3ec769e71b18685f85a4e8733c345efdd8c2762cb6d8799ea5558aa27e3c",
+    "behaviour": "27c7a61970378054cce1cd55c4ecfbb5bd07fe0c50a668261db6e00802b855a3"
+  },
+  "FGT-POL-002": {
+    "source": "7c697d75f1a2b943ddd27913e2f73a4c4cf218c80950fa2d820345fcadd07c5a",
+    "behaviour": "18080318f2f983376c55e8bfad487284cdff94fb38cb278f24ddecf53ac19610"
+  },
+  "FGT-POL-006": {
+    "source": "d23ccc8f0c32ce573e372f368525ad84a3dfa031a1599b0e2e8a260d9a76fa64",
+    "behaviour": "e301387210f6a6900473548f3dc9d7838bbd26f87b9170d8c7893b5b8723afa4"
+  },
   "FGT-SYS-004": {
     "source": "f7d8b699e369bc8b712355023da61cf642985f9e247edb062c7ff7ed01f4aad2",
     "behaviour": "575bae2846204d70ed5601cd2789e38822197fe3b044a0f850c3eb5af0dc6a23"
