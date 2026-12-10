@@ -1,1 +1,14 @@
 title: "Private data encryption should be enabled"
+checks: |
+  Checks `set private-data-encryption` in each `config system global` block, including blocks under `config global`. The block passes when SentriFlow reads `enable`, `enabled`, `yes`, `true`, `on` or `1` after trimming and ignoring case. All other values, including unrecognized ones, produce a `warning` at the block header.
+
+  The rule reads the first direct `set private-data-encryption` line with a value. When no such line is present, it uses the FortiOS default of `disable` and reports the same warning. It produces results only for matching blocks.
+why: |
+  By default, FortiOS encrypts stored secrets, including some passwords and certificate private keys, with a predefined key. Enabling `private-data-encryption` lets FortiOS protect those secrets with a custom key. FortiOS 7.6.0 asks the administrator to enter the key. Starting in FortiOS 7.6.1, the device generates a random password for the encryption key.
+sources:
+  - title: "FortiOS 7.6.0 hardening guide on secure password storage"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/555436/hardening
+  - title: "FortiOS 7.6.6 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/339914554/config-system-global
+  - title: "FortiOS 7.6.1 change to private data encryption key generation"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/new-features/723457/use-per-fortigate-generated-random-password-for-private-data-encryption-7-6-1
