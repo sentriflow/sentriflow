@@ -1,3 +1,16 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
 title: "Admin lockout duration must be at least 60 seconds"
+checks: |
+  Checks each `config system global` block for `set admin-lockout-duration`. SentriFlow reports an `error` on the block header if it cannot read an integer or the number is below 60 seconds. Without a valued `set admin-lockout-duration` line, the FortiOS default of 60 seconds passes.
+
+  The rule reads the first direct `set admin-lockout-duration` line with a value. It parses a leading base-ten integer and can accept trailing characters. It produces results only for matching blocks. `FGT-SYS-005` checks the retry threshold.
+why: |
+  FortiOS triggers an administrator lockout when the failed attempt that reaches the retry limit comes less than the configured lockout duration after the first failure. Once the lockout starts, the wait before another login attempt slows repeated password guessing.
+sources:
+  - title: "FortiOS 7.6.6 administration guide for administrator retries and lockout"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/631730/setting-the-administrator-password-retries-and-lockout-time
+  - title: "FortiOS 7.6.6 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/339914554/config-system-global
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/631730/setting-the-administrator-password-retries-and-lockout-time
+  date: 2026-12-10
+topic: login-lockout
