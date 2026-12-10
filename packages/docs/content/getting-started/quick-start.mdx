@@ -198,7 +198,7 @@ SentriFlow outputs results in JSON format by default. Each result contains:
 
 ### Generate SARIF Output (Optional)
 
-For CI/CD integration with GitHub Advanced Security, GitLab SAST, or Azure DevOps:
+To share results with a tool that reads SARIF, generate a SARIF report.
 
 ```bash
 sentriflow -f sarif router.conf > results.sarif

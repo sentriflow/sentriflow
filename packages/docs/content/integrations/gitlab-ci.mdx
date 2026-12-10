@@ -25,27 +25,28 @@ sentriflow:
     - sentriflow -D configs/ -R -f human
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
 ## Pipeline Configuration Options
 
 ### Path-Based Triggering
 
-To limit merge request runs to changes in the configuration directory or the linter configuration, replace the basic job’s `rules` with:
+To restrict merge request runs to relevant changes and keep every push to the default branch, replace the basic job’s `rules` with:
 
 ```yaml filename="Path triggers"
 rules:
   - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     changes:
       - configs/**/*
-      - sentriflow.config.ts
-  - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      - sentriflow.config.*
+      - .sentriflowrc.*
+  - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
 ### Multi-Vendor Parallel Jobs
 
-Validate different vendors concurrently:
+Validate each changed vendor directory in merge requests and on pushes to the default branch. A change to the shared linter configuration runs all three jobs.
 
 ```yaml filename="Parallel vendor validation"
 stages:
@@ -62,24 +63,33 @@ validate:cisco:
   script:
     - sentriflow -v cisco-ios -D configs/cisco/ -R -f human
   rules:
-    - changes:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH)
+      changes:
         - configs/cisco/**/*
+        - sentriflow.config.*
+        - .sentriflowrc.*
 
 validate:juniper:
   extends: .sentriflow-base
   script:
     - sentriflow -v juniper-junos -D configs/juniper/ -R -f human
   rules:
-    - changes:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH)
+      changes:
         - configs/juniper/**/*
+        - sentriflow.config.*
+        - .sentriflowrc.*
 
 validate:paloalto:
   extends: .sentriflow-base
   script:
     - sentriflow -v paloalto-panos -D configs/paloalto/ -R -f human
   rules:
-    - changes:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" || ($CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH)
+      changes:
         - configs/paloalto/**/*
+        - sentriflow.config.*
+        - .sentriflowrc.*
 ```
 
 ### Custom Rules
@@ -111,7 +121,7 @@ SentriFlow’s JSON is its own lint result format, not a [GitLab SAST report](ht
 
 ## Scheduled Scanning
 
-To include scheduled pipelines, add this entry to the basic job’s `rules`, then create a schedule in GitLab for the branch you want to lint:
+To run the basic job in scheduled pipelines, add this entry to its `rules` and create a GitLab schedule for the branch you want to lint:
 
 ```yaml filename="Scheduled pipeline rule"
 - if: $CI_PIPELINE_SOURCE == "schedule"

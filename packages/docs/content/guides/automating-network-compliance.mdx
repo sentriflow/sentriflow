@@ -186,22 +186,7 @@ Engineers see violations directly on the pull request — no context switching t
 
 ### GitLab CI
 
-```yaml filename=".gitlab-ci.yml"
-sentriflow:
-  stage: test
-  image: node:22
-  before_script:
-    - npm install -g @sentriflow/cli
-  script:
-    - sentriflow -D . -R -f sarif > gl-sast-report.json
-  artifacts:
-    reports:
-      sast: gl-sast-report.json
-  rules:
-    - changes:
-        - "**/*.conf"
-        - "**/*.cfg"
-```
+Use the [GitLab CI lint job](/integrations/gitlab-ci/) to validate merge requests. The guide includes path filters and a downloadable JSON artifact.
 
 ### Jenkins
 
