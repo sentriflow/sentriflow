@@ -166,6 +166,10 @@ const absenceCases: DefectCase[] = [
         expect: passes(MSG.bannerPass),
     },
     { rule: 'ARI-SYS-004', vendor: 'arista', name: 'motd banner', config: 'hostname sw1\nbanner motd\nAuthorized access only\nEOF\n', expect: passes(MSG.bannerPass) },
+    { rule: 'ARI-SYS-004', vendor: 'arista', name: 'empty login banner', config: 'hostname sw1\nbanner login\nEOF\n', expect: absent('info', MSG.bannerAbsent) },
+    { rule: 'ARI-SYS-004', vendor: 'arista', name: 'whitespace-only MOTD banner', config: 'hostname sw1\r\nbanner motd\r\n\r\n \t\r\nEOF\r\n', expect: absent('info', MSG.bannerAbsent) },
+    { rule: 'ARI-SYS-004', vendor: 'arista', name: 'unterminated banner', config: 'hostname sw1\nbanner login\nAuthorized access only\n', expect: absent('info', MSG.bannerAbsent) },
+    { rule: 'ARI-SYS-004', vendor: 'arista', name: 'unsupported inline banner', config: 'hostname sw1\nbanner login Authorized access only\n', expect: absent('info', MSG.bannerAbsent) },
     // Only a login or MOTD banner counts: an exec banner shows after login.
     { rule: 'ARI-SYS-004', vendor: 'arista', name: 'exec banner only', config: 'hostname sw1\nbanner exec\nx\nEOF\n', expect: absent('info', MSG.bannerAbsent) },
     {
@@ -399,6 +403,22 @@ const ruleOf = (id: string) => {
     if (!rule) throw new Error(`no rule ${id}`);
     return rule;
 };
+
+describe('ARI-SYS-004 banner body', () => {
+    test('the first banner with text qualifies and the result omits the body', () => {
+        const config = 'hostname sw1\nbanner login\nEOF\nBANNER MOTD\n\nAuthorized access only\nEOF\n';
+        const results = runExample(ruleOf('ARI-SYS-004'), 'arista', config);
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({ passed: true, message: MSG.bannerPass, nodeId: 'BANNER MOTD', loc: { startLine: 3 } });
+    });
+
+    test('an empty banner in a fragment does not prove absence', () => {
+        const results = runExample(ruleOf('ARI-SYS-004'), 'arista', 'banner motd\nEOF\n');
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({ passed: true, loc: { startLine: 0 } });
+        expect(results[0]?.message).toContain('fragment');
+    });
+});
 
 describe('Arista absence rules: whole configuration only', () => {
     // A fragment (one interface stanza linted in the editor) is not evidence

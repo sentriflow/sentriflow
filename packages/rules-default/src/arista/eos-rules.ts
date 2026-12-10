@@ -7,6 +7,7 @@ import {
   defineFact,
   documentOf,
   equalsIgnoreCase,
+  freeTextOf,
   startsWithIgnoreCase,
   includesIgnoreCase,
   parseInteger,
@@ -191,8 +192,8 @@ export const LoggingRequired: IRule = {
 
 /**
  * ARI-SYS-004: Login banner should be configured
- * EOS shows a login or MOTD banner only when one is configured. Judged once
- * for the whole configuration.
+ * At least one login or MOTD banner must contain text. Judged once for the
+ * whole configuration.
  */
 export const BannerRequired: IRule = {
   id: 'ARI-SYS-004',
@@ -206,7 +207,7 @@ export const BannerRequired: IRule = {
   },
   scope: 'config',
   check: judgeOnce((statements, anchor, context: Context) => {
-    const first = statementsMatching(statements, /^banner\s+(login|motd)\b/i)[0];
+    const first = statements.find((s) => /^banner\s+(login|motd)\s*$/i.test(s.id) && freeTextOf(s)?.trim());
     if (!first) {
       return absentFinding(
         'ARI-SYS-004',
