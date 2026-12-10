@@ -1939,6 +1939,29 @@ const ospfAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): 
   return auth;
 };
 
+/** Reads installed OSPF keys in order. EOS removes a key by ID, leaving other IDs in place. */
+const hasOspfDigestKey = (lines: readonly ConfigNode[]): boolean => {
+  const keys = new Set<number>();
+  for (const line of lines) {
+    const command = /^(?:(no|default)\s+)?ip\s+ospf\s+message-digest-key\s+(\d+)(?=\s|$)/i.exec(line.id);
+    if (!command) continue;
+    const id = Number(command[2]);
+    if (id < 1 || id > 255) continue;
+    if (command[1]) {
+      if (line.words.length === 5) keys.delete(id);
+      continue;
+    }
+    const algorithm = line.words[4]?.text;
+    if (!algorithm || !/^(?:md5|sha1|sha256|sha384|sha512)$/i.test(algorithm)) continue;
+    // Read words to retain quoted empty values and distinguish a quoted key from a type marker.
+    const first = line.words[5];
+    const typed = first && !first.quoted && EOS_TYPES.has(first.text.toLowerCase());
+    const key = typed ? line.words[6] : first;
+    if (key?.text.trim() && line.words.length === (typed ? 7 : 6)) keys.add(id);
+  }
+  return keys.size > 0;
+};
+
 /** The interfaces a process makes passive: a predicate read from its "passive-interface" lines once. */
 const ospfPassiveOf = (process: ConfigNode): ((name: string) => boolean) => {
   let byDefault = false;
@@ -1959,8 +1982,8 @@ const ospfPassiveOf = (process: ConfigNode): ((name: string) => boolean) => {
 /**
  * One finding for every interface of one "router ospf" process that is not authenticated with
  * message-digest. An interface is in the process when it has "ip ospf area" or an address inside a
- * "network" range, and is in the process's VRF. Its own "ip ospf authentication" line decides: the
- * EOS manual configures OSPFv2 authentication per interface only and lists no "area <id>
+ * "network" range, and is in the process's VRF. It needs both the message-digest mode and a key
+ * on the interface. The EOS manual configures OSPFv2 authentication per interface and lists no "area <id>
  * authentication" command (EOS 4.20.1F "Configuring Authentication"; the OSPFv2 pages of the
  * current manual on arista.com describe the same per-interface commands), so an area line is not read.
  * Loopbacks and passive interfaces form no adjacency and are not judged. The process lines are read
@@ -2010,7 +2033,9 @@ const ospfFindings = (process: ConfigNode, context: Context): RuleResult[] => {
     const fix = 'Use "ip ospf authentication message-digest" with "ip ospf message-digest-key".';
     const message =
       auth.kind === 'strong'
-        ? undefined
+        ? hasOspfDigestKey(iface.children)
+          ? undefined
+          : `${where} uses message-digest authentication without a configured key. Configure "ip ospf message-digest-key <id> md5 <key>" on the interface.`
         : auth.kind === 'plain'
           ? `${where} uses plain text (simple) authentication ("${auth.via}"): the key is sent unprotected. ${fix}`
           : auth.kind === 'off'
@@ -2157,7 +2182,7 @@ export const EosOspfAuthentication: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     remediation:
-      'Configure OSPF authentication: area <id> authentication message-digest, or per interface: ip ospf authentication message-digest',
+      'On each OSPF interface, configure "ip ospf authentication message-digest" and "ip ospf message-digest-key <id> md5 <key>".',
     security: {
       cwe: ['CWE-287'],
       cvssScore: 8.1,

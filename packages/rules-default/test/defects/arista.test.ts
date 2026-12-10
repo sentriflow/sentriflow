@@ -553,6 +553,8 @@ const OSPF_FIX = 'Use "ip ospf authentication message-digest" with "ip ospf mess
 const OSPF = {
     missing: (iface: string, proc: string) =>
         `OSPF interface ${iface} (process ${proc}) has no authentication. Configure "ip ospf authentication message-digest" with "ip ospf message-digest-key <id> md5 <key>" on the interface.`,
+    missingKey: (iface: string, proc: string) =>
+        `OSPF interface ${iface} (process ${proc}) uses message-digest authentication without a configured key. Configure "ip ospf message-digest-key <id> md5 <key>" on the interface.`,
     plain: (iface: string, proc: string, via: string) =>
         `OSPF interface ${iface} (process ${proc}) uses plain text (simple) authentication ("${via}"): the key is sent unprotected. ${OSPF_FIX}`,
     off: (iface: string, proc: string, via: string) =>
@@ -574,6 +576,52 @@ const OSPF_PLAINTEXT =
 /** One OSPF interface in 198.51.100.0/24 (line 0) with `extra` lines, and a process `body`. */
 const ospf1 = (extra: string, body = '   network 198.51.100.0/24 area 0.0.0.0\n'): string =>
     `interface Ethernet1\n   no switchport\n   ip address 198.51.100.1/31\n${extra}router ospf 1\n${body}`;
+const OSPF_MD = '   ip ospf authentication message-digest\n';
+const OSPF_KEY = '   ip ospf message-digest-key 1 md5 7 ExampleKey\n';
+
+describe('ARISTA-CTRL-003 requires an effective message-digest key', () => {
+    test.each([
+        ['no key command', ''],
+        ['simple-authentication key', '   ip ospf authentication-key 7 ExampleKey\n'],
+        ['missing key text', '   ip ospf message-digest-key 1 md5\n'],
+        ['type marker alone', '   ip ospf message-digest-key 1 md5 7\n'],
+        ['empty key', '   ip ospf message-digest-key 1 md5 ""\n'],
+        ['blank typed key', '   ip ospf message-digest-key 1 md5 0 " "\n'],
+        ['unrecognised algorithm', '   ip ospf message-digest-key 1 unknown ExampleKey\n'],
+        ['out-of-range ID', '   ip ospf message-digest-key 256 md5 ExampleKey\n'],
+    ])('%s leaves message-digest without a key', (_name, commands) => {
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + commands))).toEqual([bad('error', 0, OSPF.missingKey('Ethernet1', '1'))]);
+    });
+
+    test.each([
+        'ip ospf message-digest-key 1 md5 ExampleKey',
+        'ip ospf message-digest-key 1 md5 0 ExampleKey',
+        'ip ospf message-digest-key 1 md5 7 ExampleKey',
+        'IP OSPF MESSAGE-DIGEST-KEY 255 SHA512 8A ExampleKey',
+    ])('accepts the supported key syntax form %#', (command) => {
+        expect(outcomes('ARISTA-CTRL-003', ospf1(`${OSPF_MD}   ${command}\n`))).toEqual([good(5, OSPF.pass(1, '1'))]);
+    });
+
+    test.each(['no', 'default'])('%s removes the key only for its ID and permits re-adding it', (command) => {
+        const remove = `   ${command} ip ospf message-digest-key 01\n`;
+        const removed = ospf1(OSPF_MD + OSPF_KEY + remove);
+        expect(outcomes('ARISTA-CTRL-003', removed)).toEqual([bad('error', 0, OSPF.missingKey('Ethernet1', '1'))]);
+        const [result] = runExample(ruleOf('ARISTA-CTRL-003'), 'arista', removed);
+        expect(result?.nodeId).toBe('interface Ethernet1');
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + remove + OSPF_KEY))).toEqual([good(6, OSPF.pass(1, '1'))]);
+        const second = '   ip ospf message-digest-key 2 sha256 7 ExampleKey2\n';
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY + second + remove))).toEqual([good(7, OSPF.pass(1, '1'))]);
+    });
+
+    test('a key on another interface or under the process does not qualify', () => {
+        const config = OSPF_ONE_OF_TWO.replace('   ip ospf area 0.0.0.0\n', `   ip ospf area 0.0.0.0\n${OSPF_MD}`) + OSPF_KEY;
+        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([bad('error', 5, OSPF.missingKey('Ethernet2', '1'))]);
+    });
+
+    test('a key without message-digest mode still reports no authentication', () => {
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_KEY))).toEqual([bad('error', 0, OSPF.missing('Ethernet1', '1'))]);
+    });
+});
 
 describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     test('one-of-two: the interface without authentication fails, at its own line', () => {
@@ -583,8 +631,8 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
         expect(outcomes('ARISTA-CTRL-003', OSPF_PLAINTEXT)).toEqual([bad('error', 0, OSPF.plain('Ethernet1', '1', 'ip ospf authentication'))]);
     });
     test('message-digest on every interface passes and says how many were judged', () => {
-        const config = OSPF_ONE_OF_TWO.replace('ip ospf area 0.0.0.0', 'ip ospf area 0.0.0.0\n   ip ospf authentication message-digest');
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(10, OSPF.pass(2, '1'))]);
+        const config = OSPF_ONE_OF_TWO.replace('   ip ospf area 0.0.0.0\n', `   ip ospf area 0.0.0.0\n${OSPF_MD}${OSPF_KEY}`);
+        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(11, OSPF.pass(2, '1'))]);
     });
     test('three interfaces without authentication give three findings, one per line', () => {
         const config =
@@ -607,7 +655,7 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     });
     test('interface message-digest passes beside an area line, and interface null still fails', () => {
         const area = '   network 198.51.100.0/24 area 0.0.0.0\n   area 0.0.0.0 authentication message-digest\n';
-        expect(outcomes('ARISTA-CTRL-003', ospf1('   ip ospf authentication message-digest\n', area))).toEqual([good(4, OSPF.pass(1, '1'))]);
+        expect(outcomes('ARISTA-CTRL-003', ospf1(OSPF_MD + OSPF_KEY, area))).toEqual([good(5, OSPF.pass(1, '1'))]);
         expect(outcomes('ARISTA-CTRL-003', ospf1('   ip ospf authentication null\n', area))).toEqual([
             bad('error', 0, OSPF.off('Ethernet1', '1', 'ip ospf authentication null')),
         ]);
@@ -634,8 +682,8 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
         ]);
     });
     test('an interface outside every network range and without "ip ospf area" is not judged', () => {
-        const config = ospf1('   ip ospf authentication message-digest\n') + 'interface Ethernet9\n   no switchport\n   ip address 192.0.2.1/31\n';
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(4, OSPF.pass(1, '1'))]);
+        const config = ospf1(OSPF_MD + OSPF_KEY) + 'interface Ethernet9\n   no switchport\n   ip address 192.0.2.1/31\n';
+        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(5, OSPF.pass(1, '1'))]);
     });
     test('an interface with "ip ospf area" is judged without any network statement', () => {
         const config = 'interface Ethernet1\n   no switchport\n   ip address 192.0.2.1/31\n   ip ospf area 0.0.0.5\nrouter ospf 1\n   router-id 203.0.113.1\n';
@@ -648,8 +696,8 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
         expect(outcomes('ARISTA-CTRL-003', outside)).toEqual([good(3, OSPF.none('1'))]);
     });
     test('a loopback has no neighbor: it needs no authentication', () => {
-        const config = 'interface Loopback0\n   ip address 203.0.113.1/32\n   ip ospf area 0.0.0.0\n' + ospf1('   ip ospf authentication message-digest\n');
-        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(7, OSPF.pass(1, '1'))]);
+        const config = 'interface Loopback0\n   ip address 203.0.113.1/32\n   ip ospf area 0.0.0.0\n' + ospf1(OSPF_MD + OSPF_KEY);
+        expect(outcomes('ARISTA-CTRL-003', config)).toEqual([good(8, OSPF.pass(1, '1'))]);
     });
     test('a passive interface is not judged, "passive-interface default" with "no passive-interface" is', () => {
         const passive = ospf1('', '   network 198.51.100.0/24 area 0.0.0.0\n   passive-interface Ethernet1\n');
@@ -667,13 +715,13 @@ describe('ARISTA-CTRL-003 judges every OSPF interface', () => {
     });
     test('VRF processes: an interface belongs to the process of its own VRF', () => {
         const config =
-            'interface Ethernet1\n   no switchport\n   ip address 198.51.100.1/31\n   ip ospf authentication message-digest\n   ip ospf area 0.0.0.0\n' +
+            `interface Ethernet1\n   no switchport\n   ip address 198.51.100.1/31\n${OSPF_MD}${OSPF_KEY}   ip ospf area 0.0.0.0\n` +
             'interface Ethernet2\n   no switchport\n   vrf RED\n   ip address 198.51.100.3/31\n   ip ospf area 0.0.0.0\n' +
             'router ospf 1\n   router-id 203.0.113.1\n' +
             'router ospf 2 vrf RED\n   router-id 203.0.113.2\n';
         expect(outcomes('ARISTA-CTRL-003', config)).toEqual([
-            good(10, OSPF.pass(1, '1')),
-            bad('error', 5, OSPF.missing('Ethernet2', '2 vrf RED')),
+            good(11, OSPF.pass(1, '1')),
+            bad('error', 6, OSPF.missing('Ethernet2', '2 vrf RED')),
         ]);
     });
 });
