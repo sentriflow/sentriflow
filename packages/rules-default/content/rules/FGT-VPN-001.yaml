@@ -1,1 +1,14 @@
-title: "IPsec VPN should use strong encryption"
+title: "IPsec Phase 1 proposals should avoid weak encryption"
+checks: |
+  SentriFlow checks each tunnel entry under `config vpn ipsec phase1-interface` and `config vpn ipsec phase1`. It gathers values from every direct `set proposal` statement in the entry.
+
+  The rule reports one error at the tunnel entry if any value contains `des`, `3des`, or `null`, regardless of case. The error lists all matching values, even if the tunnel also offers an AES proposal. Entries without proposal values pass this check.
+why: |
+  A peer can still agree to a weak cipher when the offer includes stronger options. Fortinet considers DES and 3DES insecure for protecting the Phase 1 IKE session.
+sources:
+  - title: FortiOS 7.6.6 Phase 1 configuration guide
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/790613/phase-1-configuration
+  - title: FortiOS 7.6.6 route-based Phase 1 CLI reference
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/305883427/config-vpn-ipsec-phase1-interface
+  - title: FortiOS 7.6.6 policy-based Phase 1 CLI reference
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/574570212/config-vpn-ipsec-phase1
