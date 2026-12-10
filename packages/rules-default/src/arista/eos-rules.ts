@@ -2057,8 +2057,8 @@ const ospfFindings = (process: ConfigNode, context: Context): RuleResult[] => {
   return [passResult('ARISTA-CTRL-003', process, `All ${judged} OSPF interface(s) of process ${label} use message-digest authentication.`, context)];
 };
 
-/** IS-IS authentication per level: none, plain text, or a keyed mode. */
-type IsisKind = 'none' | 'text' | 'strong';
+/** IS-IS authentication per level. A mode with a missing key still overrides an inherited mode. */
+type IsisKind = 'none' | 'text' | 'strong' | 'missing-key';
 interface IsisAuth {
   kinds: [IsisKind, IsisKind];
   /** The line that set each level, as written. */
@@ -2067,26 +2067,68 @@ interface IsisAuth {
 }
 
 /**
- * The IS-IS authentication set by the lines of `lines` that start with `prefix`
- * ("isis authentication mode" on an interface, "authentication mode" under the instance),
- * read in order. "level-1" or "level-2" at the end limits a line to that level; a
- * "no <prefix> ..." line removes it.
+ * Read the authentication mode and keys in one scope. The unnumbered key is for MD5;
+ * SHA selects a numbered key. A trailing level restricts either setting to that level.
  */
 const isisAuthFrom = (lines: readonly ConfigNode[], prefix: readonly string[]): IsisAuth => {
   const auth: IsisAuth = { kinds: ['none', 'none'], via: ['', ''], lines: [undefined, undefined] };
+  const keys = [new Set<string>(), new Set<string>()] as const;
+  const offset = prefix.length;
   for (const line of lines) {
     const words = lowerWords(line);
-    const negated = words[0] === 'no';
+    const negated = words[0] === 'no' || words[0] === 'default';
     const head = negated ? words.slice(1) : words;
     if (!startsWords(head, prefix)) continue;
-    const mode = head[prefix.length];
-    if (!negated && mode === undefined) continue;
-    const levels: Array<0 | 1> = head.includes('level-1') ? [0] : head.includes('level-2') ? [1] : [0, 1];
-    for (const level of levels) {
-      auth.kinds[level] = negated ? 'none' : mode === 'text' ? 'text' : 'strong';
-      auth.via[level] = negated ? '' : line.params.join(' ');
-      auth.lines[level] = negated ? undefined : line;
+    const command = head[offset];
+    const argument = head[offset + 1];
+    const last = line.words?.at(-1)?.quoted ? undefined : head.at(-1);
+    const levels = isisLevels(last);
+    if (command === 'mode') {
+      if (!negated && argument === undefined) continue;
+      for (const level of [0, 1] as const) {
+        if (!levels[level]) continue;
+        auth.kinds[level] = negated ? 'none' : argument === 'text' ? 'text' : 'strong';
+        auth.via[level] = negated ? '' : line.params.join(' ');
+        auth.lines[level] = negated ? undefined : line;
+      }
+      continue;
     }
+
+    const numbered = command === 'key-id';
+    if (command !== 'key' && !numbered) continue;
+    if (numbered && !/^\d+$/.test(argument ?? '')) continue;
+    const id = numbered ? (argument ?? '') : '';
+    if (!negated) {
+      let value = offset + 1;
+      if (numbered) {
+        const key = offset + (head[offset + 4] === 'rfc-5310' ? 5 : 4);
+        if (head[offset + 2] !== 'algorithm' || !head[offset + 3] || head[key] !== 'key') continue;
+        value = key + 1;
+      }
+      if (!line.words?.[value]?.quoted && (head[value] === '0' || head[value] === '7' || head[value] === '8a')) value += 1;
+      const end = levels[0] && levels[1] ? head.length : head.length - 1;
+      const key = line.words?.[value];
+      if (value >= end || !(key?.text ?? head[value])?.trim()) continue;
+      if (key?.quoted) {
+        const raw = line.rawText.slice(key.start, key.end);
+        if (raw.indexOf(raw.charAt(0), 1) !== raw.length - 1) continue;
+      }
+    }
+    for (const level of [0, 1] as const) {
+      if (!levels[level]) continue;
+      if (negated) keys[level].delete(id);
+      else keys[level].add(id);
+    }
+  }
+
+  for (const level of [0, 1] as const) {
+    const line = auth.lines[level];
+    if (!line) continue;
+    const words = lowerWords(line);
+    const mode = words[offset + 1];
+    if (mode !== 'md5' && mode !== 'sha') continue;
+    const id = mode === 'md5' ? '' : words[offset + 2] === 'key-id' ? words[offset + 3] : undefined;
+    if (id === undefined || !keys[level].has(id)) auth.kinds[level] = 'missing-key';
   }
   return auth;
 };
@@ -2117,7 +2159,7 @@ const isisLevelsFrom = (lines: readonly ConfigNode[], prefix: readonly string[])
  */
 const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
   const name = instance.params[2] ?? '';
-  const inherited = isisAuthFrom(instance.children, ['authentication', 'mode']);
+  const inherited = isisAuthFrom(instance.children, ['authentication']);
   const instanceLevels = isisLevelsFrom(instance.children, ['is-type']);
   const results: RuleResult[] = [];
   let judged = 0;
@@ -2132,7 +2174,7 @@ const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
     const run = [instanceLevels[0] && circuit[0], instanceLevels[1] && circuit[1]];
     if (!run[0] && !run[1]) continue;
     judged += 1;
-    const own = isisAuthFrom(iface.children, ['isis', 'authentication', 'mode']);
+    const own = isisAuthFrom(iface.children, ['isis', 'authentication']);
     const levels = ([0, 1] as const).filter((l) => run[l]);
     const kinds = levels.map((l) => (own.kinds[l] !== 'none' ? own.kinds[l] : inherited.kinds[l]));
     const vias = levels.map((l) => (own.kinds[l] !== 'none' ? own.via[l] : inherited.via[l]));
@@ -2140,7 +2182,11 @@ const isisFindings = (instance: ConfigNode, context: Context): RuleResult[] => {
     const missing = missingAt < 0 ? -1 : (levels[missingAt] ?? 0);
     const where = `IS-IS interface ${iface.params[1]}`;
     let message: string | undefined;
-    if (missing >= 0 && kinds.some((k) => k !== 'none')) {
+    const missingKeyAt = kinds.indexOf('missing-key');
+    if (missingKeyAt >= 0) {
+      const level = (levels[missingKeyAt] ?? 0) + 1;
+      message = `${where} has an authentication mode without a matching key for level ${level}. Configure a matching MD5 key or SHA key-ID entry in the same scope as the mode.`;
+    } else if (missing >= 0 && kinds.some((k) => k !== 'none')) {
       message = `${where} is authenticated for one level only: level-${missing + 1} has no authentication. Set the mode without a level, or for both levels.`;
     } else if (missing >= 0) {
       message = `${where} has no authentication: instance ${name} sets no "authentication mode" and the interface sets no "isis authentication mode". Configure "isis authentication mode sha key-id <id>" on the interface or "authentication mode sha key-id <id>" under "router isis ${name}".`;

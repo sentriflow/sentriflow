@@ -768,6 +768,8 @@ const ISIS = {
         `IS-IS instance ${inst} uses plain text authentication ("${via}"): the key is sent unprotected. Use "authentication mode sha key-id <id>" or md5.`,
     partial: (iface: string, level: string) =>
         `IS-IS interface ${iface} is authenticated for one level only: ${level} has no authentication. Set the mode without a level, or for both levels.`,
+    keyMissing: (level: number) =>
+        `IS-IS interface Ethernet1 has an authentication mode without a matching key for level ${level}. Configure a matching MD5 key or SHA key-ID entry in the same scope as the mode.`,
     pass: (n: number, inst: string) => `All ${n} IS-IS interface(s) of instance ${inst} have "authentication mode" set, on the interface or on the instance.`,
     none: (inst: string) => `No non-passive interface enables IS-IS instance ${inst}, so there is nothing to authenticate.`,
 };
@@ -781,11 +783,63 @@ const isis1 = (extra: string, body = '   net 49.0001.0000.0000.0001.00\n'): stri
     `interface Ethernet1\n   no switchport\n   isis enable CORE\n${extra}router isis CORE\n${body}`;
 
 describe('ARISTA-CTRL-004 judges every IS-IS interface', () => {
+    test.each(['md5', 'sha key-id 1'])('mode %s without a key fails in either scope', (mode) => {
+        expect(outcomes('ARISTA-CTRL-004', isis1(`   isis authentication mode ${mode}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1('', `   authentication mode ${mode}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test('MD5 needs a value in the same scope and for the same level as the selected mode', () => {
+        const mode = '   isis authentication mode md5\n';
+        const config = isis1(`${mode}   isis authentication key 7 example-md5 level-1\n`);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.keyMissing(2))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}   isis authentication key 0\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(mode, '   authentication mode md5\n   authentication key example-md5\n'))).toEqual([
+            bad('error', 0, ISIS.keyMissing(1)),
+        ]);
+        expect(outcomes('ARISTA-CTRL-004', isis1('   isis authentication key example-md5\n', '   authentication mode md5\n'))).toEqual([
+            bad('error', 0, ISIS.keyMissing(1)),
+        ]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`   isis authentication key 0 example-md5\n${mode}`))).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+    });
+    test('SHA needs a key with the selected ID and scope; an unnumbered key does not count', () => {
+        const mode = '   isis authentication mode sha key-id 1\n';
+        const key = '   isis authentication key-id 1 algorithm sha-256 rfc-5310 key 0 example-sha';
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}${key}\n`))).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}${key} level-1\n`))).toEqual([bad('error', 0, ISIS.keyMissing(2))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}${key.replace('key-id 1', 'key-id 2')}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}   isis authentication key 0 example-sha\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`   isis authentication mode sha\n${key}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${mode}${key.replace(' example-sha', '')}\n`))).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test('removing a key clears only the specified levels and never displays key material', () => {
+        const md5 = '   isis authentication mode md5\n   isis authentication key example-md5\n';
+        expect(outcomes('ARISTA-CTRL-004', isis1(`${md5}   no isis authentication key level-2\n`))).toEqual([bad('error', 0, ISIS.keyMissing(2))]);
+        const sha = '   authentication mode sha key-id 1\n   authentication key-id 1 algorithm sha-256 key 0 example-sha\n';
+        const config = isis1('', `${sha}   default authentication key-id 1 level-1\n`);
+        const results = runExample(ruleOf('ARISTA-CTRL-004'), 'arista', config);
+        expect(JSON.stringify(results)).not.toContain('example-sha');
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test.each(['"level-2"', '"7"'])('a quoted key %s is a value, not a command option', (key) => {
+        const config = isis1(`   isis authentication mode md5\n   isis authentication key ${key}\n`);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+    });
+    test('quoted whitespace is not an MD5 or SHA key', () => {
+        const md5 = isis1('   isis authentication mode md5\n   isis authentication key 0 "   "\n');
+        const sha = isis1('', '   authentication mode sha key-id 1\n   authentication key-id 1 algorithm sha-256 key 0 "   "\n');
+        expect(outcomes('ARISTA-CTRL-004', md5)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', sha)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
+    test('an unterminated quoted key does not count for MD5 or SHA', () => {
+        const md5 = isis1('   isis authentication mode md5\n   isis authentication key 0 "example-md5\n');
+        const sha = isis1('', "   authentication mode sha key-id 1\n   authentication key-id 1 algorithm sha-256 key 0 'example-sha\n");
+        expect(outcomes('ARISTA-CTRL-004', md5)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+        expect(outcomes('ARISTA-CTRL-004', sha)).toEqual([bad('error', 0, ISIS.keyMissing(1))]);
+    });
     test('one-of-two: the interface without authentication fails, at its own line', () => {
         expect(outcomes('ARISTA-CTRL-004', ISIS_ONE_OF_TWO)).toEqual([bad('error', 5, ISIS.missing('Ethernet2', 'CORE'))]);
     });
     test('instance authentication mode covers every interface', () => {
-        const config = ISIS_ONE_OF_TWO.replace('   net 49', '   authentication mode sha key-id 1\n   net 49');
+        const config = ISIS_ONE_OF_TWO.replace('   net 49', '   authentication mode sha key-id 1\n   authentication key-id 1 algorithm sha-256 key 0 example-router\n   net 49');
         expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(8, ISIS.pass(2, 'CORE'))]);
     });
     test('instance authentication mode text fails each interface it covers', () => {
@@ -796,30 +850,33 @@ describe('ARISTA-CTRL-004 judges every IS-IS interface', () => {
         ]);
     });
     test('an interface mode of text overrides an instance mode of sha', () => {
-        const config = isis1('   isis authentication mode text\n', '   authentication mode sha key-id 1\n');
+        const config = isis1('   isis authentication mode text\n', '   authentication mode sha key-id 1\n   authentication key-id 1 algorithm sha-256 key 0 example-router\n');
         expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.plain('Ethernet1', 'isis authentication mode text'))]);
     });
     test('an interface mode of sha overrides an instance mode of text', () => {
-        const config = isis1('   isis authentication mode sha key-id 1\n', '   authentication mode text\n');
-        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(4, ISIS.pass(1, 'CORE'))]);
+        const config = isis1('   isis authentication mode sha key-id 1\n   isis authentication key-id 1 algorithm sha-256 key 0 example-interface\n', '   authentication mode text\n');
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
     });
     test('a later "no isis authentication mode" removes the authentication', () => {
-        const config = isis1('   isis authentication mode md5\n   no isis authentication mode\n');
+        const config = isis1('   isis authentication mode md5\n   isis authentication key example-interface\n   no isis authentication mode\n');
         expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.missing('Ethernet1', 'CORE'))]);
     });
     test('"isis authentication key" without a mode is not authentication', () => {
         expect(outcomes('ARISTA-CTRL-004', isis1('   isis authentication key 7 abc\n'))).toEqual([bad('error', 0, ISIS.missing('Ethernet1', 'CORE'))]);
     });
     test('authentication for level-1 only leaves level-2 open', () => {
-        const config = isis1('   isis authentication mode md5 level-1\n');
+        const config = isis1('   isis authentication mode md5 level-1\n   isis authentication key example-interface level-1\n');
         expect(outcomes('ARISTA-CTRL-004', config)).toEqual([bad('error', 0, ISIS.partial('Ethernet1', 'level-2'))]);
     });
     test('level-1 and level-2 lines together cover the interface', () => {
-        const config = isis1('   isis authentication mode md5 level-1\n   isis authentication mode sha key-id 1 level-2\n');
-        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+        const config = isis1(
+            '   isis authentication mode md5 level-1\n   isis authentication key example-interface level-1\n' +
+            '   isis authentication mode sha key-id 1 level-2\n   isis authentication key-id 1 algorithm sha-256 key 0 example-sha level-2\n',
+        );
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(7, ISIS.pass(1, 'CORE'))]);
     });
     test('level-2-only instance: authentication for level-2 is enough, level-1-only needs level-1', () => {
-        const l2 = (is: string, mode: string) => isis1('', `   is-type ${is}\n   authentication mode ${mode}\n`);
+        const l2 = (is: string, mode: string) => isis1('', `   is-type ${is}\n   authentication mode ${mode}\n   authentication key example-router\n`);
         expect(outcomes('ARISTA-CTRL-004', l2('level-2', 'md5 level-2'))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
         expect(outcomes('ARISTA-CTRL-004', l2('level-1', 'md5 level-1'))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
         expect(outcomes('ARISTA-CTRL-004', l2('level-2', 'md5 level-1'))).toEqual([bad('error', 0, ISIS.missing('Ethernet1', 'CORE'))]);
@@ -828,9 +885,9 @@ describe('ARISTA-CTRL-004 judges every IS-IS interface', () => {
         expect(outcomes('ARISTA-CTRL-004', l2('level-1-2', 'md5'))).toEqual([good(3, ISIS.pass(1, 'CORE'))]);
     });
     test('interface circuit-type limits the levels an interface runs', () => {
-        const c = (circuit: string, mode: string) => isis1(`   isis circuit-type ${circuit}\n   isis authentication mode ${mode}\n`);
-        expect(outcomes('ARISTA-CTRL-004', c('level-2', 'md5 level-2'))).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
-        expect(outcomes('ARISTA-CTRL-004', c('level-1', 'md5 level-1'))).toEqual([good(5, ISIS.pass(1, 'CORE'))]);
+        const c = (circuit: string, mode: string) => isis1(`   isis circuit-type ${circuit}\n   isis authentication mode ${mode}\n   isis authentication key example-interface\n`);
+        expect(outcomes('ARISTA-CTRL-004', c('level-2', 'md5 level-2'))).toEqual([good(6, ISIS.pass(1, 'CORE'))]);
+        expect(outcomes('ARISTA-CTRL-004', c('level-1', 'md5 level-1'))).toEqual([good(6, ISIS.pass(1, 'CORE'))]);
         expect(outcomes('ARISTA-CTRL-004', c('level-2', 'md5 level-1'))).toEqual([bad('error', 0, ISIS.missing('Ethernet1', 'CORE'))]);
         expect(outcomes('ARISTA-CTRL-004', c('level-1-2', 'md5 level-2'))).toEqual([bad('error', 0, ISIS.partial('Ethernet1', 'level-1'))]);
     });
@@ -846,16 +903,17 @@ describe('ARISTA-CTRL-004 judges every IS-IS interface', () => {
     });
     test('each instance is judged for its own interfaces', () => {
         const config =
-            'interface Ethernet1\n   isis enable CORE\n   isis authentication mode md5\n' +
+            'interface Ethernet1\n   isis enable CORE\n   isis authentication mode md5\n   isis authentication key example-interface\n' +
             'interface Ethernet2\n   isis enable EDGE\n' +
             'router isis CORE\n   net 49.0001.0000.0000.0001.00\n' +
             'router isis EDGE\n   net 49.0002.0000.0000.0001.00\n';
-        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(5, ISIS.pass(1, 'CORE')), bad('error', 3, ISIS.missing('Ethernet2', 'EDGE'))]);
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(6, ISIS.pass(1, 'CORE')), bad('error', 4, ISIS.missing('Ethernet2', 'EDGE'))]);
     });
     test('loopback and passive interfaces are not judged', () => {
         const config =
-            'interface Loopback0\n   isis enable CORE\ninterface Ethernet3\n   isis enable CORE\n   isis passive\n' + isis1('   isis authentication mode md5\n');
-        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(9, ISIS.pass(1, 'CORE'))]);
+            'interface Loopback0\n   isis enable CORE\ninterface Ethernet3\n   isis enable CORE\n   isis passive\n' +
+            isis1('   isis authentication mode md5\n   isis authentication key example-interface\n');
+        expect(outcomes('ARISTA-CTRL-004', config)).toEqual([good(10, ISIS.pass(1, 'CORE'))]);
     });
     test('an instance without interfaces says so instead of claiming authentication', () => {
         expect(outcomes('ARISTA-CTRL-004', 'router isis CORE\n   net 49.0001.0000.0000.0001.00\n')).toEqual([good(0, ISIS.none('CORE'))]);

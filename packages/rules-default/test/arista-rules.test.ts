@@ -545,12 +545,13 @@ describe('Arista rules on many matching lines', () => {
 describe('ARISTA-CTRL-003 and ARISTA-CTRL-004 scale with interfaces and process lines together', () => {
   // 4,000 distinct /24 networks do not fit in the documentation ranges, so this
   // input numbers them from 10.0.0.0/8.
-  const build = (n: number, kind: 'ospf' | 'isis'): string => {
+  const build = (n: number, kind: 'ospf' | 'isis', keyed = true): string => {
     const lines: string[] = [];
     for (let i = 0; i < n; i++) {
       lines.push(`interface Vlan${i + 1}`, kind === 'ospf' ? `   ip address 10.${i >> 8}.${i & 255}.1/24` : '   isis enable CORE');
     }
     lines.push(kind === 'ospf' ? 'router ospf 1' : 'router isis CORE');
+    if (kind === 'isis' && keyed) lines.push('   authentication key example-router');
     for (let i = 0; i < n; i++) {
       lines.push(kind === 'ospf' ? `   network 10.${i >> 8}.${i & 255}.0/24 area 0.0.0.0` : `   authentication mode md5 level-${(i % 2) + 1}`);
       if (kind === 'ospf') lines.push(`   passive-interface Vlan${i + 1}`);
@@ -562,7 +563,15 @@ describe('ARISTA-CTRL-003 and ARISTA-CTRL-004 scale with interfaces and process 
       const rule = allAristaRules.find((r) => r.id === id);
       if (!rule) throw new Error(`${id} not found`);
       // Tree reads at 1,000 and 4,000 interfaces and process lines.
-      linearRun(rule, (n) => build(n, kind), 1000);
+      const results = linearRun(rule, (n) => build(n, kind), 1000);
+      expect(results.filter((result) => !result.passed)).toHaveLength(0);
     }, 30_000);
   }
+
+  test('ARISTA-CTRL-004: reporting a missing key on each interface scales with the input', () => {
+    const rule = allAristaRules.find((r) => r.id === 'ARISTA-CTRL-004');
+    if (!rule) throw new Error('ARISTA-CTRL-004 not found');
+    const results = linearRun(rule, (n) => build(n, 'isis', false), 1000);
+    expect(results.filter((result) => !result.passed)).toHaveLength(4000);
+  }, 30_000);
 });
