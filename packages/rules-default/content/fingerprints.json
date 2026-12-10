@@ -487,6 +487,14 @@
     "source": "d23ccc8f0c32ce573e372f368525ad84a3dfa031a1599b0e2e8a260d9a76fa64",
     "behaviour": "e301387210f6a6900473548f3dc9d7838bbd26f87b9170d8c7893b5b8723afa4"
   },
+  "FGT-SDW-002": {
+    "source": "8980af15774cb31e45c3e1047b27462961a887ebc5abfec4376158cd0f209cd3",
+    "behaviour": "95cbddc4eae5973fb2b3a7516e6214529babf87c922f1f451a8b296e9263a8d3"
+  },
+  "FGT-SYS-002": {
+    "source": "e5416990de37fb739c610a5a0351a11d6bfb05a8506e57c2249974730fd10bff",
+    "behaviour": "6d1f768cce9449c262b238e1fc83e3ab679e99f37abab751ddf9f08ee473813e"
+  },
   "FGT-SYS-004": {
     "source": "f7d8b699e369bc8b712355023da61cf642985f9e247edb062c7ff7ed01f4aad2",
     "behaviour": "575bae2846204d70ed5601cd2789e38822197fe3b044a0f850c3eb5af0dc6a23"

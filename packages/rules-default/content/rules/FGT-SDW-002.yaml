@@ -1,1 +1,15 @@
 title: "SD-WAN should have health checks configured"
+checks: |
+  Checks blocks whose headers begin with `config system sdwan`. The rule reads the first direct `set status` line with a value and defaults to `disable` when the setting is omitted. It recognizes `enable`, `enabled`, `yes`, `true`, `on` and `1` as enabled after trimming and ignoring case. Other values produce an informational pass.
+
+  For an enabled block, the rule counts direct `edit` entries in the first matching `config members` and `config health-check` subsections. It warns at the SD-WAN block header when there is at least one member and no health-check entry. A single health-check entry suffices regardless of its settings or member assignments. An enabled block with zero members also passes. With no matching SD-WAN block, the rule emits no result.
+why: |
+  FortiGate uses Performance SLAs to measure packet loss, delay and jitter across SD-WAN member links. When all health checks for a link fail, FortiGate can steer traffic through the remaining links. It can use the recovered link again when the link meets the SLA.
+sources:
+  - title: "FortiOS 7.6.6 CLI reference for config system sdwan"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/838040159/config-system-sdwan
+  - title: "FortiOS 7.6.6 administration guide for SD-WAN performance SLAs"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/584396/sd-wan-performance-sla
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/838040159/config-system-sdwan
+  date: 2026-12-10
