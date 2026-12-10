@@ -336,7 +336,7 @@
     "behaviour": "e7db3dc55c0bb95798eb5d945580c1e3e69ecce8c47bfeb839fef44a4c51c2ca"
   },
   "CISCO-BGP-005": {
-    "source": "b85b5b392475d1b5f63accc4286a8c3976c2ff7b0380712b506465b9ce0ff3f8",
+    "source": "77e018c346bc2e5039f3545d3e5cdca3305e81220d33e4158624ba42beff5d0c",
     "behaviour": "1ef91defef99e26969fc5967f8cf87790962e37f8c23e424002c5c0bdc2a2c41"
   },
   "CISCO-CTRL-002": {
@@ -348,7 +348,7 @@
     "behaviour": "61781eeb9ca39594d188b48413c38ffaa24c55e527da4b75efec491423d66e15"
   },
   "CISCO-DATA-001": {
-    "source": "aeeeef8b15846dd2f1c9afc542b24f027c22b6b9dc638404714ff776f12bdd43",
+    "source": "cb12514bae24f2bc65bb0350dac8a9e5e312a26684416a2a30e7518a5b7fb561",
     "behaviour": "0f36ef80329a48d7a30daf7e74262e60ac77c15d52ea61cdb94d1e75a0d0a708"
   },
   "CISCO-DATA-002": {
@@ -364,7 +364,7 @@
     "behaviour": "b87ab8973c9a4526d599084f069b4fb6c790bea3fc68d21a0b3b768f03da8a2b"
   },
   "CISCO-DATA-005": {
-    "source": "d09c99285339e265a75818dc6eb4fae5696b446406f0123c2189b52536d448cc",
+    "source": "5f6ddc1ed532646c58d67a862222b0895a993ae7b3e9ed676c3ece679f8acad0",
     "behaviour": "c4ae9a59a3284f944a3920b5e41b2cdeb1d6eccf6aebbcdc289ac8d345ad2b74"
   },
   "CISCO-MGMT-004": {
@@ -808,11 +808,11 @@
     "behaviour": "1fba2eb076ad2e5598385b65ff39b4ae9afc62e7e05214457a741fcda6afa015"
   },
   "NET-ACCESS-004": {
-    "source": "9cfd22684cc113949a9fbaaa08a2ba755be8c695635b6cab4782fc9ee6e7b718",
+    "source": "13675eca75c1d93896e1efb6d9ee4c318a3d40a9cc08f04a6f7c1edda10877bb",
     "behaviour": "4e9b1e2718f54e9842845a50bb8f6cdeabec73eab0704bfaebd7f3c2f73cfe83"
   },
   "NET-ACCESS-005": {
-    "source": "ee91be2f3485faa9b2e619abd17bebffe97c6d6ce312a4f09227ddc00c5366f2",
+    "source": "45d0f1eb05d1ec27a08f4084e5615034d104386ff33b1a051626183ba28b6bcc",
     "behaviour": "7ca9166f51d55794a6ffdda77320c459944f3cd80418f134e62f292d169ee620"
   },
   "NET-DOC-001": {
@@ -876,11 +876,11 @@
     "behaviour": "003347d8f9c8e178319c16cac57de1dad0405e018bebb795c9c4d28e213d1719"
   },
   "NET-SVC-005": {
-    "source": "9d543e6ea49966865cafff3613f2cf1af5b11827775aaa8ae40c79ed8bbd20d3",
+    "source": "30c1c8bf329ce1e31309fe08b2a04eea7f45f2e777d40f5f6e844395e72f3bc8",
     "behaviour": "2e5eb201b2182eccb673ed86693b52d942815c1fe684cca7a227330d1b5e92c7"
   },
   "NET-SVC-006": {
-    "source": "11363ae6d0b9db11f2d88ed66760a419dc7fe2f73451add2a6b05549b78f39f2",
+    "source": "ce0d8c442fe13ec30f38384a6cce33b23339b553b468558dabca51a45686cc7e",
     "behaviour": "eebe9173258b6d555d5526e1c2c74b8b2c68a923bbd3f6ad34fd8d712d59ad1e"
   },
   "NET-TRUNK-001": {
@@ -896,7 +896,7 @@
     "behaviour": "b92b2f22622c62e8196fc11c452253e172675b094aecf5d09a4ce2e129e90ee0"
   },
   "NET-VLAN-004": {
-    "source": "22105105c07ba378bd515c26d872b84a184cdd28c477d7b2c50134f345b6c143",
+    "source": "ac90a9d979d9bec03499ded64b0c5b99be77ac4a504fb4fbb3f8408e4be47ef1",
     "behaviour": "b5c85159bf6c347a9853ea1856a5fb76562f3373f7a4a782e970417266eedec8"
   },
   "NXOS-AAA-001": {
