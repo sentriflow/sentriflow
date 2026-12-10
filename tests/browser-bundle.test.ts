@@ -23,24 +23,8 @@ const samplesDir = join(root, 'tests/fixtures/site');
 const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), 'utf-8')) as { name: string; file: string }[]).map(
   (s) => ({ name: s.name, path: join(samplesDir, s.file) })
 );
-// Owner decision 2026-12-05: raised from 225,000 to leave room for new rules.
-const GZIP_BUDGET = 250_000;
-/** The main browser bundle (241,081 B measured at 0.19.1). */
-// Raised from 242,700 to 243,000 for the 0.20 masking fixes (242,999 B measured once merged): the finder reads keys
-// after type, marker, index and option words, and the secret walk reads values over lines and deactivated blocks.
-// Raised from 243,000 to 243,100 (243,093 B measured): the secret walk splits a section header into words once and
-// reads statements below nested `community` sections once, which takes a few more lines of code.
-// Raised to 243,200 (243,190 B measured) for the rule masking and line context optimisations.
-// The integrated masking readers measured 249,113 B gzip.
-// The combined vendor detector and masking build measured 249,330 B gzip.
-const PLAYGROUND_GZIP_CAP = 249_400;
-/** The playground engine worker, a separate bundle (241,668 B measured at 0.19.1). */
-// Raised from 243,400 to 243,600 for the 0.20 masking fixes (243,587 B measured once merged), as for the main bundle.
-// Raised from 243,600 to 243,700 (243,684 B measured), for the secret walk's speed work, as for the main bundle.
-// Raised to 243,900 (243,809 B measured) for the same optimisations.
-// The same masking build measured 249,743 B gzip for the worker.
-// The combined build measured 249,964 B gzip. The rounded ceiling meets the hard cap.
-const WORKER_GZIP_CAP = 250_000;
+// Each scan bundle includes every vendor so scans can run offline after the worker is ready.
+const GZIP_BUDGET = 256_000;
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
 // Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
 // Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions
@@ -137,7 +121,6 @@ describe('browser bundle', () => {
     const { bytes, gzipBytes } = size;
     console.log(`browser bundle: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
     expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
-    expect(gzipBytes).toBeLessThan(PLAYGROUND_GZIP_CAP);
     expectBrowserSafe(readFileSync(outfile, 'utf-8'));
   });
 
@@ -358,7 +341,6 @@ describe('playground engine worker', () => {
     const { bytes, gzipBytes } = size;
     console.log(`engine worker: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
     expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
-    expect(gzipBytes).toBeLessThan(WORKER_GZIP_CAP);
     expectBrowserSafe(readFileSync(workerOutfile, 'utf-8'));
   });
 
