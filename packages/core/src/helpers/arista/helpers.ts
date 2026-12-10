@@ -2,6 +2,7 @@
 // Arista EOS-specific helper functions
 // Based on Arista Best Practices: docs/Arista-best-practices.md
 
+import { scanParameters } from '../../parser/lexLine';
 import type { ConfigNode } from '../../types/ConfigNode';
 import {
   hasChildCommand,
@@ -21,36 +22,47 @@ export { hasChildCommand, getChildCommand, getChildCommands, parseIp } from '../
 // Management Plane Security Helpers
 // ============================================================================
 
-/**
- * Check if password uses SHA-512 encryption (strong)
- * @param node The config node containing password
- * @returns true if using sha512 encryption
- */
-export const hasStrongPasswordEncryption = (node: ConfigNode): boolean => {
-  return /^(?:enable|username\s+\S+(?:\s+(?:privilege|role)\s+\S+)*)\s+(?:secret|password)\s+sha512\s+\S/i.test(node.id);
-};
-
 /** EOS password encryption-type keywords (0 is cleartext and handled separately). */
 const ENCRYPTION_TYPES = new Set(['5', '7', '8a', 'sha512']);
+const USERNAME_OPTION = /^(?:privilege|role)$/i;
 
-/**
- * Check if password is plaintext (cleartext)
- * @param node The config node containing password
- * @returns true if password appears to be plaintext
- */
-export const hasPlaintextPassword = (node: ConfigNode): boolean => {
-  // Check for cleartext password patterns
-  if (includesIgnoreCase(node.id, 'secret 0 ') || includesIgnoreCase(node.id, 'password 0 ')) {
-    return true;
+/** The declared password storage of an EOS `username` or `enable` statement. */
+export const localPasswordStorage = (node: ConfigNode): 'none' | 'cleartext' | 'sha512' | 'other' => {
+  const hasWords = Boolean(node.words?.length);
+  const source = hasWords ? node.rawText : node.id;
+  const words = hasWords ? node.words : scanParameters(source);
+  const command = words[0]?.text.toLowerCase();
+  let at = 1;
+  if (command === 'username') {
+    at = 2;
+    while (USERNAME_OPTION.test(words[at]?.text ?? '')) at += 2;
+  } else if (command !== 'enable') {
+    return 'none';
   }
-  // "enable password <text>" with no encryption type is cleartext. EOS writes the
-  // stored form with a type ("enable password sha512 $6$..."), which is not.
-  const enableArg = node.id.match(/^enable\s+password\s+(\S+)/i)?.[1];
-  if (enableArg !== undefined) {
-    return !ENCRYPTION_TYPES.has(enableArg.toLowerCase()) && !enableArg.startsWith('$');
+  const keyword = words[at]?.text.toLowerCase();
+  if (keyword !== 'secret' && keyword !== 'password') return 'none';
+
+  const first = words[at + 1];
+  if (!first?.text.trim()) return 'other';
+  const type = first.quoted ? '' : first.text.toLowerCase();
+  const value = words[at + 2];
+  const hasValue = value?.text.trim()
+    && (!value.quoted || source.indexOf(source.charAt(value.start), value.start + 1) === value.end - 1)
+    && (command !== 'username' || value.quoted || !USERNAME_OPTION.test(value.text));
+  if (type === 'sha512') return hasValue ? 'sha512' : 'other';
+  if (type === '0' && hasValue) return 'cleartext';
+  // Keep the cleartext finding for an untyped `enable password`.
+  if (command === 'enable' && keyword === 'password' && !ENCRYPTION_TYPES.has(type) && !first.text.startsWith('$')) {
+    return 'cleartext';
   }
-  return false;
+  return 'other';
 };
+
+/** Whether the EOS password statement declares SHA-512 storage. */
+export const hasStrongPasswordEncryption = (node: ConfigNode): boolean => localPasswordStorage(node) === 'sha512';
+
+/** Whether the EOS password statement specifies a cleartext value. */
+export const hasPlaintextPassword = (node: ConfigNode): boolean => localPasswordStorage(node) === 'cleartext';
 
 /**
  * Check if service password-encryption is enabled

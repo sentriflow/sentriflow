@@ -38,8 +38,7 @@ import {
   isSvi,
   getInterfaceVrf,
   hasEvpnAddressFamily,
-  hasPlaintextPassword,
-  hasStrongPasswordEncryption,
+  localPasswordStorage,
   isManagementInterface,
   isExternalInterface,
   hasNoIpRedirects,
@@ -1111,12 +1110,11 @@ export const EosUsernamePasswordEncryption: IRule = {
     tags: generalTags('authentication', 'password-storage'),
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const words = node.params.map((p) => p.toLowerCase());
-    // "username X ssh-key ..." and "username X nopassword" lines store no password.
-    if (words[0] !== 'username' || !(words.includes('secret') || words.includes('password'))) {
+    const storage = node.params[0]?.toLowerCase() === 'username' ? localPasswordStorage(node) : 'none';
+    if (storage === 'none') {
       return passResult('ARISTA-MGMT-001', node, 'No password on this username line.', context);
     }
-    if (hasPlaintextPassword(node)) {
+    if (storage === 'cleartext') {
       return failResult(
         'ARISTA-MGMT-001',
         node,
@@ -1124,7 +1122,7 @@ export const EosUsernamePasswordEncryption: IRule = {
         'error', context
       );
     }
-    if (!hasStrongPasswordEncryption(node)) {
+    if (storage !== 'sha512') {
       return failResult(
         'ARISTA-MGMT-001',
         node,
@@ -1160,12 +1158,13 @@ export const EosEnableSecretEncryption: IRule = {
     if (!/^enable\s+(secret|password)\s/i.test(node.id)) {
       return passResult('ARISTA-MGMT-002', node, 'Not enable password configuration.', context);
     }
+    const storage = localPasswordStorage(node);
     // EOS stores "enable password" hashed ("enable password sha512 $6$..."), so the
     // keyword alone is not a weakness; the stored form is.
-    if (hasPlaintextPassword(node)) {
+    if (storage === 'cleartext') {
       return failResult('ARISTA-MGMT-002', node, 'Enable password is stored in plaintext. Use SHA-512.', 'error', context);
     }
-    if (!hasStrongPasswordEncryption(node)) {
+    if (storage !== 'sha512') {
       return failResult('ARISTA-MGMT-002', node, 'Enable password should use SHA-512 encryption.', 'error', context);
     }
     return passResult('ARISTA-MGMT-002', node, 'Enable password uses SHA-512 encryption.', context);

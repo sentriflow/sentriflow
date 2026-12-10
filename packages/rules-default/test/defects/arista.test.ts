@@ -527,6 +527,37 @@ describe('Arista password rules read the declared encryption type', () => {
             good(0, 'Enable password uses SHA-512 encryption.'),
         ]);
     });
+
+    test.each([
+        'username secret role sha512 nopassword',
+        'username netops role password privilege 15',
+        'username netops ssh-key file password',
+    ])('recognises a password-free username command in %s', (statement) => {
+        expect(outcomes('ARISTA-MGMT-001', `${statement}\n`)).toEqual([good(0, 'No password on this username line.')]);
+    });
+
+    test.each(['""', '" "', '"synthetic-unclosed'])('requires a complete, nonblank value after SHA-512 for username and enable %#', (value) => {
+        expect(outcomes('ARISTA-MGMT-001', `username netops secret sha512 ${value} role network-admin\n`)).toEqual([
+            bad('warning', 0, 'Username password should use SHA-512 encryption for maximum security.'),
+        ]);
+        expect(outcomes('ARISTA-MGMT-002', `enable password sha512 ${value}\n`)).toEqual([
+            bad('error', 0, 'Enable password should use SHA-512 encryption.'),
+        ]);
+    });
+
+    test('a following role option is not a password value', () => {
+        expect(outcomes('ARISTA-MGMT-001', 'username netops secret sha512 role network-admin\n')).toEqual([
+            bad('warning', 0, 'Username password should use SHA-512 encryption for maximum security.'),
+        ]);
+    });
+
+    test('accepts an account hash before options and masks the value', () => {
+        const marker = '$6$SyntheticReviewMarker';
+        const config = `username  netops\tsecret sha512 "${marker}" role network-admin privilege 15\n`;
+        const [result] = runExample(ruleOf('ARISTA-MGMT-001'), 'arista', config);
+        expect(result).toMatchObject({ passed: true, message: 'Username uses SHA-512 password encryption.' });
+        expect(JSON.stringify(result)).not.toContain(marker);
+    });
 });
 
 describe('ARISTA-MGMT-011 reports the configured management VRF', () => {

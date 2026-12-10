@@ -257,6 +257,13 @@ describe('arista.hasPlaintextPassword', () => {
         expect(arista.hasPlaintextPassword(eosNode('enable password 0 Cleartext1\n'))).toBe(true);
         expect(arista.hasPlaintextPassword(eosNode('username a secret 0 Cleartext1\n'))).toBe(true);
     });
+
+    test('the password helpers also read a programmatic node without recorded words', () => {
+        const node = eosNode('username netops role network-admin secret sha512 $6$example\n');
+        expect(arista.hasStrongPasswordEncryption({ ...node, words: [] })).toBe(true);
+        expect(arista.hasStrongPasswordEncryption({ ...node, id: 'enable secret sha512 "unclosed', words: [] })).toBe(false);
+        expect(arista.hasPlaintextPassword({ ...node, id: 'enable password 0 ExampleKey', words: [] })).toBe(true);
+    });
 });
 
 describe('arista.hasHttpsTransport', () => {
