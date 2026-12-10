@@ -431,6 +431,14 @@
     "source": "00d40acb0b47090718b3729064ca50438798e7729e2695ceea424816f8d59f64",
     "behaviour": "046efca5b1620806697e5e1d46b4f3d7a8341c4aa6e3cba49381fc17787ab8a5"
   },
+  "FGT-HARD-002": {
+    "source": "9e74f412c916f4c109e62c6c7a176b00fec5800347193821a2c9593735ae27a8",
+    "behaviour": "d3f1e60f0a9cd06b3a7b670572f0500f06041d5878635a9e55bebbae85db447a"
+  },
+  "FGT-HARD-006": {
+    "source": "99629fb99172a6a47e9a47de10d699a2a5df6a5a35a79a2f956eacd961716fb4",
+    "behaviour": "bb10f3a19966c91f55b9fd22ec3824512d7dcce851d30f09ecaf5aa7c5fdae47"
+  },
   "FGT-MGMT-005": {
     "source": "250b938973ece0d5bb5dd2f28acd58e83bbb6f78cd8c914282fc22fa1b9da3a3",
     "behaviour": "a3af78800f6d6af92f6d6842868363533099e7bfaf3bbb7d41e709a5497b53e4"
