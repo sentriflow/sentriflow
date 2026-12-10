@@ -1,3 +1,17 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
 title: "USB auto-install must be disabled"
+checks: |
+  Checks `set auto-install-config` and `set auto-install-image` in each `config system auto-install` block, including blocks under `config global`. SentriFlow treats `enable`, `enabled`, `yes`, `true`, `on` and `1` as enabled after trimming and ignoring case. It reports one `error` at the block header if either option matches. The message lists each enabled option, with `auto-install-config` before `auto-install-image`. The block passes when neither option matches, including when a value is unrecognized.
+
+  The rule reads the first direct `set` line with a value for each option and uses `disable` when it finds no such line. The FortiOS 7.6.6 CLI reference lists `disable` for unset options and reports that both options are enabled after a factory reset. Only a matching block produces a result.
+why: |
+  With the corresponding options enabled, a FortiGate can load a configuration from attached USB media or install firmware from it on reboot. Fortinet recommends turning off both options where physical access to the device is hard to secure.
+sources:
+  - title: "FortiOS 7.6.0 hardening guide on physical security"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/555436/hardening
+  - title: "FortiOS 7.6.6 CLI reference for config system auto-install"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/304730529/config-system-auto-install
+  - title: "FortiOS 7.6.6 administration guide for restoring from a USB drive"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/183352/restoring-from-a-usb-drive
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/555436/hardening
+  date: 2026-12-10
