@@ -5,7 +5,7 @@ import { createDetectionSelector, type DetectionObservation } from '../src/parse
 import { compatibilityWeight, type DetectionMarker } from '../src/parser/vendors/detectionMarker';
 import { createDetectionMarkers } from '../src/parser/vendors/detectionRegistry';
 import { detectionSample } from '../src/parser/vendors/detectionSample';
-import { outerDecisions, rankedDecisions } from './fixtures/vendor-detection-witnesses';
+import { outerDecisions, rankedDecisions } from './helpers/vendor-detection-witnesses';
 
 const detectionMarkers = createDetectionMarkers();
 const selector = createDetectionSelector(detectionMarkers, getVendor);

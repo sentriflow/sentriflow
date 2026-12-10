@@ -10,7 +10,7 @@ import {
 } from '../src/parser/vendors/detectionReaders.generated';
 import { detectionSample } from '../src/parser/vendors/detectionSample';
 import { JUNOS_SET_MARKER, matchSetFormVendor, VYOS_SET_MARKERS } from '../src/parser/vendors/detectionSetForm';
-import { outerDecisions, rankedDecisions } from './fixtures/vendor-detection-witnesses';
+import { outerDecisions, rankedDecisions } from './helpers/vendor-detection-witnesses';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const script = join(root, 'scripts/generate-detection-readers.ts');

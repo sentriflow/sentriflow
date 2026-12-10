@@ -6,7 +6,7 @@ import { detectionSample } from '../src/parser/vendors/detectionSample';
 import { extremeExosMarkers } from '../src/parser/vendors/extreme-exos.markers';
 import { extremeVossMarkers } from '../src/parser/vendors/extreme-voss.markers';
 import { huaweiVrpMarkers } from '../src/parser/vendors/huawei-vrp.markers';
-import { rankedDecisions } from './fixtures/vendor-detection-witnesses';
+import { rankedDecisions } from './helpers/vendor-detection-witnesses';
 
 const rows: readonly DetectionMarker[] = [...extremeExosMarkers, ...extremeVossMarkers, ...huaweiVrpMarkers];
 const audited = rankedDecisions.filter(({ rank }) => (rank >= 102 && rank <= 131) || (rank >= 147 && rank <= 166));

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { detectVendor, detectVendorWithConfidence } from '../src';
 import {
   high, outerDecisions, rankedDecisions, unidentified, unsupported, weakIos, type DetectionTuple,
-} from './fixtures/vendor-detection-witnesses';
+} from './helpers/vendor-detection-witnesses';
 
 function expectDetection(text: string, expected: DetectionTuple): void {
   const { vendor, confidence, reason } = detectVendorWithConfidence(text);
