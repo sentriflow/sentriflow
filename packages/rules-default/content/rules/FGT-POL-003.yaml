@@ -1,2 +1,22 @@
-title: "Avoid using \"all\" for source and destination addresses"
+title: "FortiGate accept policies should restrict source or destination addresses"
 topic: permissive-firewall-rule
+checks: |
+  SentriFlow checks each direct `edit` entry in blocks whose header begins with `config firewall policy`. It looks for an explicit `set action accept` and skips entries with `set status disable`.
+
+  The rule reports one error at the policy entry when the parsed values of `set srcaddr` and `set dstaddr` each contain an `all` token. These fields carry IPv4 addresses in the consolidated policy table and IPv6 addresses in the legacy `config firewall policy6` table. The check is limited to those two fields. It reads them as written, including when address negation is enabled.
+
+  Parsing can split a quoted address-object name at spaces, so a name such as `"all branch"` can supply an `all` token. If the parsed service list also contains `ALL`, the error mentions all services. These comparisons ignore case.
+why: |
+  For regular address matching, using `all` in both lists allows the policy to match any source and destination address. Fortinet recommends using specific addresses or address groups to narrow the traffic a policy matches.
+sources:
+  - title: FortiOS 6.4 firewall best practices
+    url: https://docs.fortinet.com/document/fortigate/6.4.0/best-practices/598577/firewall
+  - title: FortiOS 7.6 CLI reference for firewall policies
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/333889629/config-firewall-policy
+  - title: FortiOS 6.2 CLI reference for the IPv6 policy table
+    url: https://docs.fortinet.com/document/fortigate/6.2.12/cli-reference/296620/config-firewall-policy6
+  - title: FortiOS 6.4 consolidated policy configuration
+    url: https://docs.fortinet.com/document/fortigate/6.4.0/new-features/815846/consolidated-ipv4-and-ipv6-policy-configuration
+checked:
+  against: https://docs.fortinet.com/document/fortigate/6.4.0/best-practices/598577/firewall
+  date: 2026-12-10

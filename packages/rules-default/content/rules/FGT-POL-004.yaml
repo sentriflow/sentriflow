@@ -1,1 +1,15 @@
-title: "Firewall policies should have comments/names"
+title: "FortiGate firewall policies should have a name or comment"
+checks: |
+  SentriFlow checks each direct `edit` entry in blocks whose header begins with `config firewall policy` and skips entries with `set status disable`, regardless of case. It checks policies of any action, including `deny`.
+
+  The rule reads the first direct `set name` and `set comments` statements with operands. Either field satisfies the rule when it contains text after removing surrounding quotes and trimming whitespace. If both are missing or blank, the rule reports one informational finding at the policy entry.
+why: |
+  Fortinet recommends recording why each firewall policy exists and which systems or services it affects. A descriptive name or comment can help someone reviewing the configuration understand the policy's purpose.
+sources:
+  - title: FortiOS 7.6 configuration change best practices
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/398966/configuration-changes
+  - title: FortiOS 7.6 CLI reference for firewall policies
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/333889629/config-firewall-policy
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/398966/configuration-changes
+  date: 2026-12-10
