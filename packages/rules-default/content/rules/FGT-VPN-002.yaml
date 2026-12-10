@@ -1,7 +1,7 @@
 title: "IPsec tunnels should enable Dead Peer Detection"
 topic: ike-dpd
 checks: |
-  SentriFlow checks each tunnel entry under `config vpn ipsec phase1-interface`. It reads the first direct `set dpd` statement with an operand and uses the FortiOS default, `on-demand`, when there is no such statement.
+  SentriFlow checks each tunnel entry under `config vpn ipsec phase1-interface` for route-based tunnels and `config vpn ipsec phase1` for policy-based tunnels. It reads the first direct `set dpd` statement with an operand and uses the FortiOS default, `on-demand`, when there is no such statement.
 
   The rule reports one warning at each tunnel entry whose value is `disable`. The scanner also treats `disabled`, `no`, `false`, `off`, and `0` as disabled values. It matches these values regardless of case.
 why: |
@@ -11,6 +11,8 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/790613/phase-1-configuration
   - title: FortiOS 7.6.6 route-based Phase 1 CLI reference
     url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/305883427/config-vpn-ipsec-phase1-interface
+  - title: FortiOS 7.6.6 policy-based Phase 1 CLI reference
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/574570212/config-vpn-ipsec-phase1
 checked:
   against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/790613/phase-1-configuration
   date: 2026-12-10

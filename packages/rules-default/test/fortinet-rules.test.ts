@@ -967,44 +967,73 @@ end`;
   });
 
   describe('FGT-VPN-002: VPN DPD Enabled', () => {
-    test('should warn when DPD is disabled', () => {
-      const config = `config vpn ipsec phase1-interface
-    edit "VPN-Tunnel"
-        set interface "wan1"
-        set proposal aes256-sha256
-        set remote-gw 10.0.0.1
+    test.each(['phase1-interface', 'phase1'])(
+      'should warn at each disabled tunnel in %s',
+      (table) => {
+        const config = `CONFIG  vpn	ipsec   ${table}
+    edit "explicit-disable"
         set dpd disable
     next
-end`;
-      const results = runRule(VpnDpdEnabled, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('DPD');
-    });
-
-    test('should pass when DPD is enabled', () => {
-      const config = `config vpn ipsec phase1-interface
-    edit "VPN-Tunnel"
-        set interface "wan1"
-        set proposal aes256-sha256
-        set remote-gw 10.0.0.1
+    edit "default-dpd"
+        set remote-gw 192.0.2.10
+    next
+    edit "first-value"
+        set dpd OFF
         set dpd on-demand
     next
 end`;
-      const results = runRule(VpnDpdEnabled, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
+        expect(runRule(VpnDpdEnabled, config)).toMatchObject([
+          {
+            ruleId: 'FGT-VPN-002',
+            passed: false,
+            level: 'warning',
+            nodeId: 'edit "explicit-disable"',
+            loc: { startLine: 1 },
+            message: 'IPsec tunnel "explicit-disable" does not have DPD enabled.',
+          },
+          {
+            ruleId: 'FGT-VPN-002',
+            passed: false,
+            level: 'warning',
+            nodeId: 'edit "first-value"',
+            loc: { startLine: 7 },
+            message: 'IPsec tunnel "first-value" does not have DPD enabled.',
+          },
+        ]);
+      }
+    );
 
-    test('an absent dpd is the FortiOS default on-demand (CLI Reference 6.4-7.6) and passes', () => {
-      const config = `config vpn ipsec phase1-interface
-    edit "VPN-Tunnel"
-        set interface "wan1"
-        set remote-gw 10.0.0.1
+    test.each(['phase1-interface', 'phase1'])(
+      'should pass with enabled modes and the on-demand default in %s',
+      (table) => {
+        const config = `config vpn ipsec ${table}
+    edit "demand"
+        set dpd on-demand
+    next
+    edit "idle"
+        set dpd on-idle
+    next
+    edit "default-dpd"
+        set remote-gw 192.0.2.10
     next
 end`;
-      expect(runRule(VpnDpdEnabled, config).filter((r) => !r.passed)).toEqual([]);
-    });
+        expect(runRule(VpnDpdEnabled, config)).toMatchObject([
+          { passed: true, level: 'info', message: 'All IPsec tunnels have DPD enabled.' },
+        ]);
+      }
+    );
+
+    test.each(['phase1-extra', 'phase1-interface-extra', 'phase1 interface', 'phase2', 'phase2-interface'])(
+      'should ignore the %s table',
+      (table) => {
+        const config = `config vpn ipsec ${table}
+    edit "other"
+        set dpd disable
+    next
+end`;
+        expect(runRule(VpnDpdEnabled, config)).toEqual([]);
+      }
+    );
   });
 });
 

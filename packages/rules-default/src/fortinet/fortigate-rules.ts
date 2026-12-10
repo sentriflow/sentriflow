@@ -1113,12 +1113,13 @@ export const VpnStrongEncryption: IRule = {
 
 /**
  * FGT-VPN-002: IPsec VPN should have DPD (Dead Peer Detection) enabled
- * dpd defaults to on-demand (CLI Reference 6.4-7.6), so plain `show` omits
- * it; only an explicit `set dpd disable` fails.
+ * FortiOS defaults to `on-demand` in both Phase 1 tables, so only explicit
+ * disabled values fail.
  */
 export const VpnDpdEnabled: IRule = {
   id: 'FGT-VPN-002',
   selector: 'config vpn ipsec phase1-interface',
+  selectors: ['config vpn ipsec phase1'],
   vendor: 'fortinet-fortigate',
   category: 'High-Availability',
   metadata: {
@@ -1128,6 +1129,10 @@ export const VpnDpdEnabled: IRule = {
     remediation: 'Enable DPD for IPsec tunnels using "set dpd on-demand" or "set dpd on-idle".',
   },
   check: (node: ConfigNode): RuleCheckResult => {
+    // The engine dispatches by prefix, so require a complete Phase 1 header.
+    const header = normaliseId(node);
+    if (header !== 'config vpn ipsec phase1' && header !== 'config vpn ipsec phase1-interface') return [];
+
     const tunnels = getEditEntries(node);
     if (tunnels.length === 0) {
       return {
@@ -1143,7 +1148,8 @@ export const VpnDpdEnabled: IRule = {
     const findings: RuleResult[] = [];
     for (const tunnel of tunnels) {
       const tunnelName = getEditEntryName(tunnel);
-      if (isFeatureDisabled(effective(tunnel, 'dpd', 'vpn ipsec phase1-interface'))) {
+      const dpd = getSetValue(tunnel, 'dpd') ?? 'on-demand';
+      if (isFeatureDisabled(dpd)) {
         findings.push(offenderResult('FGT-VPN-002', tunnel, `IPsec tunnel "${tunnelName}" does not have DPD enabled.`, 'warning'));
       }
     }
