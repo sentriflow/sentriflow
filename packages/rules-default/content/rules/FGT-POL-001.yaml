@@ -1,1 +1,21 @@
-title: "Firewall policies should not have traffic logging disabled"
+title: "FortiGate firewall policies should keep traffic logging enabled"
+checks: |
+  SentriFlow checks the direct `edit` entries under headers beginning with `config firewall policy`, including the legacy IPv6 table `config firewall policy6`. It skips entries whose first direct `set status` value is `disable` and checks logging regardless of the policy action.
+
+  The first direct `set logtraffic` value controls the check. SentriFlow reports one warning on the policy's `edit` line when it reads `disable` or another recognised disabled value, such as `off`. The check uses `logtraffic` alone. FortiOS provides `logtraffic-start` to record session starts.
+
+  Plain `show` output omits settings at their defaults. SentriFlow uses `utm` when it finds no valued `set logtraffic`, and may list the affected policies in its informational pass result. FortiOS 7.6 documents `utm` as the default for the consolidated policy table.
+why: |
+  Policy logs help operators trace which traffic a rule accepted or denied during an investigation. With `utm`, FortiOS limits logging to traffic that matches an active security profile. Use `set logtraffic all` on policies where you need a record of every accepted or denied session.
+sources:
+  - title: FortiOS 7.6 CLI reference for firewall policies
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/333889629/config-firewall-policy
+  - title: FortiOS 6.2 CLI reference for the IPv6 policy table
+    url: https://docs.fortinet.com/document/fortigate/6.2.12/cli-reference/296620/config-firewall-policy6
+  - title: Fortinet explanation of show and show full-configuration
+    url: https://community.fortinet.com/fortigate-3/technical-tip-explaining-the-difference-between-show-and-show-full-configuration-in-fortigate-178510
+  - title: Fortinet explanation of security-event and all-session policy logging
+    url: https://community.fortinet.com/fortigate-3/technical-tip-difference-between-security-events-and-all-session-in-log-allowed-traffic-in-firewall-policy-104974
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/333889629/config-firewall-policy
+  date: 2026-12-10

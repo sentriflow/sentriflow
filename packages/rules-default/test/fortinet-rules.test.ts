@@ -108,6 +108,75 @@ end`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    const customNtp = (servers: string) => `config system ntp
+    set ntpsync enable
+    set type custom
+${servers}
+end`;
+
+    test.each([
+      ['an empty edit', ''],
+      ['a valueless server command', '\n            set server'],
+      ['an empty quoted server', '\n            set server ""'],
+      ['a whitespace-only quoted server', '\n            set server "   "'],
+      ['two empty quoted server operands', '\n            set server "" ""'],
+      ['an empty operand before a hostname', '\n            set server "" ntp.example.test'],
+      ['an empty operand after a hostname', '\n            set server ntp.example.test ""'],
+    ])('should reject a custom NTP table with %s', (_description, server) => {
+      const config = customNtp(`    config ntpserver
+        edit 1${server}
+        next
+    end`);
+      expect(failuresOf(NtpRequired, config)).toEqual([
+        expect.objectContaining({
+          nodeId: 'config system ntp',
+          level: 'warning',
+          message: 'NTP type is custom but no NTP servers are configured.',
+        }),
+      ]);
+    });
+
+    test('should reject a custom NTP server set in the table outside an edit', () => {
+      const config = customNtp(`    config ntpserver
+        set server 192.0.2.123
+    end`);
+      expect(failuresOf(NtpRequired, config)).toHaveLength(1);
+    });
+
+    test('should require a server value in a direct custom NTP edit', () => {
+      const edit = (server: string) => customNtp(`    edit 1${server}
+    next`);
+      expect(failuresOf(NtpRequired, edit(''))).toHaveLength(1);
+      expect(failuresOf(NtpRequired, edit('\n        set server 192.0.2.123'))).toEqual([]);
+    });
+
+    test('should find a custom NTP server after a gap in a programmatic edit', () => {
+      const [ntp] = parseFortigate(customNtp(`    edit 1
+        set server 192.0.2.123
+    next`));
+      const entry = ntp?.children.find((child) => child.id === 'edit 1');
+      const server = entry?.children[0];
+      if (!ntp || !entry || !server) throw new Error('Expected a custom NTP server in the fixture');
+      entry.children[1] = server;
+      delete entry.children[0];
+
+      expect(NtpRequired.check(ntp, {})).toMatchObject({ passed: true });
+    });
+
+    test.each(['192.0.2.123', '2001:db8::123', '"ntp.example.test"'])(
+      'should accept custom NTP server %s alongside an empty edit',
+      (server) => {
+        const config = customNtp(`    config ntpserver
+        edit 1
+        next
+        edit 2
+            set server ${server}
+        next
+    end`);
+        expect(failuresOf(NtpRequired, config)).toEqual([]);
+      },
+    );
   });
 
   describe('FGT-SYS-003: DNS Required', () => {
@@ -128,6 +197,56 @@ end`;
       const results = runRule(DnsRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    test.each([
+      ['an omitted IPv4 primary', ''],
+      ['an unspecified IPv4 primary', '    set primary 0.0.0.0\n'],
+    ])('should accept a configured IPv6 primary with %s', (_description, ipv4) => {
+      const config = `config system dns
+${ipv4}    set ip6-primary 2001:db8::53
+    set ip6-secondary 2001:db8::54
+end`;
+      expect(runRule(DnsRequired, config)).toEqual([
+        expect.objectContaining({ passed: true, nodeId: 'config system dns', level: 'info' }),
+      ]);
+    });
+
+    test('should accept a fully expanded IPv6 primary', () => {
+      expect(failuresOf(DnsRequired, `config system dns
+    set ip6-primary 2001:DB8:0000:0000:0000:0000:0000:0053
+end`)).toEqual([]);
+    });
+
+    test('should give no result when the DNS block is absent', () => {
+      expect(runRule(DnsRequired, `config system global
+    set hostname example-firewall
+end`)).toEqual([]);
+    });
+
+    test.each([
+      'set primary 0.0.0.0',
+      'set ip6-primary ::',
+      'set ip6-primary 0:0:0:0:0:0:0:0',
+      'set ip6-primary 0000::0000',
+      'set ip6-primary 192.0.2.53',
+      'set ip6-primary 2001:db8:::53',
+      'set ip6-primary 2001:db8::53/64',
+      'set ip6-primary 2001:db8::53 2001:db8::54',
+      'set ip6-secondary 2001:db8::54',
+    ])('should warn at the DNS block for %s', (setting) => {
+      const config = `# DNS settings
+config system dns
+    ${setting}
+end`;
+      expect(runRule(DnsRequired, config)).toEqual([
+        expect.objectContaining({
+          passed: false,
+          nodeId: 'config system dns',
+          level: 'warning',
+          loc: expect.objectContaining({ startLine: 1 }),
+        }),
+      ]);
     });
   });
 
@@ -333,6 +452,72 @@ end`;
       const results = runRule(NoHttpManagement, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    const ipv6Config = (statements: string[], ipv4Access = 'ping https') => `config system interface
+    edit "example-mgmt"
+        set ip 192.0.2.1 255.255.255.0
+        set allowaccess ${ipv4Access}
+        config ipv6
+            set ip6-address 2001:db8::1/64
+            ${statements.join('\n            ')}
+        end
+    next
+end`;
+
+    test.each([
+      ['set', ['set ip6-allowaccess ping http https']],
+      ['append', ['set ip6-allowaccess https', 'append ip6-allowaccess HTTP']],
+      ['select', ['set ip6-allowaccess ping http https', 'select ip6-allowaccess ping http']],
+    ])('warns when IPv6 permits HTTP through %s', (_verb, statements) => {
+      const results = runRule(NoHttpManagement, ipv6Config(statements));
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({
+        passed: false,
+        level: 'warning',
+        nodeId: 'edit "example-mgmt"',
+        loc: { startLine: 1 },
+      });
+      expect(results[0]?.message).toContain('ip6-allowaccess');
+    });
+
+    test.each([
+      ['HTTPS alone', ['set ip6-allowaccess https']],
+      ['unset', ['set ip6-allowaccess http', 'unset ip6-allowaccess']],
+      ['unselect', ['set ip6-allowaccess http https', 'unselect ip6-allowaccess http']],
+      ['select', ['set ip6-allowaccess http https', 'select ip6-allowaccess https']],
+      ['replacement', ['set ip6-allowaccess http', 'set ip6-allowaccess https']],
+    ])('passes with IPv6 HTTP absent after %s', (_case, statements) => {
+      const results = runRule(NoHttpManagement, ipv6Config(statements));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+    });
+
+    test.each([
+      ['append', 'https', 'append ip6-allowaccess http', false],
+      ['unset', 'http https', 'unset ip6-allowaccess', true],
+      ['unselect', 'http https', 'unselect ip6-allowaccess https', false],
+    ])('applies %s when a command excerpt reopens config ipv6', (_verb, initial, update, passed) => {
+      const config = `config system interface
+    edit "example-mgmt"
+        config ipv6
+            set ip6-address 2001:db8::1/64
+            set ip6-allowaccess ${initial}
+        end
+        config ipv6
+            ${update}
+        end
+    next
+end`;
+      const results = runRule(NoHttpManagement, config);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passed);
+    });
+
+    test('warns once if both IPv4 and IPv6 permit HTTP', () => {
+      const results = runRule(NoHttpManagement, ipv6Config(['set ip6-allowaccess http'], 'http'));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(false);
     });
   });
 
@@ -653,6 +838,55 @@ end`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    test.each(['set encryption disable', 'unset encryption'])(
+      'should warn when enabled encryption is followed by %s',
+      (command) => {
+        const config = `config system ha
+    set mode a-p
+    set encryption enable
+    ${command}
+end`;
+        expect(runRule(HAEncryptionRequired, config)).toMatchObject([
+          { passed: false, level: 'warning', nodeId: 'config system ha', loc: { startLine: 0 } },
+        ]);
+      }
+    );
+
+    test('should pass when encryption is enabled after a reset', () => {
+      const config = `config system ha
+    set mode a-a
+    set encryption disable
+    unset encryption
+    set encryption enable
+end`;
+      expect(runRule(HAEncryptionRequired, config)).toMatchObject([
+        { passed: true, message: 'HA encryption is enabled.' },
+      ]);
+    });
+
+    test('should warn when standalone mode is replaced by active-passive mode', () => {
+      const config = `config system ha
+    set mode standalone
+    set mode a-p
+end`;
+      expect(runRule(HAEncryptionRequired, config)).toMatchObject([
+        { passed: false, level: 'warning' },
+      ]);
+    });
+
+    test.each(['set mode standalone', 'unset mode'])(
+      'should skip encryption when active-passive mode is followed by %s',
+      (command) => {
+        const config = `config system ha
+    set mode a-p
+    ${command}
+end`;
+        expect(runRule(HAEncryptionRequired, config)).toMatchObject([
+          { passed: true, message: 'HA not configured, encryption check not applicable.' },
+        ]);
+      }
+    );
   });
 });
 
@@ -662,73 +896,144 @@ end`;
 
 describe('FortiGate VPN Rules', () => {
   describe('FGT-VPN-001: VPN Strong Encryption', () => {
-    test('should fail when weak encryption is used', () => {
-      const config = `config vpn ipsec phase1-interface
-    edit "Legacy-VPN"
+    test.each(['phase1-interface', 'phase1'])(
+      'should flag only weak proposals in %s',
+      (table) => {
+        const config = `config vpn ipsec ${table}
+    edit "legacy-vpn"
         set interface "wan1"
         set proposal des-md5
-        set remote-gw 10.0.0.1
+        set remote-gw 192.0.2.1
     next
-end`;
-      const results = runRule(VpnStrongEncryption, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('weak encryption');
-    });
-
-    test('should pass with strong encryption', () => {
-      const config = `config vpn ipsec phase1-interface
-    edit "Secure-VPN"
+    edit "mixed-vpn"
         set interface "wan1"
-        set proposal aes256-sha256
-        set remote-gw 10.0.0.1
+        set proposal aes256-sha256 3des-sha256 aes128-sha256
+        set remote-gw 192.0.2.2
+    next
+    edit "supported-vpn"
+        set interface "wan1"
+        set proposal aes256-sha256 aes128-sha256
+        set remote-gw 192.0.2.3
     next
 end`;
-      const results = runRule(VpnStrongEncryption, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
+        expect(runRule(VpnStrongEncryption, config)).toMatchObject([
+          {
+            ruleId: 'FGT-VPN-001',
+            passed: false,
+            level: 'error',
+            nodeId: 'edit "legacy-vpn"',
+            loc: { startLine: 1 },
+            message: 'IPsec tunnel "legacy-vpn" uses weak encryption algorithm: des-md5',
+          },
+          {
+            ruleId: 'FGT-VPN-001',
+            passed: false,
+            level: 'error',
+            nodeId: 'edit "mixed-vpn"',
+            loc: { startLine: 6 },
+            message: 'IPsec tunnel "mixed-vpn" uses weak encryption algorithm: 3des-sha256',
+          },
+        ]);
+      }
+    );
+
+    test.each(['phase1-interface', 'phase1'])(
+      'should return a pass for supported proposals in %s',
+      (table) => {
+        const config = `CONFIG  vpn	ipsec   ${table}
+    edit "secure-vpn"
+        set interface "wan1"
+        set proposal aes256-sha256 aes128-sha256
+        set remote-gw 192.0.2.1
+    next
+end`;
+        expect(runRule(VpnStrongEncryption, config)).toMatchObject([
+          { passed: true, message: 'All IPsec tunnels use strong encryption.' },
+        ]);
+      }
+    );
+
+    test.each(['phase1-extra', 'phase1-interface-extra', 'phase1 interface', 'phase2', 'phase2-interface'])(
+      'should ignore the %s table',
+      (table) => {
+        const config = `config vpn ipsec ${table}
+    edit "other"
+        set proposal des-md5
+    next
+end`;
+        expect(runRule(VpnStrongEncryption, config)).toEqual([]);
+      }
+    );
   });
 
   describe('FGT-VPN-002: VPN DPD Enabled', () => {
-    test('should warn when DPD is disabled', () => {
-      const config = `config vpn ipsec phase1-interface
-    edit "VPN-Tunnel"
-        set interface "wan1"
-        set proposal aes256-sha256
-        set remote-gw 10.0.0.1
+    test.each(['phase1-interface', 'phase1'])(
+      'should warn at each disabled tunnel in %s',
+      (table) => {
+        const config = `CONFIG  vpn	ipsec   ${table}
+    edit "explicit-disable"
         set dpd disable
     next
-end`;
-      const results = runRule(VpnDpdEnabled, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('DPD');
-    });
-
-    test('should pass when DPD is enabled', () => {
-      const config = `config vpn ipsec phase1-interface
-    edit "VPN-Tunnel"
-        set interface "wan1"
-        set proposal aes256-sha256
-        set remote-gw 10.0.0.1
+    edit "default-dpd"
+        set remote-gw 192.0.2.10
+    next
+    edit "first-value"
+        set dpd OFF
         set dpd on-demand
     next
 end`;
-      const results = runRule(VpnDpdEnabled, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
+        expect(runRule(VpnDpdEnabled, config)).toMatchObject([
+          {
+            ruleId: 'FGT-VPN-002',
+            passed: false,
+            level: 'warning',
+            nodeId: 'edit "explicit-disable"',
+            loc: { startLine: 1 },
+            message: 'IPsec tunnel "explicit-disable" does not have DPD enabled.',
+          },
+          {
+            ruleId: 'FGT-VPN-002',
+            passed: false,
+            level: 'warning',
+            nodeId: 'edit "first-value"',
+            loc: { startLine: 7 },
+            message: 'IPsec tunnel "first-value" does not have DPD enabled.',
+          },
+        ]);
+      }
+    );
 
-    test('an absent dpd is the FortiOS default on-demand (CLI Reference 6.4-7.6) and passes', () => {
-      const config = `config vpn ipsec phase1-interface
-    edit "VPN-Tunnel"
-        set interface "wan1"
-        set remote-gw 10.0.0.1
+    test.each(['phase1-interface', 'phase1'])(
+      'should pass with enabled modes and the on-demand default in %s',
+      (table) => {
+        const config = `config vpn ipsec ${table}
+    edit "demand"
+        set dpd on-demand
+    next
+    edit "idle"
+        set dpd on-idle
+    next
+    edit "default-dpd"
+        set remote-gw 192.0.2.10
     next
 end`;
-      expect(runRule(VpnDpdEnabled, config).filter((r) => !r.passed)).toEqual([]);
-    });
+        expect(runRule(VpnDpdEnabled, config)).toMatchObject([
+          { passed: true, level: 'info', message: 'All IPsec tunnels have DPD enabled.' },
+        ]);
+      }
+    );
+
+    test.each(['phase1-extra', 'phase1-interface-extra', 'phase1 interface', 'phase2', 'phase2-interface'])(
+      'should ignore the %s table',
+      (table) => {
+        const config = `config vpn ipsec ${table}
+    edit "other"
+        set dpd disable
+    next
+end`;
+        expect(runRule(VpnDpdEnabled, config)).toEqual([]);
+      }
+    );
   });
 });
 
@@ -898,6 +1203,38 @@ end`;
     expect(failuresOf(PasswordPolicyEnabled, config.replace('set status enable', 'set status enable\n    set minimum-length 12'))).toEqual([]);
   });
 
+  describe('FGT-MGMT-004: password policy scope', () => {
+    const enabledPolicy = (settings: string) => `config system password-policy
+    set status enable
+${settings}    set minimum-length 12
+    set min-upper-case-letter 1
+    set min-lower-case-letter 1
+    set min-number 1
+    set min-non-alphanumeric 1
+end`;
+
+    test('reports when a strong policy applies only to IPsec pre-shared keys', () => {
+      const config = enabledPolicy('    set apply-to ipsec-preshared-key\n');
+      expect(runRule(PasswordPolicyEnabled, config)).toMatchObject([{
+        ruleId: 'FGT-MGMT-004',
+        passed: false,
+        level: 'error',
+        nodeId: 'config system password-policy',
+        loc: { startLine: 0 },
+      }]);
+    });
+
+    test.each(['', 'admin-password', 'ipsec-preshared-key admin-password'])(
+      'passes policies with the default scope or administrator scope (%s)',
+      (scope) => {
+        const settings = scope ? `    set apply-to ${scope}\n` : '';
+        expect(runRule(PasswordPolicyEnabled, enabledPolicy(settings))).toMatchObject([
+          { passed: true, level: 'info' },
+        ]);
+      },
+    );
+  });
+
   test('FGT-MGMT-004: an empty password-policy block is disabled (default); the guest-admin policy is not this rule', () => {
     expect(failuresOf(PasswordPolicyEnabled, `config system password-policy\nend`)[0]?.level).toBe('error');
     // The guest-admin policy is not this rule: the admin policy is absent and reported once, at global.
@@ -995,17 +1332,71 @@ end`;
     expect(failuresOf(VpnIkeVersion2, `config vpn ipsec phase1-interface\n    edit "t1"\n        set ike-version 2\n    next\nend`)).toEqual([]);
   });
 
-  test('FGT-VPN-004: an explicit weak group is an error; an absent dhgrp is the default 14', () => {
-    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 14 5\n    next\nend`)[0]?.level).toBe('error');
-    const absent = runRule(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set interface "wan1"\n    next\nend`);
-    expect(absent.filter((r) => !r.passed)).toEqual([]);
-    expect(absent[0]?.message).toContain('default');
-    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 20 21\n    next\nend`)).toEqual([]);
+  test('FGT-VPN-004: a weak group finding recommends groups supported by both peers', () => {
+    const [failure] = failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp 14 5\n    next\nend`);
+    expect(failure?.level).toBe('error');
+    expect(failure?.message).toContain('weak DH group(s): 5.');
+    expect(failure?.message).toContain('Use group 20 or 21 if both peers support it.');
+    expect(VpnStrongDhGroup.metadata?.remediation).toContain('group 20 or 21');
+    expect(VpnStrongDhGroup.metadata?.remediation).not.toContain('14');
   });
 
-  test('FGT-VPN-005: PFS is enabled by default; only "set pfs disable" fails', () => {
-    expect(failuresOf(VpnPfsEnabled, `config vpn ipsec phase2-interface\n    edit "t1-p2"\n        set phase1name "t1"\n    next\nend`)).toEqual([]);
-    expect(failuresOf(VpnPfsEnabled, `config vpn ipsec phase2-interface\n    edit "t1-p2"\n        set pfs disable\n    next\nend`)).toHaveLength(1);
+  test('FGT-VPN-004: an omitted dhgrp passes and prompts verification of the device default', () => {
+    const results = runRule(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set interface "wan1"\n    next\nend`);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.passed).toBe(true);
+    expect(results[0]?.message).toContain('No IPsec tunnel explicitly lists DH groups 1, 2, or 5.');
+    expect(results[0]?.message).toContain('Verify the effective dhgrp for "t1".');
+    expect(results[0]?.message).toContain('FortiOS 7.6.0 used group 14 by default.');
+  });
+
+  test.each(['14', '20 21'])('FGT-VPN-004: explicitly configured %s passes the targeted check', (groups) => {
+    expect(failuresOf(VpnStrongDhGroup, `config vpn ipsec phase1-interface\n    edit "t1"\n        set dhgrp ${groups}\n    next\nend`)).toEqual([]);
+  });
+
+  describe('FGT-VPN-005: Phase 2 PFS', () => {
+    test.each(['phase2-interface', 'phase2'])('reports disabled PFS at each offending edit in %s', (table) => {
+      const config = `CONFIG  vpn	ipsec   ${table}
+    edit "disabled"
+        set pfs DISABLE
+    next
+    edit "default"
+        set phase1name "t1"
+    next
+    edit "first-value"
+        set pfs disable
+        set pfs enable
+    next
+end`;
+      expect(runRule(VpnPfsEnabled, config)).toMatchObject([
+        { ruleId: 'FGT-VPN-005', passed: false, level: 'warning', nodeId: 'edit "disabled"', loc: { startLine: 1 } },
+        { ruleId: 'FGT-VPN-005', passed: false, level: 'warning', nodeId: 'edit "first-value"', loc: { startLine: 7 } },
+      ]);
+    });
+
+    test.each(['phase2-interface', 'phase2'])('passes enabled and default PFS in %s', (table) => {
+      const config = `config vpn ipsec ${table}
+    edit "enabled"
+        set pfs EnAbLe
+    next
+    edit "default"
+        set phase1name "t1"
+    next
+end`;
+      expect(runRule(VpnPfsEnabled, config)).toMatchObject([{ passed: true, level: 'info' }]);
+    });
+
+    test.each(['phase2-extra', 'phase2-interface-extra', 'phase2 interface', 'phase1', 'phase1-interface'])(
+      'ignores the %s table',
+      (table) => {
+        const config = `config vpn ipsec ${table}
+    edit "other"
+        set pfs disable
+    next
+end`;
+        expect(runRule(VpnPfsEnabled, config)).toEqual([]);
+      }
+    );
   });
 
   test('FGT-VPN-006: defaults pass; SSL VPN not listening on any interface is not judged', () => {

@@ -1,2 +1,16 @@
 title: "Interfaces should have descriptions"
 topic: interface-description
+checks: |
+  For each entry under `config system interface`, SentriFlow reads `description` and `alias` from the first direct `set` command with an operand for each setting. One value is enough if it contains text after the rule strips quotes and trims whitespace.
+
+  The rule reports an informational finding at each interface entry without either value. It skips names that start with `modem` or `ssl.`, or that start with `npu` or `internal` immediately followed by a digit. These prefixes are case-sensitive.
+why: |
+  A descriptive alias makes an interface easier to pick out in FortiOS. The description can record which network the port connects to or what the interface is used for.
+sources:
+  - title: FortiOS 7.6.6 interface settings guide
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/574723/interface-settings
+  - title: FortiOS 7.6.6 system interface CLI reference
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/317104469/config-system-interface
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/574723/interface-settings
+  date: 2026-12-10

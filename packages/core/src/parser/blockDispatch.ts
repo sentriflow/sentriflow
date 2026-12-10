@@ -95,16 +95,16 @@ const fill = (node: PrefixNode, above: readonly number[]): void => {
  */
 export class BlockStarterIndex {
   /** The tree root; its own definitions are those with no prefix (`['']`), candidates for every line. */
-  private readonly root = prefixNode();
+  readonly #root = prefixNode();
   /** The patterns indexed, to tell a changed array. */
-  private readonly patterns: RegExp[];
+  readonly #patterns: RegExp[];
 
   private constructor(blockStarters: readonly BlockStarterDef[]) {
-    this.patterns = blockStarters.map((def) => def.pattern);
-    this.patterns.forEach((pattern, i) => {
+    this.#patterns = blockStarters.map((def) => def.pattern);
+    this.#patterns.forEach((pattern, i) => {
       // once per prefix: `^(?:a|A)` reads `a` twice
       for (const p of new Set(literalPrefixesOf(pattern))) {
-        let node = this.root;
+        let node = this.#root;
         for (let k = 0; k < p.length; k++) {
           const c = p.charCodeAt(k);
           let child = node.next.get(c);
@@ -114,7 +114,7 @@ export class BlockStarterIndex {
         node.own.push(i);
       }
     });
-    fill(this.root, []);
+    fill(this.#root, []);
   }
 
   /**
@@ -128,7 +128,7 @@ export class BlockStarterIndex {
   static of(vendor: VendorSchema): BlockStarterIndex {
     const starters = vendor.blockStarters;
     const known = indexes.get(starters);
-    if (known?.patterns.length === starters.length && starters.every((def, i) => def.pattern === known.patterns[i])) {
+    if (known && known.#patterns.length === starters.length && starters.every((def, i) => def.pattern === known.#patterns[i])) {
       return known;
     }
     const index = new BlockStarterIndex(starters);
@@ -144,7 +144,7 @@ export class BlockStarterIndex {
    * and returns a list built with the index, not a copy.
    */
   candidates(sanitizedLine: string): readonly number[] {
-    let node = this.root;
+    let node = this.#root;
     for (let i = 0; i < PREFIX_DEPTH && i < sanitizedLine.length; i++) {
       const c = sanitizedLine.charCodeAt(i);
       const child = node.next.get(c >= 65 && c <= 90 ? c | 32 : c);

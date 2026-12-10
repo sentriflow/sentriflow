@@ -1,7 +1,7 @@
 // packages/core/src/parser/lexLine.ts
 
 // Sanitizer.ts imports `scanParameters` back; neither module calls the other at load time.
-import { isControlChar } from './controlChars';
+import { isAsciiSpace, isControlChar } from './controlChars';
 import { sanitizeText } from './Sanitizer';
 
 /**
@@ -85,9 +85,6 @@ const opensQuote = (c: number, atWordStart: boolean, prev: number, afterQuoteInW
     (atWordStart ||
         (!afterQuoteInWord && !(prev === SINGLE_QUOTE || prev === DOUBLE_QUOTE || prev === BACKSLASH || isNameChar(prev))));
 
-/** Space, tab, line feed, vertical tab, form feed and carriage return. */
-const isAsciiSeparator = (c: number): boolean => c === SPACE || (c >= 9 && c <= 13);
-
 /** Control characters `sanitizeText` removes: all of C0 but tab, line feed and carriage return, and DEL. */
 const isControl = isControlChar;
 
@@ -107,19 +104,13 @@ const PLAIN: Mode = 0;
 const PARAMS: Mode = 1;
 const SANITIZE: Mode = 2;
 
-/** Separators of a sanitized line: space, tab, line feed, carriage return and the Unicode spaces. */
-const isSanitizedSeparator = (c: number): boolean =>
-    c === SPACE || c === 9 || c === 10 || c === 13 || isUnicodeSpace(c);
-
-/** Whether `c` separates words outside quotes in `mode`. */
+/** Whether `c` separates words outside quotes, after control characters are skipped. */
 const isSeparator = (c: number, mode: Mode): boolean =>
-    mode === SANITIZE
-        ? isSanitizedSeparator(c)
-        : isAsciiSeparator(c) || (mode === PARAMS && isUnicodeSpace(c));
+    isAsciiSpace(c) || (mode !== PLAIN && isUnicodeSpace(c));
 
 /** Characters `String.prototype.trim` removes (ECMAScript WhiteSpace and LineTerminator). */
 const isTrimmed = (c: number): boolean =>
-    isAsciiSeparator(c) ||
+    isAsciiSpace(c) ||
     isUnicodeSpace(c) ||
     c === 0x1680 ||
     c === 0x2028 ||

@@ -1,3 +1,17 @@
 # Needs a title, a "why it matters" paragraph, its source and a checked record.
 
 title: "IPsec phase 2 tunnels should have PFS enabled"
+checks: |
+  SentriFlow checks Phase 2 entries under `config vpn ipsec phase2-interface` for route-based VPNs and `config vpn ipsec phase2` for policy-based VPNs. It reads the first direct `set pfs` statement with an operand and treats `enable` as enabled regardless of case. With no such statement it uses the FortiOS default, `enable`. It reports one warning at each entry whose effective value is anything else.
+why: |
+  Perfect Forward Secrecy makes the VPN peers perform a fresh Diffie-Hellman exchange when the Phase 2 key lifetime ends, adding new key material when they renew the traffic keys.
+sources:
+  - title: FortiOS 7.6.6 Phase 2 configuration
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/604285/phase-2-configuration
+  - title: FortiOS 7.6.6 IPsec Phase 2 interface CLI reference
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/252893715/config-vpn-ipsec-phase2-interface
+  - title: FortiOS 7.6.0 policy-based IPsec Phase 2 CLI reference
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/143662319/config-vpn-ipsec-phase2
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/604285/phase-2-configuration
+  date: 2026-12-10

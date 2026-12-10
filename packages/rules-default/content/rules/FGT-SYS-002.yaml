@@ -1,1 +1,17 @@
 title: "NTP must be configured for time synchronization"
+checks: |
+  Checks each `config system ntp` block. The rule reads the first direct `set` line with a value for each setting. It uses `disable` when `ntpsync` is omitted and warns at the block header unless the value is `enable`, `enabled`, `yes`, `true`, `on` or `1` after trimming and ignoring case. Fortinet's CLI reference lists `disable` for an unset `ntpsync` and describes a factory reset as enabling it.
+
+  Once synchronization is enabled, the rule accepts `type fortiguard` (the default) without a server entry. Any other value, including `custom`, requires at least one `edit` entry with a single nonblank `set server` value. The rule looks for entries inside the first direct `config ntpserver` subsection and directly inside the NTP block. It checks the first `set server` line with a value in each entry. A missing qualifying entry produces a warning. A pass confirms the configuration text only.
+
+  If the entire NTP block is absent, the rule reports the default-disabled warning once at the first `config system global` header, including one under `config global` in a VDOM export. If neither block appears, the rule emits no result.
+why: |
+  When network devices share an accurate time, responders can line up their logs to reconstruct an incident. FortiGate also uses its clock to determine whether certificates are within their validity periods.
+sources:
+  - title: "FortiOS 7.6.6 CLI reference for config system ntp"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/105110478/config-system-ntp
+  - title: "FortiOS 7.6.2 administration guide for system date and time settings"
+    url: https://docs.fortinet.com/document/fortigate/7.6.2/administration-guide/84878/system-date-and-time-settings
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/105110478/config-system-ntp
+  date: 2026-12-10

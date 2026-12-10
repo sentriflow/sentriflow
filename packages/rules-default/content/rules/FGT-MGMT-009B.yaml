@@ -1,2 +1,16 @@
-title: "SNMPv3 users should use auth-priv security level"
+title: "SNMPv3 users should use the auth-priv security level"
+checks: |
+  Checks each `edit` entry under `config system snmp user`, including blocks inside `config global`. It reads `set status` and `set security-level`. For each setting it takes the first direct `set` line with a value. An omitted status uses the FortiOS default of `enable`. A status of `disable`, `disabled`, `no`, `false`, `off` or `0` skips the entry after trimming and ignoring case. All other status values leave the entry in scope.
+
+  A user in scope passes if its security level is `auth-priv`, compared case-insensitively. Every other value produces a `warning` at the user's `edit` line. An omitted level uses the FortiOS default of `no-auth-no-priv` and triggers the warning. Only a matching block produces a result. An empty block passes. The result describes the configured security level. Algorithm choices and live SNMP messages require their own evidence.
+why: |
+  The `auth-priv` security level combines SNMPv3 authentication with encryption. Authentication lets the receiver verify who sent a message. Encryption protects the monitoring data from being read in transit.
+sources:
+  - title: "FortiOS 7.6.6 administration guide to basic SNMP configuration"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/325005/basic-configuration
+  - title: "FortiOS 7.6.6 CLI reference for config system snmp user"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/292257317/config-system-snmp-user
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/292257317/config-system-snmp-user
+  date: 2026-12-10
 topic: snmpv3

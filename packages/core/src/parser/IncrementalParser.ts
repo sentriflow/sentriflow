@@ -13,6 +13,7 @@ import {
 } from './lineClass';
 import type { VendorSchema } from './VendorSchema';
 import { defaultVendor, detectVendor } from './vendors';
+import { isEosLeaf } from './vendors/arista-eos';
 import { INCREMENTAL_PARSE_THRESHOLD } from '../constants';
 import { ConfigDocument } from '../engine/document';
 
@@ -427,6 +428,10 @@ export class IncrementalParser {
     const lastEdited = Math.max(first, sectionAt(oldEnd > start ? oldEnd - 1 : start - 1));
     // The section after the edit, re-parsed to check it is unchanged
     const resync = lastEdited + 1 < oldAst.length ? lastEdited + 1 : -1;
+    // A detached fragment's placement and masking can depend on earlier statements.
+    const inFragment = (root?: ConfigNode): boolean =>
+      (root?.type === 'virtual_root' ? root.children[0] : root)?.lexicalScope !== undefined;
+    if (inFragment(oldAst[first]) || inFragment(oldAst[resync])) return 'not_self_contained';
     const firstIndex = Math.max(first, 0);
     const lastIndex = resync >= 0 ? resync : oldAst.length - 1;
     const sectionsReparsed = lastIndex - firstIndex + 1;
@@ -463,6 +468,15 @@ export class IncrementalParser {
 
     const sectionParser = new SchemaAwareParser({ startLine: sliceStart, vendor });
     const reparsed = sectionParser.parse(sliceLines.join('\n'));
+
+    // A slice may leave out the interface before a serving command
+    // or the boundary that ended it.
+    if (vendor.id === 'arista-eos') {
+      const serving = (root: ConfigNode): boolean =>
+        /^ntp serve(?: ssl profile (?:[^\s"']+|(["'])[^\s"'\\][^"'\\]*\1))?$/i.test(root.id) ||
+        (root.type === 'section' && /^ntp serve$/i.test(root.children[0]?.id ?? ''));
+      if (oldAst.some(serving) || reparsed.some(serving)) return 'not_self_contained';
+    }
 
     // A warning (unbalanced braces, unterminated banner) means the lines are
     // not self-contained: their meaning depends on the rest of the document
@@ -598,7 +612,8 @@ export class IncrementalParser {
       if (!anyKindDiffers && sliceKinds.has(kind) === documentKinds.has(kind)) return true;
       // A free-text block never holds the lines after it
       if (section.block !== undefined) return true;
-      if (section.children.length > 0) return false;
+      // The projected header can still have lexical children.
+      if (section.children.length > 0 || isEosLeaf(section.id, vendor)) return false;
       // An indented section without children ends at the next line not
       // indented deeper, whatever the kinds
       if (section.indent > 0) return true;
@@ -679,6 +694,7 @@ export class IncrementalParser {
     return (
       actual.id === this.movedId(expected, delta) &&
       actual.type === expected.type &&
+      actual.lexicalScope === expected.lexicalScope &&
       actual.rawText === expected.rawText &&
       actual.source === expected.source &&
       actual.indent === expected.indent &&

@@ -7,7 +7,7 @@
 import { tokenize, type Tokenizer } from '../engine/secrets/tokens';
 import type { ConfigNode } from '../types/ConfigNode';
 import { sanitizeText } from './Sanitizer';
-import { isControlChar } from './controlChars';
+import { isAsciiSpace, isControlChar } from './controlChars';
 import type { LineSearch } from './lineSearch';
 import type { VendorSchema } from './VendorSchema';
 
@@ -60,8 +60,6 @@ export interface FreeTextRead {
 
 /** JavaScript whitespace, as `trimStart` reads it: where the parser's statement ends. */
 const isSpace = (c: string | undefined): boolean => c !== undefined && /\s/.test(c);
-/** A space, a tab, or a line break. */
-const isBlank = (code: number): boolean => code === 32 || (code >= 9 && code <= 13);
 const isAlnum = (code: number): boolean => (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 
 /** The first offset at or after `from` that is not JavaScript whitespace. */
@@ -415,9 +413,9 @@ export const bannerText = (line: string, words: Tokenizer = tokenize, scoped = f
   }
   if (next && !next.quoted && (next.word === 'information' || next.word === 'text')) last = next;
   let start = last.end;
-  while (start < line.length && isBlank(line.charCodeAt(start))) start++;
+  while (start < line.length && isAsciiSpace(line.charCodeAt(start))) start++;
   if (start >= line.length) return { start, end: start, delimiter: '' };
-  const delimiter = openingDelimiter(line, start, (c) => isBlank(c.charCodeAt(0)));
+  const delimiter = openingDelimiter(line, start, (c) => isAsciiSpace(c.charCodeAt(0)));
   // a word is one line of text, not a delimiter
   if (delimiter === '') return { start, end: line.length, delimiter };
   const from = start + delimiter.length;

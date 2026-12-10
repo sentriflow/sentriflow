@@ -12,7 +12,7 @@ import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf, xmlPasswordBodyRangesOf } from '../document';
 import { type ClassicSrosAuthSlot, type DeactivationMarker, type SecretLineContext, type SecretSpan, type XmlPasswordOpener, classicSrosAuthSlot, keepClassicSrosAuth, keepDeactivationMarker, keepXmlPasswordOpener, lineSecrets, xmlPasswordOpener } from './spans';
-import { type ChildScope, type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isDetachedSnmpAccess, isWholeLine, walkSecretScopes } from './contexts';
+import { type ChildScope, type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isDetachedSnmpAccess, isWholeLine, lexicalParentLineOf, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
 
 const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
@@ -44,7 +44,7 @@ export class SecretLines {
   readonly #nodes: ConfigNode[] = [];
   readonly #scopes: IndexScope[] = [];
   /** The nodes that start on each line, by `loc` number. */
-  #byLine: ConfigNode[][] | undefined;
+  readonly #byLine: ConfigNode[][] = [];
   /** Where each line of the text starts (`source`). */
   #starts: number[] | undefined;
   #xmlOpeners: Map<number, XmlPasswordOpener> | false | undefined;
@@ -72,7 +72,7 @@ export class SecretLines {
     const places = new Map<ConfigNode, number>();
     const nodes = this.#nodes;
     const scopes = this.#scopes;
-    const byLine: ConfigNode[][] = [];
+    const byLine = this.#byLine;
     /** The places of the statements a secret value may run on from: over several lines, or with a `"` or a last `\`. */
     const open: number[] = [];
     const doc = this.doc;
@@ -84,8 +84,23 @@ export class SecretLines {
      */
     let guessed: ConfigNode | undefined;
     let inInactive = false;
+    // A filtered copy can lose the enclosing header or an intervening value
+    // opener. The gap is 0 for neither, 1 for a possible missing statement,
+    // and 2 for a possible missing value opener.
+    let nextLine = doc.startLine;
+    let gap = 0;
     const junosBrace = doc.inputFormat === 'brace' && doc.vendor?.id === 'juniper-junos';
-    const visit = (node: ConfigNode, scope: IndexScope, classicSnmpChild: boolean): void => {
+    const visit = (node: ConfigNode, scope: IndexScope, classicSnmpChild: boolean, header: number | undefined): void => {
+      if (node.blockDepth === 0) gap = 0;
+      else if (gap < 2 && node.loc && (header !== undefined || (node.type === 'virtual_root' && (!doc.vendor || doc.vendor.id === 'arista-eos')))) {
+        for (let i = header !== undefined && header < doc.startLine ? header : nextLine; i < node.loc.startLine; i++) {
+          const text = this.source(i)?.trim();
+          if (text === '' || text?.startsWith('!')) continue;
+          gap = header !== undefined && (!text || text.endsWith('\\') || (!doc.vendor && text.includes('"'))) ? 2 : 1;
+          if (gap === 2 || header === undefined) break;
+        }
+      }
+      if (gap === 2) scope = { ...scope, whole: true, continued: true };
       const guess = node === guessed;
       guessed = undefined;
       const classicSrosAuth = classicSnmpChild && !guess && !scope.whole ? this.#classicSrosAuth(node) : undefined;
@@ -93,10 +108,9 @@ export class SecretLines {
       nodes.push(node);
       scopes.push(classicSrosAuth ? { ...scope, classicSrosAuth } : guess ? { ...scope, guessed: true } : scope);
       if (node.type === 'virtual_root' || !node.loc) return;
+      nextLine = node.loc.endLine + 1;
       if (inInactive && junosBrace) this.#rememberDeactivation(node);
-      const on = byLine[node.loc.startLine];
-      if (on) on.push(node);
-      else byLine[node.loc.startLine] = [node];
+      (byLine[node.loc.startLine] ??= []).push(node);
       // a free-text block (a banner) ends where the parser says
       if (node.type !== 'comment' && !node.block && (node.lastLine !== undefined || /"|\\$/.test(node.id))) open.push(nodes.length - 1);
     };
@@ -119,7 +133,7 @@ export class SecretLines {
       inactiveAccess, detached,
       classicSros: doc.inputFormat === 'indent' && doc.vendor?.id === 'nokia-sros',
       mayBeNested: (node) => {
-        guessed = node.type === 'command' && doc.uncertainTopLevel(node) ? node : undefined;
+        guessed = node.type === 'command' && (gap || node.lexicalScope === 'possible' || doc.uncertainTopLevel(node)) ? node : undefined;
         return guessed !== undefined;
       },
     });
@@ -127,7 +141,6 @@ export class SecretLines {
     inInactive = true;
     for (const node of doc.inactive) walkSecretScopes([node], visit, { under: detached?.scopes.get(node) });
     this.#at = places;
-    this.#byLine = byLine;
     this.#runs(open, byLine);
   }
 
@@ -139,7 +152,7 @@ export class SecretLines {
     if (source === undefined) return;
     if (source !== node.rawText) {
       // The indent parser keeps the CR that source() strips from a CRLF line ending.
-      const next = this.#starts?.[node.loc.startLine - this.doc.startLine + 1];
+      const next = this.#sourceStarts(this.doc.text ?? '')[node.loc.startLine - this.doc.startLine + 1];
       if (next === undefined || this.doc.text?.charCodeAt(next - 2) !== 13 || node.rawText !== source + '\r') return;
     }
     if (source.trim() !== node.id) return;
@@ -244,9 +257,16 @@ export class SecretLines {
       else if (quoted) {
         // a deactivated statement has no place in the tree: its section is the one it was written in
         const section = doc.enclosing(node) ?? inactiveSectionOf(node) ?? node;
+        const sectionLine = lexicalParentLineOf(node) ?? section.loc.startLine;
         for (let text; (text = this.source(line) ?? byLine[line]?.[0]?.rawText) !== undefined || line < byLine.length; line++) {
           const closes = opens(text ?? '');
-          if (byLine[line]?.some((on) => doc.ancestors(on)?.includes(section) === false && (!closes || doc.enclosing(on)))) break;
+          if (byLine[line]?.some((on) => {
+            const parents = doc.ancestors(on);
+            const header = lexicalParentLineOf(on);
+            return parents !== undefined && !parents.includes(section) &&
+              header !== sectionLine && !parents.some((parent) => lexicalParentLineOf(parent) === sectionLine) &&
+              (!closes || header !== undefined || doc.enclosing(on));
+          })) break;
           mark(line);
           if (closes) break;
         }
@@ -278,8 +298,8 @@ export class SecretLines {
 
   /** The nodes that start on the line with the `loc` number `line`, deactivated statements after the tree's. @internal */
   nodesOn(line: number): readonly ConfigNode[] {
-    if (!this.#byLine) this.#walk();
-    return this.#byLine?.[line] ?? NO_NODES;
+    if (!this.#at) this.#walk();
+    return this.#byLine[line] ?? NO_NODES;
   }
 
   /**
@@ -356,19 +376,11 @@ export class SecretLines {
 
   /**
    * The source line with the `loc` number `line`, as `ConfigDocument.lines()` splits the text (at `\n`,
-   * without a `\r` before it); undefined without the text or past its end. Only where lines start is kept.
+   * without a `\r` before it). The document owns the cache. Returns undefined without text or past its end.
    * @internal
    */
   source(line: number): string | undefined {
-    const text = this.doc.text;
-    if (text === undefined) return undefined;
-    const starts = this.#sourceStarts(text);
-    const at = line - this.doc.startLine;
-    const start = starts[at];
-    if (start === undefined) return undefined;
-    const next = starts[at + 1];
-    const end = next === undefined ? text.length : text.charCodeAt(next - 2) === 13 && next - 2 >= start ? next - 2 : next - 1;
-    return text.slice(start, end);
+    return this.doc.lines()[line - this.doc.startLine];
   }
 
   /** The secret spans of the source line `line` (a `loc` number), in its context; `[]` without the text. Frozen, with each span. */

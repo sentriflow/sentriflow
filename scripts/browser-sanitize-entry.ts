@@ -20,13 +20,10 @@
  * it with `import()` on the first sanitise request.
  */
 import { sanitizeConfig } from '../packages/core/src/sanitize/index';
-import type { SanitizeOptions, SanitizeResult } from '../packages/core/src/sanitize/index';
+import type { SanitizeResult } from '../packages/core/src/sanitize/index';
 
 export type SanitizeOutcome = SanitizeResult;
 
 export function sanitizeForShare(content: string, vendorId?: string, keepText?: boolean): SanitizeOutcome {
-  const options: SanitizeOptions = {};
-  if (vendorId !== undefined) options.vendorId = vendorId;
-  if (keepText !== undefined) options.keepText = keepText;
-  return sanitizeConfig(content, options);
+  return sanitizeConfig(content, { vendorId, keepText });
 }

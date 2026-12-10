@@ -18,3 +18,6 @@ const CONTROL_CHAR = new RegExp(CONTROL_CLASS);
 
 /** Whether `text` holds a control character. */
 export const hasControlChar = (text: string): boolean => CONTROL_CHAR.test(text);
+
+/** Space, tab, line feed, vertical tab, form feed, and carriage return. */
+export const isAsciiSpace = (c: number): boolean => c === 32 || (c >= 9 && c <= 13);

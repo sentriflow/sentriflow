@@ -3,6 +3,7 @@
 // all anchored and linear; nothing here builds a RegExp from config text.
 
 import { parseDirectiveBody } from '../suppressions/inline';
+import { isAlnumCode } from './chars';
 import type { FoundValue, Span } from './found';
 import { trimSpan, value } from './found';
 
@@ -61,7 +62,7 @@ const commentBody = (line: string): Span | undefined => {
 };
 
 const hasLetterOrDigit = (s: string): boolean => {
-  for (const c of s) if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return true;
+  for (let i = 0; i < s.length; i++) if (isAlnumCode(s.charCodeAt(i))) return true;
   return false;
 };
 

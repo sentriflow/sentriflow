@@ -6,6 +6,7 @@
 import { tokenize } from '../engine/secrets/tokens';
 import { isIPv4Address, isIPv6Address } from './addresses';
 import type { How, LineClaims } from './claims';
+import { isBlankAt } from './line-text';
 import { isKeptName, looksLikeDomainName } from './names';
 import { hasMarker, isOwnPlaceholder } from './placeholders';
 import { DEFAULT_ACCOUNTS } from './statements';
@@ -49,10 +50,6 @@ const isDigitAt = (text: string, i: number): boolean => (classAt(text, i) & DIGI
 /** A letter, a digit or `_`: such a neighbour means the run is part of a longer word. */
 const isWordAt = (text: string, i: number): boolean => i >= 0 && i < text.length && ((classAt(text, i) & (LETTER | DIGIT)) !== 0 || text.charCodeAt(i) === 95);
 const isSeparatorAt = (text: string, i: number): boolean => (classAt(text, i) & SEPARATOR) !== 0;
-const isBlankAt = (text: string, i: number): boolean => {
-  const c = text.charCodeAt(i);
-  return c === 32 || (c >= 9 && c <= 13);
-};
 
 /** Calls `visit` with each maximal run of characters `inRun` accepts. */
 const eachRun = (text: string, inRun: (text: string, i: number) => boolean, visit: (start: number, end: number) => void): void => {

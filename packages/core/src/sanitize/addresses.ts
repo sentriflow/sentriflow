@@ -2,6 +2,7 @@
 // Addresses are parsed by string scanning; nothing here builds a RegExp from input.
 
 import { classifyIPv4, classifyIPv6 } from '../ip/classifier';
+import { allDigits, isDigitCode, isHexCode } from './chars';
 
 /** Public resolvers kept as they are (D9): shared by millions of devices, so they identify no one. */
 export const KEPT_RESOLVERS: ReadonlySet<string> = new Set([
@@ -21,8 +22,7 @@ export const KEPT_RESOLVERS: ReadonlySet<string> = new Set([
   '2620:fe::9',
 ]);
 
-const isDigit = (c: string): boolean => c >= '0' && c <= '9';
-const isHexChar = (c: string): boolean => isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+const isHexChar = (c: string): boolean => isHexCode(c.charCodeAt(0));
 
 /** Calls `visit` with each maximal run of characters that satisfy `inRun`. */
 const scanRuns = (text: string, inRun: (c: string) => boolean, visit: (run: string) => void): void => {
@@ -51,8 +51,7 @@ const parseOctets = (address: string): number[] | undefined => {
   if (parts.length !== 4) return undefined;
   const out: number[] = [];
   for (const p of parts) {
-    if (p.length < 1 || p.length > 3) return undefined;
-    for (const c of p) if (!isDigit(c)) return undefined;
+    if (p.length > 3 || !allDigits(p)) return undefined;
     const n = Number(p);
     if (n > 255) return undefined;
     out.push(n);
@@ -176,7 +175,7 @@ export class AddressMap {
    */
   constructor(text = '') {
     const reservedV4 = new Set<string>();
-    scanRuns(text, (c) => isDigit(c) || c === '.', (run) => {
+    scanRuns(text, (c) => isDigitCode(c.charCodeAt(0)) || c === '.', (run) => {
       const o = parseOctets(trimChars(run, '.'));
       if (!o) return;
       const key = `${o[0]}.${o[1]}.${o[2]}`;

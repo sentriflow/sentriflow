@@ -142,17 +142,17 @@ export class RuleEngine {
    * Get rules that might match a node.
    * Returns a small subset of total rules based on prefix matching.
    *
-   * @param node The configuration node to find candidate rules for
+   * @param nodeId The node ID in selector form
    * @param anchored The config-scope rules anchored at this node
    * @returns Array of rules that may match the node
    */
-  private getCandidateRules(node: ConfigNode, anchored?: readonly IRule[]): readonly IRule[] {
+  private getCandidateRules(nodeId: string, anchored?: readonly IRule[]): readonly IRule[] {
     if (!this.index) {
       return this.indexedRules; // Fallback to all rules if no index
     }
 
-    const nodeId = node.id.toLowerCase();
-    const nodePrefix = nodeId.split(/\s+/)[0] ?? nodeId;
+    const firstSpace = nodeId.indexOf(' ');
+    const nodePrefix = firstSpace === -1 ? nodeId : nodeId.slice(0, firstSpace);
 
     // Start with global rules (always run), with the config-scope rules
     // anchored here among them in rule order
@@ -275,10 +275,9 @@ export class RuleEngine {
 
     const visit = (node: ConfigNode): void => {
       // Only check candidate rules, not all rules
-      const candidates = this.getCandidateRules(node, anchored.get(node));
-
       // Compared in selector form; the node's own id keeps the text as written.
       const nodeId = selectorText(node.id);
+      const candidates = this.getCandidateRules(nodeId, anchored.get(node));
       const maskLine = (text: string): string => secrets.maskForNode(node, text);
       for (const rule of candidates) {
         if (rule.scope === 'config') {

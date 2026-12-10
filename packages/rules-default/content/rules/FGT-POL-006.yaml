@@ -1,3 +1,15 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
 title: "Policies with security profiles should use SSL inspection"
+checks: |
+  Checks direct `edit` entries in `config firewall policy` that specify `set action accept` and have a nonempty value in at least one of `av-profile`, `webfilter-profile`, `ips-sensor`, `application-list`, `dnsfilter-profile`, `emailfilter-profile` or `dlp-sensor`. The check reads those profile fields regardless of `utm-status`. SentriFlow skips entries with `set status disable` and includes accept entries with no `status` setting.
+
+  The rule uses `no-inspection` when `ssl-ssh-profile` is omitted. A blank setting or `no-inspection` in any letter case produces a `warning` at the entry header. Other nonempty profile names pass, including `certificate-inspection`. Profile definitions and the level of inspection are outside the check's scope.
+why: |
+  The SSL inspection method determines how much of a TLS session FortiGate can examine. Certificate inspection checks the certificate using information from the TLS headers. Full SSL inspection can examine the session payload.
+sources:
+  - title: "FortiOS 7.6.6 administration guide on configuring an SSL/SSH inspection profile"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/709167/configuring-an-ssl-ssh-inspection-profile
+  - title: "FortiOS 7.6.6 CLI reference for config firewall policy"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/333889629/config-firewall-policy
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/709167/configuring-an-ssl-ssh-inspection-profile
+  date: 2026-12-10

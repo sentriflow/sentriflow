@@ -3731,6 +3731,8 @@ end
         set dpd disable
         set remote-gw 192.0.2.20
     next
+end
+config vpn ipsec phase1
     edit "branch-b"
         set interface "wan1"
         set dpd disable

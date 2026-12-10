@@ -1,1 +1,21 @@
-title: "Policies using \"ALL\" service should be reviewed"
+title: "FortiGate accept policies using the ALL service should be reviewed"
+checks: |
+  SentriFlow checks the direct `edit` entries under headers beginning with `config firewall policy`, including the legacy IPv6 table `config firewall policy6`. Eligible entries have `accept` as their first direct `set action` value. SentriFlow skips entries whose first direct `set status` value is `disable`.
+
+  The rule looks for an `ALL` token, ignoring case, among all direct `set service` lines. A single match anywhere in the list produces one warning on the policy's `edit` line, even alongside specific services. The rule can split a quoted service name at a space, so a name such as `"ALL branch"` can also supply the token.
+
+  The check reads the service list as written even when service negation or Internet Service matching is enabled. Only direct `set service` lines supply tokens, so an earlier line in a command excerpt can still trigger the warning after a later edit. The check stops at the names listed on the policy.
+why: |
+  With ordinary service matching, the default `ALL` service leaves an accept policy open to any service that meets the policy's other conditions. Fortinet recommends choosing specific services or service groups so the policy permits only the traffic it is meant to carry.
+sources:
+  - title: FortiOS 6.4 firewall best practices
+    url: https://docs.fortinet.com/document/fortigate/6.4.0/best-practices/598577/firewall
+  - title: FortiOS 7.6 CLI reference for firewall policies
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/333889629/config-firewall-policy
+  - title: FortiOS 6.2 CLI reference for the IPv6 policy table
+    url: https://docs.fortinet.com/document/fortigate/6.2.12/cli-reference/296620/config-firewall-policy6
+  - title: Fortinet technical tip on the default ALL service
+    url: https://community.fortinet.com/fortigate-3/technical-tip-traffic-is-hitting-the-implicit-deny-policy-even-though-the-firewall-policies-are-configured-correctly-to-allow-the-traffic-188429
+checked:
+  against: https://docs.fortinet.com/document/fortigate/6.4.0/best-practices/598577/firewall
+  date: 2026-12-10

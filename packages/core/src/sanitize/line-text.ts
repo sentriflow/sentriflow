@@ -2,12 +2,9 @@
 // storage word, XML element names, a token without its quotes. Each walks the text by character;
 // nothing here builds a RegExp.
 
-import { isHexCode } from './chars';
+import { isAlnumCode, isBase64Code, isBlankCode, isHexCode, isLowerCode, isUpperCode } from './chars';
 
-export const isBlankAt = (text: string, i: number): boolean => {
-  const c = text.charCodeAt(i);
-  return c === 32 || (c >= 9 && c <= 13);
-};
+export const isBlankAt = (text: string, i: number): boolean => isBlankCode(text.charCodeAt(i));
 
 /** The range of the word that names the value at `start`: the token before it, or the name of its `name=value` setting. */
 export const wordBefore = (text: string, start: number): [number, number] => {
@@ -31,8 +28,7 @@ export const withStorageWord = (text: string, start: number, end: number): numbe
   };
   if (text[word - 1] === '7' && (word === 1 || isBlankAt(text, word - 2))) return bodyIs(isHexCode) ? word - 1 : start;
   if (word >= 3 && text.startsWith('ENC', word - 3) && (word === 3 || isBlankAt(text, word - 4))) {
-    const isBase64 = (c: number): boolean => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 43 || c === 47 || c === 61;
-    return bodyIs(isBase64) ? word - 3 : start;
+    return bodyIs(isBase64Code) ? word - 3 : start;
   }
   return start;
 };
@@ -65,10 +61,10 @@ export const openXmlText = (line: string): { name: string; at: number } | undefi
   while (end < close && !isBlankAt(line, end)) end++;
   const name = line.slice(open + 1, end);
   const first = name.charCodeAt(0);
-  if (!((first >= 65 && first <= 90) || (first >= 97 && first <= 122)) || name.length > 63) return undefined;
+  if (!(isUpperCode(first) || isLowerCode(first)) || name.length > 63) return undefined;
   for (let i = 1; i < name.length; i++) {
     const c = name.charCodeAt(i);
-    const ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 45 || c === 46 || c === 95;
+    const ok = isAlnumCode(c) || c === 45 || c === 46 || c === 95;
     if (!ok) return undefined;
   }
   return { name, at: close + 1 };

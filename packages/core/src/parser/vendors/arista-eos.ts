@@ -2,6 +2,16 @@
 
 import type { VendorSchema } from '../VendorSchema';
 
+const EOS_GLOBAL_SETTING = /^(?:(?:ip\s+routing\s+vrf|snmp-server\s+(?:community|group|view|user|host|contact|vrf)|ntp\s+(?:authentication-key|local-interface|server|trusted-key))\s+\S+|ntp\s+(?:authenticate|local(?:\s+stratum\s+\d+)?|serve\s+all)$)/i;
+
+/**
+ * @internal Global settings with no body in the rule tree. Keep each family
+ * under a single block starter so all its forms still share indentation
+ * evidence when assigning lexical scope for masking.
+ */
+export const isEosLeaf = (text: string, vendor: VendorSchema): boolean =>
+  vendor.id === 'arista-eos' && EOS_GLOBAL_SETTING.test(text);
+
 /**
  * Arista EOS (Extensible Operating System) configuration schema.
  *
@@ -95,7 +105,7 @@ export const AristaEOSSchema: VendorSchema = {
     // VRF
     { pattern: /^vrf\s+instance\s+\S+/i, depth: 0, parents: [] },
     { pattern: /^vrf\s+definition\s+\S+/i, depth: 0, parents: [] },
-    { pattern: /^ip\s+routing\s+vrf\s+\S+/i, depth: 0, parents: [] },
+    { pattern: /^ip\s+routing\s+vrf\s+\S+/i, depth: 0, parents: [], body: false },
 
     // ============ Arista-specific top-level blocks ============
 

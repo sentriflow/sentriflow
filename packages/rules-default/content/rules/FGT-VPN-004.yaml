@@ -1,4 +1,16 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "IPsec tunnels must not use weak Diffie-Hellman groups"
+title: "IPsec Phase 1 should avoid Diffie-Hellman groups 1, 2 and 5"
 topic: ike-dh-group
+checks: |
+  SentriFlow checks each tunnel entry under `config vpn ipsec phase1-interface`. It gathers values from all direct `set dhgrp` lines and reads each value as a leading base-ten integer. The rule reports one error at the tunnel entry if any parsed group is `1`, `2`, or `5`, even when another offered group passes the check.
+
+  If the rule finds no numeric group, the tunnel passes. The FortiOS 7.6.0 CLI reference lists group `14` as the default. The FortiOS 7.6.6 administration guide says Security Rating also flags group `14` and groups `22` through `27`. The same guide gives groups `20` and `21` as the defaults for newly configured VPNs.
+why: |
+  The peers need a Diffie-Hellman group in common to establish shared key material. Removing weak choices from the proposals keeps the peers from negotiating one of those groups.
+sources:
+  - title: FortiOS 7.6.0 Phase 1 interface CLI reference
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/305883427/config-vpn-ipsec-phase1-interface
+  - title: FortiOS 7.6.6 Phase 1 configuration guide
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/790613/phase-1-configuration
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/305883427/config-vpn-ipsec-phase1-interface
+  date: 2026-12-10

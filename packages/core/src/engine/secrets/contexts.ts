@@ -28,12 +28,8 @@ const plainId = (node: ConfigNode): string => node.id.replace(ANNOTATIONS, '');
 
 const SNMP_ACCESS = /^(?:authorization|clients|view)\b/i;
 
-/** A detached statement whose first word is a supported SNMP access directive. */
-export const isDetachedSnmpAccess = (node: ConfigNode): boolean => {
-  const plain = plainId(node);
-  const head = SNMP_ACCESS.exec(plain)?.[0];
-  return head !== undefined && (head.length === plain.length || plain[head.length] === ' ');
-};
+/** The same access heads on a detached statement require an exact ID word, delimited by a space or the end. */
+export const isDetachedSnmpAccess = (node: ConfigNode): boolean => /^(?:authorization|clients|view)(?: |$)/i.test(plainId(node));
 
 /**
  * Whether a statement of `list`, or one below it, says the `community` section over it is an SNMP
@@ -150,11 +146,14 @@ const nextClassicSrosDepth = (node: ConfigNode, depth: number | undefined): numb
  */
 export const walkSecretScopes = (
   nodes: readonly ConfigNode[],
-  visit: (node: ConfigNode, scope: NodeScope, classicSnmpChild: boolean) => void,
+  visit: (node: ConfigNode, scope: NodeScope, classicSnmpChild: boolean, header: number | undefined) => void,
   { mayBeNested, under, inactiveAccess, detached, classicSros }: ScopeWalkOptions = {}
 ): void => {
   /** What each statement says of the `community` section over it (`marksSnmp`), read once per statement. */
   const marks = new Map<ConfigNode, boolean>();
+  // A detached lexical child follows its global header. A slice missing
+  // that header keeps the possible SNMP reading.
+  let nonSnmpHeader: number | undefined;
   /** `opened`: the line of the statement whose value the nodes of `list` are all part of (`whole`). */
   const walk = (list: readonly ConfigNode[], snmp: boolean, whole: boolean, nested: boolean, opened = -1, srosDepth?: number): void => {
     /** A top-level `line vty` was seen: the statements after it may be its body. */
@@ -164,12 +163,15 @@ export const walkSecretScopes = (
       const inactiveOnly = !nested && inactiveAccess?.has(node) === true;
       const detachedChildren = detached?.children.get(node);
       const plain = node.children.length > 0 || detachedChildren || inactiveOnly ? plainId(node) : '';
-      const inSnmp = snmp || (node.type !== 'comment' && (SNMP_SECTION.test(node.id) || (plain !== '' && isSnmpCommunity(node, plain, marks, inactiveOnly))));
-      const here = nested || afterLine || !!mayBeNested?.(node);
+      const header = lexicalParentLineOf(node);
+      const fragment = header !== undefined;
       const at = node.loc?.startLine ?? -1;
+      const inSnmp = snmp || (fragment && header !== nonSnmpHeader) || (node.type !== 'comment' && (SNMP_SECTION.test(node.id) || (plain !== '' && isSnmpCommunity(node, plain, marks, inactiveOnly))));
+      if (node.blockDepth === 0) nonSnmpHeader = inSnmp ? undefined : at;
+      const here = nested || afterLine || fragment || !!mayBeNested?.(node);
       const scope = whole && opened >= 0 && at > opened ? { snmp: inSnmp, whole, nested: here, continued: true as const } : { snmp: inSnmp, whole, nested: here };
-      visit(node, scope, srosDepth === CLASSIC_SROS_SNMP_PATH.length);
-      if (!nested && node.type !== 'comment' && LINE_SECTION.test(node.id)) afterLine = true;
+      visit(node, scope, srosDepth === CLASSIC_SROS_SNMP_PATH.length, header);
+      if (!nested && !fragment && node.type !== 'comment' && LINE_SECTION.test(node.id)) afterLine = true;
       if (node.children.length === 0 && !detachedChildren) continue;
       // Children of a real node sit inside a section; the virtual root's are top level.
       const below = here || node.type !== 'virtual_root';
@@ -194,6 +196,10 @@ export const walkSecretScopes = (
   };
   walk(nodes, under?.snmp === true, under?.whole === true, under?.nested === true, under?.opened, classicSros ? 0 : undefined);
 };
+
+/** The original header line of a projected child, independent of the rule tree. */
+export const lexicalParentLineOf = (node: ConfigNode): number | undefined =>
+  typeof node.lexicalScope === 'number' ? node.loc.startLine + node.lexicalScope : undefined;
 
 /**
  * Whether a line is read as all part of another secret's value, from the scopes of the nodes that start on

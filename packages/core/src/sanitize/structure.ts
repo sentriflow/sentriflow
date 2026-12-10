@@ -4,6 +4,7 @@
 // the parser recorded (a banner, a certificate hex dump).
 
 import { SecretLines } from '../engine/secrets/secretIndex';
+import { lexicalParentLineOf } from '../engine/secrets/contexts';
 import type { ClassicSrosAuthSlot, SecretLineContext } from '../engine/secrets/spans';
 import { type ConfigDocument, xmlPasswordBodyRangesOf } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
@@ -271,8 +272,11 @@ export const readStructure = (doc: ConfigDocument, texts: readonly string[], pat
   }
   let braceBanners: Map<number, BraceBannerLine> | undefined;
   let braceContinuations: Map<number, { open: number; close: number }> | undefined;
-  const walk = (list: readonly ConfigNode[], parents: readonly string[]): void => {
+  const walk = (list: readonly ConfigNode[], inherited: readonly string[]): void => {
     for (const node of list) {
+      const headerLine = lexicalParentLineOf(node);
+      const header = headerLine === undefined ? undefined : index.nodesOn(headerLine)[0];
+      const parents = header ? [header.id] : inherited;
       const real = node.type !== 'virtual_root';
       if (real && !pathInLine && node.loc && !structure.parents.has(node.loc.startLine)) structure.parents.set(node.loc.startLine, parents);
       if ((braceVendor === 'juniper-junos' || braceVendor === 'vyos') && real) {

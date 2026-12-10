@@ -1,2 +1,18 @@
 title: "HTTP management should be avoided (use HTTPS)"
 topic: http-management
+checks: |
+  SentriFlow checks each interface entry under `config system interface`. For IPv4, it gathers tokens from every direct `set allowaccess` line. Secondary IPv4 access under `config secondaryip` falls outside this check.
+
+  For IPv6, the rule starts with an empty `ip6-allowaccess` list and carries it forward through every `config ipv6` block within the interface entry. In configuration order, `set` and `select` replace the list, `append` adds entries, `unselect` removes entries, and `unset` clears it.
+
+  The rule reports one warning at the interface entry when the IPv4 tokens or the resulting IPv6 list contain `http`, regardless of case. If the warning comes from IPv6 alone, it names `ip6-allowaccess`.
+why: |
+  HTTP leaves browser management traffic readable in transit. Use HTTPS to encrypt the connection to the FortiGate.
+sources:
+  - title: FortiOS 7.6.0 administrative-settings best practices
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/103945/administrative-settings
+  - title: FortiOS 7.6.6 system interface CLI reference
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/317104469/config-system-interface
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/103945/administrative-settings
+  date: 2026-12-10

@@ -8,6 +8,7 @@ import {
   equalsIgnoreCase,
   isFeatureEnabled,
   isFeatureDisabled,
+  lexLine,
   parseInteger,
   locOf,
   toRuleResults,
@@ -27,6 +28,7 @@ import {
   hasAnyService,
   hasSecurityProfile,
   getInterfaceAllowAccess,
+  getInterfaceIpv6AllowAccess,
   getTelnetAccessSettings,
   hasHttpManagement,
   isHAEnabled,
@@ -208,7 +210,14 @@ export const NtpRequired: IRule = {
     // Custom servers live under "config ntpserver"
     const serverSection = findConfigSection(node, 'ntpserver');
     const ntpservers = [...getEditEntries(node), ...(serverSection ? getEditEntries(serverSection) : [])];
-    if (ntpservers.length === 0) {
+    const hasServer = ntpservers.some((entry) => {
+      const command = entry.children?.find((child) => /^set\s+server\s+.+$/i.test(child?.id ?? ''));
+      if (!command) return false;
+      // Words retain empty quotes, so they cannot hide extra operands in this scalar setting.
+      const words = command.words?.length ? command.words : lexLine(command.id).words;
+      return words.length === 3 && !!words[2]?.text.trim();
+    });
+    if (!hasServer) {
       return {
         passed: false,
         message: `NTP type is ${type} but no NTP servers are configured.`,
@@ -230,6 +239,14 @@ export const NtpRequired: IRule = {
   }),
 };
 
+// Test the hexadecimal IPv6 form emitted by FortiOS, including :: compression.
+const isConfiguredIpv6 = (address: string): boolean => {
+  const halves = address.split('::');
+  const groups = halves.flatMap((half) => half ? half.split(':') : []);
+  const fits = halves.length === 1 ? groups.length === 8 : halves.length === 2 && groups.length < 8;
+  return fits && groups.every((group) => /^[\da-f]{1,4}$/.test(group)) && /[1-9a-f]/.test(address);
+};
+
 /**
  * FGT-SYS-003: DNS servers must be configured
  */
@@ -242,29 +259,16 @@ export const DnsRequired: IRule = {
     level: 'warning',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Configure DNS servers under "config system dns" using "set primary" and "set secondary".',
+    remediation: 'Configure a primary DNS server under "config system dns" using "set primary" or "set ip6-primary".',
   },
   check: (node: ConfigNode): RuleResult => {
     const primary = getSetValue(node, 'primary');
-    if (!primary || primary === '0.0.0.0') {
-      return {
-        passed: false,
-        message: 'Primary DNS server is not configured.',
-        ruleId: 'FGT-SYS-003',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'DNS servers are configured.',
-      ruleId: 'FGT-SYS-003',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    const configured = !!(primary && primary !== '0.0.0.0') || isConfiguredIpv6(getSetValue(node, 'ip6-primary') ?? '');
+    return fgtResult(
+      'FGT-SYS-003', node, configured,
+      configured ? 'DNS servers are configured.' : 'Primary DNS server is not configured.',
+      'warning',
+    );
   },
 };
 
@@ -575,7 +579,7 @@ export const NoHttpManagement: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Remove "http" from allowaccess on all interfaces. Use HTTPS for web management.',
+    remediation: 'Remove "http" from interface allowaccess and ip6-allowaccess. Use HTTPS for web management.',
     security: {
       cwe: ['CWE-319'],
     },
@@ -585,10 +589,11 @@ export const NoHttpManagement: IRule = {
     const findings: RuleResult[] = [];
 
     for (const iface of interfaces) {
-      const access = getInterfaceAllowAccess(iface);
-      if (access.some((a) => equalsIgnoreCase(a, 'http'))) {
+      const ipv4Http = getInterfaceAllowAccess(iface).some((a) => equalsIgnoreCase(a, 'http'));
+      if (ipv4Http || getInterfaceIpv6AllowAccess(iface).includes('http')) {
         const ifName = getEditEntryName(iface);
-        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access. Use HTTPS instead for secure management.`, 'warning'));
+        const setting = ipv4Http ? '' : ' via ip6-allowaccess';
+        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access${setting}. Use HTTPS instead for secure management.`, 'warning'));
       }
     }
 
@@ -971,6 +976,23 @@ export const HARecommended: IRule = {
   }),
 };
 
+// Later scalar commands replace earlier values in a CLI block. An unset HA
+// mode returns to standalone, and unset heartbeat encryption returns to disable.
+const readHaSetting = (node: ConfigNode, key: 'mode' | 'encryption'): string | undefined => {
+  const children = node.children ?? [];
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index];
+    if (!child) continue;
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, value] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && words.length === 2) return undefined;
+    if (operation === 'set' && words.length === 3) return value?.text.trim();
+  }
+  return undefined;
+};
+
 /**
  * FGT-HA-002: HA encryption should be enabled
  */
@@ -983,10 +1005,10 @@ export const HAEncryptionRequired: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable HA heartbeat encryption using "set hbdev-vlan-id", "set session-sync-dev" with encryption.',
+    remediation: 'Enable HA heartbeat encryption using "set encryption enable" under "config system ha".',
   },
   check: (node: ConfigNode): RuleResult => {
-    const mode = getHAMode(node);
+    const mode = readHaSetting(node, 'mode');
     if (!mode || equalsIgnoreCase(mode, 'standalone')) {
       return {
         passed: true,
@@ -998,7 +1020,7 @@ export const HAEncryptionRequired: IRule = {
       };
     }
 
-    const encryption = getSetValue(node, 'encryption');
+    const encryption = readHaSetting(node, 'encryption');
     if (!isFeatureEnabled(encryption)) {
       return {
         passed: false,
@@ -1031,6 +1053,7 @@ export const HAEncryptionRequired: IRule = {
 export const VpnStrongEncryption: IRule = {
   id: 'FGT-VPN-001',
   selector: 'config vpn ipsec phase1-interface',
+  selectors: ['config vpn ipsec phase1'],
   vendor: 'fortinet-fortigate',
   category: 'VPN',
   metadata: {
@@ -1043,6 +1066,10 @@ export const VpnStrongEncryption: IRule = {
     },
   },
   check: (node: ConfigNode): RuleCheckResult => {
+    // The engine dispatches by prefix, so require a complete Phase 1 header.
+    const header = normaliseId(node);
+    if (header !== 'config vpn ipsec phase1' && header !== 'config vpn ipsec phase1-interface') return [];
+
     const tunnels = getEditEntries(node);
     if (tunnels.length === 0) {
       return {
@@ -1086,12 +1113,13 @@ export const VpnStrongEncryption: IRule = {
 
 /**
  * FGT-VPN-002: IPsec VPN should have DPD (Dead Peer Detection) enabled
- * dpd defaults to on-demand (CLI Reference 6.4-7.6), so plain `show` omits
- * it; only an explicit `set dpd disable` fails.
+ * FortiOS defaults to `on-demand` in both Phase 1 tables, so only explicit
+ * disabled values fail.
  */
 export const VpnDpdEnabled: IRule = {
   id: 'FGT-VPN-002',
   selector: 'config vpn ipsec phase1-interface',
+  selectors: ['config vpn ipsec phase1'],
   vendor: 'fortinet-fortigate',
   category: 'High-Availability',
   metadata: {
@@ -1101,6 +1129,10 @@ export const VpnDpdEnabled: IRule = {
     remediation: 'Enable DPD for IPsec tunnels using "set dpd on-demand" or "set dpd on-idle".',
   },
   check: (node: ConfigNode): RuleCheckResult => {
+    // The engine dispatches by prefix, so require a complete Phase 1 header.
+    const header = normaliseId(node);
+    if (header !== 'config vpn ipsec phase1' && header !== 'config vpn ipsec phase1-interface') return [];
+
     const tunnels = getEditEntries(node);
     if (tunnels.length === 0) {
       return {
@@ -1116,7 +1148,8 @@ export const VpnDpdEnabled: IRule = {
     const findings: RuleResult[] = [];
     for (const tunnel of tunnels) {
       const tunnelName = getEditEntryName(tunnel);
-      if (isFeatureDisabled(effective(tunnel, 'dpd', 'vpn ipsec phase1-interface'))) {
+      const dpd = getSetValue(tunnel, 'dpd') ?? 'on-demand';
+      if (isFeatureDisabled(dpd)) {
         findings.push(offenderResult('FGT-VPN-002', tunnel, `IPsec tunnel "${tunnelName}" does not have DPD enabled.`, 'warning'));
       }
     }
@@ -1489,7 +1522,7 @@ export const PrivateDataEncryptionEnabled: IRule = {
 };
 
 /**
- * FGT-MGMT-004: Password policy must be enabled and properly configured
+ * FGT-MGMT-004: Administrator password policy must be enabled and properly configured
  * Defaults: status disable, minimum-length 8, character-class minimums 0.
  */
 export const PasswordPolicyEnabled: IRule = {
@@ -1518,6 +1551,16 @@ export const PasswordPolicyEnabled: IRule = {
         node,
         false,
         'Password policy is not enabled. Enable under "config system password-policy" with "set status enable".',
+        'error'
+      );
+    }
+
+    if (getSetValue(node, 'apply-to') === 'ipsec-preshared-key') {
+      return fgtResult(
+        'FGT-MGMT-004',
+        node,
+        false,
+        'Password policy applies only to IPsec pre-shared keys. Include "admin-password" in "set apply-to" to cover administrator passwords.',
         'error'
       );
     }
@@ -1962,8 +2005,7 @@ export const VpnIkeVersion2: IRule = {
 };
 
 /**
- * FGT-VPN-004: IPsec VPN should use strong DH groups
- * dhgrp defaults to 14 (CLI Reference 6.4.16-7.6), so an absent value passes.
+ * FGT-VPN-004: IPsec Phase 1 should avoid DH groups 1, 2, and 5.
  */
 export const VpnStrongDhGroup: IRule = {
   id: 'FGT-VPN-004',
@@ -1974,7 +2016,7 @@ export const VpnStrongDhGroup: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure IPsec tunnels with DH groups 14, 20, or 21. Avoid DH groups 1, 2, and 5.',
+    remediation: 'Configure a shared Phase 1 DH group, such as group 20 or 21. Remove groups 1, 2, and 5.',
     security: {
       cwe: ['CWE-327'],
       cvssScore: 7.4,
@@ -1991,38 +2033,40 @@ export const VpnStrongDhGroup: IRule = {
       return fgtResult('FGT-VPN-004', node, true, 'No IPsec tunnels configured.', 'info');
     }
 
-    // One finding per tunnel: weak groups are errors. An unset
-    // dhgrp is the FortiOS default, group 14.
     const findings: RuleResult[] = [];
-    const defaulted: string[] = [];
+    const tunnelsWithoutGroups: string[] = [];
     for (const tunnel of tunnels) {
       const name = getEditEntryName(tunnel);
       const groups = getSetValues(tunnel, 'dhgrp')
         .map((g) => parseInteger(g))
         .filter((g): g is number => g !== null);
       if (groups.length === 0) {
-        defaulted.push(name);
+        tunnelsWithoutGroups.push(name);
         continue;
       }
       const weak = groups.filter((g) => WEAK_DH_GROUPS.has(g));
       if (weak.length > 0) {
-        findings.push(offenderResult('FGT-VPN-004', tunnel, `IPsec tunnel "${name}" uses weak DH group(s): ${weak.join(', ')}. Use groups 14, 20, or 21.`, 'error'));
+        const message = `IPsec tunnel "${name}" uses weak DH group(s): ${weak.join(', ')}. Use group 20 or 21 if both peers support it.`;
+        findings.push(offenderResult('FGT-VPN-004', tunnel, message, 'error'));
       }
     }
 
     if (findings.length > 0) return findings;
-    const note = defaulted.length > 0 ? ` (${defaulted.map((n) => `"${n}"`).join(', ')}: FortiOS default dhgrp 14)` : '';
-    return fgtResult('FGT-VPN-004', node, true, `All IPsec tunnels use strong DH groups${note}.`, 'info');
+    const note = tunnelsWithoutGroups.length > 0
+      ? ` Verify the effective dhgrp for ${tunnelsWithoutGroups.map((name) => `"${name}"`).join(', ')}. FortiOS 7.6.0 used group 14 by default.`
+      : '';
+    return fgtResult('FGT-VPN-004', node, true, `No IPsec tunnel explicitly lists DH groups 1, 2, or 5.${note}`, 'info');
   },
 };
 
 /**
  * FGT-VPN-005: IPsec Phase 2 should have PFS enabled
- * Default pfs is enable, so only an explicit "set pfs disable" fails.
+ * PFS defaults to enable for route-based and policy-based tunnels.
  */
 export const VpnPfsEnabled: IRule = {
   id: 'FGT-VPN-005',
   selector: 'config vpn ipsec phase2-interface',
+  selectors: ['config vpn ipsec phase2'],
   vendor: 'fortinet-fortigate',
   category: 'VPN',
   metadata: {
@@ -2040,6 +2084,10 @@ export const VpnPfsEnabled: IRule = {
     ],
   },
   check: (node: ConfigNode): RuleCheckResult => {
+    // The engine dispatches by prefix, so require a complete Phase 2 header.
+    const header = normaliseId(node);
+    if (header !== 'config vpn ipsec phase2' && header !== 'config vpn ipsec phase2-interface') return [];
+
     const tunnels = getEditEntries(node);
     if (tunnels.length === 0) {
       return fgtResult('FGT-VPN-005', node, true, 'No IPsec Phase 2 tunnels configured.', 'info');

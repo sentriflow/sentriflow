@@ -1,2 +1,18 @@
-title: "SNMP community strings must not use default/weak values"
+title: "SNMP community strings must avoid common names"
+checks: |
+  Checks each `edit` entry under `config system snmp community`, including blocks inside `config global`. It reads `set status` and `set name`. For each setting it takes the first direct `set` line with a value. An omitted status uses the FortiOS default of `enable`. A status of `disable`, `disabled`, `no`, `false`, `off` or `0` skips the entry after trimming and ignoring case. All other status values leave the entry in scope.
+
+  SentriFlow reports one `error` at the community's `edit` line when the name, after trimming and ignoring case, is exactly `public`, `private`, `community`, `snmp` or `default`. Unlisted, missing and empty names pass this name check. Only a matching block produces a result. An empty block passes.
+why: |
+  FortiGate uses the community string as a shared credential for SNMPv1 and SNMPv2c. A predictable string is easier to guess and offers less protection for the device information available through read-only SNMP queries.
+sources:
+  - title: "FortiNAC-F 7.6.0 guide to configuring SNMP on FortiGate"
+    url: https://docs.fortinet.com/document/fortinac-f/7.6.0/fortigate-endpoint-management-integration/735097/1-configure-fortigate
+  - title: "FortiOS 7.6.6 administration guide on SNMP"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/62595/snmp
+  - title: "FortiOS 7.6.6 CLI reference for config system snmp community"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/111967164/config-system-snmp-community
+checked:
+  against: https://docs.fortinet.com/document/fortinac-f/7.6.0/fortigate-endpoint-management-integration/735097/1-configure-fortigate
+  date: 2026-12-10
 topic: snmp-community

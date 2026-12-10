@@ -148,55 +148,51 @@ const SET_FORMAT_COMMAND_LINE = /^\s*(?:set|delete|deactivate|activate)\s+[^\s{}
  * first time it is needed, so a text full of unclosed quotes stays linear.
  */
 export class QuotedValueScanner {
-  /** Per line: index of the first unescaped `"`, read from inside a quote (-1 if none). */
-  private closeAt: Int32Array | undefined;
-  /** Per line: first line at or after it that closes a value or is a command (-1 if none). */
-  private nextStop: Int32Array | undefined;
-  /** Per line: offset of its first character in the text joined with `\n`. */
-  private offsets: Float64Array | undefined;
+  /** Per-line closing quote, next stopping line, and source offset. */
+  #lookup: [closeAt: Int32Array, nextStop: Int32Array, offsets: Float64Array] | undefined;
 
-  constructor(
-    private readonly lines: readonly string[],
-    private readonly maxLength: number
-  ) {}
+  readonly #lines: readonly string[];
+  readonly #maxLength: number;
+
+  constructor(lines: readonly string[], maxLength: number) {
+    this.#lines = lines;
+    this.#maxLength = maxLength;
+  }
 
   /** Index of the line that closes the value opened at the end of line `start`, or -1. */
   end(start: number): number {
-    const { closeAt, nextStop, offsets } = this.index();
-    const stop = start + 1 < this.lines.length ? (nextStop[start + 1] ?? -1) : -1;
+    const [closeAt, nextStop, offsets] = this.#index();
+    const stop = start + 1 < this.#lines.length ? (nextStop[start + 1] ?? -1) : -1;
     if (stop === -1) return -1;
     const close = closeAt[stop] ?? -1;
     if (close === -1) return -1; // a command line before any closing quote
-    const line = this.lines[stop] ?? '';
+    const line = this.#lines[stop] ?? '';
     if (line.slice(close + 1).trim().length > 0) return -1;
     const length = (offsets[stop] ?? 0) + line.length - (offsets[start] ?? 0);
-    return length <= this.maxLength ? stop : -1;
+    return length <= this.#maxLength ? stop : -1;
   }
 
-  private index(): { closeAt: Int32Array; nextStop: Int32Array; offsets: Float64Array } {
-    if (this.closeAt && this.nextStop && this.offsets) {
-      return { closeAt: this.closeAt, nextStop: this.nextStop, offsets: this.offsets };
-    }
-    const n = this.lines.length;
+  #index(): [closeAt: Int32Array, nextStop: Int32Array, offsets: Float64Array] {
+    if (this.#lookup) return this.#lookup;
+    const n = this.#lines.length;
     const closeAt = new Int32Array(n);
     const nextStop = new Int32Array(n);
     const offsets = new Float64Array(n);
     let offset = 0;
     for (let i = 0; i < n; i++) {
-      const line = this.lines[i] ?? '';
       offsets[i] = offset;
-      offset += line.length + 1;
-      closeAt[i] = SET_FORMAT_COMMAND_LINE.test(line) ? -1 : closingQuote(line);
+      offset += (this.#lines[i]?.length ?? 0) + 1;
     }
     let next = -1;
     for (let i = n - 1; i >= 0; i--) {
-      if ((closeAt[i] ?? -1) >= 0 || SET_FORMAT_COMMAND_LINE.test(this.lines[i] ?? '')) next = i;
+      const line = this.#lines[i] ?? '';
+      const command = SET_FORMAT_COMMAND_LINE.test(line);
+      const close = command ? -1 : closingQuote(line);
+      if (command || close >= 0) next = i;
+      closeAt[i] = close;
       nextStop[i] = next;
     }
-    this.closeAt = closeAt;
-    this.nextStop = nextStop;
-    this.offsets = offsets;
-    return { closeAt, nextStop, offsets };
+    return (this.#lookup = [closeAt, nextStop, offsets]);
   }
 }
 

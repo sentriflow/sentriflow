@@ -10,6 +10,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ConfigDocument, RuleSet, SchemaAwareParser, SecretIndex, getVendor, maskSecretText, maskSecretWords, scan, secretValueOffset, type ConfigNode, type IRule, type RuleResult } from '../src';
 import { maskSecretWordsIn } from '../src/engine/secrets/project';
+import { isDetachedSnmpAccess } from '../src/engine/secrets/contexts';
 import { SecretLines } from '../src/engine/secrets/secretIndex';
 import { inactiveSectionOf } from '../src/parser/SchemaAwareParser';
 import { K1, K2, coreOutputs, expectHiddenEverywhere, lineContextsOf, parsedDocument, revealsIn, type CorePath } from './helpers/every-path';
@@ -88,6 +89,29 @@ describe('statements the secret walk reads by what stands around them', () => {
     expectHiddenEverywhere('juniper-junos', `community ${K2} {\n    authentication-key {\n        ${K1};\n    }\n}`, [K1, K2]);
     expectHiddenEverywhere('juniper-junos', `protect: community ${K2} {\n    authentication-key ${K1};\n}`, [K1, K2]);
     expect(lineContextsOf(parsedDocument('juniper-junos', COMMUNITY)).get(0)).toEqual({ snmp: true, nested: false });
+  });
+
+  test('a detached access directive ends its first word at a space or the end of the ID', () => {
+    const node = parsedDocument('juniper-junos', 'system { host-name example-leaf; }').firstStatement();
+    if (!node) throw new Error('missing statement');
+    for (const head of ['authorization', 'CLIENTS', 'view']) {
+      for (const suffix of ['', ' example', '-other', '\tname', '\n', '\u00a0name', 's']) {
+        const id = 'inactive: protect: ' + head + suffix;
+        expect(isDetachedSnmpAccess({ ...node, id })).toBe(suffix === '' || suffix.startsWith(' '));
+      }
+    }
+  });
+
+  test('a first lookup by line indexes active and inactive statements once, in that order', () => {
+    const doc = parsedDocument('juniper-junos', 'system {\n  inactive: domain-name example.net; host-name example-leaf;\n}');
+    const index = SecretLines.of(doc);
+    const onLine = index.nodesOn(1);
+    expect(doc.inactive).toHaveLength(2);
+    expect(onLine).toEqual(doc.inactive);
+    expect(index.nodesOn(1)).toBe(onLine);
+    expect(index.nodes).toEqual([...doc.statements(), ...doc.inactive]);
+    expect(index.nodesOn(0)).toEqual(doc.statements());
+    expect(index.nodesOn(2)).toEqual([]);
   });
 
   test('a standalone Junos community with only detached access children is read like its active twin', () => {

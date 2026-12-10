@@ -52,6 +52,9 @@ interface ConfigNode {
   /** 'schema' on a statement the parser placed by its knowledge of the vendor's blocks (see placedBy below) */
   placedBy?: 'schema';
 
+  /** Original masking scope for a projected statement (see lexicalScope below) */
+  lexicalScope?: number | 'possible' | 'serving';
+
   /** The last line of a statement joined from several lines of set or XML input (see lastLine below) */
   lastLine?: number;
 }
@@ -221,6 +224,14 @@ const [, line] = new SchemaAwareParser({ vendor: getVendor('cisco-ios') }).parse
 line?.placedBy; // undefined: a top-level block
 line?.children[0]?.placedBy; // 'schema': not indented, kept in the block by what the parser knows of IOS
 ```
+
+### lexicalScope
+
+The parser sets this field when an Arista EOS routing, global SNMP or global NTP statement changes the rule tree while the original layout still matters for masking. A number is the original header's line offset relative to this node's `loc.startLine`. The value `'possible'` preserves the conservative masking context for a loose statement. An indented line that could belong to the preceding fragment keeps the parser's original classification.
+
+The value `'serving'` marks a global EOS `ntp serve ssl profile <name>` command. The parser recognizes a single unquoted name and simple quoted names that start with a non-space character. A following statement keeps its own place in the rule tree. Masking still checks values from the original group when a finding quotes one. The same command can apply to an interface. When a flat interface has no clear end, the parser keeps the earlier grouping.
+
+Preserve `lexicalScope` when copying or serializing parser nodes for masking. If a stored copy omits parser metadata, reparse the original configuration before deriving masked output.
 
 ### lastLine
 
