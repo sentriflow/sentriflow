@@ -1,1 +1,15 @@
 title: "IPsec VPN should use IKEv2"
+checks: |
+  SentriFlow checks each tunnel entry under `config vpn ipsec phase1-interface`. It reads the first direct `set ike-version` line with a value and parses a leading base-ten integer. If no such line is present, it uses `1`, the default shown in the FortiOS 7.6.6 CLI reference.
+
+  The rule reports one warning at each tunnel entry whose value does not parse as `2`.
+why: |
+  With IKEv2, the VPN peers need fewer messages to establish their security associations. IKEv2 also supports EAP when the tunnel requires user authentication.
+sources:
+  - title: FortiOS 7.6.0 guide to choosing an IKE version
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/ssl-vpn-to-ipsec-vpn-migration/883534/ikev1-or-ikev2
+  - title: FortiOS 7.6.6 Phase 1 interface CLI reference
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/305883427/config-vpn-ipsec-phase1-interface
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/ssl-vpn-to-ipsec-vpn-migration/883534/ikev1-or-ikev2
+  date: 2026-12-10

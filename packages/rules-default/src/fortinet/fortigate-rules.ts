@@ -1053,6 +1053,7 @@ export const HAEncryptionRequired: IRule = {
 export const VpnStrongEncryption: IRule = {
   id: 'FGT-VPN-001',
   selector: 'config vpn ipsec phase1-interface',
+  selectors: ['config vpn ipsec phase1'],
   vendor: 'fortinet-fortigate',
   category: 'VPN',
   metadata: {
@@ -1065,6 +1066,10 @@ export const VpnStrongEncryption: IRule = {
     },
   },
   check: (node: ConfigNode): RuleCheckResult => {
+    // The engine dispatches by prefix, so require a complete Phase 1 header.
+    const header = normaliseId(node);
+    if (header !== 'config vpn ipsec phase1' && header !== 'config vpn ipsec phase1-interface') return [];
+
     const tunnels = getEditEntries(node);
     if (tunnels.length === 0) {
       return {

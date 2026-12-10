@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FGT-SYS-003 accepts a configured IPv6 primary FortiGate DNS server.
 - FGT-IF-002 checks IPv6 HTTP management access, including reopened IPv6 blocks in configuration order.
 - FGT-HA-002 uses the last valid mode and encryption settings in a FortiGate HA block.
+- FGT-VPN-001 checks Phase 1 encryption proposals in both route-based and policy-based FortiGate IPsec tunnels.
 
 ## [0.21.0] - 2026-12-10
 

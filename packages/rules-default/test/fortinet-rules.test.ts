@@ -896,32 +896,74 @@ end`;
 
 describe('FortiGate VPN Rules', () => {
   describe('FGT-VPN-001: VPN Strong Encryption', () => {
-    test('should fail when weak encryption is used', () => {
-      const config = `config vpn ipsec phase1-interface
-    edit "Legacy-VPN"
+    test.each(['phase1-interface', 'phase1'])(
+      'should flag only weak proposals in %s',
+      (table) => {
+        const config = `config vpn ipsec ${table}
+    edit "legacy-vpn"
         set interface "wan1"
         set proposal des-md5
-        set remote-gw 10.0.0.1
+        set remote-gw 192.0.2.1
     next
-end`;
-      const results = runRule(VpnStrongEncryption, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('weak encryption');
-    });
-
-    test('should pass with strong encryption', () => {
-      const config = `config vpn ipsec phase1-interface
-    edit "Secure-VPN"
+    edit "mixed-vpn"
         set interface "wan1"
-        set proposal aes256-sha256
-        set remote-gw 10.0.0.1
+        set proposal aes256-sha256 3des-sha256 aes128-sha256
+        set remote-gw 192.0.2.2
+    next
+    edit "supported-vpn"
+        set interface "wan1"
+        set proposal aes256-sha256 aes128-sha256
+        set remote-gw 192.0.2.3
     next
 end`;
-      const results = runRule(VpnStrongEncryption, config);
-      const failures = results.filter((r) => !r.passed);
-      expect(failures.length).toBe(0);
-    });
+        expect(runRule(VpnStrongEncryption, config)).toMatchObject([
+          {
+            ruleId: 'FGT-VPN-001',
+            passed: false,
+            level: 'error',
+            nodeId: 'edit "legacy-vpn"',
+            loc: { startLine: 1 },
+            message: 'IPsec tunnel "legacy-vpn" uses weak encryption algorithm: des-md5',
+          },
+          {
+            ruleId: 'FGT-VPN-001',
+            passed: false,
+            level: 'error',
+            nodeId: 'edit "mixed-vpn"',
+            loc: { startLine: 6 },
+            message: 'IPsec tunnel "mixed-vpn" uses weak encryption algorithm: 3des-sha256',
+          },
+        ]);
+      }
+    );
+
+    test.each(['phase1-interface', 'phase1'])(
+      'should return a pass for supported proposals in %s',
+      (table) => {
+        const config = `CONFIG  vpn	ipsec   ${table}
+    edit "secure-vpn"
+        set interface "wan1"
+        set proposal aes256-sha256 aes128-sha256
+        set remote-gw 192.0.2.1
+    next
+end`;
+        expect(runRule(VpnStrongEncryption, config)).toMatchObject([
+          { passed: true, message: 'All IPsec tunnels use strong encryption.' },
+        ]);
+      }
+    );
+
+    test.each(['phase1-extra', 'phase1-interface-extra', 'phase1 interface', 'phase2', 'phase2-interface'])(
+      'should ignore the %s table',
+      (table) => {
+        const config = `config vpn ipsec ${table}
+    edit "other"
+        set proposal des-md5
+    next
+end`;
+        expect(runRule(VpnStrongEncryption, config)).toEqual([]);
+      }
+    );
   });
 
   describe('FGT-VPN-002: VPN DPD Enabled', () => {

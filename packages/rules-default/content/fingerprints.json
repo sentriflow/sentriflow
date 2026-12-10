@@ -479,6 +479,14 @@
     "source": "940b26f530c1cfdc2469755a65ad4cac74883191e98402598e7d58babf1940bc",
     "behaviour": "1ddd7cfada3423bdac532796046f4a3b853cd192ffb738bfe6cd4edd0571ff8e"
   },
+  "FGT-VPN-003": {
+    "source": "06ad89bdee53983dbb824b2ed702870f91a05d0bdb47c74bbb423ab94a890449",
+    "behaviour": "351cd897bae910b9042b04e13947e99dddb06adb374897d68da396c3432369cc"
+  },
+  "FGT-VPN-004": {
+    "source": "fcb6b7a95ce21712cbd1325c53ce6731d3fab9302f5b9663d8120cacb927ea87",
+    "behaviour": "51b650b4973a01dace6b40201e557c524aba727614ddc2c950d5bd0b3fc9554c"
+  },
   "FGT-VPN-005": {
     "source": "84545e0b9d7fce2f93ed4ea58cfaa2d7f367781ee3da8b58d6a234dc8947fede",
     "behaviour": "4544ed07af5835f3661608111edb4cf2a2dfc20f1016995226bc8919c34950ee"
