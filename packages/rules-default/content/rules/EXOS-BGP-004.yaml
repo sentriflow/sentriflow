@@ -1,2 +1,14 @@
-title: "BGP router ID should be configured"
+title: "Configure a BGP router ID"
+checks: |
+  Runs when it sees `create bgp neighbor`, `configure bgp AS-number` or a standalone `enable bgp`. With no `configure bgp routerid <value>` command, the first such BGP line gets a `warning`. If the last router ID command ends in `0.0.0.0`, that line gets the warning. Any other value passes without a format or uniqueness check.
+why: |
+  BGP speakers need distinct identifiers within the autonomous system. Extreme also uses the router ID to break ties during route selection. Choosing a stable identifier makes it easier to recognise a router across sessions and avoid duplicate IDs.
+sources:
+  - title: "RFC 6286, autonomous-system-wide unique BGP identifiers"
+    url: https://www.rfc-editor.org/rfc/rfc6286
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure bgp routerid"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-77EF26D6-69B5-4658-9058-DA838A3A4F70.shtml
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc6286
+  date: 2026-12-11
 topic: bgp-router-id

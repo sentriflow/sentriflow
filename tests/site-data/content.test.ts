@@ -119,8 +119,13 @@ describe('content files in the repository', () => {
         expect(content.rules.get('HUAWEI-IF-007')?.knownIssue).toContain('gives routed proxy ARP as off on an interface');
         // HUAWEI-OSPF-003 reports an OSPFv3 area that is authenticated in a way the rule does not read.
         expect(content.rules.get('HUAWEI-OSPF-003')?.knownIssue).toContain('is reported as having no authentication');
+        expect(content.rules.get('EXOS-CTRL-003')?.knownIssue).toContain('tagged vlan <IDs>');
+        expect(content.rules.get('EXOS-MGMT-009')?.knownIssue).toContain('help-off');
+        expect(content.rules.get('EXOS-OSPF-001')?.knownIssue).toContain('VLANs added after');
+        expect(content.rules.get('EXOS-VLAN-001')?.knownIssue).toContain('test-lab');
+        expect(content.rules.get('EXOS-VLAN-002')?.knownIssue).toContain('VLAN ID list');
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
-        expect(marked.sort()).toEqual([...transcripts, 'AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'JUN-OSPF-001', 'NXOS-AAA-007'].sort());
+        expect(marked.sort()).toEqual([...transcripts, 'AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'EXOS-CTRL-003', 'EXOS-MGMT-009', 'EXOS-OSPF-001', 'EXOS-VLAN-001', 'EXOS-VLAN-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'JUN-OSPF-001', 'NXOS-AAA-007'].sort());
     });
 
     it('lists every vendor, Tier 1 first', () => {

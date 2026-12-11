@@ -1,1 +1,17 @@
-title: "DHCP snooping should be enabled"
+title: "Use DHCP snooping with an enforcement action"
+checks: |
+  Reports a `warning` on each `enable ip-security dhcp-snooping` line that includes `violation-action none`. Any other enable line with arguments satisfies the presence check for the whole switch. The rule does not match VLANs or ports or account for later disables.
+
+  If no enable line is found, the first `configure [vlan] <name> add ports <ports>` line outside the Default VLAN without `tagged` gets a warning. An omitted tagging mode counts as untagged. With no such access line there is no missing-setting finding.
+why: |
+  DHCP snooping filters messages from untrusted sources and learns which addresses belong to clients. A server on the wrong port can otherwise supply clients with unexpected network settings. Check the action on each access VLAN and identify the legitimate servers.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, DHCP Snooping and Trusted DHCP Server"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-2DB12C2F-7D3A-4DF8-AEC1-5283EF907E32.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable ip-security dhcp-snooping"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-402FD328-C84E-4696-B374-A11E769F9E8F.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, disable ip-security dhcp-snooping"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-68C79507-4F11-4B7C-A233-4042D99698E6.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-2DB12C2F-7D3A-4DF8-AEC1-5283EF907E32.shtml
+  date: 2026-12-11

@@ -1,1 +1,15 @@
-title: "MLAG peer should have ISC configured"
+title: "Configure a peer IP address for each MLAG peer"
+checks: |
+  For each `create mlag peer <name>` command, looks for `configure mlag peer <name> ipaddress <address>`. A missing address gives an `error` on the create line. Names are compared without surrounding quotes or case differences. An alternate address alone does not count. The rule does not test reachability or inspect the inter-switch link.
+why: |
+  The two switches use keepalives to monitor their inter-switch connection and a TCP connection to exchange state. Creating a peer record gives it a local name. Configuring the peer address tells the switch which device to contact.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, Inter-Switch Communication"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-43572973-7703-4C78-9F88-957267BB030E.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure mlag peer ipaddress"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-921A45E5-E2E1-49A1-A05D-1AF5FB8906D0.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, create mlag peer"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-69CB74E7-1662-4F9E-B7B5-4ED6159D3247.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-43572973-7703-4C78-9F88-957267BB030E.shtml
+  date: 2026-12-11

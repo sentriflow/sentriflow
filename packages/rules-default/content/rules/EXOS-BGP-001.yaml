@@ -1,2 +1,18 @@
-title: "BGP neighbors should use MD5 authentication"
+title: "Configure authentication for BGP neighbours"
+checks: |
+  Examines neighbours created with `remote-AS-number` or `peer-group`, including internal peers. It reports an `error` on the create line for each neighbour whose `password` setting is missing or `none`. It checks the neighbour first, then its peer group, then `neighbor all`. The last matching value at each level wins. A neighbour-specific `none` overrides a group password.
+
+  Any other value counts. The rule does not verify the secret or test whether both peers use the same key.
+why: |
+  Extreme’s neighbour password command enables TCP MD5 authentication on the session. Authentication can help prevent a forged reset from interrupting BGP. RFC 7454 prefers TCP-AO where available. A password finding here concerns the specific mechanism the EXOS command provides.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure bgp neighbor password"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-998F38C7-1030-4F34-BEA2-472F8B4065FF.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure bgp peer-group password"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-A4266325-EDCE-44F6-ABDD-69C57CB4931F.shtml
+  - title: "RFC 7454, BGP Operations and Security"
+    url: https://www.rfc-editor.org/rfc/rfc7454
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-998F38C7-1030-4F34-BEA2-472F8B4065FF.shtml
+  date: 2026-12-11
 topic: bgp-session-auth

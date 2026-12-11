@@ -1,2 +1,16 @@
-title: "BGP graceful restart should be enabled"
+title: "Review graceful restart settings for BGP"
+checks: |
+  Looks for `create bgp neighbor`, `configure bgp AS-number` or a standalone `enable bgp`. With none of those the rule passes. Otherwise the last `configure bgp restart` mode wins. A mode of `none` gets an `info` finding on its line. With no recognised mode, the first BGP line gets the finding.
+
+  The rule accepts `planned`, `unplanned`, `both` and `aware-only`. It does not inspect restart timers or check what the peer negotiated.
+why: |
+  Graceful restart can let forwarding continue while BGP recovers. Choose the role the router needs. In `aware-only` mode the switch helps a restarting neighbour, without requesting the same treatment for its own restarts.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, Graceful BGP Restart"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-7BF24550-54B3-46FE-A11F-5A074237EF13.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure bgp restart"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-C98A99AC-A018-4052-859E-C42A00B5247F.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-7BF24550-54B3-46FE-A11F-5A074237EF13.shtml
+  date: 2026-12-11
 topic: bgp-graceful-restart

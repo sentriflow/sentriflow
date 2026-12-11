@@ -1,1 +1,17 @@
-title: "802.1X must be enabled both globally and on ports"
+title: "Configure 802.1X network login globally and on ports together"
+checks: |
+  Compares a global `enable netlogin` method list containing `dot1x` with `enable netlogin ports <ports>` lines containing `dot1x`. With only the port commands, each gets an `info` finding. With only the global command, the first global enable gets one finding. Both present or both absent pass. The rule checks neither full port coverage nor later disable commands.
+why: |
+  Extreme provides separate controls for selecting switch-wide authentication methods and applying them to ports. A global method alone does not identify where to admit clients through 802.1X. Compare the enabled ports with the access design.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable netlogin"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-3057E01D-DA15-4AE1-AE8D-0E8CE079A0E8.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable netlogin ports"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-C67A644B-4196-469C-A79A-747345BC3FBF.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, Enabling and Disabling 802.1X Network Login"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-748D0677-C1A9-4138-A428-07CE8A5B6078.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, disable netlogin ports"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-9DEF6D7D-991D-4ACA-8AE3-065F1F37331B.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-3057E01D-DA15-4AE1-AE8D-0E8CE079A0E8.shtml
+  date: 2026-12-11

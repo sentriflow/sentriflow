@@ -1,1 +1,20 @@
-title: "Access ports should limit MAC learning"
+title: "Limit MAC learning on access ports"
+checks: |
+  Looks for `configure [vlan] <name> add ports <ports>` outside the Default VLAN. An explicit `untagged` or an omitted tagging mode counts. A line containing `tagged` after the port list is skipped. With no matching access line the rule passes.
+
+  The first access line receives an `info` finding unless the rule finds `configure ports <ports> [tagged <tag>] vlan <name-or-list>` followed by `limit-learning` or `lock-learning`. An `enable mac-locking ports <ports>` command also counts. A setting on unrelated ports can satisfy the check. It does not validate the limit or global MAC locking.
+why: |
+  A learning limit restricts how many source MAC addresses can use a port. Choose the limit for the attached equipment. A phone and a workstation on one port can need more than one address, and the configured action determines what happens to new addresses.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, Configuring Limit Learning"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-6CD5BD4D-5741-4BBF-9CBA-444FB1F9B0CE.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, Limiting Dynamic MAC Addresses"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-359F246B-AD9B-4C37-823D-E96FE2899DA6.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure ports vlan"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-555688EA-47B6-4AE0-917A-FD066AF565B4.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, MAC Locking"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-CE0C0A42-9D3A-4869-904F-A1455C09B287.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-6CD5BD4D-5741-4BBF-9CBA-444FB1F9B0CE.shtml
+  date: 2026-12-11
+knownIssue: "The check misses the tagged vlan <IDs> form of the learning command because it expects a separate tag value after tagged."

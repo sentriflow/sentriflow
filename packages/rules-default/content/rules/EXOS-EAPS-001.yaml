@@ -1,1 +1,15 @@
-title: "EAPS should have control VLAN configured"
+title: "Assign a control VLAN to each EAPS domain"
+checks: |
+  Checks each `create eaps <domain>` line with no further arguments. It reports an `error` there unless it finds `configure eaps <domain> add control` followed by a VLAN name, with or without the keyword `vlan`. Domain names are compared without surrounding quotes or case differences. It does not check VLAN membership, tagging or whether two domains share the same control VLAN.
+why: |
+  Extreme Automatic Protection Switching uses a dedicated VLAN for control messages around the ring. Extreme requires a separate control VLAN for each domain. Only tagged ring ports belong on it, and assigning an IP address can create a loop.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure eaps add control vlan"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-18DB3085-F2C5-4F0E-9CF6-89ECA410835B.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, Adding the EAPS Control VLAN"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-7C4EBC25-46CB-438C-AD5B-8E0F02F2989E.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, create eaps"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-86CEA89A-F601-4CE3-89C3-9AC4B6A10156.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-18DB3085-F2C5-4F0E-9CF6-89ECA410835B.shtml
+  date: 2026-12-11

@@ -1,1 +1,17 @@
-title: "802.1X network login should be enabled"
+title: "Enable 802.1X network login on switches with access ports"
+checks: |
+  Looks for `enable netlogin dot1x`, allowing `mac` and `web-based` in the same method list. A port-specific command alone does not count. Without a global enable the first `configure [vlan] <name> add ports <ports>` line outside the Default VLAN without `tagged` gets an `info` finding. A missing tagging mode counts as untagged. Tagged additions alone do not trigger the check. A later disable does not cancel a match.
+why: |
+  Network login restricts access until a device authenticates. Extreme lets operators select different authentication methods on the same switch. If access depends on 802.1X, verify the global method and the edge ports that should use it.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, Network Login Overview"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-0AAA6847-199B-436D-A8A9-972B570C20FE.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable netlogin"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-3057E01D-DA15-4AE1-AE8D-0E8CE079A0E8.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, Enabling and Disabling 802.1X Network Login"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-748D0677-C1A9-4138-A428-07CE8A5B6078.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, disable netlogin"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-623A6263-C351-45AF-A8DA-058F6E0F6BC4.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-0AAA6847-199B-436D-A8A9-972B570C20FE.shtml
+  date: 2026-12-11

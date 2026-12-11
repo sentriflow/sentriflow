@@ -1,2 +1,19 @@
-title: "OSPF interfaces should use MD5 authentication"
+title: "Check active OSPF VLANs for MD5 authentication"
+checks: |
+  Reads `configure ospf add vlan <name> area <area>` and skips lines with `passive`. It checks the last matching `authentication` line for the named VLAN, then `vlan all`, then the area. The check looks for the word `md5` anywhere after `authentication`. Without a match it reports an `error` at the VLAN addition. A simple password that contains that word can make the rule pass. Virtual links and key validity are outside this check.
+
+  The rule considers area settings regardless of command order. Extreme says that configuring authentication on an area affects VLANs already in it. Check VLANs added later separately.
+why: |
+  OSPF routers use authentication to check protocol messages from neighbours. A simple password is exposed in the packet. Cryptographic authentication lets the receiver check a digest instead. Extreme’s command reference documents MD5 as a cryptographic option for these OSPF interfaces.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure ospf authentication"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-FFA27F63-A22F-440A-A688-AF17F02A8E04.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, OSPF Timers and Authentication"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-2A03EF2A-D8B6-44BC-85A0-0C4A1CC587A3.shtml
+  - title: "RFC 2328, OSPF Version 2"
+    url: https://www.rfc-editor.org/rfc/rfc2328
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-FFA27F63-A22F-440A-A688-AF17F02A8E04.shtml
+  date: 2026-12-11
 topic: ospf-authentication
+knownIssue: "Area authentication can make a later VLAN pass this rule even though Extreme requires separate configuration for VLANs added after the area setting."

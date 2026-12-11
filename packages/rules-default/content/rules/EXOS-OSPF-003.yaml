@@ -1,1 +1,15 @@
-title: "Host-facing OSPF VLANs should be passive"
+title: "Review passive OSPF settings on host-facing VLANs"
+checks: |
+  Reads `configure ospf add vlan <name> area <area>` commands. Every `vlan all` addition without `passive` gets an `info` finding, even if individual VLANs are passive. Otherwise one passive addition passes the check. If none is passive, the first addition gets one finding. With no VLAN additions the rule passes.
+
+  The rule does not determine which VLANs face hosts. A router with only transit VLANs can receive this finding.
+why: |
+  On a passive VLAN, Extreme stops sending and receiving OSPF hello packets. That keeps the router from forming adjacencies on segments where only hosts are expected. Review the interfaces that need routing neighbours before applying this setting.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure ospf add vlan area"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-A96C09EA-2253-4FC8-B098-12CC7510E6EA.shtml
+  - title: "RFC 2328, OSPF Version 2"
+    url: https://www.rfc-editor.org/rfc/rfc2328
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-A96C09EA-2253-4FC8-B098-12CC7510E6EA.shtml
+  date: 2026-12-11

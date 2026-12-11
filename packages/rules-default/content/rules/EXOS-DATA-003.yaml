@@ -1,1 +1,17 @@
-title: "DHCP snooping needs trusted ports or trusted servers"
+title: "Identify trusted DHCP ports or servers when using snooping"
+checks: |
+  Runs when a line starts with `enable ip-security dhcp-snooping` followed by arguments. The first such line gets a `warning` unless the configuration contains `configure trusted-ports <ports> trust-for dhcp-server` or a `configure trusted-servers` command with `add server <address> trust-for dhcp-server`.
+
+  One match anywhere passes the check. The rule does not compare VLANs, verify server addresses or follow later removals. A configuration without a snooping enable line passes.
+why: |
+  The switch needs a way to distinguish replies from legitimate DHCP servers. Trusting a port permits server traffic arriving through that port. A trusted-server entry identifies the server by address for a VLAN. Check the actual path to the server before granting trust.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure trusted-ports trust-for dhcp-server"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-E3996223-E960-4FAA-962B-F5766B58BD5F.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure trusted-servers add server"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-5054D56D-7A65-4FE8-ACF7-A283318E6F5B.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, DHCP Snooping and Trusted DHCP Server"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-2DB12C2F-7D3A-4DF8-AEC1-5283EF907E32.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-E3996223-E960-4FAA-962B-F5766B58BD5F.shtml
+  date: 2026-12-11

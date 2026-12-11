@@ -8494,6 +8494,29 @@ router isis enable
 dvr leaf 1
 `,
     },
+    // ---- Extreme EXOS rules checked at each VLAN or sharing command
+    'EXOS-LAG-001': {
+        vendor: 'exos',
+        fail: `enable sharing 1 grouping 1-2
+`,
+        pass: `enable sharing 1 grouping 1-2 lacp
+`,
+    },
+    'EXOS-VLAN-001': {
+        vendor: 'exos',
+        fail: `create vlan "VLAN20" tag 20
+`,
+        pass: `create vlan "Staff" tag 20
+`,
+    },
+    'EXOS-VLAN-002': {
+        vendor: 'exos',
+        fail: `create vlan "Staff"
+`,
+        pass: `create vlan "Staff"
+configure vlan Staff tag 20
+`,
+    },
     // ---- Extreme EXOS original open rules, judged once per configuration
     'EXOS-SYS-001': {
         vendor: 'exos',

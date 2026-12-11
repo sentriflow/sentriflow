@@ -1,2 +1,16 @@
-title: "EBGP neighbors should have a maximum-prefix limit"
+title: "Set a prefix limit for external BGP neighbours"
+checks: |
+  Checks neighbours created with `remote-AS-number` or `peer-group`. It skips a peer only if its remote AS and the local `configure bgp AS-number` value are both known and match. The remote AS on the create command takes precedence over the group’s AS.
+
+  A missing or zero `maximum-prefix` gets a `warning` at the neighbour’s create line. The rule takes the last match for that neighbour, falling back to its group and then `neighbor all`. It combines address families. It does not validate the number, the warning threshold or the action taken when the limit is reached.
+why: |
+  A neighbour can send many more routes than expected after a configuration mistake. A prefix limit bounds how many the router accepts. Extreme uses zero to turn the limit off and supports separate limits per address family. Set each limit with room for expected growth.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure bgp neighbor maximum-prefix"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-BFDCBF42-5A40-4E8B-AE9E-4F1310B559FB.shtml
+  - title: "RFC 7454, BGP Operations and Security"
+    url: https://www.rfc-editor.org/rfc/rfc7454
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-BFDCBF42-5A40-4E8B-AE9E-4F1310B559FB.shtml
+  date: 2026-12-11
 topic: bgp-maximum-prefix

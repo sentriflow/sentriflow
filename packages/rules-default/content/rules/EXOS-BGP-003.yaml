@@ -1,2 +1,16 @@
-title: "EBGP neighbors should filter received routes"
+title: "Apply an inbound route policy to external BGP neighbours"
+checks: |
+  Reads neighbours created with `remote-AS-number` or `peer-group`. A peer is treated as internal only when both AS numbers are known and equal. An explicit remote AS takes precedence over the group’s AS.
+
+  A missing `route-policy in` or a value of `none` receives a `warning` at the neighbour’s create line. The last inbound setting on the neighbour takes precedence over its group, then `neighbor all`. An outbound policy alone does not count. The check combines address families and does not inspect the policy definition.
+why: |
+  An inbound policy lets an operator restrict the prefixes accepted from a neighbour. This helps contain a route leak or an accidental advertisement of a network the peer should not announce. Review the actual filter for each address family and the routes that peer is expected to send.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure bgp neighbor route-policy"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-E1D36F8D-A193-41EF-B8BF-12AD71D9897D.shtml
+  - title: "RFC 7454, BGP Operations and Security"
+    url: https://www.rfc-editor.org/rfc/rfc7454
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-E1D36F8D-A193-41EF-B8BF-12AD71D9897D.shtml
+  date: 2026-12-11
 topic: bgp-route-filtering

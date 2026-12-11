@@ -1,1 +1,15 @@
-title: "Source IP lockdown should be enabled"
+title: "Use source IP lockdown on access ports"
+checks: |
+  Any `enable ip-security source-ip-lockdown ports <ports>` line passes the check. Otherwise the first `configure [vlan] <name> add ports <ports>` line outside the Default VLAN with omitted tagging mode or `untagged` receives a `warning`. Tagged additions alone do not trigger it. A lockdown on different ports can satisfy the rule, and later disables are not reconciled.
+why: |
+  Source IP lockdown uses DHCP snooping information to restrict the source addresses a port can send. That reduces opportunities for address spoofing. Before applying a restriction, account for clients that use static addresses and check which bindings the switch has learned.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, Source IP Lockdown"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-3DD03CAC-5E47-447F-A2C5-BBCD8A08059D.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable ip-security source-ip-lockdown ports"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-88B218CF-E54C-486F-9AD5-7F766EBA6002.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, disable ip-security source-ip-lockdown ports"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-CF4DFCE6-0D00-4F8E-9FD8-DA1909A42846.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-3DD03CAC-5E47-447F-A2C5-BBCD8A08059D.shtml
+  date: 2026-12-11

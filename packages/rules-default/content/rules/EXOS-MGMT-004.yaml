@@ -1,2 +1,18 @@
-title: "Idle management sessions should time out"
+title: "Limit idle CLI and SSH2 sessions to ten minutes"
+checks: |
+  Reads the last CLI timer switch, the last numeric `configure cli idle-timeout` or `configure idletimeout`, and the last `configure ssh2 idletimeout` separately. A disabled CLI timer, a CLI value above ten minutes and SSH2 set to `none` or above ten minutes each get a `warning` at the command.
+
+  If there is no numeric CLI timeout and no other problem was found, the first command gets a warning for the default of 20 minutes. A missing SSH2 override alone is allowed. Ten minutes is the rule’s threshold.
+why: |
+  Disconnecting idle sessions limits how long someone else can use an unattended console. Extreme documents a 20-minute CLI timer. Disabling that timer also changes how SSH2 handles inactivity, so inspect both timers if a session stays open longer than intended.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure cli idle-timeout"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-F730CC8F-E0FD-4029-BF0A-B0AB6074401B.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure ssh2 idletimeout"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-964084D6-EB4B-453A-86A3-807370DA101F.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable cli idle-timeout"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-9B9876A0-CADE-4CC6-ABA3-4B8C8036652E.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-F730CC8F-E0FD-4029-BF0A-B0AB6074401B.shtml
+  date: 2026-12-11
 topic: session-timeout

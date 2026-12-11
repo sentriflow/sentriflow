@@ -1,1 +1,15 @@
-title: "Stacking should have priority configured for master election"
+title: "Set a numeric priority for stack elections"
+checks: |
+  Checks configurations containing `enable stacking` or `configure stacking`. Any `configure stacking` priority line ending in digits passes, including one scoped by `slot` or `node-address`. The rule does not validate the number, compare nodes or reconcile a later `automatic` setting.
+
+  Without a numeric match it reports one `info` finding at the last priority line, or at the first stacking command if priority was omitted. An export without stacking commands passes. Use `show stacking configuration` to check the nodes directly.
+why: |
+  Node priority influences which switches become master and backup. Automatic selection may suit a stack of equivalent switches. Where a particular node should take the role, compare the configured priorities with the settings currently in use. Some changes take effect at a later election or restart.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure stacking priority"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-DEA09597-D399-4D8C-88D0-7E8C35B08DDF.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, show stacking configuration"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-D20B05CE-7718-4AD6-A101-D52955A89C88.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-DEA09597-D399-4D8C-88D0-7E8C35B08DDF.shtml
+  date: 2026-12-11

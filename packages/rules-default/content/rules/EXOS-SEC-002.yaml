@@ -1,2 +1,16 @@
-title: "Telnet should be disabled"
+title: "Disable external Telnet access"
+checks: |
+  Requires an explicit `disable telnet`. Only standalone `enable telnet` and `disable telnet` commands count. If the last one enables Telnet it gets a `warning`. With neither command, the first command gets the warning. Enabling SSH2 does not satisfy this check.
+why: |
+  Telnet can expose passwords and session data to anyone able to read traffic on the path. Extreme’s initial setup can change the state of the service. The disable command controls external access and leaves Telnet sessions between stack members unaffected.
+sources:
+  - title: "RFC 4248, the telnet URI scheme"
+    url: https://www.rfc-editor.org/rfc/rfc4248
+  - title: "ExtremeXOS 32.7.1 Command Reference, disable telnet"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-7B0C67E0-4C79-43A8-95D3-286BD72E74B6.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable telnet"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-40FAF4E1-47C3-4D30-9DFE-4D150FF0C4AD.shtml
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc4248
+  date: 2026-12-11
 topic: telnet

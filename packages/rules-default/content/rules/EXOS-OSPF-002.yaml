@@ -1,2 +1,14 @@
-title: "OSPF router ID should be set explicitly"
+title: "Choose an explicit OSPF router ID"
+checks: |
+  Runs on a recognised `configure ospf add vlan <name> area <area>` line, including a passive VLAN, or standalone `enable ospf`. It reports a `warning` when the last `configure ospf routerid` value is `automatic` or `0.0.0.0`. With no ID setting it warns at the first VLAN addition, falling back to the enable line. Other values pass without a uniqueness check.
+why: |
+  OSPF uses an identifier to distinguish each router in the routing domain. Extreme selects the highest interface IP address in automatic mode. A deliberate, unique ID keeps the operator’s choice independent of the addresses assigned to interfaces.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure ospf routerid"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-A5A67693-E269-4E98-87C9-C32D50CBDDB9.shtml
+  - title: "RFC 2328, OSPF Version 2"
+    url: https://www.rfc-editor.org/rfc/rfc2328
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-A5A67693-E269-4E98-87C9-C32D50CBDDB9.shtml
+  date: 2026-12-11
 topic: ospf-router-id

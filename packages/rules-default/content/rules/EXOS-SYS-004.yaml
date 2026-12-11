@@ -1,2 +1,14 @@
-title: "Syslog should be configured for centralized logging"
+title: "Configure and enable remote syslog"
+checks: |
+  Requires both `configure syslog add <target>` and `enable syslog`. With no target the first command gets a `warning`. With a target, the last standalone `enable syslog` or `disable syslog` wins. A disable is reported at that line and an omitted state at the first target. The rule does not check filters, individual log targets or delivery.
+why: |
+  An external log host can keep records after a switch becomes unavailable. Extreme lists remote syslog as disabled by default. Adding a destination and enabling forwarding are separate steps, and the receiver also has to accept the messages.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable syslog"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-1D4A104B-E3C9-45B2-8ED6-A5D317B7C33A.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure syslog add"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-ED53A925-8721-40A4-987E-F4F54DFEE223.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-1D4A104B-E3C9-45B2-8ED6-A5D317B7C33A.shtml
+  date: 2026-12-11
 topic: remote-syslog

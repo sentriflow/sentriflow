@@ -1,1 +1,15 @@
-title: "LAG should use LACP for dynamic aggregation"
+title: "Specify LACP when configuring a sharing group"
+checks: |
+  Reads each `enable sharing` command with arguments. It reports an `info` finding on the command when the word `lacp` is absent. Static groups and groups using `health-check` can therefore be reported. The rule does not check the peer or whether the member links are active.
+why: |
+  Link Aggregation Control Protocol (LACP) lets devices negotiate which links participate in an aggregate. An explicit LACP configuration is useful when a link changes or is connected to the wrong partner. Extreme also supports static sharing, so check what the other end expects before changing the group.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable sharing grouping"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-C2819994-B8D2-4E9F-99C7-3471777DC258.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, LACP"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-93792A6F-CF04-4F7E-BE2B-41CA08DC16DA.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, Configuring LACP"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-F5744EA0-C4D9-4DE8-ACCE-96D3D1EB33A6.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-C2819994-B8D2-4E9F-99C7-3471777DC258.shtml
+  date: 2026-12-11

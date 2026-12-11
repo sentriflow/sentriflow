@@ -1,2 +1,24 @@
-title: "RADIUS or TACACS should be configured for AAA"
+title: "Enable RADIUS or TACACS+ with a management server"
+checks: |
+  Passes when one service has both a server and an enabled client. For RADIUS, the rule reads `configure radius` with optional `mgmt-access`, then `primary`, `secondary` or a numeric index and `server <host>`. For TACACS+ it reads `configure tacacs primary` or `secondary` followed by `server <host>`.
+
+  The last state command for each client wins. The RADIUS state can include `mgmt-access`. A network-login-only server does not count. Expect one `info` finding when neither service qualifies, at a disabled client, a server without a state command or the first command when no server is found. The rule does not test reachability or credentials.
+why: |
+  A central authentication service can handle administrator logins across switches, reducing the need to maintain independent user databases on every device. A server address will not direct management logins there unless the corresponding client is enabled.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, Authenticating Management Sessions Through a RADIUS Server"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-FADC3680-C9AE-46DB-831E-73360D8CEDA9.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, Authenticating Management Sessions Through a TACACS+ Server"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-D64C0760-8CCC-4F25-91D5-DBF8FC9311E0.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure radius server client-ip"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-72E6B6BB-EDD2-4ED5-BF3D-6EA6BD486EAA.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure tacacs server"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-49CC1C8A-E1CB-4B38-8F0E-C2B8656B90ED.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable radius"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-1406BBE0-BC2B-49AC-B182-426602DEA069.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable tacacs"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-633C0D20-1351-4A8F-B743-14AEAEBBE6D3.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-FADC3680-C9AE-46DB-831E-73360D8CEDA9.shtml
+  date: 2026-12-11
 topic: remote-aaa
