@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Run `NET-IP-001` on AOS-CX, AOS-Switch and Aruba WLC in single-file scans and when a vendor is specified.
+
 ## [0.22.1] - 2026-12-11
 
 ### Fixed
