@@ -216,6 +216,21 @@ describe('CUM-BGP-005: multipath', () => {
     expect(failures(CumulusBgpMultipath, config)).toEqual([]);
   });
 
+  test('multipath compares FRR AS numbers by value in plain and dotted notation', () => {
+    const scan = (local: string, remote: string) =>
+      failures(CumulusBgpMultipath, `router bgp ${local}\n neighbor 192.0.2.1 remote-as ${remote}`);
+    for (const [local, remote] of [['1.10', '65546'], ['65546', '1.10'], ['0.64512', '64512']] as const) {
+      expect(scan(local, remote)).toHaveLength(0);
+    }
+    for (const remote of ['1.11', '0.64512', '65535.65535']) {
+      expect(scan('1.10', remote)).toHaveLength(1);
+    }
+    for (const remote of ['065546', '1.010', '1.65536', '65536.0', '4294967296', '12junk', '0']) {
+      expect(scan('65546', remote)).toHaveLength(0);
+    }
+    expect(scan('1.65536', '65546')).toHaveLength(0);
+  });
+
   test('eBGP without multipath-relax is an absent-config hint', () => {
     const config = `router bgp 65101
  neighbor swp51 interface remote-as external`;

@@ -2,12 +2,14 @@ title: "Single-path BGP settings or missing multipath relaxation"
 checks: |
   Checks a `router bgp` section only if it recognises a neighbour from a `remote-as` or peer group assignment. Each `maximum-paths 1` or `maximum-paths ibgp 1` anywhere under that section gives an informational finding.
 
-  A second check reports one informational finding if an external neighbour is present without a direct `bgp bestpath as-path multipath-relax` line. The rule counts a neighbour as external if either the neighbour or its declared peer group specifies `remote-as external` or a decimal AS whose text differs from the process AS. Leading zeros matter. An explicit `remote-as internal` on the neighbour does not cancel an external group setting.
+  A second check reports one informational finding if an external neighbour is present without a direct `bgp bestpath as-path multipath-relax` line. The rule counts a neighbour as external if either the neighbour or its declared peer group specifies `remote-as external` or a numeric AS different from the process AS. CLI 0.22.1 compares decimal text and can misclassify a peer when either AS uses dotted notation. The development engine compares valid plain and dotted AS numbers by value. For example, `1.10` and `65546` identify the same AS. A malformed number alone does not establish that a peer is external. An explicit `remote-as internal` on the neighbour does not cancel an external group setting.
 why: |
   BGP can share traffic among several eligible paths to a prefix. Routes through different neighbouring ASes can have equally long AS paths yet still need multipath relaxation to share traffic.
 sources:
   - title: "NVIDIA Cumulus Linux 5.19, Optional BGP Configuration"
     url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Border-Gateway-Protocol-BGP/Optional-BGP-Configuration/
+  - title: "FRRouting 10.2, AS number parsing"
+    url: https://raw.githubusercontent.com/FRRouting/frr/frr-10.2/lib/asn.c
 checked:
   against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Border-Gateway-Protocol-BGP/Optional-BGP-Configuration/
   date: 2026-12-11
