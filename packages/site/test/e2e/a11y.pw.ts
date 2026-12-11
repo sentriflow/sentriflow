@@ -35,6 +35,16 @@ for (const scheme of SCHEMES) {
       expect(await violations(page)).toEqual([]);
     });
 
+    for (const path of ['/topics/', '/topics/telnet/', '/topics/ssh-service/', '/topics/http-management/']) {
+      test(`${path} is accessible and fits a narrow viewport`, async ({ page }) => {
+        await page.goto(path);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        expect(await violations(page)).toEqual([]);
+        await page.setViewportSize({ width: 320, height: 640 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      });
+    }
+
     test('/compare/ has no axe violations and fits a narrow viewport', async ({ page }) => {
       await page.goto('/compare/');
       await expect(page.getByRole('table')).toBeVisible();
