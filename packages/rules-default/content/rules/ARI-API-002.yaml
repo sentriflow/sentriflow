@@ -1,1 +1,11 @@
-title: "Management API should not be disabled"
+title: "Explicit shutdown of the EOS command API"
+checks: |
+  Reports an informational finding when `management api http-commands` contains `shutdown` and no `no shutdown`. If both appear, their order makes no difference. A missing section or a section with neither line produces no finding. This check cannot establish that the API is running.
+why: |
+  EOS starts with API management disabled. If an automation job relies on this interface, a shutdown prevents that job from reaching it. Leave it disabled on switches that have no such dependency.
+sources:
+  - title: "Arista EOS, Session Management Commands"
+    url: https://www.arista.com/en/um-eos/eos-session-management-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-session-management-commands
+  date: 2026-12-11

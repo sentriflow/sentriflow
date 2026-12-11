@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - FGT-SYS-006, FGT-HA-001 and FGT-LOG-001 now honor the last `set` or `unset` for the FortiGate pre-login banner, HA mode, syslog status and syslog server within each block.
+- Run `NET-IP-001` on AOS-CX, AOS-Switch and Aruba WLC in single-file scans and when a vendor is specified.
 
 ### Changed
 

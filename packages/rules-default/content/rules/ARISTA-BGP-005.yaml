@@ -1,2 +1,12 @@
-title: "BGP should log neighbor changes"
+title: "BGP neighbour state logging explicitly disabled"
+checks: |
+  Reports an informational finding if a `router bgp` section has a direct `no bgp log-neighbor-changes` child. A positive line elsewhere in the same section does not cancel the match. An omitted setting passes.
+why: |
+  EOS normally records transitions into and out of the established state. Those timestamps help an operator correlate a lost route with the session that carried it.
+sources:
+  - title: "Arista EOS, Border Gateway Protocol"
+    url: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
+checked:
+  against: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
+  date: 2026-12-11
 topic: bgp-neighbor-logging

@@ -1,1 +1,11 @@
-title: "Port security on access ports"
+title: "Access port without a port security setting"
+checks: |
+  Reports an informational finding on an Ethernet access port with no command starting `switchport port-security`. It skips shut ports and considers both explicit access mode and inferred access on switched ports. Even a subcommand satisfies this check. It does not establish that enforcement is active.
+why: |
+  Port security can limit the source MAC addresses learned on an access port. Review how many devices should share the port, particularly where a phone and workstation use the same cable.
+sources:
+  - title: "Arista EOS, Data Transfer"
+    url: https://www.arista.com/en/um-eos/eos-data-transfer
+checked:
+  against: https://www.arista.com/en/um-eos/eos-data-transfer
+  date: 2026-12-11

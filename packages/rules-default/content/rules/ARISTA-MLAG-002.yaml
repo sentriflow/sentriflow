@@ -1,1 +1,11 @@
-title: "MLAG dual-primary detection should be configured"
+title: "MLAG without dual-primary detection"
+checks: |
+  Checks each `mlag configuration` for a child beginning `dual-primary detection`. Its absence produces a warning when a peer heartbeat is configured and an informational finding otherwise. The rule does not test heartbeat reachability or the recovery action.
+why: |
+  If communication across the peer link fails, both switches may take the primary role. A heartbeat over an independent path helps distinguish loss of that link from loss of the peer.
+sources:
+  - title: "Arista EOS, Multi-Chassis Link Aggregation"
+    url: https://www.arista.com/en/um-eos/eos-multi-chassis-link-aggregation
+checked:
+  against: https://www.arista.com/en/um-eos/eos-multi-chassis-link-aggregation
+  date: 2026-12-11

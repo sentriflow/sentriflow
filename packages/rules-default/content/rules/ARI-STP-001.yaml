@@ -1,1 +1,11 @@
-title: "Spanning-tree mode should be configured"
+title: "Global spanning tree settings without an explicit mode"
+checks: |
+  Reports one informational finding at the first global `spanning-tree` setting when no global mode is found. Interface settings alone do not trigger it. With no global settings there is no finding. The rule does not decide which mode the network should use.
+why: |
+  Spanning tree prevents loops by selecting active paths between switches. EOS supports several variants, so stating the mode helps reviewers compare the intended topology with the settings on neighbouring switches.
+sources:
+  - title: "Arista EOS, Spanning Tree Protocol"
+    url: https://www.arista.com/en/um-eos/eos-spanning-tree-protocol
+checked:
+  against: https://www.arista.com/en/um-eos/eos-spanning-tree-protocol
+  date: 2026-12-11

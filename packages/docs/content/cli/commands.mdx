@@ -173,6 +173,8 @@ Supported vendors:
 Use: sentriflow --vendor <vendor> <file>
 ```
 
+For AOS-CX, AOS-Switch and Aruba WLC, [NET-IP-001](https://www.sentriflow.com.au/rules/NET-IP-001/) checks interface addresses in single files and directories, whether you specify the vendor or let SentriFlow detect it. In CLI 0.22.1, this check runs on Aruba only when you scan a directory with automatic vendor detection.
+
 ### Auto-Detection
 
 By default, SentriFlow auto-detects the vendor from configuration content:

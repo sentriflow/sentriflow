@@ -1,6 +1,14 @@
-title: "Interfaces described as WAN or external should have uRPF configured"
+title: "Missing reverse path check on ports described as external or WAN"
 checks: |
   Reads each `interface Ethernet` on Arista EOS that is not `shutdown`. Only an interface described as WAN or external is judged: a whole word of its `description` is `wan`, `internet`, `isp`, `external` or `peering` (words are split at every character that is not a letter, so `WAN_ISP-A` and `ISP2` are read as words). Such an interface without `ip verify unicast source reachable-via rx` (strict) or `any` (loose) is a `warning`.
 
   Interfaces without such a description are not judged, whatever their address; the result is a pass whose message says "Not judged" and lists these words. `uplink` is not one of them.
+why: |
+  A reverse path check compares a packet’s source with the routing table. Strict mode checks the return path against the incoming interface. Loose mode allows a route through another interface, which can matter on asymmetric paths.
+sources:
+  - title: "Arista EOS, IPv4"
+    url: https://www.arista.com/en/um-eos/eos-ipv4
+checked:
+  against: https://www.arista.com/en/um-eos/eos-ipv4
+  date: 2026-12-11
 topic: urpf
