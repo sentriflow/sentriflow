@@ -1,10 +1,10 @@
 title: "Console log-out-on-disconnect should be set, and a configured auxiliary port disabled"
 checks: |
-  The console setting is read only as a nested block, `console { log-out-on-disconnect; }`, or as a `set` line, and the one-line `ports { console log-out-on-disconnect; }`, which a Juniper page shows a device displaying, is reported as missing. So on a configuration taken from a device whose console has only `log-out-on-disconnect` set, the console half of the finding is wrong.
+  Reads the top-level Junos `system` configuration. It reports one `info` finding with a message for each problem it finds. A missing `ports console log-out-on-disconnect` triggers the console message, even when there is no `ports` block. An auxiliary port with settings but no `disable` triggers the auxiliary message. An unconfigured auxiliary port passes.
 
-  Reads the top-level `system` stanza on Juniper Junos and reports one `info` finding on the `system` line, with one or both of two messages. "Console log-out-on-disconnect not configured" is given when `system ports console` has no `log-out-on-disconnect`, including when there is no `ports` block at all. "Auxiliary port configured but not disabled" is given when `system ports` has an `auxiliary` block without `disable`. With no `ports` block, or no `auxiliary` block, the auxiliary half passes. The auxiliary port has the same one-line gap the other way round: `auxiliary type vt100;` on one line passes in brace form and is reported in `set` form.
+  The rule follows both nested and one-line port settings, including a `system ports` header and repeated `ports` blocks. In CLI 0.22.1, use `set` format for these checks. That version can miss a one-line `console log-out-on-disconnect;` or overlook an enabled port written as `auxiliary type vt100;`.
 
-  The console's `insecure` and `disable` statements are not read. What `apply-groups` adds is not worked out, and a `system` stanza in a configuration group or a logical system is not judged. For a `system ports { ... }` written as one line at the top level, the console half is reported in brace form, and the same configuration passes in `set` form. A `ports` or `console` displayed with `protect:` is not read in brace form, so the console half is reported, and a `system` displayed as `protect: system { ... }` gets no result in brace form. A `log-out-on-disconnect` marked `inactive:` is not counted.
+  The console's `insecure` and `disable` settings do not satisfy the logout check. Inactive settings do not count. The rule does not expand `apply-groups` or judge a `system` stanza inside a group or logical system.
 why: |
   By default, Junos keeps a console session logged in when the console modem control lines lose their data carrier. The `log-out-on-disconnect` statement logs the session out automatically when that happens. Juniper's guidelines for securing console port access name, as one way to secure the port, logging the user out of the console when the serial cable is pulled out.
 
@@ -24,4 +24,4 @@ checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-overview/topics/task/port-console-and-auxiliary-configuring.html
   date: 2026-12-04
 topic: console-port
-knownIssue: "A device prints a console that has only log-out-on-disconnect set on one line, ports { console log-out-on-disconnect; }, and this rule reports that form as missing: a false positive on configurations taken from a device. A fix is planned."
+knownIssue: "CLI 0.22.1 can report ports { console log-out-on-disconnect; } as missing or miss auxiliary port settings in one-line brace syntax. Use set format in that version."

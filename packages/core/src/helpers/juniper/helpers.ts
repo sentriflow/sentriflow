@@ -420,11 +420,9 @@ export const hasLoginBanner = (systemNode: ConfigNode): boolean => {
  * JUNOS-MGMT-008: Console security
  */
 export const hasConsoleLogoutOnDisconnect = (systemNode: ConfigNode): boolean => {
-  const ports = findStanza(systemNode, 'ports');
-  if (!ports) return false;
-  const console = findStanza(ports, 'console');
-  if (!console) return false;
-  return hasChildCommand(console, 'log-out-on-disconnect');
+  return junosStatements([systemNode]).some(({ path }) =>
+    /^system ports console log-out-on-disconnect$/i.test(path)
+  );
 };
 
 /**
@@ -432,11 +430,9 @@ export const hasConsoleLogoutOnDisconnect = (systemNode: ConfigNode): boolean =>
  * JUNOS-MGMT-008: Auxiliary port should be disabled
  */
 export const isAuxPortDisabled = (systemNode: ConfigNode): boolean => {
-  const ports = findStanza(systemNode, 'ports');
-  if (!ports) return true; // Not configured = good
-  const aux = findStanza(ports, 'auxiliary');
-  if (!aux) return true; // Not configured = good
-  return hasChildCommand(aux, 'disable');
+  const ports = junosStatements([systemNode]);
+  return !ports.some(({ path }) => /^system ports auxiliary(?: |$)/i.test(path)) ||
+    ports.some(({ path }) => /^system ports auxiliary disable$/i.test(path));
 };
 
 /**
