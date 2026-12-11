@@ -41,6 +41,16 @@ export interface LineTable {
   linesOf(kind: LineKind): readonly number[];
 }
 
+// A filtered tree can omit an indented child without removing its source.
+// Blank lines and comments do not end an indented body.
+export function hasIndentedFollower(lines: readonly string[], table: LineTable, line: number): boolean {
+  for (let at = line + 1; at < table.first + table.count; at++) {
+    const kind = table.kind(at);
+    if (kind !== 'blank' && kind !== 'comment') return /^\s/.test(lines[at - table.first] ?? '');
+  }
+  return false;
+}
+
 const KINDS: readonly LineKind[] = ['blank', 'comment', 'statement', 'free-text', 'other'];
 
 /**

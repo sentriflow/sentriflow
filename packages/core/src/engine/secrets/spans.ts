@@ -829,6 +829,27 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
       tokens[5]?.word === 'ciphertext') credential = 6;
   const operand = tokens[credential];
   if (operand) add(operand.start, credential, false, false, '', false).word = true;
+  // On AOS-Switch even a quoted storage word can be the authentication
+  // or privacy password. Preserve both slots alongside generic readings.
+  if (first === 'snmpv3' && tokens[1]?.word === 'user' && tokens[3]?.word === 'auth' &&
+      tokens[4]?.word === 'sha' && tokens[5]?.quoted && tokens[6]?.word === 'priv' &&
+      tokens[7]?.word === 'aes' && tokens[8]?.quoted) {
+    add(tokens[5].start, 5, false, false, '', false).word = true;
+    add(tokens[8].start, 8, false, false, '', false).word = true;
+  }
+  if (first === 'snmp-server') {
+    const slot = tokens[1]?.word === 'community' && (tokens.length === 3 || tokens[3]?.word === 'operator') ? 2
+      : tokens[1]?.word !== 'host' ? -1
+      : tokens[3]?.word === 'community' && tokens[5]?.word === 'trap-level' ? 4
+      : tokens[3]?.word === 'trap' && tokens[4]?.word === 'version' &&
+        tokens[5]?.word === 'v2c' && tokens[6]?.word === 'community' ? 7 : -1;
+    const name = tokens[slot];
+    // The alternate quote reading can join an apostrophe and the access
+    // mode to the name. Keep ordinary operands and genuinely quoted names.
+    if (name && (!everyQuote || name.quoted || !/\s/.test(name.word))) {
+      add(name.start, slot, false, true, 'community', true, true).word = true;
+    }
+  }
   const fixed = [host, positionalValue(tokens)].filter((v) => v >= 0);
   for (const v of fixed) add(tokens[v]?.start ?? 0, v, false, v === host || first.startsWith('com2sec'));
 

@@ -48,3 +48,62 @@ test('omitted or stale CX account settings cannot certify the following command'
   expect(SecretIndex.of(clipped).maskedLine(account.loc.startLine)).not.toContain('ExamplePrivate');
   expect(stale.hasGlobalBoundary(peer)).toBe(false);
 });
+
+const prefix = 'interface 1/1/1\n    no shutdown\n';
+const session = 'ntp enable\ncli-session\n    timeout 1200\n!\n';
+const central = 'aruba-central\n    disable\nssh server vrf default';
+const login = 'aaa authentication login console group tacacs local\n!\n';
+const https = 'https-server vrf default';
+
+test.each([
+  ['interface vlan 1\n!\n' + https, 'https-server'],
+  [session + '!\n' + central, 'cli-session'],
+  [session + '!\n' + central, 'aruba-central'],
+  [login + central, 'aruba-central'],
+])('CX confirms a complete peer in %s', (body, key) => {
+  const doc = parsedDocument(vendor, prefix + body);
+  const peer = doc.byFirstWord(key)[0]!;
+  expect(doc.uncertainTopLevel(peer)).toBe(true);
+  expect(doc.hasGlobalBoundary(peer)).toBe(true);
+  for (const child of peer.children) expect(doc.hasGlobalBoundary(child)).toBe(false);
+});
+
+test.each([
+  ['interface vlan 1\n' + https, 'https-server'],
+  ['interface vlan 4095\n!\n' + https, 'https-server'],
+  [session.replace('1200', '999999') + central, 'aruba-central'],
+  [session.replace('!\n', '') + central, 'cli-session'],
+  [login + central.replace('disable', 'disable extra'), 'aruba-central'],
+  [login + central.replace('disable', 'disable\n    other'), 'aruba-central'],
+])('CX leaves incomplete peers uncertain in %s', (body, key) => {
+  const doc = parsedDocument(vendor, prefix + body);
+  expect(doc.hasGlobalBoundary(doc.byFirstWord(key)[0]!)).toBe(false);
+});
+
+test('clipped or stale CLI session evidence cannot certify Central', () => {
+  const text = prefix + session + central;
+  const doc = parsedDocument(vendor, text);
+  const cli = doc.byFirstWord('cli-session')[0]!;
+  const peer = doc.byFirstWord('aruba-central')[0]!;
+  const clipped = ConfigDocument.from({ roots: doc.topLevel().filter(node => node !== cli), vendor: doc.vendor, text });
+  const stale = ConfigDocument.from({ roots: [...doc.roots], vendor: doc.vendor, text: text.replace('1200', '1800') });
+  expect(clipped.hasGlobalBoundary(peer)).toBe(false);
+  expect(stale.hasGlobalBoundary(peer)).toBe(false);
+});
+
+test.each([0, 4320, 4321])('CX timeout %i bounds both session and Central evidence', minutes => {
+  const doc = parsedDocument(vendor, prefix + session.replace('1200', String(minutes)) + central);
+  for (const key of ['cli-session', 'aruba-central']) {
+    expect(doc.hasGlobalBoundary(doc.byFirstWord(key)[0]!)).toBe(minutes <= 4320);
+  }
+});
+
+test('CX cannot omit a second CLI child across a comment', () => {
+  const text = prefix + session + '    unknown';
+  const doc = parsedDocument(vendor, text);
+  const cli = doc.byFirstWord('cli-session')[0]!;
+  expect(cli.children).toHaveLength(2);
+  const copy = { ...cli, children: cli.children.slice(0, 1) };
+  const roots = doc.topLevel().map(n => n === cli ? copy : n);
+  expect(ConfigDocument.from({ roots, vendor: doc.vendor, text }).hasGlobalBoundary(copy)).toBe(false);
+});

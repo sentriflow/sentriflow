@@ -12,7 +12,7 @@ import type {
   SuppressedResult,
   SuppressionInfo,
 } from '@sentriflow/core';
-import { SECRET_MASK, SecretIndex, maskSecretWords } from '@sentriflow/core';
+import { SECRET_MASK, SecretIndex, maskSecretWords, sanitizeText } from '@sentriflow/core';
 import { builtInRuleDocsUrl } from '@sentriflow/rules-default';
 import { relative } from 'path';
 import { createHash } from 'crypto';
@@ -236,7 +236,7 @@ export function maskedLinesOf(
  */
 function cutAfterValue(masked: string, source: string | undefined, nodeIds: readonly string[]): string {
   if (source === undefined || !masked.includes(SECRET_MASK)) return masked;
-  if (!/^\s*crypto\s+isakmp\s+key\s/i.test(source) &&
+  if (!/^crypto\s+isakmp\s+key\s/i.test(sanitizeText(source)) &&
       (maskSecretWords(source).includes(SECRET_MASK) || maskSecretWords(source, { snmp: true }).includes(SECRET_MASK))) return masked;
   const line = normaliseText(masked);
   let end = line.indexOf(SECRET_MASK);
