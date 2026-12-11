@@ -30,6 +30,17 @@ for (const scheme of SCHEMES) {
       expect(await violations(page)).toEqual([]);
     });
 
+    test('community adoption tables open from the keyboard and fit narrow screens', async ({ page }) => {
+      await page.goto('/community/#adopt');
+      const summary = page.locator('[data-platform] summary').first();
+      await summary.focus();
+      await summary.press('Enter');
+      await expect(page.getByRole('table')).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+      await page.setViewportSize({ width: 320, height: 640 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    });
+
     test('/community/share-config/ has no axe violations', async ({ page }) => {
       await page.goto('/community/share-config/');
       expect(await violations(page)).toEqual([]);

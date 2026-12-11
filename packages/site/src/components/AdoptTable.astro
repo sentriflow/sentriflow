@@ -1,0 +1,43 @@
+---
+import { adoptionGroups } from '../lib/adopt';
+import { getSiteData, ruleHref } from '../lib/data';
+import { links, ruleEditUrl } from '../lib/site';
+import { ruleHeading } from '../lib/text';
+
+const { rules, vendors } = getSiteData();
+const groups = adoptionGroups(rules, vendors);
+const count = new Set(groups.flatMap(({ rows }) => rows.map(({ rule }) => rule.id))).size;
+---
+{count === 0 ? <p>Every rule page has a title, a reviewed explanation and examples.</p> : (
+  <div class="adopt-table">
+    <p><strong>{count} unfinished rule {count === 1 ? 'page' : 'pages'}</strong>. Choose a platform and open a rule to see its checklist. The links under Needs open the relevant files on GitHub.</p>
+    <p>For an explanation, describe why the setting matters and cite a source. For an example, supply two synthetic configs, one that triggers the rule and one that clears it. <a class="ext" href={links.finishRulePage}>How to finish a rule page</a></p>
+    <p class="small muted">Tier 1 platforms come first. Each list starts with the rules that flagged the most files in the <a href={links.corpusResults}>public corpus</a>. Shared rules appear under each platform they cover.</p>
+    {groups.map(({ vendor, rows }) => (
+      <details class="disclose" data-platform={vendor.id}>
+        <summary>{vendor.name} · {vendor.tier === 'tier1' ? 'Tier 1' : 'Experimental'} · {rows.length} {rows.length === 1 ? 'page' : 'pages'}</summary>
+        <div class="table-scroll" role="region" aria-label={`Unfinished ${vendor.name} rule pages`} tabindex="0">
+          <table>
+            <caption class="sr">{vendor.name} rules and missing page content</caption>
+            <thead><tr><th scope="col">Rule</th><th scope="col">Platform</th><th scope="col">Needs</th></tr></thead>
+            <tbody>
+              {rows.map(({ rule, needs }) => (
+                <tr data-rule={rule.id}>
+                  <th scope="row">
+                    <a class="mono" href={ruleHref(rule.id)}>{rule.id}</a>
+                    <span>{ruleHeading(rule)}</span>
+                    {rule.knownIssue && <span class="muted">Known issue</span>}
+                  </th>
+                  <td><a href={`/vendors/${vendor.id}/`}>{vendor.shortName}</a></td>
+                  <td>{needs.map((part, index) => (
+                    <>{index ? ', ' : ''}<a class="ext" href={part === 'example' ? links.editExamples : ruleEditUrl(rule.id)} aria-label={`${part} for ${rule.id} on GitHub`}>{part}</a></>
+                  ))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    ))}
+  </div>
+)}
