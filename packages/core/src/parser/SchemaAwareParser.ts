@@ -4,6 +4,8 @@ import type { ConfigNode, NodeType } from '../types/ConfigNode';
 import type { VendorSchema, BlockStarterDef, FlatPathHints } from './VendorSchema';
 import { defaultVendor } from './vendors';
 import { isEosLeaf } from './vendors/arista-eos';
+import { isValidIPv4 } from '../ip/extractor';
+import { isIosNameBoundary } from './vendors/cisco-ios';
 import { sanitizeText } from './Sanitizer';
 import { hasControlChar, isControlChar } from './controlChars';
 import { collapseSpacing, lexLine, paramsOf, scanParameters, type LexedLine, type Word } from './lexLine';
@@ -30,6 +32,7 @@ import { LineSearch } from './lineSearch';
 import { readFreeTextBlock, type FreeTextBlock } from './freeText';
 import {
   blockKindOf,
+  isFlatGlobal,
   closesBraceDisplayBlock,
   configText,
   indentedBodies,
@@ -1218,19 +1221,24 @@ export class SchemaAwareParser {
     let currentVirtualRoot: ConfigNode | null = null;
 
     // A bare EOS serving command belongs to the adjacent interface.
-    // Keep the header if anything follows it, since filtered excerpts
-    // may still need that lexical context to mask later statements.
+    // A final run of adjacent port states shares the interface. Keep mixed
+    // bodies intact for masking when callers copy only the serving header.
     const last = nodes.at(-1);
     const port = nodes.at(-2);
     if (
-      this.vendor.id === 'arista-eos' && last && !last.indent && !last.children.length &&
+      this.vendor.id === 'arista-eos' && last && !last.indent &&
       /^ntp serve$/i.test(last.id) && port && !port.indent && /^interface /i.test(port.id) &&
-      port.loc.endLine + 1 === last.loc.startLine
+      port.loc.endLine + 1 === last.loc.startLine &&
+      last.children.every((state, index) => state.type === 'command' && !state.indent &&
+        !state.children.length && !state.block && state.loc.startLine === last.loc.endLine + index + 1 &&
+        /^(?:no )?shutdown$/i.test(state.id))
     ) {
       last.type = 'command';
       last.placedBy = 'schema';
       delete last.blockDepth;
       port.children.push(last);
+      for (const state of last.children) port.children.push(state);
+      last.children = [];
       nodes.pop();
     }
 
@@ -1261,17 +1269,18 @@ export class SchemaAwareParser {
       currentVirtualRoot = null;
       processedNodes.push(node);
 
-      // Promote only complete runs of flat name commands. A mixed body
+      // Promote only complete runs of known global commands. An ambiguous body
       // stays attached so a copied header retains all masking evidence.
       if (node.indent || !node.children.length) continue;
-      const name = this.vendor.id === 'arista-eos' &&
-        /^(?:spanning-tree mode (?:mstp|rstp|rapid-pvst|backup|none)|ip virtual-router mac-address (?:(?:[a-f0-9]{2}:){5}[a-f0-9]{2}|(?:[a-f0-9]{4}\.){2}[a-f0-9]{4}))$/i.test(node.id)
-        ? /^hostname [a-z0-9][a-z0-9_.-]*$/i
-        : this.vendor.id === 'huawei-vrp' && /^(?:dhcp enable|vlan batch(?: \d+(?: to \d+)?)+)$/i.test(node.id)
-          ? /^sysname [a-z0-9][a-z0-9_.-]*$/i
-          : undefined;
-      if (name && node.children.every((child) => !child.indent && child.type === 'command' &&
-          !child.children.length && !child.block && name.test(child.id))) {
+      const boundary = (this.vendor.id === 'aruba-wlc' && /^ntp server /i.test(node.id) && isValidIPv4(node.id.slice(11).replace(/ iburst$/i, ''))) ||
+        (this.vendor.id === 'huawei-vrp' && /^(?:dhcp enable|vlan batch(?: \d+(?: to \d+)?)+)$/i.test(node.id)) ||
+        (this.vendor.id === 'cisco-ios' && isIosNameBoundary(node.id)) ||
+        this.vendor.id === 'arista-eos' &&
+        (/^aaa authentication login default local$/i.test(node.id) ||
+         /^spanning-tree mode (?:mstp|rstp|rapid-pvst|backup|none)$/i.test(node.id) ||
+         /^ip virtual-router mac-address (?:(?:[a-f0-9]{2}:){5}[a-f0-9]{2}|(?:[a-f0-9]{4}\.){2}[a-f0-9]{4})$/i.test(node.id));
+      if (boundary && node.children.every((child) => !child.indent && child.type === 'command' &&
+          !child.children.length && !child.block && isFlatGlobal(child.id, this.vendor, 'place'))) {
         for (const child of node.children) appendCommand(child);
         node.children = [];
       }

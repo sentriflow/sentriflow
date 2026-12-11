@@ -146,7 +146,8 @@ const PLAY_SHARE_GZIP_BUDGET = 4096;
 // The supported text and continuation readers measured 79,304 B gzip.
 // The combined build measured 79,497 B gzip.
 // Flat EOS hostname and VRP sysname handling brought the all-vendor sanitiser to 79,606 gzip bytes.
-const SANITIZE_GZIP_BUDGET = 80_000;
+// Allow the IOS SNMP view and IPv4 prefix-list checks in the all-vendor parser.
+const SANITIZE_GZIP_BUDGET = 80_500;
 /** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
 const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 

@@ -4,6 +4,7 @@ import { parsedDocument } from './helpers/every-path';
 
 const eos = 'arista-eos';
 const mode = 'spanning-tree mode mstp';
+const login = 'aaa authentication login default local';
 const mac = 'ip virtual-router mac-address 02:00:00:00:00:01';
 const marker = 'example-spanning-tree-value';
 
@@ -50,8 +51,8 @@ describe('Arista spanning-tree masking in copied configurations', () => {
   });
 });
 
-describe('Arista spanning-tree mode and virtual-router MAC boundaries', () => {
-  test.each([mode, mac, 'ip virtual-router mac-address 0011.2233.4455', 'spanning-tree mode rstp', 'spanning-tree mode backup', 'SPANNING-TREE\tMODE rapid-pvst', 'spanning-tree mode none'])(
+describe('Arista flat hostname boundaries', () => {
+  test.each([login, 'AAA\tAUTHENTICATION login default LOCAL', mode, mac, 'ip virtual-router mac-address 0011.2233.4455', 'spanning-tree mode rstp', 'spanning-tree mode backup', 'SPANNING-TREE\tMODE rapid-pvst', 'spanning-tree mode none'])(
     '%s leaves a sole flat hostname at top level', (setting) => {
       const doc = parsedDocument(eos, [setting, 'hostname example-leaf', 'interface Ethernet1'].join('\r\n'));
       const [header, host, port] = doc.statements();
@@ -65,6 +66,10 @@ describe('Arista spanning-tree mode and virtual-router MAC boundaries', () => {
 
   test.each([
     [mode, '  hostname example-leaf'],
+    [login, '  hostname example-leaf'],
+    [login + ' group tacacs+', 'hostname example-leaf'],
+    ['aaa authentication login console local', 'hostname example-leaf'],
+    ['aaa authorization exec default local', 'hostname example-leaf'],
     [mode, 'hostname example-leaf', '  password ' + marker],
     [mode, 'hostname example-leaf', 'password ' + marker],
     ['ip virtual-router address 192.0.2.1', 'hostname example-leaf'],
@@ -77,7 +82,7 @@ describe('Arista spanning-tree mode and virtual-router MAC boundaries', () => {
     expect(doc.firstStatement()?.children[0]?.id).toBe('hostname example-leaf');
   });
 
-  test.each([mode, mac])('groups repeated flat hostnames after %s in source order', (setting) => {
+  test.each([mode, mac, login])('groups repeated flat hostnames after %s in source order', (setting) => {
     const lines = [setting, 'hostname leaf-1', 'HOSTNAME leaf-2', 'hostname leaf-3', 'interface Ethernet1'];
     const doc = parsedDocument(eos, lines.join('\n'));
     expect(doc.topLevel().map((node) => node.id)).toEqual(lines);
@@ -86,8 +91,11 @@ describe('Arista spanning-tree mode and virtual-router MAC boundaries', () => {
     expect(doc.firstStatement()?.children).toEqual([]);
   });
 
-  test.each(['password AAA ', '  password AAA '])('keeps a mixed body containing %s on a copied header', (prefix) => {
-    const text = [mode, 'hostname leaf-1', 'hostname leaf-2', prefix + marker].join('\n');
+  test.each([
+    [mode, 'password AAA '], [mode, '  password AAA '],
+    [login, 'password AAA '], [login, '  password AAA '],
+  ])('keeps a mixed body after %s containing %s on a copied header', (header, prefix) => {
+    const text = [header, 'hostname leaf-1', 'hostname leaf-2', prefix + marker].join('\n');
     const original = parsedDocument(eos, text);
     const roots = structuredClone(original.roots.filter((node) => node.type !== 'virtual_root'));
     const copy = ConfigDocument.from({ roots, text, vendor: original.vendor });
@@ -95,7 +103,7 @@ describe('Arista spanning-tree mode and virtual-router MAC boundaries', () => {
     expect(SecretIndex.of(copy).maskedLine(3)).not.toContain(marker);
   });
 
-  test.each([mode, mac])('keeps masking context after %s and an explicit exit', (header) => {
+  test.each([mode, mac, login])('keeps masking context after %s and an explicit exit', (header) => {
     const lines = [header, 'hostname leaf-1', 'hostname leaf-2', 'exit', 'password AAA ' + marker];
     const original = parsedDocument(eos, lines.join('\n'));
     const roots = structuredClone(original.roots.filter((node) => node.children.length));
@@ -106,7 +114,7 @@ describe('Arista spanning-tree mode and virtual-router MAC boundaries', () => {
     expect(SecretIndex.of(copy).maskedLine(4)).toBe('password **** ****');
   });
 
-  test.each([mode, mac])('editing names after %s agrees with a full parse', (setting) => {
+  test.each([mode, mac, login])('editing names after %s agrees with a full parse', (setting) => {
     const parser = new IncrementalParser({ vendor: getVendor(eos) });
     const lines = [setting, 'hostname example-leaf', 'interface Ethernet1', 'interface Ethernet2'];
     const edits = [

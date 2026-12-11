@@ -5,6 +5,7 @@ import { SchemaAwareParser, detectInputFormat, layoutMayChange, opensAnonymousBl
 import type { ParseInputFormat, ParseWarning, ParserOptions } from './SchemaAwareParser';
 import {
   blockKindOf,
+  isFlatGlobal,
   configText,
   countSetCommandLines,
   indentedKindCounts,
@@ -432,12 +433,9 @@ export class IncrementalParser {
     const inFragment = (root?: ConfigNode): boolean => {
       if (root?.type !== 'virtual_root') return root?.lexicalScope !== undefined;
       const firstCommand = root.children[0];
-      // Flat names are promoted only when they form the entire body.
-      // An edit after it can put the entire body back under that header.
+      // A later edit can put the entire run back under its original header.
       return firstCommand?.lexicalScope !== undefined ||
-        (firstCommand?.placedBy === 'schema' &&
-          ((vendor.id === 'arista-eos' && /^hostname /i.test(firstCommand.id)) ||
-           (vendor.id === 'huawei-vrp' && /^sysname /i.test(firstCommand.id))));
+        (firstCommand?.placedBy === 'schema' && isFlatGlobal(firstCommand.id, vendor, 'recover'));
     };
     if (inFragment(oldAst[first]) || inFragment(oldAst[resync])) return 'not_self_contained';
     const firstIndex = Math.max(first, 0);
