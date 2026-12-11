@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-11
+
+### Fixed
+
+- Respect FortiGate hostname and DNS resets and ignore unrelated DNS and HA blocks.
+- Support direct Node.js imports of the core package and its helpers.
+
+### Changed
+
+- Open the interactive playground on the homepage and widen the desktop layout. Add FortiGate administrator guidance and DNS, HA and administrator examples.
+
 ## [0.22.0] - 2026-12-11
 
 ### Added

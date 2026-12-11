@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-11
+
 ### Fixed
 
 - FGT-SYS-001 now warns when a later command unsets the FortiGate hostname or sets it to a blank value.
