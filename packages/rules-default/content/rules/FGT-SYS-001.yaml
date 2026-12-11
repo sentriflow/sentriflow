@@ -1,1 +1,13 @@
 title: "Hostname must be configured"
+checks: |
+  Checks each `config system global` block for a nonblank hostname. The rule reads direct commands in reverse order and stops at the first `set hostname` with exactly one value or `unset hostname` with no value. A missing, unset or whitespace-only name, including an empty quoted string, triggers a warning at the block header.
+
+  Any nonempty value after trimming passes. The rule does not check model-specific length limits or compare names across devices. An absent block produces no result.
+why: |
+  A distinct hostname helps operators match a configuration export to the right firewall before they make a change.
+sources:
+  - title: "FortiOS 7.6.6 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/339914554/config-system-global
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/339914554/config-system-global
+  date: 2026-12-11

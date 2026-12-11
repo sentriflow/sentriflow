@@ -341,6 +341,25 @@ end`;
   });
 
   describe('FGT-SYS-006: Pre-Login Banner Required', () => {
+    test.each(['set pre-login-banner disable', 'unset pre-login-banner'])(
+      'should report when %s overrides an enabled banner',
+      (reset) => {
+        const config = `config system global
+    set pre-login-banner enable
+    ${reset}
+end`;
+        expect(failuresOf(PreLoginBannerRequired, config)).toHaveLength(1);
+      },
+    );
+
+    test('should accept a banner enabled after an earlier disable', () => {
+      const config = `config system global
+    set pre-login-banner disable
+    set pre-login-banner enable
+end`;
+      expect(failuresOf(PreLoginBannerRequired, config)).toHaveLength(0);
+    });
+
     test('should report when pre-login banner is not enabled', () => {
       const config = `config system global
     set hostname "FW-01"
@@ -836,6 +855,22 @@ end`;
 
 describe('FortiGate HA Rules', () => {
   describe('FGT-HA-001: HA Recommended', () => {
+    test.each(['unset mode', 'set mode standalone'])('should report when %s clears HA mode', (reset) => {
+      const config = `config system ha
+    set mode a-p
+    ${reset}
+end`;
+      expect(failuresOf(HARecommended, config)).toHaveLength(1);
+    });
+
+    test('should accept a later active HA mode', () => {
+      const config = `config system ha
+    set mode standalone
+    set mode a-a
+end`;
+      expect(failuresOf(HARecommended, config)).toHaveLength(0);
+    });
+
     test('should inform when HA is not configured', () => {
       const config = `config system ha
     set mode standalone
@@ -1091,6 +1126,28 @@ end`;
 
 describe('FortiGate Logging Rules', () => {
   describe('FGT-LOG-001: Syslog Required', () => {
+    test.each(['unset status', 'set status disable', 'unset server', 'set server 0.0.0.0', 'set server "   "'])(
+      'should warn when %s clears syslog configuration',
+      (reset) => {
+        const config = `config log syslogd setting
+    set status enable
+    set server "192.0.2.1"
+    ${reset}
+end`;
+        expect(failuresOf(SyslogRequired, config)).toHaveLength(1);
+      },
+    );
+
+    test('should accept later enabled status and a replacement server', () => {
+      const config = `config log syslogd setting
+    set status disable
+    set server 0.0.0.0
+    set status enable
+    set server "192.0.2.1"
+end`;
+      expect(failuresOf(SyslogRequired, config)).toHaveLength(0);
+    });
+
     test('should warn when syslog is not enabled', () => {
       const config = `config log syslogd setting
     set status disable
@@ -1622,6 +1679,17 @@ describe('FortiGate rules: an absent block keeps its FortiOS defaults', () => {
     const v6 = `${global}config firewall DoS-policy6\n    edit 1\n        config anomaly\n            edit "tcp_syn_flood"\n                set status enable\n                set action block\n            next\n        end\n    next\nend\n`;
     const results = runRule(DosPolicyRequired, v6);
     expect(results.filter((r) => r.nodeId === 'config system global')).toEqual([]);
+  });
+
+  test('FGT-LOG-001: a secondary syslog block does not configure the primary server', () => {
+    const config = `${global}config log syslogd2 setting
+    set status enable
+    set server "192.0.2.1"
+end`;
+    const results = runRule(SyslogRequired, config);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.nodeId).toBe('config system global');
+    expect(results[0]?.absent).toBe(true);
   });
 
   test('FGT-HA-001: the ha-monitor block is not config system ha', () => {

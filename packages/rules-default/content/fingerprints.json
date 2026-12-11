@@ -603,8 +603,12 @@
     "source": "652bb3762009bafe03d7de155020c1f1e02c4d9b2833e0826d4b10208fc0ca34",
     "behaviour": "924057f3032856d518ff7874d9973d0758dc386f695c9f3ef8d6be22a76f7e2c"
   },
+  "FGT-HA-001": {
+    "source": "9f2d16504691efa9c573447909d841d70f92de84e74ac73c81b5be2244763db9",
+    "behaviour": "ebf049bdaddbcc60817d4ca43a76e63fca121f6023e3ced50590539ac76e5959"
+  },
   "FGT-HA-002": {
-    "source": "ddb81eb06843737f43d92d38e9ab2a845bb6597012ef6d6f5bc4ef18cbdf0e3b",
+    "source": "120fa5ad97ed8edb7f6d4c5a45c383f70ea139f83b3eb18a4991544c86a7c1b8",
     "behaviour": "8afaaf0af5a681d4efd42ad0f20e0e423af84b26ca62f83456d951a814d8f9aa"
   },
   "FGT-HARD-002": {
@@ -626,6 +630,10 @@
   "FGT-IF-003": {
     "source": "6d7bf32d1fc3cc6b03492d3e2900f46ffa7acaa2af9754fdeed30ce06ca34945",
     "behaviour": "08452bb32e5baf2a3d46f54ef93634ffa16d50d035a8fed47b922b44a89f0979"
+  },
+  "FGT-LOG-001": {
+    "source": "5e450a165f3f98cbc2cb0519492b28e423df7538d85241a5cc152ab42f5d083a",
+    "behaviour": "404c25f2c2aad88dbc116d88c333febb691deb640804215e0c6cd0d24fe8e4e6"
   },
   "FGT-MGMT-005": {
     "source": "250b938973ece0d5bb5dd2f28acd58e83bbb6f78cd8c914282fc22fa1b9da3a3",
@@ -667,12 +675,16 @@
     "source": "8980af15774cb31e45c3e1047b27462961a887ebc5abfec4376158cd0f209cd3",
     "behaviour": "95cbddc4eae5973fb2b3a7516e6214529babf87c922f1f451a8b296e9263a8d3"
   },
+  "FGT-SYS-001": {
+    "source": "d0c87d3f7b84ecd5c117288ed9c4d1c253305bc578b10744e7c045512a8a132a",
+    "behaviour": "0b84137209b1df364045e96659e6853a99014d20ebed561557fa1c88fc69868b"
+  },
   "FGT-SYS-002": {
     "source": "7a0bc5825847ecb64873c72ea8f06602398179bc8b0fe3e4cef2c1c3c284bb56",
     "behaviour": "6d1f768cce9449c262b238e1fc83e3ab679e99f37abab751ddf9f08ee473813e"
   },
   "FGT-SYS-003": {
-    "source": "0652158814e7d514c993d21f9475c01aebb5c1cd1a080a04577dcc276151f0da",
+    "source": "80dfb990e198d8126cb0b09672734ffcc3747c2289e3fb734966a51f6b15040c",
     "behaviour": "b609f33d5c463ad18c7c81de32209c3f4fd440deda5073ddade06025cd1ed5e3"
   },
   "FGT-SYS-004": {
@@ -682,6 +694,10 @@
   "FGT-SYS-005": {
     "source": "940b26f530c1cfdc2469755a65ad4cac74883191e98402598e7d58babf1940bc",
     "behaviour": "1ddd7cfada3423bdac532796046f4a3b853cd192ffb738bfe6cd4edd0571ff8e"
+  },
+  "FGT-SYS-006": {
+    "source": "46ef27e4c04b6b84691018aefb0229eb36892f0c89e6724dad599f620f9c86b9",
+    "behaviour": "5d988536c7b4861126eb932fa9f343aa0d1ca93b4ee229717a53564f274a6855"
   },
   "FGT-VPN-001": {
     "source": "e5b4e59470a08e5b674e7ac4c2d8ff621a461452e8e14d5902ef5bc660b4a0bb",

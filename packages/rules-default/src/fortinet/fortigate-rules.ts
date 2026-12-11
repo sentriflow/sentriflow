@@ -32,7 +32,6 @@ import {
   getTelnetAccessSettings,
   hasHttpManagement,
   isHAEnabled,
-  getHAMode,
   hasAdminTrustedHosts,
   isSuperAdmin,
   getAdminTrustedHosts,
@@ -249,7 +248,10 @@ const isConfiguredIpv6 = (address: string): boolean => {
 
 // Later scalar commands replace earlier values in a CLI block. An unset HA
 // mode returns to standalone, and unset heartbeat encryption returns to disable.
-const readScalarSetting = (node: ConfigNode, key: 'hostname' | 'mode' | 'encryption' | 'primary' | 'ip6-primary'): string | undefined => {
+const readScalarSetting = (
+  node: ConfigNode,
+  key: 'hostname' | 'pre-login-banner' | 'mode' | 'encryption' | 'primary' | 'ip6-primary' | 'status' | 'server',
+): string | undefined => {
   const children = node.children ?? [];
   for (let index = children.length - 1; index >= 0; index--) {
     const child = children[index];
@@ -408,7 +410,7 @@ export const PreLoginBannerRequired: IRule = {
     remediation: 'Configure pre-login banner under "config system global" using "set pre-login-banner enable".',
   },
   check: (node: ConfigNode): RuleResult => {
-    const banner = getSetValue(node, 'pre-login-banner');
+    const banner = readScalarSetting(node, 'pre-login-banner');
     if (!isFeatureEnabled(banner)) {
       return {
         passed: false,
@@ -971,7 +973,7 @@ export const HARecommended: IRule = {
     remediation: 'Consider configuring HA (Active-Passive or Active-Active) for production environments.',
   },
   check: judgedByDefaults(['config system ha'], (node: ConfigNode): RuleResult => {
-    const mode = getHAMode(node);
+    const mode = readScalarSetting(node, 'mode');
     if (!mode || equalsIgnoreCase(mode, 'standalone')) {
       return {
         passed: false,
@@ -1188,7 +1190,7 @@ export const SyslogRequired: IRule = {
     remediation: 'Configure syslog server for centralized logging under "config log syslogd setting".',
   },
   check: judgedByDefaults(['config log syslogd setting'], (node: ConfigNode): RuleResult => {
-    const status = getSetValue(node, 'status');
+    const status = readScalarSetting(node, 'status');
     if (!isFeatureEnabled(status)) {
       return {
         passed: false,
@@ -1200,7 +1202,7 @@ export const SyslogRequired: IRule = {
       };
     }
 
-    const server = getSetValue(node, 'server');
+    const server = readScalarSetting(node, 'server');
     if (!server || server === '0.0.0.0') {
       return {
         passed: false,
