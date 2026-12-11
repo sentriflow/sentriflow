@@ -22,6 +22,7 @@ on:
       - 'scripts/site-engine-root.sh'
       - 'scripts/browser-*.ts'
       - 'docs/corpus-summary.json'
+      - 'CHANGELOG.md'
       # The CI page reads its snippets from these docs pages (src/lib/snippets.ts).
       - 'packages/docs/content/integrations/*.mdx'
       - 'bun.lock'
