@@ -4,6 +4,7 @@
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag } from '@sentriflow/core';
 import {
   documentOf,
+  SECRET_MASK,
   startsWithIgnoreCase,
   parseInteger,
   locOf,
@@ -788,11 +789,27 @@ function commandTranscript(ruleId: string, stage: RegExp, review: RegExp, bounda
   return (anchor: ConfigNode, context: Context): RuleCheckResult => {
     const doc = documentOf(context);
     if (!doc || doc.firstStatement() !== anchor || anchor.source === 'snippet') return [];
+    let firstStage: ConfigNode | undefined;
     let reviewed = false;
     let pending: ConfigNode | undefined;
     for (const node of doc.statements()) {
       const command = node.id.trim();
+      const apply = /^nv\s+config\s+apply(?:\s|$)/i.test(command);
+      let messageValue = false;
+      const words = node.words ?? node.params.map((text) => ({ text, quoted: false }));
+      const ignored = words.some(({ text, quoted }) => {
+        if (messageValue) {
+          messageValue = false;
+          return false;
+        }
+        if (quoted) return false;
+        messageValue = apply && text === '-m';
+        return /^(?:--help|-h|\?|--complete)$/.test(text) ||
+          (apply && (text === '--confirm-status' || text === '--assume-no'));
+      });
+      if (ignored) continue;
       if (stage.test(command)) {
+        firstStage ??= node;
         pending ??= node;
       } else if (boundary.test(command)) {
         // A new export or revision also ends what we can infer about this batch.
@@ -802,13 +819,15 @@ function commandTranscript(ruleId: string, stage: RegExp, review: RegExp, bounda
         reviewed = true;
       }
     }
+    if (!firstStage) return [];
     const finding = reviewed ? pending : undefined;
+    const target = finding ?? firstStage;
     return {
       passed: !finding,
       ruleId,
-      nodeId: ruleId,
+      nodeId: maskSecretLine(target, context).replace(/^(\S+\s+\S+)\s+.*$/, '$1 ' + SECRET_MASK),
       level: 'info',
-      loc: locOf(finding ?? anchor),
+      loc: locOf(target),
       message: finding ? message : 'No unfinished reviewed batch detected.',
     };
   };
@@ -848,8 +867,8 @@ export const CumulusNvueApply: IRule = {
   check: commandTranscript(
     'CUM-CMD-002',
     /^nv\s+(?:set|unset)\s+[a-z]/i,
-    /^nv\s+config\s+(?:diff(?:\s+--verbose)?|verify)$/i,
-    /^nv\s+config\s+(?:apply(?!\s+(?:--confirm-status|--assume-no|--help|-h)(?:\s|$))|detach|attach|replace|show)(?:\s|$)/i,
+    /^nv\s+config\s+(?:diff|verify(?:\s+--verbose)?)$/i,
+    /^nv\s+config\s+(?:apply|detach|attach|replace|show)(?:\s|$)/i,
     'This NVUE change was reviewed. Check whether it was applied or discarded.',
   ),
 };

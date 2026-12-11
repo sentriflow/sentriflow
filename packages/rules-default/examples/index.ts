@@ -6560,9 +6560,9 @@ profile-group {
     // ---- Cumulus Linux: command transcripts
     'CUM-CMD-001': {
         vendor: 'cumulus',
-        fail: `net add hostname leaf01
+        fail: `net add interface swp1 mtu 1500
 net pending`,
-        pass: `net add hostname leaf01
+        pass: `net add interface swp1 mtu 1500
 net pending
 net commit`,
     },

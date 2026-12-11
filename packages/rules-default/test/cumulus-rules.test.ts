@@ -508,6 +508,7 @@ describe('Cumulus command transcripts', () => {
       expect(result).toHaveLength(1);
       expect(result[0]?.loc?.startLine).toBe(2);
       expect(result[0]?.level).toBe('info');
+      expect(result[0]?.nodeId).toStartWith(stage.split(' ').slice(0, 2).join(' '));
       expect(JSON.stringify(result)).not.toContain('leaf');
     });
 
@@ -515,6 +516,8 @@ describe('Cumulus command transcripts', () => {
       for (const help of ['--help', '-h', '?', '--complete']) {
         expect(reports(stage.split(' ').slice(0, 2).join(' ') + ' ' + help, review)).toEqual([]);
       }
+      expect(reports(stage + ' --help', review)).toEqual([]);
+      expect(reports(stage, review, discard + ' --help')).toHaveLength(1);
       const input = stage + '\n' + review;
       const parser = new SchemaAwareParser({ vendor: CumulusLinuxSchema, source: 'snippet' });
       expect(new RuleEngine().run(parser.parse(input), [rule])).toEqual([]);
@@ -550,7 +553,21 @@ test('NVUE distinguishes an apply from a status query or declined apply', () => 
   for (const options of ['--y', '--assume-yes', '--confirm 60m', '-m "new hostname"', '27']) {
     expect(reports(options)).toEqual([]);
   }
-  for (const options of ['--confirm-status', '--assume-no']) {
+  for (const options of ['--confirm-status', '--assume-no', '27 --confirm-status', '27 --assume-no', 'startup --help']) {
     expect(reports(options)).toHaveLength(1);
+  }
+});
+
+test('quoted arguments are data and verbose verification reviews the pending revision', () => {
+  const stage = 'nv set interface swp1 description "type --help here"';
+  const input = stage + '\nnv config verify --verbose';
+  const reports = (text: string) => runRule(CumulusNvueApply, text).filter((r) => !r.passed);
+  expect(reports(input)).toHaveLength(1);
+  expect(reports('nv set interface swp1 description "--help"\nnv config diff')).toHaveLength(1);
+  for (const message of ['"test --assume-no properly"', '"read --help here"', 'request--assume-no', '--help']) {
+    expect(reports(input + '\nnv config apply -m ' + message)).toEqual([]);
+  }
+  for (const message of ['""', '"-m"', '"ok"']) {
+    expect(reports(input + '\nnv config apply -m ' + message + ' --assume-no')).toHaveLength(1);
   }
 });
