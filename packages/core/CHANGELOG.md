@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Resolve supported Junos configuration group applications with scoped precedence and explicit exclusions. Preserve source locations for inherited statements and expose warnings for unresolved applications.
+
 ### Fixed
 
 - Junos `JUN-MGMT-008` now reads one-line console and auxiliary settings, repeated ports blocks and compact system ports headers.

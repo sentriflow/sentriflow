@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Junos scans now evaluate supported configuration groups where they apply. The playground, CLI and editor flag partial scans when group applications cannot be fully resolved.
 - VyOS and EdgeOS checks for visible PPPoE passwords (`VYOS-SEC-002`) and dynamic DNS credentials (`VYOS-SEC-003`). Findings point to the password setting and redact its value.
 
 ### Fixed
