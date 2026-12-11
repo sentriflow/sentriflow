@@ -3,6 +3,7 @@
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context, Tag } from '@sentriflow/core';
 import {
+  documentOf,
   startsWithIgnoreCase,
   parseInteger,
   locOf,
@@ -781,84 +782,76 @@ export const CumulusPeerlinkMtu: IRule = {
 // NCLU/NVUE Command Rules
 // ============================================================================
 
-/**
- * CUM-CMD-001: NCLU commands should be committed
- */
+// Both tools can export a configuration as a list of staging commands.
+// Require evidence of a transaction before reporting an unfinished batch.
+function commandTranscript(ruleId: string, stage: RegExp, review: RegExp, boundary: RegExp, message: string) {
+  return (anchor: ConfigNode, context: Context): RuleCheckResult => {
+    const doc = documentOf(context);
+    if (!doc || doc.firstStatement() !== anchor || anchor.source === 'snippet') return [];
+    let reviewed = false;
+    let pending: ConfigNode | undefined;
+    for (const node of doc.statements()) {
+      const command = node.id.trim();
+      if (stage.test(command)) {
+        pending ??= node;
+      } else if (boundary.test(command)) {
+        // A new export or revision also ends what we can infer about this batch.
+        reviewed = false;
+        pending = undefined;
+      } else if (pending && review.test(command)) {
+        reviewed = true;
+      }
+    }
+    const finding = reviewed ? pending : undefined;
+    return {
+      passed: !finding,
+      ruleId,
+      nodeId: ruleId,
+      level: 'info',
+      loc: locOf(finding ?? anchor),
+      message: finding ? message : 'No unfinished reviewed batch detected.',
+    };
+  };
+}
+
 export const CumulusNcluCommit: IRule = {
   id: 'CUM-CMD-001',
-  selector: 'net',
+  scope: 'config',
   vendor: 'cumulus-linux',
   category: 'Documentation',
   metadata: {
     level: 'info',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Run "net commit" to apply NCLU configuration changes.',
+    remediation: 'Review "net pending" before committing or discarding the changes.',
   },
-  check: (node: ConfigNode, context): RuleResult => {
-    // This rule checks if there are net add/del commands without a net commit
-    // Since we're checking individual nodes, we'll just flag NCLU commands
-    const id = node.id.toLowerCase();
-
-    if (id.startsWith('net add') || id.startsWith('net del')) {
-      return {
-        passed: true,
-        message: 'NCLU command detected. Remember to run "net commit" to apply changes.',
-        ruleId: 'CUM-CMD-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Not an NCLU staging command.',
-      ruleId: 'CUM-CMD-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: commandTranscript(
+    'CUM-CMD-001',
+    /^net\s+(?:add|del)\s+[a-z]/i,
+    /^net\s+pending(?:\s+json)?$/i,
+    /^net\s+(?:commit|abort|show\s+configuration\s+commands)(?:\s|$)/i,
+    'This NCLU change was reviewed. Check whether it was committed or discarded.',
+  ),
 };
 
-/**
- * CUM-CMD-002: NVUE commands should be applied
- */
 export const CumulusNvueApply: IRule = {
   id: 'CUM-CMD-002',
-  selector: 'nv',
+  scope: 'config',
   vendor: 'cumulus-linux',
   category: 'Documentation',
   metadata: {
     level: 'info',
     obu: 'Network Engineering',
     owner: 'NetOps',
-    remediation: 'Run "nv config apply" to apply NVUE configuration changes.',
+    remediation: 'Review "nv config diff" before applying or discarding the changes.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const id = node.id.toLowerCase();
-
-    if (id.startsWith('nv set') || id.startsWith('nv unset')) {
-      return {
-        passed: true,
-        message: 'NVUE command detected. Remember to run "nv config apply" to apply changes.',
-        ruleId: 'CUM-CMD-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Not an NVUE staging command.',
-      ruleId: 'CUM-CMD-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+  check: commandTranscript(
+    'CUM-CMD-002',
+    /^nv\s+(?:set|unset)\s+[a-z]/i,
+    /^nv\s+config\s+(?:diff(?:\s+--verbose)?|verify)$/i,
+    /^nv\s+config\s+(?:apply(?!\s+(?:--confirm-status|--assume-no|--help|-h)(?:\s|$))|detach|attach|replace|show)(?:\s|$)/i,
+    'This NVUE change was reviewed. Check whether it was applied or discarded.',
+  ),
 };
 
 // ============================================================================

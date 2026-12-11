@@ -1,2 +1,16 @@
-title: "NVUE commands should be applied"
-knownIssue: "This rule currently never reports a finding: it always passes. A fix is planned."
+title: "NVUE changes reviewed without a later apply or detach"
+checks: |
+  CLI 0.22.1 always passes this rule. The repository version checks command transcripts as follows.
+
+  Looks for `nv set` or `nv unset` followed by `nv config diff`, `nv config diff --verbose` or `nv config verify`. The final reviewed batch produces one informational finding on its first change. An apply, detach, attach, replace or show command ends tracking. Checking confirmation status, requesting help or declining the apply leaves the batch open.
+
+  A list of edits alone can be a configuration export. The rule skips such lists and selections scanned as snippets.
+why: |
+  NVUE can hold changes in a pending revision. Check which revision is active before applying anything. A transcript can omit the final step or the result of a confirmation prompt.
+sources:
+  - title: "NVIDIA NVUE 5.x, Config Commands"
+    url: https://docs.nvidia.com/networking-ethernet-software/nvue-reference/Config-Commands/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/nvue-reference/Config-Commands/
+  date: 2026-12-11
+knownIssue: "CLI 0.22.1 always passes this rule. The transcript check is available in the repository version."

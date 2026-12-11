@@ -6479,6 +6479,23 @@ profile-group {
     }
 }`,
     },
+    // ---- Cumulus Linux: command transcripts
+    'CUM-CMD-001': {
+        vendor: 'cumulus',
+        fail: `net add hostname leaf01
+net pending`,
+        pass: `net add hostname leaf01
+net pending
+net commit`,
+    },
+    'CUM-CMD-002': {
+        vendor: 'cumulus',
+        fail: `nv set system hostname leaf01
+nv config diff`,
+        pass: `nv set system hostname leaf01
+nv config diff
+nv config apply`,
+    },
     // ---- Cumulus Linux: interfaces and FRR
     'CUM-BGP-001': {
         vendor: 'cumulus',
