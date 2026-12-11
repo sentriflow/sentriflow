@@ -184,6 +184,8 @@ For a top-level command with uncertain placement, `doc.hasGlobalBoundary(node)` 
 
 A section that can own commands requires stronger evidence. After an empty IOS `redundancy` section, only `no cdp log mismatch duplex` and `ip tcp synwait-time` with a value from 5 through 300 qualify. After an empty EOS Management or Ethernet interface, only `ip routing` and `no ip routing` qualify. The first unrelated command stops either check. These decisions do not move commands in the tree.
 
+On NX-OS, only recognised boot image commands after an empty VTY block and specific hardware TCAM settings after an empty VRF qualify. On VRP, a flat `snmp-agent local-engineid` line grouped under `snmp-agent` needs a matching source line and an immediate `#` separator. Aruba WLC checks recognise complete SNMP community and host settings without moving their children.
+
 For example, in a flat EOS configuration containing `spanning-tree mode mstp` followed by `hostname leaf`, both `hasGlobalBoundary` and `uncertainTopLevel` return true for the hostname. A rule can use the former to confirm global placement. The latter preserves the conservative reading used by credential masking and older rule helpers. Use the secret index for redaction.
 
 `uncertainTopLevel(node)` is true when the node's level is a guess:

@@ -149,7 +149,8 @@ const PLAY_SHARE_GZIP_BUDGET = 4096;
 // Allow the IOS SNMP view and IPv4 prefix-list checks in the all-vendor parser.
 // FortiOS terminator checks and the EOS and WLC block definitions share this parser.
 // The all-vendor EOS, IOS and WLC boundary checks share the document module.
-const SANITIZE_GZIP_BUDGET = 81_500;
+// Include clipped-copy masking and WLC, VRP and NX-OS scope checks.
+const SANITIZE_GZIP_BUDGET = 81_900;
 /** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
 const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 

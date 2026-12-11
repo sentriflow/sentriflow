@@ -9,6 +9,7 @@ import { buildLineTable, type LineTable } from '../parser/lines';
 import { blockKindOf, isFlatGlobal, isRuleBoundary } from '../parser/lineClass';
 import { isEosLeaf } from '../parser/vendors/arista-eos';
 import { sanitizeText } from '../parser/Sanitizer';
+import { vrpNxRequired } from '../parser/vrpNxBoundary';
 import { selectorText } from './selector';
 import { SentriflowError } from '../errors';
 
@@ -220,8 +221,19 @@ const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
     if (node.children.length) {
       const child = node.children[0];
       const body = doc.lines()[line + 1 - table.first];
-      if (!required && next === line && node.type === 'command' && !node.placedBy && body !== undefined && child && child.indent > 0 && child.loc.startLine === line + 1 &&
-          table.statementAt(line + 1) === child && (body === child.rawText || body + '\r' === child.rawText) &&
+      const adjacent = body !== undefined && child && child.loc.startLine === line + 1 &&
+        table.statementAt(line + 1) === child && (body === child.rawText || body + '\r' === child.rawText);
+      // VRP groups this flat peer under the bare switch. The following
+      // physical separator closes the pair, even with an anonymised ID.
+      if (adjacent && doc.vendor.id === 'huawei-vrp' && node.blockDepth === 0 &&
+          /^snmp-agent$/i.test(node.id) && node.children.length === 1 && child.placedBy === 'schema' &&
+          !child.indent && !child.children.length && /^snmp-agent local-engineid [a-z0-9]{1,64}$/i.test(child.id) &&
+          doc.lines()[line + 2 - table.first] === '#') {
+        next = line + 3;
+        required = undefined;
+        continue;
+      }
+      if (adjacent && !required && next === line && node.type === 'command' && !node.placedBy && child.indent > 0 &&
           ((doc.vendor.id === 'arista-eos' && /^system l1$/i.test(node.id)) ||
            (doc.vendor.id === 'aruba-wlc' && /^firewall$/i.test(node.id)))) confirmed.add(node);
       next = undefined;
@@ -231,12 +243,13 @@ const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
       required = doc.vendor.id === 'cisco-ios' && /^redundancy$/i.test(node.id)
         ? /^(?:no cdp log mismatch duplex|ip tcp synwait-time (?:[5-9]|[1-9]\d|[12]\d\d|300))$/i
         : doc.vendor.id === 'arista-eos' && /^interface (?:Management\d+|Ethernet[1-9]\d*(?:\/\d+){0,2})$/i.test(node.id)
-          ? /^(?:no )?ip routing$/i : undefined;
+          ? /^(?:no )?ip routing$/i : vrpNxRequired(doc.vendor.id, node.id);
       next = node.blockDepth === 0 && (required || isRuleBoundary(node, doc.vendor)) ? line + 1 : undefined;
       continue;
     }
     if (next === undefined) continue;
-    if (next !== line || (required && !required.test(node.id)) || (node.placedBy !== undefined && !isFlatGlobal(node.id, doc.vendor, 'place'))) {
+    const matches = required ? required.test(node.id) : node.placedBy === undefined || isFlatGlobal(node.id, doc.vendor, 'place');
+    if (next !== line || !matches) {
       next = undefined;
       continue;
     }

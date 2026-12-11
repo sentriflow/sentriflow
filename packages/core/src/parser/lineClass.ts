@@ -10,6 +10,7 @@ import type { VendorSchema } from './VendorSchema';
 import type { ConfigNode } from '../types/ConfigNode';
 import { isValidIPv4 } from '../ip/extractor';
 import { iosBoundary } from './iosBoundary';
+import { vrpNxBoundary } from './vrpNxBoundary';
 import { wlcBoundary } from './wlcBoundary';
 import { isIosNameBoundary } from './vendors/cisco-ios';
 
@@ -28,7 +29,7 @@ export function isGlobalBoundary(node: ConfigNode, vendor: VendorSchema): boolea
 
 /** Additional evidence for rules only. Never promote children during parsing. */
 export function isRuleBoundary(node: ConfigNode, vendor: VendorSchema): boolean {
-  return isGlobalBoundary(node, vendor) ||
+  return isGlobalBoundary(node, vendor) || vrpNxBoundary(vendor.id, node.id) ||
     (vendor.id === 'aruba-wlc' && wlcBoundary(node.id)) ||
     (vendor.id === 'cisco-ios' && iosBoundary(node.id)) ||
     (vendor.id === 'arista-eos' && (isMstPriority(node.id) ||

@@ -67,7 +67,8 @@ const GZIP_BUDGET = 256_000;
 // Allow the IOS SNMP view and IPv4 prefix-list checks in the all-vendor parser.
 // FortiOS terminator checks and the EOS and WLC block definitions share this parser.
 // The all-vendor EOS, IOS and WLC boundary checks share the document module.
-const SANITIZE_GZIP_BUDGET = 81_500;
+// Include clipped-copy masking and WLC, VRP and NX-OS scope checks.
+const SANITIZE_GZIP_BUDGET = 81_900;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };

@@ -34,3 +34,30 @@ test.each([
   expect(mixed.isTopLevel(line)).toBe(true);
   expect(mixed.hasGlobalBoundary(line)).toBe(false);
 });
+
+test.each([
+  'snmp-server community "examplePrivate"',
+  'snmp-server host 192.0.2.1 version 1 examplePrivate udp-port 162',
+  'snmp-server host 192.0.2.2 version 2c examplePrivate udp-port 162',
+])('recognizes complete WLC SNMP settings for rules only (%s)', header => {
+  const text = 'interface vlan 1\n  shutdown\n' + header + '\n!\nhostname leaf';
+  const doc = parsedDocument(vendor, text);
+  const line = doc.byFirstWord('hostname')[0]!;
+  expect(doc.hasGlobalBoundary(line)).toBe(true);
+  expect(doc.uncertainTopLevel(line)).toBe(true);
+  expectHiddenEverywhere(vendor, text, ['examplePrivate']);
+  const flat = parsedDocument(vendor, header + '\nhostname leaf');
+  expect(flat.firstStatement()?.children[0]?.id).toBe('hostname leaf');
+});
+
+test.each([
+  'snmp-server community "examplePrivate',
+  'snmp-server community "examplePrivate" extra',
+  'snmp-server host 192.0.2.256 version 2c examplePrivate udp-port 162',
+  'snmp-server host 192.0.2.1 version 3 examplePrivate udp-port 162',
+  'snmp-server host 192.0.2.1 version 2c udp-port 162',
+  'snmp-server host 192.0.2.1 version 2c examplePrivate udp-port 162 extra',
+])('retains uncertainty after unsupported SNMP syntax (%s)', header => {
+  const doc = parsedDocument(vendor, 'interface vlan 1\n  shutdown\n' + header + '\nhostname leaf');
+  expect(doc.hasGlobalBoundary(doc.byFirstWord('hostname')[0]!)).toBe(false);
+});
