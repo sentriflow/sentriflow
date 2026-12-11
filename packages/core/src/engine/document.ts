@@ -8,6 +8,7 @@ import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser
 import { buildLineTable, type LineTable } from '../parser/lines';
 import { blockKindOf, isFlatGlobal, isGlobalBoundary } from '../parser/lineClass';
 import { isEosLeaf } from '../parser/vendors/arista-eos';
+import { sanitizeText } from '../parser/Sanitizer';
 import { selectorText } from './selector';
 import { SentriflowError } from '../errors';
 
@@ -151,18 +152,75 @@ const uncertainTopFact = defineFact('document/uncertain-top-level', (doc) => {
   return out;
 });
 
+// FortiOS prints nested config/edit pairs even in flat exports. Only a
+// balanced outer end is evidence. Stop at a gap rather than guessing depth.
+function fortiEnds(doc: ConfigDocument, table: LineTable, confirmed: Set<ConfigNode>): void {
+  if (doc.startLine || doc.firstStatement()?.source === 'snippet') return;
+  const stack: ConfigNode[] = [];
+  let quote = '';
+  for (let line = table.first; line < table.first + table.count; line++) {
+    const source = doc.lines()[line - table.first];
+    if (source === undefined) return;
+    const continued = quote !== '';
+    if (!continued && (table.kind(line) === 'blank' || table.kind(line) === 'comment')) continue;
+
+    // A literal end inside a quoted value is not a terminator. A closing
+    // quote can itself be on a line classified as a comment.
+    const text = sanitizeText(source);
+    if (/\\\s*$/.test(text)) return;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charAt(i);
+      if (c === '\\') i++;
+      else if (quote) {
+        if (c === quote) quote = '';
+      } else if ((c === '"' || c === "'") && /[\s='"]/.test(text.charAt(i - 1) || ' ')) quote = c;
+    }
+    if (continued) continue;
+    const node = table.statementAt(line);
+    if (!node || node.block || (source !== node.rawText && source + '\r' !== node.rawText)) return;
+    if (/^(config|edit)$/i.test(node.id) || (quote && !/^set\s/i.test(node.id))) return;
+    if (/^(config|edit)\s+\S/i.test(node.id)) stack.push(node);
+    else if (/^(end|next)$/i.test(node.id)) {
+      const opener = stack.pop();
+      const end = /^end$/i.test(node.id);
+      if (!opener || end !== /^config\s/i.test(opener.id)) return;
+      if (end && !stack.length && !opener.indent && !node.indent && opener.blockDepth === 0 &&
+          doc.isTopLevel(opener) && doc.isTopLevel(node) && !node.children.length) confirmed.add(node);
+    }
+  }
+}
+
 // This supplements the conservative uncertainty fact for rules only.
 // An omitted statement breaks the chain, even in an otherwise flat copy.
 const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
   const confirmed = new Set<ConfigNode>();
   const table = doc.lineTable();
   if (!table || !doc.vendor) return confirmed;
+  if (doc.vendor.id === 'fortinet-fortigate') {
+    fortiEnds(doc, table, confirmed);
+    return confirmed;
+  }
   let next: number | undefined;
   for (const node of doc.topLevel()) {
     const line = node.loc.startLine;
     const source = doc.lines()[line - table.first];
-    if (node.indent || node.block || node.children.length || node.lexicalScope !== undefined ||
+    if (node.indent || node.block || node.lexicalScope !== undefined ||
         table.statementAt(line) !== node || (source !== node.rawText && source + '\r' !== node.rawText)) {
+      next = undefined;
+      continue;
+    }
+    if (next !== undefined) {
+      while (next < line && (table.kind(next) === 'blank' || table.kind(next) === 'comment')) next++;
+    }
+    // These blocks already have indented bodies. Reclassifying the nodes as
+    // sections would reset the masking scope of following flat commands.
+    if (node.children.length) {
+      const child = node.children[0];
+      const body = doc.lines()[line + 1 - table.first];
+      if (next === line && node.type === 'command' && !node.placedBy && body !== undefined && child && child.indent > 0 && child.loc.startLine === line + 1 &&
+          table.statementAt(line + 1) === child && (body === child.rawText || body + '\r' === child.rawText) &&
+          ((doc.vendor.id === 'arista-eos' && /^system l1$/i.test(node.id)) ||
+           (doc.vendor.id === 'aruba-wlc' && /^firewall$/i.test(node.id)))) confirmed.add(node);
       next = undefined;
       continue;
     }
@@ -171,7 +229,6 @@ const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
       continue;
     }
     if (next === undefined) continue;
-    while (next < line && (table.kind(next) === 'blank' || table.kind(next) === 'comment')) next++;
     if (next !== line || (node.placedBy !== undefined && !isFlatGlobal(node.id, doc.vendor, 'place'))) {
       next = undefined;
       continue;
@@ -415,7 +472,7 @@ export class ConfigDocument {
     return parent === null ? node.type !== 'virtual_root' : parent.type === 'virtual_root' && this.parentOf(parent) === null;
   }
 
-  /** Whether a verified one-line header establishes global scope for this command. */
+  /** Whether a verified header or matching outer terminator establishes global scope. */
   hasGlobalBoundary(node: ConfigNode): boolean {
     return this.text !== undefined && this.vendor !== undefined && this.memo(confirmedGlobals).has(node);
   }

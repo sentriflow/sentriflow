@@ -15,6 +15,8 @@ import { isIosNameBoundary } from './vendors/cisco-ios';
 export function isGlobalBoundary(node: ConfigNode, vendor: VendorSchema): boolean {
   return (vendor.id === 'aruba-wlc' && /^ntp server /i.test(node.id) && isValidIPv4(node.id.slice(11).replace(/ iburst$/i, ''))) ||
     (vendor.id === 'huawei-vrp' && /^(?:dhcp enable|vlan batch(?: \d+(?: to \d+)?)+)$/i.test(node.id)) ||
+    (vendor.id === 'cumulus-linux' &&
+      /^(?:hostname [a-z0-9][a-z0-9_.-]*|frr version \d+(?:\.\d+)+(?:\+cl\d+(?:\.\d+)*u\d+)?)$/i.test(node.id)) ||
     (vendor.id === 'cisco-ios' && isIosNameBoundary(node.id)) ||
     vendor.id === 'arista-eos' &&
     (/^aaa authentication login default local$/i.test(node.id) ||

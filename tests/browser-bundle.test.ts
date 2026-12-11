@@ -65,7 +65,8 @@ const GZIP_BUDGET = 256_000;
 // The combined build measured 79,497 B gzip.
 // Flat EOS hostname and VRP sysname handling brought the all-vendor sanitiser to 79,606 gzip bytes.
 // Allow the IOS SNMP view and IPv4 prefix-list checks in the all-vendor parser.
-const SANITIZE_GZIP_BUDGET = 80_500;
+// FortiOS terminator checks and the EOS and WLC block definitions share this parser.
+const SANITIZE_GZIP_BUDGET = 81_100;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
