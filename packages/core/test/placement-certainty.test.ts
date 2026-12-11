@@ -74,3 +74,14 @@ test('a truncated header cannot establish a global boundary', () => {
   const doc = parsedDocument('huawei-vrp', header + '\nsysname EDGE');
   expect(doc.hasGlobalBoundary(doc.byFirstWord('sysname')[0]!)).toBe(false);
 });
+
+test.each([
+  ['cisco-ios', 'interface Ethernet1\n shutdown\nline vty 0 4\n!\n!\nend'],
+  ['huawei-vrp', 'user-interface vty 0 4\n#\nreturn'],
+  ['aruba-aosswitch', 'interface 1\n   no ip address\n   exit'],
+])('%s mode exits cannot establish global placement', (vendor, text) => {
+  const doc = parsedDocument(vendor, text);
+  const last = doc.statements().at(-1)!;
+  expect(last.id).toMatch(/^(end|return|exit)$/);
+  expect(doc.hasGlobalBoundary(last)).toBe(false);
+});

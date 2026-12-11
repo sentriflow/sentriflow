@@ -41,6 +41,14 @@ export interface LineTable {
   linesOf(kind: LineKind): readonly number[];
 }
 
+// Verify the original line as well as the tree position. Some parser
+// inputs retain CR in rawText while the line table splits on CRLF.
+export function matchesSource(node: ConfigNode, at: number, lines: readonly string[], table: LineTable): boolean {
+  const raw = lines[at - table.first];
+  return raw !== undefined && node.loc.startLine === at && table.statementAt(at) === node &&
+    !node.block && node.lexicalScope === undefined && (raw === node.rawText || raw + '\r' === node.rawText);
+}
+
 // A filtered tree can omit an indented child without removing its source.
 // Blank lines and comments do not end an indented body.
 export function hasIndentedFollower(lines: readonly string[], table: LineTable, line: number): boolean {

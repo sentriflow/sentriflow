@@ -1,6 +1,6 @@
 import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
-import { hasIndentedFollower, type LineTable } from './lines';
+import { hasIndentedFollower, matchesSource, type LineTable } from './lines';
 import { isValidIPv4 } from '../ip/extractor';
 
 // A complete local account setting has no body. Still require a global
@@ -46,12 +46,7 @@ export function switchSnmpRequired(id: string): RegExp | undefined {
 // global peers. In particular a clipped CLI body cannot establish Central.
 export function cxPeers(doc: ConfigDocument, table: LineTable, confirmed: Set<ConfigNode>): void {
   const lines = doc.lines();
-  const source = (node: ConfigNode): boolean => {
-    const at = node.loc.startLine;
-    const raw = lines[at - table.first];
-    return !node.placedBy && !node.block && node.lexicalScope === undefined &&
-      table.statementAt(at) === node && raw !== undefined && (raw === node.rawText || raw + '\r' === node.rawText);
-  };
+  const source = (node: ConfigNode) => !node.placedBy && matchesSource(node, node.loc.startLine, lines, table);
   const separator = (at: number): boolean => lines[at - table.first] === '!' && table.kind(at) === 'comment';
   let next: number | undefined;
   let expected: 'https' | 'session' | 'central' | undefined;
@@ -91,5 +86,31 @@ export function cxPeers(doc: ConfigDocument, table: LineTable, confirmed: Set<Co
       const after = table.statementAt(at + 2);
       if (after && !after.indent && after.type === 'section' && after.blockDepth === 0 && source(after)) confirmed.add(node);
     }
+  }
+}
+
+// AOS-Switch lifts both exits out of the key chain. Match each exit to
+// its own indentation and source line without promoting either exit.
+export function switchKeyChains(doc: ConfigDocument, table: LineTable, confirmed: Set<ConfigNode>): void {
+  const roots = doc.topLevel();
+  const lines = doc.lines();
+  for (const [i, chain] of roots.entries()) {
+    if (chain.indent || !/^key-chain "[a-z0-9_.-]+"$/i.test(chain.id)) continue;
+    const aaa = roots[i - 1];
+    const key = chain.children[0];
+    const value = key?.children[0];
+    const inner = roots[i + 1];
+    const outer = roots[i + 2];
+    if (!aaa || aaa.indent || aaa.type !== 'section' || aaa.blockDepth !== 0 || aaa.children.length ||
+        !/^aaa port-access supplicant [1-9]\d? identity "[a-z0-9_.-]+" (?:encrypted-)?secret "[a-z0-9_./+=-]+"$/i.test(aaa.id) ||
+        chain.children.length !== 1 || !key?.indent || !/^key [1-9]\d?$/i.test(key.id) ||
+        key.children.length !== 1 || !value || value.indent <= key.indent || value.children.length ||
+        !/^(?:key-string|encrypted-key) "[a-z0-9_./+=-]+"$/i.test(value.id) ||
+        !inner || !outer || inner.indent !== value.indent || outer.indent !== key.indent ||
+        ![inner, outer].every(exit => /^exit$/i.test(exit.id) && !exit.children.length)) continue;
+    if ([aaa, chain, key, value, inner, outer].every((node, offset) => {
+      return (offset === 0 || node.type === 'command') && !node.placedBy &&
+        matchesSource(node, aaa.loc.startLine + offset, lines, table);
+    }) && !hasIndentedFollower(lines, table, outer.loc.startLine)) confirmed.add(chain);
   }
 }

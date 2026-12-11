@@ -6,14 +6,14 @@ The baseline is `fe87b3cc` and the input is the 2,346-file corpus. Count a state
 |---|---:|---:|---:|---|
 | Aruba WLC | 136 | 116 | 20 | 2 nested settings, 18 flattened statements including AAA, SSID, VRRP, redundancy and an end marker |
 | Cisco IOS | 86 | 79 | 7 | 7 end markers after VTY sections |
-| Huawei VRP | 51 | 33 | 18 | 9 returns, 3 portal and 3 WLAN commands, an end marker, a licence and a warranty line |
-| Cisco NX-OS | 39 | 28 | 11 | 8 following nested IP SLA VRFs, 2 MST bodies, 1 route map |
+| Huawei VRP | 51 | 41 | 10 | 9 returns and one end marker |
+| Cisco NX-OS | 39 | 31 | 8 | 3 nested IP SLA settings and 5 statements after conflicting operation definitions |
 | Arista EOS | 37 | 29 | 8 | 8 end markers after traffic engineering |
 | Aruba AOS-CX | 23 | 23 | 0 | None |
-| Aruba AOS-Switch | 14 | 6 | 8 | 6 nested commands or exits, 2 key-chain bodies |
+| Aruba AOS-Switch | 14 | 8 | 6 | 5 exits and an indented interface command |
 | Cumulus Linux | 12 | 0 | 12 | 10 routes after a placeholder FRR version, 2 incomplete version lines after interfaces |
 | FortiGate | 1 | 0 | 1 | An inner multicast terminator while the outer global configuration remains open |
-| **Total** | **399** | **314** | **85** | |
+| **Total** | **399** | **327** | **72** | |
 
 ## EA-31 exit criteria
 
@@ -30,11 +30,35 @@ EA-31 remains open until the following evidence is recorded for the candidate re
 
 Run `bun scripts/corpus/placement-audit.ts --cache <corpus-cache>` with the populated corpus cache. Check that the report includes all 2,346 files before comparing totals. The shared loader skips missing sources. The report lists only nonzero vendor counts and excludes file names, commands and operands.
 
-## Changes since `539e7ece`
+## Candidate after `d4e2520d`
+
+All 18 outstanding cases have been examined. Thirteen gained independent evidence. Two AOS-Switch key chains require complete nested credentials and matching exits. Huawei VRP gained three portal loads, three WLAN settings, and a licence and warranty pair between physical delimiters. NX-OS gained two spanning-tree defaults and one discard route after a route map.
+
+The five remaining NX-OS declarations follow a single IP SLA header containing six competing probe definitions. The source also omits a threshold from an RTT reaction. Do not carry evidence through that operation. A separate synthetic case verifies a complete single-probe operation with dedented global declarations. The three timers themselves remain nested.
+
+### Evidence for retaining uncertainty
+
+The following synthetic cases account for the 72 remaining placements. Test paths are relative to `packages/core/test`.
+
+| Cases | Reason | Regression tests |
+|---:|---|---|
+| 26 | IOS, EOS and VRP mode exits and one inner FortiGate end cannot establish outer scope | `placement-certainty.test.ts`, `eos-router-placement.test.ts`, `vrp-residual-audit.test.ts`, `fortigate-boundaries.test.ts` |
+| 20 | Flattened WLC bodies, missing owners or nested commands | `aruba-flat-placement.test.ts` |
+| 12 | Incomplete or placeholder FRR versions | `cumulus-frr-boundaries.test.ts` |
+| 8 | Nested timers and the conflicting IP SLA operation described above | `nx-residual-audit.test.ts`, `nx-vrf-placement.test.ts` |
+| 6 | AOS-Switch nested command and exits | `aruba-switch-audit.test.ts`, `placement-certainty.test.ts` |
+
+The original one-line families are exercised by `placement-certainty.test.ts`, `flat-global-settings.test.ts`, the Arista NTP, SNMP and VRF tests, IOS view and prefix-list tests and WLC NTP tests. The EOS version-marker tests in `packages/rules-default/test/defects/arista.test.ts` compare six rules across six one-line families and distinguish RIP mode from global scope.
+
+### Bundle sizing
+
+The scanner and worker share a 300,000-byte gzip regression ceiling. Both keep every vendor available offline. The separate sanitiser ceiling stays at 81,900 bytes. Build tests report actual sizes. Brotli transfer depends on the serving host and is not assumed for these checks.
+
+## Changes from `539e7ece` to `1ea5f715`
 
 Eleven placements gained evidence. A complete inline IOS standard ACL using an IPv4-mapped IPv6 prefix establishes only its own placement. On EOS, three host routes to Null0, two name settings and one community list follow verified VRF definitions, logging settings or prefix lists. On AOS-CX, a separated HTTPS setting, a CLI session and two Central blocks have matching physical source evidence. An omitted indented child invalidates leaf evidence even across comments. See `clipped-copy-leaf.test.ts` and the vendor regression tests.
 
-## Residual triage
+## Triage at `1ea5f715`
 
 - **Keep uncertain (67).** The 15 IOS and EOS end markers, ten VRP returns or end markers, and one nested FortiGate terminator cannot certify a global peer. Twenty WLC settings lack an independent owner or belong to bodies. Six AOS-Switch settings and exits and three NX-OS operation settings are indented. Twelve Cumulus cases lack a usable version declaration. These cases should retain negative coverage.
 - **Investigate further (18).** Eight NX-OS settings include five IP SLA declarations after nested VRFs, two spanning-tree commands and a route after a route map. Eight VRP cases include three portal blocks, three WLAN commands, licence and warranty settings. Two AOS-Switch key-chain bodies follow AAA settings. Validate each family independently before changing scope.
