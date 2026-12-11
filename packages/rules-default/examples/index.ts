@@ -4524,13 +4524,13 @@ set service ntp server '192.0.2.123'`,
         system-as 65000
         neighbor 192.0.2.1 {
             description "ISP A"
-            remote-as 64500
+            remote-as 64512
         }
         neighbor 192.0.2.2 {
-            remote-as 64501
+            remote-as 64513
         }
         neighbor 192.0.2.3 {
-            remote-as 64502
+            remote-as 64514
         }
     }
 }`,
@@ -4540,7 +4540,7 @@ set service ntp server '192.0.2.123'`,
         system-as 65000
         neighbor 192.0.2.1 {
             description "ISP A"
-            remote-as 64500
+            remote-as 64512
         }
     }
 }`,
