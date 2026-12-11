@@ -1,19 +1,16 @@
 title: "Port trunk lines should use the lacp trunk type"
 checks: |
-  Reads each Aruba AOS-Switch line whose first word is `trunk`, at any depth and in any case, and reports a `warning` on it when the line does not contain `lacp` anywhere. HPE's AOS-S 16.11 Management and Configuration Guide for the 2930M/F gives the syntax as `trunk <port-list> <trk1 ... trk60> {<trunk | lacp>}`, a command that creates a static trunk of either type (pp. 115, 120). So `trunk 23-24 trk1 lacp` passes and `trunk 23-24 trk1 trunk` gets the `warning`.
+  Reads each Aruba AOS-Switch line whose first word is `trunk`, at any depth and in any case, and reports a `warning` on it when the line does not contain `lacp` anywhere.
 
-  The `warning` also falls on a trunk of the non-protocol `trunk` type that was chosen on purpose. The guide offers that type for a link to a device that does not run the Link Aggregation Control Protocol (LACP) or uses some other trunking protocol (p. 115), and for a device whose own trunking does not work properly with LACP on the switch (p. 131). The rule's message and remediation describe `lacp` on a `trunk` line as dynamic aggregation, while the guide calls such a trunk a static LACP trunk (pp. 115, 126).
-
-  LACP turned on for ports with `interface <port-list> lacp active`, which can form a dynamic LACP trunk (p. 121), is not read: a configuration with only such lines gets no result, as does one with no `trunk` line. `no trunk <port-list>` and `trunk-load-balance` lines (pp. 120, 133) are not read either, because their first word is not `trunk`.
+  For example, `trunk 23-24 trk1 lacp` passes and `trunk 23-24 trk1 trunk` triggers a warning. Despite the message referring to dynamic aggregation, both commands create static groups. Dynamic LACP on individual interfaces, `no trunk` and `trunk-load-balance` are outside this check.
+why: |
+  LACP lets the two switches coordinate the links they combine into a trunk. Check the capabilities of the other end before changing a static group. HPE supports static trunks both with and without LACP.
 sources:
-  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): trunk configuration methods and protocols, pp. 113-115"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
-  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): configuring a static trunk group, pp. 119-121"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
-  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): LACP trunk types, p. 126"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
-  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): trunk group operation using the trunk option, p. 131"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
-  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): trunk load balancing, p. 133"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
+  - title: "HPE AOS-S 16.11, Trunk group operation using LACP"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-S/16.11/MCG/KB/content/kb/tru-gro-ope-usi-lac.htm
+  - title: "HPE AOS-S 16.11, Configuring a static trunk or static LACP trunk group"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-S/16.11/MCG/WC/content/common%20files/cnf-sta-tru-sta-lac-tru-gro.htm
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-S/16.11/MCG/KB/content/kb/tru-gro-ope-usi-lac.htm
+  date: 2026-12-11
 topic: lag-lacp

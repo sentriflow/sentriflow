@@ -1,0 +1,68 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import AnnotatedConfig from '../../../components/AnnotatedConfig.astro';
+import RuleTable from '../../../components/RuleTable.astro';
+import { getSiteData, ruleHref } from '../../../lib/data';
+import { links } from '../../../lib/site';
+import { CORPUS_CAVEAT, ruleHeading } from '../../../lib/text';
+import { publishedTopics, topicExamples } from '../../../lib/topics';
+
+export function getStaticPaths() {
+  return publishedTopics(getSiteData().rules).map((topic) => ({ params: { slug: topic.slug }, props: { topic } }));
+}
+
+const { topic } = Astro.props;
+const { rules, vendors, corpus } = getSiteData();
+const related = publishedTopics(rules).filter((t) => t.slug !== topic.slug);
+const platforms = vendors.filter((v) => topic.rules.some((r) => r.vendors.includes(v.id)));
+const lines = (text: string) => text.trimEnd().split(/\r?\n/);
+const breadcrumbs = [{ label: 'Topics', href: '/topics/' }, { label: topic.label }];
+---
+<BaseLayout title={`${topic.title} | SentriFlow`} description={topic.description} path={`/topics/${topic.slug}/`} breadcrumbs={breadcrumbs}>
+<article class="wrap page topic">
+  <div class="prose">
+    <h1>{topic.title}</h1>
+    {topic.intro.map((paragraph) => <p>{paragraph}</p>)}
+    <p class="small"><a class="ext" href={topic.source.url}>{topic.source.title}</a></p>
+  </div>
+  <h2>How to check and fix it, by platform</h2>
+  <p class="prose">Each pair shows what triggers the named rule and what clears that finding. These are configuration excerpts. Check the commands for your device and release before making changes.</p>
+  <nav aria-label="Jump to a platform">
+    {platforms.map((v) => <a href={`#${v.id}`}>{v.name}</a>)}
+  </nav>
+  {platforms.map((v) => (
+    <section>
+      <h3 id={v.id}><a href={`/vendors/${v.id}/`}>{v.name}</a></h3>
+      {topicExamples(topic.rules, v.id).map(({ rule, fail, pass }) => (
+        <div>
+          <p><a class="mono" href={ruleHref(rule.id)}>{rule.id}</a> {ruleHeading(rule)}</p>
+          {rule.knownIssue && <p class="small">See the <a href={ruleHref(rule.id)}>known issue for {rule.id}</a> before interpreting the result.</p>}
+          <div class="topic-pair">
+            <AnnotatedConfig name="fails.cfg" lines={lines(fail)} comment={v.commentLeader} lineIdPrefix={`${v.id}-${rule.id}-F`} ariaLabel={`Fails ${rule.id} on ${v.name}`} />
+            <AnnotatedConfig name="passes.cfg" lines={lines(pass)} comment={v.commentLeader} lineIdPrefix={`${v.id}-${rule.id}-P`} ariaLabel={`Passes ${rule.id} on ${v.name}`} />
+          </div>
+        </div>
+      ))}
+    </section>
+  ))}
+  <h2>All rules on this topic</h2>
+  <RuleTable rules={topic.rules} caption={`${topic.label} rules by platform`} showPlatform />
+  <div class="prose">
+    <h2>In public configs</h2>
+    <p>These counts come from the <a href={links.corpusResults}>corpus run on {corpus.date}</a>. {CORPUS_CAVEAT} A file can trigger more than one rule.</p>
+    <ul>
+      {platforms.filter((v) => v.tier === 'tier1').map((v) => (
+        <li><strong>{v.name}</strong> {topic.rules.filter((r) => r.vendors.includes(v.id)).map((r, index) => {
+          const p = r.prevalence[v.id];
+          return <>{index ? ', ' : ''}<a href={ruleHref(r.id)}>{r.id}</a> {p && p.applicableFiles >= corpus.minFilesForRate ? `flagged ${p.filesFired} of ${p.applicableFiles} files` : 'has too few results to report'}</>;
+        })}.</li>
+      ))}
+    </ul>
+    <h2>Related topics and guides</h2>
+    <ul>
+      {related.map((other) => <li><a href={`/topics/${other.slug}/`}>{other.label}</a></li>)}
+      <li><a href="/guides/cisco-ios-hardening-checklist/">Cisco IOS hardening checklist</a></li>
+    </ul>
+  </div>
+</article>
+</BaseLayout>

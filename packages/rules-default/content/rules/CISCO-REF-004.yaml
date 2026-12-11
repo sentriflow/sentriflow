@@ -3,4 +3,14 @@ checks: |
   Reads the whole configuration on Cisco IOS for commands that name a prefix-list: BGP `neighbor ... prefix-list ... in|out` and `prefix-list ... in|out` in a peer-policy template, which can name an IPv4 or IPv6 prefix-list; `match ip address prefix-list`, `match ip next-hop prefix-list` and `match ip route-source prefix-list`, and their `ipv6` forms, in a route-map; `distribute-list prefix` and its `gateway` under a routing process; and OSPF `area ... filter-list prefix`. Each one that names a prefix-list defined nowhere in the configuration is a `warning`, on its line.
 
   Names are compared exactly, because IOS names are case-sensitive; when a prefix-list of the same name in a different letter case exists, the message names it. The message says route filtering does not apply as intended, and that IOS releases differ on whether a missing prefix-list matches every route or none. Lines that start with `no` are not read. The rule judges the whole configuration once, so it does not run on a snippet such as an editor selection.
+why: |
+  A provider can use an inbound prefix-list to accept only the networks its customer is authorised to announce. RFC 7454 recommends this filtering at the customer boundary. A reference alone gives you no prefixes to compare with the agreed list. Check the definition before assuming that the filter excludes other networks.
+sources:
+  - title: "RFC 7454, section 6.2.2.1, inbound filtering for customers"
+    url: https://www.rfc-editor.org/rfc/rfc7454
+  - title: "Cisco IOS BGP command reference, neighbor prefix-list"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-m1.html
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc7454
+  date: 2026-12-11
 topic: undefined-prefix-list

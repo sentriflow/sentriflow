@@ -2,12 +2,15 @@ title: "DHCP snooping should be on globally and in each VLAN used by access port
 checks: |
   Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line) and collects the VLANs that active access ports use. An active access port is a physical port (`interface 1/1/1`) or link aggregation group (LAG) interface (`interface lag 1`) with a `vlan access <id>` line, no line starting with `vlan trunk` and no `shutdown` (or `disable`) line; `interface lag <N> multi-chassis` is not counted. With no such VLAN, the rule passes.
 
-  Otherwise it looks for a top-level `dhcpv4-snooping` or `dhcp-snooping` line. Without one, it reports a single `warning` at the first line, marked absent. With one, it reports a `warning` for each of those VLANs whose `vlan <id>` block has no `dhcpv4-snooping` or `dhcp-snooping` line: on the `vlan` line, or on the first port in that VLAN when there is no `vlan <id>` block. A block for a list such as `vlan 10,20` is not read as either VLAN. Trusted ports and the other snooping settings are not read.
-
-  A physical port with neither `shutdown` nor `no shutdown` counts as active, although HPE's AOS-CX 10.13 CLI guide for the 9300 says interfaces are disabled when created (p. 763); for a LAG interface, the guide's own `shutdown` entry gives the default as up (p. 920). Neither that guide nor the AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 documents the `dhcpv4-snooping` or `dhcp-snooping` command that the rule reads, so this page gives no default and no reason; the rule's message calls the feature off by default.
+  Otherwise the rule looks for a global `dhcpv4-snooping` or `dhcp-snooping` command. If neither appears, it reports one `warning` marked absent at the first line. With global snooping present, each affected VLAN missing its own command gets a warning at its header or at the first access port if the VLAN block is missing. Lists such as `vlan 10,20` do not count. The rule does not inspect trust or server settings. Ports with no explicit administrative state count as active.
+why: |
+  DHCP snooping can protect clients from unauthorised address assignments by a rogue server. HPE’s example enables snooping on the switch and the client VLAN, then identifies the trusted interface and authorised server.
 sources:
-  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
-  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown (LAG), pp. 919-920"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "HPE AOS-CX 10.16, DHCP\u00a0Security"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.16/HTML/hardening/Content/Chp_hard-ctrl/dhcp-secur.htm
+  - title: "HPE AOS-CX 10.13, dhcpv4-snooping (in config-vlan context)"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/HTML/ip_services_8100-83xx-9300-10000/Content/Chp_DHCP_snoop/Dv4Snoop_cmds/dhc-sno-in-con-vla-con-840-10cpe.htm
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.16/HTML/hardening/Content/Chp_hard-ctrl/dhcp-secur.htm
+  date: 2026-12-11
 topic: dhcp-snooping

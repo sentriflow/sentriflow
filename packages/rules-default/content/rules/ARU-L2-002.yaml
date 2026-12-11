@@ -2,12 +2,13 @@ title: "Dynamic ARP inspection should be on in each VLAN used by access ports"
 checks: |
   Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line) and collects the VLANs that active access ports use. An active access port is a physical port (`interface 1/1/1`) or link aggregation group (LAG) interface (`interface lag 1`) with a `vlan access <id>` line, no line starting with `vlan trunk` and no `shutdown` (or `disable`) line; `interface lag <N> multi-chassis` is not counted. With no such VLAN, the rule passes.
 
-  For each of those VLANs whose `vlan <id>` block has no `arp inspection` line, it reports an `info` finding, although the rule's metadata level is `warning`: on the `vlan` line, or on the first port in that VLAN when there is no `vlan <id>` block. A block for a list such as `vlan 10,20` is not read as either VLAN. DHCP snooping is not required here, although the fix text says it supplies the bindings that inspection uses; ARU-L2-001 asks for it.
-
-  A physical port with neither `shutdown` nor `no shutdown` counts as active, although HPE's AOS-CX 10.13 CLI guide for the 9300 says interfaces are disabled when created (p. 763); for a LAG interface, the guide's own `shutdown` entry gives the default as up (p. 920). Neither that guide nor the AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 documents `arp inspection`, so this page gives no default and no reason.
+  A VLAN without `arp inspection` receives an `info` finding even though the rule metadata says `warning`. The finding points to the VLAN header or the first access port when the block is missing. Lists such as `vlan 10,20` do not count. The rule does not require DHCP snooping or inspect port trust. Ports with no explicit administrative state count as active.
+why: |
+  A host can claim another device’s address and impersonate a gateway. Dynamic ARP inspection checks ARP packets arriving on untrusted ports against address bindings. Verify that the switch has the bindings it needs and that the trust settings match the network design.
 sources:
-  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
-  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown (LAG), pp. 919-920"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "HPE AOS-CX 10.15, Dynamic ARP Inspection"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.15/HTML/hardening/Content/Chp_hard-ctrl/dyn-arp-insp.htm
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.15/HTML/hardening/Content/Chp_hard-ctrl/dyn-arp-insp.htm
+  date: 2026-12-11
 topic: arp-inspection
