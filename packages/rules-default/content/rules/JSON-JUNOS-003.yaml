@@ -4,7 +4,7 @@ checks: |
 
   Without a `message` statement under `system login`, it is a `warning` on the `system` line: "Login banner is not configured". Only `message` counts: an `announcement` alone is reported, although the rule's fix text offers it. The text of the message is not read.
 
-  `login` is read only as a block: `login message "...";` directly under `system` is reported in brace form, and passes in `set` form. A `system login { ... }` written as one line at the top level is treated the same way. A `login` displayed as `protect: login { ... }` is not read in brace form, so it is reported, and a `system` displayed as `protect: system { ... }` gets no result in brace form. A `message` marked `inactive:` is not counted. What `apply-groups` adds is not worked out, so a message set only in a configuration group is reported as missing.
+  `login` is read only as a block: `login message "...";` directly under `system` is reported in brace form, and passes in `set` form. A `system login { ... }` written as one line at the top level is treated the same way. In brace form, CLI 0.22.1 skips `protect: system { ... }` and reports a missing banner when `login` has a `protect:` prefix. A `message` marked `inactive:` is not counted. What `apply-groups` adds is not worked out, so a message set only in a configuration group is reported as missing.
 why: |
   By default, Junos OS displays no login message or announcement. A login message appears once a user has connected and before they log in; an announcement appears only after a successful login. Juniper's documentation offers a security warning, shown to everyone who connects, as an example of a message, and notice of upcoming maintenance as an example of an announcement.
 sources:
