@@ -2418,6 +2418,31 @@ end
 end
 `,
     },
+    'FGT-HA-002': {
+        vendor: 'fortinet',
+        fail: `config system ha
+    set mode a-p
+    set encryption disable
+end
+`,
+        pass: `config system ha
+    set mode a-p
+    set encryption enable
+end
+`,
+    },
+    'FGT-SYS-003': {
+        vendor: 'fortinet',
+        fail: `config system dns
+    set secondary 192.0.2.54
+end
+`,
+        pass: `config system dns
+    set primary 192.0.2.53
+    set secondary 192.0.2.54
+end
+`,
+    },
     'FGT-SYS-002': {
         vendor: 'fortinet',
         fail: `config system ntp
@@ -3419,6 +3444,39 @@ set 0 memory-lines=5000
         // the factory "remote" action is number 3
         pass: `/system logging action
 set 3 remote=192.0.2.50
+`,
+    },
+    'FGT-ADMIN-002': {
+        vendor: 'fortinet',
+        fail: `config system admin
+    edit "netops"
+        set accprofile "super_admin"
+    next
+    edit "security"
+        set accprofile "super_admin"
+    next
+    edit "recovery"
+        set accprofile "super_admin"
+    next
+    edit "audit"
+        set accprofile "super_admin"
+    next
+end
+`,
+        pass: `config system admin
+    edit "netops"
+        set accprofile "super_admin"
+    next
+    edit "security"
+        set accprofile "super_admin"
+    next
+    edit "recovery"
+        set accprofile "super_admin"
+    next
+    edit "audit"
+        set accprofile "prof_admin"
+    next
+end
 `,
     },
     // ---- FortiGate (one finding per offending entry) ------------

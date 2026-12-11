@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FGT-SYS-001 now warns when a later command unsets the FortiGate hostname or sets it to a blank value.
 - FGT-SYS-003 applies the last valid setting for each primary DNS address. FGT-SYS-003 and FGT-HA-002 ignore unrelated FortiGate blocks with similar names.
 
 ## [0.22.0] - 2026-12-11
