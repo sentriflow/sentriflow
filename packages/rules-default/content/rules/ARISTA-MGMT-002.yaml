@@ -1,2 +1,12 @@
-title: "Enable password must use SHA-512"
+title: "Enable credentials without a SHA-512 hash"
+checks: |
+  Checks `enable secret` and `enable password` only when at least one argument follows. A complete, nonblank value following `sha512` passes. Other values produce an error. The rule does not validate the digest or require an enable credential to exist.
+why: |
+  The enable credential controls entry to privileged mode. Storing a hash keeps someone reading a configuration backup from simply reusing the value as a password.
+sources:
+  - title: "Arista EOS, User Security"
+    url: https://www.arista.com/en/um-eos/eos-user-security
+checked:
+  against: https://www.arista.com/en/um-eos/eos-user-security
+  date: 2026-12-11
 topic: plaintext-passwords

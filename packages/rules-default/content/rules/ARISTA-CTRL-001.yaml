@@ -1,2 +1,12 @@
-title: "A control-plane ACL should be configured"
+title: "Missing custom IPv4 control-plane ACL in the default VRF"
+checks: |
+  Looks across `control-plane` and `system control-plane` sections for a direct `ip access-group <name> in` child. A name other than `default-control-plane-acl` passes. An IPv6 ACL or an ACL limited to another VRF leaves a warning. If the section is absent, only a whole configuration earns a warning. The rule does not inspect the named ACL.
+why: |
+  The built-in ACL permits several management and routing services from any source. A custom ACL lets an operator restrict which hosts can reach the switch itself.
+sources:
+  - title: "Arista EOS, ACLs and Route Maps"
+    url: https://www.arista.com/en/um-eos/eos-acls-and-route-maps
+checked:
+  against: https://www.arista.com/en/um-eos/eos-acls-and-route-maps
+  date: 2026-12-11
 topic: management-access-acl

@@ -1,1 +1,13 @@
-title: "Login authentication should not be local-only or fall back to none"
+title: "Missing default login list, local-only authentication or an open login method"
+checks: |
+  Reads the last global `aaa authentication login default` list. A leading `none` is an error. The rule treats `group`, `tacacs+` and `radius` as central methods. It warns if the list contains a central method and `none` occurs anywhere after the first word, or if the list includes `local` without a central method. Other lists pass.
+
+  A missing list earns a warning only when a device name or version line indicates a whole configuration.
+why: |
+  A central service lets operators revoke access across switches. The `none` method accepts a login without checking credentials, so even a fallback at the end of a list deserves review.
+sources:
+  - title: "Arista EOS, User Security"
+    url: https://www.arista.com/en/um-eos/eos-user-security
+checked:
+  against: https://www.arista.com/en/um-eos/eos-user-security
+  date: 2026-12-11

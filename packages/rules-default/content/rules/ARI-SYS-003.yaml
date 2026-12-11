@@ -1,2 +1,12 @@
-title: "Logging server should be configured"
+title: "Missing remote logging host or disabled system logging"
+checks: |
+  Looks for `logging host` or `logging vrf <name> host` with an argument at the top level. A whole configuration without one gets a warning. The rule uses a device name or version line to distinguish a complete file from a fragment. With a host present, the rule also warns if the last global logging switch is `no logging on` or `default logging on`. It does not test delivery.
+why: |
+  A remote syslog destination gives operators somewhere outside the switch to inspect its events. The destination and the decision to send logs are separate settings.
+sources:
+  - title: "Arista EOS, Switch Administration Commands"
+    url: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+  date: 2026-12-11
 topic: remote-syslog

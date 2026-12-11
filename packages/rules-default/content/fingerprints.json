@@ -87,6 +87,62 @@
     "source": "754e17fcaf4c1156d082449d32e2c5b79eebe55461c2e4dc5d94e985b4be227e",
     "behaviour": "fa455e9c92ef05d1fec02850c84393559f8b165a19f99b0440d053c83c4b8e7a"
   },
+  "ARI-API-002": {
+    "source": "1463daca2f38dcd1cd2a6f57cd12f7c392223339593b04b83089532d5fd773c6",
+    "behaviour": "60f0d870f48463e1148d77b3e544eb67102b2ec99d7542defa73615d516d0228"
+  },
+  "ARI-BGP-001": {
+    "source": "dd1183ce9a6f35e4428bc50bcf5eedaf544184f6985a6df397a23affc0b0c5ff",
+    "behaviour": "840c52907efeeace9f577464612835e4317e61efc6cd36386ed5267a77a0dd71"
+  },
+  "ARI-BGP-002": {
+    "source": "c426e82a1dcad10496220740ee39ac593183770757d3f84d23f0a27c62b7e836",
+    "behaviour": "a16b45889c5e3bd8a395a86c635c5e9a7cece5932168739a9628462c756ac4d4"
+  },
+  "ARI-INT-002": {
+    "source": "3653c3468ad07e20a90ca265905154ea67de8d1f431e9b1aa56b6f1dab78b326",
+    "behaviour": "44698420ae3bc5ba635d27a98c99161d56b8cce054bf3295c0f9b317791edc94"
+  },
+  "ARI-MLAG-001": {
+    "source": "f8178942773acbe703a5c2db88a15c079b54bb59cbd1a40b09bb12eed396757e",
+    "behaviour": "0f86ddcb5fa4f8407f4024e41fff960aea6fe3ea72bc2b2dfa775a50b9dd5b8f"
+  },
+  "ARI-SEC-002": {
+    "source": "591e952d65c1d719d259fc80225e5913bff1599e8d077c0c240f21f52b6eafad",
+    "behaviour": "5ae05a3dbbf8d20724ba40700e4618cc55c765afbe80c19f445c7569719597da"
+  },
+  "ARI-STP-001": {
+    "source": "af569eb5160bbc7342625c4155dc6ad07638ab4944ee89bb28c63593322e09b8",
+    "behaviour": "31d40c01219117e9c795be1ca8991602268cf44a060eaa54fe4556557b60e1e4"
+  },
+  "ARI-SYS-001": {
+    "source": "e86614cfb8daf69aa5cead3a8c1e03c320073e007a528490d5e137281429437c",
+    "behaviour": "b0c983971ebe71f2400eb144706e2f30125475d28c51f03947077cd79f5c4695"
+  },
+  "ARI-SYS-002": {
+    "source": "62eac661e22f4f45b1acc036fde75c3ebbc335ef3c6ab1531eae4905bfc5c1bc",
+    "behaviour": "7f457cee10201f053c9983a5dd0953f1f0ee9db25ac6db4a32f76d136e0e6c7f"
+  },
+  "ARI-SYS-003": {
+    "source": "b21b3d0da384c3a38380998bc5ecb955bda3131c18c23b3bdc463d66ed62e2ae",
+    "behaviour": "01964a3d3e1c0d39c8dfaf2e9e2cc6346e08770a95965cac53a056c061bed2de"
+  },
+  "ARI-SYS-004": {
+    "source": "c06ceabff4a371c7dc291c98804140d3476dd5656c24188c57ba709262211c4c",
+    "behaviour": "0ab8569588258bae7fad269198545b5c489291f2f902e2aab3923b0e5ad7e891"
+  },
+  "ARI-VRF-001": {
+    "source": "0d81f9633537302f3ec8ce76431324c7cd6dd61cad80fef08501699dc5cfa27e",
+    "behaviour": "e19ca6b2dd752c9597027233c3d0f59e260ea26f61411e91d48d76030e64e38d"
+  },
+  "ARI-VXLAN-001": {
+    "source": "5251b2ec5bdbf139b89b7f96171a2954d013b857965f9a575d2698ac97ff574a",
+    "behaviour": "4bd0757851bd3c2e529246a420372219390d8211034754d883ae345c6919a542"
+  },
+  "ARI-VXLAN-002": {
+    "source": "ab1ae910ed6a5ac8bd30d2c4b9609b1886627cdd6ae2d625708b719d7d824973",
+    "behaviour": "e5dc31d073860efd0bcf4854a4a53f67534d20eceaf5baf6305544d6e3541382"
+  },
   "ARISTA-BGP-001": {
     "source": "5f8618f867d442ff32b57ea02e5442219d6861562965018b55cfc411eaf08d85",
     "behaviour": "a6dbc5691cf19cd8ed5de1be150de766086491b7373caaab83c4be409957fc3f"
@@ -95,29 +151,137 @@
     "source": "c593e5f7dad01538dbe71a4bcb8657673c678670d48be319e5a73eae625365f1",
     "behaviour": "d5c02901decaa4b96a4b02a967c2eb19c001fbae9e7b2d776dc1dd740f60a8cb"
   },
+  "ARISTA-BGP-003": {
+    "source": "13d382d8772eadd29c264cd0d721cff83ca03e05558be917105443c813b9b619",
+    "behaviour": "b96423d738151cba9c36d924b1a68194069f5dec54b52895889530ea818b5063"
+  },
+  "ARISTA-BGP-005": {
+    "source": "a8f5fe3bc9da902a99e441cc99b9cc80800959beaed04f1cbd75f71e10b04301",
+    "behaviour": "511165a130560cb533f6e7e1fe6777209889f64df43dfa6c8d894ae70e030253"
+  },
   "ARISTA-BGP-006": {
     "source": "f0879197beace1529f8fb238892e92ad4592c1f1ddd9cad2c3cffea3b6460ddf",
     "behaviour": "2e19a93d890dec70c993ca70e40aaccf062ed9445af362619d725c77c408038f"
+  },
+  "ARISTA-CTRL-001": {
+    "source": "1c7675869a9ae0b1bf998a9e32de19636dd843a2682951350660d7f873c58ec2",
+    "behaviour": "85f5a1211a6e2fd8a4265d27252f3a025b72b839e226f17894f3b45b533686cf"
   },
   "ARISTA-CTRL-002": {
     "source": "d4d565d9e6ca742316a4de2ea5d727adbebbaa19929ce809a2c086dfca66b44e",
     "behaviour": "62c061a3e60d755a9a0b4db8293cebe4c5f9f7d08337a18953c7140ec7e4af37"
   },
+  "ARISTA-CTRL-003": {
+    "source": "8852fcaf2c902411fc09d91d94d28892862728442df921a89b89d69b97d0ab6e",
+    "behaviour": "a77e69f348e453a8523e3763d1b5f94a2287a7d527dfa10fe130445eba023421"
+  },
+  "ARISTA-CTRL-004": {
+    "source": "c403ad6e0b2bd9ca527ff5823a122eab3d3f4e3d05563e16454bf5159398ff62",
+    "behaviour": "f36e11b2f5a437a66e808282bab9701f9acbd11fa5106fe4840388f26c7c92cc"
+  },
   "ARISTA-CTRL-005": {
     "source": "39c92fff3c20c54d6a182e66b75bcfde77eccb1b2cce0a6da6836a3713e507d2",
     "behaviour": "43e7cabb0ab2957284b74088a9e3bb28ec16ce25f2ec5f4da7788cef694387fd"
+  },
+  "ARISTA-DATA-001": {
+    "source": "117fc20a410ac5f2fd13b97db44e717ffafc3040777ec9a7fb9cacc75af68437",
+    "behaviour": "71d37b22b84cf3e6dffe0618a2e8415596820f5f92455909b0451ce80f5334bb"
+  },
+  "ARISTA-DATA-004": {
+    "source": "feb4fb87586affc10f1556a33246a8644239187a6d2ae5e372d60f4f16bc15f0",
+    "behaviour": "6a36c9a463ee82b31d7c57effec9e8747c0620678c49d1776dc5cd4547246bf7"
+  },
+  "ARISTA-HA-001": {
+    "source": "d323a5efffa94948322c324d186763917a269344a9bb71f09d05b9c988f01fd9",
+    "behaviour": "17d74dd98685e77393621bb8be6f5cf4d9722c2dd5fdce9e5a305551ae1d1f73"
+  },
+  "ARISTA-HA-002": {
+    "source": "6345b3d408de9cb35f2e46ec434703520a3b563ebfb9d4978948e37ef9d55272",
+    "behaviour": "886fa4dfc1afd6c70e7dbad7d40b71748f08bbf592526feecc9a3664242cf827"
+  },
+  "ARISTA-LOG-002": {
+    "source": "003f3c192bae861ac3f18a7eb3dbe2fd8b8d9461b6ab77b6e74d4d081235de18",
+    "behaviour": "dc823662dcddf9bd7ad2fc3663b32e4684abd492a369e93e70169ac9987d53e2"
+  },
+  "ARISTA-LOG-003": {
+    "source": "fea1f923a62310771f41c13567c1f7db83d146bfb9e39041340da661b6d39a79",
+    "behaviour": "318bfad26c4ef8d8b780baf0bd7120ddf2109d120db694d1208a2f6e120c4536"
   },
   "ARISTA-MGMT-001": {
     "source": "4988ac1ac02f3474d2cf369a50ae798fffc3df6bdbb9c4bad8f3e597babe8ff1",
     "behaviour": "5bbeb8d2605b606f49b9a15fe3dce1c33c6b36b5229ca820939b5650764983d3"
   },
+  "ARISTA-MGMT-002": {
+    "source": "f6637218160327e61c0aea17f0d9bdd90e9a2da82f872ab948fa63841ea0c305",
+    "behaviour": "89722156b412546fbf3c779d75085b8a51ab18cc68afff0c0470cf5c68d4556a"
+  },
+  "ARISTA-MGMT-003": {
+    "source": "1e2e52bdeed7c187d2efb309ccbd385138c32e21fcf9dd952dde0c56a7fc021b",
+    "behaviour": "5c61ad2ac751657a2b2d0198eec526ce33b7b2c8b9d45ee00754be471938a839"
+  },
+  "ARISTA-MGMT-005": {
+    "source": "2c6d65cbe2ffbfab967aadb34fb99dd49e923e962d7bb95f9de6a96253e7a3e7",
+    "behaviour": "5db44c8396a33a7300e038423f345856cd60f8982f600cb7929f3f6d13e4ee34"
+  },
+  "ARISTA-MGMT-006": {
+    "source": "cd9fa67ad609953033f795e6848b3b376c733f00bea97186391d96171b8d0885",
+    "behaviour": "1c5d3051680b95289019aee1af0ee1d4f3be51fb31308e3f6d2d233ac87e943e"
+  },
+  "ARISTA-MGMT-007": {
+    "source": "1cfa856e95f2b22679d0a712c0242411b26b1e0629751df475fc9fabebae7ba2",
+    "behaviour": "440e44457f8f8ec34fbf4fbe06abdc248ce75001ff10c5db6cf702e4744e929c"
+  },
+  "ARISTA-MGMT-008": {
+    "source": "efc295c0b7cc08d904c8894b34a5852fbe34230a1a2660feca2b35e435eabac4",
+    "behaviour": "4399ba4ae46205a25f8f98b3d5b1eb1636d892d29ad81f405f411b6cc2949c3a"
+  },
   "ARISTA-MGMT-009": {
     "source": "61923cd71747bd63726a442292bcd40b17a854f250a55f8fc64c690e88065425",
     "behaviour": "b7d11d93f03ad88cffaa231879f42773bfa6d918659184b427aba1327a458c12"
   },
+  "ARISTA-MGMT-010": {
+    "source": "0459b6485ef338a923bae262abae90583f9c6ee90ef18030d6fba2d9412730fe",
+    "behaviour": "b84a9e881817aab3cc2d1785065b5da12c068ae1fde4842d1ab02d468b2b38a2"
+  },
+  "ARISTA-MGMT-011": {
+    "source": "c2cdb749802691ba474313491be8fa72004738a4449bd53624fa0a2a67978593",
+    "behaviour": "0280ae74c4f941f4bbbfdb4b9b2e63c819efebe7544e7dedcd69cf43977985a7"
+  },
+  "ARISTA-MGMT-012": {
+    "source": "283d1f9ee1f691930a13b393f073308d7f563c4cd2fe7d07c6a772469672f52e",
+    "behaviour": "1366ec5d98d97c078621974e103375eee02d0dd2a69c573355178a0d26c57d0a"
+  },
+  "ARISTA-MGMT-013": {
+    "source": "8609efe6d5f1db6b53ab43614aeedeef227dc9dc843e71d67ab3ae7228a86660",
+    "behaviour": "1aada0b80a7014c0986bdd61b60a591eb485b4483070d029c9735433a3f9ab19"
+  },
+  "ARISTA-MGMT-014": {
+    "source": "c701b2dcb0a523018477da97e3144f996cc2f76b1bd464c60a3a513042082973",
+    "behaviour": "e3ea4ba4bad00246b6e8682438af0038fb057e9dde6b7815863c2141fbb86b31"
+  },
+  "ARISTA-MLAG-002": {
+    "source": "a88d023e6465901e2174f82584eca3fbf8beade033d1429adae5a2f33324abcd",
+    "behaviour": "1dffeacc50b3d716e4ddaa9e5a6e4bc11f41dd88ae7a5cf3dbf4ffcd98396232"
+  },
+  "ARISTA-MLAG-003": {
+    "source": "4ea0a851695ffaef5973aa4d2506887eb904c73df482b898207800c6b83d0f47",
+    "behaviour": "256a25260fb38ba6f436edf224f5a5af5e1db9e464a4cd91ac917c3c9ab7ceb5"
+  },
+  "ARISTA-RPKI-001": {
+    "source": "e0d0723879ebc52d061c3a26a05b7f363db608388292f6b47421674d86e34a5b",
+    "behaviour": "7a671bf203df45a2a61ce48a504d2f893a44a0566379c918273bf84902156aaa"
+  },
+  "ARISTA-SEC-001": {
+    "source": "58764e5b057fea17e300ae9e31a4c7cc3fe5cd1f1ee3f5b9b44d143f1f286146",
+    "behaviour": "b153a5379424afb9da86799e86d3e4b269edaebc55bb817d0464c24614884ee9"
+  },
   "ARISTA-SPOOF-001": {
     "source": "6851661ec6d8ae0c45cd77503f84f27aa03490632856bd334b8e713b0c0c15a0",
     "behaviour": "36fdbee996c6634051af21d8422fc64e2186919ac54da6ab6523f7b900802928"
+  },
+  "ARISTA-VXLAN-002": {
+    "source": "ff8a420a05cebda7e79e1b3e30d4eea47b8e01902dfc3c2fd753ac2875144708",
+    "behaviour": "f5eaee1a423b586cf316eab4db83e783cfe2179c9ed816e7a5d570baea81d9ce"
   },
   "ARU-AAA-001": {
     "source": "bfbfd79a92cc7d36ef4b33a5249fd48495686346e31bf936a5af2a34d96b0f82",

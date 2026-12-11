@@ -1,1 +1,13 @@
-title: "EVPN BGP sessions should have authentication"
+title: "Activated EVPN peers without a BGP password setting"
+checks: |
+  Looks up each neighbour or peer group activated for EVPN in the BGP configuration. A resolved entry without a `password` command earns a warning. Unresolved names are skipped. The rule does not verify a key or compare it with the remote end.
+why: |
+  EVPN depends on BGP sessions to exchange endpoint information. Authenticating the underlying TCP session helps protect that exchange against forged packets.
+sources:
+  - title: "Arista EOS, EVPN Overview"
+    url: https://www.arista.com/en/um-eos/eos-evpn-overview
+  - title: "RFC 7454, BGP Operations and Security"
+    url: https://www.rfc-editor.org/rfc/rfc7454
+checked:
+  against: https://www.arista.com/en/um-eos/eos-evpn-overview
+  date: 2026-12-11

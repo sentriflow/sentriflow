@@ -1,1 +1,11 @@
-title: "Hostname must be configured"
+title: "Hostname command without a device name"
+checks: |
+  Warns when a `hostname` command has no name after it. Any nonempty name passes. The rule runs on existing commands only. A file that omits `hostname` entirely produces no finding.
+why: |
+  The default EOS name is `localhost`. Assigning a distinctive name helps operators tell which switch they are working on.
+sources:
+  - title: "Arista EOS, Switch Administration Commands"
+    url: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+  date: 2026-12-11
