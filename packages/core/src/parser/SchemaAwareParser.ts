@@ -1221,27 +1221,24 @@ export class SchemaAwareParser {
     let currentVirtualRoot: ConfigNode | null = null;
 
     // A bare EOS serving command belongs to the adjacent interface.
-    // A final, adjacent port state can share the interface. Keep larger
+    // A final run of adjacent port states shares the interface. Keep mixed
     // bodies intact for masking when callers copy only the serving header.
     const last = nodes.at(-1);
     const port = nodes.at(-2);
-    const state = last?.children[0];
     if (
       this.vendor.id === 'arista-eos' && last && !last.indent &&
       /^ntp serve$/i.test(last.id) && port && !port.indent && /^interface /i.test(port.id) &&
       port.loc.endLine + 1 === last.loc.startLine &&
-      (!state || (last.children.length === 1 && state.type === 'command' && !state.indent &&
-        !state.children.length && !state.block && state.loc.startLine === last.loc.endLine + 1 &&
-        /^(?:no )?shutdown$/i.test(state.id)))
+      last.children.every((state, index) => state.type === 'command' && !state.indent &&
+        !state.children.length && !state.block && state.loc.startLine === last.loc.endLine + index + 1 &&
+        /^(?:no )?shutdown$/i.test(state.id))
     ) {
       last.type = 'command';
       last.placedBy = 'schema';
       delete last.blockDepth;
       port.children.push(last);
-      if (state) {
-        last.children = [];
-        port.children.push(state);
-      }
+      for (const state of last.children) port.children.push(state);
+      last.children = [];
       nodes.pop();
     }
 
@@ -1275,7 +1272,7 @@ export class SchemaAwareParser {
       // Promote only complete runs of known global commands. An ambiguous body
       // stays attached so a copied header retains all masking evidence.
       if (node.indent || !node.children.length) continue;
-      const boundary = (this.vendor.id === 'aruba-wlc' && /^ntp server /i.test(node.id) && isValidIPv4(node.id.slice(11))) ||
+      const boundary = (this.vendor.id === 'aruba-wlc' && /^ntp server /i.test(node.id) && isValidIPv4(node.id.slice(11).replace(/ iburst$/i, ''))) ||
         (this.vendor.id === 'huawei-vrp' && /^(?:dhcp enable|vlan batch(?: \d+(?: to \d+)?)+)$/i.test(node.id)) ||
         (this.vendor.id === 'cisco-ios' && isIosNameBoundary(node.id)) ||
         this.vendor.id === 'arista-eos' &&
