@@ -368,7 +368,7 @@
     "behaviour": "c4ae9a59a3284f944a3920b5e41b2cdeb1d6eccf6aebbcdc289ac8d345ad2b74"
   },
   "CISCO-MGMT-004": {
-    "source": "0235a842ab31c761bedc953b259ec383ec190f11bffea67294789a8f7219bae4",
+    "source": "e78913fcff1793e4499d47a21a50a461e9981bc84dd0ba5f660cf4d781904203",
     "behaviour": "18381b216df28b8c69e20efdbb6bd7e69e5e11916b17a365bdcb2e876f68f82c"
   },
   "CISCO-MGMT-008": {
@@ -616,7 +616,7 @@
     "behaviour": "2ef77397fc5e9388a8311f9a9bac59d2571b5e4cbacec6cdd33c4c66c5c23c91"
   },
   "HUAWEI-LOG-002": {
-    "source": "43472a27f4c2e484097fc17412a6779df6d0379947bfbf95196b49bd78b5a860",
+    "source": "65e751a1c911cf785b8eaa2fd11aca13ed6a9b2aacd0a00aefa276bc39db5aee",
     "behaviour": "130848e7719a606e3fb474feea3ed046e24435cc6ddc0adf775912ed4af2fa9b"
   },
   "HUAWEI-NTP-001": {
@@ -644,7 +644,7 @@
     "behaviour": "cbf4d5fbebc5bb182248c762e625a56a9316eea27937b0638918f8a3ab1dfbcd"
   },
   "HUAWEI-SYS-002": {
-    "source": "cfcd11edc7ed51cc02fbd6bc48dc1be9d34f17c99a544b2e91749a8a91a10376",
+    "source": "f5545bba67b440e7dd25ee65946d1ebaf8a201bf5340afc32ea43ea54fc8b080",
     "behaviour": "59b8afeb547f5ca329ed492ddd2ca1ff2d60d8416116f370e8df7fa401a22450"
   },
   "HUAWEI-SYS-003": {
@@ -652,7 +652,7 @@
     "behaviour": "05cb61b2319eaed54a2895ff3748f9a9c6e13b181ed9f070d34c291480f17dfd"
   },
   "HUAWEI-SYS-004": {
-    "source": "a3f8ef060a7103b9b6275fad71eae0a7b4de5b0707ade4c7f518c2e2ec5532df",
+    "source": "68894c6d4a9cc2dc48011d2496642e205d36bfa199d93d3c5f6f1b5be96993f5",
     "behaviour": "27e582cb023703097840c2a37ea6b3c877e8f1fc8c2932ed264464f3b1681094"
   },
   "HUAWEI-SYS-005": {
@@ -964,7 +964,7 @@
     "behaviour": "925659c4394f428492992acf6f31ec3ca211925e44cfb9d1b0891477ac654300"
   },
   "NET-SVC-002": {
-    "source": "a9c413ddf6e3cfd55e192f5bd49a1418c7c504afc5bc352c6fca0f60feb1dddf",
+    "source": "9d757f12e3884d91f8a4541658c119be782dc289f3a99db042834e79eeda49c1",
     "behaviour": "003347d8f9c8e178319c16cac57de1dad0405e018bebb795c9c4d28e213d1719"
   },
   "NET-SVC-005": {
