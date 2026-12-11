@@ -1,1 +1,11 @@
 title: "DNS servers must be configured"
+checks: |
+  Warns on `deviceconfig` unless `system` contains `dns-setting` with a nonempty `servers` block. Any child of `servers` counts. A DNS proxy alone can therefore trigger a warning. Panorama templates and template stacks are skipped.
+why: |
+  The firewall resolves names for address objects and management services. If the configuration uses a DNS proxy, check how that proxy forwards requests before adding a server to the device settings.
+sources:
+  - title: "Palo Alto Networks, Global Services Settings"
+    url: https://docs.paloaltonetworks.com/ngfw/help/12-1/device/device-setup-services/global-services-settings
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/help/12-1/device/device-setup-services/global-services-settings
+  date: 2026-12-11

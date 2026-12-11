@@ -1,1 +1,11 @@
 title: "NTP must be configured for time synchronization"
+checks: |
+  Warns on `deviceconfig` if `system` or `ntp-servers` is absent or the server block has no children. A single child is enough to pass. The check skips Panorama templates and template stacks. It cannot tell whether a time source responds.
+why: |
+  The firewall relies on its clock when it evaluates the expiry date of a device certificate. A clock that runs ahead can make a valid certificate appear expired.
+sources:
+  - title: "Palo Alto Networks, Install or Restore a Device Certificate"
+    url: https://docs.paloaltonetworks.com/ngfw/administration/certificate-management/certificate-deployment/install-device-certificate
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/administration/certificate-management/certificate-deployment/install-device-certificate
+  date: 2026-12-11
