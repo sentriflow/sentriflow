@@ -1,1 +1,11 @@
 title: "HA should have link or path monitoring configured"
+checks: |
+  Checks enabled HA with a `group`. Warns on the HA section unless the group has link or path monitoring with `enabled yes`. Link monitoring needs a link group that has an `interface` and is not explicitly disabled. Path monitoring needs at least one nonempty child under `path-group`. The check does not test reachability.
+why: |
+  A firewall can remain healthy while its uplink or a route beyond it fails. Monitoring lets the pair use those failures when deciding whether to transfer traffic to the peer.
+sources:
+  - title: "Palo Alto Networks, Define HA Failover Conditions"
+    url: https://docs.paloaltonetworks.com/ngfw/administration/high-availability/set-up-activepassive-ha/define-ha-failover-conditions
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/administration/high-availability/set-up-activepassive-ha/define-ha-failover-conditions
+  date: 2026-12-11

@@ -1,1 +1,11 @@
 title: "Zone protection profiles should have reconnaissance protection"
+checks: |
+  Warns at a zone protection profile if no `scan` entry remains after excluding `white-list` and entries whose action is `allow`. An omitted action counts as active. The rule does not validate scan IDs or check whether the profile is applied.
+why: |
+  Reconnaissance controls can reveal attempts to discover hosts or services across a zone. Review which scan patterns the profile handles and how it responds to each one.
+sources:
+  - title: "Palo Alto Networks, Zone Defense"
+    url: https://docs.paloaltonetworks.com/ngfw/administration/zone-protection-and-dos-protection/zone-defense
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/administration/zone-protection-and-dos-protection/zone-defense
+  date: 2026-12-11

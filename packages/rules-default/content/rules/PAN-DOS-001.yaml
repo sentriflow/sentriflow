@@ -1,1 +1,11 @@
 title: "Zone protection profiles should have flood protection enabled"
+checks: |
+  Warns at a zone protection profile with `flood tcp-syn enable no`. A missing or unrecognised value produces an informational finding. An explicit `yes` passes. It does not check other flood types, thresholds or zone assignments.
+why: |
+  A burst of new TCP connections can consume resources across a zone. Check the profile on the receiving zone and compare its thresholds with normal connection rates.
+sources:
+  - title: "Palo Alto Networks, Zone Defense"
+    url: https://docs.paloaltonetworks.com/ngfw/administration/zone-protection-and-dos-protection/zone-defense
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/administration/zone-protection-and-dos-protection/zone-defense
+  date: 2026-12-11

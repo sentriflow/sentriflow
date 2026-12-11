@@ -24,6 +24,7 @@ Built with the SentriFlow engine and built-in rules 0.21.0.
 
 ### Added
 
+- VyOS and EdgeOS checks for visible PPPoE passwords (`VYOS-SEC-002`) and dynamic DNS credentials (`VYOS-SEC-003`). Findings point to the password setting and redact its value.
 - **SentriFlow: Explain Vendor Detection** shows the vendor evidence and any comparable alternative in the SentriFlow output. Open it from the Command Palette or the vendor status tooltip. It shows a manual override when one applies.
 
 ## [0.10.0] - 2026-12-07

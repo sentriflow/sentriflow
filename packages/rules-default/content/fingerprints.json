@@ -619,6 +619,14 @@
     "source": "dbb9160551848de8c50a88d91380c92674cd9f0ba18339a68033adb70c2aed5e",
     "behaviour": "4f5f3b85b6da1664c763d62ad1a34fc72a15c52b845abfd1141bd3e8036359a8"
   },
+  "CUM-CMD-001": {
+    "source": "f511137bdb8477a0ed08c2c28edd3aac24ccd952fa618565fd620df58e35bb57",
+    "behaviour": "f88ee940d54774b3ad0c7675420d89e0941a8d8ac35f00592dd72277271c4e49"
+  },
+  "CUM-CMD-002": {
+    "source": "aa7dd0cdb399f623b0b73955d6c97dcdc2d17416657a3dc33086d5f6865ba68f",
+    "behaviour": "66bb1008d350171d9ca134a791b727f8b455ad2d365057a70ca9dd74341f2e39"
+  },
   "CUM-DATA-001": {
     "source": "ce421b5757b4d075bc22899dbbfa05e5cb52047dcffbec9d116b585b27837df7",
     "behaviour": "ae458112f76bd75fe8a275b20b06b2891b2aa0fbf5fc1f11fb4dbf4ac12884ba"
@@ -1499,9 +1507,37 @@
     "source": "62bf434954159f1870a173cbc74f89330a1862cd9a854404eac5e890f0045afb",
     "behaviour": "eeec30e49dd023ff5e17c57f58eade83a8c6fd81ab270cf9e1f6abb48b2035fc"
   },
+  "PAN-DEC-001": {
+    "source": "de0c78805906c0f00930c8117a50b158a00c4a87ed4f149536e669db5b20ab7f",
+    "behaviour": "d2b01bd0379f4d9d48e457803564c22dbad98365ce26375306dbe4c7476acc90"
+  },
+  "PAN-DEC-002": {
+    "source": "bb61cb380047ca9ef806f10ad8c8d9387b852ed1562b34f258c7894face6be95",
+    "behaviour": "51c27ede66cb9c4f2b7b131976fd91d139dccf496994dc40b43e03c0ebef3d48"
+  },
+  "PAN-DOS-001": {
+    "source": "a7dd8489d6bb6ac0454718893f84ee4321fed6bbc619cdd48d7f748ed6de9f1d",
+    "behaviour": "793d9e3afd136f5c31e09b65d9753a86abe04c9a48541dce63406f08b8072cff"
+  },
+  "PAN-DOS-002": {
+    "source": "c3c5b84748f92827454e69bbbf0b8e041e6c72fdd4ecc0a91f4f17739b07bfd1",
+    "behaviour": "2ed61e075a012711a55d629718e4c7a2eb142e6c7dd3f353e829d1f9ffc841d8"
+  },
   "PAN-HA-001": {
     "source": "fc0e88c76335007f62a412063cb1403b88ca61738eafe24ebfe0d9696d6e1c03",
     "behaviour": "c9da53b4949ea356fb57cf294485669fdf6d41e250e6657df6606e2dcad206c1"
+  },
+  "PAN-HA-002": {
+    "source": "7cf3441c5cb7f063605a93e58881330b0a862ec4419e429a0291abf7d89c4be6",
+    "behaviour": "9b8bd284e6303a201c1316efa49fd07a364b6b2e3cd5c8132b666b7e72bd1927"
+  },
+  "PAN-HA-003": {
+    "source": "d52441d9c12f0c45c073b3df918ed0d23367ab7a08448afa356247f8b273d24b",
+    "behaviour": "667445024b4e30f0f900ac30db4c72661129f7e0c20f0101543cc2e3b1326176"
+  },
+  "PAN-LOG-001": {
+    "source": "96a5790b109bb731e3939b4857502e58a9def8bf93ddef08595aed07676e5d27",
+    "behaviour": "c76a75577ff1c7d400cd963024858a4778ac97a6c3613be716c1afcc2dcb2670"
   },
   "PAN-MGMT-001": {
     "source": "92175c13963578afdfb64364067a30b3238b563c72dea066f9a20dac414bf542",
@@ -1511,9 +1547,49 @@
     "source": "33b26d480c3c3f6bbb93a6f3226a1953c0305a93bf6a73af5296f28f8ee0c6f6",
     "behaviour": "ae7eab6d9f22b091727c3e169f6c4e24ed19a617449044915f5cf4a9bbc6a5cc"
   },
+  "PAN-MGMT-003": {
+    "source": "0444240027910b3f332ce758a92acf7237bcb7a3128b2420b74e135d13d48a34",
+    "behaviour": "32c4b3abac284050f3ddaac1868261551be4b072694404ad86f6b3cb1f9d03c7"
+  },
   "PAN-MGMT-004": {
     "source": "1f744edc9d363c28c0cea8a738eab983a5ee5f17780cd0297885a18325366c1a",
     "behaviour": "5dadda3a4685304c78849abe2f628683d3b50b0be0dd7966e9bd8877a11ceb42"
+  },
+  "PAN-NAT-001": {
+    "source": "381e209be996192015367a6ab3a44e1222cb4cd5164b6fcfb0a0d81d6821f5a6",
+    "behaviour": "6fb1ae66737dac293dce49fb5be8c1962a84b2cf1b62780e65afc8ede0cd7e78"
+  },
+  "PAN-NET-001": {
+    "source": "d9864e640e856e1c9ff67cf9ef56b5de8b6eeb19c33b3df7c42151526cf8f86a",
+    "behaviour": "d00f9e987abd8b4ebf4cc4d8e4cc9ac361800df6c42975c0252115ec2ec42a7d"
+  },
+  "PAN-PROF-001": {
+    "source": "c34f92af2fe61a3c67d80f708b2bdead75ad65e7c4e45ece3764304484cbc40b",
+    "behaviour": "875e2868175da8b6bfaffac3eb9cc9bb5740a448eef095c4e9d541026b0d1b87"
+  },
+  "PAN-PROF-002": {
+    "source": "0cae6a61c8864600a74e64201f67c64e1777cdf75623626e4da9d2ab6a803577",
+    "behaviour": "92322e3386bf3cd64133d0433e432d7d9d370822a63dc4fc6cb4a35420672865"
+  },
+  "PAN-PROF-003": {
+    "source": "65723e5057a45ab985d1698c74ecd4281b213db24d3da76ca2a5c2b8a6ede135",
+    "behaviour": "accac89d5b2617ade2d17450dee4fffd192160d354c1159211a87e8bbf8c33c9"
+  },
+  "PAN-PROF-004": {
+    "source": "d01cfacd6d92db89da711a8e70f429b38a1f4a2124e10d9df7345c40927e91d6",
+    "behaviour": "b3173b0e76660f6ead16b5fab9accde0301ca3740f63071a8fdf1ba93e6ec470"
+  },
+  "PAN-PROF-005": {
+    "source": "f638a5793b99ac598b9d8e5a8b964f8ccec285627846bc3c0730722d8918563a",
+    "behaviour": "5464fd6faa46068824eda2d6ed46b85f8ea6430e6f4b5c4f59c6c95afee1226c"
+  },
+  "PAN-PROF-006": {
+    "source": "d19b77e163b3a4b3df10c01f7b4799b26583f7dbf118bb864a6416480c26f70f",
+    "behaviour": "c5d2adc61bc89d2c5808b695f88b6349ac8e2d5b49da1505d1223cc839468c91"
+  },
+  "PAN-SEC-001": {
+    "source": "15b76fced4936d2c76591476d647c5facca41e6c52257fad63d539ef9c8d3de3",
+    "behaviour": "4f73f73c720225b2a47f163ed961dc5ad339b22da1cb3eabe0e1575cab967812"
   },
   "PAN-SEC-002": {
     "source": "ae4f0c628c21bae1b0db0a0289206fd1ebb0ad0ffa5323802208e1ccd5dd9e0d",
@@ -1527,9 +1603,45 @@
     "source": "210bf5faf7c3e023f46f46826a966060e50b4b617a475efe531c0b9ff6a7b705",
     "behaviour": "d8a101f0c58a69b6350c5b61aca8685947d399ce2bd0f16dc04b23ec56e351bd"
   },
+  "PAN-SEC-005": {
+    "source": "04667301f2c6f788f319f3cc84485ace84b36ec60b2ea32546854836316bc35c",
+    "behaviour": "c75d4d2c12e50ac43bc32b14f3c03a6c817a01f89d1d8de12de0f09aa664d0eb"
+  },
+  "PAN-SYS-001": {
+    "source": "ca8968ac5696bc0d32f0ac305b85262341063a9d5515ef70b3847dabbf51c283",
+    "behaviour": "98c194cad2e24bed1448a555b76997f977e403674e436c4271f8d9a932169c23"
+  },
+  "PAN-SYS-002": {
+    "source": "1d473d057440f04c8974a9123bdea6cfc1f48c040e2c80caeca5990cf173e9e5",
+    "behaviour": "16cdce9ccd6459e8948f1887b7c56a84eb8921815f027dfc05bc2c885a6ded6b"
+  },
+  "PAN-SYS-003": {
+    "source": "5535958211ff7f3b4dbbc8504087bb40ad0f79a681ed46d09b68447a85a06fd5",
+    "behaviour": "292bcfc9523fc75906691d841abd9e5c0dbaf138662fc9aa2cf1b0b2af9e3055"
+  },
+  "PAN-SYS-004": {
+    "source": "791343b5d254848e839ff5079923d11657e0f69f7a16b5acebb0f728a1db0edf",
+    "behaviour": "7b98e5ff4fe7dcd5de7fe755f8d6d1aeff797f5cb313d0419ba21ee82ea53e4a"
+  },
+  "PAN-SYS-005": {
+    "source": "4960913552d75876843589513c8e23c45a7207917138d7e6575ecb1fabce2c9f",
+    "behaviour": "4bc9aa20f07490857faf38441f0e3d1379f5bcead7c04cd3349cd64fce8d7768"
+  },
+  "PAN-UID-001": {
+    "source": "92855371c79d1ce5f96863174decab8e8533e66fb8995f18278871c3826ba2df",
+    "behaviour": "35ac900e40d3c29f92d8061eeb3e19cdf3a2aba6691a530474ad4d789a3f8c32"
+  },
   "PAN-UPD-001": {
     "source": "b4b7199f1fa7abd8e61ee9f4dc842e9213b2e455259cd60e760c479a9c1e8f31",
     "behaviour": "248083f06adef9556df9ccb107706868d89bf16728fff6bfee587672a5e9db13"
+  },
+  "PAN-VPN-001": {
+    "source": "7cbd40663fd9ea063bd7128e2d83c03a786ac738f764291ee312119e68c16ab4",
+    "behaviour": "0bb09b857916c8088c8ed9be7580fd9fd0f6fd9a551018a092ea7c9309327763"
+  },
+  "PAN-VPN-002": {
+    "source": "558a281fa4e902e7c2f19305baeab82a5a12aaa489fc74f1644cc5cb6569bc10",
+    "behaviour": "a4ded41166d1d8599d42bd6c3482a1335d534d8d3d73069fd8f21f5089b59c4a"
   },
   "PAN-ZONE-001": {
     "source": "bb76c655dd9744c74891d64664ee8c8911e52b72d5a150739391a0ca06c58a9f",
@@ -1542,6 +1654,14 @@
   "VYOS-NAT-002": {
     "source": "7a6cda9f63e023867d41b74380c91552f826949eca347b9c32fbcca0b05d9c12",
     "behaviour": "68b5bd3bdae0c987dd178413add300938faa254b8569b313a2f9c577453304d6"
+  },
+  "VYOS-SEC-002": {
+    "source": "81e352c918a9edfefb86f06cce0abf17a5ff17b2ca0de3f983a07a027a3cd17b",
+    "behaviour": "591d7efcf741736dcf64ca162c1216caf9c8a85f8836188bca3b14464c84f3ca"
+  },
+  "VYOS-SEC-003": {
+    "source": "cba6b9796d69a36a9a329ab3fc5e92fd2c381137a7a10cbc860f6213ca2637fc",
+    "behaviour": "2c0156bd0d1a8d87b55bcdd5f255e8bd735c7f538f3ca52dce91b8a8a7a3f6b0"
   },
   "VYOS-SNMP-001": {
     "source": "09a46ba321815f387c9a6f791ddc6c96bbe8d521f8379ad41348fc91a031d2d5",

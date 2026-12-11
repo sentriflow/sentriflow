@@ -1,1 +1,11 @@
 title: "HA should have backup links configured"
+checks: |
+  Checks an enabled `deviceconfig high-availability` section with a `group`. Warns on the HA section unless `interface ha1-backup` has a child or the group has `election-option heartbeat-backup yes`. It does not verify link health or require a backup data link.
+why: |
+  If HA1 fails, a healthy peer can appear to have stopped responding. A second path for heartbeats helps the pair distinguish that link failure from a peer failure.
+sources:
+  - title: "Palo Alto Networks, Configure Active/Passive HA"
+    url: https://docs.paloaltonetworks.com/ngfw/administration/high-availability/set-up-activepassive-ha/configure-activepassive-ha/configure-activepassive-ha-pan-os
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/administration/high-availability/set-up-activepassive-ha/configure-activepassive-ha/configure-activepassive-ha-pan-os
+  date: 2026-12-11
