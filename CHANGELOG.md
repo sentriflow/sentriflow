@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-11
+
+### Added
+
+- Rules can use `ConfigDocument.hasGlobalBoundary(node)` to verify global scope in flattened configurations.
+
 ### Fixed
 
+- Improve FortiGate DNS, NTP, HA and VPN checks and mask quoted ArubaOS-Switch credentials.
 - Custom password encryption keys in Arista EOS configuration are masked in findings and sanitised output.
 - Arista EOS rules report disabled remote logging, empty banners, missing storm control on default access ports, passwords without a declared SHA-512 type, and missing keys for OSPF and IS-IS authentication.
 

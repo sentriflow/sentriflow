@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-11
+
+### Fixed
+
+- Mask quoted ArubaOS-Switch credentials and preserve masking when configuration excerpts omit surrounding lines.
+- Improve rule results for flattened network configurations and FortiGate DNS, NTP, HA and VPN settings.
+
 ## [0.21.0] - 2026-12-10
 
 ### Added
