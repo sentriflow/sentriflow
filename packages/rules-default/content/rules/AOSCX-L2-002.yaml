@@ -2,18 +2,15 @@ title: "Non-trunk ports and LAG interfaces should be in a VLAN other than VLAN 1
 checks: |
   Reads each AOS-CX physical port (`interface 1/1/1`) and link aggregation group (LAG) interface (`interface lag 1`, with or without `multi-chassis`). It passes a LAG member port (one with a `lag <N>` line, whose VLAN is set on the LAG interface), a trunk (a line starting with `vlan trunk`), a port with a `shutdown` (or `disable`) line, and a routed port: one with `routing`, `ip address` or `ipv6 address` and no `no routing`.
 
-  A port with `vlan access` and a VLAN other than 1 passes. Every other port gets one of three findings. With `vlan access 1`, a `warning` says the port is on the default VLAN 1. With `no routing` and no `vlan access` line, a `warning` says the port has no VLAN assigned; HPE's AOS-CX 10.13 CLI guide for the 9300 says that the `no vlan access` form sets a port to VLAN 1 (p. 2181). With none of `routing`, `no routing` and `vlan access`, an `info` finding, marked absent, says the port is in its default mode, which the message gives as layer 2 on the 6300 and 6400 and routed on the 83xx, 9300 and 10000.
-
-  The 9300 guide disagrees with itself on that default. Its `routing` entry says routing is enabled on all interfaces by default (p. 736), while its `vlan access` and `vlan trunk allowed` entries say every interface is created as a non-routed (layer 2) interface (pp. 2180, 2185). The rule takes neither side. A physical port with no `no shutdown` line is judged, although the guide says interfaces are disabled when created (p. 763); for a LAG interface, the guide's LAG `shutdown` entry gives the default as up (pp. 919-920).
+  A `vlan access` value other than 1 passes. The rule warns on `vlan access 1` or `no routing` without an access VLAN. If there is no routing command or access VLAN, the rule returns an `info` finding marked absent. The message discusses model defaults, but the check does not determine the switch model or whether the link is up.
+why: |
+  An access port places connected equipment on the assigned VLAN. Check that the port belongs to the intended network before connecting a device. This rule treats VLAN 1 as a reason for review. HPE’s configuration procedure does not require a different number.
 sources:
-  - title: "AOS-CX 10.13 CLI Guide (9300): vlan access, pp. 2180-2181"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
-  - title: "AOS-CX 10.13 CLI Guide (9300): routing, pp. 736-737"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
-  - title: "AOS-CX 10.13 CLI Guide (9300): vlan trunk allowed, pp. 2184-2185"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
-  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown, pp. 762-763"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
-  - title: "AOS-CX 10.13 CLI Guide (9300): shutdown (LAG), pp. 919-920"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "HPE AOS-CX 10.13, Assigning a VLAN ID to an access interface"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/HTML/l2_bridging_6300-6400/Content/Chp_vlans/asi-vla-id-acc-int.htm
+  - title: "HPE AOS-CX 10.13, VLAN scenario"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/HTML/l2_bridging_8400/Content/Chp_vlans/vla-sce.htm
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/HTML/l2_bridging_6300-6400/Content/Chp_vlans/asi-vla-id-acc-int.htm
+  date: 2026-12-11
 topic: default-vlan
