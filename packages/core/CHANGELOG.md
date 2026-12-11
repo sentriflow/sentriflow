@@ -7,12 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-11
+
 ### Added
 
 - Add `ConfigDocument.hasGlobalBoundary(node)` for rules that require definite global placement after one-line settings.
 
 ### Fixed
 
+- Mask quoted ArubaOS-Switch credentials and preserve masking when configuration excerpts omit surrounding lines.
 - Group a final flat sequence of `shutdown` and `no shutdown` commands with the adjacent EOS interface and bare `ntp serve`. Recognise `no ip routing` and `undo stelnet server enable` in supported global command sequences.
 - Keep flat hostnames global after Aruba WLC IPv4 NTP servers with or without `iburst`. Recognise mixed global device names and `ip routing` on IOS and EOS or `stelnet server enable` on VRP after supported one-line commands.
 - Keep flat IOS hostnames at global scope after complete SNMP views and IPv4 prefix-list entries. Preserve masking across edits and filtered copies.
