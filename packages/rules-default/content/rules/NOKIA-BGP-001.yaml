@@ -1,2 +1,14 @@
-title: "BGP should have router-id configured"
+title: "Set a router ID for BGP"
+checks: |
+  Checks a BGP instance directly under a router or VPRN, or in a top-level snippet. An explicitly disabled instance passes. Otherwise the rule looks for a router ID in the instance, then its parent. For VPRN BGP it also checks the base router. A missing ID gets a `warning` at the BGP header. The check does not calculate a router ID from an interface or test uniqueness.
+why: |
+  BGP peers use a router ID to identify a speaker. Choosing the ID explicitly makes it possible to keep that identity stable when addressing changes. Nokia supports setting it for the BGP instance as well as for the router.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp router-id"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43918
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router router-id"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43051
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43918
+  date: 2026-12-11
 topic: bgp-router-id

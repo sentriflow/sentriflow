@@ -1,1 +1,15 @@
-title: "Management access filters should be configured"
+title: "Restrict access to the management plane"
+checks: |
+  Checks each `system security` block for `management-access-filter` and an IPv4, IPv6 or MAC filter directly below it. At least one filter must be enabled and contain an entry or a recognised drop, deny or reject default. With no explicit state the rule treats a management filter as enabled. Without a match it gives a `warning` at the management filter, or at security if the block is missing. It does not evaluate an entry’s match criteria or action.
+why: |
+  Management access filters can constrain which traffic reaches administrative services. Their default action matters when a request matches no entry. Check the permitted management sources and avoid cutting off the administrator’s own access.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security management-access-filter ip-filter admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65496
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security management-access-filter ip-filter default-action"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65497
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security management-access-filter ip-filter entry"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65500
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65496
+  date: 2026-12-11

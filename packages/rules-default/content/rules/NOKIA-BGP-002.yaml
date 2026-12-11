@@ -1,1 +1,11 @@
-title: "BGP should be explicitly enabled"
+title: "Review the administrative state of BGP"
+checks: |
+  Checks each BGP instance directly under a router or VPRN and accepts an isolated instance. An explicit `admin-state disable` or classic `shutdown` receives an `info` finding at the BGP header. An explicit enable passes. So does an instance with no state, which the rule treats as enabled. No BGP instance means no finding.
+why: |
+  An administratively disabled BGP instance cannot establish the sessions assigned to it. Check whether the shutdown was deliberate before enabling it. Nokia gives BGP an enabled administrative state by default in MD-CLI.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43895
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43895
+  date: 2026-12-11

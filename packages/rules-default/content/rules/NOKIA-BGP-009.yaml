@@ -1,2 +1,16 @@
-title: "External BGP neighbours should have prefix limits"
+title: "Set prefix limits for external BGP neighbours"
+checks: |
+  Checks enabled external peers under router or VPRN BGP. A neighbour’s or group’s type decides peer classification when specified. Otherwise the peer and local AS numbers must both be known and different. Disabled neighbours and groups are skipped. Without a `prefix-limit` at the neighbour or group, the neighbour gets a `warning`. When the rule has no group for the neighbour, it also accepts an instance-level setting. It does not check the maximum, address family or action.
+
+  The rule compares AS numbers as written. An explicit `type no-type` prevents that comparison. For MD-CLI group references, the rule compares only the first word of the name and ignores case. Two groups that differ only by case or share the same first word can therefore be confused.
+why: |
+  Nokia applies a prefix limit to an address family. A limit can protect the router if a peer sends unexpectedly many routes. A log-only setting changes which action is taken, so review the limit and its action together.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp group prefix-limit maximum"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44555
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp group prefix-limit log-only"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44556
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44555
+  date: 2026-12-11
 topic: bgp-maximum-prefix

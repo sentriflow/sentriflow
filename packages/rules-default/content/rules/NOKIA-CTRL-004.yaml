@@ -1,1 +1,13 @@
-title: "RSVP interfaces should use authentication"
+title: "Check authentication on active RSVP interfaces"
+checks: |
+  Checks enabled `rsvp` blocks and assumes an omitted instance state is disabled. It skips the system interface and explicitly disabled interfaces. Any other direct interface gets a `warning` unless a key, keychain or message-digest key command appears directly under that interface. A key on another interface does not count. The rule does not evaluate the selected algorithm or remote configuration.
+why: |
+  RSVP uses signalling to reserve resources along a path. Nokia provides authentication keys and keychains for an RSVP interface. Check that adjacent routers are configured to authenticate the messages they exchange.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router rsvp interface authentication-key"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d48205
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router rsvp interface authentication-keychain"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d48204
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d48205
+  date: 2026-12-11

@@ -1,1 +1,13 @@
-title: "GRT leaking should be controlled by an export policy"
+title: "Review policy for exports to the global routing table"
+checks: |
+  Checks a VPRN directly under `service`. It takes the first `grt-leaking` found below the service and looks within it for `export-grt`. With no match it gives an `info` finding at the leaking block. If no leaking block exists, it passes. An empty export context can also pass. The rule does not verify the policy name, direction of other route exchanges or the routes that are actually exported.
+why: |
+  Exporting selected routes can connect a customer routing instance to the global routing table. Nokia provides a policy reference under `export-grt`. Confirm what the policy permits so the exchange stays within the intended set of prefixes.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, service vprn grt-leaking export-grt"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d59131
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, service vprn grt-leaking export-grt policy-name"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d59132
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d59131
+  date: 2026-12-11

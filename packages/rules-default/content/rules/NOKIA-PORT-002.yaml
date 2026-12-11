@@ -1,1 +1,11 @@
-title: "Physical ports should have admin-state explicitly configured"
+title: "Set the administrative state of a physical port explicitly"
+checks: |
+  Checks physical port definitions. A recognised direct state, either enabled or disabled, passes. The rule reports an `info` finding at the port header when there is no explicit state. Port references and names outside the supported physical-port formats are skipped. It does not check carrier or forwarding state.
+why: |
+  An explicit state records whether a port is intended for use, including when it has been left out of service. This gives the operator something to compare with its observed link state.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, port admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/port-port_0.html#d39747
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/port-port_0.html#d39747
+  date: 2026-12-11

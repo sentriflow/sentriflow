@@ -1,2 +1,18 @@
-title: "Telnet should be disabled"
+title: "Disable unneeded Telnet servers"
+checks: |
+  Looks for a direct `telnet-server` or `telnet6-server` in each matching `security` block. A bare command or the MD-CLI value `true` gives a `warning` at the security header. A value of `false`, a classic `no` form or an omitted command alone passes. A later disable does not cancel a matching enable.
+why: |
+  Telnet does not encrypt the management session. Use an encrypted management channel where possible and review both IPv4 and IPv6 listeners. SR OS has separate settings for the two Telnet servers.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security telnet-server"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d64874
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security telnet6-server"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d64875
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security ssh server-admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65772
+  - title: "RFC 3871, section 2.12.8, authentication without plaintext passwords"
+    url: https://www.rfc-editor.org/rfc/rfc3871
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d64874
+  date: 2026-12-11
 topic: telnet

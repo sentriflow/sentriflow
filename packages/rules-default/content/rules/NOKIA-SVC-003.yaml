@@ -1,1 +1,11 @@
-title: "Services should have admin-state enabled"
+title: "Review the administrative state of VPLS services"
+checks: |
+  Checks VPLS service definitions and accepts a top-level VPLS snippet. A recognised enable passes. A disabled or omitted state gives an `info` finding at the VPLS header. VPLS references in other contexts are skipped. This rule does not check other service types or their operational state.
+why: |
+  Nokia defaults a VPLS service to disabled in MD-CLI. An intended customer service can stay unavailable until it is enabled. A service staged for later use can intentionally remain disabled.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, service vpls admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d53388
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d53388
+  date: 2026-12-11

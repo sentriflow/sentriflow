@@ -1,3 +1,15 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "LDP sessions should use authentication"
+title: "Review authentication for LDP sessions"
+checks: |
+  Checks `ldp` blocks with a direct `interface-parameters` or `targeted-session` child. It skips a disabled instance and assumes an omitted state is enabled. If no `authentication-key`, `authentication-keychain`, `auth-keychain` or `message-digest-key` appears anywhere below the instance, it reports a `warning` at LDP. One match can cover the check even when other peers have no key.
+why: |
+  LDP uses TCP sessions to exchange label information. In SR OS a keychain can be selected for the session parameters or for a particular peer transport address. Check which peer will actually use each keychain.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router ldp tcp-session-parameters authentication-keychain"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d46011
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router ldp tcp-session-parameters peer-transport authentication-keychain"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d46015
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router ldp admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d45927
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d46011
+  date: 2026-12-11

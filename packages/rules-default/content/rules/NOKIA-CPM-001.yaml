@@ -1,1 +1,15 @@
-title: "A CPM filter should be configured and enabled"
+title: "Check for an enabled control processor filter"
+checks: |
+  Under each `system security` block, looks for a direct `cpm-filter`. A missing block gives a `warning` at security. Otherwise at least one direct `ip-filter`, `ipv6-filter` or `mac-filter` must be enabled and contain an `entry` or a recognised drop, deny or reject default within it. With none, the warning points to `cpm-filter`. An omitted filter state counts as disabled. The check does not evaluate entry actions.
+why: |
+  A control processor filter governs traffic delivered to the router’s control plane. An IPv4 CPM filter starts disabled in MD-CLI. Review the family, entries and administrative state together before relying on its protection.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security cpm-filter ip-filter admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65331
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security cpm-filter ip-filter entry"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65332
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security cpm-filter default-action"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65327
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65331
+  date: 2026-12-11

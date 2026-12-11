@@ -1,1 +1,13 @@
-title: "VPRN services should have customer ID configured"
+title: "Assign a customer to a VPRN service"
+checks: |
+  Looks at each selected VPRN node for a customer in the classic header or in a `customer` child. Missing both gives a `warning` on the VPRN. The rule does not verify that the parent is `service`, look up the referenced customer or check whether that customer is the intended one.
+why: |
+  SR OS records a customer alongside the VPRN service. An explicit assignment gives operators a way to connect a routing service to its owner when reviewing changes or investigating faults.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, service vprn customer"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d55264
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, service customer description"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d49009
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d55264
+  date: 2026-12-11

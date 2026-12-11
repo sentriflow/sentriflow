@@ -1,1 +1,15 @@
-title: "NTP should be enabled with a time server"
+title: "Enable NTP and configure a time server"
+checks: |
+  Checks the whole configuration for `system time ntp`, combining repeated blocks. With no NTP block it only warns on a file with a system name or local-user marker under `system security` (`user-params` or a named `user`). A port-only excerpt or an editor selection does not receive that missing-block warning. SNTP is not counted as NTP. It starts with NTP disabled and applies recognised state commands in order. A final disabled state or an enabled configuration without any direct `server` child gives a warning at the first NTP block. An NTP `peer` alone does not meet the server check. The rule does not test reachability, agreement or authentication.
+why: |
+  A consistent clock helps operators compare events from multiple routers. Nokia’s NTP process is disabled by default in MD-CLI. An administrative enable and an intended external time source are both worth checking when device timestamps disagree.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system time ntp admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d66182
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system time ntp server router-instance"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d66189
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system time ntp peer"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d66197
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d66182
+  date: 2026-12-11

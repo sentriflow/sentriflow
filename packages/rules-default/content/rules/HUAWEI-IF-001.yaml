@@ -5,6 +5,8 @@ checks: |
   A physical interface without an `undo shutdown` line passes with the message "Interface is shutdown, description optional." Neither Huawei's Security Hardening Guide for S series switches (Issue 24) nor Huawei's four V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) say whether a port starts out shut down, and Huawei's own configuration files show ports in use with no `undo shutdown` line: in an example of intra-VLAN (virtual LAN) communication, the trunk and access ports of all four switches (Ethernet Switching, pp. 233-234), and the access port in VLAN 10 of a basic switch configuration example (Basic Configuration, p. 185). The rule passes each of those ports without judging it.
 
   The Ethernet Switching guide documents an interface `description` only for a VLANIF (virtual LAN interface), in that interface's view (p. 215), and the interface settings page of the Web-based Configuration Guide has a Description field for a port (p. 164). Neither gives a reason to describe a port.
+why: |
+  The physical port name identifies local hardware. An operator-assigned label can also identify the circuit connected to it. RFC 2863 gives the example of recording a carrier’s circuit number on a WAN interface, information an operator can use when reporting a fault.
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): configuring inter-VLAN communication, p. 215"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
@@ -14,4 +16,9 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
   - title: "Huawei S5700 and S6700 Web-based Configuration Guide (V200R024C10): customised service interface settings, pp. 160-164"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100457606
+  - title: "RFC 2863, section 6, ifAlias"
+    url: https://www.rfc-editor.org/rfc/rfc2863
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc2863
+  date: 2026-12-11
 topic: interface-description

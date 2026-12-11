@@ -1,3 +1,13 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "VPRNs should have a route-distinguisher and a vrf-target"
+title: "Review VPN route identifiers and exchange settings"
+checks: |
+  Checks each VPRN directly under `service`. It searches its full subtree for `route-distinguisher` and at least one of `vrf-target`, `vrf-import` or `vrf-export`. Missing either requirement gives one `warning` at the VPRN. Both commands can satisfy the check even if they are in different subcontexts. It does not compare actual route targets or evaluate a routing policy.
+why: |
+  A route distinguisher lets VPN routes with overlapping addresses be represented distinctly. Route targets and import or export policies determine which routes a VPN exchanges. Inspect both parts of the intended service before concluding that its routes are isolated.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, service vprn bgp-ipvpn mpls route-distinguisher"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d56579
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, service vprn bgp-ipvpn mpls vrf-target community"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d56584
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d56579
+  date: 2026-12-11

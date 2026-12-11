@@ -1,1 +1,11 @@
-title: "SNMP should be enabled with proper configuration"
+title: "Review the administrative state of the SNMP agent"
+checks: |
+  Reads matching `snmp` nodes but skips those directly under `security`, `user` or `vprn`. An explicit disabled state gets a `warning` at the SNMP header. A block with an enabled or omitted state passes. The rule does not require an SNMP block to exist or test the SNMP version, access permissions or availability to a manager.
+why: |
+  A monitoring system that polls through SNMP depends on an available agent. The management-interface agent is enabled by default in Nokia’s MD-CLI. Sites using another management mechanism may deliberately disable it.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system management-interface snmp admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d64450
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d64450
+  date: 2026-12-11

@@ -1,2 +1,14 @@
-title: "BFD should be enabled for BGP"
+title: "Review BFD for BGP sessions"
+checks: |
+  Checks enabled BGP instances directly below a router or VPRN and assumes an omitted state is enabled. It reports an `info` finding at the BGP header unless the subtree contains `bfd-enable` or a `bfd-liveness` command that does not end in `false`. One match anywhere passes the instance, including a setting on a single neighbour. It does not inspect interface BFD settings.
+why: |
+  Bidirectional Forwarding Detection can detect a failed forwarding path and notify BGP. Nokia says session use also depends on BFD at the associated IP interfaces. Verify both the neighbour and interface settings before relying on faster detection.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp bfd-liveness"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43925
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp group bfd-liveness"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44356
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43925
+  date: 2026-12-11
 topic: bfd

@@ -1,1 +1,13 @@
-title: "Event control should be configured (classic `event-control`, MD-CLI `log-events`)"
+title: "Review event controls in the logging configuration"
+checks: |
+  Looks at each nonempty `log` block for a direct `event-control` in Classic CLI or `log-events` in MD-CLI. A missing match gives an `info` finding at the log header. It does not verify an individual event’s generation, severity or suppression settings. An absent or empty block does not trigger the check.
+why: |
+  SR OS lets operators select whether particular events generate log records. Review event controls when an expected event is missing or an overly frequent event obscures more useful messages.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, log log-events"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/log-log_0.html#d35810
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, log log-events security event generate"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/log-log_0.html#d36562
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/log-log_0.html#d35810
+  date: 2026-12-11

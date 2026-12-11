@@ -1,1 +1,15 @@
-title: "Secrets must be saved hashed (hash, hash2 or custom), not in clear text (Nokia SR OS)"
+title: "Check how configuration secrets are stored"
+checks: |
+  Scans recognised key and secret settings in the configuration. It reports an `error` on `write-algorithm cleartext` and on a recognised secret with no accepted storage marker. It handles authentication keys, shared secrets, selected keychain and NTP entries, and MACsec key values. Classic output can place the marker after the value. MD-CLI can include it inside the quotes. Findings for unmarked values mask the value.
+
+  The rule accepts `hash`, `hash2`, `hash3` and `custom` markers and skips recognised placeholders. User login passwords and SNMP community strings are outside this check. A pass does not verify the cryptography, key strength or support for a marker on a particular release.
+why: |
+  Saved configurations and support copies can outlive the session in which an administrator entered a secret. Nokia lets operators select the representation used for those secrets in configuration output. Review the applicable management interface and protect exported configurations even when their secret values are encrypted.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security hash-control management-interface classic-cli write-algorithm"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65096
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security hash-control management-interface md-cli hash-algorithm"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65098
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65096
+  date: 2026-12-11

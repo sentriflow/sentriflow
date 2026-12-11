@@ -1,1 +1,13 @@
-title: "Services should have customer ID configured"
+title: "Assign a customer to a VPLS service"
+checks: |
+  Checks VPLS definitions under `service` and top-level excerpts. It accepts a customer identifier in a classic service header or a matching `customer` child, including MD-CLI. Without one it gives a `warning` at the VPLS header. A reference to a VPLS outside its definition is skipped. It does not verify that the customer exists.
+why: |
+  A VPLS service can be assigned to a customer in SR OS. Checking that assignment helps identify who is responsible for the service and reduces the chance of applying a change to the wrong customer.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, service vpls customer"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d53387
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, service customer description"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d49009
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d53387
+  date: 2026-12-11
