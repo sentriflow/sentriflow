@@ -1,1 +1,11 @@
-title: "Active interfaces should not be shutdown"
+title: "Review administratively shut down Ethernet ports"
+checks: |
+  Combines repeated blocks with the same GigabitEthernet header. Only the final standalone `shutdown`, `no shutdown` or `default shutdown` determines the result. An explicit final shutdown produces `info` on the first matching header. Missing shutdown commands pass. The rule does not read link status or infer that an unused port should be enabled.
+why: |
+  Traffic cannot cross a disabled interface. Check the shutdown against the port plan before restoring service. A spare port or one taken out of use for maintenance may be shut down intentionally.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, shutdown"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-AE15A5AC-54EE-42F5-8C92-3DEC3FE9783E.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-AE15A5AC-54EE-42F5-8C92-3DEC3FE9783E.shtml
+  date: 2026-12-11

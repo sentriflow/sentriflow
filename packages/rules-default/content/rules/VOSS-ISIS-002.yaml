@@ -1,1 +1,13 @@
-title: "ISIS should have SPBM configuration"
+title: "Declare an SPBM instance under IS-IS"
+checks: |
+  Warns if the configuration has a `router isis` block but no standalone `spbm <number>` in any such block. Options for an instance, such as its B-VID, do not substitute for the declaration. With no IS-IS block, the check has nothing to report. It does not determine whether the network design calls for SPBM.
+why: |
+  The instance declaration creates the SPBM instance in IS-IS configuration mode. Verifying it separately from the parameters underneath it helps distinguish a configured fabric from an IS-IS stanza without a fabric instance.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, spbm <1-100>"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-57CB1168-F7C7-4B72-963D-2F94A216FDEA.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, router isis enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-9475CE83-5C3F-41F5-9DF5-9069D6BA9B9C.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-57CB1168-F7C7-4B72-963D-2F94A216FDEA.shtml
+  date: 2026-12-11

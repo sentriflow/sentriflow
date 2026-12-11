@@ -1,2 +1,12 @@
-title: "IS-IS interfaces should authenticate hellos with HMAC"
+title: "Authenticate IS-IS hello packets on enabled interfaces"
 topic: isis-authentication
+checks: |
+  For each configuration block with `isis enable` on, checks its own final hello authentication type. The rule accepts `hmac-md5` or `hmac-sha-256`. Missing, reset, simple or unrecognised authentication produces an `error`. It reads each block independently, even when two headers identify the same interface. A pass does not verify the key or its agreement with a neighbour.
+why: |
+  Authenticating hello packets lets a receiver check that a neighbour knows the shared key. Simple authentication exposes the credential in the exchange. VOSS 9.1 starts without hello authentication, so enabling IS-IS alone does not provide that check.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, isis hello-auth (on a port)"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-3EEDAB7A-49FF-458B-86C9-DBB50E1B647E.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-3EEDAB7A-49FF-458B-86C9-DBB50E1B647E.shtml
+  date: 2026-12-11

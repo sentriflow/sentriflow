@@ -1,1 +1,11 @@
-title: "SNMP trap logging should be enabled"
+title: "Record SNMP traps in the system log"
+checks: |
+  Checks the final global `snmplog enable` toggle. An absent, negated or defaulted setting produces `info`. General syslog sending and SNMP trap destination commands do not enable this log. The rule does not check that a remote collector received anything.
+why: |
+  Copying SNMP traps into the system log gives operators another place to correlate them with switch events. Extreme documents this option as disabled by default. Forwarding the resulting records requires a separate working log destination.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, snmplog"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-4D82AD99-0EB8-4A46-AE0B-A0F153C3FB2B.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-4D82AD99-0EB8-4A46-AE0B-A0F153C3FB2B.shtml
+  date: 2026-12-11

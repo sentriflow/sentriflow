@@ -1,1 +1,13 @@
-title: "MLT should have LACP enabled"
+title: "Check whether an MLT uses LACP"
+checks: |
+  Collects commands from blocks with the same `interface mlt` header and reports once. The last `lacp enable` setting, including forms with arguments, determines whether LACP counts as enabled. A key by itself does not enable it. A bare `no lacp` following an earlier enable is ignored. A missing or negated enable setting gets `info`. Partner state and member-port settings are outside the check.
+why: |
+  LACP lets a switch form a trunk dynamically as links become available. A static trunk can be intentional. The finding calls for checking which aggregation method the two ends are supposed to use.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, lacp (on an MLT)"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-61CB7B2F-7C38-45E8-9A83-FC045E1D8338.shtml
+  - title: "Extreme VOSS 9.1 User Guide, Link Aggregation Control Protocol"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-6FE07AA3-7137-4A25-8B4B-2309A41C1ABB.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-61CB7B2F-7C38-45E8-9A83-FC045E1D8338.shtml
+  date: 2026-12-11

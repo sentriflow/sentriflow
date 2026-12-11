@@ -1,2 +1,16 @@
-title: "Telnet server should be disabled"
+title: "Keep the Telnet server disabled"
 topic: telnet
+checks: |
+  Reads the last global `boot config flags telnetd` setting. Enabling the flag produces an `error`. The absent, `no` and `default` forms pass. Enabling SSH alongside Telnet does not clear the Telnet finding. This check reads the boot configuration and does not test access through a live interface.
+why: |
+  Telnet does not encrypt a remote management session. SSH provides an encrypted alternative. VOSS 9.1 leaves the Telnet server disabled by default, so an explicit boot flag warrants review even when the switch also offers SSH.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, boot config flags telnetd"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-F49ABD1D-5025-4A44-937C-7FA38D06FF35.shtml
+  - title: "Extreme VOSS 9.1 User Guide, Enable Remote Access Services"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-832EB118-1977-4BC6-A494-33A673A04A52.shtml#GUID-832EB118-1977-4BC6-A494-33A673A04A52
+  - title: "Extreme VOSS 9.1 User Guide, Secure Shell Fundamentals"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-583D019B-8C60-479B-8C18-972203760DDE.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-F49ABD1D-5025-4A44-937C-7FA38D06FF35.shtml
+  date: 2026-12-11

@@ -1,1 +1,15 @@
-title: "SFlow should be enabled with a collector"
+title: "Enable sFlow and name its collector"
+checks: |
+  Gives `info` when global `sflow enable` is absent or off, or when it is on without a positive `sflow collector <number> address <value>`. The last global enable toggle is used. The collector test checks for a declaration and does not reconcile removals, validate delivery or require per-interface sampling.
+why: |
+  A collector receives the traffic samples and counters exported by sFlow. Starting the feature without a destination leaves an observer with no remote sample stream. Sampling settings and collector reachability still need independent checks.
+sources:
+  - title: "Extreme VOSS 9.1 User Guide, sFlow Fundamentals"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-B9B45497-43B5-4982-8D49-E5A870F71A9C.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, sflow enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-02B5817C-6567-4035-9404-39CD495EDB21.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, sflow collector"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-986B1627-9260-484F-B57D-BC993173CA87.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-B9B45497-43B5-4982-8D49-E5A870F71A9C.shtml
+  date: 2026-12-11

@@ -1,1 +1,11 @@
-title: "CLI command logging should be enabled"
+title: "Enable logging of CLI commands"
+checks: |
+  Warns unless the last matching global `clilog enable` setting is on. An omitted, negated or defaulted setting produces the finding at the first configuration line. Enabling general syslog or remote forwarding by itself does not satisfy the command-logging check.
+why: |
+  CLI logging records operator commands in the switch log, which helps connect configuration changes to a management session during troubleshooting. VOSS 9.1 disables it initially. Forwarding these records to a remote host is a separate setting.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, clilog"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-F05A2704-0F1F-4AE3-BA81-44CC28583C8B.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-F05A2704-0F1F-4AE3-BA81-44CC28583C8B.shtml
+  date: 2026-12-11

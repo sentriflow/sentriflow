@@ -1,1 +1,13 @@
-title: "SNMPv3 users should use authentication and privacy"
+title: "Give each SNMPv3 user authentication and privacy"
+checks: |
+  Checks each positive global `snmp-server user` line independently. It expects an authentication keyword (`md5` or `sha`) and a privacy keyword (`aes`, `des` or `3des`). Missing either produces an `error`. Names following group or view options do not count as protocols. No user lines means no finding. A pass does not compare cipher strength or inspect passwords.
+why: |
+  SNMPv3 can authenticate management messages and encrypt their contents. Configuring only authentication leaves the payload visible. The VOSS 9.1 local-user syntax lists AES and DES for privacy and MD5 and SHA for authentication. The rule also recognises the literal 3des.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, snmp-server user WORD<1-32> group"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-2F712DFB-7070-4B8C-B5FD-6DDF995D59D7.shtml
+  - title: "Extreme VOSS 9.1 User Guide, SNMPv3"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-8F4F61C8-6206-4469-8BF0-728BD8034509.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-2F712DFB-7070-4B8C-B5FD-6DDF995D59D7.shtml
+  date: 2026-12-11
