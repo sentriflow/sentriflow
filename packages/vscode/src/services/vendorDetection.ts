@@ -18,6 +18,15 @@ export const VENDOR_UNDETECTED_CODE = 'vendor-undetected';
 /** Diagnostic code of the "vendor detected with low confidence" notice. */
 export const VENDOR_LOW_CONFIDENCE_CODE = 'vendor-low-confidence';
 
+/** Both scan warnings and their cached editor diagnostics carry this code. */
+export function isPartialScanNotice(item: { readonly code?: unknown }): boolean {
+  return item.code === 'JUNOS_INHERITANCE_UNRESOLVED';
+}
+
+export function hasPartialScan(items: readonly { readonly code?: unknown }[]): boolean {
+  return items.some(isPartialScanNotice);
+}
+
 /** At most this many lines are marked per parser warning. */
 export const MAX_WARNING_LINES = 20;
 

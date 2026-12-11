@@ -19,6 +19,7 @@ import {
   parseInlineDirectives,
   ruleAppliesToVendor,
   scan,
+  scanDocument,
 } from '../src';
 import type { IRule, VendorSchema } from '../src';
 
@@ -263,4 +264,39 @@ describe('RuleSet', () => {
     };
     expect([ruleIds(a), ruleIds(b), ruleIds(a)]).toEqual([['A-1'], ['B-1'], ['A-1']]);
   });
+});
+
+test('a Cisco snippet aligns relative directives and text with absolute finding and file coordinates', () => {
+  const vendor = getVendor('cisco-ios');
+  const rule: IRule = {
+    id: 'TEST-OFFSET', selector: 'hostname', metadata: { level: 'info', obu: 'test', owner: 'test' },
+    check: (node) => ({ ruleId: 'TEST-OFFSET', nodeId: node.id, message: 'review', loc: node.loc, level: 'info', passed: false }),
+  };
+  const text = '! sentriflow-disable-next-line TEST-OFFSET\nhostname first\nhostname second';
+  for (const startLine of [0, 40]) {
+    const config = { vendor, rules: new RuleSet([rule]), startLine };
+    const inline = scan(text, config);
+    expect(inline.suppressed).toMatchObject([{ result: { loc: { startLine: startLine + 1 } },
+      suppression: { directive: { line: startLine } } }]);
+    expect(inline.results.map((r) => r.loc?.startLine)).toEqual([startLine + 2]);
+    for (const entry of [{ line: startLine + 3 }, { match: 'hostname second' }, { match: 'hostname', line: startLine + 3 }]) {
+      const file = [{ ruleId: rule.id, file: 'edge.cfg', reason: 'test', ...entry }];
+      const result = scan(text, { ...config, suppressions: { inline: false, file, filePath: 'edge.cfg' } });
+      expect(result.suppressed.map((s) => s.result.loc?.startLine)).toEqual([startLine + 2]);
+      expect(result.results.map((r) => r.loc?.startLine)).toEqual([startLine + 1]);
+    }
+  }
+});
+
+test('scan reports malformed inline directives at one-based document lines', () => {
+  const vendor = getVendor('cisco-ios');
+  const text = 'hostname first\n! sentriflow-disable-line TEST-OFFSET';
+  for (const startLine of [0, 41]) {
+    const config = { vendor, rules: new RuleSet([]), startLine };
+    const out = scan(text, config);
+    expect(parseInlineDirectives(text, vendor, { document: out.document! }).warnings[0]).toStartWith('line 2: ');
+    for (const result of [out, scanDocument(out.document!, config)]) {
+      expect(result.directiveWarnings[0]).toStartWith('line ' + (startLine + 2) + ': ');
+    }
+  }
 });

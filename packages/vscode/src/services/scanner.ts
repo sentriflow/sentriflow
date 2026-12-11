@@ -26,6 +26,7 @@ import {
 import { getDisabledRulesSet, ruleSource } from './ruleManager';
 import {
   clearVendorUndetected,
+  hasPartialScan,
   markVendorUndetected,
   parseWarningNotices,
   resolveVendorForScan,
@@ -33,7 +34,7 @@ import {
 } from './vendorDetection';
 import type { ScanNotice } from './vendorDetection';
 import type { ScanOutcome } from './scanFeedback';
-import { updateVendorStatusBar } from '../ui/statusBar';
+import { updateStatusBar, updateVendorStatusBar } from '../ui/statusBar';
 
 // ============================================================================
 // Severity Mapping
@@ -151,10 +152,15 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
   const currentVersion = (state.scanVersions.get(uri) ?? 0) + 1;
   state.scanVersions.set(uri, currentVersion);
 
-  // Update status bar to scanning state
-  state.statusBarItem.text = '$(sync~spin) SentriFlow';
-  state.statusBarItem.backgroundColor = undefined;
-  state.statusBarItem.tooltip = 'Scanning configuration...';
+  // A delayed scan may run after the user switches tabs. Always publish
+  // diagnostics for that file, but keep the active editor's status and vendor.
+  const active = vscode.window.activeTextEditor;
+  const showStatus = !active || active.document.uri.toString() === uri;
+  if (showStatus) {
+    state.statusBarItem.text = '$(sync~spin) SentriFlow';
+    state.statusBarItem.backgroundColor = undefined;
+    state.statusBarItem.tooltip = 'Scanning configuration...';
+  }
 
   try {
     const text = document.getText();
@@ -162,7 +168,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     // Quick exit for empty documents
     if (text.trim().length === 0) {
       state.diagnosticCollection.set(document.uri, []);
-      updateStatusBarReady(state, 0, 0);
+      if (showStatus) updateStatusBarReady(state, 0, 0);
       return { kind: 'empty' };
     }
 
@@ -184,8 +190,10 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
       const hint = vendorNotice(resolution);
       const hintDiagnostic = hint ? noticeToDiagnostic(document, hint) : null;
       state.diagnosticCollection.set(document.uri, hintDiagnostic ? [hintDiagnostic] : []);
-      updateStatusBarUndetected(state, resolution.reason);
-      updateVendorStatusBar();
+      if (showStatus) {
+        updateStatusBarUndetected(state, resolution.reason);
+        updateVendorStatusBar();
+      }
       if (state.debugMode) {
         state.outputChannel.appendLine(
           `[DEBUG] Vendor not detected for ${document.fileName}: ${resolution.reason}`
@@ -200,7 +208,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     // rules and drop findings suppressed by inline sentriflow-disable
     // comments or .sentriflow-suppressions.json. With 'auto', the vendor the
     // parser keeps for this document stays in use, as the parser would choose.
-    const { results } = scan(text, {
+    const { results, warnings } = scan(text, {
       vendor: vendorOption === 'auto' ? (state.incrementalParser.getCachedVendor(uri) ?? 'auto') : vendorOption,
       rules: ruleSource(),
       engine: state.engine,
@@ -210,7 +218,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
 
     // Get the vendor that was actually used
     const usedVendor = state.incrementalParser.getCachedVendor(uri);
-    if (usedVendor) {
+    if (showStatus && usedVendor) {
       state.currentVendor = usedVendor;
     }
 
@@ -247,9 +255,10 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     const notices: ScanNotice[] = [];
     const lowConfidenceNotice = vendorNotice(resolution);
     if (lowConfidenceNotice) notices.push(lowConfidenceNotice);
-    notices.push(
-      ...parseWarningNotices(state.incrementalParser.getWarnings(uri), document.lineCount)
-    );
+    // The scan includes this version's incremental parser notices and any
+    // inheritance diagnostics. Reading the parser again would duplicate notices.
+    notices.push(...parseWarningNotices(warnings, document.lineCount));
+    const partial = hasPartialScan(warnings);
 
     for (const result of results) {
       if (!result.passed && result.loc) {
@@ -300,19 +309,23 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     }
 
     state.diagnosticCollection.set(document.uri, diagnostics);
-    updateStatusBarReady(state, errorCount, warningCount);
+    if (showStatus) {
+      if (partial) updateStatusBar('partial');
+      else updateStatusBarReady(state, errorCount, warningCount);
+    }
 
     if (state.debugMode) {
       state.outputChannel.appendLine(
         `[DEBUG] Scanned ${document.fileName}: ${errorCount} errors, ${warningCount} warnings`
       );
     }
-    return { kind: 'scanned', findings };
+    return { kind: 'scanned', findings, ...(partial && { partial }) };
   } catch (e) {
-    // Update status bar to error state
-    state.statusBarItem.text = '$(error) SentriFlow';
-    state.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
-    state.statusBarItem.tooltip = 'Scan error - click to retry';
+    if (showStatus) {
+      state.statusBarItem.text = '$(error) SentriFlow';
+      state.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
+      state.statusBarItem.tooltip = 'Scan error - click to retry';
+    }
 
     if (state.debugMode) {
       state.outputChannel.appendLine(`[DEBUG] Scan error: ${e instanceof Error ? e.message : e}`);

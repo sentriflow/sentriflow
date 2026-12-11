@@ -5,6 +5,7 @@ declare const __VERSION__: string;
 import type {
   ConfigDocument,
   ConfigNode,
+  ParseWarning,
   RuleResult,
   IRule,
   IPSummary,
@@ -74,12 +75,15 @@ export interface SarifOptions {
    * Scanning shows as dismissed instead of open alerts.
    */
   suppressed?: SuppressedResult[];
+  /** Diagnostics that prevented a complete scan. */
+  warnings?: readonly ParseWarning[];
 }
 
 /**
  * Results for a single file in multi-file scanning.
  */
 export interface FileResults {
+  partial?: true;
   filePath: string;
   results: RuleResult[];
   vendor?: { id: string; name: string };
@@ -91,6 +95,8 @@ export interface FileResults {
   maskedLines?: Readonly<Record<number, string>>;
   /** Findings suppressed by inline directives or the suppression file */
   suppressed?: SuppressedResult[];
+  /** Diagnostics that prevented a complete scan. */
+  warnings?: readonly ParseWarning[];
 }
 
 const CWE_GUID = '1A0F2A4E-3B93-4C4E-8CC7-9A4E3A5B9A3A';
@@ -499,6 +505,40 @@ function buildRulesAndTaxonomy(rules: IRule[] | undefined) {
 }
 
 /**
+ * Skipped and partial files stay visible even when no rule returned a finding.
+ * SARIF represents them as tool notifications on one unsuccessful invocation.
+ */
+function incompleteInvocations(
+  files: readonly Pick<FileResults, 'filePath' | 'skipped' | 'warnings'>[],
+  options: SarifOptions,
+) {
+  const notifications = [];
+  for (const file of files) {
+    if (!file.skipped && !file.warnings?.length) continue;
+    const uri = toUri(file.filePath, options);
+    if (file.skipped) {
+      notifications.push({
+        level: 'error',
+        message: { text: `Skipped ${uri}: ${file.skipped.reason}. Re-run with --vendor <vendor>.` },
+      });
+    }
+    for (const warning of file.warnings ?? []) {
+      notifications.push({
+        level: 'warning',
+        descriptor: { id: warning.code },
+        message: { text: warning.message },
+        locations: warning.lines.map((line) => ({
+          physicalLocation: { artifactLocation: { uri }, region: { startLine: line + 1 } },
+        })),
+      });
+    }
+  }
+  return notifications.length
+    ? { invocations: [{ executionSuccessful: false, toolExecutionNotifications: notifications }] }
+    : {};
+}
+
+/**
  * Generates a SARIF report from the given rule results.
  *
  * Passed results are omitted unless `options.includePassed` is set.
@@ -558,6 +598,7 @@ export function buildSarif(
         },
         ...(cweTaxonomy && { taxonomies: [cweTaxonomy] }),
         results: sarifResults,
+        ...incompleteInvocations([{ filePath, warnings: options.warnings }], options),
         // Include IP summary in properties if available
         ...(ipSummary && {
           properties: {
@@ -661,20 +702,6 @@ export function buildMultiFileSarif(
     buildSarifResults(results, filePath, maskedLines, ruleIndexById, options, suppressed)
   );
 
-  // Files that were not scanned are reported as tool execution notifications
-  const skippedNotifications = fileResults
-    .filter((fr) => fr.skipped)
-    .map((fr) => ({
-      level: 'error',
-      message: {
-        text: `Skipped ${
-          options.relativePaths
-            ? relative(options.baseDir ?? process.cwd(), fr.filePath)
-            : fr.filePath
-        }: ${fr.skipped?.reason ?? 'not scanned'}. Re-run with --vendor <vendor>.`,
-      },
-    }));
-
   // Collect all unique artifact URIs for the artifacts array
   const artifactUris = [
     ...new Set(
@@ -706,14 +733,7 @@ export function buildMultiFileSarif(
         })),
         ...(cweTaxonomy && { taxonomies: [cweTaxonomy] }),
         results: allSarifResults,
-        ...(skippedNotifications.length > 0 && {
-          invocations: [
-            {
-              executionSuccessful: false,
-              toolExecutionNotifications: skippedNotifications,
-            },
-          ],
-        }),
+        ...incompleteInvocations(fileResults, options),
         // Include aggregated IP summary in properties if available
         ...(aggregatedIpSummary && {
           properties: {

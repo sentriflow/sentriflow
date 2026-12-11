@@ -83,7 +83,7 @@ export interface ScanResult {
   /** The results kept, in engine order. */
   results: RuleResult[];
   suppressed: SuppressedResult[];
-  /** The parser's warnings. */
+  /** Parser and unresolved inheritance warnings. */
   warnings: readonly ParseWarning[];
   /** Problems with inline directives (`line N: …`). */
   directiveWarnings: string[];
@@ -153,7 +153,8 @@ function scanDocumentWithSuppressions(
 ): Omit<ScanResult, 'detection'> {
   const { vendor, text } = doc;
   if (!vendor) throw new SentriflowError('SCAN_NO_VENDOR', 'the document has no vendor');
-  const all = (options.engine ?? new RuleEngine()).run(doc, options.rules.forVendor(vendor.id));
+  const engine = options.engine ?? new RuleEngine();
+  const all = engine.run(doc, options.rules.forVendor(vendor.id));
   // false: no inline directives and no file entries, so every result is kept
   const suppressions = options.suppressions === false ? { inline: false } : (options.suppressions ?? {});
   let inline: ParsedInlineDirectives | undefined;
@@ -161,12 +162,16 @@ function scanDocumentWithSuppressions(
     if (text === undefined) throw new SentriflowError('SCAN_NO_TEXT', 'the document has no text for inline directives');
     inline = parseInlineDirectives(text, vendor, { document: doc, knownRuleIds: suppressions.knownRuleIds });
   }
-  const { kept, suppressed } = apply(all, { ...suppressions, inline, sourceText: text });
+  const { kept, suppressed } = apply(all, { ...suppressions, inline, sourceText: text, startLine: doc.startLine });
   return {
     document: doc,
     results: kept,
     suppressed,
-    warnings: doc.warnings ?? [],
-    directiveWarnings: inline?.warnings ?? [],
+    warnings: engine.getWarnings(),
+    // The directive parser reports one-based lines relative to the supplied text.
+    directiveWarnings: doc.startLine
+      ? (inline?.warnings ?? []).map((warning) =>
+          warning.replace(/^line (\d+):/, (_, line: string) => `line ${Number(line) + doc.startLine}:`))
+      : inline?.warnings ?? [],
   };
 }

@@ -17,3 +17,9 @@ export function formatParseWarnings(
 ): string[] {
   return warnings.map((warning) => `Warning: ${source}: ${warning.message}`);
 }
+
+/** Only unresolved Junos inheritance makes an otherwise completed scan partial. */
+export function partialScanInfo(warnings: readonly ParseWarning[]) {
+  const unresolved = warnings.filter((warning) => warning.code === 'JUNOS_INHERITANCE_UNRESOLVED');
+  return unresolved.length ? { partial: true as const, warnings: unresolved } : undefined;
+}

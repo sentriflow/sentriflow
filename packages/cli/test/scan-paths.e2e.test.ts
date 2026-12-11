@@ -135,3 +135,75 @@ describe('--explain-vendor', () => {
     expect(explainedPaths.stderr.match(/^Vendor detection for .*conflicting\.cfg: NVIDIA Cumulus Linux/gm)).toHaveLength(2);
   }, 60_000);
 });
+
+describe('partial Junos inheritance', () => {
+  const partial = '# first line\nset apply-groups GROUP_CANARY\n';
+  const flags = ['--vendor', 'juniper-junos', '--quiet', '--fail-on', 'never', '--relative-paths'];
+  const code = 'JUNOS_INHERITANCE_UNRESOLVED';
+  const nested = join(dir, 'partial');
+  mkdirSync(nested);
+  writeFileSync(join(nested, 'partial.cfg'), partial);
+  writeFileSync(join(nested, 'clean.cfg'), '# No applicable commands\n');
+  const file = 'partial/partial.cfg';
+  const clean = 'partial/clean.cfg';
+
+  for (const [mode, args] of [
+    ['stdin', ['-']], ['single', [file]], ['serial', [file, clean, '--jobs', '1']],
+    ['parallel', [file, clean, '--jobs', '2']], ['directory', ['-D', 'partial', '--progress']],
+  ] as const) {
+    test(mode + ' warns and exits 2 despite zero findings', () => {
+      for (const format of ['json', 'human', 'sarif']) {
+        const { stdout, stderr, code: status } = run([...args, ...flags], mode === 'stdin' ? partial : undefined, format);
+        expect(stderr.match(/Partial Junos inheritance/g)).toHaveLength(1);
+        expect(stderr).toContain('display inheritance');
+        expect(stdout + stderr).not.toContain('GROUP_CANARY');
+        expect(status).toBe(2);
+        if (format === 'human') {
+          expect(stdout).toContain('Partial scan');
+          expect(stdout + stderr).not.toMatch(/No problems found|Scan complete/);
+        } else if (format === 'sarif') {
+          const report = JSON.parse(stdout).runs[0];
+          expect(report.results).toEqual([]);
+          expect(report.invocations).toMatchObject([{ executionSuccessful: false,
+            toolExecutionNotifications: [{ descriptor: { id: code }, level: 'warning',
+              locations: [{ physicalLocation: {
+                artifactLocation: { uri: mode === 'stdin' ? '<stdin>' : file }, region: { startLine: 2 },
+              } }],
+            }],
+          }]);
+        } else {
+          const report = JSON.parse(stdout);
+          const affected = report.files?.find((f: { partial?: boolean }) => f.partial) ?? report;
+          expect(affected).toMatchObject({ partial: true, warnings: [{ code, lines: [1] }], results: [] });
+          if (report.files) {
+            expect(report.summary.partial).toBe(true);
+            expect(report.files.filter((f: { partial?: boolean }) => f.partial)).toHaveLength(1);
+          }
+        }
+      }
+    }, 60_000);
+  }
+
+  test('keeps findings and prioritizes incomplete analysis over a failed-rule exit', () => {
+    const input = partial + 'set system services telnet\n';
+    const result = run(['-', '-v', 'juniper-junos', '--fail-on', 'info', '-q'], input);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout).results.length).toBeGreaterThan(0);
+    expect(result.stdout + result.stderr).not.toContain('GROUP_CANARY');
+  });
+});
+
+test('partial Junos reports keep an applied RADIUS secret and missing group name out of every output', () => {
+  const marker = 'Synthetic' + 'CliValue';
+  const config = [
+    'set groups A system radius-server 192.0.2.1 secret ' + marker,
+    'set apply-groups [ A UNRESOLVED_CANARY ]',
+  ].join('\n');
+  for (const format of ['json', 'human', 'sarif']) {
+    const { code, stdout, stderr } = run(['-', '-v', 'juniper-junos', '--include-passed'], config, format);
+    expect(code).toBe(2);
+    expect(stderr).toContain('display inheritance');
+    expect(stdout + stderr).not.toContain(marker);
+    expect(stdout + stderr).not.toContain('UNRESOLVED_CANARY');
+  }
+});

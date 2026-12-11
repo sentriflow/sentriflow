@@ -184,10 +184,13 @@ describe('Junos rules on the system stanza judge only the top-level one', () => 
     }
   }
 
-  test('a system stanza found only in a group is not judged as the device stanza', () => {
-    // Known issue: what apply-groups supplies is neither credited nor judged.
-    const config = ['set groups g1 system host-name r1', 'set apply-groups g1'].join('\n');
-    for (const [, rule] of SYSTEM_RULES) expect(junosFailures(rule, config)).toEqual([]);
+  test('only an applied group supplies the device system stanza', () => {
+    const unused = 'set groups g1 system host-name r1';
+    const applied = unused + '\nset apply-groups g1';
+    for (const [id, rule] of SYSTEM_RULES) {
+      expect(junosFailures(rule, unused)).toEqual([]);
+      expect(junosFailures(rule, applied)).toMatchObject([{ ruleId: id, loc: { startLine: 0 } }]);
+    }
   });
 });
 

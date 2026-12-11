@@ -186,11 +186,13 @@ PAN-OS XML exports are not picked up by `-D` unless you list the extension, for 
 
 | Code | Meaning |
 |------|---------|
-| `0` | No failed rule at or above the `--fail-on` severity |
+| `0` | Scan completed with no failed rule at or above the `--fail-on` severity |
 | `1` | At least one failed rule at or above the `--fail-on` severity (default `error`) |
 | `2` | Error: for example a file that cannot be read, a file whose vendor cannot be detected, a rule source (`--rules`, `--pack`, `--json-rules`, config file entries) or plugin that fails to load, an invalid suppression file, a `--changed-only` git error, or a scan worker that fails during a `--jobs` scan |
 
-By default only `error`-level findings exit 1. Use `--fail-on warning` or `--fail-on info` for a stricter threshold, or `--fail-on never` to report without failing.
+By default only `error`-level findings exit 1. Use `--fail-on warning` or `--fail-on info` for a stricter threshold, or `--fail-on never` to report findings without exiting 1.
+
+When SentriFlow cannot resolve all Junos configuration groups, it keeps the available findings and exits 2, even with `--fail-on never`. Check the warnings on stderr. To review inherited values, export `show configuration | display inheritance` from the device and scan that output.
 
 ## Suppressions
 
@@ -262,9 +264,11 @@ In the suppression file, `"file": "lab/**"` applies to every file under `lab`, `
 
 A file whose vendor cannot be detected appears with `"skipped": true` and a `skipReason`.
 
+A partial Junos scan includes `"partial": true` and a `warnings` array on each affected file. Each warning has a `code`, a `message` and zero-based `lines`. A multi-file report also marks its `summary` as partial.
+
 ### SARIF
 
-Produces SARIF 2.1.0 output for GitHub Code Scanning and other tools. Passed results are left out unless you add `--include-passed`.
+Produces SARIF 2.1.0 output for GitHub Code Scanning and other tools. Passed results are left out unless you add `--include-passed`. A partial Junos scan sets `executionSuccessful` to `false` and lists the affected lines in `toolExecutionNotifications`, even when there are no findings.
 
 ```bash
 sentriflow router.conf -f sarif --relative-paths > results.sarif

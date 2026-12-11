@@ -134,6 +134,8 @@ export interface ApplySuppressionsOptions {
   filePath?: string;
   /** Source text of the scanned file; needed for entries using `match`. */
   sourceText?: string;
+  /** Absolute 0-based coordinate of the first line in sourceText and inline. */
+  startLine?: number;
 }
 
 export interface ApplySuppressionsResult {

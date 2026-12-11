@@ -33,7 +33,7 @@ function lineKey(line: number, ruleId: string): string {
   return `${line}\u0000${ruleId}`;
 }
 
-function buildInlineIndex(inline: ParsedInlineDirectives | undefined): InlineIndex | undefined {
+function buildInlineIndex(inline: ParsedInlineDirectives | undefined, startLine = 0): InlineIndex | undefined {
   if (!inline || inline.directives.length === 0) return undefined;
   const fileWide = new Map<string, InlineDirective>();
   const byLine = new Map<string, InlineDirective>();
@@ -61,7 +61,10 @@ function buildInlineIndex(inline: ParsedInlineDirectives | undefined): InlineInd
   };
 
   const sorted = [...inline.directives].sort((a, b) => a.line - b.line);
-  for (const d of sorted) {
+  for (const relative of sorted) {
+    // Directive parsing indexes the supplied text. Results have absolute
+    // document coordinates, including offsets for editor snippets.
+    const d = startLine ? { ...relative, line: relative.line + startLine } : relative;
     switch (d.kind) {
       case 'disable-file':
         for (const id of d.ruleIds) if (!fileWide.has(id)) fileWide.set(id, d);
@@ -70,8 +73,8 @@ function buildInlineIndex(inline: ParsedInlineDirectives | undefined): InlineInd
         for (const id of d.ruleIds) byLine.set(lineKey(d.line, id), d);
         break;
       case 'disable-next-line': {
-        const target = inline.nextLineTargets.get(d.line) ?? -1;
-        if (target >= 0) for (const id of d.ruleIds) byLine.set(lineKey(target, id), d);
+        const target = inline.nextLineTargets.get(relative.line) ?? -1;
+        if (target >= 0) for (const id of d.ruleIds) byLine.set(lineKey(target + startLine, id), d);
         break;
       }
       case 'disable':
@@ -202,7 +205,8 @@ function matchFileEntry(
   result: RuleResult,
   entries: SuppressionFileEntry[],
   lines: string[] | undefined,
-  anchors: Map<SuppressionFileEntry, number>
+  anchors: Map<SuppressionFileEntry, number>,
+  startLine = 0
 ): SuppressionFileEntry | undefined {
   const id = result.ruleId.toUpperCase();
   return entries.find((e) => {
@@ -214,12 +218,12 @@ function matchFileEntry(
       if (e.line !== undefined) {
         let anchor = anchors.get(e);
         if (anchor === undefined) {
-          anchor = nearestMatchingLine(lines, e.match, e.line);
+          anchor = nearestMatchingLine(lines, e.match, e.line - startLine);
           anchors.set(e, anchor);
         }
-        return anchor === result.loc.startLine;
+        return anchor >= 0 && anchor + startLine === result.loc.startLine;
       }
-      return containsAtWordBoundary(lines[result.loc.startLine] ?? '', e.match);
+      return containsAtWordBoundary(lines[result.loc.startLine - startLine] ?? '', e.match);
     }
     if (e.line !== undefined) {
       return !!result.loc && result.loc.startLine + 1 === e.line;
@@ -259,9 +263,9 @@ function applySuppressionMatches(
 /** Applies the inline directives for a host without suppression files. */
 export function applyInlineSuppressions(
   results: RuleResult[],
-  options: Pick<ApplySuppressionsOptions, 'inline'>
+  options: Pick<ApplySuppressionsOptions, 'inline' | 'startLine'>
 ): ApplySuppressionsResult {
-  return applySuppressionMatches(results, buildInlineIndex(options.inline));
+  return applySuppressionMatches(results, buildInlineIndex(options.inline, options.startLine));
 }
 
 /** Applies inline directives and suppression-file entries, with inline precedence. */
@@ -269,7 +273,7 @@ export function applySuppressions(
   results: RuleResult[],
   options: ApplySuppressionsOptions
 ): ApplySuppressionsResult {
-  const index = buildInlineIndex(options.inline);
+  const index = buildInlineIndex(options.inline, options.startLine);
   const entries =
     options.filePath !== undefined && options.file
       ? options.file.filter((e) => matchSuppressionGlob(e.file, options.filePath ?? ''))
@@ -279,7 +283,7 @@ export function applySuppressions(
   const lines = options.sourceText?.split('\n');
   const anchors = new Map<SuppressionFileEntry, number>();
   return applySuppressionMatches(results, index, (result) => {
-    const entry = matchFileEntry(result, entries, lines, anchors);
+    const entry = matchFileEntry(result, entries, lines, anchors, options.startLine);
     return entry && { kind: 'external', source: 'file', justification: entry.reason, entry };
   });
 }

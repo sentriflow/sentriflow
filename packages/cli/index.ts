@@ -22,7 +22,7 @@ import { basename } from 'path';
 import { isMainThread, parentPort, workerData } from 'worker_threads';
 import { buildSarif, buildMultiFileSarif, maskedLinesOf } from './src/sarif';
 import { formatHuman, formatMultiFileHuman } from './src/human';
-import { formatParseWarnings } from './src/parseWarnings';
+import { formatParseWarnings, partialScanInfo } from './src/parseWarnings';
 import {
   resolveRules,
   resolveKnownRuleIds,
@@ -846,6 +846,7 @@ program
         // Process each file and collect results
         const totals = await scanFiles(scanResult.files, fileScanContext('directory'));
         const allFileResults = totals.fileResults;
+        const partial = allFileResults.some((fr) => fr.partial);
         const totalFailures = totals.failures;
         const totalPassed = totals.passed;
         const totalSuppressed = totals.suppressed;
@@ -865,12 +866,13 @@ program
             file: fr.filePath,
             results: fr.results,
           }));
-          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
+          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }));
         } else {
           // Combined JSON output with summary (default)
           const output = {
             summary: {
               filesScanned: allFileResults.length,
+              ...(partial && { partial }),
               totalResults: totalFailures + totalPassed,
               failures: totalFailures,
               passed: totalPassed,
@@ -879,6 +881,7 @@ program
             files: allFileResults.map((fr) => ({
               file: fr.filePath,
               vendor: fr.vendor ?? null,
+              ...(fr.partial && { partial: true, warnings: fr.warnings }),
               ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason }),
               results: enrichResultsWithRuleMetadata(fr.results, rules),
               ...(fr.suppressed && {
@@ -895,13 +898,14 @@ program
         // Show summary in progress mode
         if (options.progress) {
           console.error(
-            `\nScan complete: ${allFileResults.length} files, ${totalFailures} failures, ${totalPassed} passed`
+            `\n${partial ? 'Partial scan' : 'Scan complete'}: ${allFileResults.length} files, ${totalFailures} failures, ${totalPassed} passed`
           );
         }
 
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
         await exitIfVendorUndetected();
+        if (partial) await exitAfterOutput(2);
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
           await exitAfterOutput(1);
         }
@@ -1014,12 +1018,13 @@ program
           return;
         }
 
-        const { results: stdinKept, suppressed: stdinSuppressed, document: stdinDocument } = scanText(
+        const { results: stdinKept, suppressed: stdinSuppressed, document: stdinDocument, warnings } = scanText(
           content,
           vendor,
           new RuleSet(stdinRules),
           suppressor
         );
+        const partial = partialScanInfo(warnings);
         let results = stdinKept;
 
         if (options.quiet) {
@@ -1062,17 +1067,19 @@ program
             includePassed: !!options.includePassed,
             maskedLines: maskedLinesOf(stdinDocument, results, stdinSuppressed, !!options.includePassed),
             suppressed: stdinSuppressed,
+            warnings: partial?.warnings,
           };
           await stdout().writeJson(buildSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
         } else if (options.format === 'human') {
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
-          await stdout().writeLine(formatHuman(results, '<stdin>', { color: isColorEnabled }));
+          await stdout().writeLine(formatHuman(results, '<stdin>', { color: isColorEnabled, partial: !!partial }));
         } else {
           // JSON output (default)
           const output = {
             file: '<stdin>',
             vendor: { id: vendor.id, name: vendor.name },
+            ...partial,
             results: enrichResultsWithRuleMetadata(results, stdinRules),
             suppressed: suppressedToJson(stdinSuppressed, (r) =>
               enrichResultsWithRuleMetadata(r, stdinRules)
@@ -1083,6 +1090,7 @@ program
         }
 
         printSuppressionSummary(suppressor);
+        if (partial) await exitAfterOutput(2);
         if (shouldFail(results, options.failOn)) {
           await exitAfterOutput(1);
         }
@@ -1093,6 +1101,7 @@ program
       if (files.length > 1) {
         const totals = await scanFiles(files, fileScanContext('files'));
         const allFileResults = totals.fileResults;
+        const partial = allFileResults.some((fr) => fr.partial);
         const totalFailures = totals.failures;
         const totalPassed = totals.passed;
         const totalSuppressed = totals.suppressed;
@@ -1112,12 +1121,13 @@ program
             file: fr.filePath,
             results: fr.results,
           }));
-          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled }));
+          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }));
         } else {
           // JSON output (default)
           const output = {
             summary: {
               filesScanned: allFileResults.length,
+              ...(partial && { partial }),
               totalResults: totalFailures + totalPassed,
               failures: totalFailures,
               passed: totalPassed,
@@ -1126,6 +1136,7 @@ program
             files: allFileResults.map((fr) => ({
               file: fr.filePath,
               vendor: fr.vendor ?? null,
+              ...(fr.partial && { partial: true, warnings: fr.warnings }),
               ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason }),
               results: enrichResultsWithRuleMetadata(fr.results, rules),
               ...(fr.suppressed && {
@@ -1141,6 +1152,7 @@ program
 
         printSuppressionSummary(suppressor);
         await exitIfVendorUndetected();
+        if (partial) await exitAfterOutput(2);
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
           await exitAfterOutput(1);
         }
@@ -1259,13 +1271,14 @@ program
         return;
       }
 
-      const { results: kept, suppressed, document } = scanText(
+      const { results: kept, suppressed, document, warnings } = scanText(
         content,
         vendor,
         new RuleSet(singleFileRules),
         suppressor,
         filePath
       );
+      const partial = partialScanInfo(warnings);
       let results = kept;
 
       // Filter to failures only if quiet mode
@@ -1299,6 +1312,7 @@ program
           baseDir: process.cwd(),
           includePassed: !!options.includePassed,
           maskedLines: maskedLinesOf(document, results, suppressed, !!options.includePassed),
+          warnings: partial?.warnings,
           suppressed,
         };
         await stdout().writeJson(
@@ -1307,7 +1321,7 @@ program
       } else if (options.format === 'human') {
         // Human-readable output with TTY color detection
         const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
-        await stdout().writeLine(formatHuman(results, filePath, { color: isColorEnabled }));
+        await stdout().writeLine(formatHuman(results, filePath, { color: isColorEnabled, partial: !!partial }));
       } else {
         // Include vendor info and IP summary in JSON output (default)
         const output = {
@@ -1315,6 +1329,7 @@ program
             id: vendor.id,
             name: vendor.name,
           },
+          ...partial,
           results: enrichResultsWithRuleMetadata(results, singleFileRules),
           suppressed: suppressedToJson(suppressed, (r) =>
             enrichResultsWithRuleMetadata(r, singleFileRules)
@@ -1326,6 +1341,7 @@ program
 
       // Exit with error code if there are failures
       printSuppressionSummary(suppressor);
+      if (partial) await exitAfterOutput(2);
       if (shouldFail(results, options.failOn)) {
         await exitAfterOutput(1);
       }

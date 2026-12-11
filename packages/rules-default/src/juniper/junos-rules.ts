@@ -1076,6 +1076,7 @@ export const JunosFirewallDefaultDeny: IRule = {
  */
 export const JunosSnmpNoCommunity: IRule = {
   id: 'JUN-SNMP-001',
+  junosView: 'physical',
   selector: 'snmp',
   vendor: 'juniper-junos',
   category: 'Protocol-Security',
@@ -1216,6 +1217,7 @@ const groupPeerFindings = (
  */
 export const JunosInsecureServices: IRule = {
   id: 'JUN-MGMT-002',
+  junosView: 'physical',
   selector: 'system',
   vendor: 'juniper-junos',
   category: 'Service-Hardening',
@@ -1372,6 +1374,7 @@ export const JunosAaaRequired: IRule = {
  */
 export const JunosSnmpV3Required: IRule = {
   id: 'JUN-MGMT-005',
+  junosView: 'physical',
   selector: 'snmp',
   vendor: 'juniper-junos',
   category: 'Protocol-Security',
@@ -2155,6 +2158,7 @@ const hostInboundScopes = (zones: ConfigNode): Array<{ scope: string; zoneName: 
  */
 export const JunosHostInboundAll: IRule = {
   id: 'JUN-ZONE-004',
+  junosView: 'physical',
   selector: 'security',
   vendor: 'juniper-junos',
   category: 'Service-Hardening',
@@ -2201,6 +2205,7 @@ const WEAK_PROPOSAL_SET = /^proposal-set\s+(basic|compatible|standard)\b/i;
  */
 export const JunosIkeDhGroup: IRule = {
   id: 'JUN-VPN-001',
+  junosView: 'physical',
   selector: 'security',
   vendor: 'juniper-junos',
   category: 'VPN',
@@ -2263,6 +2268,7 @@ const WEAK_IPSEC_ALGORITHMS: ReadonlyMap<string, string> = new Map([
  */
 export const JunosIpsecEncryption: IRule = {
   id: 'JUN-VPN-002',
+  junosView: 'physical',
   selector: 'security',
   vendor: 'juniper-junos',
   category: 'VPN',
@@ -2553,6 +2559,7 @@ const junosSecretSpan = (t: readonly string[], own: number, quoted: (i: number) 
  */
 export const JunosSecretStorage: IRule = {
   id: 'JUN-SEC-002',
+  junosView: 'physical',
   scope: 'config',
   vendor: 'juniper-junos',
   category: 'Authentication',

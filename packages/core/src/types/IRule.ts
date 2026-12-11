@@ -339,6 +339,12 @@ export interface IRule {
     scope?: 'node' | 'config';
 
     /**
+     * Check statements as written, including unapplied Junos groups. The
+     * default checks the effective settings after group inheritance.
+     */
+    junosView?: 'physical';
+
+    /**
      * Only with `scope: 'config'`: the node the rule is called at and reports
      * from. Default: `doc.firstStatement()`. When it returns undefined, or a
      * node that is not in the document, the rule is not called; when it

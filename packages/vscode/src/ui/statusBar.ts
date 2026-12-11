@@ -8,7 +8,7 @@
 import * as vscode from 'vscode';
 import { getState } from '../state/context';
 import { getDisabledRulesSet } from '../services/ruleManager';
-import { getVendorUndetectedReason } from '../services/vendorDetection';
+import { getVendorUndetectedReason, hasPartialScan } from '../services/vendorDetection';
 
 // ============================================================================
 // Configuration Helpers
@@ -26,15 +26,22 @@ function shouldShowVendorInStatusBar(): boolean {
 // Status Bar Updates
 // ============================================================================
 
+/** Rebuild status from the diagnostics actually visible for the active document. */
+export function updateStatusForDiagnostics(diagnostics: readonly vscode.Diagnostic[]): void {
+  const errors = diagnostics.filter((d) => d.severity === vscode.DiagnosticSeverity.Error).length;
+  const warnings = diagnostics.filter((d) => d.severity === vscode.DiagnosticSeverity.Warning).length;
+  updateStatusBar(hasPartialScan(diagnostics) ? 'partial' : 'ready', errors, warnings);
+}
+
 /**
  * Update the main status bar item based on scan state.
  *
- * @param statusState - Current status: 'ready', 'scanning', or 'error'
+ * @param statusState - Current scan status
  * @param errors - Number of error diagnostics (for ready state)
  * @param warnings - Number of warning diagnostics (for ready state)
  */
 export function updateStatusBar(
-  statusState: 'ready' | 'scanning' | 'error',
+  statusState: 'ready' | 'partial' | 'scanning' | 'error',
   errors = 0,
   warnings = 0
 ): void {
@@ -57,6 +64,12 @@ export function updateStatusBar(
         'statusBarItem.errorBackground'
       );
       statusBarItem.tooltip = 'Scan error - click to retry';
+      break;
+
+    case 'partial':
+      statusBarItem.text = '$(warning) SentriFlow: Partial';
+      statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
+      statusBarItem.tooltip = 'Partial scan. Check Problems for unresolved Junos inheritance.';
       break;
 
     case 'ready': {

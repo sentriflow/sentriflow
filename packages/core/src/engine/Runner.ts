@@ -6,9 +6,14 @@ import { toRuleResults } from '../types/IRule';
 import { RuleExecutor } from './RuleExecutor';
 import { buildCiscoIosSymbolTable } from '../symbols/cisco-ios';
 import type { ExecutionOptions } from './RuleExecutor';
+import type { ParseWarning } from '../parser/SchemaAwareParser';
+import { resolveJunosGroups, type JunosResolution } from './junosInheritance';
+import { junosWarnings, inheritedMasks } from './junosRuleView';
 import { SecretIndex } from './secrets/secretIndex';
 import { selectorText } from './selector';
 import { ConfigDocument, defineFact } from './document';
+
+const junosFact = defineFact('juniper-junos/inheritance', resolveJunosGroups);
 
 /** The Cisco IOS symbol table of a configuration (`context.getSymbols()`). */
 const symbolsFact = defineFact('cisco-ios/symbols', (doc) => buildCiscoIosSymbolTable(doc.roots));
@@ -63,6 +68,13 @@ export interface EngineOptions {
  * giving ~25-100× improvement over naive O(N×R) scanning.
  */
 export class RuleEngine {
+  private warnings: readonly ParseWarning[] = [];
+
+  /** Parse and inheritance warnings from the latest run, even if no checks ran. */
+  public getWarnings(): readonly ParseWarning[] {
+    return this.warnings;
+  }
+
   private index: RuleIndex | null = null;
   /**
    * The index of every rule array this engine has indexed, held weakly, so
@@ -208,17 +220,31 @@ export class RuleEngine {
       }
     }
 
-    // If no rules indexed, return empty results
-    if (this.indexedRules.length === 0) {
-      return [];
-    }
-
     const doc = input instanceof ConfigDocument ? input : ConfigDocument.of(input);
+    const resolved = doc.vendor?.id === 'juniper-junos' ? doc.memo(junosFact) : undefined;
+    this.warnings = resolved?.unresolved.length ? [...doc.warnings, ...junosWarnings(resolved)] : doc.warnings;
+    if (this.indexedRules.length === 0) return [];
+    if (!resolved || resolved.effective === doc) return this.evaluate(doc, context);
+
+    // Retain one index and one executor. Each rule runs on exactly one view.
+    const physical = this.evaluate(doc, context, 'physical');
+    const effective = this.evaluate(resolved.effective, context, 'effective', doc, resolved);
+    return physical.concat(effective);
+  }
+
+  private evaluate(
+    doc: ConfigDocument, context: Partial<Context>, view?: 'physical' | 'effective',
+    physical = doc, resolved?: JunosResolution
+  ): RuleResult[] {
+    const applies = (rule: IRule) => !view || (rule.junosView ?? 'effective') === view;
     const nodes = doc.roots;
     const results: RuleResult[] = [];
     /** The node each result was produced for (same index as `results`). */
     const checked: ConfigNode[] = [];
-    const secrets = SecretIndex.of(doc);
+    const secrets = SecretIndex.of(physical);
+    const inherited = resolved && inheritedMasks(resolved, secrets);
+    const mask = (node: ConfigNode, text: string): string =>
+      inherited ? inherited.text(node, text) : secrets.maskForNode(node, text);
 
     // One context for the run. The symbol table is a fact of the document:
     // built on the first getSymbols() call and kept with the document.
@@ -247,6 +273,7 @@ export class RuleEngine {
     const anchored = new Map<ConfigNode, IRule[]>();
     const anchorErrors = new Map<IRule, RuleResult[]>();
     for (const rule of this.index?.config ?? []) {
+      if (!applies(rule)) continue;
       const { anchor } = rule;
       let at = anchor ? undefined : first;
       if (anchor && first) {
@@ -256,7 +283,7 @@ export class RuleEngine {
         };
         let failure: RuleResult[] = [];
         if (this.executor) {
-          const maskLine = (text: string): string => secrets.maskForNode(first, text);
+          const maskLine = (text: string): string => mask(first, text);
           failure = this.executor.execute({ ...rule, check: find }, first, ruleContext, maskLine);
         } else {
           try {
@@ -278,8 +305,9 @@ export class RuleEngine {
       // Compared in selector form; the node's own id keeps the text as written.
       const nodeId = selectorText(node.id);
       const candidates = this.getCandidateRules(nodeId, anchored.get(node));
-      const maskLine = (text: string): string => secrets.maskForNode(node, text);
+      const maskLine = (text: string): string => mask(node, text);
       for (const rule of candidates) {
+        if (!applies(rule)) continue;
         if (rule.scope === 'config') {
           const failure = anchorErrors.get(rule);
           if (failure) {
@@ -325,7 +353,8 @@ export class RuleEngine {
 
     return results.map((result, i) => {
       const node = checked[i];
-      return node ? secrets.maskResult(result, node) : result;
+      if (!node) return result;
+      return inherited ? inherited.result(node, result) : secrets.maskResult(result, node);
     });
   }
 

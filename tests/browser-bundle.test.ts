@@ -193,6 +193,25 @@ describe('scanConfig outcome: detection confidence and parser warnings', () => {
     expect(outcome.parserWarnings).toEqual([]);
   });
 
+  test('Junos inheritance warnings survive empty results and clear on the next scan', () => {
+    const partial = scanConfig('set apply-groups missing', 'juniper-junos');
+    expect(partial.findings).toEqual([]);
+    expect(partial.parserWarnings).toEqual([{
+      code: 'JUNOS_INHERITANCE_UNRESOLVED',
+      lines: [1],
+      message: expect.stringContaining('display inheritance'),
+    }]);
+
+    const marker = 'synthetic-radius-marker';
+    const resolved = scanConfig([
+      'set groups G system radius-server 192.0.2.1 secret ' + marker,
+      'set apply-groups G',
+    ].join('\n'), 'juniper-junos');
+    expect(resolved.parserWarnings).toEqual([]);
+    expect(resolved.findings.filter((f) => f.ruleId === 'JUN-SEC-002').map((f) => f.loc?.startLine)).toEqual([0]);
+    expect(JSON.stringify(resolved)).not.toContain(marker);
+  });
+
   test('parser warning lines are 1-based (getWarnings() is 0-based, preflight M13)', () => {
     // Lines 1 and 3 open blocks that are never closed.
     const outcome = scanConfig('system {\n    host-name r1;\n    services {\n        ssh;\n', 'juniper-junos');

@@ -16,6 +16,8 @@ It does not check command syntax and does not connect to devices. Everything run
 4. Hover a finding for the rule's description and remediation, or open the quick fix menu (`Ctrl+.`) to suppress it with a reason. To suppress findings for a whole file, folder or workspace, right-click it in the Explorer and choose **SentriFlow: Suppress...**.
 5. Turn rules on and off in the **Rules** view of the SentriFlow side bar.
 
+If SentriFlow cannot resolve all Junos configuration groups, the status bar shows **Partial**. The Problems panel identifies the affected lines, even when no rule produced a finding. For a complete view of inherited settings, export `show configuration | display inheritance` from the device and scan the output.
+
 Run **SentriFlow: Get Started** from the Command Palette, or choose **Get Started** in the `...` menu of the Rules view, for a short walkthrough of these steps. Each step checks itself off when you do what it describes, for example when you start a scan or suppress a finding. VS Code notices each of these actions once per window, so a check mark you clear comes back only after the window is reloaded.
 
 A diagnostic reads like this, with the rule id linked to its page in the rule catalogue:
