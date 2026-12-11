@@ -8,6 +8,18 @@ import { sanitizeText } from './Sanitizer';
 import { classifySetLine } from './setFormat';
 import type { VendorSchema } from './VendorSchema';
 
+// Only promote complete commands. A copied fragment can omit its vendor
+// or contain a shortened name, so keep the original broad masking guards.
+export function isFlatGlobal(id: string, vendor: VendorSchema | undefined, mode: 'place' | 'recover'): boolean {
+  const platform = vendor?.id;
+  const iosOrEos = !platform || platform === 'cisco-ios' || platform === 'arista-eos';
+  if (iosOrEos && /^ip routing$/i.test(id)) return true;
+  if ((!platform || platform === 'huawei-vrp') && /^stelnet server enable$/i.test(id)) return true;
+  const name = ((iosOrEos || platform === 'aruba-wlc') && /^hostname /i.test(id)) ||
+    ((!platform || platform === 'huawei-vrp') && /^sysname /i.test(id));
+  return name && (mode === 'recover' || /^\S+ [a-z0-9][a-z0-9_.-]*$/i.test(id));
+}
+
 /** Whether a sanitized line is a comment by the vendor's comment patterns. */
 export function isCommentLine(vendor: VendorSchema, sanitized: string): boolean {
   return vendor.commentPatterns.some((pattern) => pattern.test(sanitized));

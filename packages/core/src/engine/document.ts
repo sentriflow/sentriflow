@@ -6,7 +6,7 @@ import type { Context } from '../types/IRule';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser';
 import { buildLineTable, type LineTable } from '../parser/lines';
-import { blockKindOf } from '../parser/lineClass';
+import { blockKindOf, isFlatGlobal } from '../parser/lineClass';
 import { isEosLeaf } from '../parser/vendors/arista-eos';
 import { selectorText } from './selector';
 import { SentriflowError } from '../errors';
@@ -142,12 +142,9 @@ const uncertainTopFact = defineFact('document/uncertain-top-level', (doc) => {
   for (const node of doc.topLevel()) {
     if (node.type === 'section') open = mayTakeNext(node, doc.vendor);
     else if (open || node.placedBy !== undefined) {
-      // In a filtered copy, a promoted device name can be the only evidence
+      // In a filtered copy, a promoted command can be the only evidence
       // of the omitted section. Keep later commands uncertain until a section.
-      if (node.placedBy === 'schema' && (
-        ((!doc.vendor || doc.vendor.id === 'arista-eos' || doc.vendor.id === 'cisco-ios') && /^hostname /i.test(node.id)) ||
-        ((!doc.vendor || doc.vendor.id === 'huawei-vrp') && /^sysname /i.test(node.id))
-      )) open = true;
+      if (node.placedBy === 'schema' && isFlatGlobal(node.id, doc.vendor, 'recover')) open = true;
       out.add(node);
     }
   }
