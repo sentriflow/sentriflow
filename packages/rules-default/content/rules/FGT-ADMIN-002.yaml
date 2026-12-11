@@ -1,1 +1,13 @@
 title: "Super admin count should be limited"
+checks: |
+  Counts direct `edit` entries in each `config system admin` block separately. For each entry, the rule reads the first direct `set accprofile` line with a value, removes surrounding quotes and trims whitespace. Only `super_admin` counts, regardless of case. The rule does not infer privileges from the account name or inspect custom profiles.
+
+  Four or more matching entries trigger one warning at the block header with the count and account names in configuration order. A block with zero to three matches passes. An absent block produces no result. Three is SentriFlow's review threshold.
+why: |
+  A compromised `super_admin` account gives an attacker control over the entire FortiGate configuration, including other administrator accounts. Assigning narrower profiles for routine work reduces the number of credentials that grant that control.
+sources:
+  - title: "FortiOS 7.6.6 administration guide on administrator permissions"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/953073/permissions
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/953073/permissions
+  date: 2026-12-11

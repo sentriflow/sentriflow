@@ -139,7 +139,7 @@ export const HostnameRequired: IRule = {
     remediation: 'Configure hostname under "config system global" using "set hostname <name>".',
   },
   check: (node: ConfigNode): RuleResult => {
-    const hostname = getSetValue(node, 'hostname');
+    const hostname = readScalarSetting(node, 'hostname');
     if (!hostname) {
       return {
         passed: false,
@@ -249,7 +249,7 @@ const isConfiguredIpv6 = (address: string): boolean => {
 
 // Later scalar commands replace earlier values in a CLI block. An unset HA
 // mode returns to standalone, and unset heartbeat encryption returns to disable.
-const readScalarSetting = (node: ConfigNode, key: 'mode' | 'encryption' | 'primary' | 'ip6-primary'): string | undefined => {
+const readScalarSetting = (node: ConfigNode, key: 'hostname' | 'mode' | 'encryption' | 'primary' | 'ip6-primary'): string | undefined => {
   const children = node.children ?? [];
   for (let index = children.length - 1; index >= 0; index--) {
     const child = children[index];

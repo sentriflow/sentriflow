@@ -431,9 +431,17 @@
     "source": "9266c43f74ce7dbe3dc9df1148ec02ee4a6d579df0bed00b5e38401fbc7b2b9b",
     "behaviour": "046efca5b1620806697e5e1d46b4f3d7a8341c4aa6e3cba49381fc17787ab8a5"
   },
+  "FGT-ADMIN-001": {
+    "source": "3f84a002cd2ba661d93cd4d0e3b750039ba75c15c08b4594e22ee8a2c1620473",
+    "behaviour": "6a94c46c02dda1614b1b9f83fdfd4e520ea7261d8378fb8bb88f24ff403374d0"
+  },
+  "FGT-ADMIN-002": {
+    "source": "652bb3762009bafe03d7de155020c1f1e02c4d9b2833e0826d4b10208fc0ca34",
+    "behaviour": "924057f3032856d518ff7874d9973d0758dc386f695c9f3ef8d6be22a76f7e2c"
+  },
   "FGT-HA-002": {
-    "source": "e6e2068cf063e9856cbcfd80a8a599201c6e97b5b48c98abb08977d55dcd0d32",
-    "behaviour": "3252f1c1ccc4993fb4b1223c9e55e6aedeef348029954b7dcbbfdd31c283754e"
+    "source": "ddb81eb06843737f43d92d38e9ab2a845bb6597012ef6d6f5bc4ef18cbdf0e3b",
+    "behaviour": "8afaaf0af5a681d4efd42ad0f20e0e423af84b26ca62f83456d951a814d8f9aa"
   },
   "FGT-HARD-002": {
     "source": "9e74f412c916f4c109e62c6c7a176b00fec5800347193821a2c9593735ae27a8",
@@ -500,8 +508,8 @@
     "behaviour": "6d1f768cce9449c262b238e1fc83e3ab679e99f37abab751ddf9f08ee473813e"
   },
   "FGT-SYS-003": {
-    "source": "6e3eeeedf35325a45b4f57c452a038f183af05dedf1f9920fbf4c934ee2b6e66",
-    "behaviour": "01d586e6318e57d80dcc5a2c65203489e8d0e9965a2ae13cc6439011b180746e"
+    "source": "0652158814e7d514c993d21f9475c01aebb5c1cd1a080a04577dcc276151f0da",
+    "behaviour": "b609f33d5c463ad18c7c81de32209c3f4fd440deda5073ddade06025cd1ed5e3"
   },
   "FGT-SYS-004": {
     "source": "f7d8b699e369bc8b712355023da61cf642985f9e247edb062c7ff7ed01f4aad2",

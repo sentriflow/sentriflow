@@ -64,6 +64,25 @@ const runRule = (rule: typeof HostnameRequired, config: string) => {
 
 describe('FortiGate System Rules', () => {
   describe('FGT-SYS-001: Hostname Required', () => {
+    test.each(['unset hostname', 'set hostname ""', 'set hostname "   "'])(
+      'should warn when %s clears a configured hostname',
+      (reset) => {
+        const config = `config system global
+    set hostname "FW-01"
+    ${reset}
+end`;
+        expect(failuresOf(HostnameRequired, config)).toHaveLength(1);
+      },
+    );
+
+    test('should accept a hostname configured after a reset', () => {
+      const config = `config system global
+    unset hostname
+    set hostname "FW-02"
+end`;
+      expect(failuresOf(HostnameRequired, config)).toEqual([]);
+    });
+
     test('should fail when hostname is missing', () => {
       const config = `config system global
     set timezone "America/New_York"

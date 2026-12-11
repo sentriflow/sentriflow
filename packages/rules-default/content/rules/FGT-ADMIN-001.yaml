@@ -1,1 +1,13 @@
 title: "Admin users should have trusted host restrictions"
+checks: |
+  Checks each direct `edit` entry in a `config system admin` block. For each setting from `trusthost1` through `trusthost10`, the rule reads the first direct `set` line with a value. It strips surrounding quotes and trims whitespace. One nonempty value other than the exact text `0.0.0.0 0.0.0.0` is enough to pass the entry. The rule ignores IPv6 trusted host settings and does not validate addresses or masks.
+
+  Each entry without a qualifying value gets an error at its `edit` line. The message calls out accounts whose first explicit `accprofile` value is `super_admin`, ignoring case. The block passes if every entry qualifies or there are no entries. An absent block produces no result.
+why: |
+  Trusted hosts let administrators limit where someone can log in with a given account. Restricting access to a management subnet can keep someone on another network from using stolen credentials.
+sources:
+  - title: "FortiOS 7.6.6 administration guide on administrator account options"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/14906/administrator-account-options
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/14906/administrator-account-options
+  date: 2026-12-11
