@@ -75,6 +75,7 @@ const sections = [...areas, { id: 'quick-reference-checklist', title: 'Quick ref
   <p>Record the outcome of these manual checks alongside the scan report.</p>
   <ul>{areas.map((area) => area.items.filter((item) => !item.id).map((item) => <li><a href={'#' + area.id}>{item.title}</a></li>))}</ul>
   <h2 id="automate-your-cisco-ios-audits">Automate the review</h2>
+  {['npm', 'bun'].map((alias) => <span id={alias} class="guide-anchor" aria-hidden="true"></span>)}
   <p id="install-sentriflow"><a href="/play/?sample=cisco-ios-edge">Try the sample router</a> or <a class="ext" href={links.docsInstall}>install the CLI</a>.</p>
   <p id="validate-a-single-configuration">Run the command below on the saved file. Open each rule to compare the finding with its scope.</p>
   <p id="scan-your-entire-config-repository">For a directory of configurations, run <code>sentriflow -D ./configs -R</code>. <a id="integrate-with-cicd" href="/ci/">Check each proposed change in CI</a>.</p>
