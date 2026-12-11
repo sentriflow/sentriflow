@@ -9,7 +9,6 @@ import {
   includesIgnoreCase,
 } from '@sentriflow/core';
 import {
-  hasChildCommand,
   getChildCommand,
   getAosSwitchVlanName,
   getVlanTaggedPorts,
@@ -287,7 +286,7 @@ export const AosSwitchSshEnabled: IRule = {
  */
 export const AosSwitchSpanningTree: IRule = {
   id: 'AOSSW-STP-001',
-  selector: 'spanning-tree',
+  scope: 'config',
   vendor: 'aruba-aosswitch',
   category: 'Network-Segmentation',
   metadata: {
@@ -296,29 +295,14 @@ export const AosSwitchSpanningTree: IRule = {
     owner: 'NetOps',
     remediation: 'Enable spanning-tree for loop prevention.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const nodeId = node.id;
-
-    // Check for no spanning-tree
-    if (includesIgnoreCase(nodeId, 'no spanning-tree')) {
-      return {
-        passed: false,
-        message: 'Spanning-tree is disabled. Enable for loop prevention.',
-        ruleId: 'AOSSW-STP-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Spanning-tree is configured.',
-      ruleId: 'AOSSW-STP-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const index = indexOf(context);
+    if (!index || index.statements[0] !== node || (index.platform && index.platform !== 'aosswitch')) return [];
+    const setting = unindentedLines(index.statements).findLast((line) => /^(no )?spanning-tree$/.test(textOf(line)));
+    if (!setting) return [];
+    return textOf(setting) === 'no spanning-tree'
+      ? failAt('AOSSW-STP-001', setting, 'Spanning-tree is disabled. Enable for loop prevention.', 'warning')
+      : passAt('AOSSW-STP-001', setting, 'Spanning-tree is enabled.', context);
   },
 };
 
@@ -374,7 +358,7 @@ export const AosSwitchTrunkLacp: IRule = {
  */
 export const AosSwitchMgmtVlanIp: IRule = {
   id: 'AOSSW-MGMT-001',
-  selector: 'vlan',
+  scope: 'config',
   vendor: 'aruba-aosswitch',
   category: 'IP-Addressing',
   metadata: {
@@ -383,32 +367,38 @@ export const AosSwitchMgmtVlanIp: IRule = {
     owner: 'NetOps',
     remediation: 'Configure IP address on management VLAN for remote access.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const match = node.id.match(/vlan\s+(\d+)/i);
-    if (!match) {
-      return { passed: true, message: 'Not a VLAN definition.', ruleId: 'AOSSW-MGMT-001', nodeId: node.id, level: 'info', loc: node.loc };
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const index = indexOf(context);
+    if (!index || index.statements[0] !== node || (index.platform && index.platform !== 'aosswitch')) return [];
+    const lines = unindentedLines(index.statements);
+    const setting = lines.findLast((line) => /^(no )?management-vlan( |$)/.test(textOf(line)));
+    if (!setting || setting.params.length !== 2 || textOf(setting).startsWith('no ')) return [];
+    const target = setting.params[1]?.toLowerCase();
+    if (!target) return [];
+    const vlans = new Map<string, { block: ConfigNode; name?: string; address?: ConfigNode }>();
+    for (const line of lines) {
+      const deleted = /^no vlan (\d+)$/.exec(textOf(line))?.[1];
+      if (deleted) {
+        vlans.delete(deleted);
+        continue;
+      }
+      const id = line.params[1];
+      if (!id || !/^vlan \d+$/.test(textOf(line))) continue;
+      const vlan = vlans.get(id) ?? { block: line };
+      for (const child of line.children) {
+        const text = textOf(child);
+        if (/^name /.test(text)) vlan.name = child.params[1]?.toLowerCase();
+        if (text === 'no name') delete vlan.name;
+        if (/^(no ip address|ip address .+)$/.test(text)) vlan.address = child;
+      }
+      vlans.set(id, vlan);
     }
-
-    // Check if VLAN has IP address
-    if (hasChildCommand(node, 'ip address')) {
-      return {
-        passed: true,
-        message: 'VLAN has IP address configured for management.',
-        ruleId: 'AOSSW-MGMT-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'VLAN checked for management IP.',
-      ruleId: 'AOSSW-MGMT-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    const selected = /^\d+$/.test(target) ? vlans.get(target) : [...vlans.values()].find((vlan) => vlan.name === target);
+    if (!selected) return [];
+    const { block: vlan, address } = selected;
+    return address && !textOf(address).startsWith('no ')
+      ? passAt('AOSSW-MGMT-001', vlan, 'Management VLAN has an IPv4 address setting.', context)
+      : failAt('AOSSW-MGMT-001', vlan, 'Management VLAN has no IPv4 address setting.', 'info');
   },
 };
 

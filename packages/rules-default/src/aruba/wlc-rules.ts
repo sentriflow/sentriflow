@@ -18,7 +18,8 @@ import {
   extractProfileName,
   findStanzas,
 } from '@sentriflow/core/helpers/aruba';
-import { failAt, generalTags, passAt, textOf, wordsOf } from './ported-shared';
+import { documentOf } from '@sentriflow/core';
+import { failAt, generalTags, indexOf, passAt, textOf, wordsOf } from './ported-shared';
 
 // =============================================================================
 // WLAN Security Rules
@@ -473,12 +474,36 @@ export const WlcApGroupRegDomain: IRule = {
 // RF Profile Rules
 // =============================================================================
 
+// The four AOS 8 radio commands list these options. In a flat export only
+// radio settings can connect a header to a later ARM assignment.
+const flatRadioOptions = new Set([
+  '6ghz-advertise-ap-name', '6ghz-dot11k-enable', '6ghz-mbo-enable', '6ghz-rrm-ie-profile',
+  'advertise-location-6ghz', 'airmatch-mode-aware', 'am-scan-profile', 'am-tx-mute', 'assoc-boost',
+  'basic-rates-6ghz', 'beacon-period', 'beacon-rate-6ghz', 'beacon-regulate', 'cap-reg-eirp',
+  'cell-size-reduction', 'channel', 'channel-reuse', 'channel-reuse-threshold', 'clone', 'csa', 'csa-count',
+  'deploy-hour', 'disable-arm-wids-functions', 'disable-probe-retry-6ghz', 'dot11b-protection', 'dot11h',
+  'dynamic-frag-level-6ghz', 'eirp-max', 'eirp-min', 'eirp-offset', 'energy-detect-threshold',
+  'frame-bursting-mode', 'he-duration-based-rts-6ghz', 'he-guard-interval-6ghz', 'he-mu-mimo-6ghz',
+  'he-mu-ofdma-6ghz', 'he-supported-mcs-map-6ghz', 'he-txbf-6ghz', 'he-ul-mu-mimo-6ghz',
+  'high-efficiency-enable', 'high-throughput-enable', 'ht-radio-profile', 'individual-twt-6ghz',
+  'init-scan-mode', 'interference-immunity', 'iot-coex-enable', 'max-channel-bandwidth',
+  'max-mpdu-size-6ghz', 'max-rx-a-mpdu-size-6ghz', 'max-tx-a-mpdu-size-6ghz', 'max-vht-mpdu-size-6ghz',
+  'maximum-distance', 'mgmt-frame-throttle-interval', 'mgmt-frame-throttle-limit', 'min-channel-bandwidth',
+  'min-mpdu-start-spacing-6ghz', 'mode', 'psc-channel-assignment-only', 'radar-test-mode', 'radio-enable',
+  'rts-mode', 'scheduler-mode', 'slb-mode', 'slb-threshold', 'slb-update-interval', 'smart-antenna',
+  'spectrum-load-bal-domain', 'spectrum-load-balancing', 'spectrum-monitoring', 'spectrum-profile',
+  'spur-immunity', 'transmit', 'tx-power', 'tx-rates-6ghz', 'very-high-throughput-enable', 'zero-wait-dfs',
+]);
+
+const rfHeader = /^rf (arm-profile|dot11(?:a|g|a-secondary|-6ghz)-radio-profile) (?:"[^"]+"|'[^']+'|[^\s"']+)$/i;
+const armAssignment = /^arm-profile (?:"[^"]+"|'[^']+'|[^\s"']+)$/i;
+
 /**
  * ARUWLC-RF-001: ARM profiles should be referenced by radio profiles.
  */
 export const WlcArmProfile: IRule = {
   id: 'ARUWLC-RF-001',
-  selector: 'rf arm-profile',
+  scope: 'config',
   vendor: 'aruba-wlc',
   category: 'Wireless',
   metadata: {
@@ -487,17 +512,54 @@ export const WlcArmProfile: IRule = {
     owner: 'NetOps',
     remediation: 'ARM profiles should be referenced in radio profiles for optimal RF management.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-
-    return {
-      passed: true,
-      message: `ARM profile "${profileName}" is configured.`,
-      ruleId: 'ARUWLC-RF-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
+    const index = indexOf(context);
+    if (!index || index.statements[0] !== node || (index.platform && index.platform !== 'wlc')) return [];
+    const assignments = new Map<string, string>();
+    const profiles = new Map<string, ConfigNode>();
+    const doc = documentOf(context);
+    if (!doc) return [];
+    // Flat secondary and 6 GHz headers may be siblings of their settings,
+    // even inside another profile. Read statements in physical order without
+    // moving nodes out of their original scope for secret masking.
+    let radio: { key: string; header: ConfigNode; next: number } | undefined;
+    for (const statement of doc.statements()) {
+      const text = textOf(statement);
+      const kind = !statement.indent && rfHeader.exec(text)?.[1];
+      const name = statement.params[2];
+      if (kind && name) {
+        if (kind === 'arm-profile') {
+          radio = undefined;
+          if (!/^default(?:-a|-g|-6ghz)?$/i.test(name) && !profiles.has(name)) profiles.set(name, statement);
+        } else {
+          radio = { key: kind + ' ' + name, header: statement, next: statement.loc.endLine + 1 };
+        }
+        continue;
+      }
+      if (!radio) continue;
+      // Flat settings need adjacent lines. Direct indented children may
+      // follow blank lines. A roots-only document has no separator text,
+      // so it can rely only on the parser's parent link for those children.
+      const gap = statement.loc.startLine !== radio.next;
+      const outside = statement.indent ? doc.parentOf(statement) !== radio.header : gap;
+      const separated = gap && doc.lines().slice(radio.next - doc.startLine, statement.loc.startLine - doc.startLine)
+        .some((line) => line.trim() !== '');
+      if (outside || separated) {
+        radio = undefined;
+        continue;
+      }
+      radio.next = statement.loc.endLine + 1;
+      const ref = statement.params[1];
+      if (text === 'no arm-profile') assignments.delete(radio.key);
+      else if (ref && armAssignment.test(text)) assignments.set(radio.key, ref);
+      else if (!statement.indent && !flatRadioOptions.has(text.replace(/^no /, '').split(' ')[0] ?? '')) radio = undefined;
+    }
+    const references = new Set(assignments.values());
+    return [...profiles].map(([name, profile]) => {
+      return references.has(name)
+        ? passAt('ARUWLC-RF-001', profile, 'Radio profile references this ARM profile.', context)
+        : failAt('ARUWLC-RF-001', profile, 'No radio profile explicitly references this ARM profile in this configuration.', 'info');
+    });
   },
 };
 

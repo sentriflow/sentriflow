@@ -48,8 +48,8 @@
     "behaviour": "1d5cbe0f8388b57c8f337b2982e0d8877cc3d0e93785cdc5e2dc9bc89ef4296b"
   },
   "AOSSW-MGMT-001": {
-    "source": "fc63be2350adcdfb9eaf6c33e606a77052de6c737ea78bc60cdf67a5d148d7e8",
-    "behaviour": "3676a0bc35735331e22db0e5878a7aa208178542be77585b7b3bec7a2f6c8f04"
+    "source": "f4587f08221e7935b85b0b305a7091e26d74b50bb579c7ffd46091b1608646b6",
+    "behaviour": "36f93d521ba8972cc985d9e9fc0a8507812e3be56713edab34b9f4cd19b15dff"
   },
   "AOSSW-MGMT-002": {
     "source": "1c860ad23ddcfe5b35c2f4bb2ad9cbda61c766c89ebe7925f1c3ff42b53d707b",
@@ -72,8 +72,8 @@
     "behaviour": "b160d8ecaeead2191e7c0d3a0468074c011f1989855420e53f76b8a6c7d6c038"
   },
   "AOSSW-STP-001": {
-    "source": "f6347e3174df4c7f0344e62444e03a00267e2793f7d6fbbbede2043d5a968590",
-    "behaviour": "b4f861034dbe71639c11729704e305214062a0de1f6cf7d62c82d7855ca4bdbf"
+    "source": "9a930912d8f28bff486cdb725fd36a85e76689a47aa86d680a21984683c0a0ce",
+    "behaviour": "d7e589b85e3d8386c31615039621881fec9661ee7f7361c1ffdcd0d4cc9d6045"
   },
   "AOSSW-TIME-001": {
     "source": "7a8430f102f6f48bd288c479605e35ec759c73ca5fbcb417bd6bb79a4086c770",
@@ -292,8 +292,8 @@
     "behaviour": "1267296308067bef21ef9704608a87dd1c130300a3eb82de3db73a0e986b7cf6"
   },
   "ARUWLC-RF-001": {
-    "source": "632d7e063b968b391abfdd047471e567526fb1e6ad52a9264a4b06a729982559",
-    "behaviour": "f370ea65c78da1df67d77cdc7b46d2771421a868799cdd130c98d5660b4fb381"
+    "source": "c5debc7ca152cf77874b02a2bd3ef5ff27867465e83119892285a1b51cd63a26",
+    "behaviour": "2849a9f9092b86dac741a6ed1ec153aa96734d4f5dbdc82b6c38500e07809df4"
   },
   "ARUWLC-RF-002": {
     "source": "5fd50ade2fa2f77ffb13a48e45af1ae5f6bc203c4a0bb0c6c009591bc20c5de0",
