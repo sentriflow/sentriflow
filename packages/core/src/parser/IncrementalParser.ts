@@ -436,7 +436,7 @@ export class IncrementalParser {
       // An edit after it can put the entire body back under that header.
       return firstCommand?.lexicalScope !== undefined ||
         (firstCommand?.placedBy === 'schema' &&
-          ((vendor.id === 'arista-eos' && /^hostname /i.test(firstCommand.id)) ||
+          (((vendor.id === 'arista-eos' || vendor.id === 'cisco-ios') && /^hostname /i.test(firstCommand.id)) ||
            (vendor.id === 'huawei-vrp' && /^sysname /i.test(firstCommand.id))));
     };
     if (inFragment(oldAst[first]) || inFragment(oldAst[resync])) return 'not_self_contained';

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep flat IOS hostnames at global scope after complete SNMP views and IPv4 prefix-list entries. Preserve masking across edits and filtered copies.
 - Keep one or more flat EOS `hostname` commands after `aaa authentication login default local`, `spanning-tree mode` or `ip virtual-router mac-address` and VRP `sysname` commands after `vlan batch` or `dhcp enable` at global scope, including after edits.
 - Parse unindented Arista EOS `ip routing vrf` commands at the global scope while preserving configuration masking.
 - Parse supported Arista EOS `snmp-server` settings at the global scope and preserve masking in filtered trees and excerpts.

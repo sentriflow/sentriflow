@@ -4,6 +4,7 @@ import type { ConfigNode, NodeType } from '../types/ConfigNode';
 import type { VendorSchema, BlockStarterDef, FlatPathHints } from './VendorSchema';
 import { defaultVendor } from './vendors';
 import { isEosLeaf } from './vendors/arista-eos';
+import { isIosNameBoundary } from './vendors/cisco-ios';
 import { sanitizeText } from './Sanitizer';
 import { hasControlChar, isControlChar } from './controlChars';
 import { collapseSpacing, lexLine, paramsOf, scanParameters, type LexedLine, type Word } from './lexLine';
@@ -1264,10 +1265,12 @@ export class SchemaAwareParser {
       // Promote only complete runs of flat name commands. A mixed body
       // stays attached so a copied header retains all masking evidence.
       if (node.indent || !node.children.length) continue;
-      const name = this.vendor.id === 'arista-eos' &&
+      const globalHostname = (this.vendor.id === 'cisco-ios' && isIosNameBoundary(node.id)) ||
+        this.vendor.id === 'arista-eos' &&
         (/^aaa authentication login default local$/i.test(node.id) ||
          /^spanning-tree mode (?:mstp|rstp|rapid-pvst|backup|none)$/i.test(node.id) ||
-         /^ip virtual-router mac-address (?:(?:[a-f0-9]{2}:){5}[a-f0-9]{2}|(?:[a-f0-9]{4}\.){2}[a-f0-9]{4})$/i.test(node.id))
+         /^ip virtual-router mac-address (?:(?:[a-f0-9]{2}:){5}[a-f0-9]{2}|(?:[a-f0-9]{4}\.){2}[a-f0-9]{4})$/i.test(node.id));
+      const name = globalHostname
         ? /^hostname [a-z0-9][a-z0-9_.-]*$/i
         : this.vendor.id === 'huawei-vrp' && /^(?:dhcp enable|vlan batch(?: \d+(?: to \d+)?)+)$/i.test(node.id)
           ? /^sysname [a-z0-9][a-z0-9_.-]*$/i

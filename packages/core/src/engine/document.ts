@@ -145,7 +145,7 @@ const uncertainTopFact = defineFact('document/uncertain-top-level', (doc) => {
       // In a filtered copy, a promoted device name can be the only evidence
       // of the omitted section. Keep later commands uncertain until a section.
       if (node.placedBy === 'schema' && (
-        ((!doc.vendor || doc.vendor.id === 'arista-eos') && /^hostname /i.test(node.id)) ||
+        ((!doc.vendor || doc.vendor.id === 'arista-eos' || doc.vendor.id === 'cisco-ios') && /^hostname /i.test(node.id)) ||
         ((!doc.vendor || doc.vendor.id === 'huawei-vrp') && /^sysname /i.test(node.id))
       )) open = true;
       out.add(node);

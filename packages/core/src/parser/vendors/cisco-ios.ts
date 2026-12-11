@@ -1,6 +1,19 @@
 // packages/core/src/parser/vendors/cisco-ios.ts
 
 import type { VendorSchema } from '../VendorSchema';
+import { isValidIPv4 } from '../../ip/extractor';
+
+/** Complete IOS statements that cannot own a following flat hostname. */
+export function isIosNameBoundary(id: string): boolean {
+  if (/^snmp-server view [\w.-]+ [\w-]+(?:\.[\w-]+)* (?:included|excluded)$/i.test(id)) return true;
+  const match = /^ip prefix-list [\w.-]+(?: seq ([1-9]\d{0,9}))? (?:permit|deny) ([\d.]+)\/(\d{1,2})(?: ge (\d{1,2}))?(?: le (\d{1,2}))?$/i.exec(id);
+  if (!match?.[2] || !isValidIPv4(match[2]) || Number(match[1] ?? 1) > 4294967294) return false;
+  const length = Number(match[3]);
+  const lower = Number(match[4] ?? length);
+  const upper = Number(match[5] ?? 32);
+  return length <= 32 && lower <= upper && upper <= 32 &&
+    (!match[4] || lower > length) && (!match[5] || upper > length);
+}
 
 /**
  * Cisco IOS/IOS-XE configuration schema.
