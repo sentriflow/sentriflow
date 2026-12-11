@@ -1264,7 +1264,7 @@ describe('logging and NTP messages and node ids, in full', () => {
   test('NXOS-NTP-002', () => {
     expect(shape(one(NxosNtpAuthenticate, `${HOST}${NTP_A}`))).toEqual({
       passed: false, level: 'warning', absent: true, nodeId: 'ntp server 192.0.2.30 use-vrf management',
-      message: 'NTP authentication is not enabled: any source can set the clock.',
+      message: 'An NTP source is configured and global NTP authentication is disabled.',
     });
     expect(shape(one(NxosNtpAuthenticate, `${HOST}${KEYS}ntp server 192.0.2.30 key 42\n`))).toEqual({
       passed: true, level: 'info', absent: undefined, nodeId: 'ntp authenticate',
