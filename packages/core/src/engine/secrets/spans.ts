@@ -844,7 +844,11 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
       : tokens[3]?.word === 'trap' && tokens[4]?.word === 'version' &&
         tokens[5]?.word === 'v2c' && tokens[6]?.word === 'community' ? 7 : -1;
     const name = tokens[slot];
-    if (name) add(name.start, slot, false, true, 'community', true, true).word = true;
+    // The alternate quote reading can join an apostrophe and the access
+    // mode to the name. Keep ordinary operands and genuinely quoted names.
+    if (name && (!everyQuote || name.quoted || !/\s/.test(name.word))) {
+      add(name.start, slot, false, true, 'community', true, true).word = true;
+    }
   }
   const fixed = [host, positionalValue(tokens)].filter((v) => v >= 0);
   for (const v of fixed) add(tokens[v]?.start ?? 0, v, false, v === host || first.startsWith('com2sec'));

@@ -59,3 +59,13 @@ test.each([
   expectHiddenEverywhere(vendor, line.replace('ExampleCommunity', 'Secret'), ['Secret']);
   expectHiddenEverywhere(vendor, line.replace('ExampleCommunity', 'public'), [], ['public']);
 });
+
+test.each(['a!', 'x@', '$h', '!!', 'r=0'])('short community %s stays hidden on every path', value => {
+  for (const [vendor, line] of [[cx, 'snmp-server community ExampleCommunity'], [cx, trap], [aos, host], [aos, community]] as const) {
+    expectHiddenEverywhere(vendor, line.replace('ExampleCommunity', value), [value]);
+  }
+});
+
+test('an opening quote protects the entire community including spaces', () => {
+  expectHiddenEverywhere(aos, community.replace('ExampleCommunity', 'aa bb'), ['aa bb']);
+});
