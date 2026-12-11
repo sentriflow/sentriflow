@@ -1,6 +1,14 @@
-title: "eAPI should use HTTPS, not plain HTTP"
+title: "eAPI HTTP transport without an explicit HTTPS setting"
 checks: |
-  Reads each `management api http-commands` section on Arista EOS. A section that serves plain HTTP (`protocol http`, or `protocol http port <n>`) and has no `protocol https` or `transport https` line is an `error`. `protocol http localhost` serves the loopback address only and does not count, and neither does HTTP switched off with `no protocol http`. A section with no `protocol` line passes, and so does one with `protocol https`. The section is judged whether or not it is `shutdown`.
+  Checks `management api http-commands` for `protocol http` or `protocol http port <n>` without a recognised HTTPS setting. That combination is an error even under `shutdown`. Loopback-only HTTP does not count. A `no protocol http` line suppresses the finding regardless of order.
 
-  HTTP served alongside HTTPS is reported by ARISTA-MGMT-014.
+  The rule recognises `protocol https` and `transport https`. With both HTTP and HTTPS present, ARISTA-MGMT-014 handles the finding instead. An omitted protocol list passes.
+why: |
+  The API accepts management commands. EOS offers HTTPS by default, so a client can use a protected connection without opening a separate plain HTTP listener.
+sources:
+  - title: "Arista EOS, Session Management Commands"
+    url: https://www.arista.com/en/um-eos/eos-session-management-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-session-management-commands
+  date: 2026-12-11
 topic: http-management

@@ -1,1 +1,11 @@
-title: "BGP neighbors must keep a maximum-routes limit"
+title: "BGP route limit explicitly removed from a non-overlay peer"
+checks: |
+  Reports an error for each resolved BGP peer whose `maximum-routes` argument is `0`, including inherited settings. It excludes peers activated directly or through their group for EVPN, VPN-IPv4 or VPN-IPv6. An absent limit or a positive value produces no finding.
+why: |
+  EOS normally limits how many routes it accepts from a neighbour. Zero removes that limit, so an unexpected surge of prefixes can consume more resources than the operator planned for.
+sources:
+  - title: "Arista EOS, Border Gateway Protocol"
+    url: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
+checked:
+  against: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
+  date: 2026-12-11

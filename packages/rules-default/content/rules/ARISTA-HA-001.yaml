@@ -1,2 +1,12 @@
-title: "VRRP should have authentication"
+title: "VRRP on a VLAN interface without an authentication setting"
+checks: |
+  Warns once on a VLAN interface with a numeric VRRP group and no `vrrp <id> authentication` or `vrrp <id> peer authentication` command. One matching group satisfies the interface check for every group. It does not assess the mode or protocol version.
+why: |
+  Where supported, VRRP authentication gives a router a way to check advertisements before acting on them. Review the version and settings of each participating router before changing a group.
+sources:
+  - title: "Arista EOS, VRRP and VARP"
+    url: https://www.arista.com/en/um-eos/eos-vrrp-and-varp
+checked:
+  against: https://www.arista.com/en/um-eos/eos-vrrp-and-varp
+  date: 2026-12-11
 topic: fhrp-authentication

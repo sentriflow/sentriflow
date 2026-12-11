@@ -1,1 +1,15 @@
-title: "Secrets must not be stored in clear text (Arista EOS)"
+title: "Exposed or reversibly encoded shared secrets"
+checks: |
+  Scans TACACS+ and RADIUS keys, NTP authentication keys, BGP neighbour passwords, OSPF simple and MD5 keys and IS-IS `authentication key` commands. It skips IS-IS `authentication key-id` entries.
+
+  The rule checks every shared-secret profile’s `secret` entries, even in unused profiles. It skips BGP profile references, so a reference to a missing profile produces no finding.
+
+  Type `0` and untyped values are errors unless they match a recognised placeholder. Type `7` earns an informational finding and `8a` passes. A type marker needs a following value. Separate rules cover username and enable credentials.
+why: |
+  Configuration archives can outlive the systems that produced them. A reader who recovers a shared key from one copy may be able to impersonate a peer while the key remains in use.
+sources:
+  - title: "RFC 3871, Operational Security Requirements for Large Internet Service Provider (ISP) IP Network Infrastructure"
+    url: https://www.rfc-editor.org/rfc/rfc3871
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc3871
+  date: 2026-12-11

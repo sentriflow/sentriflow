@@ -4,7 +4,7 @@ checks: |
 
   With no `services` block, it is a `warning` on the `system` line: "System missing services configuration." A `services` block with no statement that starts with `ssh` is a `warning` on the `system` line, saying Secure Shell (SSH) is not enabled. `ssh;` alone passes, and so does an `ssh` block with any content. Network Configuration Protocol (NETCONF) over SSH (`netconf { ssh; }`) does not count.
 
-  What `apply-groups` adds is not worked out, so services set only in a configuration group are reported as missing. `services` is read only as a block: the one-line form `services ssh;` directly under `system` is reported as a missing `services` block in brace form, and passes in `set` form. A `system services { ... }` written as one line at the top level is treated the same way. A `services` or `ssh` displayed with `protect:` is not read in brace form, so it is reported as missing, and a `system` displayed as `protect: system { ... }` gets no result in brace form. A `services` or `ssh` marked `inactive:` is not counted.
+  What `apply-groups` adds is not worked out, so services set only in a configuration group are reported as missing. `services` is read only as a block: the one-line form `services ssh;` directly under `system` is reported as a missing `services` block in brace form, and passes in `set` form. A `system services { ... }` written as one line at the top level is treated the same way. In brace form, CLI 0.22.1 skips `protect: system { ... }` and reports `services` or `ssh` as missing when that statement has a `protect:` prefix. A `services` or `ssh` marked `inactive:` is not counted.
 
   SSH protocol version 1 is reported by JSON-JUNOS-001, SSH root logins by JUN-MGMT-003, and Telnet by JSON-JUNOS-002.
 why: |

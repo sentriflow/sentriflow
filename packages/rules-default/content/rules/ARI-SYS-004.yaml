@@ -1,1 +1,11 @@
-title: "Login banner should be configured"
+title: "Missing login banner or message of the day"
+checks: |
+  Reports one informational finding when a whole configuration has neither a `banner login` nor a `banner motd` with nonblank text. A global device name or version line indicates a whole file. A fragment without a banner produces no finding. The wording is outside this check.
+why: |
+  EOS can show a notice before it asks for credentials or after a successful login. Choose a login banner when the message must reach someone before authentication.
+sources:
+  - title: "Arista EOS, Switch Administration Commands"
+    url: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+  date: 2026-12-11

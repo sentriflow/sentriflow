@@ -1,1 +1,11 @@
-title: "L3 interfaces should have IP address"
+title: "Loopback or VLAN interface without an address setting"
+checks: |
+  Warns on a loopback or switched VLAN interface without a recognised address setting unless the interface is shut down. IPv4, IPv6, virtual, unnumbered and virtual-router address forms can satisfy the check. Routed Ethernet ports are outside its scope.
+why: |
+  An interface address identifies a local endpoint for IP traffic. On a VLAN interface it also identifies the attached subnet. Check whether the interface is intended to carry IP before assigning an address.
+sources:
+  - title: "Arista EOS, IPv4"
+    url: https://www.arista.com/en/um-eos/eos-ipv4
+checked:
+  against: https://www.arista.com/en/um-eos/eos-ipv4
+  date: 2026-12-11
