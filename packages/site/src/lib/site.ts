@@ -16,7 +16,6 @@ export const links = {
   docsVscode: `${DOCS}/vscode/installation/`,
   docsSuppressions: `${DOCS}/cli/suppressions/`,
   docsAuthoring: `${DOCS}/authoring/typescript-rules/`,
-  docsHardening: `${DOCS}/guides/cisco-ios-hardening-checklist/`,
   // Short redirects (public/_redirects), so a changed target never needs a copy change.
   github: '/github',
   discord: '/discord',

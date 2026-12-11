@@ -29,7 +29,7 @@ test('published topics connect to all their rules and platforms, live guides and
     expect(page('/topics/')).toContain(`href="${href}"`);
     expect(html).toContain('BreadcrumbList');
     expect(html).toContain(`href="${topic.source.url}"`);
-    expect(html).toContain('https://docs.sentriflow.com.au/guides/');
+    expect(html).toContain('/guides/cisco-ios-hardening-checklist/');
     expect(html).toContain(data.corpus.date);
     for (const other of topics.filter((t) => t !== topic)) expect(html).toContain(`href="/topics/${other.slug}/"`);
     const rules = data.rules.filter((r) => r.topic === topic.slug);

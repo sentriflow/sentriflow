@@ -1,0 +1,18 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { guides } from '../../lib/guides';
+---
+<BaseLayout title="Network hardening guides | SentriFlow" path="/guides/" robots="noindex, follow" copyScript={false}
+  description="Review a Cisco IOS configuration or set up automated checks for network configuration changes.">
+<div class="wrap page"><article class="prose">
+  <h1>Network hardening guides</h1>
+  <p class="lede">Start with one device, then run the same checks when someone proposes a change.</p>
+  {Object.values(guides).map((guide) => (
+    <section>
+      <h2><a href={guide.path}>{guide.title}</a></h2>
+      <p>{guide.description}</p>
+    </section>
+  ))}
+  <p class="actions"><a class="more" href="/topics/">Compare settings across platforms</a></p>
+</article></div>
+</BaseLayout>
