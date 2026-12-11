@@ -1,9 +1,14 @@
 title: "AP groups should have a line naming a virtual AP"
 checks: |
   Reads each AOS 8 access point (AP) group (`ap-group`) and reports a `warning` on the group when none of its lines contains `virtual-ap` followed by a name. Any name passes, including `default`, and the named profiles are not read. The word may stand anywhere in the line, so `no virtual-ap <name>` also counts as a virtual AP.
-
-  In HPE's AOS 8 CLI reference, the profiles an AP group names, virtual AP profiles among them, apply to every AP in the group (p. 255). Each `virtual-ap` line adds one profile, and each profile sets up one wireless LAN (WLAN); the entry gives no default value (p. 258).
+why: |
+  Each virtual AP profile defines a WLAN. An AP group distributes those profiles to its member access points. If a network is missing at several locations, check whether the group names the intended virtual AP.
 sources:
-  - title: "AOS-8 CLI Reference Guide: ap-group virtual-ap, pp. 255, 258"
-    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "HPE AOS 8, ap-group"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/a/ap-group.html
+  - title: "HPE AOS 8, wlan virtual-ap"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/w/wlan-virtual-ap.html
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/a/ap-group.html
+  date: 2026-12-11
 topic: ap-group-virtual-ap

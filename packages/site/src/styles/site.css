@@ -274,6 +274,23 @@ svg.i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; s
 .prose h2 { margin-top: var(--s7); margin-bottom: var(--s3); }
 .prose h3 { margin-top: var(--s5); margin-bottom: var(--s2); }
 .prose p + p, .prose p + ul, .prose ul + p, .prose p + .actions, .prose ul + .actions { margin-top: var(--s3); }
+.adopt-table > p:last-of-type { margin-bottom: var(--s4); }
+.adopt-table summary { overflow-wrap: anywhere; }
+.adopt-table tbody th { min-width: 13rem; white-space: normal; }
+.adopt-table tbody th span { display: block; font-weight: 400; }
+.adopt-table td:last-child { min-width: 9rem; }
+.topic { max-width: 60rem; }
+.topic h1 + p, .topic section > div, .topic-pair { margin-top: var(--s3); }
+.topic > h2, .topic section { margin-top: var(--s7); }
+.topic > h2 { margin-bottom: var(--s3); }
+.topic nav { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin-top: var(--s4); }
+.topic-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: var(--s3); }
+.topic-pair .file { min-width: 0; }
+.changelog { overflow-wrap: anywhere; }
+.changelog nav { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin-top: var(--s4); font-family: var(--font-mono); }
+.changelog section { margin-top: var(--s6); border-top: 1px solid var(--border); }
+.changelog section h2 { margin-top: var(--s5); margin-bottom: var(--s1); }
+.changelog pre { overflow-x: auto; margin-top: var(--s3); padding: var(--s3); background: var(--bg-code); }
 .prose ul:not([class]) { padding-left: 1.25rem; }
 .prose li + li { margin-top: var(--s1); }
 .prose .actions { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
@@ -577,3 +594,11 @@ mark.san { background: var(--accent-soft); color: var(--text); text-decoration: 
 .ci .jump { margin-bottom: var(--s2); }
 .ci .more-link { margin-top: var(--s3); }
 .ci .more { white-space: normal; }
+
+/* Guides share the rule pages' file panels and the CI page's terminal. */
+.guide-index .more { white-space: normal; }
+.guide .disclose, .guide .file, .guide .term, .guide figure + p, .guide .term + p { margin-top: var(--s4); }
+.guide .disclose ul { columns: 2 16rem; padding-inline: var(--s5); }
+.guide .disclose li { break-inside: avoid; }
+.guide .recommendation + .recommendation { margin-top: var(--s5); border-top: 1px solid var(--border); }
+.guide-anchor { display: block; }

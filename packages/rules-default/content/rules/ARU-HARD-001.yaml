@@ -2,10 +2,13 @@ title: "USB ports should be disabled with a no usb line"
 checks: |
   Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line). A top-level `no usb` line passes. A `usb` line gets a `warning` on that line. With neither line, the rule reports a `warning` at the first line, marked absent, and its message treats USB as on by default.
 
-  HPE's AOS-CX 10.13 CLI guide for the 9300 gives no default for this setting: its `usb` entry says only that `usb` turns the switch's USB ports on and `no usb` turns them off, on both management modules and across reboots (pp. 2099-2100). The same guide's `copy` entry tells you to turn USB on with `usb` and then mount the drive before copying a configuration to it (p. 363). A configuration with neither line may therefore describe a switch whose USB ports are already off; the rule still reports it.
+  The AOS-CX 10.14 hardening guide describes the auxiliary port as enabled by default. The rule does not identify the hardware or check the live port state.
+why: |
+  The auxiliary USB port can accept removable storage for configuration backups and software upgrades. HPE recommends disabling the port between uses to limit access through the front panel.
 sources:
-  - title: "AOS-CX 10.13 CLI Guide (9300): usb, pp. 2099-2100"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
-  - title: "AOS-CX 10.13 CLI Guide (9300): copy running-config or startup-config to a storage URL, p. 363"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "HPE AOS-CX 10.14, Physical Security"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.14/HTML/hardening/Content/Chp_hard-mgmt/phys-secur.htm
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.14/HTML/hardening/Content/Chp_hard-mgmt/phys-secur.htm
+  date: 2026-12-11
 topic: usb-ports

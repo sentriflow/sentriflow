@@ -1,9 +1,14 @@
 title: "Server groups should have a line starting with auth-server"
 checks: |
-  Reads each AOS 8 server group (`aaa server-group`) and reports an `error` on the group when no line in it starts with `auth-server`. Any server name passes, and the name is not looked up, so a group that names a server the configuration never defines passes. A block for `internal`, the group that HPE's AOS 8 CLI reference says comes predefined with the internal database (p. 105), is judged in the same way.
+  Reads each AOS 8 server group (`aaa server-group`) and reports an `error` on the group when no line in it starts with `auth-server`. Any server name passes, and the name is not looked up, so a group that names a server the configuration never defines passes. A block for `internal`, the group that HPE's AOS 8 CLI reference says comes predefined with the internal database, is judged in the same way.
 
-  In the reference, the `auth-server` lines build the group's ordered list of configured authentication servers, and the first one in the list is used while it is available (p. 105).
+  Check the effective membership of `internal` before treating this finding as a missing external server.
+why: |
+  When the first server is unavailable, the controller can try the next one in the group. Review the membership and order so that requests reach the intended primary and backup servers.
 sources:
-  - title: "AOS-8 CLI Reference Guide: aaa server-group, pp. 105-106"
-    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "HPE AOS 8, aaa server-group"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/a/aaa-server-group.html
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/a/aaa-server-group.html
+  date: 2026-12-11
 topic: aaa-server-group
