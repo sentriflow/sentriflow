@@ -3,10 +3,17 @@ checks: |
   CLI 0.22.1 also produces an informational finding on a CPU defence policy without an explicit auto-defend setting.
 
   The repository version warns at the final direct undo auto-defend enable in a policy. A later auto-defend enable in that same policy block clears the finding. A policy with neither command passes. Huawei documents attack source tracing as enabled by default from V200R009.
+why: |
+  Huawei uses attack source tracing to count traffic sent to the CPU and identify an address or ingress port when a threshold is exceeded. Disabling tracing removes one way to locate the source of excess traffic during an incident. Check the policy before relying on its alarms.
 sources:
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): local attack defense, pp. 24-26"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): STelnet login failure, p. 235"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "Huawei, What Is Local Attack Defense?, attack source tracing"
+    url: https://info.support.huawei.com/info-finder/encyclopedia/en/detail?action=queryEntityDetail&keyword=Local+Attack+Defense
+checked:
+  against: https://info.support.huawei.com/info-finder/encyclopedia/en/detail?action=queryEntityDetail&keyword=Local+Attack+Defense
+  date: 2026-12-11
 topic: cpu-attack-defence
 knownIssue: "CLI 0.22.1 only. A CPU defence policy without auto-defend enable gets an info finding, but attack source tracing is enabled by default in V200R009 and later (Huawei's Security Hardening Guide for S series switches, Issue 24, p. 26)."

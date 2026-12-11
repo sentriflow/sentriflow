@@ -3,10 +3,17 @@ checks: |
   CLI 0.22.1 also reports an informational finding when the interface has no proxy ARP command.
 
   The repository version checks VLANIF and physical interfaces with an IPv4 address whose final administrative setting does not shut down the interface. Routed, inter-VLAN and intra-VLAN proxy ARP settings are tracked separately. An enabled mode produces one informational finding per interface. An undo for one mode clears only that mode, and omission passes. The S5700 and S6700 IP Service guide documents all three modes as disabled by default.
+why: |
+  Proxy ARP lets a gateway answer a host’s address query on behalf of a destination reached through the gateway. This can support hosts that share a subnet across physical links. Check whether that forwarding arrangement is intentional before removing an enabled proxy mode.
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10; the link opens the V200R025C00 edition): configuring proxy ARP, pp. 58-61"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of VLANIF interfaces for intra-VLAN communication, p. 233"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "RFC 1027, sections 2 and 3, transparent subnet gateways"
+    url: https://www.rfc-editor.org/rfc/rfc1027
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc1027
+  date: 2026-12-11
 topic: proxy-arp
 knownIssue: "CLI 0.22.1 only. An interface with no ARP proxy line still gets an info finding, though Huawei's V200R024C10 IP Service guide for the S5700 and S6700 gives routed proxy ARP as off on an interface until arp-proxy enable is configured (p. 59)."

@@ -3,6 +3,8 @@ checks: |
   CLI 0.22.1 reports only a sysname line ending in whitespace with no name. It passes the default HUAWEI name.
 
   The repository version checks the final system-name setting. An empty name, HUAWEI in any letter case or an explicit undo sysname gets a warning. A configuration beginning with a bracketed VRP version header also gets a warning if it lacks a name. A fragment without either a name setting or that header produces no finding. Pasted multiline banner text can be parsed as a command if a line begins with sysname. The S5700 and S6700 Basic Configuration guide gives HUAWEI as the default name and shows it in configuration output.
+why: |
+  A device name gives operators an identifier they can match to their inventory. RFC 1213 defines the SNMP system name as a label assigned by the administrator. When several switches retain the same factory name, that label alone cannot distinguish them.
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): common command views, p. 2"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
@@ -10,5 +12,10 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): filtering command output, p. 17"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "RFC 1213, section 6, sysName"
+    url: https://www.rfc-editor.org/rfc/rfc1213
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc1213
+  date: 2026-12-11
 topic: system-name
 knownIssue: "CLI 0.22.1 only. A configuration without a sysname line gives no result, and only a sysname line with a trailing space and no name fails, so the default name HUAWEI (Huawei's V200R024C10 Basic Configuration guide for the S5700 and S6700, p. 2) is never reported."
