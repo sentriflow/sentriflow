@@ -429,8 +429,16 @@ export class IncrementalParser {
     // The section after the edit, re-parsed to check it is unchanged
     const resync = lastEdited + 1 < oldAst.length ? lastEdited + 1 : -1;
     // A detached fragment's placement and masking can depend on earlier statements.
-    const inFragment = (root?: ConfigNode): boolean =>
-      (root?.type === 'virtual_root' ? root.children[0] : root)?.lexicalScope !== undefined;
+    const inFragment = (root?: ConfigNode): boolean => {
+      if (root?.type !== 'virtual_root') return root?.lexicalScope !== undefined;
+      const firstCommand = root.children[0];
+      // Flat names are promoted only when they form the entire body.
+      // An edit after it can put the entire body back under that header.
+      return firstCommand?.lexicalScope !== undefined ||
+        (firstCommand?.placedBy === 'schema' &&
+          ((vendor.id === 'arista-eos' && /^hostname /i.test(firstCommand.id)) ||
+           (vendor.id === 'huawei-vrp' && /^sysname /i.test(firstCommand.id))));
+    };
     if (inFragment(oldAst[first]) || inFragment(oldAst[resync])) return 'not_self_contained';
     const firstIndex = Math.max(first, 0);
     const lastIndex = resync >= 0 ? resync : oldAst.length - 1;
