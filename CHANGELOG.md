@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- CUM-DATA-001 now reports an uncovered access port when its only storm-control rate contains a malformed number such as `12junk`.
 - VyOS BGP checks now read legacy AS-numbered processes and current per-VRF settings. OSPF recognises interface area assignments, and VRRP groups with preemption disabled no longer need a delay.
 - VyOS firewall checks recognise named IPv4, IPv6 and bridge chains and distinguish enabled connection states from descriptions. The SSH check now reads every configured port, the NTP check runs on service-only NTP fragments, and IPsec warnings require an explicit DES or 3DES encryption setting.
 - PAN-NET-001 checks the IPv4 route destination. PAN-VPN-001 and PAN-VPN-002 preserve case and spaces when matching profile references.
