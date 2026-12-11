@@ -4866,15 +4866,20 @@ interface GigabitEthernet0/0/1
  urpf strict
 `,
     },
+    'HUAWEI-SYS-001': {
+        vendor: 'huawei',
+        fail: 'sysname HUAWEI',
+        pass: 'sysname CORE-SW01',
+    },
     'HUAWEI-IF-006': {
         vendor: 'huawei',
         fail: `interface Vlanif10
  ip address 192.0.2.1 255.255.255.0
- ip directed-broadcast enable
+ ip forward-broadcast
 `,
         pass: `interface Vlanif10
  ip address 192.0.2.1 255.255.255.0
- undo ip directed-broadcast enable
+ undo ip forward-broadcast
 `,
     },
     'HUAWEI-IF-007': {
@@ -4889,7 +4894,7 @@ interface GigabitEthernet0/0/1
 #
 interface Vlanif10
  ip address 192.0.2.1 255.255.255.0
- undo arp proxy enable
+ undo arp-proxy enable
 `,
     },
     'HUAWEI-IF-008': {
