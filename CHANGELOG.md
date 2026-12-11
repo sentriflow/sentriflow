@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Junos `JUN-MGMT-008` now reads one-line console and auxiliary settings, repeated ports blocks and compact system ports headers.
+
 ## [0.22.1] - 2026-12-11
 
 ### Fixed
