@@ -30,9 +30,56 @@ for (const scheme of SCHEMES) {
       expect(await violations(page)).toEqual([]);
     });
 
+    test('community adoption tables open from the keyboard and fit narrow screens', async ({ page }) => {
+      await page.goto('/community/#adopt');
+      const summary = page.locator('[data-platform] summary').first();
+      await summary.focus();
+      await summary.press('Enter');
+      await expect(page.getByRole('table')).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+      await page.setViewportSize({ width: 320, height: 640 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    });
+
     test('/community/share-config/ has no axe violations', async ({ page }) => {
       await page.goto('/community/share-config/');
       expect(await violations(page)).toEqual([]);
+    });
+
+    for (const path of ['/topics/', '/topics/telnet/', '/topics/ssh-service/', '/topics/http-management/']) {
+      test(`${path} is accessible and fits a narrow viewport`, async ({ page }) => {
+        await page.goto(path);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        expect(await violations(page)).toEqual([]);
+        await page.setViewportSize({ width: 320, height: 640 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      });
+    }
+
+    test('/compare/ has no axe violations and fits a narrow viewport', async ({ page }) => {
+      await page.goto('/compare/');
+      await expect(page.getByRole('table')).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+      await page.setViewportSize({ width: 320, height: 640 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    });
+
+    test('/corpus/ has no axe violations and fits a narrow viewport', async ({ page }) => {
+      await page.goto('/corpus/');
+      await expect(page.getByRole('table')).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+      await page.setViewportSize({ width: 320, height: 640 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    });
+
+    test('/changelog/ is accessible and fits a narrow viewport', async ({ page }) => {
+      // Axe scans the full release history, including hundreds of long list items.
+      test.setTimeout(60_000);
+      await page.goto('/changelog/');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Changelog');
+      expect(await violations(page)).toEqual([]);
+      await page.setViewportSize({ width: 320, height: 640 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     });
 
     test('/ci/ has no axe violations', async ({ page }) => {

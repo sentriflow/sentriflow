@@ -2,15 +2,18 @@ title: "SSID profiles should set an opmode whose first word contains wpa2, wpa3 
 checks: |
   Reads each AOS 8 service set identifier (SSID) profile (`wlan ssid-profile`) and the first line in it that starts with `opmode`, and from that line only the first word after `opmode`. It reports an `error` on the profile when there is no such line, when the word is `opensystem` or `open`, or when the word contains none of `wpa2`, `wpa3` and `aes`. A word that contains one of them passes, so `wpa2-psk-tkip`, `wpa2-tkip`, `wpa-aes` and `mpsk-aes` pass, while `wpa-tkip`, `wpa-psk-tkip`, `static-wep`, `dynamic-wep`, `xSec`, `bSec-128` and `bSec-256` are reported as weak encryption. A comma-separated list is read as one word, so `opmode opensystem,wpa2-aes` passes; in a list separated by spaces only the first value is read.
 
-  `enhanced-open` is reported as weak encryption, although HPE's AOS 8 CLI reference lists it as the mode that encrypts traffic on open networks and shields it from sniffing (p. 3940); ARU-WIFI-001 passes the same profile. That page names `bSec-128` and `bSec-256` as Wi-Fi Protected Access 2 (WPA2) modes with Advanced Encryption Standard (AES) GCM encryption, and the rule still reports them. HPE's AOS 8 user guide calls AES the most secure method and keeps the Temporal Key Integrity Protocol (TKIP) for devices that cannot use AES (p. 579), but WPA2 modes with TKIP pass.
-
-  The same reference page gives `opensystem` as the default value of `opmode`, and also says that enhanced open has taken over from open system as the default (p. 3940); the user guide turns enhanced open off with `no opmode` (p. 306). The guides therefore leave unclear whether a profile with no `opmode` line is open or uses enhanced open; the rule reports it as having no encryption mode in both cases. `opmode-transition` is a separate setting (p. 3941), but because the rule matches the start of the line, an `opmode-transition` line placed before the `opmode` line is read in its place, and the profile is then reported as having no encryption mode.
+  The AOS 8 reference describes `bSec-128` and `bSec-256` as WPA2 modes with AES-GCM. Both fail this text check. It lists `opensystem` in the mode table but also describes Enhanced Open as the new default. The rule reports an omitted `opmode` in either case. A preceding `opmode-transition` line can also hide the intended mode from this check.
+why: |
+  The security mode determines how the WLAN protects client traffic. HPE recommends AES and advises keeping devices that require TKIP on a separate SSID. Check the actual cipher before treating a passing name as evidence of strong encryption.
 sources:
-  - title: "AOS-8 CLI Reference Guide: wlan ssid-profile opmode, pp. 3940-3941"
-    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
-  - title: "AOS-8 User Guide: SSID Profile Overview, p. 579"
-    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
-  - title: "AOS-8 User Guide: Configuring Enhanced Open, p. 306"
-    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/AOS-8x-User-Guide.pdf
+  - title: "HPE AOS 8, WLAN SSID Profiles"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/AOS_8x_WebHelp/Content/arubaos-solutions/virtual-ap/wlan-ssid-prof.htm
+  - title: "HPE AOS 8, wlan ssid-profile"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/w/wlan-ssid-profile.html
+  - title: "HPE AOS 8, Configuring Enhanced Open"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Consolidated%20User%20Guide/802-1x-authentication/configuring-enhanced-open.html
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/ArubaOS/AOS_8x_WebHelp/Content/arubaos-solutions/virtual-ap/wlan-ssid-prof.htm
+  date: 2026-12-11
 topic: ssid-encryption
-knownIssue: "A profile with opmode enhanced-open is reported as weak encryption, although HPE's AOS 8 CLI reference lists enhanced open as the mode that encrypts open networks (p. 3940)."
+knownIssue: "The rule reports enhanced-open as weak even though Enhanced Open encrypts traffic on an open network. WPA2 modes that use TKIP pass."

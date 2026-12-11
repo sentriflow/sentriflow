@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Aruba AOS-Switch now flags explicit global `no spanning-tree` (AOSSW-STP-001) and checks the VLAN selected by `management-vlan` for an IPv4 address setting (AOSSW-MGMT-001). ArubaOS controllers now report custom ARM profiles with no explicit radio reference in the scanned configuration (ARUWLC-RF-001).
 
+### Changed
+
+- Explain 29 Aruba checks with links to HPE command references and configuration guides, including nine checks with known issues.
+- Explain the remaining four Cisco IOS and five NX-OS checks with references to Cisco documentation and RFCs.
+
 ## [0.22.1] - 2026-12-11
 
 ### Fixed

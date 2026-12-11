@@ -3,7 +3,11 @@ checks: |
   Reads the last top-level `ssh login-attempts` line of a Cisco NX-OS configuration; a later `no ssh login-attempts` line returns the setting to its default. A value above 3 is a `warning`, at that line. A value of 3 or less passes, and so does a configuration with no such line, since the switch then keeps its default. A line without a number also passes. Every line is read, so a pasted fragment is judged too.
 
   The limit of 3 is Cisco's default, not a number SentriFlow chose; Cisco's Security Configuration Guide allows values from 1 to 10. The setting caps the attempts a user gets to log in to one Secure Shell (SSH) session; past it, the session disconnects. A quiet period after repeated failures is checked by NXOS-MGMT-004.
+why: |
+  Limiting retries caps how many guesses a client can make before the switch disconnects that SSH session. Raising the limit above three gives the client more guesses per connection. Three is the NX-OS default. RFC 4252 recommends a per-session limit but gives a different reference value of 20. Neither limit prevents a client from reconnecting.
 sources:
+  - title: "RFC 4252, section 4, SSH authentication retries"
+    url: https://www.rfc-editor.org/rfc/rfc4252
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring SSH and Telnet, Configure a maximum number of SSH login attempts"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-ssh-and-telnet.html
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring SSH and Telnet, Default settings for SSH and telnet"
@@ -12,4 +16,7 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/command-reference/config/b_n9k_config_commands_1063/m_s_cmds.html
   - title: "Cisco NX-OS Software Hardening Guide: Encrypting Management Sessions"
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc4252
+  date: 2026-12-11
 topic: ssh-login-attempts

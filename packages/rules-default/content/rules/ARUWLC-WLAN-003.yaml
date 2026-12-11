@@ -2,8 +2,17 @@ title: "SSID profiles should set an ESSID"
 checks: |
   Reads each AOS 8 service set identifier (SSID) profile (`wlan ssid-profile`) and reports an `error` on the profile when it has no line starting with `essid` followed by a name. An empty name (`essid ""`) is reported too; any other name passes, with or without quotation marks.
 
-  In HPE's AOS 8 CLI reference, `essid` sets the extended service set identifier (ESSID), the name that identifies the wireless network, at most 32 characters long; the entry lists no default value for it (p. 3937).
+  The CLI allows up to 32 characters for the ESSID. The rule does not enforce that length.
+why: |
+  Clients use the network name to identify the WLAN they want to join. HPE advises replacing the default network name and SSID profile before applying a new virtual AP. Check that the name identifies the intended service.
 sources:
-  - title: "AOS-8 CLI Reference Guide: wlan ssid-profile essid, p. 3937"
-    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "HPE AOS 8, WLAN SSID Profiles"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/AOS_8x_WebHelp/Content/arubaos-solutions/virtual-ap/wlan-ssid-prof.htm
+  - title: "HPE AOS 8, wlan ssid-profile"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/w/wlan-ssid-profile.html
+  - title: "HPE AOS 8, Configuring the Virtual AP Profile for remote APs"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Consolidated%20User%20Guide/remote-access-points/configuring-the-virtual-ap-profile-2.html
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/ArubaOS/AOS_8x_WebHelp/Content/arubaos-solutions/virtual-ap/wlan-ssid-prof.htm
+  date: 2026-12-11
 topic: ssid-name

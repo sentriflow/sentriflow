@@ -9,7 +9,7 @@ import Header, { type NavKey } from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import Breadcrumbs from '../components/Breadcrumbs.astro';
 import type { Crumb } from '../lib/text';
-import { ORIGIN } from '../lib/site';
+import { links, ORIGIN } from '../lib/site';
 import { jsonLdString } from '../lib/html';
 import { cardFor, cardText, ogPath } from '../lib/og-cards';
 
@@ -66,6 +66,7 @@ const crumbLd = breadcrumbs && breadcrumbs.length > 0
 {csp && <meta http-equiv="Content-Security-Policy" content={csp}>}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
+<link rel="alternate" type="application/rss+xml" title="SentriFlow changelog" href={links.changelogFeed}>
 <meta name="description" content={description}>
 {canonical && <link rel="canonical" href={canonical}>}
 {robots && <meta name="robots" content={robots}>}
