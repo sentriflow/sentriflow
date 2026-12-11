@@ -13,6 +13,7 @@ import type { IRule } from '@sentriflow/core';
 import { ruleAppliesToVendor } from '@sentriflow/core';
 
 // Import all rule arrays
+import { NoMulticastBroadcastIp } from '../common/network-rules';
 import { allArubaCommonRules } from './common-rules';
 import { allAosCxRules } from './aoscx-rules';
 import { allAosSwitchRules } from './aosswitch-rules';
@@ -37,7 +38,7 @@ export const allArubaRules: IRule[] = [
 export function getRulesByArubaVendor(vendorId: string): IRule[] {
   // Common rules that declare only some platforms (ARU-AAA-003) are left out
   // of the others.
-  const common = allArubaCommonRules.filter((rule) => ruleAppliesToVendor(rule, vendorId));
+  const common = [NoMulticastBroadcastIp, ...allArubaCommonRules].filter((rule) => ruleAppliesToVendor(rule, vendorId));
   switch (vendorId) {
     case 'aruba-aoscx':
       return [...common, ...allAosCxRules];
