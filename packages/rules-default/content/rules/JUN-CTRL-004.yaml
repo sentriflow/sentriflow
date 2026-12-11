@@ -4,7 +4,9 @@ checks: |
 
   The rate of ICMP error messages, which Junos limits by default and which is set under `chassis` (`icmp` and `icmp6`), is not read. A finding means only that neither statement is in `system internet-options`, not that the device sends ICMP messages without any limit. Juniper's `internet-options` reference lists the two statements in its Junos OS syntax and not in its Junos OS Evolved syntax. The rule does not tell the two systems apart, so a configuration from Junos OS Evolved is reported although, by that reference, it has no such statements to set.
 
-  A missing `internet-options` block is also reported by JUN-DATA-003, at `warning`. `internet-options` is read only as a block: a one-line `internet-options icmpv4-rate-limit ...;` under `system` is reported as a missing block in brace form and passes in `set` form, and a one-line statement of another kind, such as `internet-options no-source-quench;`, is reported as a missing block in brace form and as a block without rate limiting in `set` form. A `system internet-options { ... }` written as one line at the top level is reported as a missing block in brace form and read as usual in `set` form. An `internet-options` displayed as `protect: internet-options { ... }` is not read in brace form, so it is reported as missing, and a `system` displayed as `protect: system { ... }` gets no result in brace form. A rate-limit statement marked `inactive:` is not counted. What `apply-groups` adds is not worked out, and a `system` stanza in a configuration group or a logical system is not judged.
+  A missing `internet-options` block is also reported by JUN-DATA-003, at `warning`. `internet-options` is read only as a block: a one-line `internet-options icmpv4-rate-limit ...;` under `system` is reported as a missing block in brace form and passes in `set` form, and a one-line statement of another kind, such as `internet-options no-source-quench;`, is reported as a missing block in brace form and as a block without rate limiting in `set` form. A `system internet-options { ... }` written as one line at the top level is reported as a missing block in brace form and read as usual in `set` form. In brace form, CLI 0.22.1 skips `protect: system { ... }` and reports `internet-options` as missing when that block has a `protect:` prefix. A rate-limit statement marked `inactive:` is not counted.
+
+  CLI 0.22.1 does not expand `apply-groups`. In the repository version an applied group can supply the `internet-options` block through a setting such as `no-source-quench`. The rule cannot inherit either ICMP rate limit. Check `show configuration | display inheritance` before acting on a partial scan. The rule skips logical systems and unused group definitions.
 why: |
   Juniper's reference describes `internet-options` as system IP options that protect against certain types of denial-of-service (DoS) attacks. Its Internet Control Message Protocol (ICMP) documentation says the `icmpv4-rate-limit` and `icmpv6-rate-limit` statements cap how fast the Routing Engine generates ICMPv4 or ICMPv6 messages and how fast such messages are sent to it. Their options default to a bucket size of 5 seconds and a rate of 1000 packets per second.
 
@@ -14,6 +16,8 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/transport-ip/topics/topic-map/icmp.html
   - title: "Juniper Junos OS CLI reference: internet-options"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/internet-options-edit-system.html
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/transport-ip/topics/topic-map/icmp.html
   date: 2026-12-04

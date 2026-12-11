@@ -1,10 +1,12 @@
 title: "NTP must be configured with at least one server"
 checks: |
-  Reads the top-level `system` stanza on Juniper Junos. A `system` stanza in a configuration group or a logical system is not judged, and a configuration with no top-level `system` stanza gets no finding.
+  Reads the top-level `system` stanza on Juniper Junos. The rule skips logical systems and unused group definitions. It gives no finding if there is no top-level `system` stanza to check.
 
   Without an `ntp` block, it is a `warning` on the `system` line: "System missing NTP configuration." An `ntp` block with no `server` statement is a `warning` on the `system` line too: "NTP configured but no servers defined." A `boot-server` or `peer` alone does not count. One `server` passes, whatever its options.
 
-  `ntp` is read only as a block: the hand-written one-line form `ntp server 192.0.2.123;` directly under `system` is reported as a missing Network Time Protocol (NTP) configuration in brace form, and passes in `set` form. A `system ntp { ... }` written as one line at the top level is treated the same way. An `ntp` displayed as `protect: ntp { ... }` is not read in brace form, so NTP is reported as missing, and a `system` displayed as `protect: system { ... }` gets no result in brace form. A `server` marked `inactive:` is not counted in brace form; in `set` form, a `deactivate system ntp server <address>` line leaves the server counted. What `apply-groups` adds is not worked out, so NTP set only in a configuration group is reported as missing. NTP authentication is judged by JUN-MGMT-006.
+  `ntp` is read only as a block: the hand-written one-line form `ntp server 192.0.2.123;` directly under `system` is reported as a missing Network Time Protocol (NTP) configuration in brace form, and passes in `set` form. A `system ntp { ... }` written as one line at the top level is treated the same way. In brace form, CLI 0.22.1 skips `protect: system { ... }` and reports NTP as missing when `ntp` has a `protect:` prefix. A `server` marked `inactive:` is not counted in brace form; in `set` form, a `deactivate system ntp server <address>` line leaves the server counted. NTP authentication is judged by JUN-MGMT-006.
+
+  CLI 0.22.1 needs an explicit top-level `system` stanza. The repository version can also check a `system` stanza supplied by an applied group. Neither version counts an NTP server supplied only through `apply-groups`. Check inherited servers with `show configuration | display inheritance`.
 why: |
   Juniper's example for the Network Time Protocol (NTP) says that when the log files of every switch carry synchronised timestamps, debugging and troubleshooting get much easier, because an event that crosses the network can be matched with the entries it left at the same moment in several logs. It recommends NTP for keeping the system clocks of network equipment in step. Juniper's page on Network Time Security adds that the most important security processes depend on accurate time.
 
@@ -16,6 +18,8 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/ntp-edit-system.html
   - title: "Juniper Junos OS: Network Time Security (NTS) Support for NTP"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/time-mgmt/topics/concept/network-time-security.html
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/time-mgmt/topics/example/example-configure-ntp.html
   date: 2026-12-04

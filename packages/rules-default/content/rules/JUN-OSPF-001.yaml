@@ -2,5 +2,18 @@ title: "Each OSPF area should have at least one interface statement"
 checks: |
   Reads the `ospf` stanza under each `protocols` stanza that holds routing protocols on Juniper Junos: the top-level one, a logical system's, a tenant system's and a routing instance's. Each `area` without an `interface` statement is a `warning` at the area's line, and an `ospf` stanza with no `area` at all is one `warning` at the `protocols` line. A `passive` or disabled interface still counts, and so does `interface all`; an area with only a `virtual-link` is reported.
 
-  Open Shortest Path First (OSPF) version 3 (`ospf3`) is not read, and a `protocols` stanza inside `groups` is not judged. `area` is read only as a block: a one-line `area 0.0.0.0 interface ge-0/0/0.0;` is reported in brace form and passes in `set` form, and an `ospf` displayed as `protect: ospf { ... }` is not read in brace form.
+  Open Shortest Path First (OSPF) version 3 (`ospf3`) is not read, and a `protocols` stanza inside `groups` is not judged. `area` is read only as a block. A one-line `area 0.0.0.0 interface ge-0/0/0.0;` is reported in brace form and passes in `set` form. In brace form, CLI 0.22.1 skips `protect: ospf { ... }`.
+why: |
+  Each OSPF area maintains its own view of the network. On an ordinary link, the interface assignment tells Junos which area the link belongs to and where to exchange routing information. An area with no interface entries is worth checking for an omitted link. The backbone is a special case because a router can reach it through a virtual link.
+sources:
+  - title: "Juniper Junos OS, Understanding OSPF Configurations"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/ospf/topics/concept/ospf-configuration-overview.html
+  - title: "RFC 2328, section 6, the OSPF area data structure"
+    url: https://www.rfc-editor.org/rfc/rfc2328
+  - title: "Juniper Junos OS, Configuring OSPF Areas, virtual links between noncontiguous areas"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/ospf/topics/topic-map/configuring-ospf-areas.html
+checked:
+  against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/ospf/topics/concept/ospf-configuration-overview.html
+  date: 2026-12-11
 topic: ospf-area-interfaces
+knownIssue: "The rule warns on area 0.0.0.0 when it contains only a virtual-link statement. Juniper shows this configuration on both routers in its example connecting noncontiguous areas. Check the virtual link before adding an interface."

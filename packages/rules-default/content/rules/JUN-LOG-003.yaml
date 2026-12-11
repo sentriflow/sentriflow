@@ -2,5 +2,15 @@ title: "A top-level forwarding-options stanza should configure traffic sampling"
 checks: |
   Reads the top-level `forwarding-options` stanza on Juniper Junos. Without a statement starting with `sampling` under it, it is `info` on the `forwarding-options` line: "J-Flow/NetFlow sampling not configured. Consider enabling for traffic analysis." Any `sampling` statement passes, including `sampling { disable; }` and a sampling instance with no output, and the rule does not look for a firewall filter with the `sample` action or for sampling on an interface.
 
-  A configuration without a top-level `forwarding-options` stanza gets no finding, so the rule says nothing about a device that has no such stanza: it gets no result at all when no `forwarding-options` exists anywhere, and a pass ("Not the top-level forwarding-options stanza.") when one exists only in a logical system, a routing instance, under `security` or in a configuration group. Those other stanzas are not judged, and what `apply-groups` adds is not worked out, so sampling set only in a group is reported when the top-level stanza exists without it. A `sampling` marked `inactive:` is not counted. In brace form, a top-level `forwarding-options` written on one line, such as `forwarding-options sampling input rate 1000;`, is not judged, and one displayed as `protect: forwarding-options { ... }` gets no result. Statements outside `forwarding-options` are not read.
+  Without a top-level `forwarding-options` stanza there is no finding. The rule skips logical systems, routing instances, `security` and group definitions. Neither CLI 0.22.1 nor the repository version inherits `forwarding-options sampling` through `apply-groups`. A top-level stanza can therefore be reported even if a group supplies sampling. A `sampling` marked `inactive:` is not counted. In brace form, a top-level `forwarding-options` written on one line, such as `forwarding-options sampling input rate 1000;`, is not judged. CLI 0.22.1 also skips `protect: forwarding-options { ... }` in brace form. Statements outside `forwarding-options` are not read.
+why: |
+  Flow records can help operators spot changes in traffic patterns and investigate unusual activity. RFC 5472 describes sampling as a way to reduce the resources needed for monitoring when recording every packet would be impractical. On Junos, check which traffic the device selects and where it sends or stores the samples. A configured rate alone does not establish that the device collects useful data.
+sources:
+  - title: "RFC 5472, sections 2.2 and 2.4, traffic profiling and network security"
+    url: https://www.rfc-editor.org/rfc/rfc5472
+  - title: "Juniper Junos OS, Configuring Traffic Sampling on MX, M and T Series Routers"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/flow-monitoring/topics/concept/services-configuring-traffic-sampling.html
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc5472
+  date: 2026-12-11
 topic: flow-sampling

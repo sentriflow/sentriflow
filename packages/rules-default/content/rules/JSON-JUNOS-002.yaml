@@ -3,6 +3,8 @@ checks: |
   Reads each `system` stanza on Juniper Junos. A `telnet` statement under `system services` is an `error`, reported on the `telnet` line.
 
   Other clear-text services (FTP, finger, `xnm-clear-text` and J-Web over HTTP) are reported by JUN-MGMT-002, and SSH root logins by JUN-MGMT-003.
+
+  The rule checks Telnet where it is written, including in unused configuration groups. Repeated applications of a group do not produce extra findings.
 why: |
   Juniper's guide to remote access calls Telnet and FTP legacy applications whose passwords travel in cleartext, a potential security vulnerability, and recommends SSH for remote access instead: SSH encrypts all traffic, passwords included.
 

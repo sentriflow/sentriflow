@@ -1,10 +1,12 @@
 title: "A login message should be set with system login message"
 checks: |
-  Reads the top-level `system` stanza on Juniper Junos. A `system` stanza in a configuration group or a logical system is not judged, and a configuration with no top-level `system` stanza gets no finding.
+  Reads the top-level `system` stanza on Juniper Junos. The rule skips logical systems and unused group definitions. It gives no finding if there is no top-level `system` stanza to check.
 
   Without a `message` statement under `system login`, it is a `warning` on the `system` line: "Login banner is not configured". Only `message` counts: an `announcement` alone is reported, although the rule's fix text offers it. The text of the message is not read.
 
-  `login` is read only as a block: `login message "...";` directly under `system` is reported in brace form, and passes in `set` form. A `system login { ... }` written as one line at the top level is treated the same way. A `login` displayed as `protect: login { ... }` is not read in brace form, so it is reported, and a `system` displayed as `protect: system { ... }` gets no result in brace form. A `message` marked `inactive:` is not counted. What `apply-groups` adds is not worked out, so a message set only in a configuration group is reported as missing.
+  `login` is read only as a block: `login message "...";` directly under `system` is reported in brace form, and passes in `set` form. A `system login { ... }` written as one line at the top level is treated the same way. In brace form, CLI 0.22.1 skips `protect: system { ... }` and reports a missing banner when `login` has a `protect:` prefix. A `message` marked `inactive:` is not counted.
+
+  CLI 0.22.1 can report a missing banner when only an applied group sets the message. The repository version counts an inherited `system login message`. A group can also supply the entire `system` stanza. In that case the warning points to the stanza in the group.
 why: |
   By default, Junos OS displays no login message or announcement. A login message appears once a user has connected and before they log in; an announcement appears only after a successful login. Juniper's documentation offers a security warning, shown to everyone who connects, as an example of a message, and notice of upcoming maintenance as an example of an announcement.
 sources:

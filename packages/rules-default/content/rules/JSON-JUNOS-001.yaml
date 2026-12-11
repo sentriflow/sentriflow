@@ -2,9 +2,11 @@ title: "SSH should not accept protocol version 1"
 checks: |
   Reads each `system` stanza on Juniper Junos, including one in a configuration group or a logical system, when its `services` block has an `ssh` block. A `protocol-version` statement that lists `v1`, alone or with `v2` as in `protocol-version [ v1 v2 ];`, is an `error` on that line. Without a `protocol-version` statement, or with `v2` only, it passes: `ssh;` alone passes.
 
-  `ssh` is read only as a block. The hand-written one-line form `services { ssh protocol-version v1; }` passes in brace form, while the same statement in `set` form, `set system services ssh protocol-version v1`, is an `error`. A `system services { ... }` written as one line at the top level also passes in brace form and is an `error` in `set` form. A `services`, `ssh` or `protocol-version` displayed with `protect:` is not read in brace form, so a `v1` under it is not reported, and a `system` displayed as `protect: system { ... }` gets no result in brace form. A `protocol-version` marked `inactive:`, or one inside an inactive `services` or `ssh`, is not reported.
+  `ssh` is read only as a block. The hand-written one-line form `services { ssh protocol-version v1; }` passes in brace form, while the same statement in `set` form, `set system services ssh protocol-version v1`, is an `error`. A `system services { ... }` written as one line at the top level also passes in brace form and is an `error` in `set` form. In brace form, CLI 0.22.1 skips `protect: system { ... }` and misses `v1` when `services`, `ssh` or `protocol-version` has a `protect:` prefix. A `protocol-version` marked `inactive:`, or one inside an inactive `services` or `ssh`, is not reported.
 
   Whether Secure Shell (SSH) is enabled is judged by JUN-SYS-002, SSH root logins by JUN-MGMT-003, and Telnet by JSON-JUNOS-002.
+
+  A `protocol-version` statement in an unused configuration group can also produce a finding. Applying the group more than once does not repeat the finding.
 why: |
   Juniper's reference for `system services ssh` calls Secure Shell (SSH) protocol version 1 nonsecure. Version 2 has been the default since Junos OS 11.4. Starting in Junos OS 19.3R1 and 18.3R3, the `v1` option is removed on all SRX Series devices; earlier releases still accept it.
 

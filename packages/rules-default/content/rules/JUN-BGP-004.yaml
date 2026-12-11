@@ -1,15 +1,19 @@
 title: "eBGP groups should use TTL security (GTSM)"
 checks: |
-  Reads the top-level `protocols bgp` stanza on Juniper Junos and judges the peers of every group with `type external`. A peer passes when `ttl 255` or `apply-macro ttl-security` is set at the neighbour, group or `bgp` level. A single-hop peer without either is a `warning`. A peer with `multihop` at any level is an `info` finding instead, because GTSM does not apply to multihop sessions.
+  Reads the top-level `protocols bgp` stanza on Juniper Junos and judges the peers of every group with `type external`. A peer passes when `ttl 255` or `apply-macro ttl-security` is set at the neighbour, group or `bgp` level. A single-hop peer without either is a `warning`. For a peer with `multihop` at any level, the rule lowers the finding to `info`.
 
   When no peer of a group passes, the group gets one finding; otherwise each failing neighbour gets its own. The firewall filter that discards BGP packets with a lower TTL is not checked. Session authentication is checked by JUN-BGP-003.
+
+  CLI 0.22.1 does not expand `apply-groups`. The repository version can check an inherited neighbour in an explicitly external BGP group. It cannot inherit `type external`, `ttl`, `apply-macro ttl-security` or `multihop`. Check the peer settings with `show configuration | display inheritance` after a partial scan.
 why: |
-  The Generalized TTL Security Mechanism (GTSM, RFC 5082), also called TTL security, has BGP routers send their packets with a TTL of 255 and check the TTL of what they receive. A packet with TTL 255 cannot come from a host that is not directly connected, so this stops spoofing attacks from third parties outside the shared link. RFC 7454 (BCP 194) says operators should use TTL security on BGP sessions between directly connected routers.
+  RFC 5082 describes the Generalized TTL Security Mechanism (GTSM) for directly connected peers. Each router sends BGP packets with a TTL of 255 and checks the TTL on arrival. Every routing hop reduces the TTL, so the check helps reject spoofed packets from beyond the shared link. It cannot exclude an attacker on that link. RFC 7454 (BCP 194) recommends TTL security for directly connected BGP peers.
 sources:
   - title: "RFC 7454: BGP Operations and Security (BCP 194), section 5.2"
     url: https://www.rfc-editor.org/rfc/rfc7454#section-5.2
   - title: "RFC 5082: The Generalized TTL Security Mechanism (GTSM)"
     url: https://www.rfc-editor.org/rfc/rfc5082
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
 checked:
   against: https://www.rfc-editor.org/rfc/rfc7454#section-5.2
   date: 2026-12-05

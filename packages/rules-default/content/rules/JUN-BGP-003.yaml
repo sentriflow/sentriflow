@@ -4,9 +4,9 @@ checks: |
 
   The rule does not judge the key or its algorithm. TTL security is checked by JUN-BGP-004.
 
-  A `protocols` stanza inside `groups` is not judged, and statements that `apply-groups` adds to a peer are not read.
+  CLI 0.22.1 does not expand `apply-groups`. The repository version can check a neighbour supplied by an applied configuration group, but it cannot inherit the authentication key or key chain. Check `show configuration | display inheritance` if a partial scan reports a peer without authentication.
 why: |
-  A spoofed TCP reset can bring down a BGP session, and an attacker who gets into the path, for example by ARP spoofing, may even inject packets into it. TCP MD5 (RFC 2385) authenticates each TCP segment with a keyed MD5 digest. The TCP Authentication Option (TCP-AO, RFC 5925) replaces it: each segment carries a message authentication code computed from a key configured on both routers, and a segment whose code does not match is silently discarded. RFC 7454 (BCP 194) says TCP-AO, which offers stronger protection, should be preferred where it is implemented.
+  A spoofed TCP reset can bring down a BGP session, and an attacker who gets into the path, for example by ARP spoofing, may even inject packets into it. TCP MD5 (RFC 2385) authenticates each TCP segment with a keyed MD5 digest. RFC 5925 replaced TCP MD5 with the TCP Authentication Option (TCP-AO). Both routers use a shared key to compute a message authentication code for each segment. The receiver silently drops a segment if the codes differ. RFC 7454 (BCP 194) says TCP-AO, which offers stronger protection, should be preferred where it is implemented.
 
   RFC 7454 does not require session protection, but recommends that operators weigh the trade-offs and apply it where appropriate.
 sources:
@@ -14,6 +14,8 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc7454#section-5.1
   - title: "RFC 5925: The TCP Authentication Option"
     url: https://www.rfc-editor.org/rfc/rfc5925
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
 checked:
   against: https://www.rfc-editor.org/rfc/rfc7454#section-5.1
   date: 2026-12-03

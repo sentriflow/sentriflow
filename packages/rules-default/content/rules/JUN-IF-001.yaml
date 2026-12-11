@@ -1,6 +1,20 @@
 title: "Interfaces named ge-, xe-, et-, ae, em or fxp should have a description"
 checks: |
-  Reads the top-level `interfaces` stanza on Juniper Junos. Each interface whose name starts with `ge-`, `xe-`, `et-`, `ae`, `em` or `fxp` and that is not disabled is a `warning` at its line when it has no `description` statement of its own; a description on a `unit` does not count. Other interfaces, such as `fe-`, `mge-`, `irb`, `lo0`, `reth` and `st0`, are not judged. The `interfaces` stanzas of logical systems and configuration groups are not judged, and interface names listed in security zones or protocols are not read.
+  Reads the top-level `interfaces` stanza on Juniper Junos. Each interface whose name starts with `ge-`, `xe-`, `et-`, `ae`, `em` or `fxp` and that is not disabled is a `warning` at its line when it has no `description` statement of its own; a description on a `unit` does not count. Other interfaces, such as `fe-`, `mge-`, `irb`, `lo0`, `reth` and `st0`, are not judged. The rule skips logical systems, unused group definitions and interface names listed in security zones or protocols.
 
-  An interface written on one line with its description, such as `ge-0/0/0 description "Uplink";`, is reported in brace form and passes in `set` form, and a one-line `ge-0/0/1 disable;` is reported in brace form and skipped in `set` form. An interface marked `inactive:` is not judged, nor is one displayed as `protect: ge-0/0/0 { ... }` in brace form.
+  An interface written on one line with its description, such as `ge-0/0/0 description "Uplink";`, is reported in brace form and passes in `set` form, and a one-line `ge-0/0/1 disable;` is reported in brace form and skipped in `set` form. An interface marked `inactive:` is not judged. In brace form, CLI 0.22.1 skips protected interfaces such as `protect: ge-0/0/0 { ... }`.
+
+  CLI 0.22.1 does not expand `apply-groups`. In the repository version, an interface description can come from an applied group, including a wildcard that matches an existing interface. A `disable` supplied only by a group does not exempt the interface. If the scan reports partial inheritance, verify the interface on the device with `show configuration | display inheritance`.
+why: |
+  An interface description can connect a port name to the circuit an operator needs to investigate. For example, RFC 2863 suggests using the carrier’s circuit identifier as the alias for a WAN interface. Junos displays the description in `show interfaces` and exposes it through `ifAlias`, so an operator can use the same identifier at the CLI and in a monitoring tool.
+sources:
+  - title: "RFC 2863, The Interfaces Group MIB, ifAlias object"
+    url: https://www.rfc-editor.org/rfc/rfc2863
+  - title: "Juniper Junos OS CLI reference, description (Interfaces)"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/description-edit-interfaces.html
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc2863
+  date: 2026-12-11
 topic: interface-description

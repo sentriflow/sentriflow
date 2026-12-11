@@ -1,6 +1,8 @@
 title: "lo0 should have an input filter that protects the Routing Engine"
 checks: |
   Reads the top-level `interfaces` stanzas on Juniper Junos together. If `lo0 unit 0 family inet` has no `filter input` or `filter input-list`, the configuration gets one `warning` finding. The rule does not read what the filter does, and does not judge `family inet6`.
+
+  CLI 0.22.1 does not expand `apply-groups`. In the repository version a group can supply the loopback address. The check still misses filters set only through a group. If the rule reports a missing filter in a partial scan, verify `lo0` with `show configuration | display inheritance`.
 why: |
   The loopback interface, which carries local packets only, is the way in to the Routing Engine, where every control protocol is run and monitored. Juniper's documentation says firewall filters applied to it act on the packets to and from the Routing Engine, and that the appropriate filters protect it against attacks such as TCP and ICMP floods (denial of service) and traffic from untrusted sources.
 
@@ -10,6 +12,8 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/firewall-filter-stateless-basic-uses-for.html
   - title: "Juniper Junos OS: Example: Configuring a Stateless Firewall Filter to Accept Traffic from Trusted Sources"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/example/routing-stateless-firewall-filter-security-accept-traffic-from-trusted-source-configuring.html
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/firewall-filter-stateless-basic-uses-for.html
   date: 2026-12-05
