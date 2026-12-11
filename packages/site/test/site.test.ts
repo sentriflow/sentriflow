@@ -308,8 +308,8 @@ describe('playground page (plan 1b Task 4)', () => {
     expect(CI_PAGE).toBe(true);
   });
 
-  test('meta CSP: first element after the charset, connect-src none, worker-src self, no frame-ancestors', () => {
-    const page = html();
+  test.each(['index.html', 'play/index.html'])('%s meta CSP: first element after the charset, connect-src none, worker-src self, no frame-ancestors', (file) => {
+    const page = read(file);
     const head = page.slice(0, page.indexOf('</head>'));
     expect(head).toMatch(new RegExp(`^<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PLAY_CSP_META.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}">`, 'i'));
     const meta = decode(page.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1] ?? '');
@@ -320,13 +320,13 @@ describe('playground page (plan 1b Task 4)', () => {
   });
 
   test('no other page carries a meta CSP (the header is the site policy)', () => {
-    const others = htmlFiles().filter((f) => relative(DIST, f) !== join('play', 'index.html') && readFileSync(f, 'utf8').includes('http-equiv="Content-Security-Policy"'));
+    const others = htmlFiles().filter((f) => !['index.html', join('play', 'index.html')].includes(relative(DIST, f)) && readFileSync(f, 'utf8').includes('http-equiv="Content-Security-Policy"'));
     expect(others.map((f) => relative(DIST, f))).toEqual([]);
   });
 
-  test('_headers: /play/* and /play/ blocks remove the site policy and set the playground one with frame-ancestors', () => {
+  test('_headers: home and playground blocks remove the site policy and set the playground one with frame-ancestors', () => {
     const lines = read('_headers').split(/\r?\n/);
-    for (const path of ['/play/*', '/play/']) {
+    for (const path of ['/', '/index.html', '/play/*', '/play/']) {
       const start = lines.findIndex((l) => l.trim() === path);
       expect(start).toBeGreaterThan(-1);
       const block: string[] = [];
@@ -638,7 +638,7 @@ describe('home page', () => {
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/">`);
     const h1s = html.match(/<h1[\s>][\s\S]*?<\/h1>/g) ?? [];
     expect(h1s.length).toBe(1);
-    expect(decode(h1s[0] ?? '').trim()).toBe('A linter for network device configs.');
+    expect(decode(h1s[0] ?? '').trim()).toBe("Paste a config. See what's wrong with it.");
   });
 
   test('findings list equals the CLI -f json output for the fixture', () => {
@@ -676,7 +676,7 @@ describe('home page', () => {
     const cls: Record<string, string> = { error: 'e', warning: 'w', info: 'n' };
     const html = read('index.html');
     const marked = new Map<number, string>();
-    for (const m of html.matchAll(/<span class="l( [ewn])?" id="L(\d+)"/g)) {
+    for (const m of html.matchAll(/<span class="([ewn])">(\d+)<\/span>/g)) {
       const [, mark, line] = m;
       if (mark) marked.set(Number(line), mark.trim());
     }
@@ -897,7 +897,7 @@ describe('every page', () => {
     const scripts = new Set<string>();
     for (const file of files()) {
       const srcs = [...readFileSync(file, 'utf8').matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)].map((m) => m[1] ?? '');
-      if (relative(DIST, file) === join('play', 'index.html')) expect(srcs).toEqual([ui]);
+      if (['index.html', join('play', 'index.html')].includes(relative(DIST, file))) expect(srcs).toEqual([ui]);
       else srcs.forEach((src) => scripts.add(src));
     }
     expect([...scripts]).toEqual(['/copy.js']);
@@ -1278,7 +1278,7 @@ describe('rule pages', () => {
 
   test('home-page findings link each rule id to its rule page', () => {
     const html = read('index.html');
-    const links = [...html.matchAll(/<a class="f-rule" href="([^"]+)">([^<]+)<\/a>/g)];
+    const links = [...html.matchAll(/<a class="f-rule" href="([^"]+)" target="_blank">([^<]+)<span/g)];
     expect(links.length).toBeGreaterThan(0);
     for (const m of links) expect(m[1]).toBe(`/rules/${m[2]}/`);
   });
@@ -1920,8 +1920,9 @@ describe('navigation and rule links (Task 13)', () => {
   test('the header has Playground, Rules, Vendors, CI and Community, internal and in that order; About is not in it', () => {
     const html = read('index.html');
     expect(navHrefs(html)).toEqual(['/play/', '/rules/', '/vendors/', '/ci/', '/community/']);
-    // Mobile: "Playground" stays next to the Menu button (site design 2.1); Install moved to the footer only.
-    expect(html).toContain('<a class="head-quick" href="/play/">Playground</a>');
+    // The live editor is already open on home. Other pages retain the mobile shortcut.
+    expect(html).not.toContain('class="head-quick"');
+    expect(read('rules/index.html')).toContain('<a class="head-quick" href="/play/">Playground</a>');
     expect(html).not.toContain('class="head-quick" href="/#install"');
     const aux = between(html, /<div class="head-aux">/, '</div>');
     expect([...aux.matchAll(/href="([^"]+)"/g)].map((m) => m[1])).toEqual(['https://docs.sentriflow.com.au/', '/github']);
@@ -1936,7 +1937,7 @@ describe('navigation and rule links (Task 13)', () => {
     expect(navCurrent(read('community/index.html'))).toEqual(['/community/']);
     expect(navCurrent(read('play/index.html'))).toEqual(['/play/']);
     expect(navCurrent(read('ci/index.html'))).toEqual(['/ci/']);
-    expect(navCurrent(read('index.html'))).toEqual([]);
+    expect(navCurrent(read('index.html'))).toEqual(['/play/']);
     expect(navCurrent(read('privacy/index.html'))).toEqual([]);
   });
 
@@ -1965,16 +1966,16 @@ describe('navigation and rule links (Task 13)', () => {
     if (DATA.build.tag === undefined) expect(label).toContain('a development build after');
   });
 
-  test('home page: the demo note says each rule id links to a page that explains the finding; "Browse the rules" goes to /rules/', () => {
+  test('the home page offers the live sample and the full catalogue', () => {
     const html = read('index.html');
-    expect(html).toContain('Each rule id links to a page that explains the finding.');
-    expect(decode(html)).toContain(`this is what ${ENGINE} printed for this file when the page was built.`);
-    expect(html).toMatch(/<a class="more" href="\/rules\/">Browse the rules<\/a>/);
+    expect(html).toContain('id="play-data"');
+    expect(html).toContain('id="cfg"');
+    expect(html).toContain('href="/rules/"');
   });
 
   test('every home-demo rule id links to /rules/<ID>/, and that page is built', () => {
     const html = read('index.html');
-    const ids = [...html.matchAll(/<a class="f-rule" href="([^"]+)">([^<]+)<\/a>/g)];
+    const ids = [...html.matchAll(/<a class="f-rule" href="([^"]+)" target="_blank">([^<]+)<span/g)];
     expect(ids.length).toBeGreaterThan(0);
     for (const m of ids) {
       expect(m[1]).toBe(`/rules/${m[2]}/`);
@@ -2004,17 +2005,11 @@ describe('home page, full (plan 1b Task 8)', () => {
   const tier1 = DATA.vendors.filter((v) => v.tier === 'tier1');
   const word = (n: number): string => ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][n] ?? String(n);
 
-  test('exactly one filled button, "Try it on a config", and it goes to /play/', () => {
-    const primaries = [...html().matchAll(/<a class="btn btn-primary[^"]*" href="([^"]+)">([^<]+)<\/a>/g)];
-    expect(primaries.length).toBe(1);
-    expect(primaries[0]?.[1]).toBe('/play/');
-    expect(primaries[0]?.[2]).toBe('Try it on a config');
-    expect((html().match(/btn-primary/g) ?? []).length).toBe(1);
-  });
-
-  test('the hero line under the button, and the demo links to the playground with the sample name', () => {
-    expect(prose()).toContain('Also a GitHub Action and a VS Code extension. The playground runs in your browser; your config is not uploaded.');
-    expect(html()).toContain('<a class="more" href="/play/?sample=cisco-ios-edge">Open this config in the playground</a>');
+  test('the primary action checks the editor in place', () => {
+    expect(html()).toContain('<button class="btn btn-primary" id="check"');
+    expect(html()).not.toContain('Try it on a config');
+    expect(html()).toContain('Nothing you paste leaves this page.');
+    expect(html()).toContain('id="install"');
   });
 
   test('the description mentions the browser and keeps the length', () => {

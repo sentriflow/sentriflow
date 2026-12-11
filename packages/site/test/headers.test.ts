@@ -33,15 +33,16 @@ describe('_headers matcher', () => {
     expect(headersFor(blocks, '/_astro/x.js')).toEqual({ 'x-a': 'one, two', 'content-security-policy': 'site', 'cache-control': 'immutable' });
   });
 
-  test('the real _headers gives /play/ exactly one, playground policy', () => {
+  test('the real _headers gives home and /play/ the same single playground policy', () => {
     const blocks = parseHeaders(readFileSync(join(import.meta.dir, '..', 'public', '_headers'), 'utf8'));
-    for (const path of ['/play/', '/play/index.html', '/play/engine.js']) {
+    for (const path of ['/', '/index.html', '/play/', '/play/index.html', '/play/engine.js']) {
       const csp = headersFor(blocks, path)['content-security-policy'] ?? '';
+      expect(csp).toBe(headersFor(blocks, '/play/')['content-security-policy'] ?? '');
       expect(csp).toContain("worker-src 'self'");
       expect(csp).toContain("connect-src 'none'");
       expect(csp).not.toContain(', ');
     }
-    expect(headersFor(blocks, '/')['content-security-policy']).not.toContain('worker-src');
+    expect(headersFor(blocks, '/about/')['content-security-policy']).not.toContain('worker-src');
   });
 
   test('the hashed playground bundles are cached for good; the page and the examples are not', () => {

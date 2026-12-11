@@ -1,11 +1,11 @@
-/** Browser checks for /play/ (site design 3.2). */
+/** Browser checks for / and /play/ (site design 3.2). */
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { checkOtherSample, defaultSample, engineReady, findingKey, listedFindings, otherKeys, otherSample, siteData } from './helpers';
 
 const CTRL_ENTER = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
 
-test('/play/ carries the playground CSP, not the site-wide one', async ({ request }) => {
+test('home and /play/ carry the same single playground CSP', async ({ request }) => {
   const res = await request.get('/play/');
   expect(res.status()).toBe(200);
   const csp = res.headers()['content-security-policy'] ?? '';
@@ -13,7 +13,7 @@ test('/play/ carries the playground CSP, not the site-wide one', async ({ reques
   expect(csp).toContain("connect-src 'none'");
   expect(csp).not.toContain(', '); // one policy, not two joined
   const home = (await request.get('/')).headers()['content-security-policy'] ?? '';
-  expect(home).not.toContain('worker-src');
+  expect(home).toBe(csp);
 });
 
 test.describe('without JavaScript', () => {
@@ -41,23 +41,39 @@ test.describe('with the engine', () => {
     await checkOtherSample(page, () => page.locator('#check').click());
   });
 
-  test('loading, choosing a sample, pasting and checking add zero requests', async ({ page }) => {
-    const seen: string[] = [];
-    page.on('request', (r) => seen.push(r.url()));
-    await page.goto('/play/');
+  for (const path of ['/', '/play/']) {
+    test(`choosing a sample, pasting and checking on ${path} add zero requests`, async ({ page }) => {
+      const seen: string[] = [];
+      page.on('request', (r) => seen.push(r.url()));
+      await page.goto(path);
+      await engineReady(page);
+      await page.waitForLoadState('networkidle');
+      const before = seen.length;
+      // Choosing a sample runs a check; the list then shows that sample's findings, not the prerendered ones.
+      await page.locator('#sample').selectOption(otherSample.name);
+      await expect.poll(() => listedFindings(page)).toEqual(otherKeys);
+      // Paste another config and press Check: the list can only change back if the engine ran.
+      await page.locator('#sample').selectOption('');
+      await page.locator('#cfg').fill(defaultSample.text);
+      await page.locator('#check').click();
+      await expect.poll(() => listedFindings(page)).toEqual(defaultSample.findings.map(findingKey).sort());
+      await page.waitForLoadState('networkidle');
+      expect(seen.slice(before)).toEqual([]);
+    });
+  }
+
+  test('the home playground uses the wide desktop layout and fits a narrow phone', async ({ page }) => {
+    await page.setViewportSize({ width: 1914, height: 1080 });
+    await page.goto('/');
     await engineReady(page);
-    await page.waitForLoadState('networkidle');
-    const before = seen.length;
-    // Choosing a sample runs a check; the list then shows that sample's findings, not the prerendered ones.
-    await page.locator('#sample').selectOption(otherSample.name);
-    await expect.poll(() => listedFindings(page)).toEqual(otherKeys);
-    // Paste another config and press Check: the list can only change back if the engine ran.
-    await page.locator('#sample').selectOption('');
-    await page.locator('#cfg').fill(defaultSample.text);
-    await page.locator('#check').click();
-    await expect.poll(() => listedFindings(page)).toEqual(defaultSample.findings.map(findingKey).sort());
-    await page.waitForLoadState('networkidle');
-    expect(seen.slice(before)).toEqual([]);
+    await expect(page).toHaveURL('/');
+    const width = await page.locator('.toolbar:has(#sample)').evaluate((el) => el.getBoundingClientRect().width);
+    expect(width).toBeGreaterThanOrEqual(1380);
+    expect(width).toBeLessThanOrEqual(1460);
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    await checkOtherSample(page, () => page.locator('#check').click());
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 
   test('a check still works with the network off', async ({ page, context }) => {
