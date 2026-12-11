@@ -1,1 +1,17 @@
-title: "DVR domain-id should be configured for DVR nodes"
+title: "Give a distributed virtual routing role a domain"
+checks: |
+  Warns on a bare global `dvr leaf` or `dvr controller` line. If the leaf-mode boot flag is enabled and there is no `dvr leaf` with an operand beginning with digits, the rule also warns unless a bare role already produced a finding. This is a presence check. It does not validate the 1–255 range, reconcile role removals, or determine which domain another switch joined.
+why: |
+  DvR domain membership links controllers to their leaf switches. The boot flag puts a supported switch into leaf mode, while the leaf command selects its domain. Check the configured ID against the intended peers when bringing a node into service.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, dvr leaf"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-183A44DD-966D-4973-8DDB-DB3A6DFCC3BB.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, dvr controller"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-90722AD8-29B6-4FC8-8B3B-57DF1FD43197.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, boot config flags dvr-leaf-mode"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-FB467B4E-4A89-4A3B-A783-133030F57E59.shtml
+  - title: "Extreme VOSS 9.1 User Guide, DvR Domain"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-F7DC7946-7368-4B99-9AFC-CC56D8409AA1.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-183A44DD-966D-4973-8DDB-DB3A6DFCC3BB.shtml
+  date: 2026-12-11

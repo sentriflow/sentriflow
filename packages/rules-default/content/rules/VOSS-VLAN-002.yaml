@@ -1,1 +1,11 @@
-title: "VLAN I-SID should be within valid range"
+title: "Keep a VLAN service identifier within the usable range"
+checks: |
+  Reads the decimal digits in the I-SID position of a `vlan i-sid` mapping. Values above 16777214 produce an `error`. Zero passes as the unset mapping value. The rule does not validate the VLAN number, catch a negative operand or check uniqueness across the fabric.
+why: |
+  VOSS reserves the all-ones 24-bit I-SID for advertising a virtual backbone MAC in dual-homed SMLT deployments. Although 16777215 fits in the field, the switch cannot use it as a customer service identifier.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, vlan i-sid"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-EF2899C0-50CA-42FA-BD73-03F982019E04.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-EF2899C0-50CA-42FA-BD73-03F982019E04.shtml
+  date: 2026-12-11

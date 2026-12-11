@@ -1,1 +1,15 @@
-title: "VRRP virtual routers should track a critical IP"
+title: "Review critical IP tracking for IPv4 VRRP"
+checks: |
+  Examines each positive `ip vrrp <id> enable` inside a configuration block. It gives `info` unless that same block enables either critical-IP tracking or backup-master for the same ID. Merely defining a critical address does not count. The rule does not require an address when the tracking switch is present or test whether it responds.
+why: |
+  Tracking a critical address lets a VRRP router respond to the loss of reachability beyond the local interface. Extreme warns against combining this mechanism with backup-master. Check which failover method the design uses before adding tracking.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, ip vrrp <1-255> critical-ip enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-FD4B01F5-7250-44DC-820D-BEBE4754FEC4.shtml
+  - title: "Extreme VOSS 9.1 User Guide, Critical IP Address"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-8387E61C-75E9-431B-8A09-0A8695582FE1.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, ip vrrp <1-255> critical-ip-addr"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-7A9CC63E-AA5B-4F7E-B543-A54BB154717F.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-FD4B01F5-7250-44DC-820D-BEBE4754FEC4.shtml
+  date: 2026-12-11

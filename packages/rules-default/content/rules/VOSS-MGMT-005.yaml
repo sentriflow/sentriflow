@@ -1,2 +1,18 @@
-title: "CLI logins should use a RADIUS or TACACS+ server"
+title: "Check for a configured CLI authentication server"
 topic: remote-aaa
+checks: |
+  Warns unless an enabled global RADIUS or TACACS+ service has a matching positive server declaration. `radius server host` counts when `used-by` is absent or followed by `cli`. A server reserved for EAPoL or web logins does not qualify. One qualifying service is enough. The check does not test server reachability, per-host enablement or subsequent server removals.
+why: |
+  A central authentication service lets operators manage remote login credentials in one place. VOSS configures the protocol switch separately from its servers and can assign a RADIUS server to a particular use. Entering a server for another service need not provide CLI authentication.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, radius server host"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-041001FA-8170-4512-BDD6-3E1B3BD3425D.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, radius enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-ACFAFCBE-D61B-4827-A3A2-CD040ABDD296.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, tacacs protocol enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-BB2C311F-1F0C-485D-89D3-06425DDC64E0.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, tacacs server host"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-C016D216-9FC1-499C-9C5F-C437022DEF83.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-041001FA-8170-4512-BDD6-3E1B3BD3425D.shtml
+  date: 2026-12-11

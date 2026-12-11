@@ -1,1 +1,15 @@
-title: "NTP must be configured for time synchronization"
+title: "Enable NTP and configure a time server"
+checks: |
+  Warns if no global `ntp server` entry remains enabled, or if an enabled server exists but the global `ntp` switch is off. Adding a server counts as enabling it. The rule tracks removals and explicit server disable commands by address. A server name or address need not respond for the configuration to pass.
+why: |
+  The switch obtains time by querying its configured peers. VOSS 9.1 enables a newly added peer but leaves the global NTP client off by default. Accurate clocks make events from different devices easier to place in order.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, ntp"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-C73DD137-9C2D-4135-87F4-B5D90D108976.shtml
+  - title: "Extreme VOSS 9.1 User Guide, Add an NTP Server"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-2B0AC0B6-E410-4E99-8C5F-EF143470E280.shtml#GUID-2B0AC0B6-E410-4E99-8C5F-EF143470E280
+  - title: "Extreme VOSS 9.1 Command Reference, ntp server"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-1641B2EC-647E-488C-9DA9-25B4E58804CD.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-C73DD137-9C2D-4135-87F4-B5D90D108976.shtml
+  date: 2026-12-11

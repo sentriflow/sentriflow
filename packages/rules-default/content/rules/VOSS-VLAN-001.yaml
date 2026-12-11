@@ -1,1 +1,13 @@
-title: "VLAN should have I-SID for Fabric Connect"
+title: "Check whether a customer VLAN has a fabric service mapping"
+checks: |
+  Examines each `vlan create` line when a `router isis` block contains a standalone `spbm <number>`. Backbone VLANs declared with `type spbm-bvlan` are exempt. The last global `vlan i-sid` mapping for that VLAN is used. A missing, removed or zero mapping gets `info`, and an unreadable VLAN ID gets a `warning`.
+why: |
+  A customer VLAN reaches a Layer 2 virtual service network through its I-SID. A site can deliberately keep a VLAN local. Use the finding to distinguish an omitted fabric mapping from a VLAN that is meant to stop at this switch.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, vlan i-sid"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-EF2899C0-50CA-42FA-BD73-03F982019E04.shtml
+  - title: "Extreme VOSS 9.1 User Guide, I-SID"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-B71193C3-7579-4917-8FE3-839F01ABDCA9.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-EF2899C0-50CA-42FA-BD73-03F982019E04.shtml
+  date: 2026-12-11

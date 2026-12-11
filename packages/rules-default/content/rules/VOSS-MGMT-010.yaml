@@ -1,1 +1,14 @@
-title: "Failed logins should lock out after at most 5 attempts"
+title: "Review how many failed logins trigger lockout"
+checks: |
+  Reads the last positive global `password default-lockout-retries <number>` command. More than five attempts produces a `warning`. A missing setting passes because VOSS 9.1 defaults to three attempts. The rule does not judge the separate lockout duration or per-account state.
+why: |
+  A higher retry limit gives a person or process more opportunities to guess a password before the device imposes a lockout. Pick a limit and duration that also allow administrators to recover from ordinary typing mistakes. Five attempts is the scanner’s threshold.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, password default-lockout-retries"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-860534AB-F654-4FA5-9616-909584AC353E.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, password default-lockout-time"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-F1F1530F-B6F5-4C1A-968C-51380561A4D4.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-860534AB-F654-4FA5-9616-909584AC353E.shtml
+  date: 2026-12-11
+knownIssue: "After a high retry limit, default password default-lockout-retries restores three attempts on VOSS 9.1. CLI 0.22.1 and the repository scanner can still report the earlier limit."

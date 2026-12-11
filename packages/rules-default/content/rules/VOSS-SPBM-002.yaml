@@ -1,1 +1,11 @@
-title: "SPBM should have nick-name configured"
+title: "Use hexadecimal notation for an SPBM nickname"
+checks: |
+  Checks an explicit `spbm <number> nick-name <value>` line. The value must contain three groups of hexadecimal digits of lengths one, two and two, separated by dots. A malformed value gets a `warning`. An omitted nickname produces no finding, and the rule does not compare nicknames across switches.
+why: |
+  Fabric Engine uses the nickname in calculating the multicast address associated with the node. A value such as `f.30.13` has the required 20-bit form. A correctly formatted value still needs to match the fabric design.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, spbm <1-100> nick-name (for IS-IS)"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-669D892D-3026-4EED-9D2E-1F64A3567634.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-669D892D-3026-4EED-9D2E-1F64A3567634.shtml
+  date: 2026-12-11
