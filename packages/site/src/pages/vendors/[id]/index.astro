@@ -71,7 +71,7 @@ const tested = corpus ? `tested on ${countOf(corpus.deviceFiles, 'public device 
     {experimental
       ? <Fragment><p set:html={renderInline(EXPERIMENTAL_MEANS)} /><p class="tier-reason">{experimentalReason(vendor, minFiles)}</p></Fragment>
       : <p>{TIER1_MEANS}</p>}
-    {corpus && <p>{CORPUS_CAVEAT} <a class="more ext" href={links.corpusResults}>Corpus and method</a></p>}
+    {corpus && <p>{CORPUS_CAVEAT} <a class="more" href={links.corpusResults}>Corpus and method</a></p>}
     {experimental && (
       <Callout kind="experimental" title="Have a public or sanitised config for this platform?">
         <p>A link to it is the fastest way to move this platform to Tier 1. <a class="more" href="/community/">How to donate a config</a> (links only; never upload a real config).</p>
@@ -122,7 +122,7 @@ const tested = corpus ? `tested on ${countOf(corpus.deviceFiles, 'public device 
       ) : (
         <p>No rule fired on any of the {corpus?.deviceFiles} public {vendor.name} device configs.</p>
       )}
-      <p class="small muted">{CORPUS_CAVEAT} <a class="more ext" href={links.corpusResults}>Corpus and method</a></p>
+      <p class="small muted">{CORPUS_CAVEAT} <a class="more" href={links.corpusResults}>Corpus and method</a></p>
     </section>
   )}
 

@@ -31,7 +31,7 @@ const ENGINE_ROOT = resolve(process.env['SENTRIFLOW_ENGINE_ROOT'] || REPO);
 const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
-const PAGES = ['/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
+const PAGES = ['/', '/corpus/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
 /** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER), Share a config while SHARE_CONFIG is off. */
 const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/') && !(!SHARE_CONFIG && p === '/community/share-config/'));
 
@@ -2028,7 +2028,7 @@ describe('home page, full (plan 1b Task 8)', () => {
     const s = decode(section('check-h'));
     expect(s).toContain(`run on ${DATA.corpus.deviceFiles} public lab and example device configurations from ${DATA.corpus.sources} open repositories. ${word(tier1.length)} platforms meet the Tier 1 bar`);
     expect((section('check-h').match(/<li>/g) ?? []).length).toBe(4);
-    expect(section('check-h')).toContain('<a class="more ext" href="https://github.com/sentriflow/sentriflow/blob/main/docs/corpus-results.md">Corpus results and method</a>');
+    expect(section('check-h')).toContain('<a class="more" href="/corpus/">Corpus results and method</a>');
     expect(section('check-h')).toContain('<a class="more" href="/play/#verify">How to verify it</a>');
     // Claim 4 has no link yet (/compare/ is phase 2).
     const claim4 = section('check-h').split('<li>')[4] ?? '';
@@ -2098,11 +2098,12 @@ describe('home page, full (plan 1b Task 8)', () => {
     expect(/\b\d+\+|trusted by|stars?\b/i.test(prose())).toBe(false);
   });
 
-  test('links to pages that do not exist yet are absent: no /corpus/ or /compare/ (/ci/ exists)', () => {
+  test('home links to the corpus and CI, with no comparison link yet', () => {
     const hrefs = [...html().matchAll(/href="([^"]+)"/g)].map((m) => m[1] ?? '');
     expect(hrefs).toContain('/ci/');
+    expect(hrefs).toContain('/corpus/');
     for (const h of hrefs) {
-      expect(h.startsWith('/corpus/') || h.startsWith('/compare/')).toBe(false);
+      expect(h.startsWith('/compare/')).toBe(false);
     }
   });
 });
@@ -2208,6 +2209,7 @@ describe('sitemap lastmod (ruling C5, Task 13)', () => {
     const sources: Record<string, string> = {
       '/': 'index.astro',
       '/play/': 'play/index.astro',
+      '/corpus/': 'corpus/index.astro',
       '/community/': 'community/index.astro',
       '/privacy/': 'privacy/index.astro',
       '/legal/': 'legal/index.astro',
@@ -2369,5 +2371,44 @@ describe('CI page (Task 9)', () => {
     expect(INDEXED).toContain('/ci/');
     expect(read('play/index.html')).toContain('href="/ci/"');
     expect(read('index.html')).toContain('href="/ci/"');
+  });
+});
+
+describe('public corpus snapshot', () => {
+  test('dates the run, identifies the engine and explains the sample', () => {
+    const html = read('corpus/index.html');
+    const text = decode(html);
+    expect(text).toContain(DATA.corpus.date);
+    expect(text).toContain(DATA.corpus.engineCommit);
+    expect(text).toContain(`${DATA.corpus.deviceFiles} complete device configurations`);
+    expect(text).toContain(`${DATA.corpus.sources} public repositories`);
+    expect(text).toContain('These are public lab and example configurations, not production networks.');
+    expect(text).toContain(`fewer than ${DATA.corpus.minFilesForRate}`);
+    expect(html).toContain('href="https://github.com/sentriflow/sentriflow/blob/main/docs/corpus-results.md"');
+    expect(html).toContain('href="/vendors/"');
+    expect(read('index.html')).toContain('href="/corpus/"');
+  });
+
+  test('shows the most widespread finding for each adequately sampled platform, with its denominator', () => {
+    const rows = [...read('corpus/index.html').matchAll(/<tr data-v="([^"]+)">([\s\S]*?)<\/tr>/g)];
+    const sampled = DATA.vendors.filter((v) => v.corpus);
+    expect(rows.map((m) => m[1]).sort()).toEqual(sampled.map((v) => v.id).sort());
+    for (const v of sampled) {
+      const row = rows.find((m) => m[1] === v.id)?.[2] ?? '';
+      expect(row).toContain(`href="/vendors/${v.id}/"`);
+      expect(row).toContain(`<td class="num">${v.corpus?.deviceFiles}</td>`);
+      const counts = DATA.rules.flatMap((r) => {
+        const p = r.prevalence[v.id];
+        return p && p.applicableFiles >= MIN_FILES && p.filesFired > 0 ? [p.filesFired] : [];
+      });
+      if (!counts.length) {
+        expect(row).not.toContain('/rules/');
+        continue;
+      }
+      const id = row.match(/href="\/rules\/([^/]+)\/"/)?.[1];
+      const p = DATA.rules.find((r) => r.id === id)?.prevalence[v.id];
+      expect(p?.filesFired).toBe(Math.max(...counts));
+      expect(decode(row)).toContain(`${p?.filesFired} of ${p?.applicableFiles}`);
+    }
   });
 });
