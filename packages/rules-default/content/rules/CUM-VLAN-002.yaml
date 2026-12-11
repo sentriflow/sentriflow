@@ -1,1 +1,11 @@
-title: "VLAN SVIs should have vlan-raw-device specified"
+title: "VLAN interface without a parent device setting"
+checks: |
+  Warns when an `iface` name contains `vlan` followed by digits and the stanza lacks `vlan-raw-device` with an argument. The rule does not check that the named parent exists or that its VLAN membership matches.
+why: |
+  A VLAN interface needs an association with the bridge that carries its traffic. Naming the parent makes that association visible when several bridges use the same VLAN number.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, VLAN-aware Bridge Mode"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Ethernet-Bridging-VLANs/VLAN-aware-Bridge-Mode/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Ethernet-Bridging-VLANs/VLAN-aware-Bridge-Mode/
+  date: 2026-12-11

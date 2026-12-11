@@ -6524,6 +6524,153 @@ profile-group {
     }
 }`,
     },
+    // ---- Cumulus Linux: interfaces and FRR
+    'CUM-BGP-001': {
+        vendor: 'cumulus',
+        fail: `router bgp 64512
+ neighbor 192.0.2.2 remote-as 64513
+`,
+        pass: `router bgp 64512
+ bgp router-id 192.0.2.1
+ neighbor 192.0.2.2 remote-as 64513
+`,
+    },
+    'CUM-BGP-002': {
+        vendor: 'cumulus',
+        fail: `router bgp 64512
+ bgp router-id 192.0.2.1
+`,
+        pass: `router bgp 64512
+ bgp router-id 192.0.2.1
+ neighbor 192.0.2.2 remote-as 64513
+`,
+    },
+    'CUM-BGP-003': {
+        vendor: 'cumulus',
+        fail: `router bgp 64512
+ bgp router-id 192.0.2.1
+ neighbor 192.0.2.2 remote-as 64513
+`,
+        pass: `router bgp 64512
+ bgp router-id 192.0.2.1
+ neighbor swp51 interface remote-as external
+`,
+    },
+    'CUM-BOND-002': {
+        vendor: 'cumulus',
+        fail: `auto bond1
+iface bond1
+    bond-slaves swp1 swp2
+`,
+        pass: `auto bond1
+iface bond1
+    bond-slaves swp1 swp2
+    clag-id 1
+`,
+    },
+    'CUM-BR-001': {
+        vendor: 'cumulus',
+        fail: `auto br_default
+iface br_default
+    bridge-ports swp1 swp2
+    bridge-vlan-aware yes
+`,
+        pass: `auto br_default
+iface br_default
+    bridge-ports swp1 swp2
+    bridge-vlan-aware yes
+    bridge-vids 10 20
+`,
+    },
+    'CUM-IF-001': {
+        vendor: 'cumulus',
+        fail: `auto swp1
+iface swp1
+    bridge-access 10
+`,
+        pass: `auto swp1
+iface swp1
+    bridge-access 10
+    alias lab-server-1
+`,
+    },
+    'CUM-IF-002': {
+        vendor: 'cumulus',
+        fail: `auto swp1
+iface swp1
+    bridge-access 10
+`,
+        pass: `auto swp1
+iface swp1
+    bridge-access 10
+    mstpctl-bpduguard yes
+`,
+    },
+    'CUM-IF-003': {
+        vendor: 'cumulus',
+        fail: `auto swp1
+iface swp1
+    bridge-access 10
+    mstpctl-bpduguard yes
+`,
+        pass: `auto swp1
+iface swp1
+    bridge-access 10
+    mstpctl-bpduguard yes
+    mstpctl-portadminedge yes
+`,
+    },
+    'CUM-LO-001': {
+        vendor: 'cumulus',
+        fail: `auto lo
+iface lo inet loopback
+`,
+        pass: `auto lo
+iface lo inet loopback
+    address 192.0.2.1/32
+`,
+    },
+    'CUM-MLAG-001': {
+        vendor: 'cumulus',
+        fail: `auto peerlink
+iface peerlink
+    bond-slaves swp51 swp52
+    mtu 1500
+`,
+        pass: `auto peerlink
+iface peerlink
+    bond-slaves swp51 swp52
+    mtu 9216
+`,
+    },
+    'CUM-VLAN-001': {
+        vendor: 'cumulus',
+        fail: `auto vlan10
+iface vlan10
+    vlan-id 10
+    vlan-raw-device br_default
+`,
+        pass: `auto vlan10
+iface vlan10
+    vlan-id 10
+    vlan-raw-device br_default
+    address 192.0.2.1/24
+`,
+    },
+    'CUM-VLAN-002': {
+        vendor: 'cumulus',
+        fail: `auto vlan10
+iface vlan10
+    vlan-id 10
+    address 192.0.2.1/24
+`,
+        pass: `auto vlan10
+iface vlan10
+    vlan-id 10
+    vlan-raw-device br_default
+    address 192.0.2.1/24
+`,
+    },
     // ---- Cumulus Linux: ported rules
     'CUM-BOND-001': {
         vendor: 'cumulus',

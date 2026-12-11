@@ -1,1 +1,13 @@
-title: "MLAG with VXLAN needs an anycast VTEP IP"
+title: "MLAG and VXLAN without an anycast address on the loopback"
+checks: |
+  Checks each `iface` named `lo` or beginning with `loopback` when any interface has `clagd-peer-ip` and a VXLAN device exists. The rule recognises VXLAN devices by `vxlan-id`, `bridge-vlan-vni-map` or a name made of `vni` followed entirely by digits or entirely by letters.
+
+  A loopback without `clagd-vxlan-anycast-ip` gets an informational finding. The rule checks only for that keyword and cannot compare the peer addresses. Without a loopback stanza there is no finding.
+why: |
+  In active-active VXLAN, the two MLAG peers share a tunnel address. Other switches can send traffic to that address regardless of which peer handles the packet.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, VXLAN Active-active Mode"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Network-Virtualization/VXLAN-Active-Active-Mode/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Network-Virtualization/VXLAN-Active-Active-Mode/
+  date: 2026-12-11

@@ -1,1 +1,11 @@
-title: "BGP unnumbered should use interface names"
+title: "BGP neighbours without a recognised interface name"
+checks: |
+  For each `router bgp` section, reads the first word after `neighbor` on direct child lines. If any such lines exist but none of those words contains `swp` followed by digits or the literal lowercase text `interface`, the rule reports one informational finding. A later `interface` keyword alone does not count.
+why: |
+  BGP unnumbered lets peers exchange IPv4 routes without assigning an IPv4 address to every interconnect. A numbered design can be intentional, so check the addressing plan first.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Basic BGP Configuration"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Border-Gateway-Protocol-BGP/Basic-BGP-Configuration/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Border-Gateway-Protocol-BGP/Basic-BGP-Configuration/
+  date: 2026-12-11

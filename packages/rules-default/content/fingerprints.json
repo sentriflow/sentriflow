@@ -583,17 +583,133 @@
     "source": "e32c943bcb70f87a04ff77ed4d17134709b8142962794241d46f7ddae6b9e0e5",
     "behaviour": "25ac6403d57c69e6eb89411dfc90f3aa09b15303111dc8ee3d12b35e5534c059"
   },
+  "CUM-BGP-001": {
+    "source": "3fac55b24bac14693ce6117985fafc9d52791897766962cb7e14031263bd5755",
+    "behaviour": "cf9701fa96552695646cdddf0a216baff26c580eff9fda9095837f2f1128bdcb"
+  },
+  "CUM-BGP-002": {
+    "source": "707362d0d44e5f392136b4a8edd6803c1d1ed256305f72054888baef38af0bb3",
+    "behaviour": "0754ad85583c201309c64f9683ef0db8082f7aa8e095bf23eb801e5bc6d9a48a"
+  },
+  "CUM-BGP-003": {
+    "source": "567333d41c12a68d9aa914890ce2fe34523c28afec33c2672302b043540b04a4",
+    "behaviour": "d930e26ef5453f584b5d9836014bfed9baf1f78e8f9cb16f3ff81441fff07709"
+  },
+  "CUM-BGP-004": {
+    "source": "975781aa0c8750927ae888af3e37343745760aac5ab602c2089ab5905df2b120",
+    "behaviour": "386c1ec70b04d4ae98d1ebaf525ae4a282ccc56121cffe2d9efc0effd57aa0ee"
+  },
+  "CUM-BGP-005": {
+    "source": "f4e9a81a95124d3092deec3dcaf2f0185653fd8fcc46dc5112327c48de4febb9",
+    "behaviour": "6d7c4cd6b16b070fb8a808ae01ac99e3e55be8fe1fd1a48bdb869a1ef4259bb8"
+  },
   "CUM-BOND-001": {
     "source": "c974e3bbaa90e92a3b5c91d98b2cbb505eaca042fd88bc33259071403add3667",
     "behaviour": "8c895b2b411d57eac41c8b5c56d20d13d6817a58887e90307db1492d4a06aa29"
+  },
+  "CUM-BOND-002": {
+    "source": "0f41712a69d8d5a92dbaaf68a694f499429478b8487bcd8011989f21f3a3e2eb",
+    "behaviour": "7acb166fac8909bfa583bfec54a603b14ea45e28e82ea8d8d1e34a76523315e3"
+  },
+  "CUM-BR-001": {
+    "source": "d618193e9397ace88c41af251d504c9ea0aa87888c635214b21ca2a372257fa6",
+    "behaviour": "9bc6486f878a54422e63e4970ea842541e574fb42692343ceb96e5c9e33294b8"
   },
   "CUM-BR-002": {
     "source": "dbb9160551848de8c50a88d91380c92674cd9f0ba18339a68033adb70c2aed5e",
     "behaviour": "4f5f3b85b6da1664c763d62ad1a34fc72a15c52b845abfd1141bd3e8036359a8"
   },
+  "CUM-DATA-001": {
+    "source": "ce421b5757b4d075bc22899dbbfa05e5cb52047dcffbec9d116b585b27837df7",
+    "behaviour": "ae458112f76bd75fe8a275b20b06b2891b2aa0fbf5fc1f11fb4dbf4ac12884ba"
+  },
+  "CUM-EVPN-001": {
+    "source": "4bb8ec28d5e55eac70c4a187792395c16e583a776009d864a7a3d5cd7e86e33e",
+    "behaviour": "5a7d7001ace7b7065871fd93668edc565ab2992df05be0e3afaa8a59e07f31df"
+  },
+  "CUM-EVPN-002": {
+    "source": "28e1c581f1a27374e027127ec32f06c7ab4422f01654fb78f5cae5a02df2c508",
+    "behaviour": "504e35f432593a488ca906e7b164ddd5823f3ec61d7119d692b9231a75145042"
+  },
+  "CUM-EVPN-003": {
+    "source": "43ed816b3da438935202c41da40db831a93d9907a0317172c63e7d62e4827fa0",
+    "behaviour": "13d5aab7a8429432c1bd955e9e00275536fdc3175dd0e6fd9bd10f81f28dd320"
+  },
+  "CUM-EVPN-004": {
+    "source": "f86d5fadc1b516a4d36e1aa2a1f16e811f1cde0b907955bd2332700fcce78eff",
+    "behaviour": "ca20421b3117c716da642f19984abb77bcda2ad538a2670f68792181dbb41003"
+  },
+  "CUM-EVPN-005": {
+    "source": "a71de61029c68dc8a70cf49bdc060b59baf4a02e890f8e9b69954cfd9624adbd",
+    "behaviour": "46b5861ab481e0d7fae16dd5f480901686686008e6dc14ce092ed1bb71ee1d9c"
+  },
+  "CUM-IF-001": {
+    "source": "7c1513b2da4ceb0ddaa92d261148b747fe9b6b5cdf6c7f43db7cae32cb4c3363",
+    "behaviour": "6287530e9995bf83dbb8ff7a66000f03766c64b021ddc3e28dc02aabce3491e2"
+  },
+  "CUM-IF-002": {
+    "source": "65d469a3ea9074f8c50c2b19178f42f58b5b904afc70548b46be51f97d68bcfe",
+    "behaviour": "5ee5c618fa8fe18a0063749e42ca11164b1abacfe3d9ec2dd7a8114b09812900"
+  },
+  "CUM-IF-003": {
+    "source": "718f5010501bbd708414010f8a77499cb8ab5844853ac7944d145a8f6a82fa69",
+    "behaviour": "49c3565dadc27e30c968c42ba7f6d58539c6b053180dd903fdae2c069b9964ee"
+  },
+  "CUM-IF-004": {
+    "source": "5c35d65eae734ced4004cb6a11ce73bf578532c9165da54995fccad3b7678a8d",
+    "behaviour": "51907dd7f7d50ffe78f33c565a2ef67e35756f0912110b33c2182f50dab7b6bb"
+  },
+  "CUM-IF-005": {
+    "source": "70b6d4b895e71f884d66db48b74114cec4fedaf6abb4868517cddc04ff12e284",
+    "behaviour": "4d60225339fede9fafed431f3022fa9db503eda43306e8343892cde68d47032f"
+  },
+  "CUM-LO-001": {
+    "source": "b66ce0499085450da35e2955f54d9854dc289de4d5acc48dc547e5f7ce0eeced",
+    "behaviour": "a6d6daa1dc4022373f542a21ea8a6d0c0d5dc504a3675a5ea624ca2c75d2c5a2"
+  },
+  "CUM-MGMT-001": {
+    "source": "99c0e6c9c5577eb44169b22da50ab0e9476cc8e25e410fdef1abc43ac11da997",
+    "behaviour": "b9638855cece72da4782420bf293106e2eaa4bd636b80b1d413af0ff59e9e84f"
+  },
+  "CUM-MLAG-001": {
+    "source": "06e06fabab61aa493cbae06256f313d109e9995b966e59a1312511d552b7669f",
+    "behaviour": "ba89f049858b892076685e2f6d6e1b6ab980e3dd16d45ce233ae8020a13c72ac"
+  },
+  "CUM-MLAG-002": {
+    "source": "df6a53e65ae896bec27850ad3c6e3fb1f9749b43a88c7236a9cabd5db8941dc2",
+    "behaviour": "1839cd118548c33cb2376349fac755a39d4301fb6cb20d56596c3267ec5a5eca"
+  },
+  "CUM-MLAG-003": {
+    "source": "d43d2e16bd39f18b3c87124c5cda3cc25e151493181213b48a9fe9304d60c369",
+    "behaviour": "d6f8d2270c095187c5d5513c8f79ebc65e8f8284e6bb4f9b0c5ce37db3ecc2f4"
+  },
+  "CUM-MLAG-004": {
+    "source": "445ea2222a41147c2a81417343d68f160c121abc93a1fb7a845b76051d412b08",
+    "behaviour": "cab38ed71d839fcd1e893b16e6740dece5c5680cd6c54f3243098e006e3a7a22"
+  },
+  "CUM-MLAG-005": {
+    "source": "fab87cbbf5ad42b4f240c8d4261b366a2af5178980f734f9afdc7f163b03fdbb",
+    "behaviour": "0fad3d036ab5c85d7e6a8fae0d4411d61bbfc2f5a74323c2b322021ea3241163"
+  },
+  "CUM-SEC-001": {
+    "source": "e95ca75353a5a5ac9d4a178009230a1858a567eeeac9f0875bdfa1657ca2e683",
+    "behaviour": "3a2adb6543879d622f215de15a96bb0d12155d389a0d54019df027dc57361b83"
+  },
   "CUM-SNMP-001": {
     "source": "9266c43f74ce7dbe3dc9df1148ec02ee4a6d579df0bed00b5e38401fbc7b2b9b",
     "behaviour": "046efca5b1620806697e5e1d46b4f3d7a8341c4aa6e3cba49381fc17787ab8a5"
+  },
+  "CUM-VLAN-001": {
+    "source": "6eb66f02428f545c7561b3943c50a4ead933ab0b45441f98a7c884012b759bc0",
+    "behaviour": "6b0068df0f3f811fd64617f65cb35d07208682c5f4017dc522f047cfe5a8f3a0"
+  },
+  "CUM-VLAN-002": {
+    "source": "28eff00f8f424b627c924e323d7f27b9890defa1753b904f13267472c2e95b67",
+    "behaviour": "ff86aa486bb25be6587a6fe7f1d6727840c83057e4da5795855fb080cc7a3774"
+  },
+  "CUM-VLAN-003": {
+    "source": "42d54b75ee2dff5e748c13a6c4235f35b74036814c51e93479d2cabdd0f9cea0",
+    "behaviour": "0bdb702bfbcd7e5b980ccb881edd2b57a53a8072000460b85f9f17b6ba5989fd"
   },
   "FGT-ADMIN-001": {
     "source": "3f84a002cd2ba661d93cd4d0e3b750039ba75c15c08b4594e22ee8a2c1620473",
