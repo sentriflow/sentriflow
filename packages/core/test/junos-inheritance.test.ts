@@ -113,12 +113,10 @@ for (const sample of scoped) {
   for (const format of ['brace', 'set'] as const) {
     test(sample.title + ' / ' + format, () => {
       const result = resolveJunosGroups(parse(sample[format]));
-      // Task 3 replaces this diagnostic assertion with the published paths.
-      expect(result.unresolved.map((u) => u.reason)).toContain(sample.reason);
+      expect(result.unresolved).toEqual([]);
       const actual = paths(result.effective);
-      if (sample.reason === 'exclusion') {
-        for (const expected of sample.expected) expect(actual).toContain(expected);
-      }
+      for (const expected of sample.expected) expect(actual).toContain(expected);
+      expect(actual.join(' ')).not.toContain('<');
       for (const absent of sample.absent ?? []) expect(actual).not.toContain(absent);
     });
   }
@@ -133,7 +131,7 @@ for (const [reason, brace, set] of [
     'set groups G system host-name hidden\nset logical-systems red apply-groups G'],
   ['missing-group', 'groups { inactive: G { system { host-name hidden; } } } apply-groups G;',
     'set groups G system host-name hidden\ndeactivate groups G\nset apply-groups G'],
-  ['nested-group', 'groups { G { apply-groups H; } H { apply-groups G; } } apply-groups G;',
+  ['cycle', 'groups { G { apply-groups H; } H { apply-groups G; } } apply-groups G;',
     'set groups G apply-groups H\nset groups H apply-groups G\nset apply-groups G'],
 ] as const) {
   test('§5, §19–21 and deactivate: explicit unresolved ' + reason + ' / ' + set.split('\n')[0], () => {
@@ -271,7 +269,7 @@ for (const [title, input] of [
 
 test('name-server exclusion cannot promote the excluded member or render a directive as an address', () => {
   const result = resolveJunosGroups(parse('set groups G system name-server 192.0.2.1\nset apply-groups G\nset system name-server apply-groups-except G'));
-  expect(result.unresolved).toContainEqual({ line: 2, reason: 'exclusion' });
+  expect(result.unresolved).toEqual([]);
   expect(paths(result.effective)).toEqual(['system name-server']);
 });
 
@@ -283,10 +281,12 @@ for (const setting of ['system name-server <*>', 'snmp interface <*>']) {
   });
 }
 
-test('nested applications encountered before the target path remain explicit', () => {
+test('nested applications project the target path and retain both origins', () => {
   const result = resolveJunosGroups(parse('set groups G apply-groups H\nset groups H system host-name yes\nset system apply-groups G'));
-  expect(result.unresolved).toContainEqual({ line: 2, reason: 'nested-group' });
-  expect(paths(result.effective)).toEqual(['system']);
+  expect(result.unresolved).toEqual([]);
+  expect(paths(result.effective)).toEqual(['system host-name yes']);
+  const leaf = result.effective.statements().at(-1)!;
+  expect(result.sources.get(leaf)?.[0]?.applications.map((a) => a.line)).toEqual([2, 0]);
 });
 
 for (const server of ['radius-server', 'tacplus-server']) {
@@ -438,4 +438,302 @@ test('an ambiguous quoted set-list name reports its physical line and never sele
   expect(result.unresolved).toContainEqual({ line: 33, reason: 'unsupported-path' });
   expect(paths(result.effective)).not.toContain('system host-name wrong');
   expect(paths(result.effective)).toContain('system domain-name explicit');
+});
+
+// §7 of the Juniper configuration groups guide, extended to multiple exclusions.
+test('exceptions at two depths drop only the named contributions and stay inside their subtree', () => {
+  for (const input of [
+    'groups { A { system { host-name a; } snmp { contact keep; } } B { system { domain-name b; } } C { system { login { message hide; } services { ssh; } } } } apply-groups [ A B C ]; system { apply-groups-except [ A B ]; login { apply-groups-except C; announcement local; } }',
+    ['groups A system host-name a', 'groups A snmp contact keep', 'groups B system domain-name b',
+      'groups C system login message hide', 'groups C system services ssh', 'apply-groups [ A B C ]',
+      'system apply-groups-except A', 'system apply-groups-except B', 'system login apply-groups-except C',
+      'system login announcement local'].map((s) => 'set ' + s).join('\n'),
+  ]) {
+    const result = resolveJunosGroups(parse(input));
+    expect(result.unresolved).toEqual([]);
+    expect(paths(result.effective).sort()).toEqual(['snmp contact keep', 'system login announcement local', 'system services ssh']);
+  }
+});
+
+test('root exclusions remain unresolved, preserving local values', () => {
+  const r = resolveJunosGroups(parse('set groups A system domain-name hidden\nset apply-groups A\nset apply-groups-except A\nset system host-name local'));
+  expect(r.unresolved).toEqual([{ line: 2, reason: 'exclusion' }]);
+  expect(paths(r.effective)).toEqual(['system host-name local']);
+});
+
+test('§9 wildcard classes, complements and literal characters match existing names only', () => {
+  for (const [pattern, yes, no] of [
+    ['ge-?/0/[1-3]', 'ge-0/0/1', 'ge-0/0/4'], ['x[!ab]', 'xc', 'xa'], ['x[*]', 'x*', 'xb'],
+    ['x[?]', 'x?', 'xa'], ['x[', 'x[', 'xy'], ['x[]a]', 'x]', 'xb'], ['x.+', 'x.+', 'xxx'],
+  ] as const) {
+    for (const input of [
+      'groups { G { interfaces { <' + pattern + '> { description ok; } } } } apply-groups G; interfaces { ' + yes + ' { disable; } ' + no + ' { disable; } }',
+      'set groups G interfaces <' + pattern + '> description ok\nset apply-groups G\nset interfaces ' + yes + ' disable\nset interfaces ' + no + ' disable',
+    ]) {
+      const result = resolveJunosGroups(parse(input));
+      expect(result.unresolved).toEqual([]);
+      expect(paths(result.effective).filter((s) => s.endsWith('description ok'))).toEqual(['interfaces ' + yes + ' description ok']);
+    }
+  }
+});
+
+test('wildcard-only declarations do not create objects or target inactive ones', () => {
+  const r = resolveJunosGroups(parse('set groups G interfaces <*> description hidden\nset apply-groups G\nset interfaces xe-0/0/1 disable\ndeactivate interfaces xe-0/0/1'));
+  expect(r.unresolved).toEqual([]);
+  expect(paths(r.effective).join(' ')).not.toContain('hidden');
+  expect(paths(r.effective).join(' ')).not.toContain('<');
+});
+
+test('undocumented backslash escapes do not guess a wildcard result', () => {
+  const r = resolveJunosGroups(parse('set groups G interfaces <x\\*> description hidden\nset interfaces x1 disable\nset apply-groups G'));
+  expect(r.unresolved).toContainEqual({ line: 2, reason: 'wildcard' });
+  expect(paths(r.effective)).toEqual(['interfaces x1 disable']);
+});
+
+test('§21 conjunctive conditions and device-specific groups cannot be inferred from text', () => {
+  for (const input of [
+    'groups { G { when { model mx240; member 2; } system { host-name private; } } } apply-groups G;',
+    'set groups G when model mx240\nset groups G when member 2\nset groups G system host-name private\nset apply-groups G',
+  ]) {
+    const r = resolveJunosGroups(parse(input));
+    expect(r.unresolved.map((u) => u.reason)).toEqual(['conditional']);
+    expect(paths(r.effective)).toEqual([]);
+    expect(JSON.stringify(r.unresolved)).not.toContain('private');
+  }
+});
+
+// Group-in-group projection and resource limits are software safety cases.
+test('nested scoped application uses a full path and respects sibling exceptions', () => {
+  for (const input of [
+    'groups { A { interfaces { <*> { apply-groups B; } } } B { interfaces { <*> { description keep; } } } } apply-groups A; interfaces { x { apply-groups-except B; disable; } y { disable; } }',
+    'set groups A interfaces <*> apply-groups B\nset groups B interfaces <*> description keep\nset apply-groups A\nset interfaces x apply-groups-except B\nset interfaces x disable\nset interfaces y disable',
+  ]) {
+    const r = resolveJunosGroups(parse(input));
+    expect(r.unresolved).toEqual([]);
+    expect(paths(r.effective).sort()).toEqual(['interfaces x disable', 'interfaces y description keep', 'interfaces y disable']);
+  }
+});
+
+test('nested missing and cyclic references report the physical application without disclosing names', () => {
+  const r = resolveJunosGroups(parse('set groups A apply-groups [ SECRET A ]\nset apply-groups A\nset system host-name local', 12));
+  expect(r.unresolved).toEqual([{ line: 12, reason: 'missing-group' }, { line: 12, reason: 'cycle' }]);
+  expect(paths(r.effective)).toEqual(['system host-name local']);
+});
+
+test('ordinary inputs above the measured 801 statements and four applications remain supported', () => {
+  const names = Array.from({ length: 900 }, (_, i) => 'set interfaces xe-' + i + ' disable');
+  const r = resolveJunosGroups(parse(['set groups A interfaces <*> description ok', 'set apply-groups A', ...names].join('\n')));
+  expect(r.unresolved).toEqual([]);
+  expect(paths(r.effective).filter((s) => s.endsWith('description ok'))).toHaveLength(900);
+});
+
+for (const [reason, input] of [
+  ['depth-limit', Array.from({ length: 80 }, (_, i) => 'set groups G' + i + ' apply-groups G' + (i + 1)).join('\n') + '\nset apply-groups G0'],
+  ['work-limit', 'set groups G interfaces <' + '*a'.repeat(2000) + 'z> description hidden\nset apply-groups G\nset interfaces ' + 'a'.repeat(2000) + ' disable'],
+  ['work-limit', Array.from({ length: 23 }, (_, i) => 'set groups G' + i + ' apply-groups [ G' + (i + 1) + ' G' + (i + 1) + ' ]').join('\n') + '\nset groups G23 system domain-name hidden\nset apply-groups G0'],
+  ['output-limit', [...Array.from({ length: 160 }, (_, i) => 'set groups G interfaces <*> unit ' + i + ' family iso'),
+    ...Array.from({ length: 100 }, (_, i) => 'set interfaces x' + i + ' disable'), 'set apply-groups G'].join('\n')],
+] as const) {
+  test('bounded expansion preserves explicit statements on ' + reason + ' / ' + input.length, () => {
+    const r = resolveJunosGroups(parse(input + '\nset system host-name local'));
+    expect(r.unresolved.map((u) => u.reason)).toContain(reason);
+    expect(paths(r.effective)).toContain('system host-name local');
+    expect(paths(r.effective).join(' ')).not.toContain('hidden');
+    expect(JSON.stringify(r.unresolved)).not.toContain('hidden');
+  });
+}
+
+test('an unmatched template or unsupported leaf never creates a phantom inherited setting', () => {
+  for (const input of [
+    'set groups G interfaces <*> description unused\nset apply-groups G',
+    'set groups G protocols bgp group edge metric-out igp\nset apply-groups G',
+    'set groups G interfaces irb unit 0 family inet address <*> vrrp-group <*> track interface ae0.0 priority-cost 10\nset apply-groups G',
+  ]) {
+    const r = resolveJunosGroups(parse(input));
+    expect(paths(r.effective)).toEqual([]);
+    if (!input.includes('unused')) expect(r.unresolved.map((u) => u.reason)).toContain('unsupported-path');
+  }
+});
+
+test('a scoped nested application contributes fallback fields after direct group settings', () => {
+  for (const input of [
+    'groups { G { system { apply-groups H; host-name preferred; } } H { system { host-name other; domain-name example.org; } } } apply-groups G;',
+    'set groups G system apply-groups H\nset groups G system host-name preferred\nset groups H system host-name other\nset groups H system domain-name example.org\nset apply-groups G',
+  ]) {
+    const r = resolveJunosGroups(parse(input));
+    expect(paths(r.effective).sort()).toEqual(['system domain-name example.org', 'system host-name preferred']);
+    expect(r.unresolved).toEqual([]);
+  }
+});
+
+test('§9 independent physical and logical MTU fields inherit through a quoted interface wildcard', () => {
+  const r = resolveJunosGroups(parse('set groups G interfaces "<[xe][et]-*>" mtu 9300\nset groups G interfaces "<[xe][et]-*>" unit <*> family inet mtu 9000\nset interfaces xe-0/0/0:0 apply-groups G\nset interfaces xe-0/0/0:0 unit 0 family inet address 192.0.2.1/31'));
+  expect(paths(r.effective)).toContain('interfaces xe-0/0/0:0 mtu 9300');
+  expect(paths(r.effective)).toContain('interfaces xe-0/0/0:0 unit 0 family inet mtu 9000');
+  expect(r.unresolved).toEqual([]);
+});
+
+test('a device-dependent group recommends a resolved export without disclosing its name', () => {
+  const r = resolveJunosGroups(parse('set groups SECRET when member 1\nset groups SECRET system host-name confidential\nset apply-groups SECRET'));
+  expect(r.advice).toContain('display inheritance');
+  expect(r.advice).not.toContain('SECRET');
+});
+
+test('an earlier wildcard supplies a field for a literal created later in the same group', () => {
+  const r = resolveJunosGroups(parse('set groups G interfaces <*> description chosen\nset groups G interfaces xe-1 description later\nset groups G interfaces xe-1 mtu 9000\nset apply-groups G'));
+  expect(r.unresolved).toEqual([]);
+  expect(paths(r.effective)).toEqual(['interfaces xe-1 description chosen', 'interfaces xe-1 mtu 9000']);
+});
+
+test('a parent exception also blocks a nested reference encountered below the parent', () => {
+  const input = [
+    'set groups A system login apply-groups B', 'set groups A system login announcement ok',
+    'set groups B system login message excluded', 'set groups B snmp contact sibling',
+    'set system apply-groups-except B', 'set apply-groups [ A B ]',
+  ];
+  const r = resolveJunosGroups(parse(input.join('\n')));
+  expect(paths(r.effective).sort()).toEqual(['snmp contact sibling', 'system login announcement ok']);
+  expect(r.unresolved).toEqual([]);
+});
+
+test('disjoint applications have independent cycle stacks, source chains and copies', () => {
+  const input = [
+    'set groups A apply-groups B', 'set groups B interfaces <*> description inherited',
+    'set interfaces a apply-groups A', 'set interfaces b apply-groups A',
+  ];
+  const r = resolveJunosGroups(parse(input.join('\n')));
+  const leaves = r.effective.statements().filter((n) => n.id === 'description inherited');
+  expect(r.unresolved).toEqual([]);
+  expect(leaves.map((n) => r.sources.get(n)?.[0]?.applications.map((a) => a.line))).toEqual([[2, 0], [3, 0]]);
+  expect(leaves[0]?.words).not.toBe(leaves[1]?.words);
+});
+
+test('a large number of nonmatching templates is work even with no inherited output', () => {
+  const lines = [
+    ...Array.from({ length: 420 }, (_, i) => 'set groups G interfaces <unused-' + i + '*> description hidden'),
+    ...Array.from({ length: 420 }, (_, i) => 'set interfaces xe-' + i + ' disable'), 'set apply-groups G',
+  ];
+  const r = resolveJunosGroups(parse(lines.join('\n')));
+  expect(r.unresolved).toEqual([{ line: 840, reason: 'work-limit' }]);
+  expect(paths(r.effective)).toHaveLength(420);
+});
+
+for (const server of ['radius-server', 'tacplus-server']) {
+  for (const [form, input] of [
+    ['set', 'set groups G system SERVER <*> secret inherited\nset system SERVER 192.0.2.1 apply-groups G'],
+    ['brace', 'groups { G { system { SERVER { <*> { secret inherited; } } } } } system { SERVER { 192.0.2.1 { apply-groups G; } } }'],
+    ['inline', 'groups { G { system { SERVER { <*> secret inherited; } } } } system { SERVER { 192.0.2.1 { apply-groups G; } } }'],
+  ] as const) {
+    test('server wildcards stay unresolved at an individual ' + server + ' address / ' + form, () => {
+      const r = resolveJunosGroups(parse(input.replaceAll('SERVER', server)));
+      expect(r.unresolved).toEqual([{ line: form === 'set' ? 1 : 0, reason: 'wildcard' }]);
+      expect(paths(r.effective)).toEqual(['system ' + server + ' 192.0.2.1']);
+    });
+  }
+}
+
+for (const [scope, target] of [['root', ''], ['target', 'system '], ['ancestor', 'system login ']] as const) {
+  test('unsupported group exclusion withholds the affected contribution only / ' + scope, () => {
+    const apply = 'apply-groups [ A C ]';
+    const local = 'announcement local;';
+    const login = 'login { ' + (scope === 'ancestor' ? apply + '; ' : '') + local + ' }';
+    const brace = 'groups { A { system { apply-groups B; apply-groups-except B; } } B { system { login { message hidden; } } } C { system { services { ssh; } } } } ' +
+      (scope === 'root' ? apply + '; ' : '') + 'system { ' + (scope === 'target' ? apply + '; ' : '') + login + ' }';
+    const set = ['set groups A system apply-groups B', 'set groups A system apply-groups-except B',
+      'set groups B system login message hidden', 'set groups C system services ssh',
+      'set ' + target + apply, 'set system login announcement local'].join('\n');
+    for (const input of [set, brace]) {
+      const r = resolveJunosGroups(parse(input));
+      expect(r.unresolved).toEqual([{ line: input === set ? 1 : 0, reason: 'exclusion' }]);
+      expect(paths(r.effective).sort()).toEqual(scope === 'ancestor'
+        ? ['system login announcement local'] : ['system login announcement local', 'system services ssh']);
+    }
+  });
+}
+
+test('a scoped wildcard cannot stand for a structural keyword or an unknown key', () => {
+  for (const input of [
+    'set groups G <*> services ssh root-login deny\nset system apply-groups G',
+    'groups { G { system { <*> { ssh { root-login deny; } } } } } system { services { apply-groups G; } }',
+    'set groups G interfaces <*> <*> 0 family inet mtu 9999\nset interfaces xe0 unit 0 apply-groups G',
+    'groups { G { protocols { bgp { <*> edge { preference 200; } } } } } protocols { bgp { group edge { apply-groups G; } } }',
+  ]) {
+    const r = resolveJunosGroups(parse(input));
+    expect(r.unresolved.map((u) => u.reason)).toContain('wildcard');
+    expect(paths(r.effective).join(' ')).not.toMatch(/root-login deny|mtu 9999|preference 200/);
+  }
+});
+
+for (const [parent, child, a, b] of [
+  ['interfaces', 'xe-1', 'description hidden', 'mtu 9876'],
+  ['system radius-server', '192.0.2.1', 'secret hidden', 'secret other'],
+] as const) {
+  test('bracketed application and exclusion child members under ' + parent, () => {
+    const groups = ['set groups G ' + parent + ' ' + child + ' ' + a, 'set groups H ' + parent + ' ' + child + ' ' + b];
+    const local = 'set ' + parent + ' ' + child + ' ' + (parent === 'interfaces' ? 'disable' : 'port 1812');
+    for (const values of ['[ G H ]', '[G H]']) {
+      const application = 'set ' + parent + ' apply-groups ' + values;
+      const r = resolveJunosGroups(parse([...groups, application, local].join('\n')));
+      expect(r.unresolved).toEqual([]);
+      const match = r.effective.statements().find((node) => node.id === a);
+      const origin = match && r.sources.get(match)?.[0]?.applications[0];
+      expect(origin && [origin.line, origin.memberIndex, application.slice(origin.start, origin.end)]).toEqual([2, 0, 'G']);
+      if (parent === 'interfaces') {
+        const second = r.effective.statements().find((node) => node.id === b);
+        const other = second && r.sources.get(second)?.[0]?.applications[0];
+        expect(other && [other.line, other.memberIndex, application.slice(other.start, other.end)]).toEqual([2, 1, 'H']);
+      }
+      const excluded = resolveJunosGroups(parse([...groups, 'set apply-groups [ G H ]',
+        'set ' + parent + ' apply-groups-except ' + values, local].join('\n')));
+      expect(excluded.unresolved).toEqual([]);
+      expect(paths(excluded.effective)).toEqual([local.slice(4)]);
+    }
+  });
+}
+
+test('sibling exceptions never copy an inherited set per child', () => {
+  const n = 160;
+  const names = Array.from({ length: n }, (_, i) => 'X' + i);
+  const children = names.map((name) => 'xe-' + name + ' { apply-groups-except Z; }');
+  const doc = parse('groups { G { system { host-name local; } } } apply-groups G; interfaces { apply-groups-except [ ' +
+    names.join(' ') + ' ]; ' + children.join(' ') + ' }');
+  let copied = 0;
+  const original = globalThis.Set;
+  try {
+    globalThis.Set = new Proxy(original, {
+      construct(target, args) {
+        if (args[0] instanceof original) copied += args[0].size;
+        return Reflect.construct(target, args);
+      },
+    });
+    resolveJunosGroups(doc);
+  } finally {
+    globalThis.Set = original;
+  }
+  expect(copied).toBeLessThan(n * 2);
+});
+
+for (const operation of ['delete', 'deactivate']) {
+  test('surviving bracket child spans follow ' + operation + ' without reviving a removed member', () => {
+    for (const list of ['[ G H J ]', '[G H J]']) {
+      const line = 'set interfaces apply-groups ' + list;
+      const input = ['set groups G interfaces xe-1 description good', 'set groups H interfaces xe-1 link-mode hidden',
+        'set groups J interfaces xe-1 mtu 9000', line, operation + ' interfaces apply-groups H'];
+      const r = resolveJunosGroups(parse(input.join('\n'), 50));
+      expect(r.unresolved).toEqual([]);
+      expect(paths(r.effective)).toEqual(['interfaces xe-1 description good', 'interfaces xe-1 mtu 9000']);
+      const members = r.effective.statements().filter((n) => !n.children.length)
+        .map((n) => r.sources.get(n)?.[0]?.applications[0]);
+      expect(members.map((m) => m && [m.line, line.slice(m.start, m.end)])).toEqual([[53, 'G'], [53, 'J']]);
+    }
+  });
+}
+
+test('mixed list and scalar exceptions exclude all selected groups', () => {
+  const input = ['set groups G system host-name hidden', 'set groups H system domain-name hidden',
+    'set groups J system login message hidden', 'set apply-groups [ G H J ]',
+    'set system apply-groups-except [ G H ]', 'set system apply-groups-except J', 'set system services ssh'];
+  const r = resolveJunosGroups(parse(input.join('\n')));
+  expect(r.unresolved).toEqual([]);
+  expect(paths(r.effective)).toEqual(['system services ssh']);
 });
