@@ -1,6 +1,6 @@
 title: "Give a distributed virtual routing role a domain"
 checks: |
-  Warns on a bare global `dvr leaf` or `dvr controller` line. If the leaf-mode boot flag is enabled and there is no `dvr leaf` with a numeric operand, the rule also warns unless a bare role already produced a finding. This is a presence check. It does not validate the 1–255 range, reconcile role removals, or determine which domain another switch joined.
+  Warns on a bare global `dvr leaf` or `dvr controller` line. If the leaf-mode boot flag is enabled and there is no `dvr leaf` with an operand beginning with digits, the rule also warns unless a bare role already produced a finding. This is a presence check. It does not validate the 1–255 range, reconcile role removals, or determine which domain another switch joined.
 why: |
   DvR domain membership links controllers to their leaf switches. The boot flag puts a supported switch into leaf mode, while the leaf command selects its domain. Check the configured ID against the intended peers when bringing a node into service.
 sources:
