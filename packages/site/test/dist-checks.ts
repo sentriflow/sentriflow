@@ -3,6 +3,7 @@
  * (site.test.ts) and the fixture builds (frameworks-build.test.ts), so a page
  * that only a fixture renders gets the same link check.
  */
+import { readChangelog } from '../src/lib/changelog';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
@@ -117,4 +118,18 @@ export function bannedWordHits(dist: string): string[] {
     }
   }
   return hits;
+}
+
+/** Only the exact archived release bodies may mention the UI in prose.
+ * Check links and section IDs before removing any historical text. */
+export function frameworkUiFiles(dist: string): string[] {
+  const notes = readChangelog(false).filter((r) => r.html.includes('Related controls'));
+  return htmlFilesIn(dist).filter((file) => {
+    let html = readFileSync(file, 'utf8');
+    if (html.includes('id="controls"') || /\bhref=["'](?:(?:https?:)?\/\/www\.sentriflow\.com\.au)?\/frameworks(?:[/?#'"])/i.test(html)) return true;
+    if (file === join(dist, 'changelog', 'index.html')) {
+      for (const release of notes) html = html.replace(release.html, '');
+    }
+    return html.includes('Related controls');
+  });
 }

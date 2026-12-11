@@ -18,10 +18,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
+import { readChangelog } from '../src/lib/changelog';
 import { FRAMEWORKS_PUBLISHED } from '../src/lib/flags.mjs';
 import { RELATED_CONTROLS_INTRO, frameworkLabel, relatedControls } from '../src/lib/text';
 import type { SiteData, SiteRule } from '../src/lib/types';
-import { ORIGIN, bannedWordHits, brokenLinks, htmlFilesIn, sitemapEntries } from './dist-checks';
+import { ORIGIN, bannedWordHits, brokenLinks, frameworkUiFiles, sitemapEntries } from './dist-checks';
 import { frameworkPagesProblems } from './framework-pages';
 import { SITE, SMALL, SMALL_RULES, buildSite, flagOffData, flagOnData } from './frameworks-fixture';
 import { decode, expectedH2s, relatedControlsProblems, ruleH2s, section } from './related-controls';
@@ -224,12 +225,18 @@ describe('the flag-off build', () => {
     expect(sitemapEntries(b.dist).filter((e) => e.loc.includes('/frameworks/'))).toEqual([]);
   });
 
-  test('no page says "Related controls" or links /frameworks/', () => {
+  test('historical notes survive the flag-off build with no active framework links', () => {
+    const html = page(off(), '/changelog/');
+    const feed = readFileSync(join(off().dist, 'changelog', 'rss.xml'), 'utf8');
+    for (const release of readChangelog(false)) expect(html.includes(release.html)).toBe(true);
+    expect(html.includes('Related controls')).toBe(true);
+    expect(feed.includes('Related controls')).toBe(true);
+    expect(feed).not.toMatch(/href=(?:&quot;|")(?:https:\/\/www\.sentriflow\.com\.au)?\/frameworks\//);
+  });
+
+  test('no page exposes the related controls UI or links /frameworks/', () => {
     const b = off();
-    const hits = htmlFilesIn(b.dist).filter((f) => {
-      const html = readFileSync(f, 'utf8');
-      return html.includes('Related controls') || html.includes('href="/frameworks/');
-    });
+    const hits = frameworkUiFiles(b.dist);
     expect(hits.map((f) => relative(b.dist, f))).toEqual([]);
     expect(relatedControlsProblems(b.dist, b.data)).toEqual([]);
   });
