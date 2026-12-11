@@ -9,7 +9,6 @@ import {
   equalsIgnoreCase,
   freeTextOf,
   startsWithIgnoreCase,
-  includesIgnoreCase,
   parseInteger,
   locOf,
 } from '@sentriflow/core';
@@ -21,7 +20,6 @@ import {
   checkMlagRequirements,
   hasManagementApi,
   getManagementApiNodes,
-  hasHttpsTransport,
   isVxlanInterface,
   hasVxlanSourceInterface,
   getVxlanVniMappings,
@@ -392,16 +390,41 @@ export const VxlanVniMappings: IRule = {
 // Management API Rules
 // ============================================================================
 
+const isEapi = (node: ConfigNode): boolean => /^management\s+api\s+http-commands$/i.test(node.id.trim());
+
+/** Only a direct shutdown setting belongs to this service. VRFs have their own settings. */
+const shutdownLine = (node: ConfigNode, service: 'eAPI' | 'SSH'): ConfigNode | undefined => {
+  const setting = service === 'eAPI' ? /^(?:no\s+|default\s+)?shutdown$/i : /^(?:no\s+)?shutdown$/i;
+  const last = node.children.findLast((child) => setting.test(child.id.trim()));
+  return last && !/^no\s/i.test(last.id.trim()) ? last : undefined;
+};
+
 /**
- * The eAPI line that serves plain HTTP on every address, shared by ARI-API-001
- * and ARISTA-MGMT-014: `protocol http` or `protocol http port <n>`. A form
- * with `localhost` (`protocol http localhost [port <n>]`) is loopback only and
- * does not count, and `no protocol http` switches HTTP off.
- * @returns the `protocol http` line, or undefined when HTTP is not served
+ * Partition non-local HTTP findings by explicit HTTPS listener settings.
+ * HTTPS is the EOS default, so a missing directive cannot prove it is off.
+ * Local HTTP and HTTPS profile/certificate settings are independent of these switches.
  */
-const eapiPlainHttpLine = (node: ConfigNode): ConfigNode | undefined => {
-  if (node.children.some((child) => /^no\s+protocol\s+http$/i.test(child.id.trim()))) return undefined;
-  return node.children.find((child) => /^protocol\s+http(?:\s+port\s+\d+)?$/i.test(child.id.trim()));
+const eapiListeners = (node: ConfigNode): { http: ConfigNode | undefined; explicitHttps: boolean } => {
+  let http: ConfigNode | undefined;
+  let explicitHttps = false;
+  for (const child of node.children) {
+    const command = child.id.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (command === 'default protocol http') {
+      http = undefined;
+    } else if (command === 'default protocol https' || command === 'transport https') {
+      explicitHttps = true;
+    } else if (command === 'no protocol https' || command === 'no transport https') {
+      explicitHttps = false;
+    } else {
+      const match = /^(protocol http|no protocol http|protocol https)(?: port (\d+))?$/.exec(command);
+      if (!match) continue;
+      const port = match[2] === undefined ? undefined : Number(match[2]);
+      if (port !== undefined && (port < 1 || port > 65535)) continue;
+      if (match[1] === 'protocol https') explicitHttps = true;
+      else http = match[1] === 'protocol http' ? child : undefined;
+    }
+  }
+  return { http, explicitHttps };
 };
 
 /**
@@ -416,7 +439,7 @@ export const ManagementApiHttps: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Enable HTTPS for management API: protocol https',
+    remediation: 'Configure eAPI with HTTPS only: protocol https / no protocol http',
     security: {
       cwe: ['CWE-319'],
       cvssScore: 7.5,
@@ -428,53 +451,17 @@ export const ManagementApiHttps: IRule = {
     ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    // Only check http-commands API
-    if (!includesIgnoreCase(node.id, 'http-commands')) {
-      return {
-        passed: true,
-        message: 'Not HTTP API configuration.',
-        ruleId: 'ARI-API-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+    if (!isEapi(node)) return passResult('ARI-API-001', node, 'Outside the eAPI section.', context);
+    const { http, explicitHttps } = eapiListeners(node);
+    if (http && !explicitHttps) {
+      return failResult(
+        'ARI-API-001', http,
+        'eAPI configures plain HTTP without an explicit HTTPS listener setting. Disable HTTP and use HTTPS.',
+        'error', context
+      );
     }
-
-    // Check if HTTP (insecure) protocol is enabled without HTTPS
-    const hasHttp = eapiPlainHttpLine(node) !== undefined;
-    const hasHttps = hasHttpsTransport(node);
-
-    if (hasHttp && !hasHttps) {
-      return {
-        passed: false,
-        message: 'Management API is using HTTP without HTTPS. Enable HTTPS for secure management.',
-        ruleId: 'ARI-API-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
-
-    if (!hasHttp && !hasHttps) {
-      // No "protocol" line: eAPI uses its default transport, HTTPS.
-      return {
-        passed: true,
-        message: 'Management API uses the default HTTPS transport.',
-        ruleId: 'ARI-API-001',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Management API is using HTTPS.',
-      ruleId: 'ARI-API-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    const message = http ? 'The section also specifies HTTPS.' : 'No non-local HTTP listener setting found.';
+    return passResult('ARI-API-001', node, message, context);
   },
 };
 
@@ -493,43 +480,11 @@ export const ManagementApiEnabled: IRule = {
     remediation: 'Enable management API with: no shutdown',
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    if (!includesIgnoreCase(node.id, 'http-commands')) {
-      return {
-        passed: true,
-        message: 'Not HTTP API configuration.',
-        ruleId: 'ARI-API-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+    const shutdown = isEapi(node) && shutdownLine(node, 'eAPI');
+    if (shutdown) {
+      return failResult('ARI-API-002', shutdown, 'The configuration disables eAPI access.', 'info', context);
     }
-
-    const isApiShutdown = node.children.some((child) =>
-      equalsIgnoreCase(child.id, 'shutdown')
-    );
-    const hasNoShutdown = node.children.some((child) =>
-      equalsIgnoreCase(child.id, 'no shutdown')
-    );
-
-    if (isApiShutdown && !hasNoShutdown) {
-      return {
-        passed: false,
-        message: 'Management API (eAPI) is shutdown. Enable if automation is needed.',
-        ruleId: 'ARI-API-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'Management API is enabled.',
-      ruleId: 'ARI-API-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    return passResult('ARI-API-002', node, 'No explicit eAPI shutdown found.', context);
   },
 };
 
@@ -791,33 +746,11 @@ export const ManagementSshEnabled: IRule = {
     },
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    // Check if SSH is shutdown
-    const isApiShutdown = node.children.some((child) =>
-      equalsIgnoreCase(child.id, 'shutdown')
-    );
-    const hasNoShutdown = node.children.some((child) =>
-      equalsIgnoreCase(child.id, 'no shutdown')
-    );
-
-    if (isApiShutdown && !hasNoShutdown) {
-      return {
-        passed: false,
-        message: 'Management SSH is shutdown.',
-        ruleId: 'ARI-SEC-002',
-        nodeId: node.id,
-        level: 'info',
-        loc: node.loc,
-      };
+    const shutdown = /^management\s+ssh$/i.test(node.id.trim()) && shutdownLine(node, 'SSH');
+    if (shutdown) {
+      return failResult('ARI-SEC-002', shutdown, 'The configuration disables management SSH.', 'info', context);
     }
-
-    return {
-      passed: true,
-      message: 'Management SSH is enabled.',
-      ruleId: 'ARI-SEC-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    return passResult('ARI-SEC-002', node, 'No explicit management SSH shutdown found.', context);
   },
 };
 
@@ -3147,13 +3080,8 @@ export const EosSecretStorage: IRule = {
 /**
  * ARISTA-MGMT-014: eAPI should not serve plain HTTP alongside HTTPS
  *
- * Reports only the case where `protocol http` (or `protocol http port <n>`)
- * is enabled while HTTPS is too (same `eapiPlainHttpLine` and
- * `hasHttpsTransport` tests as ARI-API-001, so the two rules are exact
- * complements). `protocol http localhost [port <n>]` is loopback-only and passes.
- * HTTP without HTTPS is ARI-API-001's finding. No `protocol` line at all
- * means the default transport, HTTPS, so it passes. `no protocol http`
- * switches HTTP off.
+ * Shares the HTTP line and explicit HTTPS state with ARI-API-001 so that
+ * only one of the two rules reports a given HTTP configuration.
  */
 export const EosEapiHttpWithHttps: IRule = {
   id: 'ARISTA-MGMT-014',
@@ -3173,16 +3101,16 @@ export const EosEapiHttpWithHttps: IRule = {
     tags: generalTags('api', 'unencrypted-transport'),
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const httpNode = eapiPlainHttpLine(node);
-    if (httpNode && hasHttpsTransport(node)) {
+    if (!isEapi(node)) return passResult('ARISTA-MGMT-014', node, 'Outside the eAPI section.', context);
+    const { http, explicitHttps } = eapiListeners(node);
+    if (http && explicitHttps) {
       return failResult(
-        'ARISTA-MGMT-014',
-        httpNode,
-        'eAPI HTTP (insecure) is enabled alongside HTTPS. Disable with "no protocol http" and use HTTPS only.',
+        'ARISTA-MGMT-014', http,
+        'eAPI configures HTTP alongside HTTPS. Disable plain HTTP with "no protocol http".',
         'error', context
       );
     }
-    return passResult('ARISTA-MGMT-014', node, 'eAPI does not serve HTTP alongside HTTPS.', context);
+    return passResult('ARISTA-MGMT-014', node, 'No plain HTTP setting alongside explicit HTTPS found.', context);
   },
 };
 

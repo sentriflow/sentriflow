@@ -16,7 +16,7 @@ import { readSnippet, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
 import { expectedH2s as expectedRuleH2s, relatedControlsProblems } from './related-controls';
-import { bannedWordHits, brokenLinks, sitemapEntries, type SitemapEntry } from './dist-checks';
+import { bannedWordHits, brokenLinks, frameworkUiFiles, sitemapEntries, type SitemapEntry } from './dist-checks';
 import { frameworkPagesProblems } from './framework-pages';
 import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason, renderMessage } from '../src/lib/text';
 import { buildPlayground } from '../scripts/build-playground';
@@ -31,7 +31,8 @@ const ENGINE_ROOT = resolve(process.env['SENTRIFLOW_ENGINE_ROOT'] || REPO);
 const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
-const PAGES = ['/', '/corpus/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
+const TOPICS = ['telnet', 'ssh-service', 'http-management'];
+const PAGES = ['/', '/topics/', ...TOPICS.map((slug) => `/topics/${slug}/`), '/compare/', '/corpus/', '/changelog/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
 /** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER), Share a config while SHARE_CONFIG is off. */
 const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/') && !(!SHARE_CONFIG && p === '/community/share-config/'));
 
@@ -598,7 +599,7 @@ describe('playground page (plan 1b Task 4)', () => {
     }
     const ios = read('vendors/cisco-ios/index.html');
     expect(ios).toContain('href="/play/?sample=cisco-ios-edge"');
-    expect(ios).toContain('href="https://docs.sentriflow.com.au/guides/cisco-ios-hardening-checklist/"');
+    expect(ios).toContain('href="/guides/cisco-ios-hardening-checklist/"');
   });
 
   test('every playground sample uses documentation addresses and placeholder secrets only', () => {
@@ -978,11 +979,8 @@ describe('related controls (plan 1C Task 11)', () => {
     expect(relatedControlsProblems(DIST, DATA)).toEqual([]);
   });
 
-  test('pages say "Related controls" and link /frameworks/ exactly when FRAMEWORKS_PUBLISHED is on (the other state: frameworks-build.test.ts)', () => {
-    const hits = htmlFiles().filter((f) => {
-      const html = readFileSync(f, 'utf8');
-      return html.includes('Related controls') || html.includes('href="/frameworks/');
-    });
+  test('pages expose the related controls UI and link /frameworks/ exactly when FRAMEWORKS_PUBLISHED is on (the other state: frameworks-build.test.ts)', () => {
+    const hits = frameworkUiFiles(DIST);
     if (FRAMEWORKS_PUBLISHED) expect(hits.length).toBeGreaterThan(0);
     else expect(hits.map((f) => relative(DIST, f))).toEqual([]);
   });
@@ -1313,7 +1311,7 @@ describe('known issues (review I7)', () => {
   const catalogue = read('rules/index.html');
 
   test('the data marks the rules that carry a known issue, and they keep their pages and rows', () => {
-    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'AOSSW-L2-002', 'AOSSW-MGMT-001', 'AOSSW-STP-001', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'CUM-CMD-001', 'CUM-CMD-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'NXOS-AAA-007']);
+    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'CUM-CMD-001', 'CUM-CMD-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'JUN-OSPF-001', 'NXOS-AAA-007']);
     for (const r of known) expect(existsSync(join(DIST, pageFile(`/rules/${r.id}/`)))).toBe(true);
   });
 
@@ -1714,14 +1712,15 @@ describe('vendor pages', () => {
     }
   });
 
-  test('H2 order, tier paragraphs and caveat, guides only when present', () => {
+  test('H2 order, tier paragraphs and caveat, guides and topics when present', () => {
     for (const v of DATA.vendors) {
       const html = vendorPage(v.id);
       const text = decode(html);
       const main = between(html, /<div class="wrap page vendor">/, '<footer');
       const heads = [...main.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => decode(m[1] ?? '').trim());
       const shows = (v.corpus?.deviceFiles ?? 0) >= MIN;
-      const want = ['Support status', 'Check a config', 'What it checks', ...(shows ? ['Most common findings on public configs'] : []), ...(v.knownGaps.length > 0 ? ['Known gaps'] : []), ...(v.guides.length > 0 ? ['Guides and related'] : [])];
+      const hasTopic = DATA.rules.some((r) => r.topic && TOPICS.includes(r.topic) && r.vendors.includes(v.id));
+      const want = ['Support status', 'Check a config', 'What it checks', ...(shows ? ['Most common findings on public configs'] : []), ...(v.knownGaps.length > 0 ? ['Known gaps'] : []), ...(v.guides.length > 0 || hasTopic ? ['Guides and related'] : [])];
       expect({ id: v.id, heads }).toEqual({ id: v.id, heads: want });
       if (v.tier === 'tier1') {
         expect(text).toContain('Tier 1 means: at least 20 configs from at least 2 sources, 99% parse clean, 95% detected. The bar covers parsing and detection, not the accuracy of every rule.');
@@ -1811,9 +1810,9 @@ describe('vendor pages', () => {
     for (const g of v?.knownGaps ?? []) expect(decode(sec)).toContain(g.replace(/`/g, ''));
   });
 
-  test('guides and related appear only for a platform with guides', () => {
+  test('the Cisco platform page links the staged guide under the same path', () => {
     const html = vendorPage('cisco-ios');
-    expect(hrefsOf(html)).toContain(cisco?.guides[0]?.url ?? '?');
+    expect(hrefsOf(html)).toContain(new URL(cisco?.guides[0]?.url ?? '').pathname);
   });
 
   test('breadcrumb, canonical, title, description and indexability', () => {
@@ -2030,10 +2029,9 @@ describe('home page, full (plan 1b Task 8)', () => {
     expect((section('check-h').match(/<li>/g) ?? []).length).toBe(4);
     expect(section('check-h')).toContain('<a class="more" href="/corpus/">Corpus results and method</a>');
     expect(section('check-h')).toContain('<a class="more" href="/play/#verify">How to verify it</a>');
-    // Claim 4 has no link yet (/compare/ is phase 2).
     const claim4 = section('check-h').split('<li>')[4] ?? '';
     expect(claim4).toContain('It says what it does not do');
-    expect(claim4).not.toContain('<a ');
+    expect(claim4).toContain('<a class="more" href="/compare/">Where it fits</a>');
   });
 
   test('claim 2 names the CLI and the extension only when each is true', () => {
@@ -2098,13 +2096,11 @@ describe('home page, full (plan 1b Task 8)', () => {
     expect(/\b\d+\+|trusted by|stars?\b/i.test(prose())).toBe(false);
   });
 
-  test('home links to the corpus and CI, with no comparison link yet', () => {
+  test('home links to the corpus, CI and comparison', () => {
     const hrefs = [...html().matchAll(/href="([^"]+)"/g)].map((m) => m[1] ?? '');
     expect(hrefs).toContain('/ci/');
     expect(hrefs).toContain('/corpus/');
-    for (const h of hrefs) {
-      expect(h.startsWith('/compare/')).toBe(false);
-    }
+    expect(hrefs).toContain('/compare/');
   });
 });
 
@@ -2209,6 +2205,7 @@ describe('sitemap lastmod (ruling C5, Task 13)', () => {
     const sources: Record<string, string> = {
       '/': 'index.astro',
       '/play/': 'play/index.astro',
+      '/compare/': 'compare/index.astro',
       '/corpus/': 'corpus/index.astro',
       '/community/': 'community/index.astro',
       '/privacy/': 'privacy/index.astro',
@@ -2374,6 +2371,30 @@ describe('CI page (Task 9)', () => {
   });
 });
 
+test('changelog HTML and RSS include every dated release in source order with stable permalinks', () => {
+  const html = read('changelog/index.html');
+  const rss = read('changelog/rss.xml');
+  const releases = [...readFileSync(join(REPO, 'CHANGELOG.md'), 'utf8').matchAll(/^## \[([\d.]+)\] - (\d{4}-\d{2}-\d{2})/gm)];
+  expect(releases.length).toBeGreaterThan(0);
+  expect(html).toContain('<link rel="alternate" type="application/rss+xml"');
+  expect(html).toContain('href="/changelog/rss.xml"');
+  expect(read('community/index.html')).toContain('href="/changelog/rss.xml"');
+  expect(read('index.html')).toContain('href="/changelog/"');
+  expect(html).not.toContain('[Unreleased]');
+  expect(rss).not.toContain('[Unreleased]');
+  expect(rss).toContain('<rss version="2.0"');
+  const items = rss.split('<item>').slice(1);
+  expect(items).toHaveLength(releases.length);
+  expect([...html.matchAll(/<h2 id="v([\d.]+)"/g)].map((m) => m[1])).toEqual(releases.map((r) => r[1]));
+  for (const [i, [, version, date]] of releases.entries()) {
+    const link = `${ORIGIN}/changelog/#v${version}`;
+    expect(items[i]).toContain(`<link>${link}</link>`);
+    expect(items[i]).toContain(`<guid isPermaLink="true">${link}</guid>`);
+    expect(items[i]).toContain(`<pubDate>${new Date(`${date}T00:00:00Z`).toUTCString()}</pubDate>`);
+    expect(items[i]).toContain('&lt;li&gt;');
+  }
+});
+
 describe('public corpus snapshot', () => {
   test('dates the run, identifies the engine and explains the sample', () => {
     const html = read('corpus/index.html');
@@ -2411,4 +2432,27 @@ describe('public corpus snapshot', () => {
       expect(decode(row)).toContain(`${p?.filesFired} of ${p?.applicableFiles}`);
     }
   });
+});
+
+test('comparison links each task and tool explanation to the project documentation', () => {
+  const html = read('compare/index.html');
+  expect(html).toContain('<h1>Where SentriFlow fits</h1>');
+  expect(html).toContain('<title>Where SentriFlow fits next to Batfish, Nipper and others</title>');
+  expect(html).toMatch(/Last reviewed <time datetime="\d{4}-\d{2}-\d{2}"/);
+  expect(html).toContain('/edit/main/packages/site/src/pages/compare/index.astro');
+  expect(html).toContain('href="/play/"');
+  expect(html).toContain('href="/ci/"');
+  const table = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? '';
+  const tools = [
+    ['Batfish', 'batfish.readthedocs.io'], ['Nipper', 'docs.titania.com'],
+    ['ciscoconfparse2', 'github.com/mpenning/ciscoconfparse2'], ['Oxidized', 'github.com/ytti/oxidized'],
+    ['RANCID', 'www.shrubbery.net'], ['Nautobot Golden Config', 'docs.nautobot.com'],
+    ['CIS-CAT Assessor', 'ssapi.docs.cisecurity.org'], ['Nessus', 'docs.tenable.com'],
+  ] as const;
+  for (const [name, host] of tools) {
+    const row = table.split('</tr>').find((r) => r.includes(`>${name}</a>`));
+    expect(row).toContain(`href="https://${host}`);
+    const section = html.split('</section>').find((s) => s.includes(`>${name}</h2>`));
+    expect(section).toContain(`href="https://${host}`);
+  }
 });

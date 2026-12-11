@@ -1,2 +1,18 @@
 title: "HA should be configured for production firewalls"
+checks: |
+  CLI 0.22.1 reads the first matching `set` for `mode` in the block. It can miss a later change or `unset`.
+
+  The repository version checks each `config system ha` block. The last direct `set mode` with exactly one value or `unset mode` with no value determines the result. A missing, unset, blank or `standalone` value produces an informational finding at the block header. The comparison ignores case and surrounding whitespace.
+
+  Any other nonempty value passes, even an unrecognized mode. The rule cannot confirm that a peer is available or that failover works.
+
+  FortiOS defaults to `standalone`. If the HA block is absent throughout the file, the rule reports once at the first `config system global` header, including one inside `config global`. If neither block appears, it produces no result.
+why: |
+  When a production firewall fails, a second cluster member can take over traffic handling. This check reads the FGCP cluster mode. It cannot tell whether another redundancy mechanism is in use.
+sources:
+  - title: "FortiOS 7.6.6 CLI reference for config system ha"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/857448677/config-system-ha
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/857448677/config-system-ha
+  date: 2026-12-11
 topic: high-availability

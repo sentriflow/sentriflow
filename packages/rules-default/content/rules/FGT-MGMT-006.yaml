@@ -1,3 +1,17 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
 title: "Admin accounts should use two-factor authentication"
+checks: |
+  CLI 0.22.1 reads the first matching `set` for each administrator setting. Later changes to remote authentication or the second factor can therefore be missed.
+
+  The repository version checks each direct `edit` entry in a `config system admin` block. For each scalar setting, the last direct `set` with one value or `unset` with no value wins. The rule ignores case and trims whitespace. FortiOS defaults both `remote-auth` and `two-factor` to `disable`.
+
+  The rule leaves authentication to the remote server when `remote-auth` is `enable`, `enabled`, `yes`, `true`, `on` or `1`. For each remaining account, it warns at the entry when `two-factor` is `disable`, `disabled`, `no`, `false`, `off` or `0`. The warning identifies accounts with the `super_admin` profile. Other values escape the warning, even if the method is unrecognized.
+
+  With no warnings, the block receives an informational pass that lists any remote accounts. An empty block also passes. An absent block produces no result. The rule cannot confirm whether a remote server requires a second factor.
+why: |
+  A stolen administrator password can give someone control of the firewall. A second factor prevents access with the password alone.
+sources:
+  - title: "FortiOS 7.6.0 CLI reference for config system admin"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/390485493/config-system-admin
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/390485493/config-system-admin
+  date: 2026-12-11

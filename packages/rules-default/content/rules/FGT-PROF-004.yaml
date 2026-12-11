@@ -1,1 +1,14 @@
 title: "Application control list should be configured"
+checks: |
+  SentriFlow counts direct `edit` entries in each `config application list` block. It reports a warning at the block header if the count is zero. If the block is absent, the rule produces no result.
+
+  One list passes even if it contains no application filters. The rule does not examine the actions in the list or check whether any policy uses it.
+why: |
+  An application control list lets an administrator choose which applications may pass. For example, one entry can allow a business application while another blocks a file-sharing application.
+sources:
+  - title: "FortiOS 7.6.6 CLI reference for config application list"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/117262721/config-application-list
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/117262721/config-application-list
+  date: 2026-12-11
+topic: security-profiles

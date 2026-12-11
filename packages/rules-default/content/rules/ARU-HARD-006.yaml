@@ -2,8 +2,13 @@ title: "A banner motd or banner exec line should be configured"
 checks: |
   Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line) and passes at the first top-level line starting with `banner motd` or `banner exec`. With neither, it reports one `info` finding at the first line, marked absent, although the rule's metadata level is `warning`. `no banner motd` does not count.
 
-  `banner exec` counts as much as `banner motd`, although HPE's AOS-CX 10.13 CLI guide for the 9300 says the EXEC banner appears only after a successful login, while the message of the day (MOTD) banner appears before the login prompt (p. 196). The banner text is not read, so an empty banner passes, although the guide says an empty string shows no banner (p. 196).
+  The rule accepts either command without inspecting its text. An empty banner therefore passes.
+why: |
+  A banner can show an access notice before someone enters a password or give instructions after login. Choose `banner motd` for a notice a user must see before authentication. An EXEC banner appears only after login.
 sources:
-  - title: "AOS-CX 10.13 CLI Guide (9300): banner, pp. 196-197"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "HPE AOS-CX 10.18.xxxx, Configuring banners"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.18.xxxx/HTML/Fundamentals_6300-6400/initial-configuration/configuring-banners.html
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.18.xxxx/HTML/Fundamentals_6300-6400/initial-configuration/configuring-banners.html
+  date: 2026-12-11
 topic: login-banner

@@ -1,1 +1,13 @@
-title: "Access ports should have storm control"
+title: "NVUE access ports without a positive storm control rate"
+checks: |
+  Checks each `nv set interface <ports> bridge domain <bridge> access <vlan>` line. One informational finding lists ports without a positive rate for any of broadcast, multicast or unknown unicast. A single traffic class suffices. The rule reads the leading digits of the rate and ignores any trailing text. The rule recognises both NVUE `storm-control` and switchd `storm_control` settings anywhere in the file.
+
+  It reads comma-separated port names and expands ranges such as `swp1-4` until the list reaches 4096 entries. It still accepts individually named ports after that point. It does not judge rates against link capacity or infer access ports from `iface` stanzas.
+why: |
+  Excess broadcast, multicast or unknown unicast traffic can consume bandwidth on a switched network. Storm control limits incoming traffic by class, so check that the configured rates cover the traffic the port actually receives.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Storm Control"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Storm-Control/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Storm-Control/
+  date: 2026-12-11

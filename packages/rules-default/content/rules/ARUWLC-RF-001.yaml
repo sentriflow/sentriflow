@@ -1,7 +1,27 @@
-title: "ARM profile reference check that never reports a finding"
+title: "Custom ARM profile without an explicit radio reference"
 checks: |
-  Reads each AOS 8 Adaptive Radio Management (ARM) profile (`rf arm-profile`) and returns a pass for it, whatever it contains. The rule does not read the radio profiles, so it cannot tell whether any of them uses the ARM profile, and it never reports a finding. In HPE's AOS 8 CLI reference, an ARM profile is meant to be applied to a 5 GHz or 2.4 GHz radio profile (p. 1111). ARUWLC-RF-002 reports radio profiles that have no `arm-profile` line.
+  CLI 0.22.1 always passes this rule. The following behavior applies to the repository version.
+
+  Reports an informational finding for each AOS 8 `rf arm-profile` whose name appears in no explicit radio assignment in the scanned configuration. The check matches the name exactly, including case, after removing quotes. Repeated definitions of the same ARM profile produce one result at the first definition. It reads the last `arm-profile` or `no arm-profile` setting in each 2.4 GHz, 5 GHz, secondary 5 GHz or 6 GHz radio block. If a radio block with the same band and exact name appears again, only a new assignment or removal changes its reference. The check skips `default`, `default-a`, `default-g` and `default-6ghz` regardless of case.
+
+  Radio headers must start in the first column. The rule reads indented assignments directly under the radio header, even across blank lines. With the source text available, a `!` separator ends that block. In flattened exports, it follows consecutive radio settings such as `channel` and `arm-profile`. A gap in the lines or an unrecognized flat command ends that sequence.
+
+  A partial export can omit references. The check does not resolve inherited settings or establish whether an access point uses the radio profile.
+why: |
+  Adaptive Radio Management (ARM) lets an access point adjust its channel and transmit power to reduce interference. HPE describes how a radio profile selects those settings on a standalone controller. If you edited a custom profile and see this finding, check which profile the radio actually selects before expecting its behavior to change.
 sources:
-  - title: "AOS-8 CLI Reference Guide: rf arm-profile, pp. 1110-1111"
-    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
-knownIssue: "This rule currently never reports a finding: it always passes. A fix is planned."
+  - title: "AOS 8 CLI Guide, rf arm-profile"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/r/rf-arm-profile.html
+  - title: "AOS 8 CLI Guide, rf dot11a-radio-profile"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/r/rf-dot11a-radio-profile.html
+  - title: "AOS 8 CLI Guide, rf dot11a-secondary-radio-profile"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/r/rf-dot11a-secondary-radio-profile.html
+  - title: "AOS 8 CLI Guide, rf dot11g-radio-profile"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/r/rf-dot11g-radio-profile.html
+  - title: "AOS 8 CLI Guide, rf dot11-6ghz-radio-profile"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/r/rf-dot11-6ghz-radio-profile.html
+  - title: "AOS 8 User Guide, configuring ARM profiles"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/AOS_8x_WebHelp/Content/arubaos-solutions/arm/defa-prof.htm
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/r/rf-arm-profile.html
+  date: 2026-12-11

@@ -1,2 +1,12 @@
-title: "BGP should have router-id configured"
+title: "BGP process without an explicit router ID"
+checks: |
+  Warns on a `router bgp` section if no direct child starts with `router-id`. The rule does not validate the ID or check for duplicates on other routers. With no BGP section it gives no result.
+why: |
+  EOS can use an IPv4 address in the routing instance when an ID is absent. Setting the ID directly makes the identity of the BGP speaker clear even as interface addresses change.
+sources:
+  - title: "Arista EOS, Border Gateway Protocol"
+    url: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
+checked:
+  against: https://www.arista.com/en/um-eos/eos-border-gateway-protocol-bgp
+  date: 2026-12-11
 topic: bgp-router-id

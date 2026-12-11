@@ -1,3 +1,11 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "MLAG peerlink MTU should not be below 9000"
+title: "Explicit peer link MTU below 9000"
+checks: |
+  Checks each `iface` name containing `peerlink`, including subinterfaces. It reads the leading digits of the first `mtu` line with an argument and warns below 9000. A value of 9000 passes even though the warning mentions 9216. An omitted or unreadable value gives no finding. The rule does not compare the two switches.
+why: |
+  An MTU mismatch across the peer link can take bonds and VXLAN interfaces out of service on the secondary switch. Review the settings on both ends together. The 9000 threshold is specific to this check.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Multi-Chassis Link Aggregation"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/
+  date: 2026-12-11

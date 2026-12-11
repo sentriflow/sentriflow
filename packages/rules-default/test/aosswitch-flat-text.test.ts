@@ -121,11 +121,10 @@ describe('AOS-Switch flat text: rules read top-level statements', () => {
 });
 
 describe('AOS-Switch device output: rule results after the fix', () => {
-  test('options after a bare ip ssh or dhcp-snooping: same results as before', () => {
+  test('options after a bare ip ssh or dhcp-snooping preserve the VLAN address', () => {
     expect(allResults(DEVICE_OPTIONS)).toEqual([
       'AOSSW-L2-001 pass 10',
       'AOSSW-L2-002 pass 10',
-      'AOSSW-MGMT-001 pass 10',
       'AOSSW-MGMT-002 warning 1',
       'AOSSW-SEC-003 pass 1',
       'AOSSW-SEC-004 pass 1',
@@ -134,6 +133,7 @@ describe('AOS-Switch device output: rule results after the fix', () => {
       'ARU-HTTP-001 pass 15',
       'ARU-LOG-001 warning 1',
       'ARU-SEC-003 warning 1',
+      'NET-IP-001 pass 13',
     ]);
   });
 
@@ -141,7 +141,6 @@ describe('AOS-Switch device output: rule results after the fix', () => {
     expect(allResults(DEVICE_WRAPPED_HASH)).toEqual([
       'AOSSW-L2-001 pass 12',
       'AOSSW-L2-002 pass 12',
-      'AOSSW-MGMT-001 pass 12',
       'AOSSW-MGMT-002 warning 0',
       'AOSSW-SEC-001 pass 0',
       'AOSSW-SEC-002 warning 0',
@@ -166,6 +165,8 @@ describe('AOS-Switch device output: rule results after the fix', () => {
       'ARU-LOG-001 warning 4',
       'ARU-SEC-002 error 18',
       'ARU-SEC-003 warning 4',
+      'NET-IP-001 pass 20',
+      'NET-IP-001 pass 22',
     ]);
   });
 });

@@ -1,1 +1,14 @@
 title: "IPS sensor should be configured"
+checks: |
+  SentriFlow counts direct `edit` entries in each `config ips sensor` block. It reports a warning at the block header if the count is zero. If the block is absent, the rule produces no result.
+
+  One sensor passes even when its `config entries` table is empty. The rule does not inspect signature filters, check their actions or look for policies that use the sensor.
+why: |
+  An IPS sensor lets an administrator select attack signatures and decide how FortiGate responds to a match. A sensor can block matching traffic or let it through.
+sources:
+  - title: "FortiOS 7.6.6 CLI reference for config ips sensor"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/237852230/config-ips-sensor
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/237852230/config-ips-sensor
+  date: 2026-12-11
+topic: security-profiles

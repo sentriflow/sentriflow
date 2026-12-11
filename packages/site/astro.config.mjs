@@ -33,6 +33,7 @@ const iso = (date) => new Date(`${date.slice(0, 10)}T00:00:00Z`).toISOString();
 const STATIC_PAGES = /** @type {Record<string, string>} */ ({
   '/': 'index.astro',
   '/play/': 'play/index.astro',
+  '/compare/': 'compare/index.astro',
   '/corpus/': 'corpus/index.astro',
   '/ci/': 'ci/index.astro',
   '/about/': 'about/index.astro',
@@ -80,6 +81,8 @@ export default defineConfig({
         const path = new URL(page).pathname;
         if (/\/404\/?$/.test(path)) return false;
         // A noindex page does not belong in the sitemap.
+        // Docs owns these routes until the guide redirects are verified.
+        if (path.startsWith('/guides/')) return false;
         if (noindexRules.has(path)) return false;
         if (!SHARE_CONFIG && path === '/community/share-config/') return false;
         return !(ABOUT_PLACEHOLDER && path === '/about/');

@@ -1,1 +1,11 @@
-title: "Logging level should be at least informational"
+title: "Buffered or remote logging restricted to warnings or higher severity"
+checks: |
+  Checks the first named severity in each `logging buffered` or `logging trap` command, ignoring a buffer size. A threshold of `warnings` or more severe gives an informational finding. The names `notifications`, `informational` and `debugging` pass. Numeric levels and omitted severities receive no finding.
+why: |
+  A logging threshold excludes less severe messages from that destination. Routine events can help establish what changed before a fault even if those events did not warrant a warning.
+sources:
+  - title: "Arista EOS, Switch Administration Commands"
+    url: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+  date: 2026-12-11

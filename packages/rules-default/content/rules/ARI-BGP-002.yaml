@@ -1,1 +1,11 @@
-title: "EVPN should be configured for VXLAN environments"
+title: "VXLAN and BGP without an EVPN address family"
+checks: |
+  Checks a `router bgp` section only when a VXLAN interface is present at the top level. The absence of an `address-family evpn` prefix anywhere in the parsed configuration gives an informational finding. The search extends beyond the current BGP section to cover flattened exports. It does not verify peer activation.
+why: |
+  EVPN uses BGP to advertise endpoint information for VXLAN. Other designs use static flood lists or a controller, so review this finding against the chosen control plane before changing BGP.
+sources:
+  - title: "Arista EOS, EVPN Overview"
+    url: https://www.arista.com/en/um-eos/eos-evpn-overview
+checked:
+  against: https://www.arista.com/en/um-eos/eos-evpn-overview
+  date: 2026-12-11

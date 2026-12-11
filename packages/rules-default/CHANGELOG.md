@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Aruba AOS-Switch now flags explicit global `no spanning-tree` (AOSSW-STP-001) and checks the VLAN selected by `management-vlan` for an IPv4 address setting (AOSSW-MGMT-001). ArubaOS controllers now report custom ARM profiles with no explicit radio reference in the scanned configuration (ARUWLC-RF-001).
+- Junos `JUN-MGMT-008` now reads one-line console and auxiliary settings, repeated ports blocks and compact system ports headers.
+- Respect FortiGate setting overrides and resets in maintainer, password policy, administrator MFA, WAN access, SSL inspection, SSL VPN and DoS policy checks. Warn on unreadable password minimums.
+- FGT-SYS-006, FGT-HA-001 and FGT-LOG-001 now honor the last `set` or `unset` for the FortiGate pre-login banner, HA mode, syslog status and syslog server within each block.
+- On Arista EOS, ARI-API-002 and ARI-SEC-002 use the final shutdown setting in each management section. ARI-API-001 and ARISTA-MGMT-014 use the last direct listener settings and report the non-local HTTP line.
+- Run `NET-IP-001` on AOS-CX, AOS-Switch and Aruba WLC in single-file scans and when a vendor is specified.
+
+### Changed
+
+- Explain Junos interface descriptions, OSPF area membership and traffic sampling. Flag the OSPF warning on a backbone reached only through a virtual link.
+- Explain 29 Aruba checks with links to HPE command references and configuration guides, including nine checks with known issues.
+- Explain the remaining four Cisco IOS and five NX-OS checks with references to Cisco documentation and RFCs.
+
 ## [0.22.1] - 2026-12-11
 
 ### Fixed

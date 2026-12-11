@@ -1158,10 +1158,31 @@ protocols {
         }
     }
 }`,
-        pass: `forwarding-options {
+        pass: `interfaces {
+    ge-0/0/0 {
+        unit 0 {
+            family inet {
+                sampling {
+                    input;
+                }
+                address 192.0.2.1/24;
+            }
+        }
+    }
+}
+forwarding-options {
     sampling {
         input {
             rate 1000;
+        }
+        family inet {
+            output {
+                file {
+                    filename ingress-samples;
+                    files 5;
+                    size 1m;
+                }
+            }
         }
     }
 }`,
@@ -1856,6 +1877,113 @@ interface GigabitEthernet0/1
 `,
     },
     // ---- TS: Arista --------------------------------------------------------
+    'ARI-API-002': {
+        vendor: 'arista',
+        fail: `management api http-commands
+   shutdown
+`,
+        pass: `management api http-commands
+   protocol https
+   no shutdown
+`,
+    },
+    'ARI-BGP-001': {
+        vendor: 'arista',
+        fail: `router bgp 64512
+   neighbor 192.0.2.2 remote-as 64513
+`,
+        pass: `router bgp 64512
+   router-id 192.0.2.1
+   neighbor 192.0.2.2 remote-as 64513
+`,
+    },
+    'ARI-BGP-002': {
+        vendor: 'arista',
+        fail: `interface Vxlan1
+   vxlan source-interface Loopback0
+!
+router bgp 64512
+   router-id 192.0.2.1
+`,
+        pass: `interface Vxlan1
+   vxlan source-interface Loopback0
+!
+router bgp 64512
+   router-id 192.0.2.1
+   address-family evpn
+      neighbor 192.0.2.2 activate
+`,
+    },
+    'ARI-INT-002': {
+        vendor: 'arista',
+        fail: `interface Loopback0
+   description Router ID
+`,
+        pass: `interface Loopback0
+   description Router ID
+   ip address 192.0.2.1/32
+`,
+    },
+    'ARI-MLAG-001': {
+        vendor: 'arista',
+        fail: `mlag configuration
+   domain-id pair1
+   local-interface Vlan4094
+   peer-link Port-Channel10
+`,
+        pass: `mlag configuration
+   domain-id pair1
+   local-interface Vlan4094
+   peer-address 192.0.2.2
+   peer-link Port-Channel10
+`,
+    },
+    'ARI-SEC-002': {
+        vendor: 'arista',
+        fail: `management ssh
+   shutdown
+`,
+        pass: `management ssh
+   no shutdown
+`,
+    },
+    'ARI-SYS-001': {
+        vendor: 'arista',
+        fail: `hostname
+`,
+        pass: `hostname leaf1
+`,
+    },
+    'ARI-VRF-001': {
+        vendor: 'arista',
+        fail: `vrf instance BLUE
+   rd 64512:1
+`,
+        pass: `vrf instance BLUE
+   description Research lab
+   rd 64512:1
+`,
+    },
+    'ARI-VXLAN-001': {
+        vendor: 'arista',
+        fail: `interface Vxlan1
+   vxlan vlan 10 vni 10010
+`,
+        pass: `interface Vxlan1
+   vxlan source-interface Loopback0
+   vxlan vlan 10 vni 10010
+`,
+    },
+    'ARI-VXLAN-002': {
+        vendor: 'arista',
+        fail: `interface Vxlan1
+   vxlan source-interface Loopback0
+`,
+        pass: `interface Vxlan1
+   vxlan source-interface Loopback0
+   vxlan vlan 10 vni 10010
+`,
+    },
     // interface-level spanning-tree lines must not count as a missing mode.
     'ARI-STP-001': {
         vendor: 'arista',
@@ -2415,6 +2543,84 @@ end
         set schedule "always"
         set service "ALL"
     next
+end
+`,
+    },
+    'FGT-PROF-001': {
+        vendor: 'fortinet',
+        fail: `config antivirus profile
+end
+`,
+        pass: `config antivirus profile
+    edit "branch-av"
+    next
+end
+`,
+    },
+    'FGT-PROF-002': {
+        vendor: 'fortinet',
+        fail: `config ips sensor
+end
+`,
+        pass: `config ips sensor
+    edit "branch-ips"
+    next
+end
+`,
+    },
+    'FGT-PROF-004': {
+        vendor: 'fortinet',
+        fail: `config application list
+end
+`,
+        pass: `config application list
+    edit "branch-apps"
+    next
+end
+`,
+    },
+    'FGT-HA-001': {
+        vendor: 'fortinet',
+        fail: `config system ha
+    set mode standalone
+end
+`,
+        pass: `config system ha
+    set mode a-p
+end
+`,
+    },
+    'FGT-LOG-001': {
+        vendor: 'fortinet',
+        fail: `config log syslogd setting
+    set status enable
+end
+`,
+        pass: `config log syslogd setting
+    set status enable
+    set server 192.0.2.10
+end
+`,
+    },
+    'FGT-SYS-001': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set alias "Branch firewall"
+end
+`,
+        pass: `config system global
+    set hostname "branch-fw"
+end
+`,
+    },
+    'FGT-SYS-006': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set pre-login-banner disable
+end
+`,
+        pass: `config system global
+    set pre-login-banner enable
 end
 `,
     },
@@ -6351,6 +6557,153 @@ profile-group {
     }
 }`,
     },
+    // ---- Cumulus Linux: interfaces and FRR
+    'CUM-BGP-001': {
+        vendor: 'cumulus',
+        fail: `router bgp 64512
+ neighbor 192.0.2.2 remote-as 64513
+`,
+        pass: `router bgp 64512
+ bgp router-id 192.0.2.1
+ neighbor 192.0.2.2 remote-as 64513
+`,
+    },
+    'CUM-BGP-002': {
+        vendor: 'cumulus',
+        fail: `router bgp 64512
+ bgp router-id 192.0.2.1
+`,
+        pass: `router bgp 64512
+ bgp router-id 192.0.2.1
+ neighbor 192.0.2.2 remote-as 64513
+`,
+    },
+    'CUM-BGP-003': {
+        vendor: 'cumulus',
+        fail: `router bgp 64512
+ bgp router-id 192.0.2.1
+ neighbor 192.0.2.2 remote-as 64513
+`,
+        pass: `router bgp 64512
+ bgp router-id 192.0.2.1
+ neighbor swp51 interface remote-as external
+`,
+    },
+    'CUM-BOND-002': {
+        vendor: 'cumulus',
+        fail: `auto bond1
+iface bond1
+    bond-slaves swp1 swp2
+`,
+        pass: `auto bond1
+iface bond1
+    bond-slaves swp1 swp2
+    clag-id 1
+`,
+    },
+    'CUM-BR-001': {
+        vendor: 'cumulus',
+        fail: `auto br_default
+iface br_default
+    bridge-ports swp1 swp2
+    bridge-vlan-aware yes
+`,
+        pass: `auto br_default
+iface br_default
+    bridge-ports swp1 swp2
+    bridge-vlan-aware yes
+    bridge-vids 10 20
+`,
+    },
+    'CUM-IF-001': {
+        vendor: 'cumulus',
+        fail: `auto swp1
+iface swp1
+    bridge-access 10
+`,
+        pass: `auto swp1
+iface swp1
+    bridge-access 10
+    alias lab-server-1
+`,
+    },
+    'CUM-IF-002': {
+        vendor: 'cumulus',
+        fail: `auto swp1
+iface swp1
+    bridge-access 10
+`,
+        pass: `auto swp1
+iface swp1
+    bridge-access 10
+    mstpctl-bpduguard yes
+`,
+    },
+    'CUM-IF-003': {
+        vendor: 'cumulus',
+        fail: `auto swp1
+iface swp1
+    bridge-access 10
+    mstpctl-bpduguard yes
+`,
+        pass: `auto swp1
+iface swp1
+    bridge-access 10
+    mstpctl-bpduguard yes
+    mstpctl-portadminedge yes
+`,
+    },
+    'CUM-LO-001': {
+        vendor: 'cumulus',
+        fail: `auto lo
+iface lo inet loopback
+`,
+        pass: `auto lo
+iface lo inet loopback
+    address 192.0.2.1/32
+`,
+    },
+    'CUM-MLAG-001': {
+        vendor: 'cumulus',
+        fail: `auto peerlink
+iface peerlink
+    bond-slaves swp51 swp52
+    mtu 1500
+`,
+        pass: `auto peerlink
+iface peerlink
+    bond-slaves swp51 swp52
+    mtu 9216
+`,
+    },
+    'CUM-VLAN-001': {
+        vendor: 'cumulus',
+        fail: `auto vlan10
+iface vlan10
+    vlan-id 10
+    vlan-raw-device br_default
+`,
+        pass: `auto vlan10
+iface vlan10
+    vlan-id 10
+    vlan-raw-device br_default
+    address 192.0.2.1/24
+`,
+    },
+    'CUM-VLAN-002': {
+        vendor: 'cumulus',
+        fail: `auto vlan10
+iface vlan10
+    vlan-id 10
+    address 192.0.2.1/24
+`,
+        pass: `auto vlan10
+iface vlan10
+    vlan-id 10
+    vlan-raw-device br_default
+    address 192.0.2.1/24
+`,
+    },
     // ---- Cumulus Linux: ported rules
     'CUM-BOND-001': {
         vendor: 'cumulus',
@@ -7268,6 +7621,29 @@ no web-management plaintext
         pass: `ap-group "campus"
    virtual-ap "corp"
    regulatory-domain-profile "AU"
+!
+`,
+    },
+    'ARUWLC-RF-001': {
+        vendor: 'arubawlc',
+        fail: `rf arm-profile "office-arm"
+   assignment single-band
+!
+rf arm-profile "office-arm"
+   client-aware
+!
+rf dot11a-radio-profile "office-radio"
+   arm-profile "office-arm"
+!
+rf dot11a-radio-profile "office-radio"
+   arm-profile "default-a"
+!
+`,
+        pass: `rf arm-profile "office-arm"
+   assignment single-band
+!
+rf dot11a-radio-profile "office-radio"
+   arm-profile "office-arm"
 !
 `,
     },
@@ -8821,6 +9197,32 @@ password manager user-name "admin" sha1 "abc"
 module 1 type j9728a
 include-credentials
 password operator user-name "ops" sha1 "abc"
+`,
+    },
+    'AOSSW-STP-001': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+no spanning-tree
+`,
+        pass: `hostname "SW1"
+spanning-tree
+`,
+    },
+    'AOSSW-MGMT-001': {
+        vendor: 'aosswitch',
+        fail: `vlan 20
+   name "Ops"
+   no ip address
+   exit
+management-vlan 20
+`,
+        pass: `vlan 20
+   name "Ops"
+   exit
+vlan 20
+   ip address 192.0.2.20 255.255.255.0
+   exit
+management-vlan 20
 `,
     },
     'AOSSW-MGMT-002': {

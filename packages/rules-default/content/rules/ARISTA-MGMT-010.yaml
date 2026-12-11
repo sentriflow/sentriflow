@@ -1,2 +1,12 @@
-title: "NTP servers should use authentication"
+title: "NTP server without a numeric key reference"
+checks: |
+  Warns on an `ntp server` line if its first `key` keyword is missing or the next word is not a decimal number. The rule does not resolve that reference, check the list of trusted keys or test time synchronisation.
+why: |
+  A key reference tells EOS which shared credential to use for an NTP association. Check that the server and switch agree on the key before relying on authenticated time.
+sources:
+  - title: "Arista EOS, Switch Administration Commands"
+    url: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+  date: 2026-12-11
 topic: ntp-authentication

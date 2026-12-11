@@ -12,6 +12,7 @@ import SeverityMark from '../../../components/SeverityMark.astro';
 import StatRow from '../../../components/StatRow.astro';
 import TierTag from '../../../components/TierTag.astro';
 import { getSiteData, getVendor, ruleHref } from '../../../lib/data';
+import { publishedTopics } from '../../../lib/topics';
 import { PLAYGROUND } from '../../../lib/flags.mjs';
 import { links } from '../../../lib/site';
 import {
@@ -26,6 +27,7 @@ export function getStaticPaths() {
 const { id } = Astro.params;
 const data = getSiteData();
 const vendor = getVendor(id);
+const topics = publishedTopics(data.rules).filter((topic) => topic.rules.some((rule) => rule.vendors.includes(vendor.id)));
 const corpus = vendor.corpus;
 const minFiles = data.corpus.minFilesForRate;
 const groups = rulesByCategory(data.rules, vendor.id);
@@ -133,10 +135,15 @@ const tested = corpus ? `tested on ${countOf(corpus.deviceFiles, 'public device 
     </section>
   )}
 
-  {vendor.guides.length > 0 && (
+  {(vendor.guides.length > 0 || topics.length > 0) && (
     <section aria-labelledby="guides">
       <h2 id="guides">Guides and related</h2>
-      <ul>{vendor.guides.map((g) => <li><a class="ext" href={g.url}>{g.title}</a></li>)}</ul>
+      <ul>
+        {vendor.guides.map((g) => <li>{g.url === links.docs + 'guides/cisco-ios-hardening-checklist/'
+          ? <a href="/guides/cisco-ios-hardening-checklist/">Cisco IOS hardening checklist</a>
+          : <a class="ext" href={g.url}>{g.title}</a>}</li>)}
+        {topics.map((topic) => <li><a href={`/topics/${topic.slug}/`}>{topic.label} across platforms</a></li>)}
+      </ul>
     </section>
   )}
 </div>

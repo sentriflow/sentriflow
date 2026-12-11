@@ -1,1 +1,11 @@
-title: "MLAG peerlink.4094 should have the required clagd settings"
+title: "Missing MLAG peer settings on peerlink.4094"
+checks: |
+  Checks only the `iface peerlink.4094` stanza. One error lists the missing settings among `clagd-peer-ip`, `clagd-backup-ip` and `clagd-sys-mac`. The rule expects an argument on the first occurrence of each keyword. It does not validate the values or require the stanza to exist.
+why: |
+  The peer address connects the two switches and the backup address gives them another way to communicate if the peer link fails. The system MAC identifies the pair to its neighbours.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Multi-Chassis Link Aggregation"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/
+  date: 2026-12-11

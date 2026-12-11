@@ -1,0 +1,46 @@
+---
+import GuideLayout from '../../../layouts/GuideLayout.astro';
+import AnnotatedConfig from '../../../components/AnnotatedConfig.astro';
+import { links } from '../../../lib/site';
+import { readSnippet } from '../../../lib/snippets';
+
+const workflow = readSnippet('github-actions');
+const sections = [
+  { id: 'why-automate-network-compliance', aliases: ['the-problem-with-manual-reviews', 'what-automation-gives-you'], title: 'Choose a review question', text: 'Start with a change reviewers can recognise. For example, a new VTY range should accept SSH only. A repeatable check can catch Telnet on that range while the change is still under review.', link: '/rules/NET-MGMT-001/', label: 'See the VTY transport check' },
+  { id: 'getting-started-with-sentriflow', aliases: ['install-the-cli', 'npm', 'yarn', 'pnpm', 'bun', 'validate-a-single-configuration', 'scan-an-entire-directory'], title: 'Scan one saved configuration', text: 'Install the CLI on a trusted machine. Save a test configuration as router.conf and run the command below. Open one finding and check the reported line against the original file.', command: 'sentriflow -f human router.conf', link: links.docsInstall, label: 'Install the CLI' },
+  { id: 'storing-configurations-in-git', title: 'Protect the configuration history', text: 'Keep real backups in access-controlled storage. Start the pipeline with synthetic files in a configs directory. Review files for credentials before committing them, since removing a line later leaves earlier revisions intact.' },
+  { id: 'cicd-integration', aliases: ['github-actions', 'gitlab-ci', 'jenkins'], title: 'Check proposed changes in CI', text: 'The workflow below runs the project action. Match its paths and branch settings to your repository. Use a trusted revision of the action and limit access to reports and logs. Test the job with a change that you expect to fail.', link: '/ci/#gitlab-ci', label: 'See GitLab CI, pre-commit and Docker alternatives' },
+  { id: 'multi-vendor-compliance', title: 'Scan more than one platform', text: 'Scan the directory recursively. Check which platform the CLI detected for each device. For an ambiguous export, select the platform explicitly for that file.', command: 'sentriflow -D ./configs -R\nsentriflow -v juniper-junos edge-router.conf', link: '/vendors/', label: 'Check platform support and known gaps' },
+  { id: 'understanding-configuration-drift', aliases: ['detecting-drift-with-sentriflow', 'preventing-drift'], title: 'Investigate drift', text: 'Run the same tool version and rule selection on the approved and proposed snapshots. Compare findings by file and rule ID, then review the configuration diff. A change outside the rule set can leave both reports identical.' },
+  { id: 'custom-compliance-rules', aliases: ['json-rules-no-code-required', 'typescript-rules-full-control'], title: 'Add a local policy', text: 'Write down a local requirement and create two synthetic configurations that differ only in that setting. Check that one triggers the rule and the other clears it. Review third-party rule code before running it.', link: links.docsAuthoring, label: 'Write and test a TypeScript rule' },
+  { id: 'generating-compliance-reports', aliases: ['sarif-for-cicd-dashboards', 'json-for-custom-processing', 'human-readable-for-reviews'], title: 'Keep a reviewable report', text: 'Use human output for a terminal, JSON for comparison scripts or SARIF for a code scanning tool. Store reports as restricted artifacts with the commit and scanner version. Check the command exit status before treating a report as complete.', command: 'sentriflow -D ./configs -R -f json > report.json\nsentriflow -D ./configs -R -f sarif > report.sarif' },
+  { id: 'relating-findings-to-frameworks', title: 'Interpret the evidence', text: 'A finding describes a setting in the supplied file. A pass cannot establish how a device behaves at runtime or certify an organisation against a framework. Keep evidence of operational checks alongside the report.' },
+  { id: 'putting-it-all-together', title: 'Rehearse a failed review', text: 'In a synthetic Cisco IOS file, change transport input ssh to transport input telnet under a VTY line. Look for NET-MGMT-001, restore SSH and confirm the finding disappears. Check the job threshold if the report changes but the job still succeeds.', link: '/play/?sample=cisco-ios-edge', label: 'Inspect the sample router' },
+  { id: 'next-steps', aliases: ['start-with-a-pilot', 'expand-to-production', 'add-custom-rules', 'integrate-with-change-management'], title: 'Roll out to a second device', text: 'Agree who owns existing findings before blocking merges. Record a reason for any accepted exception and schedule a review. Repeat the pilot on a different platform before extending the job to the full inventory.', link: links.docsSuppressions, label: 'Document a suppression' },
+];
+---
+<GuideLayout guide="automation" sections={sections} command="sentriflow -D ./configs -R -f human">
+  <span slot="applies"><a href="/vendors/">Supported platforms</a> · CLI and CI</span>
+  <p>Use this workflow on a test repository first. The file checks are automated. Storage permissions, approval decisions and comparisons with live equipment are manual steps.</p>
+  {sections.map((section) => (
+    <section>
+      {/* Deep links to the former docs subsections land at their corresponding step. */}
+      {section.aliases?.map((alias) => <span id={alias} class="guide-anchor" aria-hidden="true"></span>)}
+      <h2 id={section.id}>{section.title}</h2>
+      <p>{section.text}</p>
+      {section.command && (
+        <div class="term">
+          <div class="term-head">Terminal</div>
+          <pre tabindex="0" aria-label={section.title}>{section.command}</pre>
+        </div>
+      )}
+      {section.id === 'cicd-integration' && <AnnotatedConfig name={workflow.file} lines={workflow.text.split('\n')} lineNumbers={false} ariaLabel="GitHub Actions workflow" />}
+      {section.link && <p class="actions"><a class={section.link.startsWith('https:') ? 'ext' : undefined} href={section.link}>{section.label}</a></p>}
+    </section>
+  ))}
+  <Fragment slot="sources">
+    <li><a class="ext" href={links.docsCi}>GitHub Actions inputs and permissions</a></li>
+    <li><a class="ext" href={links.docs + 'authoring/json-rules/'}>Writing JSON rules</a></li>
+    <li><a class="ext" href={links.docs + 'integrations/jenkins/'}>Jenkins setup</a></li>
+  </Fragment>
+</GuideLayout>

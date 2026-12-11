@@ -1,3 +1,11 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "MLAG clagd-sys-mac should be in the reserved 44:38:39:ff range"
+title: "MLAG system MAC outside the reserved range"
+checks: |
+  Checks the first `clagd-sys-mac` on `iface peerlink.4094`. If a value is present, the rule warns unless it has six colon-separated pairs of hexadecimal digits beginning with `44:38:39:ff`, ignoring case. CUM-MLAG-002 covers a missing value.
+why: |
+  NVIDIA reserves a block of MAC addresses for MLAG to avoid collisions with other interfaces. Each pair needs a distinct address from that block. This check cannot detect reuse across pairs.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Multi-Chassis Link Aggregation"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/
+  date: 2026-12-11
