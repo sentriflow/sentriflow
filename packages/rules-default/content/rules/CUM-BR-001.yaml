@@ -1,1 +1,13 @@
-title: "VLAN-aware bridge should have VLANs configured"
+title: "VLAN-aware bridge without a VLAN list"
+checks: |
+  Checks `iface` names containing `bridge`, the name `br_default` and names consisting of `br` plus digits. It skips numeric subinterfaces and stanzas with `vlan-id` or `vlan-raw-device`.
+
+  A child line containing both `bridge-vlan-aware` and `yes` triggers the check. A missing `bridge-vids` line with an argument gives one warning. The rule does not inspect VLAN lists on member ports.
+why: |
+  A VLAN-aware bridge can carry several VLANs. Its VLAN list helps reviewers see which tagged networks the bridge should carry and compare that intent with individual port settings.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, VLAN-aware Bridge Mode"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Ethernet-Bridging-VLANs/VLAN-aware-Bridge-Mode/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Ethernet-Bridging-VLANs/VLAN-aware-Bridge-Mode/
+  date: 2026-12-11

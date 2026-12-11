@@ -1,1 +1,11 @@
-title: "Loopback should have IP address for router-id"
+title: "Loopback interface without an address line"
+checks: |
+  Warns for an `iface` named `lo` or beginning with `loopback` if no child line starts with `address` followed by an argument. It does not validate the address, require a specific address family or check that a routing protocol uses it.
+why: |
+  FRR can use a loopback address as the BGP router ID. If a switch relies on this choice, check the loopback and any explicit router ID together.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Basic BGP Configuration"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Border-Gateway-Protocol-BGP/Basic-BGP-Configuration/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Border-Gateway-Protocol-BGP/Basic-BGP-Configuration/
+  date: 2026-12-11

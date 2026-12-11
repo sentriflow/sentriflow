@@ -1,2 +1,12 @@
-title: "Access ports should have portadminedge (portfast) enabled"
+title: "Access port without an explicit spanning tree edge setting"
+checks: |
+  Checks `iface` names containing `swp` followed by digits when the stanza has `bridge-access` with an argument. It gives an informational finding unless a child line contains both `portadminedge` and `yes`, ignoring case. Automatic edge detection alone does not satisfy this check.
+why: |
+  A spanning tree edge port can forward traffic without waiting through the listening and learning stages. Verify that the port leads to an end host and review BPDU guard before enabling this behaviour.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Spanning Tree and Rapid Spanning Tree"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Spanning-Tree-and-Rapid-Spanning-Tree/
 topic: stp-edge-port
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Spanning-Tree-and-Rapid-Spanning-Tree/
+  date: 2026-12-11

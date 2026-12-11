@@ -1,1 +1,11 @@
-title: "Root guard on access ports"
+title: "Access port without BPDU guard or a restricted spanning tree role"
+checks: |
+  Checks `iface` names made up of `swp` and digits, optionally followed by `s` and more digits, when `bridge-access` is present. It reads the first `mstpctl-bpduguard` and the first `mstpctl-portrestrrole` setting. If neither has a value of `yes`, `on`, `true` or `1`, the rule gives an informational finding.
+why: |
+  A device on a host-facing port can influence spanning tree by sending BPDUs. Review whether that port should participate in the topology and which protection fits the connected device.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Spanning Tree and Rapid Spanning Tree"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Spanning-Tree-and-Rapid-Spanning-Tree/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Spanning-Tree-and-Rapid-Spanning-Tree/
+  date: 2026-12-11

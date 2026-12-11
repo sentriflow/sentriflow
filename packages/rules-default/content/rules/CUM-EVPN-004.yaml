@@ -1,1 +1,11 @@
-title: "VNI interfaces should have vxlan-id configured"
+title: "VNI interface without a VXLAN identifier or mapping"
+checks: |
+  Checks `iface` names made of `vni` followed entirely by digits or entirely by letters. It reports an error unless the stanza contains `vxlan-id` or `bridge-vlan-vni-map`. Either keyword suffices. The rule does not validate the arguments or cover names such as `vxlan0`.
+why: |
+  A traditional VXLAN device represents one VNI. In the single VXLAN device model, a VLAN mapping can associate several VNIs with one device. Review which overlay segment each local VLAN should reach.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, VXLAN Devices"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Network-Virtualization/VXLAN-Devices/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Network-Virtualization/VXLAN-Devices/
+  date: 2026-12-11
