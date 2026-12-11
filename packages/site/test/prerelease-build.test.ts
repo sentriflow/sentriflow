@@ -12,6 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { PrereleaseRule, SiteData, SiteRule } from '../src/lib/types';
+import { expectedH2s, ruleH2s } from './related-controls';
 import { expectCoverageLinks } from './rule-coverage';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
 
@@ -43,8 +44,8 @@ const PRE: PrereleaseRule[] = [
 for (const p of PRE) if (taken.has(p.id)) throw new Error(`${p.id} is already in the site data: pick another fixture id`);
 
 // Exercise missing fields even when every rule in the development catalogue has an example.
-const sample = DATA.rules.find((rule) => rule.examples && rule.title && rule.why);
-if (!sample) throw new Error('Missing complete rule to seed the catalogue fixtures');
+const sample = DATA.rules.find((rule) => rule.examples && rule.title && rule.why && rule.frameworks.some((ref) => ref.framework === 'nist-csf'));
+if (!sample) throw new Error('Missing complete NIST-mapped rule to seed the catalogue fixtures');
 const noExample: SiteRule = { ...sample, id: 'TEST-GAP-001', indexable: false, completeness: { title: true, why: false, examples: false } };
 delete noExample.examples;
 delete noExample.why;
@@ -106,6 +107,12 @@ describe('prerelease placeholder pages in a fixture build', () => {
     const community = readFileSync(join(out, 'community/index.html'), 'utf8');
     for (const rule of [noExample, noTitle]) {
       const html = page(rule.id);
+      const headings = ruleH2s(html);
+      expect(headings).toEqual(expectedH2s(rule, DATA.frameworks));
+      if (DATA.frameworks.some((f) => f.slug === 'nist-csf' && f.published)) {
+        expect(headings).toContain('Related controls');
+        expect(html).toContain('href="/frameworks/nist-csf/"');
+      }
       expect(html).toContain('<meta name="robots" content="noindex, follow">');
       expect(html).toContain('This page is not finished');
       expect(html).toContain('>Add what is missing</a>');
