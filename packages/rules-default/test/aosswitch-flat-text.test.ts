@@ -125,7 +125,6 @@ describe('AOS-Switch device output: rule results after the fix', () => {
     expect(allResults(DEVICE_OPTIONS)).toEqual([
       'AOSSW-L2-001 pass 10',
       'AOSSW-L2-002 pass 10',
-      'AOSSW-MGMT-001 pass 10',
       'AOSSW-MGMT-002 warning 1',
       'AOSSW-SEC-003 pass 1',
       'AOSSW-SEC-004 pass 1',
@@ -142,7 +141,6 @@ describe('AOS-Switch device output: rule results after the fix', () => {
     expect(allResults(DEVICE_WRAPPED_HASH)).toEqual([
       'AOSSW-L2-001 pass 12',
       'AOSSW-L2-002 pass 12',
-      'AOSSW-MGMT-001 pass 12',
       'AOSSW-MGMT-002 warning 0',
       'AOSSW-SEC-001 pass 0',
       'AOSSW-SEC-002 warning 0',

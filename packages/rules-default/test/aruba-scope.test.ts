@@ -59,7 +59,7 @@ const texts = (family: Family): [string, string][] => {
 
 describe('Aruba whole-configuration rules', () => {
   test('the rules that judge the whole configuration have a scope and no selector', () => {
-    expect(scopedRules.length).toBe(22);
+    expect(scopedRules.length).toBe(25);
     const unscoped = allArubaRules.filter((rule) => !rule.selector && !rule.selectors && rule.scope !== 'config');
     expect(unscoped.map((rule) => rule.id)).toEqual(PER_NODE);
     for (const rule of scopedRules) {
