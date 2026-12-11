@@ -21,7 +21,7 @@ import {
   getSshConfig,
   hasSshService,
 } from '@sentriflow/core/helpers/vyos';
-import { maskSecretLine } from '../common/secret-storage';
+import { isPlaceholderSecret, maskedOwnLine, maskSecretLine, walkStatements } from '../common/secret-storage';
 import { isTopLevel } from '../common/top-level';
 
 /**
@@ -334,6 +334,67 @@ export const VyosNoPlaintextPassword: IRule = {
       loc: node.loc,
     };
   },
+};
+
+// A provider client needs a reusable credential. A local account hash is
+// not a substitute. Match only complete provider paths, in either export form.
+const providerPasswords = (
+  root: ConfigNode, context: Context, ruleId: string, provider: string, paths: readonly string[][]
+): RuleResult[] => {
+  if (!isTopLevel(root, context)) return [];
+  const failures: RuleResult[] = [];
+  let checked = false;
+  walkStatements([root], (node, ancestors) => {
+    if (node.params[0]?.toLowerCase() !== 'password') return;
+    const path = ancestors.flatMap((parent) => parent.params);
+    if (!paths.some((pattern) => pattern.length === path.length &&
+      pattern.every((part, i) => part === '*' || part === path[i]?.toLowerCase()))) return;
+    checked = true;
+    const value = unquote(node.params.slice(1).join(' '));
+    if (!value || isPlaceholderSecret(value)) return;
+    failures.push({
+      ...offenderResult(ruleId, node, `${provider} password is visible in the configuration.`, 'warning'),
+      nodeId: maskedOwnLine(node, 1, context),
+    });
+  });
+  if (!checked || failures.length) return failures;
+  return [{
+    passed: true, ruleId, level: 'info', nodeId: root.id, loc: root.loc,
+    message: `No visible ${provider} password in the checked settings.`,
+  }];
+};
+
+export const VyosPppoePassword: IRule = {
+  id: 'VYOS-SEC-002',
+  selector: 'interfaces',
+  vendor: 'vyos',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning', obu: 'Security', owner: 'SecOps',
+    remediation: 'Restrict access to configuration backups. Remove the PPPoE password from shared copies and rotate it with the provider if exposed.',
+    security: { cwe: ['CWE-256'] },
+  },
+  check: (node, context) => providerPasswords(node, context, 'VYOS-SEC-002', 'PPPoE', [
+    ['interfaces', 'pppoe', '*', 'authentication'],
+    ['interfaces', 'ethernet', '*', 'pppoe', '*'],
+    ['interfaces', 'ethernet', '*', 'vif', '*', 'pppoe', '*'],
+  ]),
+};
+
+export const VyosDynamicDnsPassword: IRule = {
+  id: 'VYOS-SEC-003',
+  selector: 'service',
+  vendor: 'vyos',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning', obu: 'Security', owner: 'SecOps',
+    remediation: 'Redact the dynamic DNS credential from shared copies. Rotate exposed credentials and restrict provider tokens to the records they update.',
+    security: { cwe: ['CWE-256'] },
+  },
+  check: (node, context) => providerPasswords(node, context, 'VYOS-SEC-003', 'Dynamic DNS', [
+    ['service', 'dns', 'dynamic', 'name', '*'],
+    ['service', 'dns', 'dynamic', 'interface', '*', 'service', '*'],
+  ]),
 };
 
 /**
@@ -1450,6 +1511,8 @@ export const allVyosRules: IRule[] = [
   VyosSyslogRequired,
   VyosUserAuthRequired,
   VyosNoPlaintextPassword,
+  VyosPppoePassword,
+  VyosDynamicDnsPassword,
   VyosNameServersRequired,
   VyosSshRequired,
   VyosSshKeyAuth,

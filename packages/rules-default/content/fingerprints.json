@@ -1207,6 +1207,14 @@
     "source": "7a6cda9f63e023867d41b74380c91552f826949eca347b9c32fbcca0b05d9c12",
     "behaviour": "68b5bd3bdae0c987dd178413add300938faa254b8569b313a2f9c577453304d6"
   },
+  "VYOS-SEC-002": {
+    "source": "81e352c918a9edfefb86f06cce0abf17a5ff17b2ca0de3f983a07a027a3cd17b",
+    "behaviour": "591d7efcf741736dcf64ca162c1216caf9c8a85f8836188bca3b14464c84f3ca"
+  },
+  "VYOS-SEC-003": {
+    "source": "cba6b9796d69a36a9a329ab3fc5e92fd2c381137a7a10cbc860f6213ca2637fc",
+    "behaviour": "2c0156bd0d1a8d87b55bcdd5f255e8bd735c7f538f3ca52dce91b8a8a7a3f6b0"
+  },
   "VYOS-SNMP-001": {
     "source": "09a46ba321815f387c9a6f791ddc6c96bbe8d521f8379ad41348fc91a031d2d5",
     "behaviour": "0cba8c1ee07ee86a376649c6fdaea17d5978bae0b433f4cde855cee4f15e2846"

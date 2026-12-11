@@ -3961,6 +3961,16 @@ end
     }
 }`,
     },
+    'VYOS-SEC-002': {
+        vendor: 'vyos',
+        fail: `set interfaces pppoe pppoe0 authentication password 'Example-Pppoe-729'`,
+        pass: `set interfaces pppoe pppoe0 authentication password '******'`,
+    },
+    'VYOS-SEC-003': {
+        vendor: 'vyos',
+        fail: `set service dns dynamic name example password 'Example-Dns-729'`,
+        pass: `set service dns dynamic name example password '******'`,
+    },
     'VYOS-SVC-002': {
         vendor: 'vyos',
         fail: `service {

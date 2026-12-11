@@ -1,0 +1,16 @@
+title: "PPPoE password is visible in the configuration"
+checks: |
+  Reports a warning on each parsed `password` setting with a visible value under `interfaces pppoe <name> authentication` on VyOS. On EdgeOS it reads `pppoe <number>` under an Ethernet interface or its `vif`. It accepts both brace and `set` exports. Empty values and recognised placeholders pass.
+
+  The passing example is a redacted copy for sharing. Keep the provider credential on the device if the connection requires it.
+why: |
+  The router can use this password to authenticate to the upstream provider. Someone who reads an unredacted backup can copy the same credential. Limit access to backups and change the password with the provider if a copy has been exposed.
+sources:
+  - title: "VyOS 1.4 PPPoE configuration"
+    url: https://docs.vyos.io/en/1.4/configuration/interfaces/pppoe.html
+  - title: "MITRE CWE-256"
+    url: https://cwe.mitre.org/data/definitions/256.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/interfaces/pppoe.html
+  date: 2026-12-11
+topic: plaintext-password
