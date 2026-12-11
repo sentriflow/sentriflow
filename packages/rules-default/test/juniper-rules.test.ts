@@ -464,6 +464,29 @@ system {
     expect(fails(JunosNtpAuthentication, setFormat)).toEqual([]);
   });
 
+  test('JUN-MGMT-008: a system ports header preserves both paths', () => {
+    expect(messages(JunosConsoleSecurity, 'system ports { console log-out-on-disconnect; auxiliary type vt100; }')).toEqual([
+      'Auxiliary port configured but not disabled.',
+    ]);
+  });
+
+  test('JUN-MGMT-008: flattened and repeated ports are read together', () => {
+    expect(messages(JunosConsoleSecurity, 'system { ports console log-out-on-disconnect; ports auxiliary disable; }')).toEqual([]);
+    expect(messages(JunosConsoleSecurity, 'system { ports { console log-out-on-disconnect; } ports { auxiliary type vt100; } }')).toEqual([
+      'Auxiliary port configured but not disabled.',
+    ]);
+  });
+
+  test('JUN-MGMT-008: one-line port settings are evaluated independently', () => {
+    const ports = (aux: string) =>
+      `system {\n    ports {\n        console log-out-on-disconnect;\n        ${aux}\n    }\n}`;
+    expect(messages(JunosConsoleSecurity, ports('auxiliary type vt100;'))).toEqual([
+      'Auxiliary port configured but not disabled.',
+    ]);
+    expect(messages(JunosConsoleSecurity, ports('auxiliary disable;'))).toEqual([]);
+    expect(messages(JunosConsoleSecurity, ports('auxiliary type vt100;\n        auxiliary disable;'))).toEqual([]);
+  });
+
   test('JUN-MGMT-008: an unconfigured auxiliary port is not a finding', () => {
     expect(messages(JunosConsoleSecurity, 'system {\n    host-name r1;\n}')).toEqual([
       'Console log-out-on-disconnect not configured.',
