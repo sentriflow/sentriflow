@@ -1,6 +1,9 @@
 // packages/core/src/engine/document.ts
 // One parsed configuration and the facts read from it, each computed once.
 
+// Defined only by the browser bundler. Source consumers retain all facts.
+declare const __SF_SANITIZE_ONLY__: boolean;
+
 import type { ConfigNode } from '../types/ConfigNode';
 import type { Context } from '../types/IRule';
 import type { VendorSchema } from '../parser/VendorSchema';
@@ -9,6 +12,9 @@ import { buildLineTable, type LineTable } from '../parser/lines';
 import { blockKindOf, isFlatGlobal, isRuleBoundary } from '../parser/lineClass';
 import { isEosLeaf } from '../parser/vendors/arista-eos';
 import { sanitizeText } from '../parser/Sanitizer';
+import { isValidIPv4, isValidSubnet } from '../ip/extractor';
+import { iosRequired } from '../parser/iosBoundary';
+import { wlcContract } from '../parser/wlcBoundary';
 import { vrpNxRequired } from '../parser/vrpNxBoundary';
 import { selectorText } from './selector';
 import { SentriflowError } from '../errors';
@@ -191,9 +197,20 @@ function fortiEnds(doc: ConfigDocument, table: LineTable, confirmed: Set<ConfigN
   }
 }
 
+const eosInterface = {
+  test(id: string): boolean {
+    if (/^(?:no )?ip routing$/i.test(id)) return true;
+    const route = /^ip route ([\d.]+\/\d{1,2}) (Ethernet[1-9]\d*|[\d.]+)(?: ([1-9]\d{0,2}))?$/i.exec(id);
+    return !!route?.[1] && !!route[2] && isValidSubnet(route[1]) &&
+      (/^Ethernet/i.test(route[2]) || isValidIPv4(route[2])) && (!route[3] || Number(route[3]) <= 255);
+  },
+};
+
 // This supplements the conservative uncertainty fact for rules only.
 // An omitted statement breaks the chain, even in an otherwise flat copy.
-const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
+const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SANITIZE_ONLY__
+  ? undefined
+  : defineFact('document/confirmed-globals', (doc) => {
   const confirmed = new Set<ConfigNode>();
   const table = doc.lineTable();
   if (!table || !doc.vendor) return confirmed;
@@ -204,7 +221,7 @@ const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
   let next: number | undefined;
   // A real block cannot certify arbitrary following commands. Require
   // independent global syntax for each one until the first mismatch.
-  let required: RegExp | undefined;
+  let required: Pick<RegExp, 'test'> | undefined;
   for (const node of doc.topLevel()) {
     const line = node.loc.startLine;
     const source = doc.lines()[line - table.first];
@@ -218,7 +235,9 @@ const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
     }
     // These blocks already have indented bodies. Reclassifying the nodes as
     // sections would reset the masking scope of following flat commands.
-    if (node.children.length) {
+    const firewall = doc.vendor.id === 'aruba-wlc' && /^firewall$/i.test(node.id);
+    const eosBlock = doc.vendor.id === 'arista-eos' && /^(?:system l1|ip security)$/i.test(node.id);
+    if (node.children.length || firewall || eosBlock) {
       const child = node.children[0];
       const body = doc.lines()[line + 1 - table.first];
       const adjacent = body !== undefined && child && child.loc.startLine === line + 1 &&
@@ -234,16 +253,28 @@ const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
         continue;
       }
       if (adjacent && !required && next === line && node.type === 'command' && !node.placedBy && child.indent > 0 &&
-          ((doc.vendor.id === 'arista-eos' && /^system l1$/i.test(node.id)) ||
-           (doc.vendor.id === 'aruba-wlc' && /^firewall$/i.test(node.id)))) confirmed.add(node);
+          (eosBlock || firewall)) {
+        confirmed.add(node);
+        // A clipped firewall body cannot justify a contract beyond it.
+        const end = line + node.children.length + 1;
+        if (firewall && doc.lines()[end - table.first] === '!' && node.children.every((item, i) => {
+          const at = line + i + 1;
+          const raw = doc.lines()[at - table.first];
+          return item.indent > 0 && !item.children.length && !item.block && item.loc.startLine === at &&
+            table.statementAt(at) === item && (raw === item.rawText || raw + '\r' === item.rawText);
+        })) {
+          next = end + 1;
+          required = wlcContract;
+          continue;
+        }
+      }
       next = undefined;
       continue;
     }
     if (node.type === 'section') {
-      required = doc.vendor.id === 'cisco-ios' && /^redundancy$/i.test(node.id)
-        ? /^(?:no cdp log mismatch duplex|ip tcp synwait-time (?:[5-9]|[1-9]\d|[12]\d\d|300))$/i
+      required = doc.vendor.id === 'cisco-ios' ? iosRequired(node.id)
         : doc.vendor.id === 'arista-eos' && /^interface (?:Management\d+|Ethernet[1-9]\d*(?:\/\d+){0,2})$/i.test(node.id)
-          ? /^(?:no )?ip routing$/i : vrpNxRequired(doc.vendor.id, node.id);
+          ? eosInterface : vrpNxRequired(doc.vendor.id, node.id);
       next = node.blockDepth === 0 && (required || isRuleBoundary(node, doc.vendor)) ? line + 1 : undefined;
       continue;
     }
@@ -494,6 +525,7 @@ export class ConfigDocument {
 
   /** Whether a verified header or matching outer terminator establishes global scope. */
   hasGlobalBoundary(node: ConfigNode): boolean {
+    if (!confirmedGlobals) return false;
     return this.text !== undefined && this.vendor !== undefined && this.memo(confirmedGlobals).has(node);
   }
 

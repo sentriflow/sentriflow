@@ -8,12 +8,14 @@
  */
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 export interface BrowserBundleOptions {
   /** Entry file; default scripts/browser-entry.ts. */
   entry?: string;
+  /** Engine checkout when the site builds against a separate release. */
+  engineRoot?: string;
   /** Import specifier to absolute file path, e.g. `{ '@engine/browser-entry': '<root>/scripts/browser-entry.ts' }`. */
   alias?: Record<string, string>;
 }
@@ -25,6 +27,12 @@ export async function buildBrowserBundle(
   await build({
     entryPoints: [options.entry ?? join(import.meta.dir, 'browser-entry.ts')],
     ...(options.alias ? { alias: options.alias } : {}),
+    // Only the dedicated sanitiser has no rule engine. Keep the complete
+    // document API in the scanner, worker and any custom entry.
+    define: {
+      __SF_SANITIZE_ONLY__: String(!!options.entry &&
+        resolve(options.entry) === resolve(options.engineRoot ?? join(import.meta.dir, '..'), 'scripts/browser-sanitize-entry.ts')),
+    },
     bundle: true,
     platform: 'browser',
     format: 'esm',

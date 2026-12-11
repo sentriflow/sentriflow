@@ -9,7 +9,7 @@
  * the engine bundles stay under GZIP_BUDGET without it.
  */
 import { beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
@@ -127,6 +127,7 @@ describe('browser bundle', () => {
     console.log(`browser bundle: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
     expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
     expectBrowserSafe(readFileSync(outfile, 'utf-8'));
+    expect(readFileSync(outfile, 'utf-8')).toContain('document/confirmed-globals');
   });
 
   test('exports scanConfig only: the sanitiser is its own module (ruling A14)', () => {
@@ -267,7 +268,18 @@ describe('sanitiser module (scripts/browser-sanitize-entry.ts)', () => {
     console.log(`sanitiser module: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
     expect(gzipBytes).toBeLessThan(SANITIZE_GZIP_BUDGET);
     expectBrowserSafe(readFileSync(sanitizeOutfile, 'utf-8'));
+    expect(readFileSync(sanitizeOutfile, 'utf-8').includes('document/confirmed-globals')).toBe(false);
   });
+
+  test('the site can build a sanitiser from another engine checkout', async () => {
+    const engineRoot = join(outDir, 'release');
+    symlinkSync(root, engineRoot, 'junction');
+    const other = join(outDir, 'release-sanitize.mjs');
+    const entry = join(engineRoot, 'scripts/browser-sanitize-entry.ts');
+    const built = await buildBrowserBundle(other, { entry, engineRoot });
+    expect(built.gzipBytes).toBeLessThan(SANITIZE_GZIP_BUDGET);
+    expect(readFileSync(other, 'utf-8')).toBe(readFileSync(sanitizeOutfile, 'utf-8'));
+  }, 60_000);
 
   test('exports sanitizeForShare only', () => {
     expect(exportedNames(sanitizeOutfile)).toEqual(['sanitizeForShare']);
