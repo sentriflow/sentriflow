@@ -827,6 +827,12 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
     if (at > 0) credential = tokens[at + 1] && /^[06]$/.test(tokens[at]?.word ?? '') ? at + 1 : at;
   } else if (first === 'user' && tokens[2]?.word === 'group' && tokens[4]?.word === 'password' &&
       tokens[5]?.word === 'ciphertext') credential = 6;
+  // AOS-Switch quotes the value in both plain and encrypted exports.
+  // Even a single digit or a keyword in this position is a credential.
+  if ((first === 'key-string' || first === 'encrypted-key') && tokens[1]?.quoted) credential = 1;
+  if (first === 'aaa' && tokens[1]?.word === 'port-access' && tokens[2]?.word === 'supplicant' &&
+      tokens[4]?.word === 'identity' && /^(?:encrypted-)?secret$/.test(tokens[6]?.word ?? '') &&
+      tokens[7]?.quoted) credential = 7;
   const operand = tokens[credential];
   if (operand) add(operand.start, credential, false, false, '', false).word = true;
   // On AOS-Switch even a quoted storage word can be the authentication

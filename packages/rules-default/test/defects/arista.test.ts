@@ -1290,15 +1290,29 @@ describe('ARISTA-BGP-001 judges listen ranges and interface peers', () => {
 describe('EOS version marker placement', () => {
     for (const id of ABSENCE_RULES) {
         test(`${id} distinguishes a RIP version from a global marker in mixed layouts`, () => {
-            const absent = (prefix: string) => {
+            const evaluate = (prefix: string) => {
                 const text = prefix + '\ninterface Ethernet1\n  shutdown\n';
                 const doc = ConfigDocument.from({ roots: parseExample('arista', text), text, vendor: AristaEOSSchema });
                 const results = new RuleEngine().run(doc, [ruleOf(id)]);
                 expect(results).toHaveLength(1);
-                const [result] = results;
+                return results[0]!;
+            };
+            const absent = (prefix: string) => {
+                const result = evaluate(prefix);
                 expect(result?.passed).toBe(result?.absent !== true);
                 return result?.absent === true;
             };
+            // A one-line setting must leave the same rule evidence as a
+            // full release marker. A RIP body cannot supply that evidence.
+            for (const setting of [
+                'spanning-tree mode mstp', 'ip virtual-router mac-address 0200.0000.0001',
+                'aaa authentication login default local', 'ntp authenticate',
+                'snmp-server view example-view system include', 'ip routing vrf BLUE',
+            ]) {
+                const short = evaluate(setting + '\nversion 2');
+                const full = evaluate(setting + '\nversion 4.31.1F');
+                expect([short.passed, short.absent, short.message], setting).toEqual([full.passed, full.absent, full.message]);
+            }
             expect(absent('router rip\nversion 2')).toBe(false);
             expect(absent('spanning-tree mode mstp\nversion 4.31.1F')).toBe(true);
             expect(absent('interface Ethernet3\n!\nhostname edge')).toBe(true);
