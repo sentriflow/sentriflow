@@ -3,10 +3,14 @@ checks: |
   Reads each `router bgp` section on Cisco IOS. A neighbour is a `neighbor <address or peer group> remote-as <as>` statement directly under it. It counts as shut down when a `neighbor <same> shutdown` statement is directly under the section. Statements are read by their words, without regard to case or spacing, so a description that contains the word `shutdown` does not count. Neither does `neighbor <x> shutdown graceful <seconds> ...`: the session stays up while its routes drain, and IOS XE writes the plain `neighbor <x> shutdown` line when the timer expires. When every neighbour is shut down, the process is a `warning`, at the `router bgp` line, and the message gives the number of neighbours. A process with no `remote-as` neighbours passes, and so does one with at least one neighbour that is not shut down.
 
   A peer group with its own `remote-as` line counts as one neighbour; members that take the remote AS from the peer group are not counted. Neighbours inside an `address-family ... vrf` block are not read, so a process whose `remote-as` neighbours directly under it are all shut down is reported even when it has active neighbours in a VRF. A process whose neighbours are all inside VRF blocks has none to read and passes.
+why: |
+  On IOS, shutting down a BGP neighbour ends its session and removes the routes learned through it. A single command can disconnect several peers when it names a peer group. If all the neighbours shown are down for maintenance, use `show ip bgp summary` to check which sessions still need to be restored.
 sources:
+  - title: "Cisco IOS BGP command reference, neighbor shutdown usage guidelines"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-m1.html
   - title: "Cisco: BGP Graceful Shutdown, IP Routing Configuration Guide, Cisco IOS XE 17.x"
     url: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-grace-shut.html
 checked:
-  against: https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-routing/b-ip-routing/m_irg-grace-shut.html
-  date: 2026-12-05
+  against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-m1.html
+  date: 2026-12-11
 topic: bgp-neighbors-shutdown

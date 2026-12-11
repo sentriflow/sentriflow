@@ -2,7 +2,7 @@
 import { getSiteData } from './data';
 import { buildLabel } from './text';
 
-export const ORIGIN = 'https://www.sentriflow.com.au';
+export { ORIGIN } from './origin';
 const DOCS = 'https://docs.sentriflow.com.au';
 const REPO = 'https://github.com/sentriflow/sentriflow';
 
@@ -23,12 +23,17 @@ export const links = {
   vscode: '/vscode',
   releases: `${REPO}/releases`,
   releasesFeed: `${REPO}/releases.atom`,
-  changelog: `${REPO}/blob/main/CHANGELOG.md`,
+  changelog: '/changelog/',
+  changelogFeed: '/changelog/rss.xml',
+  changelogSource: `${REPO}/blob/main/CHANGELOG.md`,
   contributing: `${REPO}/blob/main/CONTRIBUTING.md`,
+  editExamples: `${REPO}/edit/main/packages/rules-default/examples/index.ts`,
   finishRulePage: `${REPO}/blob/main/CONTRIBUTING.md#finishing-a-rule-page`,
   codeOfConduct: `${REPO}/blob/main/CODE_OF_CONDUCT.md`,
   licence: `${REPO}/blob/main/LICENSE`,
-  corpusResults: `${REPO}/blob/main/docs/corpus-results.md`,
+  editComparison: `${REPO}/edit/main/packages/site/src/pages/compare/index.astro`,
+  corpusResults: '/corpus/',
+  corpusReport: `${REPO}/blob/main/docs/corpus-results.md`,
   vulnerability: `${REPO}/security/advisories/new`,
   discussions: `${REPO}/discussions`,
   falseResult: `${REPO}/issues/new?template=false_result.yml`,
