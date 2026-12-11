@@ -1,6 +1,8 @@
 title: "VRRP group missing a preemption delay"
 checks: |
-  Reads the first `vrrp` section in each top-level `high-availability` section. Each group without a direct entry beginning with `preempt-delay` gets an informational finding. Any value counts. The rule also reports groups with `no-preempt`, even though they disable preemption.
+  CLI 0.22.1 also reports groups with `no-preempt` if they lack a delay.
+
+  The repository version checks groups in the first `vrrp` section under top-level `high-availability`. A group with `no-preempt` is exempt. Otherwise the group gets an informational finding unless it has a nonempty `preempt-delay` value. The rule does not evaluate the duration.
 why: |
   A higher-priority router can reclaim the active role when it returns. A delay gives it time to become ready first. Check whether the group should preempt at all before choosing a delay.
 sources:

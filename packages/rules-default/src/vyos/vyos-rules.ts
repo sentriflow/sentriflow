@@ -2,7 +2,7 @@
 // VyOS/EdgeOS specific rules
 
 import type { IRule, ConfigNode, RuleResult, RuleCheckResult, Context } from '@sentriflow/core';
-import { equalsIgnoreCase, startsWithIgnoreCase, includesIgnoreCase, locOf } from '@sentriflow/core';
+import { equalsIgnoreCase, startsWithIgnoreCase, locOf } from '@sentriflow/core';
 import {
   hasChildCommand,
   findStanza,
@@ -13,8 +13,6 @@ import {
   isLoopback,
   getEthernetInterfaces,
   getFirewallRules,
-  getFirewallRuleAction,
-  hasNtpConfig,
   hasSyslogConfig,
   getLoginConfig,
   getUserConfigs,
@@ -69,6 +67,9 @@ const valueChild = (stanza: ConfigNode, keyword: string): ConfigNode | undefined
 
 /** Whether `stanza` has a `keyword` child with a non-empty value (see `valueChild`). */
 const hasValue = (stanza: ConfigNode, keyword: string): boolean => valueChild(stanza, keyword) !== undefined;
+
+const hasNamedValue = (stanza: ConfigNode, keyword: string): boolean =>
+  stanza.children.some(child => child.params[0]?.toLowerCase() === keyword && unquote(child.params.slice(1).join(' ')) !== '');
 
 // Every rule below except VYOS-SEC-001 judges a whole top-level stanza
 // (`system`, `service`, `interfaces`, `firewall`, `nat`, `vpn`, `protocols`,
@@ -134,6 +135,7 @@ export const VyosHostnameRequired: IRule = {
 export const VyosNtpRequired: IRule = {
   id: 'VYOS-SYS-002',
   selector: 'system',
+  selectors: ['service'],
   vendor: 'vyos',
   category: 'Time-Synchronization',
   metadata: {
@@ -144,20 +146,19 @@ export const VyosNtpRequired: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (!isTopLevel(node, context)) return [];
-    // VyOS 1.4 moved NTP from "system ntp" to "service ntp".
-    const service = (context.getAst?.() ?? []).find((n) => n.id.toLowerCase() === 'service');
-    const serviceNtp = service ? findStanza(service, 'ntp') : undefined;
-    if (!hasNtpConfig(node) && !serviceNtp) {
+    const roots = context.getAst?.() ?? [];
+    const system = equalsIgnoreCase(node.id, 'system') ? node : roots.find(n => equalsIgnoreCase(n.id, 'system'));
+    const service = roots.find(n => equalsIgnoreCase(n.id, 'service'));
+    const serviceNtp = service && findStanza(service, 'ntp');
+    // With both roots the system invocation owns the result. A service-only
+    // fragment supplies enough evidence only when it actually includes NTP.
+    if (node !== system && (system || node !== service || !serviceNtp)) return [];
+    const ntp = (system && findStanza(system, 'ntp')) ?? serviceNtp;
+    if (!ntp) {
       return absentResult('VYOS-SYS-002', node, 'System missing NTP configuration.', 'warning');
     }
-
-    const ntp = findStanza(node, 'ntp') ?? serviceNtp;
-    if (ntp) {
-      // Check for at least one server
-      const hasServer = hasChildCommand(ntp, 'server');
-      if (!hasServer) {
-        return offenderResult('VYOS-SYS-002', ntp, 'NTP configured but no servers defined.', 'warning');
-      }
+    if (!hasChildCommand(ntp, 'server')) {
+      return offenderResult('VYOS-SYS-002', ntp, 'NTP configured but no servers defined.', 'warning');
     }
 
     return {
@@ -542,18 +543,13 @@ export const VyosSshNonDefaultPort: IRule = {
       };
     }
 
-    // Check if port is configured
-    const portCmd = ssh.children.find((child) =>
-      startsWithIgnoreCase(child.id, 'port')
-    );
-
-    if (!portCmd) {
+    // The VyOS SSH port is multi-valued. Any explicit listener on 22 counts.
+    const ports = ssh.children.filter(child => child.params[0]?.toLowerCase() === 'port');
+    if (!ports.length) {
       return offenderResult('VYOS-SVC-003', ssh, 'SSH using default port 22. Consider using a non-standard port.', 'info');
     }
-
-    // Check if port is 22
-    const portMatch = portCmd.id.match(/port\s+['"]?(\d+)['"]?/i);
-    if (portMatch && portMatch[1] === '22') {
+    const portCmd = ports.find(child => /^0*22$/.test(unquote(child.params[1] ?? '')));
+    if (portCmd) {
       return offenderResult('VYOS-SVC-003', portCmd, 'SSH configured on standard port 22. Consider using a non-standard port.', 'info');
     }
 
@@ -711,16 +707,17 @@ export const VyosInterfaceAddress: IRule = {
  * chains of 1.4 (`forward`, `input`, `output` > `filter`) are not rulesets
  * of this kind: their default action is accept when unset.
  */
-const customRulesets = (firewall: ConfigNode): ConfigNode[] => {
+type NamedChain = { ruleset: ConfigNode; layout: 'legacy' | 'ip' | 'bridge' };
+const customRulesets = (firewall: ConfigNode): NamedChain[] => {
   const isRuleset = (n: ConfigNode, pattern: RegExp): boolean => pattern.test(n.id.trim());
-  const found: ConfigNode[] = [];
+  const found: NamedChain[] = [];
   for (const child of firewall.children) {
-    if (isRuleset(child, /^(?:name|ipv6-name)\s+\S+$/i)) found.push(child);
+    if (isRuleset(child, /^(?:name|ipv6-name)\s+\S+$/i)) found.push({ ruleset: child, layout: 'legacy' });
     else if (isRuleset(child, /^(?:ipv[46]|bridge)$/i)) {
-      for (const inner of child.children) if (isRuleset(inner, /^name\s+\S+$/i)) found.push(inner);
+      for (const inner of child.children) if (isRuleset(inner, /^name\s+\S+$/i)) found.push({ ruleset: inner, layout: equalsIgnoreCase(child.id, 'bridge') ? 'bridge' : 'ip' });
     } else if (isRuleset(child, /^bridge\s+name$/i)) {
       // set-format input: the parser keeps `bridge name` as one section whose children are the rulesets
-      found.push(...child.children);
+      for (const ruleset of child.children) found.push({ ruleset, layout: 'bridge' });
     }
   }
   return found;
@@ -774,7 +771,7 @@ export const VyosFirewallDefaultAction: IRule = {
     }
 
     const findings: RuleResult[] = [];
-    for (const ruleset of rulesets) {
+    for (const { ruleset } of rulesets) {
       const last = lastDefaultAction(ruleset);
       if (last?.action === 'accept') {
         const rulesetName = ruleset.id.split(/\s+/)[1] || ruleset.id;
@@ -802,6 +799,11 @@ export const VyosFirewallDefaultAction: IRule = {
   },
 };
 
+const legacyFirewallActions = new Set(['accept', 'drop', 'reject']);
+const bridgeFirewallActions = new Set(['accept', 'continue', 'drop', 'jump', 'queue', 'return']);
+const ipFirewallActions = new Set([...bridgeFirewallActions, 'reject']);
+const firewallActions = { legacy: legacyFirewallActions, ip: ipFirewallActions, bridge: bridgeFirewallActions };
+
 /**
  * VYOS-FW-002: Firewall rules should have explicit actions
  */
@@ -814,11 +816,11 @@ export const VyosFirewallRuleAction: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Set "action accept", "action drop", or "action reject" for each firewall rule.',
+    remediation: 'Set an explicit action supported by the firewall chain and VyOS release.',
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (!isTopLevel(node, context)) return [];
-    const rulesets = findStanzasByPrefix(node, 'name');
+    const rulesets = customRulesets(node);
     if (rulesets.length === 0) {
       return {
         passed: true,
@@ -832,13 +834,13 @@ export const VyosFirewallRuleAction: IRule = {
 
     const findings: RuleResult[] = [];
 
-    for (const ruleset of rulesets) {
+    for (const { ruleset, layout } of rulesets) {
       const rulesetName = ruleset.id.split(/\s+/)[1] || ruleset.id;
       const rules = getFirewallRules(ruleset);
-
+      const actions = firewallActions[layout];
       for (const rule of rules) {
-        const action = getFirewallRuleAction(rule);
-        if (!action) {
+        const action = rule.children.findLast(child => child.params[0]?.toLowerCase() === 'action');
+        if (!action || action.params.length !== 2 || !actions.has(unquote(action.params[1] ?? '').toLowerCase())) {
           const ruleNum = rule.id.split(/\s+/)[1] || rule.id;
           findings.push(offenderResult('VYOS-FW-002', rule, `Firewall "${rulesetName}" rule ${ruleNum} has no action defined.`, 'error'));
         }
@@ -875,7 +877,8 @@ export const VyosFirewallStateful: IRule = {
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (!isTopLevel(node, context)) return [];
     // Check for state-policy configuration (VyOS 1.3+)
-    const statePolicy = findStanza(node, 'state-policy');
+    const global = findStanza(node, 'global-options');
+    const statePolicy = findStanza(node, 'state-policy') ?? (global && findStanza(global, 'state-policy'));
     if (statePolicy) {
       return {
         passed: true,
@@ -888,7 +891,7 @@ export const VyosFirewallStateful: IRule = {
     }
 
     // Check rulesets for established/related rules
-    const rulesets = findStanzasByPrefix(node, 'name');
+    const rulesets = customRulesets(node);
     if (rulesets.length === 0) {
       return {
         passed: true,
@@ -901,13 +904,18 @@ export const VyosFirewallStateful: IRule = {
     }
 
     let hasStatefulRules = false;
-    for (const ruleset of rulesets) {
+    for (const { ruleset, layout } of rulesets) {
       const rules = getFirewallRules(ruleset);
       for (const rule of rules) {
-        // Check for state configuration
-        const hasState = rule.children.some((child) =>
-          includesIgnoreCase(child.id, 'state')
-        );
+        if (isDisabled(rule)) continue;
+        const hasState = rule.children.some(child => {
+          if (child.params[0]?.toLowerCase() !== 'state') return false;
+          const states = child.params.length === 1 ? child.children.map(c => c.params) : [child.params.slice(1)];
+          return states.some(tokens =>
+            /^(established|related)$/i.test(unquote(tokens[0] ?? '')) &&
+            (layout === 'legacy' ? equalsIgnoreCase(unquote(tokens[1] ?? ''), 'enable') : tokens.length === 1)
+          );
+        });
         if (hasState) {
           hasStatefulRules = true;
           break;
@@ -1111,16 +1119,12 @@ export const VyosIpsecStrongEncryption: IRule = {
       const proposals = findStanzasByPrefix(groupNode, 'proposal');
       for (const proposal of proposals) {
         for (const child of proposal.children) {
-          const id = child.id;
-          if (includesIgnoreCase(id, 'encryption')) {
-            if (includesIgnoreCase(id, 'des') && !includesIgnoreCase(id, '3des') && !includesIgnoreCase(id, 'aes')) {
-              const groupName = groupNode.id.split(/\s+/)[1] || groupNode.id;
-              findings.push(offenderResult('VYOS-VPN-001', child, `${groupType} "${groupName}" uses weak DES encryption.`, 'warning'));
-            }
-            if (includesIgnoreCase(id, '3des')) {
-              const groupName = groupNode.id.split(/\s+/)[1] || groupNode.id;
-              findings.push(offenderResult('VYOS-VPN-001', child, `${groupType} "${groupName}" uses deprecated 3DES encryption.`, 'warning'));
-            }
+          if (child.params[0]?.toLowerCase() !== 'encryption' || child.params.length !== 2) continue;
+          const value = unquote(child.params[1] ?? '').toLowerCase();
+          if (value === 'des' || value === '3des') {
+            const groupName = groupNode.id.split(/\s+/)[1] || groupNode.id;
+            const algorithm = value === 'des' ? 'weak DES' : 'deprecated 3DES';
+            findings.push(offenderResult('VYOS-VPN-001', child, `${groupType} "${groupName}" uses ${algorithm} encryption.`, 'warning'));
           }
         }
       }
@@ -1206,6 +1210,16 @@ export const VyosWireGuardAllowedIps: IRule = {
 // Routing Protocol Rules
 // ============================================================================
 
+// 1.3 exports "bgp <asn>" in braces and a numeric child of bgp in set
+// format. 1.4 puts system-as and the protocol settings directly under bgp.
+const bgpInstances = (protocols: ConfigNode): ConfigNode[] =>
+  protocols.children.flatMap((child) => {
+    if (child.params.length === 2 && child.params[0]?.toLowerCase() === 'bgp' && /^\d+$/.test(child.params[1] ?? '')) return [child];
+    if (!equalsIgnoreCase(child.id, 'bgp')) return [];
+    const legacy = child.children.filter(n => n.params.length === 1 && /^\d+$/.test(n.params[0] ?? ''));
+    return legacy.length ? legacy : [child];
+  });
+
 /**
  * VYOS-BGP-001: BGP must have router-id configured
  */
@@ -1222,8 +1236,8 @@ export const VyosBgpRouterId: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (!isProtocolsStanza(node, context)) return [];
-    const bgp = findStanza(node, 'bgp');
-    if (!bgp) {
+    const instances = bgpInstances(node);
+    if (!instances.length) {
       return {
         passed: true,
         message: 'BGP not configured.',
@@ -1234,15 +1248,14 @@ export const VyosBgpRouterId: IRule = {
       };
     }
 
-    // Check for parameters { router-id } or direct router-id
-    const params = findStanza(bgp, 'parameters');
-    const hasRouterId = params
-      ? hasChildCommand(params, 'router-id')
-      : hasChildCommand(bgp, 'router-id');
-
-    if (!hasRouterId) {
-      return offenderResult('VYOS-BGP-001', params ?? bgp, 'BGP missing explicit router-id.', 'warning');
+    const findings: RuleResult[] = [];
+    for (const bgp of instances) {
+      const anchor = findStanza(bgp, 'parameters') ?? bgp;
+      if (!hasNamedValue(anchor, 'router-id')) {
+        findings.push(offenderResult('VYOS-BGP-001', anchor, 'BGP missing explicit router-id.', 'warning'));
+      }
     }
+    if (findings.length) return findings;
 
     return {
       passed: true,
@@ -1271,8 +1284,8 @@ export const VyosBgpNeighborDescription: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     if (!isProtocolsStanza(node, context)) return [];
-    const bgp = findStanza(node, 'bgp');
-    if (!bgp) {
+    const instances = bgpInstances(node);
+    if (!instances.length) {
       return {
         passed: true,
         message: 'BGP not configured.',
@@ -1283,7 +1296,7 @@ export const VyosBgpNeighborDescription: IRule = {
       };
     }
 
-    const neighbors = findStanzasByPrefix(bgp, 'neighbor');
+    const neighbors = instances.flatMap(bgp => findStanzasByPrefix(bgp, 'neighbor '));
     if (neighbors.length === 0) {
       return {
         passed: true,
@@ -1298,7 +1311,7 @@ export const VyosBgpNeighborDescription: IRule = {
     const findings: RuleResult[] = [];
 
     for (const neighbor of neighbors) {
-      const hasDesc = hasChildCommand(neighbor, 'description');
+      const hasDesc = hasNamedValue(neighbor, 'description');
       if (!hasDesc) {
         const neighborAddr = neighbor.id.split(/\s+/)[1] || neighbor.id;
         findings.push(offenderResult('VYOS-BGP-002', neighbor, `BGP neighbor "${neighborAddr}" missing description.`, 'info'));
@@ -1316,6 +1329,17 @@ export const VyosBgpNeighborDescription: IRule = {
       loc: node.loc,
     };
   },
+};
+
+// OSPF area IDs are 32-bit integers written as decimal or dotted quads.
+const ospfAreaKey = (node: ConfigNode): string => {
+  const value = unquote(node.params[1] ?? '');
+  if (/^\d+$/.test(value) && Number(value) <= 0xffffffff) return String(Number(value));
+  const parts = value.split('.');
+  if (parts.length === 4 && parts.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255)) {
+    return String(parts.reduce((id, part) => id * 256 + Number(part), 0));
+  }
+  return value;
 };
 
 /**
@@ -1347,10 +1371,13 @@ export const VyosOspfAreaInterfaces: IRule = {
     }
 
     // Check for interfaces directly under OSPF or under areas
-    const hasDirectInterfaces = hasChildCommand(ospf, 'interface');
-    const areas = findStanzasByPrefix(ospf, 'area');
+    const interfaces = findStanzasByPrefix(ospf, 'interface ');
+    const assigned = new Set(interfaces.flatMap(iface =>
+      findStanzasByPrefix(iface, 'area ').map(ospfAreaKey)
+    ));
+    const areas = findStanzasByPrefix(ospf, 'area ');
 
-    if (!hasDirectInterfaces && areas.length === 0) {
+    if (!interfaces.length && areas.length === 0) {
       return offenderResult('VYOS-OSPF-001', ospf, 'OSPF configured but no interfaces or areas defined.', 'warning');
     }
 
@@ -1359,7 +1386,7 @@ export const VyosOspfAreaInterfaces: IRule = {
     for (const area of areas) {
       const hasInterface = hasChildCommand(area, 'interface');
       const hasNetwork = hasChildCommand(area, 'network');
-      if (!hasInterface && !hasNetwork) {
+      if (!hasInterface && !hasNetwork && !assigned.has(ospfAreaKey(area))) {
         const areaId = area.id.split(/\s+/)[1] || area.id;
         findings.push(offenderResult('VYOS-OSPF-001', area, `OSPF area "${areaId}" has no interfaces or networks configured.`, 'warning'));
       }
@@ -1425,7 +1452,8 @@ export const VyosVrrpPreemptDelay: IRule = {
     const findings: RuleResult[] = [];
 
     for (const group of groups) {
-      const hasPreemptDelay = hasChildCommand(group, 'preempt-delay');
+      if (findStanza(group, 'no-preempt')) continue;
+      const hasPreemptDelay = hasNamedValue(group, 'preempt-delay');
       if (!hasPreemptDelay) {
         const groupName = group.id.split(/\s+/)[1] || group.id;
         findings.push(offenderResult('VYOS-HA-001', group, `VRRP group "${groupName}" has no preempt-delay configured.`, 'info'));
@@ -1436,7 +1464,7 @@ export const VyosVrrpPreemptDelay: IRule = {
 
     return {
       passed: true,
-      message: 'All VRRP groups have preempt-delay configured.',
+      message: 'No preempting VRRP group is missing a preempt-delay.',
       ruleId: 'VYOS-HA-001',
       nodeId: node.id,
       level: 'info',
