@@ -63,7 +63,14 @@ import {
   walkStatements,
   type SecretFinding,
 } from '../common/secret-storage';
-import { absentFinding, judgeOnce, statementsMatching } from '../common/whole-config';
+import { absentFinding, judgeOnce, statementsMatching, type WholeConfigJudge } from '../common/whole-config';
+
+// A flat RIP version can appear at the root of a mixed layout. A full EOS
+// release string remains a marker even when its placement is uncertain.
+const judgeEosOnce = (judge: WholeConfigJudge) => judgeOnce(judge, {
+  acceptMarker: (line, doc) => !/^version\s+[12]$/i.test(line.id.trim()) ||
+    !doc.uncertainTopLevel(line) || doc.hasGlobalBoundary?.(line) === true,
+});
 
 /** The document of a rule's context; a bare call reads the tree it was given (the node, or nothing). */
 const docOf = (context: Context, node?: ConfigNode): ConfigDocument =>
@@ -132,7 +139,7 @@ export const NtpRequired: IRule = {
     remediation: 'Configure NTP server: ntp server <ip-address>',
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor, context: Context) => {
+  check: judgeEosOnce((statements, anchor, context: Context) => {
     // "ntp server <host>" or "ntp server vrf <name> <host>"
     const first = statementsMatching(statements, /^ntp\s+server\s/i)[0];
     if (!first) {
@@ -163,7 +170,7 @@ export const LoggingRequired: IRule = {
     remediation: 'Configure "logging host <ip-address>" and enable "logging on".',
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor, context: Context) => {
+  check: judgeEosOnce((statements, anchor, context: Context) => {
     // "logging host <ip>" or "logging vrf <name> host <ip>"
     const first = statementsMatching(statements, /^logging\s+(vrf\s+\S+\s+)?host\s/i)[0];
     if (!first) {
@@ -204,7 +211,7 @@ export const BannerRequired: IRule = {
     remediation: 'Configure login banner: banner login / banner motd',
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor, context: Context) => {
+  check: judgeEosOnce((statements, anchor, context: Context) => {
     const first = statements.find((s) => /^banner\s+(login|motd)\s*$/i.test(s.id) && freeTextOf(s)?.trim());
     if (!first) {
       return absentFinding(
@@ -1329,7 +1336,7 @@ export const EosAaaCentralAuthentication: IRule = {
     tags: generalTags('authentication', 'aaa'),
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor, context: Context) => {
+  check: judgeEosOnce((statements, anchor, context: Context) => {
     const id = 'ARISTA-MGMT-007';
     const lists = statementsMatching(statements, /^aaa\s+authentication\s+login\s+default\s/i);
     const list = lists[lists.length - 1];
@@ -1682,7 +1689,7 @@ export const EosConsoleIdleTimeout: IRule = {
     tags: generalTags('session-management'),
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor, context: Context) => {
+  check: judgeEosOnce((statements, anchor, context: Context) => {
     const id = 'ARISTA-MGMT-013';
     const sections = statements.filter((s) => /^management\s+console$/i.test(s.id.trim()));
     if (sections.length === 0) {
@@ -1755,7 +1762,7 @@ export const EosControlPlaneAcl: IRule = {
     tags: generalTags('access-control', 'control-plane'),
   },
   scope: 'config',
-  check: judgeOnce((statements, anchor, context: Context) => {
+  check: judgeEosOnce((statements, anchor, context: Context) => {
     const id = 'ARISTA-CTRL-001';
     // The section can nest under a preceding empty section ("system
     // control-plane" is not a parser block starter), so look at any depth.

@@ -9,7 +9,7 @@
  * the engine bundles stay under GZIP_BUDGET without it.
  */
 import { beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
@@ -24,7 +24,9 @@ const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), '
   (s) => ({ name: s.name, path: join(samplesDir, s.file) })
 );
 // Each scan bundle includes every vendor so scans can run offline after the worker is ready.
-const GZIP_BUDGET = 256_000;
+// EA-31 includes IOS crypto, CX account and NX-OS IPv6 ACL placement plus positional masking.
+const GZIP_BUDGET = 258_000;
+const WORKER_GZIP_BUDGET = 259_000;
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
 // Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
 // Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions
@@ -65,7 +67,10 @@ const GZIP_BUDGET = 256_000;
 // The combined build measured 79,497 B gzip.
 // Flat EOS hostname and VRP sysname handling brought the all-vendor sanitiser to 79,606 gzip bytes.
 // Allow the IOS SNMP view and IPv4 prefix-list checks in the all-vendor parser.
-const SANITIZE_GZIP_BUDGET = 80_500;
+// FortiOS terminator checks and the EOS and WLC block definitions share this parser.
+// The all-vendor EOS, IOS and WLC boundary checks share the document module.
+// Include clipped-copy masking and WLC, VRP and NX-OS scope checks.
+const SANITIZE_GZIP_BUDGET = 81_900;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
@@ -124,6 +129,7 @@ describe('browser bundle', () => {
     console.log(`browser bundle: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
     expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
     expectBrowserSafe(readFileSync(outfile, 'utf-8'));
+    expect(readFileSync(outfile, 'utf-8')).toContain('document/confirmed-globals');
   });
 
   test('exports scanConfig only: the sanitiser is its own module (ruling A14)', () => {
@@ -264,7 +270,18 @@ describe('sanitiser module (scripts/browser-sanitize-entry.ts)', () => {
     console.log(`sanitiser module: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
     expect(gzipBytes).toBeLessThan(SANITIZE_GZIP_BUDGET);
     expectBrowserSafe(readFileSync(sanitizeOutfile, 'utf-8'));
+    expect(readFileSync(sanitizeOutfile, 'utf-8').includes('document/confirmed-globals')).toBe(false);
   });
+
+  test('the site can build a sanitiser from another engine checkout', async () => {
+    const engineRoot = join(outDir, 'release');
+    symlinkSync(root, engineRoot, 'junction');
+    const other = join(outDir, 'release-sanitize.mjs');
+    const entry = join(engineRoot, 'scripts/browser-sanitize-entry.ts');
+    const built = await buildBrowserBundle(other, { entry, engineRoot });
+    expect(built.gzipBytes).toBeLessThan(SANITIZE_GZIP_BUDGET);
+    expect(readFileSync(other, 'utf-8')).toBe(readFileSync(sanitizeOutfile, 'utf-8'));
+  }, 60_000);
 
   test('exports sanitizeForShare only', () => {
     expect(exportedNames(sanitizeOutfile)).toEqual(['sanitizeForShare']);
@@ -342,7 +359,7 @@ describe('playground engine worker', () => {
   test('builds for browsers within the size budget', () => {
     const { bytes, gzipBytes } = size;
     console.log(`engine worker: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
-    expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
+    expect(gzipBytes).toBeLessThan(WORKER_GZIP_BUDGET);
     expectBrowserSafe(readFileSync(workerOutfile, 'utf-8'));
   });
 

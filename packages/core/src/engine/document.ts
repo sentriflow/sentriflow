@@ -1,13 +1,24 @@
 // packages/core/src/engine/document.ts
 // One parsed configuration and the facts read from it, each computed once.
 
+// Defined only by the browser bundler. Source consumers retain all facts.
+declare const __SF_SANITIZE_ONLY__: boolean;
+
 import type { ConfigNode } from '../types/ConfigNode';
 import type { Context } from '../types/IRule';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser';
 import { buildLineTable, type LineTable } from '../parser/lines';
-import { blockKindOf, isFlatGlobal } from '../parser/lineClass';
+import { blockKindOf, isFlatGlobal, isRuleBoundary } from '../parser/lineClass';
 import { isEosLeaf } from '../parser/vendors/arista-eos';
+import { sanitizeText } from '../parser/Sanitizer';
+import { isValidIPv4, isValidSubnet } from '../ip/extractor';
+import { iosCryptoPeers, iosPeerEnd, iosRequired, redundancyCommands } from '../parser/iosBoundary';
+import { cxRequired } from '../parser/cxBoundary';
+import { eosRouterGlobals } from '../parser/eosRouter';
+import { wlcContract, wlcProfiles } from '../parser/wlcBoundary';
+import { vrpNxRequired, vrpSslEnd, vrpSslPolicy } from '../parser/vrpNxBoundary';
+import { vrpIndentedGlobals } from '../parser/vrpIndent';
 import { selectorText } from './selector';
 import { SentriflowError } from '../errors';
 
@@ -149,6 +160,158 @@ const uncertainTopFact = defineFact('document/uncertain-top-level', (doc) => {
     }
   }
   return out;
+});
+
+// FortiOS prints nested config/edit pairs even in flat exports. Only a
+// balanced outer end is evidence. Stop at a gap rather than guessing depth.
+function fortiEnds(doc: ConfigDocument, table: LineTable, confirmed: Set<ConfigNode>): void {
+  if (doc.startLine || doc.firstStatement()?.source === 'snippet') return;
+  const stack: ConfigNode[] = [];
+  let quote = '';
+  for (let line = table.first; line < table.first + table.count; line++) {
+    const source = doc.lines()[line - table.first];
+    if (source === undefined) return;
+    const continued = quote !== '';
+    if (!continued && (table.kind(line) === 'blank' || table.kind(line) === 'comment')) continue;
+
+    // A literal end inside a quoted value is not a terminator. A closing
+    // quote can itself be on a line classified as a comment.
+    const text = sanitizeText(source);
+    if (/\\\s*$/.test(text)) return;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charAt(i);
+      if (c === '\\') i++;
+      else if (quote) {
+        if (c === quote) quote = '';
+      } else if ((c === '"' || c === "'") && /[\s='"]/.test(text.charAt(i - 1) || ' ')) quote = c;
+    }
+    if (continued) continue;
+    const node = table.statementAt(line);
+    if (!node || node.block || (source !== node.rawText && source + '\r' !== node.rawText)) return;
+    if (/^(config|edit)$/i.test(node.id) || (quote && !/^set\s/i.test(node.id))) return;
+    if (/^(config|edit)\s+\S/i.test(node.id)) stack.push(node);
+    else if (/^(end|next)$/i.test(node.id)) {
+      const opener = stack.pop();
+      const end = /^end$/i.test(node.id);
+      if (!opener || end !== /^config\s/i.test(opener.id)) return;
+      if (end && !stack.length && !opener.indent && !node.indent && opener.blockDepth === 0 &&
+          doc.isTopLevel(opener) && doc.isTopLevel(node) && !node.children.length) confirmed.add(node);
+    }
+  }
+}
+
+const eosInterface = {
+  test(id: string): boolean {
+    if (/^(?:no )?ip routing$/i.test(id)) return true;
+    const route = /^ip route ([\d.]+\/\d{1,2}) (Ethernet[1-9]\d*|[\d.]+)(?: ([1-9]\d{0,2}))?$/i.exec(id);
+    return !!route?.[1] && !!route[2] && isValidSubnet(route[1]) &&
+      (/^Ethernet/i.test(route[2]) || isValidIPv4(route[2])) && (!route[3] || Number(route[3]) <= 255);
+  },
+};
+
+// This supplements the conservative uncertainty fact for rules only.
+// An omitted statement breaks the chain, even in an otherwise flat copy.
+const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SANITIZE_ONLY__
+  ? undefined
+  : defineFact('document/confirmed-globals', (doc) => {
+  const confirmed = new Set<ConfigNode>();
+  const table = doc.lineTable();
+  if (!table || !doc.vendor) return confirmed;
+  if (doc.vendor.id === 'arista-eos') eosRouterGlobals(doc, table, confirmed);
+  if (doc.vendor.id === 'aruba-wlc') wlcProfiles(doc, table, confirmed);
+  if (doc.vendor.id === 'huawei-vrp') vrpIndentedGlobals(doc, table, confirmed);
+  if (doc.vendor.id === 'fortinet-fortigate') {
+    fortiEnds(doc, table, confirmed);
+    return confirmed;
+  }
+  let next: number | undefined;
+  // A real block cannot certify arbitrary following commands. Require
+  // independent global syntax for each one until the first mismatch.
+  let required: Pick<RegExp, 'test'> | undefined;
+  for (const node of doc.topLevel()) {
+    const line = node.loc.startLine;
+    const source = doc.lines()[line - table.first];
+    if (node.indent || node.block || node.lexicalScope !== undefined ||
+        table.statementAt(line) !== node || (source !== node.rawText && source + '\r' !== node.rawText)) {
+      next = undefined;
+      continue;
+    }
+    if (next !== undefined) {
+      while (next < line && (table.kind(next) === 'blank' || table.kind(next) === 'comment')) next++;
+    }
+    // These blocks already have indented bodies. Reclassifying the nodes as
+    // sections would reset the masking scope of following flat commands.
+    const firewall = doc.vendor.id === 'aruba-wlc' && /^firewall$/i.test(node.id);
+    const eosBlock = doc.vendor.id === 'arista-eos' && /^(?:system l1|ip security)$/i.test(node.id);
+    const ssl = doc.vendor.id === 'huawei-vrp' && /^ssl policy(?: |$)/i.test(node.id);
+    if (node.children.length || firewall || eosBlock || ssl) {
+      if ((required === redundancyCommands || required === iosCryptoPeers) && next === line) {
+        const after = iosPeerEnd(node, doc.lines(), table, required);
+        if (after !== undefined) {
+          confirmed.add(node);
+          next = after;
+          continue;
+        }
+      }
+      if (ssl && !required && next === line && vrpSslPolicy.test(node.id)) {
+        const after = vrpSslEnd(node, doc.lines(), table);
+        if (after !== undefined) {
+          confirmed.add(node);
+          next = after;
+          continue;
+        }
+      }
+      const child = node.children[0];
+      const body = doc.lines()[line + 1 - table.first];
+      const adjacent = body !== undefined && child && child.loc.startLine === line + 1 &&
+        table.statementAt(line + 1) === child && (body === child.rawText || body + '\r' === child.rawText);
+      // VRP groups this flat peer under the bare switch. The following
+      // physical separator closes the pair, even with an anonymised ID.
+      if (adjacent && doc.vendor.id === 'huawei-vrp' && node.blockDepth === 0 &&
+          /^snmp-agent$/i.test(node.id) && node.children.length === 1 && child.placedBy === 'schema' &&
+          !child.indent && !child.children.length && /^snmp-agent local-engineid [a-z0-9]{1,64}$/i.test(child.id) &&
+          doc.lines()[line + 2 - table.first] === '#') {
+        next = line + 3;
+        required = undefined;
+        continue;
+      }
+      if (adjacent && !required && next === line && node.type === 'command' && !node.placedBy && child.indent > 0 &&
+          (eosBlock || firewall)) {
+        confirmed.add(node);
+        // A clipped firewall body cannot justify a contract beyond it.
+        const end = line + node.children.length + 1;
+        if (firewall && doc.lines()[end - table.first] === '!' && node.children.every((item, i) => {
+          const at = line + i + 1;
+          const raw = doc.lines()[at - table.first];
+          return item.indent > 0 && !item.children.length && !item.block && item.loc.startLine === at &&
+            table.statementAt(at) === item && (raw === item.rawText || raw + '\r' === item.rawText);
+        })) {
+          next = end + 1;
+          required = wlcContract;
+          continue;
+        }
+      }
+      next = undefined;
+      continue;
+    }
+    if (node.type === 'section') {
+      required = doc.vendor.id === 'cisco-ios' ? iosRequired(node.id)
+        : doc.vendor.id === 'aruba-aoscx' ? cxRequired(node.id)
+        : doc.vendor.id === 'arista-eos' && /^interface (?:Management\d+|Ethernet[1-9]\d*(?:\/\d+){0,2})$/i.test(node.id)
+          ? eosInterface : vrpNxRequired(doc.vendor.id, node.id);
+      next = node.blockDepth === 0 && (required || isRuleBoundary(node, doc.vendor)) ? line + 1 : undefined;
+      continue;
+    }
+    if (next === undefined) continue;
+    const matches = required ? required.test(node.id) : node.placedBy === undefined || isFlatGlobal(node.id, doc.vendor, 'place');
+    if (next !== line || !matches) {
+      next = undefined;
+      continue;
+    }
+    confirmed.add(node);
+    next = line + 1;
+  }
+  return confirmed;
 });
 
 const hierarchyFact = defineFact('document/hierarchy', (doc): Hierarchy => {
@@ -382,6 +545,12 @@ export class ConfigDocument {
     const parent = this.parentOf(node);
     if (node.type === 'comment' || parent === undefined) return false;
     return parent === null ? node.type !== 'virtual_root' : parent.type === 'virtual_root' && this.parentOf(parent) === null;
+  }
+
+  /** Whether a verified header or matching outer terminator establishes global scope. */
+  hasGlobalBoundary(node: ConfigNode): boolean {
+    if (!confirmedGlobals) return false;
+    return this.text !== undefined && this.vendor !== undefined && this.memo(confirmedGlobals).has(node);
   }
 
   /** The {@link statements} whose first word is `word`, compared in lower case. */

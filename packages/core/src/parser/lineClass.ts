@@ -7,6 +7,40 @@ import { BlockStarterIndex } from './blockDispatch';
 import { sanitizeText } from './Sanitizer';
 import { classifySetLine } from './setFormat';
 import type { VendorSchema } from './VendorSchema';
+import type { ConfigNode } from '../types/ConfigNode';
+import { isValidIPv4 } from '../ip/extractor';
+import { iosBoundary } from './iosBoundary';
+import { vrpNxBoundary } from './vrpNxBoundary';
+import { arubaBoundary, wlcBoundary } from './wlcBoundary';
+import { isIosNameBoundary } from './vendors/cisco-ios';
+
+/** Complete one-line settings that cannot own a following flat command. */
+export function isGlobalBoundary(node: ConfigNode, vendor: VendorSchema): boolean {
+  return (vendor.id === 'aruba-wlc' && /^ntp server /i.test(node.id) && isValidIPv4(node.id.slice(11).replace(/ iburst$/i, ''))) ||
+    (vendor.id === 'huawei-vrp' && /^(?:dhcp enable|vlan batch(?: \d+(?: to \d+)?)+)$/i.test(node.id)) ||
+    (vendor.id === 'cumulus-linux' &&
+      /^(?:hostname [a-z0-9][a-z0-9_.-]*|frr version \d+(?:\.\d+)+(?:\+cl\d+(?:\.\d+)*u\d+)?)$/i.test(node.id)) ||
+    (vendor.id === 'cisco-ios' && isIosNameBoundary(node.id)) ||
+    vendor.id === 'arista-eos' &&
+    (/^aaa authentication login default local$/i.test(node.id) ||
+     /^spanning-tree mode (?:mstp|rstp|rapid-pvst|backup|none)$/i.test(node.id) ||
+     /^ip virtual-router mac-address (?:(?:[a-f0-9]{2}:){5}[a-f0-9]{2}|(?:[a-f0-9]{4}\.){2}[a-f0-9]{4})$/i.test(node.id));
+}
+
+/** Additional evidence for rules only. Never promote children during parsing. */
+export function isRuleBoundary(node: ConfigNode, vendor: VendorSchema): boolean {
+  return isGlobalBoundary(node, vendor) || vrpNxBoundary(vendor.id, node.id) ||
+    arubaBoundary(vendor.id, node.id) ||
+    (vendor.id === 'aruba-wlc' && wlcBoundary(node.id)) ||
+    (vendor.id === 'cisco-ios' && iosBoundary(node.id)) ||
+    (vendor.id === 'arista-eos' && (isMstPriority(node.id) ||
+      /^aaa (?:authentication policy local allow-nopassword-remote-login|authorization exec default local)$/i.test(node.id)));
+}
+
+function isMstPriority(id: string): boolean {
+  const match = /^spanning-tree mst 0 priority (0|[1-9]\d{0,4})$/i.exec(id);
+  return !!match && Number(match[1]) <= 61440 && Number(match[1]) % 4096 === 0;
+}
 
 // Only promote complete commands. A copied fragment can omit its vendor
 // or contain a shortened name, so keep the original broad masking guards.

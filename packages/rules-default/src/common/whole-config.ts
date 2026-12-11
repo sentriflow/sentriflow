@@ -16,7 +16,7 @@
 // The Aruba (`configWide` in aruba/ported-shared.ts), EXOS and VOSS
 // (`judgedOnce`) rules carry their own copies of this idea.
 
-import type { ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
+import type { ConfigDocument, ConfigNode, Context, RuleCheckResult, RuleResult } from '@sentriflow/core';
 import { documentOf, locOf } from '@sentriflow/core';
 import { maskSecretLine } from './secret-storage';
 
@@ -38,6 +38,8 @@ export interface JudgeOnceOptions {
    * `hostname`, `sysname`, `switchname` or `version` line.
    */
   wholeMarker?: RegExp;
+  /** Restrict possible top-level markers without removing statements from the judge. */
+  acceptMarker?: (node: ConfigNode, doc: ConfigDocument) => boolean;
   /**
    * Look for the marker in nested statements too. A platform that prints its
    * global lines indented (Huawei VRP after a `[V200R003C00]` banner) gets
@@ -135,7 +137,9 @@ export const judgeOnce =
     if (!doc || anchor === undefined || anchor !== node) return [];
     const statements = doc.topLevel();
     const judged = judge(statements, anchor, context);
-    if (isWhole(statements, anchor, options.wholeMarker ?? DEFAULT_WHOLE_MARKER, options.searchNested === true, options.markerParent, options.alsoMarkers)) return judged;
+    const accept = options.acceptMarker;
+    const markers = accept ? statements.filter((line) => accept(line, doc)) : statements;
+    if (isWhole(markers, anchor, options.wholeMarker ?? DEFAULT_WHOLE_MARKER, options.searchNested === true, options.markerParent, options.alsoMarkers)) return judged;
     const results = Array.isArray(judged) ? judged : [judged];
     const kept = results.filter((r) => r.absent !== true);
     if (kept.length > 0 || results.length === 0) return kept;

@@ -304,6 +304,21 @@ describe('SARIF fingerprints from the scan\'s masked lines', () => {
     expect(inputAt(nxos, 'cisco-nxos', 3)).toBe('snmp-server user ops network-admin auth md5 ****');
   });
 
+  test('ISAKMP peer suffixes stay out of fingerprints even when a key masks a command word', () => {
+    for (const type of ['', '0 ', '6 ']) {
+      for (const value of ['key', 'crypto', 'isakmp', 'Secret', 'ExamplePrivate9']) {
+        for (const peer of ['address 192.0.2.1', 'hostname example']) {
+          const input = inputAt('crypto isakmp key ' + type + value + ' ' + peer + '\n', 'cisco-ios', 0);
+          expect(input).toContain(SECRET_MASK);
+          expect(input).not.toContain(peer);
+          expect(input).not.toContain('192.0.2.1');
+          expect(input).not.toContain('address');
+          expect(input).not.toContain('hostname');
+        }
+      }
+    }
+  });
+
   test('a reported line without a masked line fails closed', () => {
     const result: RuleResult = { passed: false, message: 'm', ruleId: 'R', nodeId: 'username admin password ****', level: 'error', loc: { startLine: 3, endLine: 3 } };
     expect(fingerprintInput(undefined, result)).toBe(SECRET_MASK);

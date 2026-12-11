@@ -7,6 +7,7 @@
 // `secretMasks.ts`), and a rule reads it with `secretsOf(context)`.
 
 import type { ConfigNode } from '../../types/ConfigNode';
+import { configText } from '../../parser/lineClass';
 import { isControlChar } from '../../parser/controlChars';
 import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
@@ -88,16 +89,18 @@ export class SecretLines {
     // opener. The gap is 0 for neither, 1 for a possible missing statement,
     // and 2 for a possible missing value opener.
     let nextLine = doc.startLine;
-    let gap = 0;
+    // A slice may start exactly at its first retained command. The omitted
+    // prefix can still contain a section, even without a gap in the slice.
+    let gap = doc.startLine > 0 ? 1 : 0;
     const junosBrace = doc.inputFormat === 'brace' && doc.vendor?.id === 'juniper-junos';
     const visit = (node: ConfigNode, scope: IndexScope, classicSnmpChild: boolean, header: number | undefined): void => {
       if (node.blockDepth === 0) gap = 0;
-      else if (gap < 2 && node.loc && (header !== undefined || (node.type === 'virtual_root' && (!doc.vendor || doc.vendor.id === 'arista-eos')))) {
-        for (let i = header !== undefined && header < doc.startLine ? header : nextLine; i < node.loc.startLine; i++) {
+      else if (gap < 2 && node.loc && header !== undefined) {
+        for (let i = header < doc.startLine ? header : nextLine; i < node.loc.startLine; i++) {
           const text = this.source(i)?.trim();
           if (text === '' || text?.startsWith('!')) continue;
-          gap = header !== undefined && (!text || text.endsWith('\\') || (!doc.vendor && text.includes('"'))) ? 2 : 1;
-          if (gap === 2 || header === undefined) break;
+          gap = (!text || text.endsWith('\\') || (!doc.vendor && text.includes('"'))) ? 2 : 1;
+          if (gap === 2) break;
         }
       }
       if (gap === 2) scope = { ...scope, whole: true, continued: true };
@@ -133,6 +136,16 @@ export class SecretLines {
       inactiveAccess, detached,
       classicSros: doc.inputFormat === 'indent' && doc.vendor?.id === 'nokia-sros',
       mayBeNested: (node) => {
+        // Check before deciding scope. A copied list of commands can lack
+        // both the omitted header and its virtual root.
+        if (!gap && node.type === 'command' && node.loc) {
+          for (let i = nextLine; i < node.loc.startLine; i++) {
+            const text = this.source(i)?.trim();
+            if (text !== undefined && (doc.vendor ? configText(doc.vendor, text) === undefined : !text || text.startsWith('!'))) continue;
+            gap = 1;
+            break;
+          }
+        }
         guessed = node.type === 'command' && (gap || node.lexicalScope === 'possible' || doc.uncertainTopLevel(node)) ? node : undefined;
         return guessed !== undefined;
       },

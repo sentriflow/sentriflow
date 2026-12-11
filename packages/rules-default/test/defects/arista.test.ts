@@ -3,9 +3,9 @@
 // reproduction config for a rule or pins the fixed behaviour around it.
 
 import { describe, expect, test } from 'bun:test';
-import { AristaEOSSchema, applySuppressions, parseInlineDirectives } from '@sentriflow/core';
+import { ConfigDocument, RuleEngine, AristaEOSSchema, applySuppressions, parseInlineDirectives } from '@sentriflow/core';
 import { allRules } from '../../src/index';
-import { runExample } from '../../examples';
+import { parseExample, runExample } from '../../examples';
 import { defectSuite, type DefectCase, type Expect } from './cases';
 
 // Reproduction configs.
@@ -1285,4 +1285,30 @@ describe('ARISTA-BGP-001 judges listen ranges and interface peers', () => {
     test('a router bgp section without any peer does not claim authentication', () => {
         expect(outcomes('ARISTA-BGP-001', 'router bgp 65001\n   router-id 203.0.113.1\n')).toEqual([good(0, BGP.none)]);
     });
+});
+
+describe('EOS version marker placement', () => {
+    for (const id of ABSENCE_RULES) {
+        test(`${id} distinguishes a RIP version from a global marker in mixed layouts`, () => {
+            const absent = (prefix: string) => {
+                const text = prefix + '\ninterface Ethernet1\n  shutdown\n';
+                const doc = ConfigDocument.from({ roots: parseExample('arista', text), text, vendor: AristaEOSSchema });
+                const results = new RuleEngine().run(doc, [ruleOf(id)]);
+                expect(results).toHaveLength(1);
+                const [result] = results;
+                expect(result?.passed).toBe(result?.absent !== true);
+                return result?.absent === true;
+            };
+            expect(absent('router rip\nversion 2')).toBe(false);
+            expect(absent('spanning-tree mode mstp\nversion 4.31.1F')).toBe(true);
+            expect(absent('interface Ethernet3\n!\nhostname edge')).toBe(true);
+            expect(absent('version 4.31.1F')).toBe(true);
+            expect(absent('interface Ethernet3\n!\nversion 4.31.1F')).toBe(true);
+            expect(absent('router rip\nexit\nversion 4.31.1F')).toBe(true);
+            expect(absent('router rip\nversion 1')).toBe(false);
+            expect(absent('spanning-tree mode mstp\nversion 2')).toBe(true);
+            const raw = runExample(ruleOf(id), 'arista', 'router rip\nversion 2\ninterface Ethernet1\n  shutdown\n');
+            expect(raw.map((result) => result.passed)).toEqual([true]);
+        });
+    }
 });

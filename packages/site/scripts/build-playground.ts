@@ -33,7 +33,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { buildBrowserBundle } from '../../../scripts/browser-bundle';
+import { buildBrowserBundle, type BrowserBundleOptions } from '../../../scripts/browser-bundle';
 import { EXAMPLE_VENDOR_IDS } from '../../../scripts/site-data/example-vendors';
 import type { PlaygroundAssets } from '../src/lib/types';
 
@@ -62,11 +62,11 @@ async function hashedBundle(
   dir: string,
   name: string,
   entry: string,
-  alias?: Record<string, string>,
+  options: Omit<BrowserBundleOptions, 'entry'> = {},
 ): Promise<{ file: string; bytes: Buffer }> {
   const tmp = join(mkdtempSync(join(tmpdir(), 'build-playground-')), `${name}.js`);
   try {
-    await buildBrowserBundle(tmp, alias ? { entry, alias } : { entry });
+    await buildBrowserBundle(tmp, { ...options, entry });
     const bytes = readFileSync(tmp);
     const file = `${name}.${hash8(bytes)}.js`;
     writeFileSync(join(dir, file), bytes);
@@ -110,11 +110,11 @@ export async function buildPlayground(engineRoot: string, site: string = SITE): 
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
 
-  const engine = await hashedBundle(out, 'engine', join(site, 'src', 'play', 'worker.ts'), { '@engine/browser-entry': entry });
+  const engine = await hashedBundle(out, 'engine', join(site, 'src', 'play', 'worker.ts'), { alias: { '@engine/browser-entry': entry } });
   const ui = await hashedBundle(out, 'play', join(site, 'src', 'play', 'ui.ts'));
   const share = await hashedBundle(out, 'share', join(site, 'src', 'play', 'share.ts'));
   const sanitizeEntry = join(engineRoot, SANITIZE_ENTRY);
-  const sanitize = existsSync(sanitizeEntry) ? await hashedBundle(out, 'sanitize', sanitizeEntry) : undefined;
+  const sanitize = existsSync(sanitizeEntry) ? await hashedBundle(out, 'sanitize', sanitizeEntry, { engineRoot }) : undefined;
   const examples = await writeExamples(engineRoot, join(out, 'examples'));
 
   const assets: PlaygroundAssets = {
