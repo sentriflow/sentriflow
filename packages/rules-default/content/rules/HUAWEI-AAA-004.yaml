@@ -5,9 +5,16 @@ checks: |
   One secondary server of any of the three kinds is enough: a template whose only `secondary` is on an authorisation line passes, though it has no secondary authentication server. The rule does not check that the secondary server differs from the primary one.
 
   The HWTACACS example in Huawei's Security Hardening Guide for S series switches (Issue 24) creates template `test1` and sets only its shared key, with `hwtacacs-server shared-key cipher <key>` and no server line, and the rule gives that template the `warning` (p. 42). Huawei's V200R024C10 Web-based Configuration Guide for the S5700 and S6700 has fields for a primary, a secondary, a third and a fourth server for each HWTACACS authentication, authorisation or accounting server it creates (pp. 323-325). Neither guide gives a reason to configure a secondary server.
+why: |
+  If an authentication server becomes unreachable, a second authentication server gives the device another destination for login requests. Accounting and authorisation have their own server settings. Check which function the secondary server actually serves.
 sources:
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): HWTACACS user management security, p. 42"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362
   - title: "Huawei S5700 and S6700 Web-based Configuration Guide (V200R024C10): HWTACACS, pp. 320-325"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100457606
+  - title: "RFC 8907, section 3, TACACS+ server redundancy"
+    url: https://www.rfc-editor.org/rfc/rfc8907
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc8907
+  date: 2026-12-11
 topic: aaa-server-redundancy

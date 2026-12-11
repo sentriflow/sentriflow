@@ -5,9 +5,16 @@ checks: |
   The rule does not read the global `router id` line. Huawei's example that joins termination sub-interfaces to a layer 3 virtual private network (L3VPN) types `router id 1.1.1.1` on the first provider edge switch in the step that sets up OSPF (Open Shortest Path First) on the backbone (Huawei's V200R024C10 Ethernet Switching guide for the S5700 and S6700, p. 364). The configuration files of both provider edge switches have a global `router id` line, `router id 1.1.1.1` or `router id 3.3.3.3`, and a `bgp 100` block with no `router-id` line (pp. 371-374). On the first of them, `display bgp peer` and the other `display bgp` commands give 1.1.1.1 as the BGP local router ID, the same address as its global `router id` line, its loopback interface and its `mpls lsr-id` line (pp. 369-372). The rule reports each of those `bgp` blocks. The customer edge switches of the same example have neither line, and the rule reports their `bgp` blocks too (pp. 374-375).
 
   None of Huawei's four V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) has a chapter on BGP. The `router-id` line under `bgp` appears in an IPv6 provider edge example in the IP Service guide (pp. 523-526). None of those guides, nor Huawei's Security Hardening Guide for S series switches (Issue 24), says what the global `router id` line does, or which router ID BGP takes when no `router-id` line sets one.
+why: |
+  A BGP speaker uses the same identifier across its sessions, and that identifier should be unique within its autonomous system. Recording the intended value in the process configuration lets an operator check for duplicates before two speakers establish a session.
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of connecting Dot1q termination sub-interfaces to an L3VPN, pp. 362-375"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
   - title: "Huawei S5700 and S6700 Configuration Guide - IP Service (V200R024C10; the link opens the V200R025C00 edition): example of configuring 6PE, pp. 523-526"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100514528
+  - title: "RFC 6286, section 2.1, BGP identifier"
+    url: https://www.rfc-editor.org/rfc/rfc6286
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc6286
+  date: 2026-12-11
 topic: bgp-router-id
