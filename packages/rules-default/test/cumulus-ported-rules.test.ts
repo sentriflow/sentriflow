@@ -356,6 +356,16 @@ interface.swp4.storm_control.broadcast = 0`;
     expect(failures(CumulusStormControl, off)).toHaveLength(1);
   });
 
+  test('storm control requires a whole decimal rate token in NVUE and switchd settings', () => {
+    const access = 'nv set interface swp4 bridge domain br_default access 10';
+    for (const setting of ['nv set interface swp4 storm-control multicast ', 'interface.swp4.storm_control.multicast = ']) {
+      for (const rate of ['12junk', '12.5', '12e3', '0x12', '-12']) {
+        expect(failures(CumulusStormControl, access + '\n' + setting + rate)).toHaveLength(1);
+      }
+      expect(failures(CumulusStormControl, access + '\n' + setting + '00400')).toEqual([]);
+    }
+  });
+
   test('ifupdown2 stanzas are not judged (storm control is not set there)', () => {
     expect(run(CumulusStormControl, `iface swp1\n    bridge-access 10`)).toEqual([]);
   });
