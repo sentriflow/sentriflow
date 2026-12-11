@@ -2,18 +2,19 @@ title: "Logging to a syslog server should be configured"
 checks: |
   Reads a recognised AOS-CX, AOS-Switch or ArubaOS (WLC) configuration for a `logging <address>` line, where the address is an IPv4 or IPv6 address or a host name with a dot: `logging 192.0.2.10`, `logging 2001:db8::1` and `logging syslog.example.com vrf mgmt` all count. Keyword forms such as `logging facility local5` or `logging severity warning` are not servers. With no server, the rule reports one `warning` at the first line, marked absent. A fragment without platform statements gets no result.
 
-  On AOS-CX, HPE's 10.13 Command-Line Interface Guide for the 9300 accepts an IPv4 address, an IPv6 address or a host name for the server (p. 1799). A server written as a host name without a dot is not recognised. The same entry has a `disable` option that pauses forwarding to the server and keeps its settings (p. 1800): a server line with `disable` still passes.
-
-  On AOS-Switch, the AOS-S 16.11 Management and Configuration Guide for the 2930M/F adds a server by address with `logging <address>` (pp. 493-494) and by host name with the `domain-name` option (p. 479). A `logging domain-name` line is not counted. The same guide says `no debug destination logging` turns syslog messages off while the server addresses stay configured (pp. 493-494); the rule does not read that line, so such a configuration passes.
-
-  On ArubaOS, the AOS-8 CLI Reference Guide gives the server as an IPv4 or IPv6 address (pp. 961-963).
+  A host name without a dot and the AOS-Switch `logging domain-name` form are missed. A matching server line still passes with `disable` or a separate `no debug destination logging` command.
+why: |
+  A remote syslog server can retain switch events for later troubleshooting. Verify that a test event arrives at the destination. A server address in the configuration alone does not establish that forwarding is active.
 sources:
-  - title: "AOS-CX 10.13 CLI Guide (9300): logging, pp. 1799-1801"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
-  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): logging, pp. 479-480"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
-  - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): configuring a syslog server, pp. 492-494"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf
-  - title: "AOS-8 CLI Reference Guide: logging, pp. 961-963"
-    url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
+  - title: "HPE AOS-S 16.11, Configuring a syslog server"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-S/16.11/MCG/KB/content/kb/cnf-sys-ser.htm
+  - title: "HPE AOS-CX 10.15, logging"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.15/HTML/monitoring_8400/Content/Chp_AirWave/AirWave_cmds/log.htm
+  - title: "HPE AOS 8, logging"
+    url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/l/logging.html
+  - title: "HPE AOS-S 16.11, Logging command"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-S/16.11/MCG/KB/content/kb/log-com.htm
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-S/16.11/MCG/KB/content/kb/cnf-sys-ser.htm
+  date: 2026-12-11
 topic: remote-syslog
