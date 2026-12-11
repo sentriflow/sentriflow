@@ -20,16 +20,18 @@ const cols: Array<{ title: string; items: Item[] }> = [
       ...(frameworks ? [{ href: '/frameworks/', label: 'Frameworks' }] : []),
       { href: '/#install', label: 'Install' },
       { href: links.vscode, label: 'VS Code extension', ext: true },
-      { href: links.changelog, label: 'Changelog', ext: true },
+      { href: links.changelog, label: 'Changelog' },
     ],
   },
   {
     title: 'Learn',
     items: [
       { href: links.docs, label: 'Docs', ext: true },
-      { href: links.docsHardening, label: 'Cisco IOS hardening checklist', ext: true },
+      { href: '/topics/', label: 'Topics' },
+      { href: '/guides/', label: 'Hardening guides' },
       { href: links.docsAuthoring, label: 'Write a rule', ext: true },
-      { href: links.corpusResults, label: 'Corpus results', ext: true },
+      { href: '/compare/', label: 'Where SentriFlow fits' },
+      { href: links.corpusResults, label: 'Corpus results' },
     ],
   },
   {

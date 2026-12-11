@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Run `NET-IP-001` on AOS-CX, AOS-Switch and Aruba WLC in single-file scans and when a vendor is specified.
 
+### Changed
+
+- Explain Junos interface descriptions, OSPF area membership and traffic sampling. Flag the OSPF warning on a backbone reached only through a virtual link.
+- Explain 29 Aruba checks with links to HPE command references and configuration guides, including nine checks with known issues.
+- Explain the remaining four Cisco IOS and five NX-OS checks with references to Cisco documentation and RFCs.
+
 ## [0.22.1] - 2026-12-11
 
 ### Fixed

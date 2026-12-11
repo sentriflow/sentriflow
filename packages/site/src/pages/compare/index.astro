@@ -1,0 +1,121 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { links } from '../../lib/site';
+
+const tools = [
+  {
+    id: 'batfish', name: 'Batfish',
+    source: 'https://batfish.readthedocs.io/en/latest/notebooks/differentialQuestions.html',
+    task: 'Check whether a change affects reachability.',
+    fit: 'Lint a device file before comparing network snapshots.',
+    detail: 'Batfish can compare two network snapshots and find traffic that succeeds in only one of them.',
+    example: 'Before merging an access list change, lint the edited file with SentriFlow. Then use Batfish to check whether clients can still reach the application.',
+  },
+  {
+    id: 'nipper', name: 'Nipper',
+    source: 'https://docs.titania.com/nipper/user-guides/running-reports/creating-reports',
+    task: 'Prepare an audit report from device configurations.',
+    fit: 'Review findings as you edit, then prepare the requested report.',
+    detail: 'In Nipper, you can add device configuration files to an audit and choose which reports to generate.',
+    example: 'Run SentriFlow on a proposed revision while it is under review. If your audit process calls for a Nipper report, generate it from the revision you intend to assess.',
+  },
+  {
+    id: 'ciscoconfparse2', name: 'ciscoconfparse2',
+    source: 'https://github.com/mpenning/ciscoconfparse2',
+    task: 'Query configuration sections in Python.',
+    fit: 'Combine custom queries with checks from the rule catalogue.',
+    detail: 'The ciscoconfparse2 Python library can find parent commands by looking at their children. Its examples include finding interfaces that contain a shutdown command.',
+    example: 'Use a Python query to build an inventory of disabled ports. Run SentriFlow separately to check the configuration against its rules.',
+  },
+  {
+    id: 'oxidized', name: 'Oxidized',
+    source: 'https://github.com/ytti/oxidized',
+    task: 'Back up device configurations to Git.',
+    fit: 'Lint the files saved in the backup repository.',
+    detail: 'Oxidized retrieves configurations from network devices and can store the results in Git.',
+    example: 'Run the SentriFlow CLI on a local checkout of the backup repository. Review findings against the saved revision so you know which configuration produced them.',
+  },
+  {
+    id: 'rancid', name: 'RANCID',
+    source: 'https://www.shrubbery.net/rancid/',
+    task: 'Track configuration changes over time.',
+    fit: 'Review a change alongside findings for the full file.',
+    detail: 'RANCID monitors device configurations and records changes in a version control system such as Git or Subversion.',
+    example: 'Use the revision history to see what changed. Give SentriFlow the complete configuration from that revision so checks can see settings outside the diff.',
+  },
+  {
+    id: 'nautobot', name: 'Nautobot Golden Config',
+    source: 'https://docs.nautobot.com/projects/golden-config/en/stable/user/app_feature_compliance/',
+    task: 'Compare device backups with intended configurations.',
+    fit: 'Check the intended configuration before comparing it with a backup.',
+    detail: 'Nautobot Golden Config compares the configuration you intended with the one captured in a device backup.',
+    example: 'Lint the generated configuration with SentriFlow before deployment. Afterward, use Golden Config to look for differences from that intended state.',
+  },
+  {
+    id: 'cis-cat', name: 'CIS-CAT Assessor',
+    source: 'https://ssapi.docs.cisecurity.org/en/stable/cis-cat/',
+    task: 'Assess a system against a CIS Benchmark.',
+    fit: 'Keep benchmark assessment separate from lint findings.',
+    detail: 'CIS-CAT Assessor checks settings on a target system against the corresponding CIS Benchmark and reports the results.',
+    example: 'Use the assessment report when you need results for that benchmark. A clean SentriFlow scan does not establish that a system meets the benchmark.',
+  },
+  {
+    id: 'nessus', name: 'Nessus',
+    source: 'https://docs.tenable.com/nessus/compliance-checks-reference/Content/GettingStarted.htm',
+    task: 'Audit settings against a policy in an audit file.',
+    fit: 'Check proposed edits before the policy audit.',
+    detail: 'Tenable documents how to write custom .audit files for Nessus to check system settings against a policy.',
+    example: 'Run SentriFlow on a proposed configuration during code review. Use the designated audit file in Nessus when you need results for that policy.',
+  },
+];
+---
+<BaseLayout
+  title="Where SentriFlow fits next to Batfish, Nipper and others"
+  description="How a config linter fits alongside Batfish, Nipper, ciscoconfparse2, Oxidized, RANCID, Nautobot Golden Config, CIS-CAT and Nessus."
+  path="/compare/"
+>
+<div class="wrap page vendor">
+  <h1>Where SentriFlow fits</h1>
+  <p class="lede">SentriFlow is a linter. It reads one device configuration at a time and flags risky or missing settings. You can <a href="/play/">try it in your browser</a> without installing anything. It does not model your network or certify compliance.</p>
+  <div class="prose">
+    <h2>Use SentriFlow when you need to</h2>
+    <ul>
+      <li>Find a setting to review and look up the <a href="/rules/">rule that flagged it</a>.</li>
+      <li>Check proposed configuration files <a href="/ci/">on each pull request</a>.</li>
+    </ul>
+    <h2>Use another tool when you need to</h2>
+    <ul>
+      <li>Predict which paths traffic can take across devices.</li>
+      <li>Collect configurations from devices or compare them with an intended state.</li>
+      <li>Produce a report for a particular audit policy or benchmark.</li>
+    </ul>
+  </div>
+  <h2>Choose by task</h2>
+  <div class="table-scroll" role="region" aria-label="Tools by task" tabindex="0">
+    <table>
+      <caption class="sr">Configuration tools and how they can work alongside SentriFlow</caption>
+      <thead><tr><th scope="col">Tool</th><th scope="col">What it does</th><th scope="col">Where SentriFlow fits</th></tr></thead>
+      <tbody>
+        {tools.map((tool) => (
+          <tr>
+            <th scope="row"><a class="ext" href={tool.source}>{tool.name}</a></th>
+            <td>{tool.task}</td>
+            <td><a href={`#${tool.id}`}>{tool.fit}</a></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <div class="prose">
+    {tools.map((tool) => (
+      <section>
+        <h2 id={tool.id}>{tool.name}</h2>
+        <p>{tool.detail} <a class="ext" href={tool.source}>{tool.name} documentation</a></p>
+        <p>{tool.example}</p>
+      </section>
+    ))}
+    <hr />
+    <p class="small muted">Last reviewed <time datetime="2026-12-11">11 December 2026</time>. Something wrong or out of date? <a class="ext" href={links.editComparison}>Edit this page</a>.</p>
+  </div>
+</div>
+</BaseLayout>

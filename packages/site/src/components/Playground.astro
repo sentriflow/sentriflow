@@ -55,8 +55,10 @@ const command = 'npm install -g @sentriflow/cli';
 ---
 <div class="wrap">
 <header class="play-head">
-  <h1>Paste a config. See what's wrong with it.</h1>
-  <p>The SentriFlow engine and all of its rules, running in this browser tab.</p>
+  <slot name="intro">
+    <h1>Paste a config. See what's wrong with it.</h1>
+    <p>The SentriFlow engine and all of its rules, running in this browser tab.</p>
+  </slot>
 </header>
 
 <div class="proof" id="privacy">
