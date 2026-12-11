@@ -1,0 +1,27 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { readChangelog } from '../../lib/changelog';
+import { links } from '../../lib/site';
+
+const releases = readChangelog();
+---
+<BaseLayout
+  title="Changelog | SentriFlow"
+  description="Read the release notes for SentriFlow, including rule updates, fixes and breaking changes. Subscribe to the RSS feed for new releases."
+  path="/changelog/"
+>
+<div class="wrap page"><article class="prose changelog">
+  <h1>Changelog</h1>
+  <p class="lede">Release notes for SentriFlow, newest first. <a href={links.changelogFeed}>Subscribe via RSS</a> or <a class="ext" href={links.changelogSource}>view the source on GitHub</a>.</p>
+  <nav aria-label="Jump to a release">
+    {releases.map(({ version }) => <a href={`#v${version}`}>{version}</a>)}
+  </nav>
+  {releases.map(({ version, date, html }) => (
+    <section>
+      <h2 id={`v${version}`}><a href={`#v${version}`}>Version {version}</a></h2>
+      <time class="muted" datetime={date}>{date}</time>
+      <div set:html={html} />
+    </section>
+  ))}
+</article></div>
+</BaseLayout>
