@@ -1068,8 +1068,8 @@
     "behaviour": "95f0f4b0ea11b46fb550ed3f73ae43b6eeeea85af59a02008405088a46704340"
   },
   "HUAWEI-CTRL-001": {
-    "source": "1ef0698020e22bb3c433e8d4f4e905bb23890163280815b33f1184fb630864ef",
-    "behaviour": "febe0ccb2f12b3d06b0a49df197ea7726112be4f29c7fdcbd161d7db003ec256"
+    "source": "846dc10b202bee7a14917ce37db919afda241517898307d5877ea8af2813a217",
+    "behaviour": "4caf459372eda795bc565d28965db5a6684702e7ccd75a47e957dd881486792a"
   },
   "HUAWEI-IF-001": {
     "source": "dd8eb4c09a9ea2864a5c15275aee17db5c39f12c8635928672e409722119e6ec",
@@ -1092,12 +1092,12 @@
     "behaviour": "7d680190c574d405a4e8bbb49348077775f3d7607e20d1897f6c3366184479cf"
   },
   "HUAWEI-IF-006": {
-    "source": "538fd104847e6495c6e607c378ab2e18d636a0e8b0ee11d9d28a61dd8e065eb1",
-    "behaviour": "f5aaaf9eea8efce291c22ac333b59ec46b4b7a6ad4ab3314fa14f647e817c4da"
+    "source": "d3a1a1952d295a50617ccb1dc6344ef80972786d69db0fffb0a5dc022def4445",
+    "behaviour": "41775192ede031183d40057482b04004f2245b20d5a930d8109d31aaf5c46b9d"
   },
   "HUAWEI-IF-007": {
-    "source": "f27aa53533024026e60e8b22e9949a0764109b3d9f97de865416e45a3b03391b",
-    "behaviour": "1ea0de7251db4d1c6e8cf12288876b69e933858ded9d4379e70ca9d641870cd1"
+    "source": "291e04bbb4b711ab8c032d74db88a3f92e1e11b7f4d5de30e440ee92de5708b1",
+    "behaviour": "bdd3d9d3f26d15ba74c7387dffb5574342a90a93a3032c00ccf16ca2d040e78d"
   },
   "HUAWEI-IF-008": {
     "source": "2578079ddd25ef18d428fc95c314a77c53c7f7d686a458723c2029ca3307e05a",
@@ -1144,8 +1144,8 @@
     "behaviour": "0d5cc7447ba796815de725514fb2742a8f27a3d4e848d7a3097d9bd5a0d12605"
   },
   "HUAWEI-SYS-001": {
-    "source": "e2538582f4e5c9c0a79e2aad002ec70c61fbd88d46bbc526b3b265a2d186482b",
-    "behaviour": "cbf4d5fbebc5bb182248c762e625a56a9316eea27937b0638918f8a3ab1dfbcd"
+    "source": "58f8a469227ec3eaddce8c5875d7bea9edd7fdde4c52a571b9c19fd338a4c4d8",
+    "behaviour": "5d2d9a68bd261427c9a038fdbca4d28d20f589231c7e7804945a0e97e2d07f9c"
   },
   "HUAWEI-SYS-002": {
     "source": "7af9824c6e95e231e413debbcb24e00546011938b3db8019aa37452710cb9f12",
@@ -1176,8 +1176,8 @@
     "behaviour": "50ef8ff1ee1e586869933a13ddc023c57a68ce504c7f9014a3bb6853f118932e"
   },
   "HUAWEI-VTY-002": {
-    "source": "1e7705c831d939a3854bf1a2294e3ae7cdea1bacc64d0bfbe894f14e3dddf5a7",
-    "behaviour": "de6bfdca7d4ab811338a45cd0b773cf9ccc627311e17726cec3c0865af23689c"
+    "source": "d562e76bbd0f17a79ba774d22c6cf35262000e81432f92e3ec72679d26a2d8b7",
+    "behaviour": "8c5854a65228ea5ee9366910b8ac17aac04974d3a04c0117eb897550975428e2"
   },
   "HUAWEI-VTY-003": {
     "source": "9ffa92be69bf918f205db6d9a1804e6fa986b792d807503c2426f3a2e549d1d0",

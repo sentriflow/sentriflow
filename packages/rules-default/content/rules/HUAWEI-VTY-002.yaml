@@ -1,10 +1,10 @@
-title: "VTY user interfaces should not allow Telnet and should set protocol inbound ssh"
+title: "Check whether a VTY permits Telnet"
 checks: |
-  Reads each virtual type terminal (VTY) user interface on Huawei VRP (Versatile Routing Platform), `user-interface vty <first> [<last>]`. The first line that contains `protocol inbound telnet`, or reads exactly `protocol inbound all`, is an `error` at that line: with either value, Telnet users can log in (Huawei's V200R024C10 Basic Configuration guide for the S5700 and S6700, p. 233). Otherwise a block without a line that reads exactly `protocol inbound ssh` gets a `warning` at its first line: "VTY lines do not have explicit SSH protocol configured."
+  If no recognised inbound protocol is configured, CLI 0.22.1 warns that SSH is missing. It reports an earlier Telnet setting even when a later command replaces it.
 
-  That warning goes against Huawei's documentation. The same guide gives SSH (Secure Shell) as the protocol a VTY user interface accepts when none is set (pp. 201, 204 and 207), and its Telnet troubleshooting steps say the same (p. 233). A note on p. 26 ties the default to the release: Telnet up to V200R006, SSH from V200R007. Huawei's examples of STelnet, its name for login over SSH, run `protocol inbound ssh` on the SSH server (pp. 224 and 227), and the server configuration files printed after them show the VTY block with no `protocol inbound` line (pp. 225 and 230). The rule gives each of those blocks the warning.
-
-  The rule does not read whether the Telnet server is enabled, which HUAWEI-SSH-002 judges, and it does not judge the console user interface.
+  The repository version reports an error in each VTY block at its final explicit protocol inbound telnet or protocol inbound all. An SSH setting or undo protocol inbound clears it. An omitted setting produces no finding. On the S5700 and S6700 the documented default changed from Telnet through V200R006 to SSH from V200R007. This rule does not determine the device release or whether its Telnet server is running.
+why: |
+  Telnet can transmit an administrator’s password in clear text. SSH protects it in transit. Check the permitted protocol as well as the running software version when assessing remote access on an older switch.
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): restoring the password for Telnet login, p. 26"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
@@ -18,5 +18,10 @@ sources:
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
   - title: "Huawei S5700 and S6700 Configuration Guide - Basic Configuration (V200R024C10; the link opens the V200R024C00 edition): login failure through Telnet, p. 233"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100410529
+  - title: "RFC 3871, section 2.12.8, secure management protocols"
+    url: https://www.rfc-editor.org/rfc/rfc3871
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc3871
+  date: 2026-12-11
 topic: telnet
-knownIssue: "A VTY user interface without a protocol inbound line gets a warning that SSH is not set explicitly, although VTY user interfaces support SSH by default from V200R007 on (Huawei's V200R024C10 Basic Configuration guide for the S5700 and S6700, pp. 26 and 201)."
+knownIssue: "CLI 0.22.1 only. A VTY user interface without a protocol inbound line gets a warning that SSH is not set explicitly, although VTY user interfaces support SSH by default from V200R007 on (Huawei's V200R024C10 Basic Configuration guide for the S5700 and S6700, pp. 26 and 201)."

@@ -14,6 +14,7 @@ import { ABOUT_PLACEHOLDER, CI_PAGE, FRAMEWORKS_PUBLISHED, PLAYGROUND, REVIEWED_
 import { claim2, ruleLinksShipped, versionAtLeast } from '../src/lib/home';
 import { readSnippet, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
+import { expectCoverageLinks } from './rule-coverage';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
 import { expectedH2s as expectedRuleH2s, relatedControlsProblems } from './related-controls';
 import { bannedWordHits, brokenLinks, frameworkUiFiles, sitemapEntries, type SitemapEntry } from './dist-checks';
@@ -624,12 +625,13 @@ describe('playground page (plan 1b Task 4)', () => {
   });
 
   test('"Open in the playground" only on rule pages whose rule has an example (ruling C5a)', () => {
-    const withEx = DATA.rules.find((x) => x.examples !== undefined);
-    const without = DATA.rules.find((x) => x.examples === undefined);
-    expect(withEx && without).toBeTruthy();
-    expect(rulePage(withEx?.id ?? '')).toContain(`href="/play/?rule=${withEx?.id ?? ''}">Open in the playground</a>`);
-    // The header and footer link /play/ on every page; the button is the only /play/? link.
-    expect(rulePage(without?.id ?? '')).not.toContain('/play/?');
+    for (const rule of DATA.rules) {
+      const links = [...rulePage(rule.id).matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)]
+        .filter(([, href, label]) => href?.startsWith('/play/?') || label === 'Open in the playground')
+        .map(([, href, label]) => [href, label]);
+      const expected = rule.examples ? [[`/play/?rule=${rule.id}`, 'Open in the playground']] : [];
+      expect({ id: rule.id, links }).toEqual({ id: rule.id, links: expected });
+    }
   });
 });
 
@@ -1291,8 +1293,6 @@ describe('rule pages', () => {
 // ---------- Unfinished and removed rule pages (Task 10) ----------
 
 const REMOVED = DATA.removed;
-const adopt = DATA.rules.find((x) => !x.indexable);
-if (!adopt) throw new Error('no unfinished rule in the site data');
 const CONTRIB = 'https://github.com/sentriflow/sentriflow/blob/main/CONTRIBUTING.md#finishing-a-rule-page';
 
 function hrefsOf(html: string): string[] {
@@ -1348,9 +1348,6 @@ describe('unfinished rule pages ("adopt this rule")', () => {
   });
 
   test('noindex, follow; "How to fix it" is the first H2; no "Why it matters" without why', () => {
-    const html = rulePage(adopt.id);
-    expect(html).toContain('<meta name="robots" content="noindex, follow">');
-    expect(h2s(html)[0]).toBe('How to fix it');
     for (const x of DATA.rules.filter((y) => !y.indexable)) {
       const heads = h2s(rulePage(x.id));
       expect({ id: x.id, first: heads[0] }).toEqual({ id: x.id, first: 'How to fix it' });
@@ -1520,7 +1517,7 @@ describe('community page, "Finish a rule page"', () => {
     const html = read('community/index.html');
     expect(html).toContain('id="adopt"');
     expect(decode(html)).toContain('Finish a rule page');
-    expect(hrefsOf(html)).toContain(CONTRIB);
+    expect(hrefsOf(html).includes(CONTRIB)).toBe(DATA.rules.some((rule) => !rule.indexable));
   });
 });
 
@@ -1606,12 +1603,7 @@ describe('rule catalogue', () => {
   });
 
   test('incomplete rules carry a tag that links to /community/#adopt', () => {
-    const needsEx = DATA.rules.filter((r) => !r.completeness.examples).length;
-    const needsExpl = DATA.rules.filter((r) => !r.completeness.title || !r.completeness.why).length;
-    expect(needsEx).toBeGreaterThan(0);
-    expect((html.match(/\(needs example\)/g) ?? []).length).toBe(needsEx);
-    expect((html.match(/\(needs explanation\)/g) ?? []).length).toBe(needsExpl);
-    expect(html).toContain('href="/community/#adopt"');
+    expectCoverageLinks(html, DATA.rules);
   });
 
   test('lists the removed rules with links to their pages', () => {
@@ -1935,8 +1927,7 @@ describe('navigation and rule links (Task 13)', () => {
 
   test('the header marks the current section: catalogue and rule pages "Rules", vendor pages "Vendors", community "Community"', () => {
     expect(navCurrent(read('rules/index.html'))).toEqual(['/rules/']);
-    expect(navCurrent(rulePage(r.id))).toEqual(['/rules/']);
-    expect(navCurrent(rulePage(adopt.id))).toEqual(['/rules/']);
+    for (const rule of DATA.rules) expect(navCurrent(rulePage(rule.id))).toEqual(['/rules/']);
     expect(navCurrent(read('vendors/index.html'))).toEqual(['/vendors/']);
     expect(navCurrent(read('vendors/cisco-ios/index.html'))).toEqual(['/vendors/']);
     expect(navCurrent(read('community/index.html'))).toEqual(['/community/']);

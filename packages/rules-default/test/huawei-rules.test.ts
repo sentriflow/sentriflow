@@ -723,11 +723,50 @@ ospf 1
   });
 
   describe('HUAWEI-IF-005..009: interface hardening', () => {
+    test('omitted settings and subsequent reversals reflect Huawei defaults', () => {
+      const intf = 'interface Vlanif10\n ip address 192.0.2.1 255.255.255.0\n';
+      expect(failuresOf(InterfaceArpProxyDisabled, intf)).toEqual([]);
+      expect(failuresOf(InterfaceArpProxyDisabled, intf + ' arp-proxy enable\n undo arp-proxy enable')).toEqual([]);
+      expect(failuresOf(CpuDefendAutoDefendEnabled, 'cpu-defend policy P\n undo auto-defend enable\n auto-defend enable')).toEqual([]);
+      expect(failuresOf(VtySshRequired, 'user-interface vty 0 4\n authentication-mode aaa')).toEqual([]);
+      expect(failuresOf(VtySshRequired, 'user-interface vty 0 4\n protocol inbound all\n protocol inbound ssh')).toEqual([]);
+      expect(failuresOf(SysnameRequired, 'sysname HUAWEI')).toHaveLength(1);
+    });
+    test('sysname absence is reported only for a recognised export, with resets tracked', () => {
+      expect(failuresOf(SysnameRequired, '[V200R003C00]\n#\n interface Vlanif10').map(f => f.absent)).toEqual([true]);
+      expect(failuresOf(SysnameRequired, 'sysname BR1\n#\naaa\n sysname HUAWEI')).toEqual([]);
+      expect(failuresOf(SysnameRequired, '[V200R024C10]\n#\nsysname HUAWEI\n#\nuser-interface vty 0 4\n sysname BORDER')).toHaveLength(1);
+      expect(failuresOf(SysnameRequired, 'sysname HUAWEI\nundo sysname invalid')).toHaveLength(1);
+      expect(failuresOf(SysnameRequired, 'interface Vlanif10')).toEqual([]);
+      expect(failuresOf(SysnameRequired, 'sysname R1\nundo sysname')).toHaveLength(1);
+      expect(failuresOf(SysnameRequired, 'sysname HUAWEI\nsysname R1')).toEqual([]);
+    });
+
+    test('a routed proxy reset preserves an independently enabled intra-VLAN proxy', () => {
+      const config = 'interface Vlanif10\n ip address 192.0.2.1 255.255.255.0\n arp-proxy enable\n arp-proxy inner-sub-vlan-proxy enable\n undo arp-proxy enable';
+      expect(failuresOf(InterfaceArpProxyDisabled, config).map(f => f.loc?.startLine)).toEqual([3]);
+      expect(failuresOf(InterfaceArpProxyDisabled, config + '\n undo arp-proxy inner-sub-vlan-proxy enable')).toEqual([]);
+    });
+
+    test('forwarding and proxy checks follow the effective interface shutdown toggle', () => {
+      const config = 'interface Vlanif10\n ip address 192.0.2.1 255.255.255.0\n ip forward-broadcast\n arp-proxy enable\n shutdown\n';
+      for (const rule of [InterfaceDirectedBroadcastDisabled, InterfaceArpProxyDisabled]) {
+        expect(failuresOf(rule, config)).toEqual([]);
+        expect(failuresOf(rule, config + ' undo shutdown')).toHaveLength(1);
+      }
+    });
+    test('a documented directed broadcast setting is judged in command order', () => {
+      const config = 'interface Vlanif10\n ip address 192.0.2.1 255.255.255.0\n';
+      expect(failuresOf(InterfaceDirectedBroadcastDisabled, config)).toEqual([]);
+      expect(failuresOf(InterfaceDirectedBroadcastDisabled, config + ' ip forward-broadcast acl 2001\n').map(f => f.level)).toEqual(['warning']);
+      expect(failuresOf(InterfaceDirectedBroadcastDisabled, config + ' ip forward-broadcast\n undo ip forward-broadcast\n')).toEqual([]);
+    });
+
     test('an L3 interface without directed-broadcast or ICMP redirect settings gets info hints', () => {
       const config = `interface GigabitEthernet0/0/1
  ip address 192.0.2.1 255.255.255.252
 `;
-      for (const rule of [InterfaceIcmpRedirectDisabled, InterfaceDirectedBroadcastDisabled]) {
+      for (const rule of [InterfaceIcmpRedirectDisabled]) {
         const failures = failuresOf(rule, config);
         expect(failures.map((f) => [f.level, f.absent])).toEqual([['info', true]]);
       }
@@ -820,9 +859,9 @@ ntp-service unicast-server 10.0.0.1 authentication-keyid 1
   });
 
   describe('HUAWEI-CTRL-001: CPU-defend auto-defend', () => {
-    test('a policy without an auto-defend line is an info hint', () => {
+    test('a policy without an explicit disable has no warning', () => {
       const failures = failuresOf(CpuDefendAutoDefendEnabled, 'cpu-defend policy P1\n car packet-type arp cir 64\n');
-      expect(failures.map((f) => [f.level, f.absent])).toEqual([['info', true]]);
+      expect(failures).toEqual([]);
     });
   });
 

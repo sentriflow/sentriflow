@@ -50,6 +50,7 @@ import { absentFinding, judgeOnce } from '../common/whole-config';
  * `sysname` marks a whole file: `version` also stands inside `rip` and
  * `ike peer` blocks, so a fragment would pass for a whole configuration.
  */
+const VRP_EXPORT_HEADER = /^\[V\d+R\d+[^\]]*\]$/i;
 const WHOLE_VRP = { wholeMarker: /^sysname\s+\S/i, searchNested: true } as const;
 
 // ============================================================================
@@ -61,7 +62,7 @@ const WHOLE_VRP = { wholeMarker: /^sysname\s+\S/i, searchNested: true } as const
  */
 export const SysnameRequired: IRule = {
   id: 'HUAWEI-SYS-001',
-  selector: 'sysname',
+  scope: 'config',
   vendor: 'huawei-vrp',
   category: 'Documentation',
   metadata: {
@@ -70,34 +71,23 @@ export const SysnameRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure system name using "sysname <hostname>" command.',
   },
-  check: (node: ConfigNode): RuleResult => {
-    // If we found a sysname node, it's configured. Value: the name is cut from
-    // the line as written (`rawText`), which keeps the trailing space of a
-    // `sysname ` line with no name, the one line this rule reports. An
-    // indented line keeps its keyword there, so the name is the statement
-    // (`id`), which reads the same with two spaces or a tab between the words.
-    const written = node.rawText.replace(/^sysname\s+/i, '').trim();
-    const name = written === node.rawText.trim() ? node.id : written;
-    if (!name || name.length === 0) {
-      return {
-        passed: false,
-        message: 'System name is empty.',
-        ruleId: 'HUAWEI-SYS-001',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
+  check: judgeOnce((statements, anchor, context) => {
+    const names = statements.flatMap(node => VRP_EXPORT_HEADER.test(node.id) ? node.children : [node])
+      .filter(node => /^(?:sysname(?: |$)|undo sysname$)/i.test(node.id));
+    const last = names[names.length - 1];
+    if (!last) {
+      if (VRP_EXPORT_HEADER.test(anchor.id)) {
+        return fail('HUAWEI-SYS-001', anchor, 'warning', 'Configuration has no system name.', context, true);
+      }
+      return [];
     }
-
-    return {
-      passed: true,
-      message: `System name is configured: ${name}`,
-      ruleId: 'HUAWEI-SYS-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
+    if (/^undo sysname$|^sysname huawei$/i.test(last.id)) {
+      return fail('HUAWEI-SYS-001', last, 'warning', 'System name is set to the device default.', context);
+    }
+    const name = last.id.replace(/^sysname\b/i, '').trim();
+    if (!name) return fail('HUAWEI-SYS-001', last, 'warning', 'System name is empty.', context);
+    return pass('HUAWEI-SYS-001', last, `System name is configured: ${name}`, context);
+  }, { wholeMarker: VRP_EXPORT_HEADER }),
 };
 
 /**
@@ -609,45 +599,14 @@ export const VtySshRequired: IRule = {
       cwe: ['CWE-319'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    // Check for explicit SSH configuration
-    const hasSsh = node.children.some((child) => equalsIgnoreCase(child.id, 'protocol inbound ssh'));
-
-    // Check for Telnet (either explicit or protocol inbound all)
-    const telnetLine = node.children.find(
-      (child) => includesIgnoreCase(child.id, 'protocol inbound telnet') || equalsIgnoreCase(child.id, 'protocol inbound all')
-    );
-
-    if (telnetLine) {
-      return {
-        passed: false,
-        message: 'Telnet is allowed on VTY lines. Use SSH only for secure management.',
-        ruleId: 'HUAWEI-VTY-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: locOf(telnetLine),
-      };
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    let telnet: ConfigNode | undefined;
+    for (const child of node.children) {
+      if (/^protocol inbound (?:telnet|all)$/i.test(child.id)) telnet = child;
+      else if (/^(?:protocol inbound ssh|undo protocol inbound)$/i.test(child.id)) telnet = undefined;
     }
-
-    if (!hasSsh) {
-      return {
-        passed: false,
-        message: 'VTY lines do not have explicit SSH protocol configured.',
-        ruleId: 'HUAWEI-VTY-002',
-        nodeId: node.id,
-        level: 'warning',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: 'VTY lines are configured for SSH-only access.',
-      ruleId: 'HUAWEI-VTY-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    if (telnet) return fail('HUAWEI-VTY-002', telnet, 'error', 'Telnet is allowed on VTY lines. Use SSH only for secure management.', context);
+    return pass('HUAWEI-VTY-002', node, 'No explicit Telnet access on these VTY lines.', context);
   },
 };
 
@@ -1165,6 +1124,18 @@ const interfaceNameOf = (node: ConfigNode): string => node.id.replace(/^interfac
 const isActiveL3Interface = (node: ConfigNode): boolean =>
   node.children.some((c) => /^ip\s+address\s+\S/i.test(lineOf(c))) &&
   !node.children.some((c) => equalsIgnoreCase(lineOf(c), 'shutdown'));
+
+/** Final administrative state for the IPv4 forwarding and proxy checks. */
+const isEnabledIpv4Interface = (node: ConfigNode): boolean => {
+  let enabled = true;
+  let addressed = false;
+  for (const child of node.children) {
+    if (/^ip address \S/i.test(child.id)) addressed = true;
+    else if (equalsIgnoreCase(child.id, 'shutdown')) enabled = false;
+    else if (equalsIgnoreCase(child.id, 'undo shutdown')) enabled = true;
+  }
+  return addressed && enabled;
+};
 
 /** Lines that are direct children of a non-interface node or roots (global settings). */
 const globalLines = (context: Context | undefined, fallback: ConfigNode): ConfigNode[] =>
@@ -1890,8 +1861,6 @@ export const InterfaceIcmpRedirectDisabled: IRule = {
 /**
  * HUAWEI-IF-006: Interfaces should not forward directed broadcasts
  *
- * An explicit `ip directed-broadcast enable` is a warning. The VRP default
- * could not be checked, so an interface without either form is an `info` hint.
  */
 export const InterfaceDirectedBroadcastDisabled: IRule = {
   id: 'HUAWEI-IF-006',
@@ -1902,7 +1871,7 @@ export const InterfaceDirectedBroadcastDisabled: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Disable directed broadcast using "undo ip directed-broadcast enable".',
+    remediation: 'Disable directed broadcast forwarding with "undo ip forward-broadcast".',
     security: {
       cwe: ['CWE-406'],
     },
@@ -1914,32 +1883,26 @@ export const InterfaceDirectedBroadcastDisabled: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const name = interfaceNameOf(node);
-    if (isLoopbackInterface(name) || !isActiveL3Interface(node)) {
+    if (isLoopbackInterface(name) || !isEnabledIpv4Interface(node)) {
       return pass('HUAWEI-IF-006', node, 'Not an active Layer 3 interface.', context);
     }
-    const own = node.children.map(lineOf);
-    if (own.some((t) => /^ip\s+directed-broadcast\s+enable\b/i.test(t))) {
-      return fail('HUAWEI-IF-006', node, 'warning', `Interface ${name} forwards directed broadcasts. Add "undo ip directed-broadcast enable".`, context);
+    let enabled: ConfigNode | undefined;
+    for (const child of node.children) {
+      const line = lineOf(child);
+      if (/^ip forward-broadcast(?: acl \d+)?$/i.test(line)) enabled = child;
+      else if (/^undo ip forward-broadcast$/i.test(line)) enabled = undefined;
     }
-    if (own.some((t) => /^undo\s+ip\s+directed-broadcast(\s+enable)?$/i.test(t))) {
-      return pass('HUAWEI-IF-006', node, 'Directed broadcast is disabled.', context);
+    if (enabled) {
+      return fail('HUAWEI-IF-006', enabled, 'warning', `Interface ${name} is configured to forward directed broadcasts.`, context);
     }
-    return fail(
-      'HUAWEI-IF-006',
-      node,
-      'info',
-      `Interface ${name} does not disable directed broadcast explicitly (the VRP default is not verified). Add "undo ip directed-broadcast enable".`, context,
-      true
-    );
+    return pass('HUAWEI-IF-006', node, 'No explicit directed broadcast forwarding on this interface.', context);
   },
 };
 
 /**
  * HUAWEI-IF-007: Layer 3 interfaces should have ARP proxy disabled
  *
- * Reports an enabled ARP proxy (`arp-proxy enable`, `arp proxy enable`, and
- * the inter/inner sub-VLAN variants); an interface without either form is an
- * `info` hint because the VRP default is not verified.
+ * Tracks routed, intra-VLAN and inter-VLAN proxy ARP independently.
  */
 export const InterfaceArpProxyDisabled: IRule = {
   id: 'HUAWEI-IF-007',
@@ -1950,7 +1913,7 @@ export const InterfaceArpProxyDisabled: IRule = {
     level: 'info',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Disable ARP proxy on external interfaces using "undo arp proxy enable".',
+    remediation: 'Review the enabled proxy ARP mode and disable it if the interface does not require it.',
     security: {
       cwe: ['CWE-290'],
     },
@@ -1961,23 +1924,21 @@ export const InterfaceArpProxyDisabled: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const name = interfaceNameOf(node);
-    if ((!isVlanInterface(name) && !isPhysicalPort(name)) || !isActiveL3Interface(node)) {
+    if ((!isVlanInterface(name) && !isPhysicalPort(name)) || !isEnabledIpv4Interface(node)) {
       return pass('HUAWEI-IF-007', node, 'Not an active Layer 3 interface.', context);
     }
-    const own = node.children.map(lineOf);
-    if (own.some((t) => /^arp[\s-]proxy\s+(\S+\s+)?enable$/i.test(t))) {
-      return fail('HUAWEI-IF-007', node, 'info', `Interface ${name} has ARP proxy enabled. Consider "undo arp proxy enable".`, context);
+    const enabled = new Map<string, ConfigNode>();
+    for (const child of node.children) {
+      const match = /^(undo )?arp[ -]proxy (?:((?:inter|inner)-sub-vlan-proxy) )?enable$/i.exec(child.id);
+      if (!match) continue;
+      const mode = (match[2] ?? 'routed').toLowerCase();
+      if (match[1]) enabled.delete(mode);
+      else enabled.set(mode, child);
     }
-    if (own.some((t) => /^undo\s+(arp[\s-]proxy(\s+enable)?|proxy-arp)$/i.test(t))) {
-      return pass('HUAWEI-IF-007', node, 'ARP proxy is disabled.', context);
+    for (const child of enabled.values()) {
+      return fail('HUAWEI-IF-007', child, 'info', `Interface ${name} has ARP proxy enabled.`, context);
     }
-    return fail(
-      'HUAWEI-IF-007',
-      node,
-      'info',
-      `Interface ${name} does not disable ARP proxy explicitly (the VRP default is not verified). Consider "undo arp proxy enable".`, context,
-      true
-    );
+    return pass('HUAWEI-IF-007', node, 'No explicit ARP proxy setting enables this interface.', context);
   },
 };
 
@@ -2144,9 +2105,7 @@ export const NtpAuthenticationRequired: IRule = {
 /**
  * HUAWEI-CTRL-001: CPU-defend policy should have auto-defend enabled
  *
- * `undo auto-defend enable` is a warning. A policy without either form is an
- * `info` hint: attack source tracing is documented as enabled by default on
- * some platforms, which could not be verified for all.
+ * Only an explicit disable is reported.
  */
 export const CpuDefendAutoDefendEnabled: IRule = {
   id: 'HUAWEI-CTRL-001',
@@ -2168,20 +2127,13 @@ export const CpuDefendAutoDefendEnabled: IRule = {
     ],
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
-    const lines = node.children.map(lineOf);
-    if (lines.some((t) => equalsIgnoreCase(t, 'undo auto-defend enable'))) {
-      return fail('HUAWEI-CTRL-001', node, 'warning', 'CPU-defend policy has auto-defend (attack source tracing) disabled.', context);
+    let disabled: ConfigNode | undefined;
+    for (const child of node.children) {
+      if (equalsIgnoreCase(child.id, 'undo auto-defend enable')) disabled = child;
+      else if (equalsIgnoreCase(child.id, 'auto-defend enable')) disabled = undefined;
     }
-    if (lines.some((t) => equalsIgnoreCase(t, 'auto-defend enable'))) {
-      return pass('HUAWEI-CTRL-001', node, 'CPU-defend policy has auto-defend enabled.', context);
-    }
-    return fail(
-      'HUAWEI-CTRL-001',
-      node,
-      'info',
-      'CPU-defend policy does not enable auto-defend explicitly (the default is not verified for every platform). Add "auto-defend enable".', context,
-      true
-    );
+    if (disabled) return fail('HUAWEI-CTRL-001', disabled, 'warning', 'CPU-defend policy explicitly disables attack source tracing.', context);
+    return pass('HUAWEI-CTRL-001', node, 'No explicit disable of attack source tracing.', context);
   },
 };
 

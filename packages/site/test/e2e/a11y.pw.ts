@@ -2,7 +2,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { checkOtherSample, engineReady, frameworksBase, indexableRuleId } from './helpers';
+import { checkOtherSample, engineReady, frameworksBase, indexableRuleId, siteData } from './helpers';
 
 const SCHEMES = ['light', 'dark'] as const;
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
@@ -32,10 +32,16 @@ for (const scheme of SCHEMES) {
 
     test('community adoption tables open from the keyboard and fit narrow screens', async ({ page }) => {
       await page.goto('/community/#adopt');
-      const summary = page.locator('[data-platform] summary').first();
-      await summary.focus();
-      await summary.press('Enter');
-      await expect(page.getByRole('table')).toBeVisible();
+      if (siteData.rules.some((rule) => !rule.indexable)) {
+        const firstGroup = page.locator('details[data-platform]').first();
+        const summary = firstGroup.locator('summary');
+        await summary.focus();
+        await summary.press('Enter');
+        await expect(firstGroup.getByRole('table')).toBeVisible();
+      } else {
+        await expect(page.getByText('Every rule page has a title, a reviewed explanation and examples.')).toBeVisible();
+        await expect(page.locator('details[data-platform]')).toHaveCount(0);
+      }
       expect(await violations(page)).toEqual([]);
       await page.setViewportSize({ width: 320, height: 640 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
