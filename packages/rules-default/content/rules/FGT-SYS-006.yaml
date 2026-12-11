@@ -1,6 +1,8 @@
 title: "Pre-login banner should be configured"
 checks: |
-  Checks `pre-login-banner` in each `config system global` block. The last direct `set pre-login-banner` with one value or `unset pre-login-banner` with no value determines the result. The rule accepts `enable`, `enabled`, `yes`, `true`, `on` or `1`, ignoring case and surrounding whitespace. FortiOS defaults the setting to `disable`.
+  CLI 0.22.1 reads the first matching `set` for `pre-login-banner` in the block. It can miss a later change or `unset`.
+
+  The repository version checks `pre-login-banner` in each `config system global` block. The last direct `set pre-login-banner` with one value or `unset pre-login-banner` with no value determines the result. The rule accepts `enable`, `enabled`, `yes`, `true`, `on` or `1`, ignoring case and surrounding whitespace. FortiOS defaults the setting to `disable`.
 
   A missing, unset or disabled setting, or any other value, produces an informational finding at the block header. The rule does not inspect the wording of the notice. An absent block produces no result.
 why: |

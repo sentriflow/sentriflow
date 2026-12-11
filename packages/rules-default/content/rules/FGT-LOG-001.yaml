@@ -1,6 +1,8 @@
 title: "Syslog should be configured for centralized logging"
 checks: |
-  Checks each `config log syslogd setting` block. For `status` and `server` separately, the last direct `set` with exactly one value or `unset` with no value wins. The rule trims both values and ignores case when checking `status`.
+  CLI 0.22.1 reads the first matching `set` for each of `status` and `server` in the block. It can miss a later change or `unset`.
+
+  The repository version checks each `config log syslogd setting` block. For `status` and `server` separately, the last direct `set` with exactly one value or `unset` with no value wins. The rule trims both values and ignores case when checking `status`.
 
   The rule warns at the block header unless `status` is `enable`, `enabled`, `yes`, `true`, `on` or `1`. Once enabled, a missing, unset or blank `server` or the value `0.0.0.0` also triggers a warning. Any other destination passes without address validation or a delivery test.
 
