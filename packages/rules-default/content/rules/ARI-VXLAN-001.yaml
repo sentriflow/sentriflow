@@ -1,1 +1,11 @@
-title: "VXLAN interface should have source-interface configured"
+title: "VXLAN interface without a source interface"
+checks: |
+  Reports an error for each VXLAN interface without a child command beginning `vxlan source-interface`. The rule does not look up the named interface, verify its address or test the path to another tunnel endpoint.
+why: |
+  The tunnel endpoint takes its source IP from the selected interface. Without that selection, the switch lacks the local endpoint setting it needs to exchange VXLAN traffic.
+sources:
+  - title: "Arista EOS, VXLAN Commands"
+    url: https://www.arista.com/en/um-eos/eos-vxlan-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-vxlan-commands
+  date: 2026-12-11

@@ -1,1 +1,11 @@
-title: "Storm control should be configured on access ports"
+title: "Missing broadcast or multicast storm control on an access port"
+checks: |
+  Warns on an Ethernet access port unless it has both `storm-control broadcast` and `storm-control multicast`. The rule skips shut ports and uses the last explicit switchport mode. It can infer access mode on an ordinary switched port without a mode line. It does not assess thresholds.
+why: |
+  An excessive stream of broadcast or multicast frames can consume bandwidth across a VLAN. EOS can limit these two traffic classes separately, so a cap on one can still leave the other unrestricted.
+sources:
+  - title: "Arista EOS, Data Transfer"
+    url: https://www.arista.com/en/um-eos/eos-data-transfer
+checked:
+  against: https://www.arista.com/en/um-eos/eos-data-transfer
+  date: 2026-12-11

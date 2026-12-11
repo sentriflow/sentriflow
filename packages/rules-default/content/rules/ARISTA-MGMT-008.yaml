@@ -1,1 +1,11 @@
-title: "AAA accounting must be configured"
+title: "AAA server groups without command or session accounting"
+checks: |
+  Warns once at the first global AAA line when login authentication or command or exec authorization uses `group` and there is no global `aaa accounting commands` or `aaa accounting exec` with an argument. Either form satisfies the check. It does not verify which server receives records.
+why: |
+  Authentication tells the switch who is signing in. Accounting lets an operator reconstruct sessions or see which commands an account issued.
+sources:
+  - title: "Arista EOS, User Security"
+    url: https://www.arista.com/en/um-eos/eos-user-security
+checked:
+  against: https://www.arista.com/en/um-eos/eos-user-security
+  date: 2026-12-11

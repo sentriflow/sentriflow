@@ -1,1 +1,11 @@
-title: "NTP must be configured for time synchronization"
+title: "Missing NTP server in an EOS configuration"
+checks: |
+  Looks once for a top-level `ntp server` line with an argument, including the `vrf` form. Its absence earns a warning only in a whole configuration. The rule uses a global device name or version line as evidence of a whole file. It does not check connectivity or the clock offset.
+why: |
+  EOS uses a configured NTP server to set its system clock. Sharing a time reference makes it easier to put events from different switches in order.
+sources:
+  - title: "Arista EOS, Switch Administration Commands"
+    url: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+  date: 2026-12-11
