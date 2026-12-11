@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+### Fixed
 
-- VyOS and EdgeOS checks for visible PPPoE passwords (`VYOS-SEC-002`) and dynamic DNS credentials (`VYOS-SEC-003`). Findings point to the password setting and redact its value.
+- Show and run `NET-IP-001` on AOS-CX, AOS-Switch and Aruba WLC.
 
 ## [0.12.0] - 2026-12-11
 
@@ -24,6 +24,7 @@ Built with the SentriFlow engine and built-in rules 0.21.0.
 
 ### Added
 
+- VyOS and EdgeOS checks for visible PPPoE passwords (`VYOS-SEC-002`) and dynamic DNS credentials (`VYOS-SEC-003`). Findings point to the password setting and redact its value.
 - **SentriFlow: Explain Vendor Detection** shows the vendor evidence and any comparable alternative in the SentriFlow output. Open it from the Command Palette or the vendor status tooltip. It shows a manual override when one applies.
 
 ## [0.10.0] - 2026-12-07

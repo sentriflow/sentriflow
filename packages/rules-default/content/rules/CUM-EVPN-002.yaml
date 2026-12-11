@@ -1,1 +1,15 @@
-title: "VXLAN devices should suppress ARP/ND, not learn MACs, and use BPDU guard"
+title: "ARP and ND suppression, MAC learning and BPDU guard on VXLAN devices"
+checks: |
+  The rule recognises VXLAN devices by `vxlan-id`, `bridge-vlan-vni-map` or a name made of `vni` followed entirely by digits or entirely by letters. It reads the first occurrence of each setting. It treats `no`, `off`, `0` and `false` as off and `yes`, `on`, `1` and `true` as on.
+
+  It warns separately when `bridge-arp-nd-suppress` is explicitly off, when `bridge-learning` has a value other than off or when `mstpctl-bpduguard` has a value other than on. With `vxlan-remoteip` it skips the learning check. Missing settings or arguments for learning and guard share one informational finding. Missing suppression gives no finding.
+why: |
+  EVPN advertises MAC addresses to peers. NVIDIA’s EVPN examples turn off bridge learning on VXLAN devices, and Cumulus Linux enables ARP suppression by default. BPDU guard helps keep unexpected spanning tree messages from changing forwarding paths.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, EVPN Basic Configuration"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Network-Virtualization/Ethernet-Virtual-Private-Network-EVPN/Basic-Configuration/
+  - title: "NVIDIA Cumulus Linux 5.19, Spanning Tree and Rapid Spanning Tree"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Spanning-Tree-and-Rapid-Spanning-Tree/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Network-Virtualization/Ethernet-Virtual-Private-Network-EVPN/Basic-Configuration/
+  date: 2026-12-11

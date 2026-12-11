@@ -1,1 +1,11 @@
-title: "MLAG bonds should have clag-id configured"
+title: "Bond with member ports and no MLAG identifier"
+checks: |
+  Warns on an `iface` name containing `bond` followed by digits if `bond-slaves` has an argument and `clag-id` does not. It skips names ending in a dot and digits and stanzas with `vlan-id` or `vlan-raw-device`. A standalone bond can trigger this check. The rule does not look for an MLAG peer.
+why: |
+  MLAG peers use a matching bond identifier and LACP partner information to identify links to the same device. Check that the bond actually spans both switches before assigning an ID.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Multi-Chassis Link Aggregation"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/
+  date: 2026-12-11

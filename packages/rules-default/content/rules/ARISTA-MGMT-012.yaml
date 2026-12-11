@@ -1,2 +1,12 @@
-title: "Banner should not reveal system information"
+title: "Potential identifying details in an EOS banner"
+checks: |
+  Warns for each login or MOTD banner containing the word `Arista` or `EOS`, a version label followed by a digit, four dotted groups of one to three digits, or an at sign followed by a dotted name. These patterns can also match harmless text.
+why: |
+  A login banner appears before authentication. Putting platform details or internal addresses there discloses them to anyone who reaches the prompt. The message of the day reaches users after login.
+sources:
+  - title: "Arista EOS, Switch Administration Commands"
+    url: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+  date: 2026-12-11
 topic: banner-disclosure

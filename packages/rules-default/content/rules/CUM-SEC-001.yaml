@@ -1,1 +1,11 @@
-title: "NVUE secret encryption must not be disabled (Cumulus Linux)"
+title: "NVUE secret encryption explicitly disabled"
+checks: |
+  Warns on every `nv set system security encryption db state disabled` command. A later command enabling encryption does not cancel the finding. An omitted setting gives no warning. The rule does not inspect stored secrets or read `startup.yaml`.
+why: |
+  NVUE normally encrypts sensitive values such as BGP passwords and RADIUS secrets in `startup.yaml`. Turning encryption off can expose those credentials to people who can read a saved configuration.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, NVUE CLI"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/NVIDIA-User-Experience-NVUE/NVUE-CLI/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/System-Configuration/NVIDIA-User-Experience-NVUE/NVUE-CLI/
+  date: 2026-12-11

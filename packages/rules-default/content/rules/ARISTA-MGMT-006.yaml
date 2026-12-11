@@ -1,2 +1,14 @@
-title: "Telnet must be disabled"
+title: "Explicitly enabled Telnet management"
+checks: |
+  Checks `management telnet` and its nested sections, including individual VRFs. Within each section the last `shutdown` or `no shutdown` wins. An effective `no shutdown` is an error. A missing section produces no finding.
+why: |
+  Telnet sends login passwords in clear text. Even if only one VRF allows Telnet, someone observing traffic on that path can read those passwords.
+sources:
+  - title: "Arista EOS, Session Management Commands"
+    url: https://www.arista.com/en/um-eos/eos-session-management-commands
+  - title: "RFC 3871, Operational Security Requirements for Large Internet Service Provider (ISP) IP Network Infrastructure, section 2.12.8"
+    url: https://www.rfc-editor.org/rfc/rfc3871
+checked:
+  against: https://www.arista.com/en/um-eos/eos-session-management-commands
+  date: 2026-12-11
 topic: telnet

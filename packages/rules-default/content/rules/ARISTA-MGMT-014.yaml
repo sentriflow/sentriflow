@@ -1,2 +1,14 @@
-title: "EAPI should not serve plain HTTP alongside HTTPS"
+title: "Plain HTTP configured alongside HTTPS for eAPI"
+checks: |
+  The repository version uses the last recognised direct setting for each listener. It reports the final non-local HTTP command when HTTPS is also explicit. A port must be between 1 and 65535. `default protocol http` clears HTTP. `default protocol https` counts as explicit HTTPS, while `no protocol https` and `no transport https` clear that evidence. Certificate and SSL profile settings alone provide no listener evidence.
+
+  In CLI 0.22.1, the rule reports an error when `management api http-commands` includes both a plain HTTP setting and `protocol https` or `transport https`. The rule recognises `protocol http` with an optional port. Loopback-only HTTP is excluded. A `no protocol http` suppresses the result in either order. ARI-API-001 checks the case without explicit HTTPS.
+why: |
+  An HTTPS listener does not protect a client that connects to the plain HTTP port. Check which transport each automation client actually uses before removing HTTP.
+sources:
+  - title: "Arista EOS, Session Management Commands"
+    url: https://www.arista.com/en/um-eos/eos-session-management-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-session-management-commands
+  date: 2026-12-11
 topic: http-management

@@ -1,1 +1,11 @@
-title: "MLAG configuration completeness"
+title: "Missing settings in an MLAG configuration"
+checks: |
+  Reports one error per `mlag configuration` block listing missing command prefixes among `domain-id`, `local-interface`, `peer-address` and `peer-link`. This is a presence check. A `peer-address heartbeat` line also matches the peer address prefix. The rule does not compare the two switches or validate their addresses.
+why: |
+  The switches in a pair use the peer link and its VLAN interface to communicate. The domain identifies the pair, and a reachable peer address lets the switches exchange control messages.
+sources:
+  - title: "Arista EOS, Multi-Chassis Link Aggregation"
+    url: https://www.arista.com/en/um-eos/eos-multi-chassis-link-aggregation
+checked:
+  against: https://www.arista.com/en/um-eos/eos-multi-chassis-link-aggregation
+  date: 2026-12-11

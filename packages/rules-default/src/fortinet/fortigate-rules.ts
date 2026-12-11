@@ -32,11 +32,10 @@ import {
   getTelnetAccessSettings,
   hasHttpManagement,
   isHAEnabled,
-  getHAMode,
   hasAdminTrustedHosts,
   isSuperAdmin,
   getAdminTrustedHosts,
-  isAdminMaintainerEnabled,
+  FORTINET_VENDOR_DEFAULTS,
   hasWeakSnmpCommunity,
   isWeakSslVersion,
   isPfsEnabled,
@@ -249,7 +248,10 @@ const isConfiguredIpv6 = (address: string): boolean => {
 
 // Later scalar commands replace earlier values in a CLI block. An unset HA
 // mode returns to standalone, and unset heartbeat encryption returns to disable.
-const readScalarSetting = (node: ConfigNode, key: 'hostname' | 'mode' | 'encryption' | 'primary' | 'ip6-primary'): string | undefined => {
+const readScalarSetting = (
+  node: ConfigNode,
+  key: string,
+): string | undefined => {
   const children = node.children ?? [];
   for (let index = children.length - 1; index >= 0; index--) {
     const child = children[index];
@@ -263,6 +265,9 @@ const readScalarSetting = (node: ConfigNode, key: 'hostname' | 'mode' | 'encrypt
   }
   return undefined;
 };
+
+const readScalarDefault = (node: ConfigNode, key: string, path: string): string | undefined =>
+  readScalarSetting(node, key) ?? FORTINET_VENDOR_DEFAULTS[path]?.[key];
 
 /**
  * FGT-SYS-003: DNS servers must be configured
@@ -408,7 +413,7 @@ export const PreLoginBannerRequired: IRule = {
     remediation: 'Configure pre-login banner under "config system global" using "set pre-login-banner enable".',
   },
   check: (node: ConfigNode): RuleResult => {
-    const banner = getSetValue(node, 'pre-login-banner');
+    const banner = readScalarSetting(node, 'pre-login-banner');
     if (!isFeatureEnabled(banner)) {
       return {
         passed: false,
@@ -971,7 +976,7 @@ export const HARecommended: IRule = {
     remediation: 'Consider configuring HA (Active-Passive or Active-Active) for production environments.',
   },
   check: judgedByDefaults(['config system ha'], (node: ConfigNode): RuleResult => {
-    const mode = getHAMode(node);
+    const mode = readScalarSetting(node, 'mode');
     if (!mode || equalsIgnoreCase(mode, 'standalone')) {
       return {
         passed: false,
@@ -1188,7 +1193,7 @@ export const SyslogRequired: IRule = {
     remediation: 'Configure syslog server for centralized logging under "config log syslogd setting".',
   },
   check: judgedByDefaults(['config log syslogd setting'], (node: ConfigNode): RuleResult => {
-    const status = getSetValue(node, 'status');
+    const status = readScalarSetting(node, 'status');
     if (!isFeatureEnabled(status)) {
       return {
         passed: false,
@@ -1200,7 +1205,7 @@ export const SyslogRequired: IRule = {
       };
     }
 
-    const server = getSetValue(node, 'server');
+    const server = readScalarSetting(node, 'server');
     if (!server || server === '0.0.0.0') {
       return {
         passed: false,
@@ -1388,6 +1393,33 @@ const effectiveInteger = (node: ConfigNode, key: string, configPath: string): nu
   return value === undefined ? null : parseInteger(value);
 };
 
+/** Apply FortiOS list commands in order, keeping an unset distinct from an explicit empty list. */
+const readListSetting = (node: ConfigNode, key: string, defaults?: readonly string[]): string[] | undefined => {
+  const reset = () => defaults ? new Set(defaults) : undefined;
+  let values = reset();
+  for (const child of node.children) {
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, ...args] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && args.length === 0) values = reset();
+    if (args.length === 0) continue;
+    const items = args.map((arg) => {
+      const value = arg.text.trim().replace(/,$/, '');
+      return key === 'source-interface' ? value : value.toLowerCase();
+    }).filter(Boolean);
+    if (operation === 'set' || operation === 'select') values = new Set(items);
+    if (operation === 'append') {
+      values ??= new Set();
+      for (const item of items) values.add(item);
+    }
+    if (operation === 'unselect') {
+      for (const item of items) values?.delete(item);
+    }
+  }
+  return values && [...values];
+};
+
 /** Management protocols that should not be reachable on an internet-facing interface. */
 const WAN_MANAGEMENT_PROTOCOLS: ReadonlySet<string> = new Set(['https', 'http', 'ssh', 'telnet', 'snmp']);
 
@@ -1465,7 +1497,8 @@ export const AdminMaintainerDisabled: IRule = {
     ],
   },
   check: (node: ConfigNode): RuleResult => {
-    if (!hasSetValue(node, 'admin-maintainer')) {
+    const maintainer = readScalarSetting(node, 'admin-maintainer');
+    if (maintainer === undefined) {
       return fgtResult(
         'FGT-HARD-004',
         node,
@@ -1474,7 +1507,7 @@ export const AdminMaintainerDisabled: IRule = {
         'info'
       );
     }
-    if (isAdminMaintainerEnabled(node)) {
+    if (!equalsIgnoreCase(maintainer, 'disable')) {
       return fgtResult(
         'FGT-HARD-004',
         node,
@@ -1547,7 +1580,7 @@ export const PasswordPolicyEnabled: IRule = {
   },
   check: judgedByDefaults(['config system password-policy'], (node: ConfigNode): RuleResult => {
     const path = 'system password-policy';
-    if (!isFeatureEnabled(effective(node, 'status', path))) {
+    if (!isFeatureEnabled(readScalarDefault(node, 'status', path))) {
       return fgtResult(
         'FGT-MGMT-004',
         node,
@@ -1557,7 +1590,8 @@ export const PasswordPolicyEnabled: IRule = {
       );
     }
 
-    if (getSetValue(node, 'apply-to') === 'ipsec-preshared-key') {
+    const scope = readListSetting(node, 'apply-to', ['admin-password']);
+    if (scope?.length === 1 && equalsIgnoreCase(scope[0] ?? '', 'ipsec-preshared-key')) {
       return fgtResult(
         'FGT-MGMT-004',
         node,
@@ -1568,9 +1602,11 @@ export const PasswordPolicyEnabled: IRule = {
     }
 
     const issues: string[] = [];
-    const minimumLength = effectiveInteger(node, 'minimum-length', path);
-    if (minimumLength !== null && minimumLength < 12) {
-      const note = hasSetValue(node, 'minimum-length') ? '' : ' (FortiOS default)';
+    const minimumLength = parseInteger(readScalarDefault(node, 'minimum-length', path) ?? '');
+    if (minimumLength === null) {
+      issues.push('Minimum password length is not a valid number.');
+    } else if (minimumLength < 12) {
+      const note = readScalarSetting(node, 'minimum-length') !== undefined ? '' : ' (FortiOS default)';
       issues.push(`Minimum password length is ${minimumLength}${note}. Should be at least 12 characters.`);
     }
 
@@ -1581,7 +1617,7 @@ export const PasswordPolicyEnabled: IRule = {
       ['min-non-alphanumeric', 'special character'],
     ];
     for (const [key, label] of classes) {
-      const value = effectiveInteger(node, key, path);
+      const value = parseInteger(readScalarDefault(node, key, path) ?? '');
       if (value === null || value < 1) {
         issues.push(`Password policy should require at least 1 ${label}.`);
       }
@@ -1664,12 +1700,12 @@ export const Admin2FARequired: IRule = {
     const remote: string[] = [];
     for (const admin of admins) {
       const name = getEditEntryName(admin);
-      if (isFeatureEnabled(effective(admin, 'remote-auth', 'system admin'))) {
+      if (isFeatureEnabled(readScalarDefault(admin, 'remote-auth', 'system admin'))) {
         remote.push(name);
         continue;
       }
-      if (isFeatureDisabled(effective(admin, 'two-factor', 'system admin'))) {
-        const role = isSuperAdmin(admin) ? ' (super_admin)' : '';
+      if (isFeatureDisabled(readScalarDefault(admin, 'two-factor', 'system admin'))) {
+        const role = equalsIgnoreCase(readScalarSetting(admin, 'accprofile') ?? '', 'super_admin') ? ' (super_admin)' : '';
         findings.push(
           offenderResult(
             'FGT-MGMT-006',
@@ -1817,9 +1853,9 @@ export const SslProfileStrongProtocol: IRule = {
       if (equalsIgnoreCase(name, 'no-inspection')) continue;
 
       const sections = SSL_INSPECTION_SECTIONS.map((s) => findConfigSection(profile, s)).filter(
-        (s): s is ConfigNode => s !== undefined && !isFeatureDisabled(getSetValue(s, 'status'))
+        (s): s is ConfigNode => s !== undefined && !isFeatureDisabled(readScalarSetting(s, 'status'))
       );
-      const versions = sections.map((s) => getSetValue(s, 'min-allowed-ssl-version'));
+      const versions = sections.map((s) => readScalarSetting(s, 'min-allowed-ssl-version'));
       const weakVersions = [...new Set(versions.filter((v): v is string => isWeakSslVersion(v)))];
       if (weakVersions.length > 0) {
         weak.push(`SSL profile "${name}" allows weak TLS version: ${weakVersions.join(', ')}. Use tls-1.2 or higher.`);
@@ -1830,7 +1866,7 @@ export const SslProfileStrongProtocol: IRule = {
 
     const hint =
       unset.length > 0
-        ? `SSL profile(s) ${unset.map((n) => `"${n}"`).join(', ')} do not set min-allowed-ssl-version; the FortiOS default (tls-1.1 on 7.2-7.6, check "show full-configuration") allows TLS 1.1. Set "min-allowed-ssl-version tls-1.2".`
+        ? `SSL profile(s) ${unset.map((n) => `"${n}"`).join(', ')} have no explicit minimum for one or more inspection protocols. Check "show full-configuration" for the protocol and FortiOS release. Set "min-allowed-ssl-version tls-1.2" where supported.`
         : '';
     if (weak.length > 0) {
       return fgtResult('FGT-SSL-002', node, false, [...weak, ...(hint ? [hint] : [])].join('\n'), 'error');
@@ -1881,11 +1917,11 @@ export const DosPolicyRequired: IRule = {
     const critical: ReadonlySet<string> = new Set(['tcp_syn_flood', 'udp_flood', 'icmp_flood']);
     const findings: RuleResult[] = [];
     for (const policy of policies) {
-      if (isFeatureDisabled(effective(policy, 'status', 'firewall DoS-policy'))) continue;
+      if (isFeatureDisabled(readScalarDefault(policy, 'status', 'firewall DoS-policy'))) continue;
       const policyName = getEditEntryName(policy);
       const section = findConfigSection(policy, 'anomaly');
       const anomalies = section ? getEditEntries(section) : [];
-      const enabled = anomalies.filter((a) => isFeatureEnabled(effective(a, 'status', anomalyPath)));
+      const enabled = anomalies.filter((a) => isFeatureEnabled(readScalarDefault(a, 'status', anomalyPath)));
       if (enabled.length === 0) {
         findings.push(offenderResult('FGT-DOS-001', policy, `DoS policy "${policyName}" has no anomaly detection enabled.`, 'warning'));
         continue;
@@ -1894,7 +1930,7 @@ export const DosPolicyRequired: IRule = {
       for (const anomaly of enabled) {
         const anomalyName = getEditEntryName(anomaly).toLowerCase();
         if (!critical.has(anomalyName)) continue;
-        const action = effective(anomaly, 'action', anomalyPath) ?? 'pass';
+        const action = readScalarDefault(anomaly, 'action', anomalyPath) ?? 'pass';
         if (!equalsIgnoreCase(action, 'block')) {
           issues.push(`DoS policy "${policyName}": ${anomalyName} is set to ${action}. Consider blocking.`);
         }
@@ -2136,22 +2172,22 @@ export const SslVpnStrongSettings: IRule = {
   },
   check: (node: ConfigNode): RuleResult => {
     const path = 'vpn ssl settings';
-    if (isFeatureDisabled(effective(node, 'status', path)) || getSetValues(node, 'source-interface').length === 0) {
+    if (isFeatureDisabled(readScalarDefault(node, 'status', path)) || !readListSetting(node, 'source-interface')?.length) {
       return fgtResult('FGT-VPN-006', node, true, 'SSL VPN is not listening on any interface.', 'info');
     }
 
     const issues: string[] = [];
-    const minProto = getSetValue(node, 'ssl-min-proto-ver');
+    const minProto = readScalarSetting(node, 'ssl-min-proto-ver');
     if (minProto && WEAK_SSL_VPN_VERSIONS.has(minProto.toLowerCase())) {
       issues.push(`SSL VPN minimum protocol version is ${minProto}. Use tls1-2 or higher.`);
     }
 
-    const attempts = effectiveInteger(node, 'login-attempt-limit', path);
+    const attempts = parseInteger(readScalarDefault(node, 'login-attempt-limit', path) ?? '');
     if (attempts === null || attempts === 0 || attempts > 5) {
       issues.push(`SSL VPN login attempt limit is ${attempts === 0 ? '0 (unlimited)' : String(attempts)}. Configure 5 or fewer attempts.`);
     }
 
-    const idle = effectiveInteger(node, 'idle-timeout', path);
+    const idle = parseInteger(readScalarDefault(node, 'idle-timeout', path) ?? '');
     if (idle === 0) {
       issues.push('SSL VPN idle timeout is disabled (0). Configure 300-600 seconds.');
     } else if (idle !== null && idle > 600) {
@@ -2192,8 +2228,8 @@ export const NoWanManagementAccess: IRule = {
   check: (node: ConfigNode): RuleCheckResult => {
     const findings: RuleResult[] = [];
     for (const iface of getEditEntries(node)) {
-      if (!equalsIgnoreCase(effective(iface, 'role', 'system interface') ?? '', 'wan')) continue;
-      const mgmt = getInterfaceAllowAccess(iface).filter((a) => WAN_MANAGEMENT_PROTOCOLS.has(a.toLowerCase()));
+      if (!equalsIgnoreCase(readScalarDefault(iface, 'role', 'system interface') ?? '', 'wan')) continue;
+      const mgmt = (readListSetting(iface, 'allowaccess') ?? []).filter((a) => WAN_MANAGEMENT_PROTOCOLS.has(a.toLowerCase()));
       if (mgmt.length > 0) {
         findings.push(offenderResult('FGT-NET-003', iface, `WAN interface "${getEditEntryName(iface)}" has management protocols enabled: ${mgmt.join(', ')}`, 'error'));
       }
