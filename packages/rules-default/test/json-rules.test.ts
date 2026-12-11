@@ -213,9 +213,11 @@ describe('JSON Rules - JunOS findings point at the offending child', () => {
         }
     }
 }`;
-        const results = failures('JSON-JUNOS-001', config);
-        expect(results).toHaveLength(1);
-        expect(results[0]?.loc).toEqual(at(lineOf(config, 'protocol-version')));
+        for (const input of [config, config.replace('[ v1 v2 ]', '[\n                v2\n                v1\n            ]')]) {
+            const results = failures('JSON-JUNOS-001', input);
+            expect(results).toHaveLength(1);
+            expect(results[0]?.loc).toEqual(at(lineOf(input, 'protocol-version')));
+        }
     });
 
     test('JSON-JUNOS-001 reports the protocol-version line that enables SSHv1 (set)', () => {

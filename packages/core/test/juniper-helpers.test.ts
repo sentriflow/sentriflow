@@ -182,6 +182,23 @@ describe('isSshV2Only', () => {
         }
     });
 
+    test('wrapped protocol lists keep the values between their own brackets', () => {
+        const check = (body: string) =>
+            isSshV2Only(services('system {\n services {\n  ssh {\n' + body + '\n  }\n }\n}'));
+        expect(check('protocol-version [\n v2\n v1\n ];')).toBe(false);
+        expect(check('protocol-version [ v2\n v1 ];')).toBe(false);
+        expect(check('protocol-version [\n v1 v2 ];')).toBe(false);
+        expect(check('protocol-version [\n v2 ];\n ciphers [\n v1 ];')).toBe(true);
+        expect(check('protocol-version [\n v2 ];\n # v1')).toBe(true);
+        expect(check('protocol-version [\n v2 # note\n v1 ];')).toBe(false);
+        expect(check('protocol-version [\n v2 /* note */\n v1 ];')).toBe(false);
+        expect(check('protocol-version [ v2 # v1\n ];')).toBe(true);
+        expect(check('protocol-version\n [\n v1 v2\n ];')).toBe(false);
+        expect(check('protocol-version\n v1;')).toBe(false);
+        expect(check('protocol-version\n v2;')).toBe(true);
+        expect(check('protocol-version [ v2 /*\n v1\n */ ];')).toBe(true);
+    });
+
     test('no SSH service is not "SSH v2 only"', () => {
         expect(isSshV2Only(services('system {\n    services {\n        telnet;\n    }\n}'))).toBe(false);
     });
