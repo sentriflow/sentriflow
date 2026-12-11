@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- VyOS and EdgeOS checks for visible PPPoE passwords (`VYOS-SEC-002`) and dynamic DNS credentials (`VYOS-SEC-003`). Findings point to the password setting and redact its value.
+
 ### Fixed
 
 - CUM-CMD-001 and CUM-CMD-002 now flag reviewed NCLU and NVUE batches that end without a commit, apply or discard command. Configuration exports and snippets alone produce no finding.

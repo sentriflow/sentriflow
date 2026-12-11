@@ -4,6 +4,8 @@ import { describe, test, expect } from 'bun:test';
 import { SchemaAwareParser, VyOSSchema, RuleEngine } from '@sentriflow/core';
 import {
   allVyosRules,
+  VyosPppoePassword,
+  VyosDynamicDnsPassword,
   VyosHostnameRequired,
   VyosNtpRequired,
   VyosSyslogRequired,
@@ -966,7 +968,7 @@ describe('VyOS HA Rules', () => {
 describe('VyOS Rules Export', () => {
   test('should export all VyOS rules', () => {
     expect(allVyosRules.length).toBeGreaterThan(0);
-    expect(allVyosRules.length).toBe(23);
+    expect(allVyosRules.length).toBe(25);
   });
 
   test('should have unique rule IDs', () => {
@@ -983,6 +985,66 @@ describe('VyOS Rules Export', () => {
       expect(rule.metadata.owner).toBeDefined();
       expect(rule.vendor).toBe('vyos');
     }
+  });
+});
+
+describe('VyOS and EdgeOS provider passwords', () => {
+  const findings = (text: string) => new RuleEngine().run(parseVyos(text), allVyosRules)
+    .filter((r) => !r.passed && ['VYOS-SEC-002', 'VYOS-SEC-003'].includes(r.ruleId));
+
+  test('direct checks mask values that resemble password policy commands', () => {
+    for (const [rule, path] of [
+      [VyosPppoePassword, 'interfaces pppoe pppoe0 authentication'],
+      [VyosDynamicDnsPassword, 'service dns dynamic name sample'],
+    ] as const) {
+      for (const value of ['strength-check', 'secure-mode', 'complexity', 'all']) {
+        const [root] = parseVyos(`set ${path} password '${value}'`);
+        if (!root) throw new Error('Expected a provider configuration');
+        expect(rule.check(root, {})).toEqual([
+          expect.objectContaining({ passed: false, nodeId: 'password ****' }),
+        ]);
+      }
+    }
+  });
+
+  test('reports each provider password once at the set line without repeating its value', () => {
+    const rows = [
+      'interfaces ethernet eth0 vif 2 pppoe 0',
+      'interfaces pppoe pppoe0 authentication',
+      'service dns dynamic interface pppoe0 service custom-noip',
+      'service dns dynamic name example',
+    ];
+    const results = findings(rows.map((path) => `set ${path} password 'SampleValue-729'`).join('\n'));
+    expect(results.map((r) => [r.ruleId, r.loc?.startLine])).toEqual([
+      ['VYOS-SEC-002', 0], ['VYOS-SEC-002', 1], ['VYOS-SEC-003', 2], ['VYOS-SEC-003', 3],
+    ]);
+    expect(JSON.stringify(results)).not.toContain('SampleValue');
+  });
+
+  test('reads brace exports and excludes unrelated credentials and redactions', () => {
+    const text = `interfaces {
+    ethernet eth0 {
+        pppoe 0 {
+            password "SampleValue-729"
+        }
+    }
+}
+service {
+    dns {
+        dynamic {
+            interface eth0 {
+                service example {
+                    password "AnotherValue-729"
+                }
+            }
+        }
+    }
+}`;
+    const results = findings(text);
+    expect(results.map((r) => r.loc?.startLine)).toEqual([3, 12]);
+    expect(JSON.stringify(results)).not.toMatch(/SampleValue|AnotherValue/);
+    expect(findings(text.replace('SampleValue-729', '******').replace('AnotherValue-729', ''))).toEqual([]);
+    expect(findings('set interfaces ethernet eth0 description "pppoe 0 password sample"\nset service ssh password sample\nset service dns forwarding password sample')).toEqual([]);
   });
 });
 

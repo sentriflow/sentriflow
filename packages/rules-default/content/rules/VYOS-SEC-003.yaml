@@ -1,0 +1,18 @@
+title: "Dynamic DNS password is visible in the configuration"
+checks: |
+  Warns on each parsed `password` setting with a visible value under `service dns dynamic name <name>` or `service dns dynamic interface <interface> service <provider>`. It reads brace and `set` exports. Empty values and recognised placeholders pass. The password field can also hold an API token. The rule does not inspect key files.
+
+  The passing example shows how to redact a copy before sharing it. The client still needs a valid credential to send authenticated updates.
+why: |
+  A dynamic DNS client tells the provider when an address changes. A reader of the configuration can copy a visible password and may be able to redirect the records that account controls. Limit the account to the required records and replace an exposed credential.
+sources:
+  - title: "VyOS dynamic DNS configuration"
+    url: https://docs.vyos.io/en/rolling/configuration/service/dynamic-dns.html
+  - title: "VyOS 1.3 DNS configuration"
+    url: https://docs.vyos.io/en/1.3/configuration/service/dns.html
+  - title: "MITRE CWE-256"
+    url: https://cwe.mitre.org/data/definitions/256.html
+checked:
+  against: https://docs.vyos.io/en/rolling/configuration/service/dynamic-dns.html
+  date: 2026-12-11
+topic: plaintext-password

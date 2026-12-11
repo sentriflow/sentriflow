@@ -131,7 +131,7 @@ Cisco ASA, Cisco IOS-XR and Dell EMC Networking OS9 are not yet supported. Vendo
 |---------|-------------|
 | [@sentriflow/core](packages/core) | Parsing engine and rule runtime. Zero dependencies. |
 | [@sentriflow/cli](packages/cli) | Command-line interface with JSON/SARIF output. |
-| [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->598<!-- /rule-count --> built-in rules for every supported vendor. Bundled in the CLI and the extension; not published to npm. |
+| [@sentriflow/rules-default](packages/rules-default) | <!-- rule-count:total -->600<!-- /rule-count --> built-in rules for every supported vendor. Bundled in the CLI and the extension; not published to npm. |
 | [sentriflow-vscode](packages/vscode) | VS Code extension for real-time validation. |
 
 ---
