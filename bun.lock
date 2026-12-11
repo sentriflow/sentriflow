@@ -17,7 +17,7 @@
     },
     "packages/cli": {
       "name": "@sentriflow/cli",
-      "version": "0.22.0",
+      "version": "0.22.1",
       "bin": {
         "sentriflow": "dist/index.js",
       },
@@ -33,7 +33,7 @@
     },
     "packages/core": {
       "name": "@sentriflow/core",
-      "version": "0.22.0",
+      "version": "0.22.1",
       "devDependencies": {
         "@types/node": "^20.0.0",
         "bun-types": "latest",
@@ -73,7 +73,7 @@
     },
     "packages/rules-default": {
       "name": "@sentriflow/rules-default",
-      "version": "0.22.0",
+      "version": "0.22.1",
       "dependencies": {
         "@sentriflow/core": "workspace:*",
       },
