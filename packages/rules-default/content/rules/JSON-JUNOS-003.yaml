@@ -4,7 +4,7 @@ checks: |
 
   Without a `message` statement under `system login`, it is a `warning` on the `system` line: "Login banner is not configured". Only `message` counts: an `announcement` alone is reported, although the rule's fix text offers it. The text of the message is not read.
 
-  `login` is read only as a block: `login message "...";` directly under `system` is reported in brace form, and passes in `set` form. A `system login { ... }` written as one line at the top level is treated the same way. In brace form, CLI 0.22.1 skips `protect: system { ... }` and reports a missing banner when `login` has a `protect:` prefix. A `message` marked `inactive:` is not counted.
+  In brace form, `login message "...";` directly under `system` and a top-level `system login { ... }` header can both produce a missing-banner warning. CLI 0.22.1 misses these layouts. The repository version recognises them only when resolving an active `apply-groups` statement. The equivalent `set` form works in both versions. In brace form, CLI 0.22.1 skips `protect: system { ... }` and reports a missing banner when `login` has a `protect:` prefix. A `message` marked `inactive:` is not counted.
 
   CLI 0.22.1 can report a missing banner when only an applied group sets the message. The repository version counts an inherited `system login message`. A group can also supply the entire `system` stanza. In that case the warning points to the stanza in the group.
 why: |

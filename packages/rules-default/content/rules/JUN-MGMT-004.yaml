@@ -1,6 +1,6 @@
 title: "Logins should be authenticated by TACACS+ or RADIUS"
 checks: |
-  Reads the top-level `system` stanza on Juniper Junos. With no `tacplus-server` and no `radius-server`, it is a `warning`. With servers but no `authentication-order`, it is a `warning`, because users are then checked against their local passwords. It is also a `warning` when `authentication-order` lists neither `tacplus` (with TACACS+ servers configured) nor `radius` (with RADIUS servers configured). There is one finding at most per configuration.
+  Reads the top-level `system` stanza on Juniper Junos. With no `tacplus-server` and no `radius-server`, it is a `warning`. With servers but no `authentication-order`, it is a `warning`, because users are then checked against their local passwords. It is also a `warning` when `authentication-order` lists neither `tacplus` (with TACACS+ servers configured) nor `radius` (with RADIUS servers configured). The rule reports at most one finding per `system` stanza it checks.
 
   CLI 0.22.1 does not expand `apply-groups`. The repository version can inherit RADIUS and TACACS+ servers and a single `authentication-order` list. It does not combine competing lists from different sources. If the scan reports partial inheritance, check the order on the device with `show configuration | display inheritance`.
 why: |

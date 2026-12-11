@@ -26,7 +26,7 @@ export interface JunosResolution {
 }
 
 type Entry = { node: ConfigNode; applications: readonly JunosMember[]; source?: JunosMember };
-type Path = readonly { words: readonly string[]; nameIndex: number | undefined }[];
+type Path = readonly { schema: string; words: readonly string[]; nameIndex: number | undefined }[];
 type Kind = 'container' | 'named' | 'singleton' | 'list';
 
 // Keys describe the schema path, never an argument or a guessed token count.
@@ -92,8 +92,55 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
   const declarations = roots.filter((n) => keyword(n) === 'groups');
   const configuration = roots.filter((n) => !['groups', 'protect', 'unprotect'].includes(keyword(n)));
   const hasApplication = (node: ConfigNode): boolean => active(node) &&
-    ((keyword(node) === 'apply-groups' && !emptyJunosValue(node)) || node.children.some(hasApplication));
+    ((keyword(node) === 'apply-groups' && !emptyJunosValue(node)) ||
+      (doc.inputFormat !== 'set' && node.words.some((word, i) =>
+        i > 0 && i + 1 < node.words.length && !word.quoted && word.text === 'apply-groups')) ||
+      node.children.some(hasApplication));
   if (!configuration.some(hasApplication)) return unchanged;
+  // A word in a compact statement can also be part of an unrelated value.
+  // Only a directive at a hierarchy boundary opts the document into merging.
+  let sawApplication = false;
+
+  // A brace statement can write several hierarchy levels on one line.
+  // Split only known containers and named objects. Leave scalar values,
+  // quoted strings and the special server/list layouts to their own readers.
+  const originals = new WeakMap<ConfigNode, ConfigNode>();
+  const physicalNode = (node: ConfigNode) => originals.get(node) ?? node;
+  function expand(entry: Entry, parent: string): Entry {
+    const { node, applications } = entry;
+    const tokens = params(node);
+    if (doc.inputFormat === 'set' || tokens.length < 2 || serverLists.has(parent)) return entry;
+    const collection = parent === 'interfaces' || splitNames.has(parent);
+    const schema = (parent + ' ' + (collection ? '*' : keyword(node))).trim();
+    const kind = kinds.get(schema);
+    if (serverLists.has(schema)) return entry;
+    let width = (kind === 'named' && !collection) || splitNames.has(schema) ? 2 : 1;
+    if (kind !== 'container' && kind !== 'named') {
+      // Recognise a directive at these boundaries without treating the
+      // settings below them as supported or matching words in free text.
+      if (schema === 'logical-systems') width = tokens[2] === 'system' ? 3 : 2;
+      else if (schema === 'system login user') width = 2;
+      else if (schema !== 'system ntp' && schema !== 'system syslog') return entry;
+      const directive = node.words[width + (node.params[0] === 'protect:' ? 1 : 0)];
+      if (directive?.quoted || directive?.text !== 'apply-groups' || tokens.length <= width + 1) return entry;
+    }
+    if (tokens.length <= width) return entry;
+    const offset = node.params[0] === 'protect:' ? 1 : 0;
+    const cut = offset + width;
+    const words = scanParameters(node.id);
+    const head = words[offset];
+    const last = words[cut - 1];
+    const tail = words[cut];
+    if (!head || !last || !tail) return entry;
+    const child = copy(node, node.children, node.id.slice(tail.start));
+    const header = copy(node, [child], node.id.slice(head.start, last.end));
+    // The ids are shorter, but the source spans still address the full line.
+    child.words = node.words.slice(cut);
+    header.words = node.words.slice(offset, cut);
+    originals.set(child, physicalNode(node));
+    originals.set(header, physicalNode(node));
+    return { node: header, applications };
+  }
 
   // Set nodes index their reconstructed id. Recover the physical span from
   // the path, excluding the leading set verb and parent words. Aggregated
@@ -179,7 +226,7 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
     }
     return words.map((word, memberIndex) => ({
       value: word.text,
-      member: { node, memberIndex, line: node.loc.startLine, start: word.start, end: word.end, ...spans?.[memberIndex] },
+      member: { node: physicalNode(node), memberIndex, line: node.loc.startLine, start: word.start, end: word.end, ...spans?.[memberIndex] },
     }));
   }
 
@@ -188,7 +235,7 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
     const words = physicalWords(node);
     const first = words[node.params[0] === 'protect:' ? 1 : 0];
     const last = words.at(-1);
-    return { node, applications, memberIndex: 0, line: node.loc.startLine,
+    return { node: physicalNode(node), applications, memberIndex: 0, line: node.loc.startLine,
       start: first?.start ?? 0, end: last?.end ?? node.id.length };
   }
 
@@ -206,11 +253,10 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
       }));
     }
     const source = origin(entry);
-    const start = physicalWords(entry.node)[index]?.start ?? source.start;
-    return [{
-      node: copy(entry.node, entry.node.children, entry.node.id.slice(address.start)),
-      applications: entry.applications, source: { ...source, start },
-    }];
+    const node = copy(entry.node, entry.node.children, entry.node.id.slice(address.start));
+    node.words = physicalWords(entry.node).slice(index);
+    const start = node.words[0]?.start ?? source.start;
+    return [{ node, applications: entry.applications, source: { ...source, start } }];
   }
 
   // Brace syntax also permits "address secret value" on a single line.
@@ -219,7 +265,7 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
     const { node, applications } = entry;
     const index = node.params[0] === 'protect:' ? 2 : 1;
     const option = scanParameters(node.id)[index];
-    const start = entry.source ? physicalWords(entry.source.node)[index + 1]?.start : physicalWords(node)[index]?.start;
+    const start = (entry.source ? node.words : physicalWords(node))[index]?.start;
     if (!option || start === undefined) return body(entry);
     return [{
       node: copy(node, [], node.id.slice(option.start)), applications,
@@ -320,9 +366,10 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
           const step = path[depth]?.words;
           const next: Entry[] = [];
           const references: Entry[] = [];
-          for (const entry of candidates) {
+          for (const candidate of candidates) {
+            charge(member, 1 + candidate.node.id.length);
+            const entry = step ? expand(candidate, path[depth - 1]?.schema ?? '') : candidate;
             const tokens = params(entry.node);
-            charge(member, 1 + entry.node.id.length);
             if (tokens[0] === 'apply-groups') {
               if (!emptyJunosValue(entry.node)) references.push(entry);
             } else if (tokens[0] === 'apply-groups-except') continue;
@@ -422,6 +469,7 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
     for (const entry of entries) {
       const { node, applications } = entry;
       if (keyword(node) === 'apply-groups-except') continue;
+      if (!applications.length && keyword(node) === 'apply-groups' && !emptyJunosValue(node)) sawApplication = true;
       if (!applications.length && keyword(node) !== 'apply-groups') {
         explicit.push(entry);
         continue;
@@ -430,6 +478,14 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
       const app = applications.at(-1);
       if (keyword(node) === 'apply-groups' && emptyJunosValue(node)) continue;
       if (!app) {
+        if (parent && !kinds.has(parent)) {
+          // The set trie may combine separate application lines into one node.
+          const reason = path[0]?.words[0] === 'logical-systems' ? 'logical-system' : 'unsupported-path';
+          const references = members(node);
+          if (!references.length) issue(node.loc.startLine, reason);
+          for (const { member } of references) issue(member.line, reason);
+          continue;
+        }
         for (const item of project(entry, path, excluded)) applied.push(item);
         continue;
       }
@@ -454,15 +510,16 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
     type Match = { entry: Entry; slot: Slot } | { entry: Entry; pattern: string; schema: string; app: JunosMember };
     const ordered: Match[] = [];
     const collection = parent === 'interfaces' || serverLists.has(parent) || splitNames.has(parent);
-    for (const entry of [...explicit, ...applied]) {
-      const { node, applications } = entry;
-      const app = applications.at(-1);
+    for (const candidate of [...explicit, ...applied]) {
+      const app = candidate.applications.at(-1);
+      if (app) charge(app, candidate.node.params.length + candidate.node.id.length);
+      const entry = expand(candidate, parent);
+      const { node } = entry;
       const tokens = params(node);
       let schema = (parent + ' ' + (collection ? '*' : keyword(node))).trim();
       if (splitNames.has(schema) && tokens.length === 2) schema += ' *';
       const kind = kinds.get(schema);
       if ((kind === 'singleton' || kind === 'list') && emptyJunosValue(node)) continue;
-      if (app) charge(app, tokens.length + node.id.length);
       if (app && (!kind || (kind === 'named' && !collection && tokens.length < 2))) {
         issue(app.line, keyword(node) === 'logical-systems' ? 'logical-system' : 'unsupported-path');
         continue;
@@ -474,7 +531,10 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
         } else ordered.push({ entry, pattern: name, schema, app });
         continue;
       }
-      const key = kind === 'named' ? JSON.stringify(collection ? [keyword(node)] : tokens) : kind ? schema : String(slots.size);
+      // A rule may need the last written local scalar. Keep each explicit
+      // occurrence in file order while the first still shadows group values.
+      const repeated = !app && kind === 'singleton' && slots.has(schema);
+      const key = kind === 'named' ? JSON.stringify(collection ? [keyword(node)] : tokens) : kind && !repeated ? schema : String(slots.size);
       let slot = slots.get(key);
       if (!slot) {
         slot = { schema, kind, concrete: entry, entries: [] };
@@ -524,7 +584,7 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
       const descendants = servers ? serverBody : address ? serverOptions : body;
       const id = servers || address ? keyword(first.node) : undefined;
       const nameIndex = kind === 'named' ? (collection ? 0 : 1) : undefined;
-      const step = { words: id ? [id] : params(first.node), nameIndex };
+      const step = { schema, words: id ? [id] : params(first.node), nameIndex };
       const merged = merge(chosen.flatMap((entry) => children(entry, descendants)), schema, [...path, step], excluded);
       // An unmatched pattern or an unsupported child does not constitute
       // an inherited setting. Preserve explicit empty sections and flags.
@@ -549,6 +609,7 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
     explicitOnly = true;
     resolved = merge(configuration.map(local), '', []);
   }
+  if (!sawApplication) return unchanged;
   const effective = ConfigDocument.from({ roots: resolved,
     vendor: doc.vendor, inputFormat: doc.inputFormat, startLine: doc.startLine });
   const advice = unresolved.length

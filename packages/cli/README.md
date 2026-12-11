@@ -192,7 +192,9 @@ PAN-OS XML exports are not picked up by `-D` unless you list the extension, for 
 
 By default only `error`-level findings exit 1. Use `--fail-on warning` or `--fail-on info` for a stricter threshold, or `--fail-on never` to report findings without exiting 1.
 
-When SentriFlow cannot resolve all Junos configuration groups, it keeps the available findings and exits 2, even with `--fail-on never`. Check the warnings on stderr. To review inherited values, export `show configuration | display inheritance` from the device and scan that output.
+When SentriFlow detects unresolved Junos configuration groups, it keeps the available findings and exits 2, even with `--fail-on never`. Check the warnings on stderr.
+
+In brace syntax, the scanner recognises compact statements only at known hierarchy levels. An `apply-groups` directive embedded in an unsupported one-line path can go unrecognised, with no warning. To review inherited values, export `show configuration | display inheritance` from the device and scan that output.
 
 ## Suppressions
 

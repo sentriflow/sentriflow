@@ -1,4 +1,6 @@
 import { resolveJunosGroups } from '../src/engine/junosInheritance';
+import { inheritedMasks } from '../src/engine/junosRuleView';
+import { SecretIndex } from '../src/engine/secrets/secretIndex';
 import { references } from './junos-inheritance-cases/reference';
 import { scoped } from './junos-inheritance-cases/scoped';
 import { expect, test } from 'bun:test';
@@ -737,3 +739,165 @@ test('mixed list and scalar exceptions exclude all selected groups', () => {
   expect(r.unresolved).toEqual([]);
   expect(paths(r.effective)).toEqual(['system services ssh']);
 });
+
+test('unrelated groups leave explicit compact statements and repeated scalar values in order', () => {
+  const input = [
+    'system { services telnet; services ssh root-login deny; services { ssh port 22; ssh root-login allow; } }',
+    'system ports { console insecure; console log-out-on-disconnect; auxiliary type vt100; auxiliary disable; }',
+    'system { login message "Keep this"; login announcement "Keep that"; internet-options no-source-quench;',
+    '  internet-options tcp-drop-synfin-set; root-authentication ssh-rsa key; root-authentication ssh-ed25519 example; }',
+    'protocols { bgp group ISP preference 200; bgp group ISP hold-time 30; }',
+  ].join('\n');
+  const doc = parse(input + '\ngroups { G { snmp { contact ops; } } } apply-groups G;');
+  const result = resolveJunosGroups(doc);
+  expect(result.unresolved).toEqual([]);
+  expect(paths(result.effective)).toEqual([...paths(parse(input)), 'snmp contact ops']);
+});
+
+test('compact group and local settings merge by their full paths, in either layout', () => {
+  const expected = [
+    'system login message "Site login"', 'system login user local uid 122',
+    'system ports console insecure', 'system ports console log-out-on-disconnect',
+    'system services ssh port 22', 'system services ssh root-login allow',
+  ].sort();
+  for (const input of [
+    'groups { G { system { ports { console log-out-on-disconnect; } services { ssh root-login allow; } login message "Site login"; } } }\n' +
+      'apply-groups G; system { ports { console { insecure; } } services { ssh { port 22; } } login { user local { uid 122; } } }',
+    'groups { G { system { ports { console { log-out-on-disconnect; } } services { ssh { root-login allow; } } login { message "Site login"; } } } }\n' +
+      'apply-groups G; system { ports { console insecure; } services ssh port 22; login user local uid 122; }',
+    'groups { G { system ports console log-out-on-disconnect; system services ssh root-login allow; system login message "Site login"; } }\n' +
+      'system ports { console insecure; apply-groups G; } system { services ssh { port 22; apply-groups G; } login { user local uid 122; apply-groups G; } }',
+    ['groups G system ports console log-out-on-disconnect', 'groups G system services ssh root-login allow',
+      'groups G system login message "Site login"', 'apply-groups G', 'system ports console insecure',
+      'system services ssh port 22', 'system login user local uid 122'].map((s) => 'set ' + s).join('\n'),
+  ]) {
+    const doc = parse(input);
+    const before = JSON.stringify(doc.roots);
+    const r = resolveJunosGroups(doc);
+    expect(r.unresolved).toEqual([]);
+    expect(paths(r.effective).sort()).toEqual(expected);
+    expect(JSON.stringify(doc.roots)).toBe(before);
+  }
+});
+
+test('compact unsupported group fields are withheld and reported at the application, preserving local fields', () => {
+  for (const field of ['ports auxiliary disable', 'root-authentication ssh-rsa key',
+    'internet-options icmpv4-rate-limit packet-rate 100', 'services ssh protocol-version v2']) {
+    for (const input of [
+      'groups { G { system { ' + field + '; } } }\napply-groups G;\nsystem { ports console log-out-on-disconnect; }',
+      'set groups G system ' + field + '\nset apply-groups G\nset system ports console log-out-on-disconnect',
+    ]) {
+      const r = resolveJunosGroups(parse(input, 10));
+      expect(r.unresolved).toEqual([{ line: 11, reason: 'unsupported-path' }]);
+      expect(paths(r.effective)).toEqual(['system ports console log-out-on-disconnect']);
+    }
+  }
+});
+
+test('compact protected settings retain physical word spans and local precedence', () => {
+  const lines = [
+    'groups { G {', '  protect: system services ssh root-login allow;',
+    '  system { protect: login message "Site login"; }', '} }', 'apply-groups G;',
+  ];
+  const doc = parse(lines.join('\n'), 40);
+  const r = resolveJunosGroups(doc);
+  expect(r.unresolved).toEqual([]);
+  const leaves = r.effective.statements().filter((node) => !node.children.length);
+  expect(leaves.map((node) => node.id)).toEqual(['root-login allow', 'message "Site login"']);
+  for (const leaf of leaves) {
+    const source = r.sources.get(leaf)?.[0];
+    if (!source) throw new Error('missing compact origin');
+    expect(doc.statements()).toContain(source.node);
+    expect(source.applications[0]?.line).toBe(44);
+    expect(lines[source.line - 40]?.slice(source.start, source.end)).toBe(leaf.id);
+    expect(leaf.loc.startLine).toBe(source.line);
+  }
+  const local = resolveJunosGroups(parse(lines.join('\n') + '\nsystem { services ssh root-login deny; }'));
+  expect(paths(local.effective).sort()).toEqual(['system login message "Site login"', 'system services ssh root-login deny']);
+});
+
+test('compact application and exclusion directives bind at the written scope', () => {
+  const group = 'groups { G { system services ssh root-login allow; system host-name ignored; } }\n';
+  for (const line of ['system services ssh apply-groups G;', 'system { services ssh apply-groups G; }']) {
+    const r = resolveJunosGroups(parse(group + line, 20));
+    expect(r.unresolved).toEqual([]);
+    expect(paths(r.effective)).toEqual(['system services ssh root-login allow']);
+    const source = r.sources.get(r.effective.statements().at(-1)!)?.[0];
+    const app = source?.applications[0];
+    expect(app?.line).toBe(21);
+    expect(line.slice(app?.start, app?.end)).toBe('G');
+  }
+  const excluded = resolveJunosGroups(parse(group + 'apply-groups G; system services ssh apply-groups-except G;'));
+  expect(excluded.unresolved).toEqual([]);
+  expect(paths(excluded.effective)).not.toContain('system services ssh root-login allow');
+  for (const line of ['system { login message "apply-groups"; }', 'system { host-name apply-groups; }']) {
+    const doc = parse(group + line);
+    expect(resolveJunosGroups(doc).effective).toBe(doc);
+  }
+});
+
+test('protected compact credentials use physical leaves for source spans and masking', () => {
+  const marker = 'Sample' + 'Value_8T3';
+  for (const [path, leaf] of [
+    ['protect: system radius-server 192.0.2.1 secret ', 'secret '],
+    ['system { protect: tacplus-server 192.0.2.1 secret ', 'secret '],
+    ['protect: system root-authentication encrypted-password ', 'encrypted-password '],
+  ] as const) {
+    const line = '  ' + path + marker + ';' + (path.includes('{') ? ' }' : '');
+    const doc = parse('groups { G {\n' + line + '\n} }\napply-groups G;\nsystem { host-name leaf; }', 30);
+    const result = resolveJunosGroups(doc);
+    const n = result.effective.statements().find((node) => node.id === leaf + marker);
+    if (!n) throw new Error('missing credential setting');
+    const source = result.sources.get(n)?.[0];
+    if (!source) throw new Error('missing credential source');
+    expect(result.unresolved).toEqual([]);
+    expect(source.line).toBe(31);
+    expect(line.slice(source.start, source.end)).toBe(n.id);
+    expect(doc.statements()).toContain(source.node);
+    const secrets = SecretIndex.of(doc);
+    expect(secrets.maskedLine(31)).not.toContain(marker);
+    const masks = inheritedMasks(result, secrets);
+    expect(masks.text(n, n.id)).toContain('****');
+    expect(masks.text(result.effective.topLevel()[0]!, marker)).not.toContain(marker);
+  }
+});
+
+test('compact applications at known unsupported boundaries are partial, not free-text matches', () => {
+  const group = 'groups { G { system ntp server 192.0.2.1; } }\n';
+  for (const [reason, scope] of [
+    ['unsupported-path', 'system { ntp apply-groups G; }'],
+    ['unsupported-path', 'system { ntp { apply-groups G; } }'],
+    ['unsupported-path', 'system syslog apply-groups G;'],
+    ['unsupported-path', 'system { login { user foo apply-groups G; } }'],
+    ['unsupported-path', 'protect: system login user "operator" apply-groups G;'],
+    ['unsupported-path', 'system { login { user foo { apply-groups G; } } }'],
+    ['logical-system', 'logical-systems L system apply-groups G;'],
+    ['logical-system', 'logical-systems { L { system { apply-groups G; } } }'],
+  ] as const) {
+    const r = resolveJunosGroups(parse(group + scope + '\nsystem { host-name local; }', 5));
+    expect(r.unresolved).toEqual([{ line: 6, reason }]);
+    expect(paths(r.effective)).toContain('system host-name local');
+    expect(paths(r.effective).join(' ')).not.toContain('192.0.2.1');
+  }
+  for (const scope of [
+    'system { login message apply-groups G; }', 'interfaces { ge-0/0/1 description "apply-groups G"; }',
+    'system { login { user foo full-name "apply-groups G"; } }',
+    'system { login { user apply-groups class guest; } }',
+    'system { login { user foo "apply-groups" G; } }',
+    'system { login { user foo full-name apply-groups G; } }',
+  ]) {
+    const doc = parse(group + scope);
+    const r = resolveJunosGroups(doc);
+    expect(r.effective).toBe(doc);
+    expect(r.unresolved).toEqual([]);
+  }
+});
+
+for (const scope of ['routing-instances', 'system login user abc', 'logical-systems L system']) {
+  test('unsupported set applications retain every physical line at ' + scope, () => {
+    const text = ['A', '[ B C ]'].map((value) => 'set ' + scope + ' apply-groups ' + value).join('\n');
+    const r = resolveJunosGroups(parse(text, 20));
+    const reason = scope.startsWith('logical-systems') ? 'logical-system' : 'unsupported-path';
+    expect(r.unresolved).toEqual([{ line: 20, reason }, { line: 21, reason }]);
+  });
+}
