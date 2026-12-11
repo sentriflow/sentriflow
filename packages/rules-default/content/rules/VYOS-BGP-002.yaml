@@ -1,1 +1,15 @@
-title: "BGP neighbors should have description"
+title: "BGP neighbour missing a description"
+checks: |
+  Checks the first direct `bgp` section under top-level `protocols` or `vrf name <name> protocols`. Each direct neighbour without a child beginning with `description` gets an informational finding. The rule does not assess the text or look up peer group descriptions.
+
+  This follows the VyOS 1.4 layout. It does not descend through the local AS number in the VyOS 1.3 layout.
+why: |
+  A BGP session can identify its peer by an address or interface. Adding the operator or circuit to the description helps distinguish similar sessions before a maintenance change.
+sources:
+  - title: "VyOS 1.4 BGP"
+    url: https://docs.vyos.io/en/1.4/configuration/protocols/bgp.html
+  - title: "VyOS 1.3 BGP"
+    url: https://docs.vyos.io/en/1.3/configuration/protocols/bgp.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/protocols/bgp.html
+  date: 2026-12-11

@@ -1,1 +1,15 @@
-title: "Stateful firewall should be enabled (established/related)"
+title: "Legacy firewall has no state policy or state match"
+checks: |
+  Checks direct `name` rulesets under top-level `firewall` in the VyOS 1.3 layout. A direct `state-policy` section or a direct child containing `state` under any `rule` entry satisfies the check for the whole firewall. Even a description can match. It does not require `established` or `related` to be enabled.
+
+  Otherwise it gives one informational finding on `firewall` if it found any such rulesets. It skips `ipv6-name` and does not inspect the newer `ipv4`, `ipv6` or `global-options` layouts.
+why: |
+  State matching lets a firewall distinguish traffic belonging to an established connection from a new request. Review the policy for return traffic and related connections before changing a default action.
+sources:
+  - title: "VyOS 1.3 Firewall"
+    url: https://docs.vyos.io/en/1.3/configuration/firewall/index.html
+  - title: "VyOS 1.4 Global firewall options"
+    url: https://docs.vyos.io/en/1.4/configuration/firewall/global-options.html
+checked:
+  against: https://docs.vyos.io/en/1.3/configuration/firewall/index.html
+  date: 2026-12-11

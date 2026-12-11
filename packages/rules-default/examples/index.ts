@@ -4167,6 +4167,58 @@ end
     }
 }`,
     },
+    'VYOS-BGP-001': {
+        vendor: 'vyos',
+        fail: `set protocols bgp system-as '64512'`,
+        pass: `set protocols bgp system-as '64512'
+set protocols bgp parameters router-id '192.0.2.1'`,
+    },
+    'VYOS-FW-003': {
+        vendor: 'vyos',
+        fail: `set firewall name WAN-IN default-action 'drop'
+set firewall name WAN-IN rule 10 action 'accept'
+set firewall name WAN-IN rule 10 protocol 'tcp'`,
+        pass: `set firewall name WAN-IN default-action 'drop'
+set firewall name WAN-IN rule 10 action 'accept'
+set firewall name WAN-IN rule 10 state established 'enable'
+set firewall name WAN-IN rule 10 state related 'enable'`,
+    },
+    'VYOS-SEC-001': {
+        vendor: 'vyos',
+        fail: `set system login user operator authentication plaintext-password 'Example-Lab-729'`,
+        pass: `set system login user operator authentication encrypted-password '$6$example$REDACTED'`,
+    },
+    'VYOS-SVC-001': {
+        vendor: 'vyos',
+        fail: `set service dns forwarding listen-address '192.0.2.1'`,
+        pass: `set service ssh port '22'`,
+    },
+    'VYOS-SVC-003': {
+        vendor: 'vyos',
+        fail: `set service ssh port '22'`,
+        pass: `set service ssh port '2222'`,
+    },
+    'VYOS-SYS-001': {
+        vendor: 'vyos',
+        fail: `set system domain-name 'example.net'`,
+        pass: `set system host-name 'edge-01'`,
+    },
+    'VYOS-SYS-002': {
+        vendor: 'vyos',
+        fail: `set system host-name 'edge-01'`,
+        pass: `set system host-name 'edge-01'
+set service ntp server '192.0.2.123'`,
+    },
+    'VYOS-SYS-003': {
+        vendor: 'vyos',
+        fail: `set system host-name 'edge-01'`,
+        pass: `set system syslog host 192.0.2.20 facility all level 'notice'`,
+    },
+    'VYOS-SYS-005': {
+        vendor: 'vyos',
+        fail: `set system host-name 'edge-01'`,
+        pass: `set system name-server '192.0.2.53'`,
+    },
     'VYOS-SEC-002': {
         vendor: 'vyos',
         fail: `set interfaces pppoe pppoe0 authentication password 'Example-Pppoe-729'`,

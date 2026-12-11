@@ -1,1 +1,11 @@
-title: "NAT rules should have outbound-interface specified"
+title: "Source NAT rule missing an outbound interface"
+checks: |
+  Reads the first `source` section under each top-level `nat` section. Each direct `rule` entry without a child beginning with `outbound-interface` gets a warning, even if the rule has `exclude`. The check does not validate the interface or cover destination NAT.
+why: |
+  An outbound interface limits where a source NAT rule applies. When a router has several exits, check which traffic should use each translation and which links should preserve the original source address.
+sources:
+  - title: "VyOS 1.4 NAT44"
+    url: https://docs.vyos.io/en/1.4/configuration/nat/nat44.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/nat/nat44.html
+  date: 2026-12-11

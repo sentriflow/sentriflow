@@ -1,2 +1,12 @@
-title: "Physical interfaces should have descriptions"
+title: "Ethernet interface missing a description"
+checks: |
+  Checks direct entries beginning with `ethernet eth` under a top-level `interfaces` section. Each one without a direct child beginning with `description` gets a warning. A standalone `disable` skips that interface. Member ports still count, and the rule does not assess the description text.
+why: |
+  VyOS lets operators attach a readable label to an Ethernet connection. Naming the far end or circuit can help identify the right port during maintenance.
+sources:
+  - title: "VyOS 1.4 Ethernet"
+    url: https://docs.vyos.io/en/1.4/configuration/interfaces/ethernet.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/interfaces/ethernet.html
+  date: 2026-12-11
 topic: interface-description

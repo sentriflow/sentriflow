@@ -1,1 +1,13 @@
-title: "Users must have authentication configured"
+title: "Local user without a stored password or public key"
+checks: |
+  Reads the first `login` entry under each top-level `system` section. For each direct `user` entry it checks the first `authentication` section. A nonempty `encrypted-password` value or a `public-keys` entry suffices. It does not verify the hash or key material.
+
+  Each user without either setting gets an error, including a user with only a `plaintext-password`. Missing login and user sections give no finding.
+why: |
+  VyOS accepts a password hash or an SSH public key for a local user and converts a plaintext password to a hash. Check the saved configuration and confirm that the intended login method works before closing your session.
+sources:
+  - title: "VyOS 1.4 Login and user management"
+    url: https://docs.vyos.io/en/1.4/configuration/system/login.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/system/login.html
+  date: 2026-12-11

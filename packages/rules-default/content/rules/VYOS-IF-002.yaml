@@ -1,3 +1,17 @@
-title: "Interfaces should have explicit addresses or DHCP"
+title: "Ethernet interface without an address setting"
 checks: |
-  Reads each `ethernet` interface under `interfaces` and reports, as an `info` finding on the interface line, one with no `address`. Not judged: disabled interfaces, interfaces with a `vif` or `vif-s` sub-interface, and ports that belong to another interface, which carry no address of their own (a bond or bridge member listed under `member`, an EdgeOS `switch-port` member, or a port with `bond-group` or `bridge-group`). A member port is still judged for a description by `VYOS-IF-001`.
+  Checks direct entries beginning with `ethernet eth` under top-level `interfaces`. It reports an informational finding on each eligible entry without a child beginning with `address`. A DHCP setting counts. The rule does not validate the address.
+
+  It skips a port with a standalone `disable`, a `vif` or `vif-s` subinterface, or a `bond-group` or `bridge-group` setting. It also skips ports listed as `interface <name>` under any `member` or `switch-port` within the same interfaces section.
+why: |
+  A routed Ethernet port can take an address from DHCP or use a configured address. On a bridge, bond or tagged link, the address may belong to another interface. Check where the router should handle IP traffic.
+sources:
+  - title: "VyOS 1.4 Ethernet"
+    url: https://docs.vyos.io/en/1.4/configuration/interfaces/ethernet.html
+  - title: "VyOS 1.4 Link aggregation"
+    url: https://docs.vyos.io/en/1.4/configuration/interfaces/bonding.html
+  - title: "VyOS 1.4 Bridge"
+    url: https://docs.vyos.io/en/1.4/configuration/interfaces/bridge.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/interfaces/ethernet.html
+  date: 2026-12-11

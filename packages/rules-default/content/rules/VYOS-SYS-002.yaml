@@ -1,1 +1,15 @@
-title: "System must have NTP configured"
+title: "NTP configuration or server missing"
+checks: |
+  Checks each top-level `system` section. It looks for `system ntp` first, then `ntp` under the first top-level `service` section. The first layout appears in VyOS 1.3 and the second in 1.4. If both exist, the system setting takes precedence.
+
+  The rule warns on the system section if it finds neither setting or on the selected NTP section if no direct child starts with `server`. It does not validate the server address. Without a `system` section it gives no finding.
+why: |
+  VyOS 1.3 and 1.4 both document default NTP servers. The rule checks the supplied configuration and cannot tell whether the clock is in sync. Check that the router can reach the configured sources before relying on timestamps to compare events across devices.
+sources:
+  - title: "VyOS 1.4 NTP"
+    url: https://docs.vyos.io/en/1.4/configuration/service/ntp.html
+  - title: "VyOS 1.3 NTP"
+    url: https://docs.vyos.io/en/1.3/configuration/system/ntp.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/service/ntp.html
+  date: 2026-12-11

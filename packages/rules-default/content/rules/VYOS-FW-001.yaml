@@ -1,1 +1,19 @@
-title: "Firewall rulesets should not use default-action accept"
+title: "Custom firewall chain accepts unmatched traffic"
+checks: |
+  Checks named rulesets under top-level `firewall`. It recognises `name` and `ipv6-name` in the VyOS 1.3 layout, `ipv4 name` and `ipv6 name` in 1.4, and `bridge name` in the rolling release. It skips base chains.
+
+  For each ruleset the rule reads the last direct `default-action` line with a single value. Only `accept` gives a warning, on that line. An omitted default action gives no finding.
+why: |
+  The default action determines what happens when a packet reaches the end of a chain. An accepting fallback can admit traffic outside the explicit allow rules. Check the chain’s purpose and how packets enter it.
+sources:
+  - title: "VyOS 1.4 IPv4 firewall"
+    url: https://docs.vyos.io/en/1.4/configuration/firewall/ipv4.html
+  - title: "VyOS 1.4 IPv6 firewall"
+    url: https://docs.vyos.io/en/1.4/configuration/firewall/ipv6.html
+  - title: "VyOS 1.3 Firewall"
+    url: https://docs.vyos.io/en/1.3/configuration/firewall/index.html
+  - title: "VyOS rolling Bridge firewall"
+    url: https://docs.vyos.io/en/rolling/configuration/firewall/bridge.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/firewall/ipv4.html
+  date: 2026-12-11
