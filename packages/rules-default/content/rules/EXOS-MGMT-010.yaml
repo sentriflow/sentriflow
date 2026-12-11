@@ -1,2 +1,12 @@
-title: "A pre-login banner should be configured"
+title: "Configure a banner before the login prompt"
+checks: |
+  Looks for `configure banner` without `after-login`. A bare command counts. If only after-login banners appear, the first gets a `warning`. With no banner command, the warning points to the first command. The rule does not read the banner text or require acknowledgement or persistence.
+why: |
+  An operator can show access conditions before anyone enters credentials. A welcome message shown after login comes too late for that purpose. Extreme also lets administrators clear the text at the prompt, so the command alone cannot establish what a user sees.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure banner"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-DA4A4CFD-114E-4E0A-A59E-56914F2112DC.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-DA4A4CFD-114E-4E0A-A59E-56914F2112DC.shtml
+  date: 2026-12-11
 topic: login-banner

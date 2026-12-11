@@ -1,1 +1,15 @@
-title: "DoS protection should be enabled"
+title: "Enable DoS protection outside simulation mode"
+checks: |
+  Checks the last standalone `enable dos-protect` or `disable dos-protect` line, with or without `simulated`. A disable or simulated mode receives a `warning` on its line. When there is no matching line, the rule warns at the first command. It does not inspect traffic thresholds or active filters.
+why: |
+  Excess traffic directed to the switch can occupy its CPU and interfere with ordinary management tasks. Simulation lets an operator observe normal traffic while choosing thresholds. Extreme says this mode creates no access control lists to block traffic.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, Denial of Service Protection"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-34C3F739-F6E7-4A8D-98DC-A89F62EDE249.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable dos-protect simulated"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-BC115521-91FC-4475-B38A-E98A3013FE22.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable dos-protect"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-543E2899-A535-4D1C-97B9-A68B97026BED.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-34C3F739-F6E7-4A8D-98DC-A89F62EDE249.shtml
+  date: 2026-12-11

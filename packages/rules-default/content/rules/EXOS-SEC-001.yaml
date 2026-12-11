@@ -1,1 +1,15 @@
-title: "SSH2 should be enabled"
+title: "Enable SSH2 for remote management"
+checks: |
+  Reads the last line beginning with `enable ssh2` or `disable ssh2`, including commands with options. A disable gets a `warning` on that line. With neither command the warning points to the first command. The check does not inspect host keys, access profiles or the virtual routers on which the service listens.
+why: |
+  SSH2 encrypts the management session between the operator and the switch. Extreme documents the server as disabled by default and describes a separate step to prepare an authentication key before accepting connections.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, Using Secure Shell 2"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-D3B750BC-CFBC-4CB2-9376-9F62F7464219.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable ssh2"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-A95389C2-0631-4B31-AF1D-F95BDD2A5305.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, Enabling SSH2 for Inbound Switch Access"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-533D14E4-4D9C-4E2C-8AC9-06D8AD73C60E.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-D3B750BC-CFBC-4CB2-9376-9F62F7464219.shtml
+  date: 2026-12-11

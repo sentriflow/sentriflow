@@ -1,1 +1,17 @@
-title: "SNTP must be configured for time synchronization"
+title: "Configure an SNTP or NTP time server"
+checks: |
+  Looks for `configure sntp-client primary` or `secondary` followed by a host, with or without the word `server` before it. A `configure ntp server add` command with a host also counts. Without either form the first command gets a `warning`. An update interval alone or an NTP peer does not count. EXOS-SYS-003 checks whether a client is enabled.
+why: |
+  Clocks on different switches can drift apart. Synchronising them gives operators a common time reference when comparing events across devices. Extreme also documents SNTP broadcast updates, so a switch listening for broadcasts may have a time source even if this rule finds no server.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, Using the Simple Network Time Protocol"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-54546F68-6E75-40C9-BE6B-AD5592A8B4F3.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, Using the Network Time Protocol"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-432DDCB2-E422-42D0-95E1-340E32448235.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure sntp-client"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-0A782B7E-4EFF-457D-BA8B-D383A67AFBB7.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure ntp server/peer add"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-4A364EEC-AE84-4DCD-8801-A689C7555DF9.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-54546F68-6E75-40C9-BE6B-AD5592A8B4F3.shtml
+  date: 2026-12-11

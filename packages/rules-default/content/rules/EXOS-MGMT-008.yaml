@@ -1,2 +1,18 @@
-title: "SNMPv1/v2c access should be disabled"
+title: "Disable SNMPv1 and SNMPv2c access explicitly"
+checks: |
+  Reads the last `enable snmp access` or `disable snmp access` command, either bare or followed only by `snmp-v1v2c`. Enabling access gives an `error` on that line. Disabling it passes. With neither, the rule gives an `info` finding on the first command. A command limited to `snmpv3` leaves this decision unchanged.
+why: |
+  Older community-based SNMP versions give limited protection to management traffic. SNMPv3 can authenticate and encrypt messages. Extreme’s 32.7.1 reference lists SNMP access as disabled by default and lets an operator control the older versions separately. Verify the release and initial setup before treating an omitted setting as evidence of exposure.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable snmp access"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-4A02C621-A5D3-47BE-823D-F927658AB544.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, disable snmp access"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-65FEE47E-A342-46F6-8002-9F511FFDE614.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, SNMPv3 Security"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-29E22DAF-7B76-4DF6-83EE-A6CB28518BBC.shtml
+  - title: "RFC 3410, the Internet-standard management framework"
+    url: https://www.rfc-editor.org/rfc/rfc3410
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-4A02C621-A5D3-47BE-823D-F927658AB544.shtml
+  date: 2026-12-11
 topic: snmpv3

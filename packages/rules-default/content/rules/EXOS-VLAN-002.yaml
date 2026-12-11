@@ -1,3 +1,20 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
+title: "Assign a tag to a named VLAN when needed"
+checks: |
+  Checks each `create vlan` line for a numeric `tag`. A matching `configure [vlan] <name> tag <number>` elsewhere in the file also counts. The rule compares names without surrounding quotes or case differences. A missing tag gives a `warning` on the create line. The rule exempts the Default VLAN but reads only the part before a hyphen for this exemption. A VLAN named `Default-Lab` can therefore pass without a tag.
 
-title: "Created VLANs should have a tag assigned"
+  The tag search includes descriptions. For example, `description "tag 20"` can count as a tag. The check does not validate the tag range or examine member ports. It also expects the `tag` keyword when a VLAN is created from a list of IDs, so review those findings against the original command.
+why: |
+  An 802.1Q tag tells receiving equipment which VLAN a frame belongs to. Extreme requires the VLAN to have a tag when a member port uses tagged traffic. A new named VLAN can legitimately start without a tag, so check the intended port configuration before assigning one.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure vlan tag"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-95823723-90A6-4D81-8EBE-E7A4764D2A4A.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, create vlan"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-A21F22AC-0A99-4D60-AB09-D7246A3B3FD8.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, Tagged VLANs"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-A67CBB6D-7701-4059-AB17-0506A8C035A0.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, VLAN ID and VLAN ID List Specification"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-0EE96801-7319-4DFC-959D-F58FAFDF8160.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-95823723-90A6-4D81-8EBE-E7A4764D2A4A.shtml
+  date: 2026-12-11
+knownIssue: "The rule can warn on create vlan with a VLAN ID list because that syntax supplies numbers without a tag keyword."

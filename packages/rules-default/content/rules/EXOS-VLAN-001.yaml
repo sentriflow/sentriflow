@@ -1,1 +1,14 @@
-title: "VLANs should have meaningful names"
+title: "Give VLANs descriptive names"
+checks: |
+  Checks each `create vlan` command. A missing name, `vlan`, `default`, `temp`, `test`, `new` or `vlan` followed only by digits gets an `info` finding on that line. The comparison ignores case and accepts a leading quote. The rule reads only the initial letters, digits and underscores, so it can flag a longer name such as `test-lab`. Passing does not prove a name is meaningful.
+why: |
+  VLAN names have local significance. Using a consistent name for the same purpose across switches helps operators compare configurations without relying on a number alone. Extreme permits hyphens in names, so review a flagged name in full.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, VLAN Names"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-40E8B175-0E9B-49C8-911A-4ACA8B61A954.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, create vlan"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-A21F22AC-0A99-4D60-AB09-D7246A3B3FD8.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-40E8B175-0E9B-49C8-911A-4ACA8B61A954.shtml
+  date: 2026-12-11
+knownIssue: "The name check stops at a hyphen. A valid name such as test-lab can be reported as test."

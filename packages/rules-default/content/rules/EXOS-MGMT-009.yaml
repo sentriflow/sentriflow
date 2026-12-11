@@ -1,2 +1,17 @@
-title: "Accounts should lock out after failed logins"
+title: "Configure account lockout after failed logins"
+checks: |
+  Reads `configure account <name> password-policy lockout-on-login-failures on` or `off`, including `all` in place of the name. Each line with `off` gets a `warning`, even if a later line turns lockout on. With no recognised setting it warns on the first command. One `on` setting and no `off` lines pass, without checking every account or the lockout duration.
+
+  The rule looks for the word `off` anywhere on a matching line. Check which account the command names before changing its policy.
+why: |
+  Ending a session after repeated failures still lets someone open another session and continue guessing. Account lockout restricts further attempts against that account. Extreme documents how to turn it on for an individual account or for current and future users together.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure account password-policy lockout-on-login-failures"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-6E386317-A61E-456A-B1B5-EB4A2A86F83E.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, create account"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-E9C44036-2A63-41B5-B644-16CE1636B549.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-6E386317-A61E-456A-B1B5-EB4A2A86F83E.shtml
+  date: 2026-12-11
 topic: login-lockout
+knownIssue: "An account name such as help-off can trigger a warning even when its lockout setting is on."

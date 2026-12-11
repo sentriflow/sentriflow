@@ -1,1 +1,17 @@
-title: "SFlow should be enabled with a collector"
+title: "Enable sFlow and configure a collector"
+checks: |
+  Checks the last standalone `enable sflow` or `disable sflow` command. A disable gets an `info` finding on its line. If neither appears, the finding points to the first command. With sFlow enabled, the rule looks for a line beginning with `configure sflow collector` followed by a value. A missing collector is reported at the enable command. Port sampling, the local agent and later collector removals are not checked.
+why: |
+  The switch samples packets and sends data to a collector for analysis. Extreme’s setup also includes configuring the agent and choosing the ports to sample. A global enable and a collector address alone cannot confirm that any particular port contributes samples.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, Configuring sFlow"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-C22DF001-16D7-4B6D-8044-DB4ECAAEDC85.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, Using sFlow"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-B01E96DB-4365-42AA-8E3F-29DB1E1A38F4.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure sflow collector ipaddress"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-638FEF66-32A1-4949-A662-D47A64CE371F.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable sflow"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-BEA2567D-6930-40A7-83A4-8AB9BB4592B2.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-C22DF001-16D7-4B6D-8044-DB4ECAAEDC85.shtml
+  date: 2026-12-11

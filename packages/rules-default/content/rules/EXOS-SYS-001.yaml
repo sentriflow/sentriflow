@@ -1,1 +1,11 @@
-title: "SNMP sysname must be configured"
+title: "Set an SNMP system name for the switch"
+checks: |
+  Checks for `configure snmp sysname <name>` anywhere in the EXOS configuration. If no command supplies a value, the first command gets a `warning`. The last matching line counts. The rule does not check whether the name is unique or follows a naming convention.
+why: |
+  Extreme uses the model name until you assign a system name. The name appears in the command prompt. Giving each switch a distinct name helps an operator tell two switches of the same model apart before making a change.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure snmp sysName"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-E8A83D32-B2A1-4F0A-9DC1-1AA01F3DF87C.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-E8A83D32-B2A1-4F0A-9DC1-1AA01F3DF87C.shtml
+  date: 2026-12-11

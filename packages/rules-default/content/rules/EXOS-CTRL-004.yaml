@@ -1,1 +1,17 @@
-title: "MAC locking must be enabled globally and on ports"
+title: "Configure MAC locking globally and on ports together"
+checks: |
+  Compares the last standalone `enable mac-locking` or `disable mac-locking` command with all `enable mac-locking ports <ports>` lines. A port enable without a global enable gets an `info` finding on each such line. A global enable with no port enable gets one finding at the global command. Both present or both absent pass. Later port disables are not reconciled.
+why: |
+  MAC locking associates permitted device addresses with particular ports. Extreme requires both the switch-wide setting and the port setting before enforcement takes effect. Check the actual bindings as well as the two enable commands.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable mac-locking"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-D1805E19-A7DF-4B4D-BC3C-669E7E966AF8.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable mac-locking ports"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-DB37BB18-F924-4BF3-9B67-CB2FBE2FA996.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, MAC Locking"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-CE0C0A42-9D3A-4869-904F-A1455C09B287.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, disable mac-locking ports"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-0688C802-C13B-46B0-AF5A-3B0AEC62F181.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-D1805E19-A7DF-4B4D-BC3C-669E7E966AF8.shtml
+  date: 2026-12-11

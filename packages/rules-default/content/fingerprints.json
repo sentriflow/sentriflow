@@ -711,6 +711,150 @@
     "source": "42d54b75ee2dff5e748c13a6c4235f35b74036814c51e93479d2cabdd0f9cea0",
     "behaviour": "0bdb702bfbcd7e5b980ccb881edd2b57a53a8072000460b85f9f17b6ba5989fd"
   },
+  "EXOS-BGP-001": {
+    "source": "ca98f7e44f4b97e8b157b1a99f84f1f17ac8fc42192b8ccbcc77c20cfaa525dd",
+    "behaviour": "2079152d13e89035a90f5a8652ed6de106512fe1ba985132700719e465d56546"
+  },
+  "EXOS-BGP-002": {
+    "source": "a1898bfea23089981f7f3c3de42bd818ca0acc0304c4a35da410a20f5067b65e",
+    "behaviour": "31c45a868e15c7660da9fa39af02e48219e9e4d3fba64c0b7ab1f75e539c3d29"
+  },
+  "EXOS-BGP-003": {
+    "source": "04bee22ad3978634a9a9bb998d8269954ee891224296438a7af9cc5cdebe0a17",
+    "behaviour": "bd7eb8bbfd16ca81844e5e782c47e9159584201c464a9aaa12b0861ff16b493b"
+  },
+  "EXOS-BGP-004": {
+    "source": "b38caf6eaf5722361c2cc585181b44087f48e1d28980c1a50106c17ff84ee5e3",
+    "behaviour": "e2a4fb3037604634e5ceafeddb811f3c680bd704f2d70294102cb8f180936556"
+  },
+  "EXOS-BGP-005": {
+    "source": "46fe9805df300026316cb21316a31f0b536a87be374dcf371ec2b32fc3050e63",
+    "behaviour": "c6295e7b84d47d3ccddce57625fb02df0e7fb5e262af968138f26b9f374dab18"
+  },
+  "EXOS-CTRL-001": {
+    "source": "b2131e6ef3c314b3b9cf716ab2bfa566df4a056fcb1f0b4e6bb379b2dc1d5c89",
+    "behaviour": "8fa7828b46bf957b1e7ba7a84d97b6ef98e68fdd9cefdea77ec406a7aa6d2a5d"
+  },
+  "EXOS-CTRL-003": {
+    "source": "724b5e87401c580f636388780b8ff8e9b249bfb822746af665a8a79a0eede4c6",
+    "behaviour": "4bdf8e6c44e9b1b24d687453aee5b9b0163dc6efde1b51c9877d1697e53b2233"
+  },
+  "EXOS-CTRL-004": {
+    "source": "5d0b32622cad027b8101d33ed028a28aa1394c1f46e49fe4120b777f5a09effc",
+    "behaviour": "f4d112c05de9fda3d44662b603a6babd61459c5b329b24ad14c8de86b716f6fa"
+  },
+  "EXOS-DATA-002": {
+    "source": "d5db095231b3ff6aae6b2462df9e2f16120a823638e4e3c582801e3af1216d8c",
+    "behaviour": "a1211fbc76ccfe99a4d50815b113756cc60550de08c277573dc06f25acb70fff"
+  },
+  "EXOS-DATA-003": {
+    "source": "03eaa17a54493ce15422167841a4d73f2ae701f6ea70fe1e856a0ddc7daf43a6",
+    "behaviour": "5c508813c646aa59af38507301b2626e6d986ce46f185e01ecd2564eefae6f96"
+  },
+  "EXOS-DATA-004": {
+    "source": "464f54b664a58527ad157c558a6456c6cfddf7515548a70025266b0a80d54040",
+    "behaviour": "7dbc7b2823edfdff173e449e3a60a70d863d9ca450a1b45866f0c5c13249cf8e"
+  },
+  "EXOS-DATA-005": {
+    "source": "775643434e2527742770e03b2a9c2654577fc8d51f68f027a05a7e44ecaacc2e",
+    "behaviour": "8e0d05cd64b18179a5b86376945b6f57699017f5e369f91dc23f64858e6e7ce3"
+  },
+  "EXOS-EAPS-001": {
+    "source": "5612ce0be9560c314041ca5fd708a07f57c1d64ac88aea5d0bf4ee90714a38bb",
+    "behaviour": "68a6b6ac8670ab6fd724024cdb9a469036457ecc8c41c7558de18e46ebe7b390"
+  },
+  "EXOS-LAG-001": {
+    "source": "cdcf0efb339bb836b4a9b0b7bbccc88ac9231d217e88a7a1e0702087a7c53f1f",
+    "behaviour": "488837e2eefe31124bd2b3211868bed48f7d79ca058f6032b180595a23f6e37b"
+  },
+  "EXOS-MGMT-004": {
+    "source": "efe9b91d2d5c7dac420d4b1e1d534f635836733fb9735c9e842cade7e8d95564",
+    "behaviour": "8374f86a012d066605982e02a1b41c7e495f6bce2a51f6b6bf423b939f4b002b"
+  },
+  "EXOS-MGMT-007": {
+    "source": "10a5fae3e4ef8abf085d63f88eaa8359e50cf4e125b406b0d1412d79791dbc6c",
+    "behaviour": "b450d0fa5a511377463cf0c38fcbf2fe94f4d7e8497b5ef9bf6bddc4166372f6"
+  },
+  "EXOS-MGMT-008": {
+    "source": "25f1c92db94f36d45ad164ff01dea6893841f9505d2e3b8f7a27f83d5f634ad7",
+    "behaviour": "879b09570f5704ba1151c72e9482559d1b38a02cb7178c853c3deaa0fc110cea"
+  },
+  "EXOS-MGMT-009": {
+    "source": "4c3a883f08b9ceb747699bd09158234ecd590371453831cefe5db2c3e768719e",
+    "behaviour": "7d3dd87d9aee51be6642d2a10a6e7a6787e28a5fc102f758c5083762e85d85af"
+  },
+  "EXOS-MGMT-010": {
+    "source": "7faa8972c5c98d2a710889c28eda807cb2771147d4006b133594e23c3c20eb60",
+    "behaviour": "6025196ed82abb0a4a37feb2a1476c03b69e09f76b9e7e42215943561800d619"
+  },
+  "EXOS-MLAG-001": {
+    "source": "db9a98839e1d528da2ba6664a99951cb1f8cbcb0cb3da3a0431648926e0f0ad3",
+    "behaviour": "61bb8ecd8c2215d0e4f56e0eb3bd9fdf15d47421873ec6b88f99050284e25c54"
+  },
+  "EXOS-NAC-001": {
+    "source": "86c4cd6e3aae8a3d5ffe510507fcc86ba02b5911d1f808cedf6023d070496545",
+    "behaviour": "33de32a1152ca39da4b95127beb8073f944c462ca345ef6cc6c6ae06d1885cac"
+  },
+  "EXOS-NAC-002": {
+    "source": "b7676f893309b400de67cef8dba6184c7ca4648501ffe937b6e3a1fb31736606",
+    "behaviour": "8303090270ea0fdfc3c973e4c5424bb175375827f48f60bddd83a5e74d9763cc"
+  },
+  "EXOS-OSPF-001": {
+    "source": "b8b4906b9b162c3d6cc1d229cd8f7b5204186e04c49be675902d33baba54cfa3",
+    "behaviour": "174179cc685a5af180c29a1f73be1eaf6704d46bc48762cbc2655019d2638ff0"
+  },
+  "EXOS-OSPF-002": {
+    "source": "57789a254705eca9207132a5f2104d7411abaa99550b42773e54dc6fba556efa",
+    "behaviour": "2f6eb5dbc0a3f66be67890527b3ae29a54e51d6a529156109a0b0088ca1da995"
+  },
+  "EXOS-OSPF-003": {
+    "source": "3dda0c94dbd392a96714a5b97f8bc7a12c4b92539db3b0057d696361e877a434",
+    "behaviour": "7055e48695bd761bae832c302aa8958e5117973dd8b35209c89a0542f2e977c2"
+  },
+  "EXOS-SEC-001": {
+    "source": "406b130b91c9d7d989fbf83c1528c87a5bd43bcf1f5346473229a2c36ed94ada",
+    "behaviour": "5e08427eb2bc818d5ca21acf58d16e4d2d1bd9f2798beb81f18bb557847d7866"
+  },
+  "EXOS-SEC-002": {
+    "source": "3ef908a9ca6a400035878728fefdfbb2a31612c472f3ab909966f9dab2813d02",
+    "behaviour": "6e079ca33dea5382c14beba44d62e2521cc17c6e3188273037e87513847bcf4b"
+  },
+  "EXOS-SEC-003": {
+    "source": "2dfa921e223ecb3b0c7f3001ce248f4f82ba2d13b6e0101651eebeab99c01ecd",
+    "behaviour": "300fb4a37cea37f4c52d62d2a930ddb6a5bb4c2c3c9fbefe307baf679aba5c5c"
+  },
+  "EXOS-STACK-001": {
+    "source": "d6a5002fe6c227dc3d4895accc3536ca5f505aa0185a545c0cb76a6fe4f3c027",
+    "behaviour": "aa67a6b6eddc38fd273225b96017c56df2f605664c6bb58efad22e318694ec1c"
+  },
+  "EXOS-SYS-001": {
+    "source": "86e9e24f6128775c6f3081e189e4c517d2d5e013677c2aca20c0f9bf93d56e39",
+    "behaviour": "f256225f421c08f113321ae0c0b4e984a9450a6315c9dd66b244a80d136c671a"
+  },
+  "EXOS-SYS-002": {
+    "source": "fb2a510fc90b595d515b3226be3de0d1e741bfe386788169b22fe0103e0b3b74",
+    "behaviour": "dd2cf9d86b3a00bfb10ed38b4f28bc3c80226d55104504f22fd55bc691c99755"
+  },
+  "EXOS-SYS-003": {
+    "source": "7eeeca014faf604d45451a5860852b1ba3894018bafdcf97923e0397e3e829c3",
+    "behaviour": "cd914f3291411b3e016736ec5d35f4249e3ff39c450c00edb4874f03a2784e26"
+  },
+  "EXOS-SYS-004": {
+    "source": "ffbe16f5b08bb1e75486c66d602e801c83124bf4999d77dd24f1e8a7d4456fc4",
+    "behaviour": "2a0f701b8bc7ba57fc7b02efffcd8997de13c8c0f41b1e8f9d1303682a8b28ff"
+  },
+  "EXOS-SYS-005": {
+    "source": "e0aaa60bfe96eb2ed5d09492e7473f7b27345e6c4bd4b4fd405eaa5e9291f061",
+    "behaviour": "580131b52433a06e1e934104832613a7b59e90434dfe7db13c354a05cd146afc"
+  },
+  "EXOS-VLAN-001": {
+    "source": "5967e32d007809579a02ffe8c47fb85992df9769d5946077641f93a13e8c7395",
+    "behaviour": "efd23ac2f45728b2c90f2052f5da7a4a0e59963aff5c6331b9f583e6329c82fd"
+  },
+  "EXOS-VLAN-002": {
+    "source": "567e450d5014db53eb8869d421b57f89b4ad7f144f5278f061cd61f0891766db",
+    "behaviour": "ce25ed1d2684f64d57c58d315258105df3cebad4f9a35854a4b2b90caa98ea0d"
+  },
   "FGT-ADMIN-001": {
     "source": "3f84a002cd2ba661d93cd4d0e3b750039ba75c15c08b4594e22ee8a2c1620473",
     "behaviour": "6a94c46c02dda1614b1b9f83fdfd4e520ea7261d8378fb8bb88f24ff403374d0"

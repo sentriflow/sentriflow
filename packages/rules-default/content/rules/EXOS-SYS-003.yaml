@@ -1,1 +1,17 @@
-title: "SNTP client should be enabled"
+title: "Enable a time client when configuring SNTP or NTP"
+checks: |
+  Reads the last `enable` or `disable` command for each of `sntp-client` and `ntp`. If either is enabled, the whole check passes, even when the only server belongs to the other client. With neither enabled, each explicit disable gets a `warning`. A client with a server but no state command gets a warning on its first server line.
+
+  With no recognised servers or state commands there is no finding. EXOS-SYS-002 checks for servers separately. Neither rule verifies clock synchronisation.
+why: |
+  Configuring a server gives the switch an address to contact. The SNTP client starts looking for time updates when enabled. Extreme also documents a separate global switch for NTP, which starts disabled.
+sources:
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable sntp-client"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-15175697-412B-401D-99F8-4D4B1D3691D3.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable ntp"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-1083DE1E-B221-43F0-B259-5AABC981279F.shtml
+  - title: "ExtremeXOS 32.7.1 User Guide, Using the Simple Network Time Protocol"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-54546F68-6E75-40C9-BE6B-AD5592A8B4F3.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-15175697-412B-401D-99F8-4D4B1D3691D3.shtml
+  date: 2026-12-11

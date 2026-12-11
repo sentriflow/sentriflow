@@ -1,1 +1,15 @@
-title: "ARP validation should be enabled"
+title: "Check access VLANs for ARP validation"
+checks: |
+  Looks for `configure [vlan] <name> add ports <ports>` outside the Default VLAN, excluding lines with `tagged` after the port list. An omitted mode counts as untagged. With no such line the rule passes. Otherwise the first one gets a `warning` unless any line begins with `enable ip-security arp validation`. The rule does not check port coverage, validation options, DHCP bindings or later disables.
+why: |
+  ARP validation uses the address bindings learned through DHCP snooping to check incoming ARP information. That can help reject attempts to associate another host’s IP address with the wrong MAC address. Verify that the binding database covers the clients on the protected ports.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, ARP Validation"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-64DC032A-A43A-43EF-AE23-C5F460BE28CA.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, enable ip-security arp validation violation-action"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-9DCD747D-C33D-4947-A0DE-EFAA484E9403.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, disable ip-security arp validation"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-E2750937-9EC1-42C8-9FA2-B46C8FF976E7.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-64DC032A-A43A-43EF-AE23-C5F460BE28CA.shtml
+  date: 2026-12-11

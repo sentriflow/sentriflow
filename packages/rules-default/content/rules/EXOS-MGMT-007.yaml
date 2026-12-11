@@ -1,1 +1,15 @@
-title: "SNMPv3 users should use authentication and privacy"
+title: "Use authentication and privacy for SNMPv3 users"
+checks: |
+  Checks each `configure snmpv3 add user` command except lines containing `clone-from`. The rule looks for the words `authentication` and `privacy` anywhere on the line, including in a user name. If either is absent, it reports one `error` there. With both present, the rule looks after `privacy`, skipping `encrypted`, `hex` and `localized-key`. It accepts `aes` and `3des` and otherwise issues a `warning` about DES.
+
+  It does not validate keys or the authentication algorithm. Its acceptance of `3des` does not establish device support. Extreme’s 32.7.1 command reference lists DES and AES for this command.
+why: |
+  SNMPv3 lets an operator authenticate messages and encrypt their contents. These are separate protections. A user configured for authentication alone can still send management data without encryption.
+sources:
+  - title: "ExtremeXOS 32.7.1 User Guide, SNMPv3 Security"
+    url: https://documentation.extremenetworks.com/exos_32.7.1/GUID-29E22DAF-7B76-4DF6-83EE-A6CB28518BBC.shtml
+  - title: "ExtremeXOS 32.7.1 Command Reference, configure snmpv3 add user"
+    url: https://documentation.extremenetworks.com/exos_commands_32.7.1/GUID-C9571388-D93D-43BD-9CC6-500E30A5DF42.shtml
+checked:
+  against: https://documentation.extremenetworks.com/exos_32.7.1/GUID-29E22DAF-7B76-4DF6-83EE-A6CB28518BBC.shtml
+  date: 2026-12-11
