@@ -1,4 +1,18 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
 title: "An administrator password policy must be enabled"
+checks: |
+  CLI 0.22.1 reads the first matching `set` for each field. It can miss a subsequent reset, a change to the policy scope or an unreadable minimum length.
+
+  The repository version checks each `config system password-policy` block. For each scalar setting, the last direct `set` with one value or `unset` with no value wins. The rule ignores case and trims whitespace. It reports an error at the header unless `status` is `enable`, `enabled`, `yes`, `true`, `on` or `1`. An enabled policy also produces an error if the only scope is `ipsec-preshared-key`. For `apply-to`, `set` and `select` replace the list, `append` adds values, `unselect` removes them and `unset` resets the list. FortiOS defaults to a disabled policy with `admin-password` as its scope.
+
+  For other enabled policies, SentriFlow combines any shortfalls into one warning at the header. It looks for a `minimum-length` of at least 12 and a minimum of one each for `min-upper-case-letter`, `min-lower-case-letter`, `min-number` and `min-non-alphanumeric`. FortiOS defaults to eight characters and zero for each class. The rule reads a leading decimal integer. An unreadable length or class count triggers a warning. Password expiration is outside the check.
+
+  If the policy block is absent throughout the file, the rule reports one error at the first `config system global` header, including one inside `config global`. If neither block appears, it produces no result.
+why: |
+  A policy can prevent local administrators from choosing short passwords. A policy limited to IPsec keys leaves administrator passwords outside those restrictions.
+sources:
+  - title: "FortiOS 7.6.0 CLI reference for config system password-policy"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/127236326/config-system-password-policy
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/127236326/config-system-password-policy
+  date: 2026-12-11
 topic: password-complexity
