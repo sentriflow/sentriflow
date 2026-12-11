@@ -132,10 +132,13 @@ jobs:
             exit 1
           fi
 
+      - name: Pack core and verify installed ESM entry points
+        run: node scripts/pack-core.mjs && node scripts/test-core-package.mjs
+
       # Order matters: core first, then the CLI. @sentriflow/rules-default is not
       # published (private; the CLI bundles the rules).
       - name: Publish @sentriflow/core
-        run: npm publish --provenance --access public --tag "$DIST_TAG"
+        run: npm publish ./dist/core.tgz --provenance --access public --tag "$DIST_TAG"
         working-directory: packages/core
 
       - name: Publish @sentriflow/cli
