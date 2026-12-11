@@ -84,12 +84,12 @@
     "behaviour": "62241798f3adeda16ea47b1afcd0ce15894f981d1e74fbc142ffc88befdb0668"
   },
   "ARI-API-001": {
-    "source": "57420a3ce317e84a6abe491b1a686c03c49acdbe295009718c10a6c3fc351b49",
-    "behaviour": "e6841aef4ef0cfc8daeea3efcc82a4b9ef3d8add1b03bd7e3a1078d1f931e2c3"
+    "source": "754e17fcaf4c1156d082449d32e2c5b79eebe55461c2e4dc5d94e985b4be227e",
+    "behaviour": "fa455e9c92ef05d1fec02850c84393559f8b165a19f99b0440d053c83c4b8e7a"
   },
   "ARI-API-002": {
-    "source": "bd5fa6b89fe559a072db04fcdd0f1fda214ac2477fb097a57863297c2214b830",
-    "behaviour": "24058d7b46c99d30a45dc2a42adbd2120767452e7318b8efe10e981095f6d417"
+    "source": "1463daca2f38dcd1cd2a6f57cd12f7c392223339593b04b83089532d5fd773c6",
+    "behaviour": "60f0d870f48463e1148d77b3e544eb67102b2ec99d7542defa73615d516d0228"
   },
   "ARI-BGP-001": {
     "source": "dd1183ce9a6f35e4428bc50bcf5eedaf544184f6985a6df397a23affc0b0c5ff",
@@ -108,8 +108,8 @@
     "behaviour": "0f86ddcb5fa4f8407f4024e41fff960aea6fe3ea72bc2b2dfa775a50b9dd5b8f"
   },
   "ARI-SEC-002": {
-    "source": "69082de5b4abf06d1d0a30ef6d45f75fd18f86dd0438ce4f9deb505b8fb0cc6f",
-    "behaviour": "d5d10cdccac1c3cec0bd26d6de82cd03dd9ed0afb14fe097efa0c8d049c7d8f3"
+    "source": "591e952d65c1d719d259fc80225e5913bff1599e8d077c0c240f21f52b6eafad",
+    "behaviour": "5ae05a3dbbf8d20724ba40700e4618cc55c765afbe80c19f445c7569719597da"
   },
   "ARI-STP-001": {
     "source": "af569eb5160bbc7342625c4155dc6ad07638ab4944ee89bb28c63593322e09b8",
@@ -256,8 +256,8 @@
     "behaviour": "1aada0b80a7014c0986bdd61b60a591eb485b4483070d029c9735433a3f9ab19"
   },
   "ARISTA-MGMT-014": {
-    "source": "52ca6634110e5c7d6a2671796f8636da808f242879aa4997f0e8a753620b9d9e",
-    "behaviour": "ffd06f0c4aef9901c14148debff8af17ca7d0213460d7cbcaa91bd9cf90bdf55"
+    "source": "c701b2dcb0a523018477da97e3144f996cc2f76b1bd464c60a3a513042082973",
+    "behaviour": "e3ea4ba4bad00246b6e8682438af0038fb057e9dde6b7815863c2141fbb86b31"
   },
   "ARISTA-MLAG-002": {
     "source": "a88d023e6465901e2174f82584eca3fbf8beade033d1429adae5a2f33324abcd",

@@ -1,6 +1,8 @@
 title: "Explicit shutdown of the EOS command API"
 checks: |
-  Reports an informational finding when `management api http-commands` contains `shutdown` and no `no shutdown`. If both appear, their order makes no difference. A missing section or a section with neither line produces no finding. This check cannot establish that the API is running.
+  The repository version reads direct commands in each `management api http-commands` section in order. A final `shutdown` or `default shutdown` produces an informational finding on that line. A later `no shutdown` clears it. Settings in a nested VRF belong to that VRF.
+
+  In CLI 0.22.1, the rule reports an informational finding when `management api http-commands` contains `shutdown` and no `no shutdown`. If both appear, their order makes no difference. A missing section or a section with neither line produces no finding. This check cannot establish that the API is running.
 why: |
   EOS starts with API management disabled. If an automation job relies on this interface, a shutdown prevents that job from reaching it. Leave it disabled on switches that have no such dependency.
 sources:

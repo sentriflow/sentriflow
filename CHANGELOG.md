@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Arista EOS checks follow the last explicit eAPI or SSH shutdown command and the last HTTP and HTTPS listener settings in each section. Findings point to the relevant command.
 - Run `NET-IP-001` on AOS-CX, AOS-Switch and Aruba WLC in single-file scans and when a vendor is specified.
 
 ### Changed

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - FGT-SYS-006, FGT-HA-001 and FGT-LOG-001 now honor the last `set` or `unset` for the FortiGate pre-login banner, HA mode, syslog status and syslog server within each block.
+- On Arista EOS, ARI-API-002 and ARI-SEC-002 use the final shutdown setting in each management section. ARI-API-001 and ARISTA-MGMT-014 use the last direct listener settings and report the non-local HTTP line.
 - Run `NET-IP-001` on AOS-CX, AOS-Switch and Aruba WLC in single-file scans and when a vendor is specified.
 
 ### Changed
