@@ -154,7 +154,8 @@ describe('the flag-on build: related controls on rule pages', () => {
   test('mapped rule pages show the section; the four rules exclusive to the small fixture framework show none', () => {
     const b = on();
     expect(b.data.rules.some((r) => r.indexable && shown(b.data, r))).toBe(true);
-    // The prerelease fixture exercises incomplete mapped pages even when the real catalogue is complete.
+    // In the real flag-on build, the prerelease fixture covers incomplete mapped pages.
+    if (b.fixture) expect(b.data.rules.some((r) => !r.indexable && shown(b.data, r))).toBe(true);
     const hidden = b.data.rules.filter((r) => r.frameworks.length > 0 && !shown(b.data, r)).map((r) => r.id);
     if (b.fixture) {
       expect(hidden.length).toBe(SMALL_RULES);

@@ -12,7 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { PrereleaseRule, SiteData, SiteRule } from '../src/lib/types';
-import { expectedH2s, ruleH2s } from './related-controls';
+import { expectedH2s, relatedControlsProblems, ruleH2s } from './related-controls';
 import { expectCoverageLinks } from './rule-coverage';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
 
@@ -105,6 +105,7 @@ describe('prerelease placeholder pages in a fixture build', () => {
     expectCoverageLinks(catalogue, fixtureRules);
     const page = (id: string) => readFileSync(join(out, 'rules', id, 'index.html'), 'utf8');
     const community = readFileSync(join(out, 'community/index.html'), 'utf8');
+    expect(relatedControlsProblems(out, { ...DATA, rules: [noExample, noTitle] })).toEqual([]);
     for (const rule of [noExample, noTitle]) {
       const html = page(rule.id);
       const headings = ruleH2s(html);
