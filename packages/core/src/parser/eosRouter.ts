@@ -1,7 +1,18 @@
 import type { ConfigDocument } from '../engine/document';
 import type { ConfigNode } from '../types/ConfigNode';
 import type { LineTable } from './lines';
-import { isValidIPv4 } from '../ip/extractor';
+import { isValidIPv4, isValidSubnet } from '../ip/extractor';
+
+/** Only complete global routing commands can follow an empty interface. */
+export const eosInterface = {
+  test(id: string): boolean {
+    if (/^(?:no )?ip routing$/i.test(id)) return true;
+    const route = /^ip route ([\d.]+\/\d{1,2}) (Ethernet[1-9]\d*|[\d.]+)(?: ([1-9]\d{0,2})| tag ([1-9]\d{0,9}))?$/i.exec(id);
+    if (!route?.[1] || !route[2] || !isValidSubnet(route[1])) return false;
+    if (route[4]) return isValidIPv4(route[2]) && Number(route[4]) <= 0xffffffff;
+    return (/^Ethernet/i.test(route[2]) || isValidIPv4(route[2])) && (!route[3] || Number(route[3]) <= 255);
+  },
+};
 
 const ssl = /^ssl profile [a-z0-9][\w.-]*$/i;
 

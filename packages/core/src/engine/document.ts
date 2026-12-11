@@ -12,10 +12,9 @@ import { buildLineTable, type LineTable } from '../parser/lines';
 import { blockKindOf, isFlatGlobal, isRuleBoundary } from '../parser/lineClass';
 import { isEosLeaf } from '../parser/vendors/arista-eos';
 import { sanitizeText } from '../parser/Sanitizer';
-import { isValidIPv4, isValidSubnet } from '../ip/extractor';
-import { iosCryptoPeers, iosPeerEnd, iosRequired, redundancyCommands } from '../parser/iosBoundary';
-import { cxRequired } from '../parser/cxBoundary';
-import { eosRouterGlobals } from '../parser/eosRouter';
+import { iosAclPeers, iosPeerEnd, iosRequired } from '../parser/iosBoundary';
+import { cxRequired, switchSnmpRequired } from '../parser/cxBoundary';
+import { eosInterface, eosRouterGlobals } from '../parser/eosRouter';
 import { wlcContract, wlcProfiles } from '../parser/wlcBoundary';
 import { vrpNxRequired, vrpSslEnd, vrpSslPolicy } from '../parser/vrpNxBoundary';
 import { vrpIndentedGlobals } from '../parser/vrpIndent';
@@ -200,15 +199,6 @@ function fortiEnds(doc: ConfigDocument, table: LineTable, confirmed: Set<ConfigN
   }
 }
 
-const eosInterface = {
-  test(id: string): boolean {
-    if (/^(?:no )?ip routing$/i.test(id)) return true;
-    const route = /^ip route ([\d.]+\/\d{1,2}) (Ethernet[1-9]\d*|[\d.]+)(?: ([1-9]\d{0,2}))?$/i.exec(id);
-    return !!route?.[1] && !!route[2] && isValidSubnet(route[1]) &&
-      (/^Ethernet/i.test(route[2]) || isValidIPv4(route[2])) && (!route[3] || Number(route[3]) <= 255);
-  },
-};
-
 // This supplements the conservative uncertainty fact for rules only.
 // An omitted statement breaks the chain, even in an otherwise flat copy.
 const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SANITIZE_ONLY__
@@ -228,6 +218,7 @@ const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SAN
   // A real block cannot certify arbitrary following commands. Require
   // independent global syntax for each one until the first mismatch.
   let required: Pick<RegExp, 'test'> | undefined;
+  let flatAcl = false;
   for (const node of doc.topLevel()) {
     const line = node.loc.startLine;
     const source = doc.lines()[line - table.first];
@@ -245,10 +236,13 @@ const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SAN
     const eosBlock = doc.vendor.id === 'arista-eos' && /^(?:system l1|ip security)$/i.test(node.id);
     const ssl = doc.vendor.id === 'huawei-vrp' && /^ssl policy(?: |$)/i.test(node.id);
     if (node.children.length || firewall || eosBlock || ssl) {
-      if ((required === redundancyCommands || required === iosCryptoPeers) && next === line) {
+      if (doc.vendor.id === 'cisco-ios' && required && next === line) {
         const after = iosPeerEnd(node, doc.lines(), table, required);
         if (after !== undefined) {
           confirmed.add(node);
+          // A verified IOS block can establish another complete peer, never
+          // restore the flat-command allowance of the numbered ACL.
+          flatAcl = false;
           next = after;
           continue;
         }
@@ -297,13 +291,17 @@ const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SAN
     if (node.type === 'section') {
       required = doc.vendor.id === 'cisco-ios' ? iosRequired(node.id)
         : doc.vendor.id === 'aruba-aoscx' ? cxRequired(node.id)
+        : doc.vendor.id === 'aruba-aosswitch' ? switchSnmpRequired(node.id)
         : doc.vendor.id === 'arista-eos' && /^interface (?:Management\d+|Ethernet[1-9]\d*(?:\/\d+){0,2})$/i.test(node.id)
           ? eosInterface : vrpNxRequired(doc.vendor.id, node.id);
+      flatAcl = required === iosAclPeers;
       next = node.blockDepth === 0 && (required || isRuleBoundary(node, doc.vendor)) ? line + 1 : undefined;
       continue;
     }
     if (next === undefined) continue;
-    const matches = required ? required.test(node.id) : node.placedBy === undefined || isFlatGlobal(node.id, doc.vendor, 'place');
+    const matches = required && !flatAcl ? required.test(node.id)
+      : !(flatAcl && /^ipv6 access-list(?: |$)/i.test(node.id)) &&
+        (node.placedBy === undefined || isFlatGlobal(node.id, doc.vendor, 'place'));
     if (next !== line || !matches) {
       next = undefined;
       continue;

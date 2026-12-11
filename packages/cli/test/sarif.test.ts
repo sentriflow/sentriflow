@@ -319,6 +319,15 @@ describe('SARIF fingerprints from the scan\'s masked lines', () => {
     }
   });
 
+  test.each(['cryp\x00to isakmp key', 'crypto isa\x1bkmp key', 'crypto isakmp k\x7fey'])(
+    'an embedded control in %j cannot restore an ISAKMP peer to the fingerprint', command => {
+      const input = inputAt(command + ' ExamplePrivate9 address 192.0.2.1\n', 'cisco-ios', 0);
+      expect(input).toContain(SECRET_MASK);
+      expect(input).not.toContain('ExamplePrivate9');
+      expect(input).not.toContain('192.0.2.1');
+    },
+  );
+
   test('a reported line without a masked line fails closed', () => {
     const result: RuleResult = { passed: false, message: 'm', ruleId: 'R', nodeId: 'username admin password ****', level: 'error', loc: { startLine: 3, endLine: 3 } };
     expect(fingerprintInput(undefined, result)).toBe(SECRET_MASK);

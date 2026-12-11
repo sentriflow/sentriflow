@@ -5,15 +5,15 @@ The baseline is `fe87b3cc` and the input is the 2,346-file corpus. Count a state
 | Vendor | Before | Confirmed | Remaining | Breakdown of remaining statements |
 |---|---:|---:|---:|---|
 | Aruba WLC | 136 | 116 | 20 | 2 nested settings, 18 flattened statements including AAA, SSID, VRRP, redundancy and an end marker |
-| Cisco IOS | 86 | 73 | 13 | 7 line terminators, 2 each after ACLs, class maps and tracking sections |
+| Cisco IOS | 86 | 78 | 8 | 7 line terminators and 1 inline IPv6 ACL |
 | Huawei VRP | 51 | 33 | 18 | 9 returns, 3 portal and 3 WLAN commands, an end marker, a licence and a warranty line |
 | Cisco NX-OS | 39 | 28 | 11 | 8 following nested IP SLA VRFs, 2 MST bodies, 1 route map |
-| Arista EOS | 37 | 18 | 19 | 8 end markers after traffic engineering, 5 after interfaces, 3 after VRF definitions, 2 after logging, 1 after a prefix list |
-| Aruba AOS-CX | 23 | 16 | 7 | 3 after SNMP settings, 1 interface VLAN, 3 following blocks with bodies |
-| Aruba AOS-Switch | 14 | 3 | 11 | 6 nested commands or exits, 2 key-chain bodies, 3 SNMP settings |
+| Arista EOS | 37 | 23 | 14 | 8 end markers after traffic engineering, 3 after VRF definitions, 2 after logging, 1 after a prefix list |
+| Aruba AOS-CX | 23 | 19 | 4 | 1 interface VLAN, 3 following blocks with bodies |
+| Aruba AOS-Switch | 14 | 6 | 8 | 6 nested commands or exits, 2 key-chain bodies |
 | Cumulus Linux | 12 | 0 | 12 | 10 routes after a placeholder FRR version, 2 incomplete version lines after interfaces |
 | FortiGate | 1 | 0 | 1 | An inner multicast terminator while the outer global configuration remains open |
-| **Total** | **399** | **287** | **112** | |
+| **Total** | **399** | **303** | **96** | |
 
 ## EA-31 exit criteria
 
@@ -26,7 +26,19 @@ EA-31 remains open until the following evidence is recorded for the candidate re
 5. Check all nine masking paths and both sanitiser modes, including default communities and repeated sanitisation. Require no newly exposed values in the full corpus and zero planted leaks across 20,000 documents each for seeds 19 and 4271.
 6. Pass type checks, affected tests, rule fingerprints, all-vendor browser and worker budgets and the separate sanitiser budget. Record independent review, resolve blockers, push the reviewed revision and verify CI. Release and deployment require separate approval.
 
-## Changes since `2bf34ac0`
+## Changes since `1a073cb7`
+
+The count fell from 112 to 96. Seventeen statements gained evidence and one lost it.
+
+- **Cisco IOS.** Two complete IPv6 ACLs, two inspected zone pairs and two tracked static routes gained evidence. An inline IPv6 ACL previously inherited scope from a numbered ACL. It now stays uncertain until its inline syntax can be verified separately. A missing body cannot be treated as a flat command, and an ACL body cannot certify arbitrary followers.
+- **Aruba.** Three AOS-CX global settings and three AOS-Switch SNMPv3 declarations followed complete SNMP settings. Credential positions have separate masking tests for keyword-shaped values and default communities.
+- **Arista EOS.** Five routes following empty interfaces have IPv4 next hops and positive 32-bit tags. A tag alone cannot establish global scope.
+
+The worker measured 258,925 gzip bytes against its 259,000-byte ceiling. Recheck both all-vendor bundles before extending these checks. The dedicated sanitiser measured 80,777 bytes.
+
+The regression fixtures are `ios-followup.test.ts`, `aruba-snmp-placement.test.ts` and `eos-interface-followup.test.ts`. The CLI also checks that embedded control characters in an ISAKMP command cannot bring its peer back into the SARIF fingerprint.
+
+## Changes from `2bf34ac0` to `1a073cb7`
 
 Rules gained evidence for 23 placements. The parser retains its existing hierarchy.
 
@@ -60,6 +72,6 @@ The three checks below confirmed 126 of the 329 previously unresolved placements
 
 - **Insufficient context.** A profile with optional children, flattened indentation or an omitted section can make the same line valid at more than one level. A blank line or comment alone does not establish scope. An exit can close a nested block. Keep these cases uncertain until the source establishes depth.
 - **Known exclusions.** The nested FortiGate terminator cannot establish an outer boundary. A placeholder FRR version cannot validate a release. Do not add fixture-specific exceptions for either case.
-- **Possible further work.** A command beyond an unverified line may still be global. Verify its syntax and enclosing context independently before confirming it. Review IOS ACL, class-map and tracking sections, Aruba SNMP settings and EOS interface cases next. Credential-bearing NTP, user and SNMP settings need masking tests for omitted headers and clipped copies. Never infer that their followers are global solely from the keyword.
+- **Possible further work.** A command beyond an unverified line may still be global. Verify its syntax and enclosing context independently before confirming it. Review inline IOS ACL syntax, EOS VRF and logging contexts, and the remaining AOS-CX blocks next. Credential-bearing NTP, user and SNMP settings need masking tests for omitted headers and clipped copies. Never infer that their followers are global solely from the keyword.
 
 These are placement counts, not a count of defects or exposed values. The breakdown groups each statement by its preceding section or the point where evidence stopped.

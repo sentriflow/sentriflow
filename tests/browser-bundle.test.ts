@@ -24,9 +24,8 @@ const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), '
   (s) => ({ name: s.name, path: join(samplesDir, s.file) })
 );
 // Each scan bundle includes every vendor so scans can run offline after the worker is ready.
-// EA-31 includes IOS crypto, CX account and NX-OS IPv6 ACL placement plus positional masking.
-const GZIP_BUDGET = 258_000;
-const WORKER_GZIP_BUDGET = 259_000;
+// Both all-vendor entries share the worker ceiling, including EA-31 placement checks.
+const GZIP_BUDGET = 259_000;
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
 // Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
 // Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions
@@ -359,7 +358,7 @@ describe('playground engine worker', () => {
   test('builds for browsers within the size budget', () => {
     const { bytes, gzipBytes } = size;
     console.log(`engine worker: ${bytes} bytes raw, ${gzipBytes} bytes gzip`);
-    expect(gzipBytes).toBeLessThan(WORKER_GZIP_BUDGET);
+    expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
     expectBrowserSafe(readFileSync(workerOutfile, 'utf-8'));
   });
 

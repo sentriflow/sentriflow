@@ -19,7 +19,7 @@ const vrfGlobals = [
 ];
 const vrfCommands = { test: (id: string) => vrfGlobals.some(pattern => pattern.test(id)) };
 
-export const redundancyCommands = /^(?:(?:cdp|lldp) run|no cdp log mismatch duplex|ip tcp synwait-time (?:[5-9]|[1-9]\d|[12]\d\d|300))$/i;
+const redundancyCommands = /^(?:(?:cdp|lldp) run|no cdp log mismatch duplex|ip tcp synwait-time (?:[5-9]|[1-9]\d|[12]\d\d|300))$/i;
 
 function contiguousMask(mask: string): boolean {
   if (!isValidIPv4(mask)) return false;
@@ -28,8 +28,25 @@ function contiguousMask(mask: string): boolean {
   return (inverse & (inverse + 1)) === 0;
 }
 
+const trackedRoutes = {
+  test(id: string): boolean {
+    const route = /^ip route (?:vrf [a-z0-9][\w.-]* )?([\d.]+) ([\d.]+) ([\d.]+)(?: tag ([1-9]\d{0,9}))? track (?:[1-9]\d{0,2}|1000)$/i.exec(id);
+    return !!route?.[1] && !!route[2] && !!route[3] && isValidIPv4(route[1]) && contiguousMask(route[2]) &&
+      isValidIPv4(route[3]) && (!route[4] || Number(route[4]) <= 4294967295);
+  },
+};
+
+const iosZonePeers = { test: () => false };
+export const iosAclPeers = { test: () => false };
+const zonePair = /^zone-pair security [a-z][\w.-]* source [a-z][\w.-]* destination [a-z][\w.-]*$/i;
+const ipv6Acl = /^ipv6 access-list (standard|extended) [a-z][\w.-]*$/i;
+
 /** Restrict the entire run, since these headers can also own flat commands. */
 export function iosRequired(id: string): Pick<RegExp, 'test'> | undefined {
+  if (iosBoundary(id)) return iosAclPeers;
+  if (/^class-map type inspect [a-z][\w.-]*$/i.test(id)) return iosZonePeers;
+  const track = /^track ([1-9]\d{0,2}) ip sla ([1-9]\d{0,9}) reachability$/i.exec(id);
+  if (track && Number(track[1]) <= 500 && Number(track[2]) <= 2147483647) return trackedRoutes;
   if (/^crypto pki certificate chain [a-z0-9][a-z0-9_.-]*$/i.test(id)) return certificateCommands;
   const map = /^crypto map [a-z0-9][\w.-]* ([1-9]\d{0,4}) ipsec-isakmp dynamic [a-z0-9][\w.-]*$/i.exec(id);
   if (map?.[1] && Number(map[1]) <= 65535) return iosCryptoPeers;
@@ -52,7 +69,7 @@ const certificateCommands = {
 };
 
 // Only a verified block can continue this run. No flat command qualifies.
-export const iosCryptoPeers = { test: () => false };
+const iosCryptoPeers = { test: () => false };
 const keyring = /^crypto keyring [a-z0-9][a-z0-9_.-]*$/i;
 
 /** An IOS peer must have a complete body and a visible end. Never confirm a key operand. */
@@ -60,7 +77,12 @@ export function iosPeerEnd(node: ConfigNode, lines: readonly string[], table: Li
   if (node.type !== 'command' || node.placedBy) return;
   const [first, second] = node.children;
   if (!first) return;
-  if (required === iosCryptoPeers) {
+  if (required === iosZonePeers) {
+    if (second || !zonePair.test(node.id) || !/^service-policy type inspect [a-z][\w.-]*$/i.test(first.id)) return;
+  } else if (required === iosAclPeers) {
+    const kind = ipv6Acl.exec(node.id)?.[1]?.toLowerCase();
+    if (!kind || second || !(kind === 'standard' ? /^deny any$/i : /^deny ipv6 any any$/i).test(first.id)) return;
+  } else if (required === iosCryptoPeers) {
     if (!second || lines[node.loc.startLine - table.first - 1] !== '!') return;
     if (keyring.test(node.id)) {
       const peer = /^pre-shared-key address ([\d.]+) key [a-z0-9_.-]+$/i.exec(first.id);
@@ -74,7 +96,7 @@ export function iosPeerEnd(node: ConfigNode, lines: readonly string[], table: Li
           !/^match address [a-z][\w.-]*$/i.test(first.id) || !/^set transform-set [a-z0-9][\w.-]*$/i.test(second.id) ||
           (third && !/^set pfs group(?:1|2|5|14|15|16|19|20|21|24)$/i.test(third.id))) return;
     }
-  } else if (node.children.length > 2) {
+  } else if (required !== redundancyCommands || node.children.length > 2) {
     return;
   } else if (/^transceiver type all$/i.test(node.id)) {
     if (second || !/^monitoring$/i.test(first.id)) return;
@@ -99,6 +121,20 @@ export function iosPeerEnd(node: ConfigNode, lines: readonly string[], table: Li
   if (end === '!' && table.kind(at) === 'comment') return at + 1;
   if (required === iosCryptoPeers) return;
   const next = table.statementAt(at);
+  if (required === iosZonePeers || required === iosAclPeers) {
+    // A single indented policy can finish at physical EOF. Otherwise
+    // require another visible, same-family peer or the separator above.
+    if (required === iosZonePeers && !next) {
+      for (let i = at - table.first; i < lines.length; i++) {
+        if (lines[i]?.trim()) return;
+      }
+      return at;
+    }
+    const peer = required === iosZonePeers ? zonePair : ipv6Acl;
+    if (next && !next.indent && next.type === 'command' && !next.placedBy && !next.block && !next.lexicalScope &&
+        peer.test(next.id) && end === next.id && (end === next.rawText || end + '\r' === next.rawText)) return at;
+    return;
+  }
   if (next && !next.indent && keyring.test(next.id) && end?.trimEnd() === next.id && (end === next.rawText || end + '\r' === next.rawText)) return at;
   return;
 }
