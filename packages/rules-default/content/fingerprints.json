@@ -1791,6 +1791,138 @@
     "source": "bb76c655dd9744c74891d64664ee8c8911e52b72d5a150739391a0ca06c58a9f",
     "behaviour": "08db6e36306d434905f4de1bea36117381b41bbf0e5fd0f338d520e7c94b33a0"
   },
+  "VOSS-DATA-002": {
+    "source": "dac2e887ccb89227d84c91735c59253ff6c4cf56833749a61ed4a6f87669bcbd",
+    "behaviour": "2ac6371305ceb09f71f19fc043b2478c71226c7ed31e87af48aab5f2160ef4f8"
+  },
+  "VOSS-DATA-003": {
+    "source": "65f7aedc160236cf3c71cf063074eb3606068a551e1b86bd621808c39fd4e694",
+    "behaviour": "c57c175e8c6ae0a12c2d203b3bc120560f61676707bcf76b439b1bc6c4ad8ac3"
+  },
+  "VOSS-DATA-004": {
+    "source": "59d0f51e09883ff2846a4dadbd433e986a6800d661973303a3051a084e3a4370",
+    "behaviour": "5af899cdb2e47239337fd1ba40197a1eff361ff0146bcb8f4760ff4200d7d57a"
+  },
+  "VOSS-DVR-001": {
+    "source": "b43a407bac019a70f70388d6edb4a39a56cc2762075dfe1f7820c30d3d918910",
+    "behaviour": "f43050b625e2982380121546f53631373a1e379f1de908dcbaa3d845e7f305c5"
+  },
+  "VOSS-HA-001": {
+    "source": "8a1b5f1d0e66c6ae4b224a559383142d0ae7f5474325c453dfea01f487d94fcb",
+    "behaviour": "e470a9b66fda081c7e8226518b106f22db57beb9c55bd8596918c64e294009d4"
+  },
+  "VOSS-HA-002": {
+    "source": "637bbd2775a031e95909dddda5c54011c30a5e4598cbbb55c2531ea9662438af",
+    "behaviour": "6d2bb321aed163b3e059396dc15d0ec57e7de779fa66bf59e350cb7ad9a254b5"
+  },
+  "VOSS-INT-001": {
+    "source": "599df117cbd20f26a0e8609240962a033283d125c05bf84021aac3acc8caf13e",
+    "behaviour": "11fb8d133ccbd542a9995c6c941723c193544bc80279dd3c36ad6372a855afed"
+  },
+  "VOSS-INT-002": {
+    "source": "d4828e19515dfc1a75d28ee371f1a09254d640cbf9791a1f4b79d488ffd06b78",
+    "behaviour": "2e22012f130797960feb67c121ff3c6a0418f5db4c59afb38b63cdf21139b523"
+  },
+  "VOSS-ISIS-001": {
+    "source": "cd9f5b07533ab028bda80a90a6621e0c721143fc39d25d823bc988623839bd8c",
+    "behaviour": "0cfd2e977003994d5828415a7efeefa5a3e38c4954c723a6e054fdef3d27a523"
+  },
+  "VOSS-ISIS-002": {
+    "source": "3dfc77c166febfc32191c20da907beff90527a812448949c4ac9d7c6c9b2c8ae",
+    "behaviour": "5cfd3a9e99a7890d2d7d0fefe6e52cd8845ae73981e2954af6ca0d2c4eb477d1"
+  },
+  "VOSS-ISIS-003": {
+    "source": "532e5f53343cae34d3b2defaaa676753da639439977dd18f6558f2dd5af474dd",
+    "behaviour": "5cf745fc847bde94deb108f0a675ddf4981d7286776d628576129095544caf5f"
+  },
+  "VOSS-ISIS-005": {
+    "source": "606cced35e654f2c1dd6dbcd60118fc7a41b192650705c06b991f7fe886ffb46",
+    "behaviour": "a16d97c7c85008b8e2573d070e32ee33cec833df963a11d4a0388918dfeca9e8"
+  },
+  "VOSS-LOG-002": {
+    "source": "aa79ca65abf10adda48652f4cf460a00d61c6a21e5e47c751dda397b4c17fe3b",
+    "behaviour": "9066ee45534e92092b4a1ec0b15a75107c8d5f1cd1a00a064a2743abfd1931e0"
+  },
+  "VOSS-LOG-003": {
+    "source": "8f5013bc0f9f717f37342ca2102021e5e245cb16993373fe7ddee42354d64db3",
+    "behaviour": "20fdc40aa96c679c809d08ef105c5026fb12e4592455c264221c525ba47c0811"
+  },
+  "VOSS-LOG-004": {
+    "source": "35218cc697cd2ccf33cf35d691c18dc4d4338a5cbc7e2cce5d8767d3aa35bd4f",
+    "behaviour": "06074b1a9d4e9fae1773c0270c61cf8af4be7d3fe81d4cc1b7e7ee12a5b9f089"
+  },
+  "VOSS-MGMT-001": {
+    "source": "8761ded9f17226cb2eea0a1fc61d22dd3d4249915d7cc918b3b5203908893335",
+    "behaviour": "eb91071824f3096648123e7dcba1147118c1ebc0867c5d5335a4bfea77751d62"
+  },
+  "VOSS-MGMT-003": {
+    "source": "21e189485190790fdfad7dd53f839aa67a7e3201190300a14ad7947e2eadc016",
+    "behaviour": "332eef4997026f7e5440b5e64cb057edf45a3ae2417073e1d7b013ada2e8c452"
+  },
+  "VOSS-MGMT-004": {
+    "source": "0c13528b2ff5599fc5d2bf134b446173f8f5b125edc6cb6a36160ca41d426ee9",
+    "behaviour": "1a73094bf6012a8ed7e10656fbd96b65bcbcee79a83e73780b500aee7b055529"
+  },
+  "VOSS-MGMT-005": {
+    "source": "8e12d311d0636f04870f7110dce3fb56df79d39c07fba5950b0fd0733e0d81a3",
+    "behaviour": "e3f6a691e8d8fff174701b7fd8ede851209791ea7a1635bb9bc251eff5080277"
+  },
+  "VOSS-MGMT-008": {
+    "source": "45752fd4504baff4614fcf1201eb215f78e64dccaf976b132d7476e93f516c35",
+    "behaviour": "8626b06e9ef89e952ee79abcd9025e36c0faa9ce1e33d03cf10488e9e5328b88"
+  },
+  "VOSS-MGMT-009": {
+    "source": "a025087cc04da47d4cb2fa4d58034067907c497e03d9706fe0b54ca986c9c06f",
+    "behaviour": "0f422c651e5f6c4dedbd224f21e2adb9da0e9bbfef46893a5191a41690d756c7"
+  },
+  "VOSS-MGMT-010": {
+    "source": "19848abec4e5da423611234540411d0caf6c995c289e1f3f222c7625aa8f88fb",
+    "behaviour": "7cb6970bdebcc4f4ce61375ffc64f23706cf639d3e50889f3005acc16cfaed15"
+  },
+  "VOSS-MGMT-011": {
+    "source": "451b8110df4e061cf42776cc61ecadb9d4bcb48cdb4bec213bc12c16380a97bb",
+    "behaviour": "7d70448bdfa5940ac5c6bce121666f74883dabddd8a3de4c2c41c8279e2d46d2"
+  },
+  "VOSS-MLT-001": {
+    "source": "bf2e2f3d479ca8cc78a414bded6b34b2e6594742d9506764fed5d26c2880c190",
+    "behaviour": "1f21d2338b41056155aa35f282c0ac6fe8ea32b5aa22f5d7d771e545103d7a3e"
+  },
+  "VOSS-NAC-001": {
+    "source": "cff95a366ef21857243513cc9817389352b3474ff7a488916da3b70da1e84851",
+    "behaviour": "6e0e17d94818974527b5cd5c3a31f8fe14e2d01460fcdce8580be3744883a835"
+  },
+  "VOSS-SEC-001": {
+    "source": "ce7c4da075d4b780e92bfecff49a61d29c97fccb32e13e69b74f30ed89e3ac82",
+    "behaviour": "b088da8d7a7513866c53ec97684688d81f9fb18aee75484499c9a6a985a52b7e"
+  },
+  "VOSS-SPBM-001": {
+    "source": "1acc4cfad847f81ffaa3cfceaa68144e1e2fd94379b168785db6f4717276b883",
+    "behaviour": "3e29e9ffd49ee421ec3e2b0ed5c8c7b0fc228a94b40f58ce6a27ecbe76737cee"
+  },
+  "VOSS-SPBM-002": {
+    "source": "81d5ad8e1ea278c134d63c8e4ef4efc988729ea141d60b81979c7921d8940e76",
+    "behaviour": "9b906d3b59dd6a1c61fc252de50086fcf88f27f99bb82e2e33f0c5251b684939"
+  },
+  "VOSS-SYS-001": {
+    "source": "e576e660ed1d3eb2e9ce3d76340cca1f217144b0d33d6b4254b69f2d1d08fe1c",
+    "behaviour": "432132b35b84bb3c7704c47ee4d3d2193eef32cc5db84445189503147040165b"
+  },
+  "VOSS-SYS-002": {
+    "source": "b569780e69f3d29b0f9e18e29cfec3ae50fa4b30e90d2b25a798033097d2a89a",
+    "behaviour": "799f472128cfe56b1df53f7eb997cc9b9dab10747e9b90fdbca25903e0b5567e"
+  },
+  "VOSS-SYS-003": {
+    "source": "72a5dfa90936dee423a20637f385abfceb63a4a3dcc1c9f2a951484ed6381b24",
+    "behaviour": "d53999a313aff4f716d504560c88f0ac1175aeefb47f15b6585f857d8864739a"
+  },
+  "VOSS-VLAN-001": {
+    "source": "8ad62c41f8e59d7c97690ce94ac830f4fcdeda9f514a5ffd3dd4a4ca3751f0dc",
+    "behaviour": "8ef35cd026f09bf98f1366b719a41662e21eb53d43fd3f9d66926bda57edb1aa"
+  },
+  "VOSS-VLAN-002": {
+    "source": "2fb1d1d8855bbe984e4f3132d1ccf10eb4ad5509ed27af0d23057d19187f695c",
+    "behaviour": "430395d6e1d04bcea7267fac1aaaf8944348ef03d1d9352f189c04405332cf29"
+  },
   "VYOS-BGP-001": {
     "source": "6884ec9223cc023c35c49a3d118b9f0497ddade8000aa836c931e90b705487bd",
     "behaviour": "8e4e9688254e108e52edf0c74038973e15ff7c836f289e7b3788c8def819d409"

@@ -1,1 +1,13 @@
-title: "SMLT needs a virtual IST peer"
+title: "Configure a virtual IST peer for split multilink trunks"
+checks: |
+  Checks each numbered `interface mlt` block whose last `smlt` toggle is on. Without a positive global `virtual-ist peer-ip <peer> vlan <number>` declaration each such block produces an `error`. One matching declaration covers the file. The rule does not replay peer removal, validate the peer address or verify that the remote switch is reachable.
+why: |
+  A virtual IST connects the two SMLT switches through the fabric so they can operate as a cluster. A locally configured SMLT port does not establish this peer channel. Check the peer address, VLAN and service mapping on both devices.
+sources:
+  - title: "Extreme VOSS 9.1 User Guide, Virtual interswitch trunk (vIST)"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-DCBDDD6D-57E4-486A-83A9-4D33886AA891.shtml#GUID-DCBDDD6D-57E4-486A-83A9-4D33886AA891
+  - title: "Extreme VOSS 9.1 Command Reference, virtual-ist"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-12E40555-DA33-4228-9A55-77312AF3E318.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-DCBDDD6D-57E4-486A-83A9-4D33886AA891.shtml#GUID-DCBDDD6D-57E4-486A-83A9-4D33886AA891
+  date: 2026-12-11

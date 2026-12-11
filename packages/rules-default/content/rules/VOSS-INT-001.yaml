@@ -1,1 +1,13 @@
-title: "GigabitEthernet interfaces should have default-vlan-id"
+title: "Specify the default VLAN on an access port"
+checks: |
+  Checks each distinct GigabitEthernet header and combines its matching blocks. A port whose last shutdown setting is on is exempt. A positive `encapsulation dot1q` or `isis` line anywhere in those blocks also exempts it. Otherwise, a missing `default-vlan-id <number>` gets `info`. A port-list header is checked once and is not expanded into its individual ports. The separate `default-vlan-id port <ports> <number>` form does not supply the simple in-block value that the rule looks for.
+why: |
+  A port-based VLAN groups traffic by the port where it arrives. Recording a default VLAN makes the intended treatment of untagged ingress traffic easier to check before attaching a device. Tagged and fabric links need a separate review.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, default-vlan-id"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-E4EA181F-1080-45EC-A9AF-58C74D20003D.shtml
+  - title: "Extreme VOSS 9.1 User Guide, Port-Based VLANs"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-96A64478-6E76-4AE1-AF78-79D63E512ACF.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-E4EA181F-1080-45EC-A9AF-58C74D20003D.shtml
+  date: 2026-12-11

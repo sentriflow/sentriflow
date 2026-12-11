@@ -1,1 +1,13 @@
-title: "SSH should be enabled"
+title: "Enable SSH for remote administration"
+checks: |
+  Checks the last global `ssh`, `no ssh` or `default ssh` before consulting the `boot config flags sshd` setting. An explicit runtime setting takes precedence over the boot flag regardless of line order. With neither setting enabled, the rule gives a `warning`. SSH options such as the authentication timeout do not start the service.
+why: |
+  SSH provides an encrypted connection for remote administration. The runtime and boot controls are separate in the VOSS 9.1 command reference. A boot flag alone can satisfy this check, so verify the live service separately when diagnosing a connection.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, ssh (configuration)"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-723F1E1E-0A4C-418B-B2AB-027CCB1FB9C4.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, boot config flags sshd"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-37CCB144-74B7-48D0-B347-4CA529FE60D9.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-723F1E1E-0A4C-418B-B2AB-027CCB1FB9C4.shtml
+  date: 2026-12-11

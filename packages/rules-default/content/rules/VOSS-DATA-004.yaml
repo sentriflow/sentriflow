@@ -1,1 +1,11 @@
-title: "MAC learning should be limited on ports"
+title: "Review MAC learning limits on access ports"
+checks: |
+  Reports `info` when no GigabitEthernet block contains an enabled `mac-security limit-learning enable` setting. The rule checks the last matching toggle in each block. A single qualifying block is enough. It does not check a maximum address count, join repeated port blocks, or confirm hardware support.
+why: |
+  A learning limit bounds the number of entries a port can contribute to the forwarding database. A port serving a single endpoint may need a different allowance from one serving several devices. Review the limit and platform capability before enabling enforcement.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, mac-security limit-learning"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-9B80D429-7189-4C78-B614-E02A6F0214B0.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-9B80D429-7189-4C78-B614-E02A6F0214B0.shtml
+  date: 2026-12-11

@@ -1,2 +1,14 @@
-title: "A logon warning banner should be configured"
+title: "Enable the custom login notice or message of the day"
 topic: login-banner
+checks: |
+  Warns unless there is both custom banner text and `banner custom`, or both `banner motd <text>` and `banner displaymotd`. A display switch by itself does not supply text. The rule checks for these commands and does not read the wording for a particular policy. It does not replay banner deletions or a later switch to `banner static`.
+why: |
+  A custom logon banner can explain access restrictions before authentication. A message of the day is displayed after a successful login and can communicate operational notices. Pick the form that reaches the reader at the intended time.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, banner"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-B9DF5DB5-9A29-437A-9DEE-DD975BE96D5E.shtml
+  - title: "Extreme VOSS 9.1 User Guide, Configure the CLI Banner"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-89C68944-7AF5-4B43-AFB2-34E44608E584.shtml#GUID-89C68944-7AF5-4B43-AFB2-34E44608E584
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-B9DF5DB5-9A29-437A-9DEE-DD975BE96D5E.shtml
+  date: 2026-12-11
