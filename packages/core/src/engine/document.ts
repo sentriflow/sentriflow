@@ -6,7 +6,7 @@ import type { Context } from '../types/IRule';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser';
 import { buildLineTable, type LineTable } from '../parser/lines';
-import { blockKindOf, isFlatGlobal } from '../parser/lineClass';
+import { blockKindOf, isFlatGlobal, isGlobalBoundary } from '../parser/lineClass';
 import { isEosLeaf } from '../parser/vendors/arista-eos';
 import { selectorText } from './selector';
 import { SentriflowError } from '../errors';
@@ -149,6 +149,37 @@ const uncertainTopFact = defineFact('document/uncertain-top-level', (doc) => {
     }
   }
   return out;
+});
+
+// This supplements the conservative uncertainty fact for rules only.
+// An omitted statement breaks the chain, even in an otherwise flat copy.
+const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
+  const confirmed = new Set<ConfigNode>();
+  const table = doc.lineTable();
+  if (!table || !doc.vendor) return confirmed;
+  let next: number | undefined;
+  for (const node of doc.topLevel()) {
+    const line = node.loc.startLine;
+    const source = doc.lines()[line - table.first];
+    if (node.indent || node.block || node.children.length || node.lexicalScope !== undefined ||
+        table.statementAt(line) !== node || (source !== node.rawText && source + '\r' !== node.rawText)) {
+      next = undefined;
+      continue;
+    }
+    if (node.type === 'section') {
+      next = node.blockDepth === 0 && isGlobalBoundary(node, doc.vendor) ? line + 1 : undefined;
+      continue;
+    }
+    if (next === undefined) continue;
+    while (next < line && (table.kind(next) === 'blank' || table.kind(next) === 'comment')) next++;
+    if (next !== line || (node.placedBy !== undefined && !isFlatGlobal(node.id, doc.vendor, 'place'))) {
+      next = undefined;
+      continue;
+    }
+    confirmed.add(node);
+    next = line + 1;
+  }
+  return confirmed;
 });
 
 const hierarchyFact = defineFact('document/hierarchy', (doc): Hierarchy => {
@@ -382,6 +413,11 @@ export class ConfigDocument {
     const parent = this.parentOf(node);
     if (node.type === 'comment' || parent === undefined) return false;
     return parent === null ? node.type !== 'virtual_root' : parent.type === 'virtual_root' && this.parentOf(parent) === null;
+  }
+
+  /** Whether a verified one-line header establishes global scope for this command. */
+  hasGlobalBoundary(node: ConfigNode): boolean {
+    return this.text !== undefined && this.vendor !== undefined && this.memo(confirmedGlobals).has(node);
   }
 
   /** The {@link statements} whose first word is `word`, compared in lower case. */

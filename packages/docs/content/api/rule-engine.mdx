@@ -177,7 +177,12 @@ Built-in facts:
 | `enclosing(node)` | The nearest parent that is not a `virtual_root` |
 | `ancestors(node)` | The enclosing blocks, outermost first (what `ancestorsOf` returns) |
 | `hierarchy()` | How the statements were placed in the tree: `'explicit'`, `'indentation'`, `'schema'` or `'mixed'` (see below) |
+| `hasGlobalBoundary(node)` | Whether a recognised one-line header establishes global scope for this command |
 | `uncertainTopLevel(node)` | Whether the node's level is a guess: it may belong to a section before it, or be top level (see below) |
+
+For a top-level command with uncertain placement, `doc.hasGlobalBoundary(node)` can supply additional evidence. It requires the vendor, matching source text and a recognised one-line header. It can cross comments and blank lines. An omitted statement, indentation or a new section ends the previous boundary. A false result leaves the original placement decision to the rule.
+
+For example, in a flat EOS configuration containing `spanning-tree mode mstp` followed by `hostname leaf`, both `hasGlobalBoundary` and `uncertainTopLevel` return true for the hostname. A rule can use the former to confirm global placement. The latter preserves the conservative reading used by credential masking and older rule helpers. Use the secret index for redaction.
 
 `uncertainTopLevel(node)` is true when the node's level is a guess:
 

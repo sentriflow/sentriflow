@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `ConfigDocument.hasGlobalBoundary(node)` for rules that require definite global placement after one-line settings.
+
 ### Fixed
 
 - Group a final flat sequence of `shutdown` and `no shutdown` commands with the adjacent EOS interface and bare `ntp serve`. Recognise `no ip routing` and `undo stelnet server enable` in supported global command sequences.

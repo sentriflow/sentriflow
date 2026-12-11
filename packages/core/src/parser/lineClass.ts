@@ -7,6 +7,20 @@ import { BlockStarterIndex } from './blockDispatch';
 import { sanitizeText } from './Sanitizer';
 import { classifySetLine } from './setFormat';
 import type { VendorSchema } from './VendorSchema';
+import type { ConfigNode } from '../types/ConfigNode';
+import { isValidIPv4 } from '../ip/extractor';
+import { isIosNameBoundary } from './vendors/cisco-ios';
+
+/** Complete one-line settings that cannot own a following flat command. */
+export function isGlobalBoundary(node: ConfigNode, vendor: VendorSchema): boolean {
+  return (vendor.id === 'aruba-wlc' && /^ntp server /i.test(node.id) && isValidIPv4(node.id.slice(11).replace(/ iburst$/i, ''))) ||
+    (vendor.id === 'huawei-vrp' && /^(?:dhcp enable|vlan batch(?: \d+(?: to \d+)?)+)$/i.test(node.id)) ||
+    (vendor.id === 'cisco-ios' && isIosNameBoundary(node.id)) ||
+    vendor.id === 'arista-eos' &&
+    (/^aaa authentication login default local$/i.test(node.id) ||
+     /^spanning-tree mode (?:mstp|rstp|rapid-pvst|backup|none)$/i.test(node.id) ||
+     /^ip virtual-router mac-address (?:(?:[a-f0-9]{2}:){5}[a-f0-9]{2}|(?:[a-f0-9]{4}\.){2}[a-f0-9]{4})$/i.test(node.id));
+}
 
 // Only promote complete commands. A copied fragment can omit its vendor
 // or contain a shortened name, so keep the original broad masking guards.
