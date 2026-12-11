@@ -814,6 +814,21 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
   // Keep the positional key in addition to any value found by the generic reading.
   if (first === 'ntp' && tokens[1]?.word === 'authentication-key' && tokens[3]?.word === 'md5' &&
       tokens[4] && (tokens.length === 5 || (tokens.length === 6 && /^[07]$/.test(tokens[5]?.word ?? '')))) add(tokens[4].start, 4, false, false, '', false).word = true;
+  // Preserve the positional reading even if the value itself looks like a
+  // storage type, a keyword or a key ID. Generic readings still apply.
+  let credential = -1;
+  if (first === 'crypto' && tokens[1]?.word === 'isakmp' && tokens[2]?.word === 'key') {
+    const typed = /^[06]$/.test(tokens[3]?.word ?? '') && /^(?:address|hostname)$/.test(tokens[5]?.word ?? '');
+    // A peer name can itself spell a trailer. Preserve both possible credentials.
+    if (typed && tokens[4]) add(tokens[4].start, 4, false, false, '', false).word = true;
+    if (/^(?:address|hostname)$/.test(tokens[4]?.word ?? '')) credential = 3;
+  } else if (first === 'pre-shared-key' && /^(?:address|hostname)$/.test(tokens[1]?.word ?? '')) {
+    const at = tokens[3]?.word === 'key' ? 4 : tokens[4]?.word === 'key' ? 5 : -1;
+    if (at > 0) credential = tokens[at + 1] && /^[06]$/.test(tokens[at]?.word ?? '') ? at + 1 : at;
+  } else if (first === 'user' && tokens[2]?.word === 'group' && tokens[4]?.word === 'password' &&
+      tokens[5]?.word === 'ciphertext') credential = 6;
+  const operand = tokens[credential];
+  if (operand) add(operand.start, credential, false, false, '', false).word = true;
   const fixed = [host, positionalValue(tokens)].filter((v) => v >= 0);
   for (const v of fixed) add(tokens[v]?.start ?? 0, v, false, v === host || first.startsWith('com2sec'));
 

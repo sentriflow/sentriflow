@@ -24,9 +24,9 @@ const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), '
   (s) => ({ name: s.name, path: join(samplesDir, s.file) })
 );
 // Each scan bundle includes every vendor so scans can run offline after the worker is ready.
-const GZIP_BUDGET = 257_000;
-// EA-31 EOS and NX-OS placement checks measured 257,214 B with the worker entry point.
-const WORKER_GZIP_BUDGET = 258_000;
+// EA-31 includes IOS crypto, CX account and NX-OS IPv6 ACL placement plus positional masking.
+const GZIP_BUDGET = 258_000;
+const WORKER_GZIP_BUDGET = 259_000;
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
 // Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
 // Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions

@@ -229,11 +229,15 @@ export function maskedLinesOf(
  * finds. Such a line is cut at its first mask, or where a reported node id's
  * first mask stands when the line starts with the words before it, whichever
  * comes first, and the rest is masked: no word after the value is hashed. A
- * line whose words hold a value is kept as masked.
+ * line whose words hold a value is kept as masked, except for ISAKMP keys.
+ * A key can mask the command word itself. Always cut these lines so stronger
+ * masking cannot restore the peer suffix. Otherwise identical findings for
+ * different peers are distinguished by their SARIF occurrence suffixes.
  */
 function cutAfterValue(masked: string, source: string | undefined, nodeIds: readonly string[]): string {
   if (source === undefined || !masked.includes(SECRET_MASK)) return masked;
-  if (maskSecretWords(source).includes(SECRET_MASK) || maskSecretWords(source, { snmp: true }).includes(SECRET_MASK)) return masked;
+  if (!/^\s*crypto\s+isakmp\s+key\s/i.test(source) &&
+      (maskSecretWords(source).includes(SECRET_MASK) || maskSecretWords(source, { snmp: true }).includes(SECRET_MASK))) return masked;
   const line = normaliseText(masked);
   let end = line.indexOf(SECRET_MASK);
   let cut = `${line.slice(0, end)}${SECRET_MASK}`;

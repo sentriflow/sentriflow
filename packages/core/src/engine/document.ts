@@ -13,7 +13,8 @@ import { blockKindOf, isFlatGlobal, isRuleBoundary } from '../parser/lineClass';
 import { isEosLeaf } from '../parser/vendors/arista-eos';
 import { sanitizeText } from '../parser/Sanitizer';
 import { isValidIPv4, isValidSubnet } from '../ip/extractor';
-import { iosPeerEnd, iosRequired, redundancyCommands } from '../parser/iosBoundary';
+import { iosCryptoPeers, iosPeerEnd, iosRequired, redundancyCommands } from '../parser/iosBoundary';
+import { cxRequired } from '../parser/cxBoundary';
 import { eosRouterGlobals } from '../parser/eosRouter';
 import { wlcContract, wlcProfiles } from '../parser/wlcBoundary';
 import { vrpNxRequired, vrpSslEnd, vrpSslPolicy } from '../parser/vrpNxBoundary';
@@ -244,8 +245,8 @@ const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SAN
     const eosBlock = doc.vendor.id === 'arista-eos' && /^(?:system l1|ip security)$/i.test(node.id);
     const ssl = doc.vendor.id === 'huawei-vrp' && /^ssl policy(?: |$)/i.test(node.id);
     if (node.children.length || firewall || eosBlock || ssl) {
-      if (required === redundancyCommands && next === line) {
-        const after = iosPeerEnd(node, doc.lines(), table);
+      if ((required === redundancyCommands || required === iosCryptoPeers) && next === line) {
+        const after = iosPeerEnd(node, doc.lines(), table, required);
         if (after !== undefined) {
           confirmed.add(node);
           next = after;
@@ -295,6 +296,7 @@ const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SAN
     }
     if (node.type === 'section') {
       required = doc.vendor.id === 'cisco-ios' ? iosRequired(node.id)
+        : doc.vendor.id === 'aruba-aoscx' ? cxRequired(node.id)
         : doc.vendor.id === 'arista-eos' && /^interface (?:Management\d+|Ethernet[1-9]\d*(?:\/\d+){0,2})$/i.test(node.id)
           ? eosInterface : vrpNxRequired(doc.vendor.id, node.id);
       next = node.blockDepth === 0 && (required || isRuleBoundary(node, doc.vendor)) ? line + 1 : undefined;

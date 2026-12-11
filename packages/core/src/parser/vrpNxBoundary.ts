@@ -20,12 +20,29 @@ const nxNtp = {
   },
 };
 
+// BGP filters are global peers of IPv6 ACLs. Accept a narrow subset of
+// quoted patterns as data, never compiling configuration text as a regex.
+const nxBgpFilter = {
+  test(id: string): boolean {
+    const entry = /^ip (as-path access-list|community-list (?:standard|expanded)) [a-z0-9][a-z0-9_.-]{0,62} seq [1-9]\d{0,7} permit (.+)$/i.exec(id);
+    const value = entry?.[2];
+    if (!value) return false;
+    switch (entry?.[1]?.toLowerCase()) {
+      case 'as-path access-list': return /^"_[1-9]\d{0,8}_"$/.test(value);
+      case 'community-list expanded': return /^"_\d{1,5}:\d(?:\[0-9\]){4}_"$/.test(value);
+      default: return /^\d{1,5}:\d{1,5}(?: \d{1,5}:\d{1,5})?$/.test(value) &&
+        value.split(/[ :]/).every(part => Number(part) <= 65535);
+    }
+  },
+};
+
 /** These headers can own commands. Require independent evidence on every following line. */
 export function vrpNxRequired(vendor: string, id: string): Pick<RegExp, 'test'> | undefined {
   if (vendor === 'huawei-vrp' && /^diffserv domain [a-z0-9][a-z0-9_.-]*$/i.test(id)) {
     return /^drop-profile [a-z0-9][a-z0-9_.-]*$/i;
   }
   if (vendor !== 'cisco-nxos') return undefined;
+  if (/^ipv6 access-list [a-z0-9][a-z0-9_.-]*$/i.test(id)) return nxBgpFilter;
   if (/^ip access-list [a-z0-9][a-z0-9_.-]*$/i.test(id)) {
     return nxNtp;
   }
