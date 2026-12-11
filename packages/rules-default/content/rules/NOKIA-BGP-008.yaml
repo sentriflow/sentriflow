@@ -1,4 +1,18 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
+title: "Review inbound policies on external BGP neighbours"
+checks: |
+  Checks enabled external neighbours under router or VPRN BGP, omitting disabled groups. A peer or group type takes precedence over an inferred difference between the peer and local AS numbers. An `import` setting at the neighbour, group or instance passes even if its policy contents are missing.
 
-title: "External BGP neighbors should have an import policy"
+  Without a match, the neighbour gets an `info` finding unless the applicable `ebgp-default-reject-policy` explicitly sets `import false`. That case gets a `warning`. The rule reads the configuration without detecting the device release.
+
+  The rule compares AS numbers as written. An explicit `type no-type` prevents that comparison. For MD-CLI group references, the rule compares only the first word of the name and ignores case. Two groups that differ only by case or share the same first word can therefore be confused.
+why: |
+  An import policy states which routes a router should learn from a peer. Nokia documents default rejection of inbound external BGP routes from SR OS 19.5.R1 onward. A session with no import policy can therefore fail to learn wanted routes. Turning off the default rejection also permits unintended routes.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp ebgp-default-reject-policy import"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44001
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp group import policy"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44512
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44001
+  date: 2026-12-11
 topic: bgp-route-filtering

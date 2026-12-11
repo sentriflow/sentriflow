@@ -1,4 +1,16 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "IS-IS hello authentication should be configured"
+title: "Review authentication on enabled IS-IS instances"
+checks: |
+  Checks an enabled `isis` or numbered IS-IS instance and treats an omitted state as disabled. The rule searches the entire instance for a key, keychain or message-digest key command. It also accepts `hello-authentication-key`, `hello-auth-keychain` and `hello-authentication-keychain`. With no match it reports a `warning` at the instance. A single setting passes even if particular interfaces or levels have no authentication.
+why: |
+  An IS-IS interface can authenticate hello packets using its own key or keychain. A router can also authenticate other protocol data units. Review the settings at the interfaces and levels that need protection, since they serve different purposes.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router isis interface hello-authentication-key"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d45571
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router isis interface hello-authentication-keychain"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d45572
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router isis authentication-key"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d45334
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d45571
+  date: 2026-12-11
 topic: isis-authentication

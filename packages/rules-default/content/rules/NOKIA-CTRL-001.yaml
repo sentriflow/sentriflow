@@ -1,2 +1,18 @@
-title: "OSPF interfaces should use authentication"
+title: "Check authentication on active OSPF interfaces"
+checks: |
+  Checks an enabled `ospf` or numbered OSPF instance. It assumes an omitted instance state is disabled. Under each area it skips the system interface, passive interfaces and explicitly disabled interfaces. Others get a `warning` at the interface unless the interface or instance has a direct key, keychain or message-digest key command. It does not check the authentication type or whether the peer uses the same key.
+why: |
+  A key or keychain lets a router authenticate OSPF messages from its routing neighbours. An interface facing hosts may be passive, so determine which interfaces need to form adjacencies before configuring keys.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router ospf area interface authentication-keychain"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d47370
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router ospf area interface authentication-type"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d47372
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router ospf area interface passive"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d47360
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router ospf admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d47159
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d47370
+  date: 2026-12-11
 topic: ospf-authentication

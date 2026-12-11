@@ -1,3 +1,15 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "SNMP communities should not be used without SNMPv3 privacy"
+title: "Review SNMP communities and SNMPv3 privacy"
+checks: |
+  Checks `community` directly under `snmp`. A readable `public` or `private` with no recognised hash or custom marker gets an `error` at the community line. Other community entries get a `warning` unless the file contains `security-level privacy`. The rule skips all communities if it finds a nonempty `snmp` block with a disabled state, even in another context. It does not associate the privacy setting with the particular community.
+why: |
+  An SNMP community grants access using a shared value. SNMPv3 can require privacy for an access policy. Enabling that option elsewhere does not encrypt a legacy community request or remove the permissions already granted to it.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security snmp community access-permissions"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65737
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security snmp access context security-model security-level"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65728
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system management-interface snmp admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d64450
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65737
+  date: 2026-12-11

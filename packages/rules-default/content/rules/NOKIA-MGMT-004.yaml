@@ -1,2 +1,16 @@
-title: "NTP should authenticate its servers"
+title: "Authenticate configured NTP servers"
+checks: |
+  Checks enabled `ntp` blocks directly below `time`. An omitted administrative state is treated as disabled. Each direct `authentication-check false` or `no authentication-check` gets a `warning` on that command. A direct server without a recognised key also gets a warning at the server. The rule accepts a number after `key` or `key-id` on the server line, or a child `key-id` or `authentication-keychain`. It does not verify that the referenced key exists.
+why: |
+  Nokia can authenticate received NTP messages and reject a mismatch. Servers can reference a key by ID. Verify the server’s configured key as well as the client’s authentication setting before relying on time from that source.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system time ntp authentication-check"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d66181
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system time ntp server router-instance key-id"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d66195
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system time ntp admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d66182
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d66181
+  date: 2026-12-11
 topic: ntp-authentication

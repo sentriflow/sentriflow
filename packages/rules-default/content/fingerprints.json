@@ -1495,6 +1495,202 @@
     "source": "03d2b7703fe538aaec7687209b95e6b75da815ca59a9a1a061c1a1cfab2f0510",
     "behaviour": "b5c85159bf6c347a9853ea1856a5fb76562f3373f7a4a782e970417266eedec8"
   },
+  "NOKIA-BGP-001": {
+    "source": "d5ecd792f20e361dbbcc7293d2997c1b597a44304be271aa2f39d1776b221a1c",
+    "behaviour": "c1a5ec9ce260e577202eeb2b6ea21e6978dc2087307363b83910c1e2fbbeb789"
+  },
+  "NOKIA-BGP-002": {
+    "source": "4a46696605161f48b41837c307f85d51ca25ea4d98e7d79f520649c932fb78d0",
+    "behaviour": "a8b8e8d4be837e1ad1192ef75c3ea3fc8347ae6bd324349edd3d72f4197706ba"
+  },
+  "NOKIA-BGP-003": {
+    "source": "56315eb780035c7b10e8a7d69d66ae126b9c979f43959e3399b3d8a19fbdaf40",
+    "behaviour": "cb4207a4d101f5e6c3b839d415ca41b2cdefc5d8f55da04552ae1d77e030ca69"
+  },
+  "NOKIA-BGP-005": {
+    "source": "bd375d07df3d898eedc9b9750298c9326debf092282c564f340b940d9bf72d78",
+    "behaviour": "d0785356423858855c7b600e23bdff79ccbc79ad03929b6686aca3e5cba474c6"
+  },
+  "NOKIA-BGP-006": {
+    "source": "aea4d5673827969dcfd10a1cd8d5415a935c95f2765544b8369385ede6adf338",
+    "behaviour": "f5a5b5463f655a9cfb25cb9606a9344b4aa4e18cccf598b867594fb0504ad85e"
+  },
+  "NOKIA-BGP-007": {
+    "source": "47470d4aea218de5dfe2594436c82f24d4c4ad232e55a902cfa9b4c6b824daaa",
+    "behaviour": "972b2caebfac45cc0f872a1ec8a3005e314245bb594932fc0d59f6adbfcaadf4"
+  },
+  "NOKIA-BGP-008": {
+    "source": "b839d5525483b9996bd7720007676eb058c4ea52883a34f8bad5b99b3c618fa5",
+    "behaviour": "14ddfde357b7777ede8f2954c1b6cb26d06c1d7709db2935dad2712be8fb505a"
+  },
+  "NOKIA-BGP-009": {
+    "source": "1761ac002637fc4496717c8f32e95d2fdff79b19a9c5a5eb8794a14aec67033a",
+    "behaviour": "c3d934359615327a6e91aafcca84316a41856b86c7d7b76908ca84d5846b829c"
+  },
+  "NOKIA-CPM-001": {
+    "source": "0e7cc20efb213bc5920f8180a1e74bb98f7d71cb34fc8693438f0516a7ee765f",
+    "behaviour": "69e19c0e80c9d76ae1e84e52af4110653b609f76cde2b5bf7d661fdd2108a958"
+  },
+  "NOKIA-CPM-002": {
+    "source": "aba9403da34c4b5d1ba17b194d55578349dc1457a7a8c3cf23d41ad0010cdec0",
+    "behaviour": "415448c63ba828db179c84ca4b843c9f7b2d1b587eb03cb01d3b60dfcef21bac"
+  },
+  "NOKIA-CPM-003": {
+    "source": "219a3b3ddb97cf147541344bdbdf815bb12bf64f54af8fa4069dcb5bb0e405b5",
+    "behaviour": "5cb67c4fbd7549a8b1a5f12c189bccb9569bee0a5754246bb6c538773cf9dcd9"
+  },
+  "NOKIA-CTRL-001": {
+    "source": "577346a0847e7e3305c4c152eaf84b4b683fb878fd1274f1f45bfdd5dbf785f1",
+    "behaviour": "4838d8a2725be948b3401e1fd761063a6c258cb0ff5d6f74a13bf5d60bcb52b2"
+  },
+  "NOKIA-CTRL-002": {
+    "source": "d03fc5657c24f5a0d2aca8943ffe0708f4b06e57a69daefc69ad68b46d1ba79e",
+    "behaviour": "df0803783c6b6fb848711e91ec97dbce59c7ad0f167c97aac94785311d5f2bed"
+  },
+  "NOKIA-CTRL-003": {
+    "source": "89fa0d3cb513c095447bd9dc5586736b941bac1f7ba21b159317241055dfd963",
+    "behaviour": "1414a0db7f2a6d3885c40d034fea520b65221bd43a86b6f9742abe5eeda303ce"
+  },
+  "NOKIA-CTRL-004": {
+    "source": "387edc9f5608d31d0130a06950c5efc9e71f1814dc4fbd5a279b58c09cb607f9",
+    "behaviour": "e55161fd366fcb3680b1fe884400a09c9acd24417c6412da37ac88e060b0dbd5"
+  },
+  "NOKIA-DATA-001": {
+    "source": "84a8a26cf7e7fc35586324d35c73b813615d13b8450a461d1f2870f8aca67483",
+    "behaviour": "6e2eb3cd40eaea93418163c5e8c7ed8cc9c97d2dd860efd7546f9995ff16eefe"
+  },
+  "NOKIA-HA-001": {
+    "source": "0d3f4efc4d20b8f7ae5152aba6382d62ee56fe0bf0093abd9c46b8830a91650d",
+    "behaviour": "01e8607ccdac7c7b8fa4b62c6a85b25c867ec5a08c75601eaf429f68a8cfe74c"
+  },
+  "NOKIA-HA-002": {
+    "source": "999ea4ec224684f0fd4595129386edd6e1ea30cb7865300a0f5c9a592e248b56",
+    "behaviour": "5251e452280d054f8df62ec09bee9d5dd235db0cade8adc19cf0f9a35b8a3067"
+  },
+  "NOKIA-IF-001": {
+    "source": "6178b0024bad35f7b5b629a21c80f108e3d7b3308683d35f45646918b730b2d6",
+    "behaviour": "48ecfb72c2e8d74ec75e3d16225242cab6272853d514bcadce8ef78743e60b71"
+  },
+  "NOKIA-IF-002": {
+    "source": "0c9f391004ffffb67e817c7085ead6e99d7a1f3dd5a62c8b5ef884d7b14e26b8",
+    "behaviour": "90f9a49576e653518adfdde0ad4d9ea6708cd2f2826b51f6b8d1676f8c04c346"
+  },
+  "NOKIA-LAG-001": {
+    "source": "ed913e21c71b7ddb459af88c608493129290c673a7f6213a8df458b662dbb3cf",
+    "behaviour": "0bf8c85121a0f41d1c037e22fe545bd1db7f1ca6b6319d666e60f3b62729151f"
+  },
+  "NOKIA-LAG-002": {
+    "source": "be93490f1db582b3b4fb06adf647fabcd2b44f0297b4406a2e8f66905f47c853",
+    "behaviour": "2a231e6a9bd928beef4e1319ede235c918c70fb9575c9f09c4d4ca57ebc983bf"
+  },
+  "NOKIA-LAG-003": {
+    "source": "a82b297299d98167ad38162a708c7087373ffd268351bed396a91f9427ec5632",
+    "behaviour": "5853d6ee8d0ce2adc669d3b98efbb1e8d2360f3a7e995076301916747cf4c40c"
+  },
+  "NOKIA-LOG-001": {
+    "source": "08428c728f27f0a17a41ef3534ab0d708c0c34f2b847ae12d1b3c23ada21d4d1",
+    "behaviour": "77c3370c6bec871d934f608621a91d0106ed12da26b5f547ec30b2bb97ebb44d"
+  },
+  "NOKIA-LOG-002": {
+    "source": "ec0c43f3f294817f8b42f5ed77c991cf995dd495f53f2a9c3930bf6ec2f97c13",
+    "behaviour": "ec07939da118d5ca79e2c901fe039f9ae51284e34e9ff2a92bf5400fa59536da"
+  },
+  "NOKIA-LOG-003": {
+    "source": "b3940a3246e222aba5a38b5e2bd13a434dda9830d38c1d8eaa1547090fdf1081",
+    "behaviour": "fe0be18005efbd19efe816e940357a21ba0305d77dddd3cb77cc90673d71516e"
+  },
+  "NOKIA-LOG-004": {
+    "source": "5b4ffdb583f01b101d6aa9fc9685c6cf5d7caf24999200c98d7eafe6b9a5bd2f",
+    "behaviour": "ef56a0a9cdba034ac371d35605792a6e58f921736593158259e03742ac10c9a4"
+  },
+  "NOKIA-MGMT-001": {
+    "source": "99f2b1cb23985f697df2ec00b90bd4df49b2c4e4f7e85be0d37249fe294ae978",
+    "behaviour": "5be1008b40c267e0c0fa6de4a48b526b59cbeea7b211d237bdcd88a62059b3b2"
+  },
+  "NOKIA-MGMT-002": {
+    "source": "a100c662223b96535e7888785915fe17cbad6ceb466a79b153bc0a97c0a128a8",
+    "behaviour": "3e8ef3981381fa352a8f5f31cb8c257f5d15a12e38a540d7c90f5969cd6893b1"
+  },
+  "NOKIA-MGMT-003": {
+    "source": "bfbef759f18caef02a3c4ff58046e5c1b2118b940e9805e3415e75fdf7a52e33",
+    "behaviour": "2fbda751db25a90def366cdf5d98e89f100c35a3f8f6a3f12a5527f7928beb11"
+  },
+  "NOKIA-MGMT-004": {
+    "source": "824cc5c57e7e5212ce5c1c5a5882174b1c4dc9dd0fb5d88aa2c39a7427b733ca",
+    "behaviour": "3911662fdf8044c66ad15212e81d4caa03bc821c51ddc75e08b26aed5617a680"
+  },
+  "NOKIA-MGMT-005": {
+    "source": "521c9dbc6d314d424c794f8337514e10d222bba7dfe55e62437dc672c38c4562",
+    "behaviour": "d125abe54e21097fdef3cbf16e830059745caba122cc76a8c8c08c29169c4a69"
+  },
+  "NOKIA-OSPF-001": {
+    "source": "2e742e66781fa5bcb0bd3f76e86a2997ece0c2e429bc45ec1d11a3b5be413b71",
+    "behaviour": "66467d2364ecd5d619dcaf705f435a2ad702c5bd14b98caf387ea38ae39e46d4"
+  },
+  "NOKIA-OSPF-002": {
+    "source": "fc398f9b8d9f7fa667f7d3c8c422e346b78b4bc42344922e0a324c297ee8610e",
+    "behaviour": "4c26fc6df8cc4ba218d24c217c1f044dbe981bbecf25bca8915e7899c98a38fe"
+  },
+  "NOKIA-PORT-001": {
+    "source": "9ce3dc15c85039bdcdf7bd1d63aac1024f5380280ae67e4fe2ca3999aed595de",
+    "behaviour": "82d30fa3c6459966c540ece2332bb66bb98089a1e875ddf7374abbaf82f64aa9"
+  },
+  "NOKIA-PORT-002": {
+    "source": "f969a2add500c2266460023ebb9c852696c0ebf152a34c7ec2912f0bdca2800b",
+    "behaviour": "e5f59a7781d689b94c88e0cd2b0e21f8c96ce0c3919218ec7936e0327946e7ba"
+  },
+  "NOKIA-SEC-001": {
+    "source": "59e5eb71de0ad0c1f6baacd7353ec7f20ca56933f798522da05abe56b04b7593",
+    "behaviour": "fed817d1621c3d1ddfad032a7be4db444e35c78b6894f3db88a7959c04151cf9"
+  },
+  "NOKIA-SEC-002": {
+    "source": "9a95a67d2a6902fc70cb8bb4aea89f0911ce619524fa92081ba487b856fce745",
+    "behaviour": "f1a1d8211ea4eecb9194744434f4c96fb54acf08484096ca81d671cb8a91d0e8"
+  },
+  "NOKIA-SEC-003": {
+    "source": "f1b3a28eb7c076747870953da86533ad34b9c48c69dd530939792f2a495d441e",
+    "behaviour": "4ea836d76254f7f87ee87bb90df1fd05b398a65b2153b50cd9d07a646a2a17eb"
+  },
+  "NOKIA-SVC-001": {
+    "source": "9cd217423f13af5120be193eddad69c61dcf46d7708c72d4ed29476df01653d8",
+    "behaviour": "d11e46b0bd682e6b50e18665f78425f260b3869a714e8d7beda55486813c0942"
+  },
+  "NOKIA-SVC-002": {
+    "source": "e61cb1dc5a22ede49fdf279cd3194ed51ffd1159eaa621a52fc527872fcea2e0",
+    "behaviour": "f7ed67c66d90ed4dac563197f4e3fca5a6a6defb064f756b37b9eb2e0173a9b6"
+  },
+  "NOKIA-SVC-003": {
+    "source": "ee3aa741a25a1d9b0854f3c0caab12bba50c751d7bb099d33c41893199341496",
+    "behaviour": "cfdfd91f7ec73d1a115ddd0f3bc911d598671a3018db8b7cc410bf8df43e1ea8"
+  },
+  "NOKIA-SVC-004": {
+    "source": "ac3fe3cfb9373ac267ca5af9a3b8eb1a6ca9b56a149079e50c2bfda1bf9e0ca9",
+    "behaviour": "b9e9f4f8932619ccc33064e602c7da93aa6552ee15dd0332b3a17f4b9671f3aa"
+  },
+  "NOKIA-SYS-001": {
+    "source": "a2cd65681b202ab285fcfa6982baecb598f4abed78da68a244ae14de601a94cf",
+    "behaviour": "84e91d1519cc076dd593e68425796c804ac05106b08744e7fd00c8c2294c0003"
+  },
+  "NOKIA-SYS-002": {
+    "source": "be49f196a7da477e8a3633bf6efe524d7b79e674f375b6a87316d72bc53ecd59",
+    "behaviour": "4287c14555b1da2d93d9738b5c8d185556e5ef5feea7d3dcd3f68865ebf910d4"
+  },
+  "NOKIA-SYS-003": {
+    "source": "9bde948e0b645a75189d57fefc1d67d83770c27ae517f1048e40a32b60b9608f",
+    "behaviour": "1351177b2b2c714a2fa61a922a2979436583ad117dd690cd5867a10212e6f894"
+  },
+  "NOKIA-URPF-001": {
+    "source": "27655d4d2d41c7ff0735d8414ebb02aaed930ae44ec064af08f7e3cbdf93faf9",
+    "behaviour": "5158c4f592869d54bea6165486d4d9b4a1fa783f4359bcf113e34a2a8a67b7ad"
+  },
+  "NOKIA-VPRN-001": {
+    "source": "fe68097651cc534dcd33ff5c815fa2c7c50a438bf8e03430b408fb8895f30a6a",
+    "behaviour": "30b04d293aa9e25a2a92e2775cf7007353ac9c840488b375664d8351fbf82ca8"
+  },
+  "NOKIA-VPRN-002": {
+    "source": "610d8298db7008479fbc307d2da3280ca17fae9504dde1f18a6276f9ce61c8f9",
+    "behaviour": "0c22dd4edd8e0995e9287ffbdacf83b51288673d70d3049c6222d990663f2631"
+  },
   "NXOS-AAA-001": {
     "source": "cddef955dfea26f706eaedc6b91667dfdfd386c0e9b03834c8c135ef9de49688",
     "behaviour": "0980289873a38f3ae1d6aa584d2c0ae8f5c4ac9a33430ac1fffc7c081136d991"

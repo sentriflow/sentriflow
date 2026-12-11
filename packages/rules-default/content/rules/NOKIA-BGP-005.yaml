@@ -1,2 +1,14 @@
-title: "BGP graceful restart should be configured"
+title: "Review graceful restart for BGP"
+checks: |
+  Checks enabled BGP instances under a router or VPRN. An omitted instance state counts as enabled. Without any `graceful-restart` node in the instance’s subtree, the rule reports an `info` finding at the BGP header. One match is sufficient. It does not check address families or whether a particular neighbour negotiated graceful restart.
+why: |
+  A BGP helper can retain routes while a peer restarts. SR OS applies its helper procedures to address families that both peers advertise for graceful restart. Check if retaining potentially stale routes is appropriate for those peers.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp graceful-restart"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44150
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43895
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44150
+  date: 2026-12-11
 topic: bgp-graceful-restart

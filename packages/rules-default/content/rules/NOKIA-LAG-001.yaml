@@ -1,1 +1,13 @@
-title: "LAGs should have descriptions"
+title: "Describe link aggregation groups"
+checks: |
+  Checks a LAG definition under `configure` or at the top level. References to a LAG elsewhere are skipped. An explicitly disabled LAG passes. Without an explicit disable, a missing direct `description` gives a `warning` on the group, even if the configuration omits the default disabled state.
+why: |
+  A link aggregation group can span several physical links. A description helps identify their common destination when diagnosing a member failure or preparing maintenance. MD-CLI also lets a LAG remain disabled until it is ready.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, lag description"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/lag-lag_0.html#d35356
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, lag admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/lag-lag_0.html#d35357
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/lag-lag_0.html#d35356
+  date: 2026-12-11

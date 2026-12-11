@@ -1,1 +1,15 @@
-title: "Log destinations should be configured"
+title: "Check for a logging destination"
+checks: |
+  Checks `log` directly under `configure` or at the top level. It looks for a direct child starting with `log-id`, `syslog`, `snmp-trap-group` or `file-id`. With none of these it gives a `warning` at the log header. One such command passes even if no event source or working destination is attached to it.
+why: |
+  A destination determines where operators can retrieve events. On SR OS a log ID has separate source and destination settings. Confirm both, including the receiver address when sending to syslog.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, log log-id destination"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/log-log_0.html#d38312
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, log log-id source"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/log-log_0.html#d38307
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, log syslog address"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/log-log_0.html#d38351
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/log-log_0.html#d38312
+  date: 2026-12-11

@@ -1,1 +1,11 @@
-title: "OSPF should be explicitly enabled"
+title: "Review the administrative state of OSPF"
+checks: |
+  An OSPF block needs an explicitly enabled state, such as `admin-state enable` or classic `no shutdown`. A disabled or missing state gives an `info` finding at the header. The rule checks matching OSPF nodes without verifying their parent or looking for an operational adjacency.
+why: |
+  MD-CLI defaults an OSPF instance to disabled. Check the intended routing design before enabling it. An instance that is deliberately offline for maintenance can legitimately receive this finding.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router ospf admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d47159
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d47159
+  date: 2026-12-11

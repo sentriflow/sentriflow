@@ -1,1 +1,13 @@
-title: "CPM filter default-action should be drop (default: accept)"
+title: "Review the default action of the CPM filter"
+checks: |
+  Checks each exact `cpm-filter` block for its first direct `default-action`. An explicit `drop` passes. A different value gets a `warning` on that command. If the action is missing, the warning points to the filter. A configuration with no CPM filter does not trigger this rule. Filter entries and their ordering are outside its scope.
+why: |
+  Nokia sets the CPM filter default action to accept. This determines what happens to packets that match no entry. Before changing it to drop, account for the control traffic that the router needs to receive.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security cpm-filter default-action"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65327
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security cpm-filter ip-filter entry"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65332
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65327
+  date: 2026-12-11

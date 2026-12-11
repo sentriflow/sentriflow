@@ -1,1 +1,11 @@
-title: "BGP groups should have descriptions"
+title: "Describe BGP peer groups"
+checks: |
+  Looks at groups directly under BGP and at top-level group snippets. A group with no direct `description` command gets an `info` finding at its header. A `group` reference underneath an MD-CLI neighbour is skipped. The rule checks for a description command without assessing the text.
+why: |
+  A group name identifies a configuration object. Its description can record which routers use that group and why they share settings, so an operator can check the scope of a proposed change.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp group description"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44319
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44319
+  date: 2026-12-11

@@ -1,2 +1,14 @@
-title: "Remote AAA (TACACS+ preferred) should be configured"
+title: "Configure a remote service for administrator authentication"
+checks: |
+  Checks each `security` block directly under `system`. It searches below that block for `tacplus`, `radius` or `ldap`. Any of these passes. Without one it gives a `warning` at security. The rule does not verify the administrative state, server addresses, login order, reachability or command authorization.
+why: |
+  A remote authentication service lets operators manage administrator access centrally. SR OS exposes a separate administrative setting for TACACS+, so a configuration that names the service still needs an enabled, reachable server and a suitable login policy.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security aaa remote-servers tacplus"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65167
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security aaa remote-servers tacplus admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65169
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65167
+  date: 2026-12-11
 topic: remote-aaa
