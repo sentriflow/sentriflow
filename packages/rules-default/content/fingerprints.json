@@ -596,11 +596,11 @@
     "behaviour": "d930e26ef5453f584b5d9836014bfed9baf1f78e8f9cb16f3ff81441fff07709"
   },
   "CUM-BGP-004": {
-    "source": "975781aa0c8750927ae888af3e37343745760aac5ab602c2089ab5905df2b120",
+    "source": "e467363b25882bc1d7b4a99091cc6261c0c81a81e5d5c7546941e7bbb33b8bc2",
     "behaviour": "386c1ec70b04d4ae98d1ebaf525ae4a282ccc56121cffe2d9efc0effd57aa0ee"
   },
   "CUM-BGP-005": {
-    "source": "f4e9a81a95124d3092deec3dcaf2f0185653fd8fcc46dc5112327c48de4febb9",
+    "source": "e2ee9d846f531cce3d6d64856df594f402f1e2f59756ded1fe7a3ea376d50041",
     "behaviour": "6d7c4cd6b16b070fb8a808ae01ac99e3e55be8fe1fd1a48bdb869a1ef4259bb8"
   },
   "CUM-BOND-001": {

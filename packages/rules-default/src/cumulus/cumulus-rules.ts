@@ -1398,12 +1398,24 @@ interface BgpNeighbor {
   ebgp: boolean;
 }
 
+// FRR accepts a 32-bit AS in plain form or two 16-bit components in dotted form.
+const frrAsNumber = (text: string | undefined): number | undefined => {
+  if (!text) return undefined;
+  const match = /^(0|[1-9]\d{0,9})(?:\.(0|[1-9]\d{0,4}))?$/.exec(text);
+  if (!match?.[1]) return undefined;
+  const high = Number(match[1]);
+  const low = match[2] === undefined ? undefined : Number(match[2]);
+  if (low !== undefined && (high > 65535 || low > 65535)) return undefined;
+  const value = low === undefined ? high : high * 65536 + low;
+  return value > 0 && value <= 4294967295 ? value : undefined;
+};
+
 /** Neighbors (not peer groups) of a router bgp block, with peer-group membership. */
 const bgpNeighbors = (node: ConfigNode): { neighbors: BgpNeighbor[]; groups: Set<string>; bfd: Set<string> } => {
   const groups = new Set<string>();
   const bfd = new Set<string>();
   const byName = new Map<string, BgpNeighbor>();
-  const localAs = node.id.match(/^router\s+bgp\s+(\d+)/i)?.[1];
+  const localAs = frrAsNumber(node.id.match(/^router\s+bgp\s+(\S+)/i)?.[1]);
   const groupEbgp = new Map<string, boolean>();
 
   for (const child of node.children) {
@@ -1424,7 +1436,8 @@ const bgpNeighbors = (node: ConfigNode): { neighbors: BgpNeighbor[]; groups: Set
     if (!name) continue;
 
     const remoteAs = remote?.[2]?.toLowerCase();
-    const ebgp = remoteAs === 'external' || (remoteAs !== undefined && /^\d+$/.test(remoteAs) && remoteAs !== localAs);
+    const remoteNumber = frrAsNumber(remoteAs);
+    const ebgp = remoteAs === 'external' || (localAs !== undefined && remoteNumber !== undefined && remoteNumber !== localAs);
     if (groups.has(name)) {
       if (remote) groupEbgp.set(name, ebgp);
       continue;
