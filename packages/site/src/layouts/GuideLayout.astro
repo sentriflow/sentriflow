@@ -1,0 +1,51 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import { getSiteData } from '../lib/data';
+import { guides } from '../lib/guides';
+import { fileCommitDate } from '../lib/page-dates.mjs';
+import { repoRoot } from '../lib/repo';
+import { ORIGIN } from '../lib/site';
+
+interface Props {
+  guide: keyof typeof guides;
+  sections: readonly { id: string; title: string }[];
+  command: string;
+}
+const { guide, sections, command } = Astro.props;
+const { title, path, description } = guides[guide];
+const related = guide === 'cisco' ? guides.automation : guides.cisco;
+const source = 'packages/site/src/pages' + path + 'index.astro';
+const modified = fileCommitDate(repoRoot(), source) ?? getSiteData().build.releaseDate;
+const jsonLd = {
+  '@context': 'https://schema.org', '@type': 'TechArticle', headline: title,
+  description, url: ORIGIN + path, dateModified: modified,
+};
+---
+<BaseLayout title={title + ' | SentriFlow'} path={path} description={description} robots="noindex, follow"
+  breadcrumbs={[{ label: 'Guides', href: '/guides/' }, { label: title }]} jsonLd={jsonLd} copyScript={false}>
+<div class="wrap page"><article class="prose guide">
+  <h1>{title}</h1>
+  <p class="lede">{description}</p>
+  <p class="small muted"><slot name="applies" /> · Last updated <time datetime={modified}>{modified}</time></p>
+  <details class="disclose" open>
+    <summary>On this page</summary>
+    <nav aria-label="On this page">
+      <ul>{sections.map(({ id, title }) => <li><a href={'#' + id}>{title}</a></li>)}</ul>
+    </nav>
+  </details>
+  <slot />
+  <h2 id="run-checks">Run the checks</h2>
+  <div class="term">
+    <div class="term-head">Terminal</div>
+    <pre tabindex="0" aria-label="Run SentriFlow"><span class="p"></span>{command}</pre>
+  </div>
+  <p><a href="/ci/">Set up continuous integration</a> or read <a href={related.path}>{related.title}</a>.</p>
+  <h2 id="further-reading">Further reading</h2>
+  <ul>
+    <li><a href="/topics/ssh-service/">SSH configuration across platforms</a></li>
+    <li><a href="/topics/telnet/">Telnet access across platforms</a></li>
+    <li><a href="/topics/http-management/">HTTP management across platforms</a></li>
+    <slot name="sources" />
+  </ul>
+</article></div>
+</BaseLayout>

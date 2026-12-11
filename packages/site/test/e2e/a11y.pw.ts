@@ -56,6 +56,37 @@ for (const scheme of SCHEMES) {
       });
     }
 
+    for (const path of ['/guides/', '/guides/cisco-ios-hardening-checklist/', '/guides/automating-network-compliance/']) {
+      test(path + ' supports keyboard navigation and a narrow viewport', async ({ page }) => {
+        await page.goto(path);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        if (path !== '/guides/') {
+          const summary = page.locator('.guide summary');
+          const jump = page.getByRole('navigation', { name: 'On this page' });
+          await expect(jump).toBeVisible();
+          await summary.press('Enter');
+          await expect(jump).toBeHidden();
+          await summary.press('Enter');
+          const first = jump.getByRole('link').first();
+          const hash = await first.getAttribute('href');
+          await first.press('Enter');
+          expect(new URL(page.url()).hash).toBe(hash);
+          await expect(page.locator('h2[id="' + hash?.slice(1) + '"]')).toBeInViewport();
+        }
+        expect(await violations(page)).toEqual([]);
+        await page.setViewportSize({ width: 320, height: 640 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+        if (path === '/guides/') {
+          // System font widths vary. Exercise wrapping even on a narrow local font.
+          const topics = page.getByRole('main').getByRole('link', { name: 'Compare settings across platforms' });
+          await topics.evaluate((link) => { link.style.fontSize = '125%'; });
+          const available = await page.locator('main .actions').evaluate((row) => row.clientWidth);
+          expect(await topics.evaluate((link) => link.scrollWidth)).toBeLessThanOrEqual(available);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+        }
+      });
+    }
+
     test('/compare/ has no axe violations and fits a narrow viewport', async ({ page }) => {
       await page.goto('/compare/');
       await expect(page.getByRole('table')).toBeVisible();

@@ -599,7 +599,7 @@ describe('playground page (plan 1b Task 4)', () => {
     }
     const ios = read('vendors/cisco-ios/index.html');
     expect(ios).toContain('href="/play/?sample=cisco-ios-edge"');
-    expect(ios).toContain('href="https://docs.sentriflow.com.au/guides/cisco-ios-hardening-checklist/"');
+    expect(ios).toContain('href="/guides/cisco-ios-hardening-checklist/"');
   });
 
   test('every playground sample uses documentation addresses and placeholder secrets only', () => {
@@ -1810,9 +1810,9 @@ describe('vendor pages', () => {
     for (const g of v?.knownGaps ?? []) expect(decode(sec)).toContain(g.replace(/`/g, ''));
   });
 
-  test('the Cisco platform page keeps its existing guide link', () => {
+  test('the Cisco platform page links the staged guide under the same path', () => {
     const html = vendorPage('cisco-ios');
-    expect(hrefsOf(html)).toContain(cisco?.guides[0]?.url ?? '?');
+    expect(hrefsOf(html)).toContain(new URL(cisco?.guides[0]?.url ?? '').pathname);
   });
 
   test('breadcrumb, canonical, title, description and indexability', () => {
