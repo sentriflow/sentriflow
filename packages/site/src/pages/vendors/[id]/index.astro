@@ -12,6 +12,7 @@ import SeverityMark from '../../../components/SeverityMark.astro';
 import StatRow from '../../../components/StatRow.astro';
 import TierTag from '../../../components/TierTag.astro';
 import { getSiteData, getVendor, ruleHref } from '../../../lib/data';
+import { publishedTopics } from '../../../lib/topics';
 import { PLAYGROUND } from '../../../lib/flags.mjs';
 import { links } from '../../../lib/site';
 import {
@@ -26,6 +27,7 @@ export function getStaticPaths() {
 const { id } = Astro.params;
 const data = getSiteData();
 const vendor = getVendor(id);
+const topics = publishedTopics(data.rules).filter((topic) => topic.rules.some((rule) => rule.vendors.includes(vendor.id)));
 const corpus = vendor.corpus;
 const minFiles = data.corpus.minFilesForRate;
 const groups = rulesByCategory(data.rules, vendor.id);
@@ -71,7 +73,7 @@ const tested = corpus ? `tested on ${countOf(corpus.deviceFiles, 'public device 
     {experimental
       ? <Fragment><p set:html={renderInline(EXPERIMENTAL_MEANS)} /><p class="tier-reason">{experimentalReason(vendor, minFiles)}</p></Fragment>
       : <p>{TIER1_MEANS}</p>}
-    {corpus && <p>{CORPUS_CAVEAT} <a class="more ext" href={links.corpusResults}>Corpus and method</a></p>}
+    {corpus && <p>{CORPUS_CAVEAT} <a class="more" href={links.corpusResults}>Corpus and method</a></p>}
     {experimental && (
       <Callout kind="experimental" title="Have a public or sanitised config for this platform?">
         <p>A link to it is the fastest way to move this platform to Tier 1. <a class="more" href="/community/">How to donate a config</a> (links only; never upload a real config).</p>
@@ -122,7 +124,7 @@ const tested = corpus ? `tested on ${countOf(corpus.deviceFiles, 'public device 
       ) : (
         <p>No rule fired on any of the {corpus?.deviceFiles} public {vendor.name} device configs.</p>
       )}
-      <p class="small muted">{CORPUS_CAVEAT} <a class="more ext" href={links.corpusResults}>Corpus and method</a></p>
+      <p class="small muted">{CORPUS_CAVEAT} <a class="more" href={links.corpusResults}>Corpus and method</a></p>
     </section>
   )}
 
@@ -133,10 +135,13 @@ const tested = corpus ? `tested on ${countOf(corpus.deviceFiles, 'public device 
     </section>
   )}
 
-  {vendor.guides.length > 0 && (
+  {(vendor.guides.length > 0 || topics.length > 0) && (
     <section aria-labelledby="guides">
       <h2 id="guides">Guides and related</h2>
-      <ul>{vendor.guides.map((g) => <li><a class="ext" href={g.url}>{g.title}</a></li>)}</ul>
+      <ul>
+        {vendor.guides.map((g) => <li><a class="ext" href={g.url}>{g.title}</a></li>)}
+        {topics.map((topic) => <li><a href={`/topics/${topic.slug}/`}>{topic.label} across platforms</a></li>)}
+      </ul>
     </section>
   )}
 </div>

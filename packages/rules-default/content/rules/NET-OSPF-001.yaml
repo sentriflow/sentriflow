@@ -3,4 +3,14 @@ checks: |
   Reads the `network` lines of each `router ospf` section on Cisco IOS and compares them with the primary address of every `interface` in the configuration, the `ip address` line without `secondary`. A statement covers an address when the two are equal in every bit the wildcard does not set, so a statement with a `0.0.0.0` wildcard must name the address exactly. Each statement that covers no primary address is a `warning`, at its line. When it covers only a secondary address, the message says so. A `network` line without a wildcard, or with an address or wildcard that is not a valid IPv4 address, is a `warning` too.
 
   When the configuration has no interface addresses, as in a snippet that holds only the `router ospf` section, no statement is compared with them, so only incomplete or invalid statements are reported. A process with no `network` statements, such as one enabled with `ip ospf <process> area <area>` on the interfaces, passes. The process number, the area and VRFs are not compared, so a statement that covers the primary address of any interface passes.
+why: |
+  If OSPF never starts on the intended link, the routers cannot form an OSPF adjacency there. Cisco lists a missing interface activation among the causes of neighbour problems. A `network` statement that matches only a secondary address will not activate that interface. Compare the primary address with the wildcard and confirm the active interfaces with `show ip ospf interface`.
+sources:
+  - title: "Cisco, Troubleshoot OSPF Neighbor Problems"
+    url: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/13699-29.html
+  - title: "Cisco IOS OSPF command reference, network area"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_ospf/command/iro-cr-book/ospf-i1.html
+checked:
+  against: https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/13699-29.html
+  date: 2026-12-11
 topic: ospf-network-statements
