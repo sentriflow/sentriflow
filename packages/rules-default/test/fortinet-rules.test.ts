@@ -180,6 +180,13 @@ end`;
   });
 
   describe('FGT-SYS-003: DNS Required', () => {
+    test.each(['dns-database', 'dns-server', 'dns64'])('should ignore config system %s', (block) => {
+      expect(runRule(DnsRequired, `config system ${block}
+    edit 1
+    next
+end`)).toEqual([]);
+    });
+
     test('should fail when primary DNS is not configured', () => {
       const config = `config system dns
     set protocol cleartext
@@ -210,6 +217,22 @@ end`;
       expect(runRule(DnsRequired, config)).toEqual([
         expect.objectContaining({ passed: true, nodeId: 'config system dns', level: 'info' }),
       ]);
+    });
+
+    test.each([
+      ['set primary 192.0.2.53', 'unset primary', false],
+      ['set primary 192.0.2.53', 'set primary 0.0.0.0', false],
+      ['set primary 0.0.0.0', 'set primary 192.0.2.53', true],
+      ['set ip6-primary 2001:db8::53', 'unset ip6-primary', false],
+      ['set ip6-primary 2001:db8::53', 'set ip6-primary ::', false],
+      ['set ip6-primary ::', 'set ip6-primary 2001:db8::53', true],
+      ['set primary 192.0.2.53', 'unset ip6-primary', true],
+    ] as const)('should apply %s followed by %s', (first, last, passed) => {
+      const config = `config system dns
+    ${first}
+    ${last}
+end`;
+      expect(runRule(DnsRequired, config).map((result) => result.passed)).toEqual([passed]);
     });
 
     test('should accept a fully expanded IPv6 primary', () => {
@@ -817,6 +840,12 @@ end`;
   });
 
   describe('FGT-HA-002: HA Encryption Required', () => {
+    test('should ignore config system ha-monitor', () => {
+      expect(runRule(HAEncryptionRequired, `config system ha-monitor
+    set monitor-vlan enable
+end`)).toEqual([]);
+    });
+
     test('should warn when HA encryption is not enabled', () => {
       const config = `config system ha
     set mode a-p

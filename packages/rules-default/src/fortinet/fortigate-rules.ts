@@ -247,6 +247,23 @@ const isConfiguredIpv6 = (address: string): boolean => {
   return fits && groups.every((group) => /^[\da-f]{1,4}$/.test(group)) && /[1-9a-f]/.test(address);
 };
 
+// Later scalar commands replace earlier values in a CLI block. An unset HA
+// mode returns to standalone, and unset heartbeat encryption returns to disable.
+const readScalarSetting = (node: ConfigNode, key: 'mode' | 'encryption' | 'primary' | 'ip6-primary'): string | undefined => {
+  const children = node.children ?? [];
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index];
+    if (!child) continue;
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, value] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && words.length === 2) return undefined;
+    if (operation === 'set' && words.length === 3) return value?.text.trim();
+  }
+  return undefined;
+};
+
 /**
  * FGT-SYS-003: DNS servers must be configured
  */
@@ -261,9 +278,10 @@ export const DnsRequired: IRule = {
     owner: 'NetOps',
     remediation: 'Configure a primary DNS server under "config system dns" using "set primary" or "set ip6-primary".',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const primary = getSetValue(node, 'primary');
-    const configured = !!(primary && primary !== '0.0.0.0') || isConfiguredIpv6(getSetValue(node, 'ip6-primary') ?? '');
+  check: (node: ConfigNode): RuleResult | RuleResult[] => {
+    if (normaliseId(node) !== 'config system dns') return [];
+    const primary = readScalarSetting(node, 'primary');
+    const configured = !!(primary && primary !== '0.0.0.0') || isConfiguredIpv6(readScalarSetting(node, 'ip6-primary')?.toLowerCase() ?? '');
     return fgtResult(
       'FGT-SYS-003', node, configured,
       configured ? 'DNS servers are configured.' : 'Primary DNS server is not configured.',
@@ -976,23 +994,6 @@ export const HARecommended: IRule = {
   }),
 };
 
-// Later scalar commands replace earlier values in a CLI block. An unset HA
-// mode returns to standalone, and unset heartbeat encryption returns to disable.
-const readHaSetting = (node: ConfigNode, key: 'mode' | 'encryption'): string | undefined => {
-  const children = node.children ?? [];
-  for (let index = children.length - 1; index >= 0; index--) {
-    const child = children[index];
-    if (!child) continue;
-    const words = child.words?.length ? child.words : lexLine(child.id).words;
-    const [verb, field, value] = words;
-    if (field?.text.toLowerCase() !== key) continue;
-    const operation = verb?.text.toLowerCase();
-    if (operation === 'unset' && words.length === 2) return undefined;
-    if (operation === 'set' && words.length === 3) return value?.text.trim();
-  }
-  return undefined;
-};
-
 /**
  * FGT-HA-002: HA encryption should be enabled
  */
@@ -1007,8 +1008,9 @@ export const HAEncryptionRequired: IRule = {
     owner: 'SecOps',
     remediation: 'Enable HA heartbeat encryption using "set encryption enable" under "config system ha".',
   },
-  check: (node: ConfigNode): RuleResult => {
-    const mode = readHaSetting(node, 'mode');
+  check: (node: ConfigNode): RuleResult | RuleResult[] => {
+    if (normaliseId(node) !== 'config system ha') return [];
+    const mode = readScalarSetting(node, 'mode');
     if (!mode || equalsIgnoreCase(mode, 'standalone')) {
       return {
         passed: true,
@@ -1020,7 +1022,7 @@ export const HAEncryptionRequired: IRule = {
       };
     }
 
-    const encryption = readHaSetting(node, 'encryption');
+    const encryption = readScalarSetting(node, 'encryption');
     if (!isFeatureEnabled(encryption)) {
       return {
         passed: false,

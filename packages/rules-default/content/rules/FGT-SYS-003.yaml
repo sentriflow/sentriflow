@@ -1,1 +1,13 @@
 title: "DNS servers must be configured"
+checks: |
+  Checks each `config system dns` block for an explicit primary resolver. For each field, the last direct `set` with one value or `unset` with no value wins. The rule ignores command and field case and trims values. An `unset` clears only that field.
+
+  A nonempty `primary` other than `0.0.0.0` passes without IPv4 syntax validation. Alternatively, `ip6-primary` can supply a nonzero IPv6 address in hexadecimal groups, including compressed `::` notation. The rule warns at the block header if neither field qualifies. Secondary servers alone do not count. An absent DNS block produces no result.
+why: |
+  FortiGate needs a working resolver to reach services by hostname. An explicit primary address lets operators check which resolver the device should use. The rule cannot tell whether that server answers queries.
+sources:
+  - title: "FortiOS 7.6.6 CLI reference for config system dns"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/190194324/config-system-dns
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/190194324/config-system-dns
+  date: 2026-12-11

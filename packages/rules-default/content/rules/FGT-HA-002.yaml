@@ -1,1 +1,13 @@
 title: "HA encryption should be enabled"
+checks: |
+  Checks each `config system ha` block. For `mode` and `encryption` separately, the last direct `set` with one value or `unset` with no value wins. The rule trims values and ignores case. A missing, unset, empty or `standalone` mode produces an informational pass because the check does not apply.
+
+  For every other mode, the rule accepts `enable`, `enabled`, `yes`, `true`, `on` or `1` for `encryption`. Any other value, including an omitted or unset setting, triggers a warning at the block header. FortiOS defaults heartbeat encryption to `disable`. An absent HA block produces no result.
+why: |
+  Anyone who can capture traffic on the heartbeat link could read unencrypted messages exchanged by cluster members. Enabling heartbeat encryption protects the contents of those messages.
+sources:
+  - title: "FortiOS 7.6.6 CLI reference for config system ha"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/857448677/config-system-ha
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/857448677/config-system-ha
+  date: 2026-12-11
