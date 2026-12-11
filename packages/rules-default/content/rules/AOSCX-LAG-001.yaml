@@ -2,10 +2,15 @@ title: "LAG interfaces should set an LACP mode"
 checks: |
   Reads each AOS-CX statement that starts with `interface lag`, `interface lag <N> multi-chassis` included, and reports a `warning` on that line when the block has no line starting with `lacp mode` (`lacp mode active` or `lacp mode passive`). A link aggregation group (LAG) interface with a `shutdown` line is judged as well. `lacp fallback-static` does not count.
 
-  HPE's AOS-CX 10.13 CLI guide for the 9300 says that turning the mode off with `no lacp mode` takes the LAG back to static aggregation (p. 904), so a LAG with no `lacp mode` line is a static LAG and does not run the Link Aggregation Control Protocol (LACP). With `active`, the switch sends LACP data units to start negotiation with the other end; with `passive`, it listens for the other end's (p. 905).
+  An intentional static group also receives this warning. Passing the check does not confirm that the peer uses a compatible mode.
+why: |
+  A static aggregation group cannot negotiate membership with an LACP peer. If the design calls for LACP, configure at least one end as active. Two passive ends both wait for the other side and never establish the link.
 sources:
-  - title: "AOS-CX 10.13 CLI Guide (9300): interface lag, p. 900"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
-  - title: "AOS-CX 10.13 CLI Guide (9300): lacp mode, pp. 904-905"
-    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  - title: "HPE AOS-CX 10.15, LACP operating modes"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.15/HTML/link_aggregation/Content/Chp_LAG/lac-ope-mod.htm
+  - title: "HPE AOS-CX 10.14, lacp mode"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.14/HTML/link_aggregation/Content/Chp_LAG/LACP_LAG_cmds/lac-mod.htm
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.15/HTML/link_aggregation/Content/Chp_LAG/lac-ope-mod.htm
+  date: 2026-12-11
 topic: lag-lacp
