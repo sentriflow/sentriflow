@@ -7624,6 +7624,29 @@ no web-management plaintext
 !
 `,
     },
+    'ARUWLC-RF-001': {
+        vendor: 'arubawlc',
+        fail: `rf arm-profile "office-arm"
+   assignment single-band
+!
+rf arm-profile "office-arm"
+   client-aware
+!
+rf dot11a-radio-profile "office-radio"
+   arm-profile "office-arm"
+!
+rf dot11a-radio-profile "office-radio"
+   arm-profile "default-a"
+!
+`,
+        pass: `rf arm-profile "office-arm"
+   assignment single-band
+!
+rf dot11a-radio-profile "office-radio"
+   arm-profile "office-arm"
+!
+`,
+    },
     'ARUWLC-RF-002': {
         vendor: 'arubawlc',
         fail: `rf dot11a-radio-profile "a-radio"
@@ -9174,6 +9197,32 @@ password manager user-name "admin" sha1 "abc"
 module 1 type j9728a
 include-credentials
 password operator user-name "ops" sha1 "abc"
+`,
+    },
+    'AOSSW-STP-001': {
+        vendor: 'aosswitch',
+        fail: `hostname "SW1"
+no spanning-tree
+`,
+        pass: `hostname "SW1"
+spanning-tree
+`,
+    },
+    'AOSSW-MGMT-001': {
+        vendor: 'aosswitch',
+        fail: `vlan 20
+   name "Ops"
+   no ip address
+   exit
+management-vlan 20
+`,
+        pass: `vlan 20
+   name "Ops"
+   exit
+vlan 20
+   ip address 192.0.2.20 255.255.255.0
+   exit
+management-vlan 20
 `,
     },
     'AOSSW-MGMT-002': {
