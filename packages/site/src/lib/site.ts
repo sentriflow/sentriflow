@@ -30,6 +30,7 @@ export const links = {
   finishRulePage: `${REPO}/blob/main/CONTRIBUTING.md#finishing-a-rule-page`,
   codeOfConduct: `${REPO}/blob/main/CODE_OF_CONDUCT.md`,
   licence: `${REPO}/blob/main/LICENSE`,
+  editComparison: `${REPO}/edit/main/packages/site/src/pages/compare/index.astro`,
   corpusResults: '/corpus/',
   corpusReport: `${REPO}/blob/main/docs/corpus-results.md`,
   vulnerability: `${REPO}/security/advisories/new`,
