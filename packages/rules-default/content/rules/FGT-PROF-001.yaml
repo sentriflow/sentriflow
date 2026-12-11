@@ -1,1 +1,14 @@
 title: "Antivirus profile should be configured"
+checks: |
+  SentriFlow counts direct `edit` entries in each `config antivirus profile` block. It reports a warning at the block header if the count is zero. If the block is absent, the rule produces no result.
+
+  A single profile passes even if it contains no scan settings. The rule does not check which protocols FortiGate scans or whether a policy uses the profile.
+why: |
+  An antivirus profile lets an administrator choose how FortiGate handles infected files. For example, it can quarantine a file that a scan identifies as malicious.
+sources:
+  - title: "FortiOS 7.6.6 administration guide on configuring an antivirus profile"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/922423/configuring-an-antivirus-profile
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/922423/configuring-an-antivirus-profile
+  date: 2026-12-11
+topic: security-profiles

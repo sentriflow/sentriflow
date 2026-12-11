@@ -2546,6 +2546,84 @@ end
 end
 `,
     },
+    'FGT-PROF-001': {
+        vendor: 'fortinet',
+        fail: `config antivirus profile
+end
+`,
+        pass: `config antivirus profile
+    edit "branch-av"
+    next
+end
+`,
+    },
+    'FGT-PROF-002': {
+        vendor: 'fortinet',
+        fail: `config ips sensor
+end
+`,
+        pass: `config ips sensor
+    edit "branch-ips"
+    next
+end
+`,
+    },
+    'FGT-PROF-004': {
+        vendor: 'fortinet',
+        fail: `config application list
+end
+`,
+        pass: `config application list
+    edit "branch-apps"
+    next
+end
+`,
+    },
+    'FGT-HA-001': {
+        vendor: 'fortinet',
+        fail: `config system ha
+    set mode standalone
+end
+`,
+        pass: `config system ha
+    set mode a-p
+end
+`,
+    },
+    'FGT-LOG-001': {
+        vendor: 'fortinet',
+        fail: `config log syslogd setting
+    set status enable
+end
+`,
+        pass: `config log syslogd setting
+    set status enable
+    set server 192.0.2.10
+end
+`,
+    },
+    'FGT-SYS-001': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set alias "Branch firewall"
+end
+`,
+        pass: `config system global
+    set hostname "branch-fw"
+end
+`,
+    },
+    'FGT-SYS-006': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set pre-login-banner disable
+end
+`,
+        pass: `config system global
+    set pre-login-banner enable
+end
+`,
+    },
     'FGT-HA-002': {
         vendor: 'fortinet',
         fail: `config system ha
