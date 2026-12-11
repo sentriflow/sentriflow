@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep a sole flat EOS `hostname` after `spanning-tree mode` and VRP `sysname` after `vlan batch` at global scope, including after edits.
 - Parse unindented Arista EOS `ip routing vrf` commands at the global scope while preserving configuration masking.
 - Parse supported Arista EOS `snmp-server` settings at the global scope and preserve masking in filtered trees and excerpts.
 - Keep global Arista EOS NTP settings from taking the next command as a child in flattened configurations.

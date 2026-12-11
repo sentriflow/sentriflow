@@ -1234,7 +1234,23 @@ export class SchemaAwareParser {
       nodes.pop();
     }
 
-    for (const node of nodes) {
+    for (let node of nodes) {
+      // Promote only a complete, flat name command. Keep any larger body
+      // attached so a copied header still carries its masking evidence.
+      const child = node.children[0];
+      if (
+        child && node.children.length === 1 && !node.indent && !child.indent &&
+        child.type === 'command' && !child.children.length && !child.block &&
+        ((this.vendor.id === 'arista-eos' && /^spanning-tree mode (?:mstp|rstp|rapid-pvst|backup|none)$/i.test(node.id) &&
+          /^hostname [a-z0-9][a-z0-9_.-]*$/i.test(child.id)) ||
+         (this.vendor.id === 'huawei-vrp' && /^vlan batch(?: \d+(?: to \d+)?)+$/i.test(node.id) &&
+          /^sysname [a-z0-9][a-z0-9_.-]*$/i.test(child.id)))
+      ) {
+        node.children = [];
+        processedNodes.push(node);
+        currentVirtualRoot = null;
+        node = child;
+      }
       if (node.type === 'command') {
         if (!currentVirtualRoot) {
           currentVirtualRoot = this.createConfigNode({
