@@ -4,7 +4,7 @@ checks: |
 
   A missing, unset or disabled setting, or any other value, produces an informational finding at the block header. The rule does not inspect the wording of the notice. An absent block produces no result.
 why: |
-  A notice on the login page gives administrators a chance to read the organization’s access conditions before they sign in.
+  A notice on the login page gives administrators a chance to read the organization’s access conditions before authentication.
 sources:
   - title: "FortiOS 7.6.6 CLI reference for config system global"
     url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/339914554/config-system-global
