@@ -1,3 +1,13 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "Firewall filter rules must have an explicit action"
+title: "IPv4 filter entry omits its action"
+checks: |
+  Checks `add` commands under `/ip firewall filter` and reports each one without an `action` property. Disabled entries are included. The rule checks the presence of the property without validating the action or its effect.
+why: |
+  The action determines what RouterOS does with a matching packet. Writing it explicitly makes it easier to review a filter change, particularly when nearby entries have similar match conditions. Compact exports can omit default settings.
+sources:
+  - title: "MikroTik RouterOS, /ip/firewall/filter"
+    url: https://manual.mikrotik.com/docs/cli-reference/ip/firewall/filter/
+  - title: "MikroTik RouterOS, Configuration Management"
+    url: https://manual.mikrotik.com/docs/getting-started/configuration-management/
+checked:
+  against: https://manual.mikrotik.com/docs/cli-reference/ip/firewall/filter/
+  date: 2026-12-11

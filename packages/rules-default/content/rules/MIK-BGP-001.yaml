@@ -1,2 +1,20 @@
-title: "BGP connections should use TCP MD5 authentication"
+title: "Enabled BGP connection lacks a visible TCP MD5 key"
 topic: bgp-session-auth
+checks: |
+  Reports each `/routing bgp connection` `add` without a nonempty `tcp-md5-key`, skipping commands marked `disabled=yes`. It checks the field on that connection alone without attempting a session or comparing the two peers’ keys.
+
+  The CLI 0.22.1 example uses an older connection layout. RouterOS 7.26 requires a named BGP instance on the connection. Define the local AS on that instance.
+why: |
+  RouterOS uses this key for TCP authentication on the BGP connection. Both peers need a matching configuration. Verify the setting locally if the export was prepared for sharing and omits secrets.
+knownIssue: |
+  RouterOS normally omits the TCP MD5 key from an export. A connection that authenticates successfully can therefore appear to have no key.
+sources:
+  - title: "MikroTik RouterOS, /routing/bgp/connection"
+    url: https://manual.mikrotik.com/docs/cli-reference/routing/bgp/connection/
+  - title: "MikroTik RouterOS, List of menus with sensitive parameters"
+    url: https://manual.mikrotik.com/docs/getting-started/configuration-management/list-of-menus-with-sensitive-parameters/
+  - title: "MikroTik RouterOS, Peering sessions"
+    url: https://manual.mikrotik.com/docs/user-guides/routing-and-networking-protocols/unicast/bgp/peering-sessions/
+checked:
+  against: https://manual.mikrotik.com/docs/cli-reference/routing/bgp/connection/
+  date: 2026-12-11

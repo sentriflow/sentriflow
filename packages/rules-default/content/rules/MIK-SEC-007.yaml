@@ -1,1 +1,11 @@
-title: "MAC-Winbox should be disabled or restricted"
+title: "MAC WinBox has no interface-list restriction"
+checks: |
+  Warns when the last `allowed-interface-list` under `/tool mac-server mac-winbox` is absent, empty or `all`. The check accepts `none` and every other nonempty list name without inspecting its members. If this menu is absent, the rule uses another recognized RouterOS export menu to report the missing restriction.
+why: |
+  MAC WinBox provides management access to devices on the same layer-2 segment even without usable IP settings. A list of trusted interfaces limits where that recovery path is available. MikroTik’s standard LAN setup can already specify such a list.
+sources:
+  - title: "MikroTik RouterOS, MAC server"
+    url: https://manual.mikrotik.com/docs/management-tools/mac-server/
+checked:
+  against: https://manual.mikrotik.com/docs/management-tools/mac-server/
+  date: 2026-12-11

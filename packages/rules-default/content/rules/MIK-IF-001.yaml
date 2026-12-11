@@ -1,2 +1,14 @@
-title: "Interfaces should have comments"
+title: "Ethernet interface change lacks a comment"
 topic: interface-description
+checks: |
+  Checks `/interface ethernet` `set` commands that name or target an interface and do not specify `disabled=yes`. It reports a command with a missing or empty `comment`. A comment on another command for the same port does not count.
+why: |
+  A RouterOS item can carry a description. Recording the circuit or peer alongside the Ethernet port helps an operator identify the affected connection before renaming or repurposing it.
+sources:
+  - title: "MikroTik RouterOS, Scripting"
+    url: https://manual.mikrotik.com/docs/developer-guides/scripting/
+  - title: "MikroTik RouterOS, /interface/ethernet"
+    url: https://manual.mikrotik.com/docs/cli-reference/interface/ethernet/
+checked:
+  against: https://manual.mikrotik.com/docs/developer-guides/scripting/
+  date: 2026-12-11

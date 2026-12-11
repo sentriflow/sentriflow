@@ -1,3 +1,13 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "SSH should use a non-default port"
+title: "SSH service uses its default port"
+checks: |
+  Produces an informational finding when the last `port` setting for SSH in `/ip service` is missing or reads `22`, unless SSH is explicitly disabled. Setting `disabled=yes` for SSH passes. A missing service menu can report at another recognized RouterOS export menu. The test compares text, so `022` also passes.
+why: |
+  Changing the port changes where SSH clients connect. Management access still depends on which clients can reach the service and how they authenticate. RouterOS provides separate settings for source prefixes and SSH keys.
+sources:
+  - title: "MikroTik RouterOS, Services"
+    url: https://manual.mikrotik.com/docs/system-information-and-utilities/services/
+  - title: "MikroTik RouterOS, SSH"
+    url: https://manual.mikrotik.com/docs/management-tools/ssh/
+checked:
+  against: https://manual.mikrotik.com/docs/system-information-and-utilities/services/
+  date: 2026-12-11

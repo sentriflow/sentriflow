@@ -1,1 +1,13 @@
-title: "IPsec proposals (phase 2) should use strong algorithms"
+title: "IPsec phase 2 proposal explicitly lists a weak algorithm"
+checks: |
+  Checks `/ip ipsec proposal` additions and changes except those marked `disabled=yes`. It flags `des`, `3des` or `null` among encryption algorithms and `md5` among authentication algorithms. `auth-algorithms=null` alone passes. Omitted properties and the PFS group are outside the check.
+why: |
+  The proposal controls the transforms available for a policy’s security association. An authenticated-encryption mode such as AES-GCM includes integrity protection. A null encryption transform has a different effect and leaves the payload without confidentiality.
+sources:
+  - title: "MikroTik RouterOS, /ip/ipsec/proposal"
+    url: https://manual.mikrotik.com/docs/cli-reference/ip/ipsec/proposal/
+  - title: "IETF RFC 8221, IPsec ESP and AH algorithms"
+    url: https://www.rfc-editor.org/rfc/rfc8221
+checked:
+  against: https://manual.mikrotik.com/docs/cli-reference/ip/ipsec/proposal/
+  date: 2026-12-11

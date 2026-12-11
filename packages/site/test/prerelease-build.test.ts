@@ -11,7 +11,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { PrereleaseRule, SiteData } from '../src/lib/types';
+import type { PrereleaseRule, SiteData, SiteRule } from '../src/lib/types';
+import { expectCoverageLinks } from './rule-coverage';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
 
 const SITE = resolve(import.meta.dir, '..');
@@ -41,6 +42,17 @@ const PRE: PrereleaseRule[] = [
 ];
 for (const p of PRE) if (taken.has(p.id)) throw new Error(`${p.id} is already in the site data: pick another fixture id`);
 
+// Exercise missing fields even when every rule in the development catalogue has an example.
+const sample = DATA.rules.find((rule) => rule.examples && rule.title && rule.why);
+if (!sample) throw new Error('Missing complete rule to seed the catalogue fixtures');
+const noExample: SiteRule = { ...sample, id: 'TEST-GAP-001', indexable: false, completeness: { title: true, why: false, examples: false } };
+delete noExample.examples;
+delete noExample.why;
+const noTitle: SiteRule = { ...sample, id: 'TEST-GAP-002', indexable: false, completeness: { title: false, why: true, examples: true } };
+delete noTitle.title;
+for (const rule of [noExample, noTitle]) if (taken.has(rule.id)) throw new Error(`Fixture id already used: ${rule.id}`);
+const fixtureRules = [...DATA.rules, noExample, noTitle];
+
 let dir: string;
 let out: string;
 
@@ -48,7 +60,7 @@ beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), 'site-prerelease-'));
   out = join(dir, 'dist');
   const data = join(dir, 'site-data.json');
-  writeFileSync(data, `${JSON.stringify({ ...DATA, prerelease: [...DATA.prerelease, ...PRE] })}\n`);
+  writeFileSync(data, `${JSON.stringify({ ...DATA, rules: fixtureRules, prerelease: [...DATA.prerelease, ...PRE] })}\n`);
   const build = Bun.spawnSync([process.execPath, 'x', 'astro', 'build', '--outDir', out, '--silent'], {
     cwd: SITE,
     env: { ...process.env, SENTRIFLOW_SITE_DATA: data },
@@ -80,11 +92,33 @@ describe('prerelease placeholder pages in a fixture build', () => {
     expect(gone).not.toContain('Planned for');
   });
 
-  test('the placeholders leave the catalogue count and the sitemap of the real build unchanged', () => {
+  test('only the two catalogue fixtures add rows and the sitemap stays unchanged', () => {
     const json = JSON.parse(readFileSync(join(out, 'rules', 'rules.json'), 'utf8')) as { rules: unknown[] };
-    expect(json.rules.length).toBe(DATA.rules.length);
+    expect(json.rules.length).toBe(fixtureRules.length);
     const sitemap = (d: string): string => readFileSync(join(d, 'sitemap-0.xml'), 'utf8').replace(/<lastmod>[^<]*<\/lastmod>/g, '');
     expect(sitemap(out)).toBe(sitemap(join(SITE, 'dist')));
+  });
+
+  test('incomplete rules show their own adoption links and only example-backed playground buttons', () => {
+    const catalogue = readFileSync(join(out, 'rules/index.html'), 'utf8');
+    expectCoverageLinks(catalogue, fixtureRules);
+    const page = (id: string) => readFileSync(join(out, 'rules', id, 'index.html'), 'utf8');
+    const community = readFileSync(join(out, 'community/index.html'), 'utf8');
+    for (const rule of [noExample, noTitle]) {
+      const html = page(rule.id);
+      expect(html).toContain('<meta name="robots" content="noindex, follow">');
+      expect(html).toContain('This page is not finished');
+      expect(html).toContain('>Add what is missing</a>');
+      expect(html).toContain(`href="https://github.com/sentriflow/sentriflow/edit/main/packages/rules-default/content/rules/${rule.id}.yaml"`);
+      expect(html).toContain('CONTRIBUTING.md#finishing-a-rule-page');
+      for (const [key, done] of Object.entries(rule.completeness)) {
+        expect(html).toContain(`data-item="${key}" data-done="${done}"`);
+      }
+      expect(community).toContain(`data-rule="${rule.id}"`);
+    }
+    expect(page(noExample.id)).not.toContain('/play/?rule=');
+    expect(page(noExample.id)).not.toContain('Open in the playground');
+    expect(page(noTitle.id)).toContain(`href="/play/?rule=${noTitle.id}">Open in the playground</a>`);
   });
 
   test('the 404 page carries the prerelease sentence', () => {

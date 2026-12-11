@@ -1,4 +1,14 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "Telnet, FTP, www and API services should be disabled"
+title: "Telnet, FTP, HTTP or the plain API is enabled"
 topic: cleartext-management
+checks: |
+  Checks `set` commands targeting `telnet`, `ftp`, `www` or `api` in `/ip service`. Each service needs a final `disabled=yes` assignment. Each omitted service produces a warning. If `/ip service` is absent, another recognized RouterOS export menu anchors the findings. The TLS services have separate names and settings.
+why: |
+  Each enabled listener adds another way to reach the router. Review which management protocols the network needs and limit access to those services. MikroTik identifies HTTPS and the TLS API as alternatives to their unencrypted variants.
+sources:
+  - title: "MikroTik RouterOS, Services"
+    url: https://manual.mikrotik.com/docs/system-information-and-utilities/services/
+  - title: "MikroTik RouterOS, Securing your router"
+    url: https://manual.mikrotik.com/docs/getting-started/securing-your-router/
+checked:
+  against: https://manual.mikrotik.com/docs/system-information-and-utilities/services/
+  date: 2026-12-11

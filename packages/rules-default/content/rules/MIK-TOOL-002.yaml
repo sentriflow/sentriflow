@@ -1,1 +1,11 @@
-title: "MAC-Telnet server should be restricted"
+title: "MAC Telnet has no interface-list restriction"
+checks: |
+  In `/tool mac-server`, accepts a nonempty `allowed-interface-list` other than `all`, including `none`. It also accepts a legacy `set` that disables the default entry. Otherwise it warns. An absent MAC server menu can report at another recognized RouterOS export menu. It does not expand interface lists or check the separate MAC WinBox service.
+why: |
+  MAC Telnet provides a local-link console even when ordinary IP access fails. Limit the interfaces where that fallback is available to match who can connect at layer 2. MikroTik’s standard LAN configuration restricts this service to its LAN list.
+sources:
+  - title: "MikroTik RouterOS, MAC server"
+    url: https://manual.mikrotik.com/docs/management-tools/mac-server/
+checked:
+  against: https://manual.mikrotik.com/docs/management-tools/mac-server/
+  date: 2026-12-11

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CUM-DATA-001 now reports an uncovered access port when its only storm-control rate contains a malformed number such as `12junk`.
 - VyOS BGP checks now read legacy AS-numbered processes and current per-VRF settings. OSPF recognises interface area assignments, and VRRP groups with preemption disabled no longer need a delay.
 - VyOS firewall checks recognise named IPv4, IPv6 and bridge chains and distinguish enabled connection states from descriptions. The SSH check now reads every configured port, the NTP check runs on service-only NTP fragments, and IPsec warnings require an explicit DES or 3DES encryption setting.
+- Huawei VRP now checks the effective system name and explicit VTY Telnet, directed broadcast, proxy ARP and CPU defence settings. Missing optional settings no longer produce findings for those four checks.
 - PAN-NET-001 checks the IPv4 route destination. PAN-VPN-001 and PAN-VPN-002 preserve case and spaces when matching profile references.
 - CUM-CMD-001 and CUM-CMD-002 now flag reviewed NCLU and NVUE batches that end without a commit, apply or discard command. Configuration exports and snippets alone produce no finding.
 - Aruba AOS-Switch now flags explicit global `no spanning-tree` (AOSSW-STP-001) and checks the VLAN selected by `management-vlan` for an IPv4 address setting (AOSSW-MGMT-001). ArubaOS controllers now report custom ARM profiles with no explicit radio reference in the scanned configuration (ARUWLC-RF-001).

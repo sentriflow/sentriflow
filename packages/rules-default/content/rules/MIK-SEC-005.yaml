@@ -1,1 +1,13 @@
-title: "SSH should use strong cryptography"
+title: "SSH strong-crypto setting is missing or off"
+checks: |
+  Warns unless the final `strong-crypto` assignment in `/ip ssh` is `yes`. Another recognized RouterOS export menu can anchor the warning when the SSH menu is missing. Changing the host key or disabling the separate SSH service does not affect this test.
+
+  CLI 0.22.1 can identify the short example from that release as Cisco IOS. Use `--vendor mikrotik-routeros` when checking that fragment on its own.
+why: |
+  The RouterOS strong-crypto switch changes the algorithms SSH offers, including key exchange and message authentication. A host key identifies the server and serves a different purpose. Confirm that management clients support the chosen settings.
+sources:
+  - title: "MikroTik RouterOS, /ip/ssh"
+    url: https://manual.mikrotik.com/docs/cli-reference/ip/ssh/
+checked:
+  against: https://manual.mikrotik.com/docs/cli-reference/ip/ssh/
+  date: 2026-12-11

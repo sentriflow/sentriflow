@@ -1,3 +1,13 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "Chains should accept established,related before the default drop"
+title: "IPv4 input or forward drop precedes a stateful accept"
+checks: |
+  Checks the order of enabled `/ip firewall filter` additions separately in `input` and `forward`. For the first qualifying `drop`, `reject` or `tarpit`, it looks earlier in that chain for `accept` or `fasttrack-connection` with either `established` or `related`. A chain without a qualifying drop has no warning. It ignores drops narrowed by common port or address matchers. Interface restrictions can qualify, and a state list qualifies if it contains `new` without `invalid`.
+why: |
+  Order determines which rules get a chance to match. Review the state and other conditions on both entries so that the replies you intend to allow can pass before the blocking rule. MikroTik’s forward-chain examples pair FastTrack with an accept for eligible traffic.
+knownIssue: |
+  An earlier rule for related traffic alone can pass even if established traffic hits the drop. The check also ignores restrictions on the earlier accept or FastTrack entry.
+sources:
+  - title: "MikroTik RouterOS, Filter"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+checked:
+  against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+  date: 2026-12-11

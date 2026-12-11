@@ -597,23 +597,33 @@ describe('content fingerprints', () => {
     });
 
     it('keep a no-evidence rule whose source moved stale, on the check and on --write', () => {
-        const id = empty[0];
-        if (id === undefined) throw new Error('no rule with empty evidence');
-        const entry = { source: 'old', behaviour: committed[id]?.behaviour as string };
+        const id = 'GHOST-EMPTY-001';
+        const rule: IRule = { ...ruleById('NET-SVC-005'), id, selector: 'no-such-command-anywhere' };
+        const noEvidence: Evidence = { examples: () => [], configurations: () => [] };
+        const fixtureContent: Content = { ...content, rules: new Map([[id, { sources: [], why: 'A fixture with no evidence.' }]]) };
+        const entry = { source: 'old', behaviour: behaviourDigest(rule, noEvidence).digest };
         const message = `content for ${id} may be stale: its source moved and it has no finding to compare (no example, no finding on its vendor test configurations); re-read checks/why, then run bun scripts/site-data/fingerprints.ts --write --reread ${id}`;
-        withCopy({ ...committed, [id]: entry }, (file) => {
+        withCopy({ [id]: entry }, (file) => {
+            const root = join(file, '..');
+            const src = join(root, 'packages/rules-default/src');
+            mkdirSync(src, { recursive: true });
+            writeFileSync(join(src, 'fixture.ts'), `export const rule = { id: '${id}', selector: 'no-such-command-anywhere' };\n`);
+            const fixtureEngine: Engine = { ...engine, root, rules: [rule], examples: {}, jsonRuleFiles: [] };
+            const fixtureCurrent = computeFingerprints(fixtureEngine, fixtureContent, undefined, noEvidence);
+            const fixtureEmpty = emptyEvidence(fixtureEngine, fixtureContent, noEvidence);
+            expect(fixtureEmpty).toEqual([id]);
             const err: string[] = [];
-            const env = { engine, content, file, evidence, out: () => {}, err: (l: string) => err.push(l) };
+            const env = { engine: fixtureEngine, content: fixtureContent, file, evidence: noEvidence, out: () => {}, err: (l: string) => err.push(l) };
             expect(cli([], env)).toBe(1);
             expect(err).toEqual([message]);
             err.length = 0;
             expect(cli(['--write'], env)).toBe(1);
             expect(err).toEqual([message]);
             expect(readJson(file)[id]).toEqual(entry);
-            expect(writeFingerprints(file, current, empty)).toEqual({ written: Object.keys(current).length, stale: [message], cleared: [] });
+            expect(writeFingerprints(file, fixtureCurrent, fixtureEmpty)).toEqual({ written: 1, stale: [message], cleared: [] });
             expect(readJson(file)[id]).toEqual(entry);
             expect(cli(['--write', '--reread', id], env)).toBe(0);
-            expect(readJson(file)).toEqual(current);
+            expect(readJson(file)).toEqual(fixtureCurrent);
         });
     }, 30_000);
 

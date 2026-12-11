@@ -1,1 +1,11 @@
-title: "MAC-Ping should be disabled"
+title: "MAC ping responder is enabled or unspecified"
+checks: |
+  Reports an informational finding unless `/tool mac-server ping` sets `enabled=no`. The rule can report an absent ping menu at another recognized RouterOS export menu. Changing the MAC WinBox or MAC Telnet interface list does not satisfy this check.
+why: |
+  MAC ping lets another device on the link test whether the router responds at its MAC address. Keep the responder available on equipment where that diagnostic is needed.
+sources:
+  - title: "MikroTik RouterOS, MAC server"
+    url: https://manual.mikrotik.com/docs/management-tools/mac-server/
+checked:
+  against: https://manual.mikrotik.com/docs/management-tools/mac-server/
+  date: 2026-12-11

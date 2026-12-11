@@ -3195,19 +3195,20 @@ set winbox address=192.168.88.0/24
     'MIK-SEC-004': {
         vendor: 'mikrotik',
         fail: `/user
-set admin password=changeme
+set [ find name=admin ] name=admin
 `,
         pass: `/user
-add group=full name=netadmin
-set [ find name=admin ] disabled=yes
+set [ find name=admin ] name=site-operator
 `,
     },
     'MIK-SEC-005': {
         vendor: 'mikrotik',
-        fail: `/ip ssh
+        fail: `/system identity set name=edge
+/ip ssh
 set host-key-type=ed25519
 `,
-        pass: `/ip ssh
+        pass: `/system identity set name=edge
+/ip ssh
 set host-key-type=ed25519 strong-crypto=yes
 `,
     },
@@ -3248,46 +3249,56 @@ set enabled=no
     },
     'MIK-SEC-009': {
         vendor: 'mikrotik',
-        fail: `/ip neighbor discovery-settings
+        fail: `/system identity set name=edge
+/ip neighbor discovery-settings
 set discover-interface-list=WAN
 `,
-        pass: `/ip neighbor discovery-settings
+        pass: `/system identity set name=edge
+/ip neighbor discovery-settings
 set discover-interface-list=LAN
 `,
     },
     'MIK-SEC-010': {
         vendor: 'mikrotik',
-        fail: `/ip cloud
+        fail: `/system identity set name=edge
+/ip cloud
 set ddns-enabled=auto back-to-home-vpn=enabled
 `,
-        pass: `/ip cloud
+        pass: `/system identity set name=edge
+/ip cloud
 set ddns-enabled=auto
 `,
     },
     'MIK-SEC-011': {
         vendor: 'mikrotik',
-        fail: `/ip proxy
+        fail: `/system identity set name=edge
+/ip proxy
 set enabled=yes port=8080
 `,
-        pass: `/ip proxy
+        pass: `/system identity set name=edge
+/ip proxy
 set port=8080
 `,
     },
     'MIK-SEC-012': {
         vendor: 'mikrotik',
-        fail: `/ip socks
+        fail: `/system identity set name=edge
+/ip socks
 set enabled=yes
 `,
-        pass: `/ip socks
+        pass: `/system identity set name=edge
+/ip socks
 set enabled=no
 `,
     },
     'MIK-SEC-013': {
         vendor: 'mikrotik',
-        fail: `/ip upnp
+        fail: `/system identity set name=edge
+/ip upnp
 set enabled=yes
 `,
-        pass: `/ip upnp
+        pass: `/system identity set name=edge
+/ip upnp
 set enabled=no
 `,
     },
@@ -3307,11 +3318,13 @@ add action=drop chain=input comment="defconf: drop all not coming from LAN" \\
     },
     'MIK-SEC-015': {
         vendor: 'mikrotik',
-        fail: `/system note
+        fail: `/system identity set name=edge
+/system note
 set note="MikroTik RouterOS 7.16 lab router"
 `,
         // show-at-login defaults to yes
-        pass: `/system note
+        pass: `/system identity set name=edge
+/system note
 set note="Authorized access only. Activity is logged."
 `,
     },
@@ -3477,14 +3490,18 @@ add comment="Default via ISP" disabled=no distance=1 dst-address=0.0.0.0/0 \\
     },
     'MIK-RTR-002': {
         vendor: 'mikrotik',
-        fail: `/routing bgp connection
-add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
-add as=65000 comment="ISP B" local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002
-add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
+        fail: `/routing bgp instance
+add name=site-as as=65000 router-id=192.0.2.254
+/routing bgp connection
+add instance=site-as local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add instance=site-as comment="ISP B" local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002
+add instance=site-as local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
         failCount: 2,
-        pass: `/routing bgp connection
-add as=65000 comment="ISP-A transit" local.role=ebgp name=isp-a \\
+        pass: `/routing bgp instance
+add name=site-as as=65000 router-id=192.0.2.254
+/routing bgp connection
+add instance=site-as comment="ISP-A transit" local.role=ebgp name=isp-a \\
     remote.address=192.0.2.1 .as=65001
 `,
     },
@@ -3493,8 +3510,8 @@ add as=65000 comment="ISP-A transit" local.role=ebgp name=isp-a \\
         fail: `/routing ospf instance
 add disabled=no name=default-v2
 `,
-        // RouterOS 6 terse form
-        pass: `/routing ospf instance set [ find default=yes ] router-id=10.255.0.1
+        pass: `/routing ospf instance
+add name=site-ospf version=2 router-id=192.0.2.1
 `,
     },
     'MIK-ADDR-001': {
@@ -3532,41 +3549,53 @@ set enabled=no
     },
     'MIK-BGP-001': {
         vendor: 'mikrotik',
-        fail: `/routing bgp connection
-add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
-add as=65000 local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002 tcp-md5-key=s3cret
-add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
+        fail: `/routing bgp instance
+add name=site-as as=65000 router-id=192.0.2.254
+/routing bgp connection
+add instance=site-as local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add instance=site-as local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002 tcp-md5-key=s3cret
+add instance=site-as local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
         failCount: 2,
-        pass: `/routing bgp connection
-add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001 \\
+        pass: `/routing bgp instance
+add name=site-as as=65000 router-id=192.0.2.254
+/routing bgp connection
+add instance=site-as local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001 \\
     tcp-md5-key=s3cr3t-key
 `,
     },
     'MIK-BGP-002': {
         vendor: 'mikrotik',
-        fail: `/routing bgp connection
-add as=65000 local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
-add as=65000 input.limit-process-routes-ipv4=1000000 local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002
-add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
+        fail: `/routing bgp instance
+add name=site-as as=65000 router-id=192.0.2.254
+/routing bgp connection
+add instance=site-as local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add instance=site-as input.limit-process-routes-ipv4=1000000 local.role=ebgp name=isp-b remote.address=192.0.2.5 .as=65002
+add instance=site-as local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
         failCount: 2,
         // RouterOS 7 prints input.limit-process-routes-ipv4 as .limit-... after input.filter
-        pass: `/routing bgp connection
-add as=65000 input.filter=bgp-in .limit-process-routes-ipv4=1000 \\
+        pass: `/routing bgp instance
+add name=site-as as=65000 router-id=192.0.2.254
+/routing bgp connection
+add instance=site-as input.filter=bgp-in .limit-process-routes-ipv4=1000 \\
     local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
 `,
     },
     'MIK-BGP-003': {
         vendor: 'mikrotik',
-        fail: `/routing bgp connection
-add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
-add as=65000 input.filter=bgp-in local.role=ebgp name=isp-b output.filter-chain=bgp-out remote.address=192.0.2.5 .as=65002
-add as=65000 local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
+        fail: `/routing bgp instance
+add name=site-as as=65000 router-id=192.0.2.254
+/routing bgp connection
+add instance=site-as input.filter=bgp-in local.role=ebgp name=isp-a remote.address=192.0.2.1 .as=65001
+add instance=site-as input.filter=bgp-in local.role=ebgp name=isp-b output.filter-chain=bgp-out remote.address=192.0.2.5 .as=65002
+add instance=site-as local.role=ebgp name=isp-c remote.address=192.0.2.9 .as=65003
 `,
         failCount: 2,
-        pass: `/routing bgp connection
-add as=65000 input.filter=bgp-in local.role=ebgp name=isp-a \\
+        pass: `/routing bgp instance
+add name=site-as as=65000 router-id=192.0.2.254
+/routing bgp connection
+add instance=site-as input.filter=bgp-in local.role=ebgp name=isp-a \\
     output.filter-chain=bgp-out remote.address=192.0.2.1 .as=65001
 `,
     },
@@ -4866,15 +4895,20 @@ interface GigabitEthernet0/0/1
  urpf strict
 `,
     },
+    'HUAWEI-SYS-001': {
+        vendor: 'huawei',
+        fail: 'sysname HUAWEI',
+        pass: 'sysname CORE-SW01',
+    },
     'HUAWEI-IF-006': {
         vendor: 'huawei',
         fail: `interface Vlanif10
  ip address 192.0.2.1 255.255.255.0
- ip directed-broadcast enable
+ ip forward-broadcast
 `,
         pass: `interface Vlanif10
  ip address 192.0.2.1 255.255.255.0
- undo ip directed-broadcast enable
+ undo ip forward-broadcast
 `,
     },
     'HUAWEI-IF-007': {
@@ -4889,7 +4923,7 @@ interface GigabitEthernet0/0/1
 #
 interface Vlanif10
  ip address 192.0.2.1 255.255.255.0
- undo arp proxy enable
+ undo arp-proxy enable
 `,
     },
     'HUAWEI-IF-008': {

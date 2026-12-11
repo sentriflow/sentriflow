@@ -1,3 +1,11 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "Bridges that carry VLANs should enable vlan-filtering"
+title: "Bridge carrying VLANs lacks explicit VLAN filtering"
+checks: |
+  Checks named bridges referenced by an `/interface bridge vlan` addition, a bridge-port addition with a `pvid` other than `1`, or a VLAN interface addition on the bridge. It warns when a bridge `add` lacks `vlan-filtering=yes` or a bridge `set` explicitly sets another value. Bridge commands with `disabled=yes` are skipped. Even a disabled VLAN reference can bring a bridge into scope.
+why: |
+  The bridge VLAN table describes which ports may carry each VLAN. Enabling filtering makes the bridge enforce VLAN membership. Verify management access and port membership first to avoid cutting off the path used to configure the bridge.
+sources:
+  - title: "MikroTik RouterOS, Bridge VLAN Table"
+    url: https://manual.mikrotik.com/docs/bridging-and-switching/user-guides/bridge-vlan-table/
+checked:
+  against: https://manual.mikrotik.com/docs/bridging-and-switching/user-guides/bridge-vlan-table/
+  date: 2026-12-11

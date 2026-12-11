@@ -1068,8 +1068,8 @@
     "behaviour": "95f0f4b0ea11b46fb550ed3f73ae43b6eeeea85af59a02008405088a46704340"
   },
   "HUAWEI-CTRL-001": {
-    "source": "1ef0698020e22bb3c433e8d4f4e905bb23890163280815b33f1184fb630864ef",
-    "behaviour": "febe0ccb2f12b3d06b0a49df197ea7726112be4f29c7fdcbd161d7db003ec256"
+    "source": "846dc10b202bee7a14917ce37db919afda241517898307d5877ea8af2813a217",
+    "behaviour": "4caf459372eda795bc565d28965db5a6684702e7ccd75a47e957dd881486792a"
   },
   "HUAWEI-IF-001": {
     "source": "dd8eb4c09a9ea2864a5c15275aee17db5c39f12c8635928672e409722119e6ec",
@@ -1092,12 +1092,12 @@
     "behaviour": "7d680190c574d405a4e8bbb49348077775f3d7607e20d1897f6c3366184479cf"
   },
   "HUAWEI-IF-006": {
-    "source": "538fd104847e6495c6e607c378ab2e18d636a0e8b0ee11d9d28a61dd8e065eb1",
-    "behaviour": "f5aaaf9eea8efce291c22ac333b59ec46b4b7a6ad4ab3314fa14f647e817c4da"
+    "source": "d3a1a1952d295a50617ccb1dc6344ef80972786d69db0fffb0a5dc022def4445",
+    "behaviour": "41775192ede031183d40057482b04004f2245b20d5a930d8109d31aaf5c46b9d"
   },
   "HUAWEI-IF-007": {
-    "source": "f27aa53533024026e60e8b22e9949a0764109b3d9f97de865416e45a3b03391b",
-    "behaviour": "1ea0de7251db4d1c6e8cf12288876b69e933858ded9d4379e70ca9d641870cd1"
+    "source": "291e04bbb4b711ab8c032d74db88a3f92e1e11b7f4d5de30e440ee92de5708b1",
+    "behaviour": "bdd3d9d3f26d15ba74c7387dffb5574342a90a93a3032c00ccf16ca2d040e78d"
   },
   "HUAWEI-IF-008": {
     "source": "2578079ddd25ef18d428fc95c314a77c53c7f7d686a458723c2029ca3307e05a",
@@ -1144,8 +1144,8 @@
     "behaviour": "0d5cc7447ba796815de725514fb2742a8f27a3d4e848d7a3097d9bd5a0d12605"
   },
   "HUAWEI-SYS-001": {
-    "source": "e2538582f4e5c9c0a79e2aad002ec70c61fbd88d46bbc526b3b265a2d186482b",
-    "behaviour": "cbf4d5fbebc5bb182248c762e625a56a9316eea27937b0638918f8a3ab1dfbcd"
+    "source": "58f8a469227ec3eaddce8c5875d7bea9edd7fdde4c52a571b9c19fd338a4c4d8",
+    "behaviour": "5d2d9a68bd261427c9a038fdbca4d28d20f589231c7e7804945a0e97e2d07f9c"
   },
   "HUAWEI-SYS-002": {
     "source": "7af9824c6e95e231e413debbcb24e00546011938b3db8019aa37452710cb9f12",
@@ -1176,8 +1176,8 @@
     "behaviour": "50ef8ff1ee1e586869933a13ddc023c57a68ce504c7f9014a3bb6853f118932e"
   },
   "HUAWEI-VTY-002": {
-    "source": "1e7705c831d939a3854bf1a2294e3ae7cdea1bacc64d0bfbe894f14e3dddf5a7",
-    "behaviour": "de6bfdca7d4ab811338a45cd0b773cf9ccc627311e17726cec3c0865af23689c"
+    "source": "d562e76bbd0f17a79ba774d22c6cf35262000e81432f92e3ec72679d26a2d8b7",
+    "behaviour": "8c5854a65228ea5ee9366910b8ac17aac04974d3a04c0117eb897550975428e2"
   },
   "HUAWEI-VTY-003": {
     "source": "9ffa92be69bf918f205db6d9a1804e6fa986b792d807503c2426f3a2e549d1d0",
@@ -1390,6 +1390,186 @@
   "JUN-ZONE-004": {
     "source": "f2a93d5d8fd9d90ccf35f89e9bb6c9c96f5bcad6628a6e9d71474cc9098e8e2b",
     "behaviour": "594c8fd8c76a506e3a4527bef986f1822a707bee9b90f3f54df4ab9ce79aedc6"
+  },
+  "MIK-ADDR-001": {
+    "source": "9e281b23d60ffc9f2a6edccd6caf77e8414513b4bca42c241130f2fb7237821c",
+    "behaviour": "fd02630d941c969e6b8a970f70e0417f77139eb08186ea5288c11bda5645990d"
+  },
+  "MIK-BGP-001": {
+    "source": "73ac35d3ad813250d17955358b53bb8f6254b54bc8b45c5865727feab8592726",
+    "behaviour": "6a2a9fabac4454ae4bc84293250aadeedd0891ee1f925b642f68add02156dff0"
+  },
+  "MIK-BGP-002": {
+    "source": "4362015187e1205ba28856a9f0ca0061c70049cdc26407240714bcba15fe7d2d",
+    "behaviour": "015dbbf3a7e90848d9e19b0daddee892028f357205c4c45f0792dfd18941baaf"
+  },
+  "MIK-BGP-003": {
+    "source": "0a7bd5baea973b96fc52fa2bddb17a60cdb5ecea2640cffc5d5e63fa76a2da0e",
+    "behaviour": "67acc78909e9d32b8b6ba4c61ac6a168286fa5df48ff49b6480ba5e4a230905c"
+  },
+  "MIK-FW-001": {
+    "source": "88546867a5c812dbd5b6f7fc71bebfc22cd5953aa0c2c3f38ef851453434a604",
+    "behaviour": "7c82b59a579223ee4ff19a7f998bb08d2a10dd47bb5f130e7895fcf5aa5e410b"
+  },
+  "MIK-FW-002": {
+    "source": "ea61b747f444fbaf7c3d65fdc8064687546a5a8889bdb698f1a1a08685a87fd7",
+    "behaviour": "632c93c099f412d3c689a734fa8183363cc9b6cf1cfa5bb6dc3f832d72ce9cdb"
+  },
+  "MIK-FW-003": {
+    "source": "91752f15e1c5fa0a43debd25332fcfce0e2d5d65c6008713b36358dce9815f79",
+    "behaviour": "f6143d265f645f25d77674b926075310ab2886c4f9beaba8762454bf42b83c12"
+  },
+  "MIK-FW-004": {
+    "source": "37732ed15a0bd8b07d071a93f1f69bfc9ac25bb1c6bfbbb65372cfa4f46b192d",
+    "behaviour": "09b0562a4e0ee73dfa66accc8beb31707a82faaecdb75d50e45f0883eee309d7"
+  },
+  "MIK-FW-005": {
+    "source": "347bf84a55f8a727844c3cebee8da9e041d911b0cb7cbdc3d2e471585f1f813a",
+    "behaviour": "cb59ece8b3ded5718886aed838a27faab43a29129d955ff1e630bf301ab783af"
+  },
+  "MIK-FW-006": {
+    "source": "b3548428af43a96ab8ac76ffa02e0826f7ed813bec662fcce1f620a542a151a3",
+    "behaviour": "1442e04ede1f69fbe3d8f4a0536ea69d1c6a20f3fbc4c8eba8defff1eed7105f"
+  },
+  "MIK-FW-007": {
+    "source": "435fb8d63ddefe3faa37a36b0a67d5e2e9cfc90d0038b283e72b5b9010480c1f",
+    "behaviour": "e085aabf2c69418e712a18fea9142f49a1bd91309572400e3102f4f8d17c4d52"
+  },
+  "MIK-FW-008": {
+    "source": "82bdf563fa32f5bd3af0c96c0d261681ca42d64089b04630d16d57a722a863ae",
+    "behaviour": "3e0e77760908234e087f66a2fd1a22fefdcda1795980c7a687c4b5a62649c767"
+  },
+  "MIK-HA-001": {
+    "source": "493cc7d2c5e3e168e9c67713dce95ce75b210116f3f15f0ff64aec609762da30",
+    "behaviour": "24f39024e434e38f81aa919d236afb9bb1b03cadcf96eb752b1a45ed57290662"
+  },
+  "MIK-HA-002": {
+    "source": "d662dd8d66cb9f00a6696f8971681612b72893ddb0e24e39c359f687b46c74f8",
+    "behaviour": "7850e020bcc90ff090b7946897667ad256387a0a40ffc571d7694a2d494aeac9"
+  },
+  "MIK-IF-001": {
+    "source": "e51b880e3f5a9a7998813ae9da142cc9de85c559bcdc6b7ef3110f55316bdb94",
+    "behaviour": "bf1f4036a8fc40d8decf9885f2c5662bada29100cb3fd31a4319afdacba0e680"
+  },
+  "MIK-IF-002": {
+    "source": "f87b2982eec1c492e4fb2aa17d6d18ccd449f7186e382e2abb32da346e2c7127",
+    "behaviour": "214990e6f103c2f88d08bd835b653cc97e66eec885dfe1a10b61c313032f4839"
+  },
+  "MIK-LOG-001": {
+    "source": "42267ebbebd534e9c58a6171138a767fb6a1e98b87b4602988ed2a63f4f9224d",
+    "behaviour": "66d97a6412a2f5eeaaa0ab13f4bfa034b5f3ef50390796b2e3faa5db869244fb"
+  },
+  "MIK-NAT-001": {
+    "source": "99e435a2b08f2a97d99b418903427962bfb6b71e45758d169028376afe30b155",
+    "behaviour": "b76eff11bb80e70dc0114e540c008fcc6c50a50c965fc7b8bd4ba60b624a75cc"
+  },
+  "MIK-NAT-002": {
+    "source": "f457ef00ae7197709aed5baa5843e41b9ff46eada3e35cf596a7bba641b0195d",
+    "behaviour": "27725dd3289a32c83581ad621200be0e2acfca60ab5c302a006c32318af6c239"
+  },
+  "MIK-RTR-001": {
+    "source": "4dd841d0bcacda2932ac735bdb0935e116d167b4cbed40e9133d71fb86076b9a",
+    "behaviour": "5e04a2bb3ffb903d3827cdfcbe65066497c0b399771c00c56b3ad57ef59e0964"
+  },
+  "MIK-RTR-002": {
+    "source": "77ba52932dc2bdbe7481e1097650f15a035c109d4340d7e70abc8bf71b87292c",
+    "behaviour": "c60f902982ab88712580d406d3ade1c3a2f2a505e4fb36a9b6e437383617bee0"
+  },
+  "MIK-RTR-003": {
+    "source": "8b2aad8fa1620eb3d8e2cfa135f611f752803e17de9bd9fe617171d0119cdf6b",
+    "behaviour": "689357acd35a635f206047857b8dd9f3dab8f22ec379a042861fb85a518bd340"
+  },
+  "MIK-SEC-001": {
+    "source": "ce3861573b39fc0c81f030e81492f1fecd502b58c6fcbc3ec05008a507f6c975",
+    "behaviour": "2b20bed088cacbb7eae5f51d4edd19399cfbb3d6919970accafdc49b0b1468bc"
+  },
+  "MIK-SEC-002": {
+    "source": "7517df927d5dc7fde97ba78eb57d550c7493bf81f36657a2fe054335bf65bca5",
+    "behaviour": "e2f86505f5fb58af99ebd71ca59382e3f2001533110f6e1c0fd6dbe240f8b71f"
+  },
+  "MIK-SEC-003": {
+    "source": "448610aaa59b76251a93bafb9f3339851f1a62b68799fc4d1f40799df07d853f",
+    "behaviour": "999203c7763e5a79409b04a645d0705062e5d873fa9c9034fcb84a68dd9d7872"
+  },
+  "MIK-SEC-004": {
+    "source": "98d054c2192df621a642b1813dae575828f66f24ce284a61af62fecb2093ded5",
+    "behaviour": "ee48c4fddc3a17c842d7acfd4f0be3f9c75fbcafe228452f716d7495a6e1a702"
+  },
+  "MIK-SEC-005": {
+    "source": "5c288cb5b917e7243d0405b7dc27912b11303a5b69848da51b7374ef6c889917",
+    "behaviour": "a1b10152e9cf737f5d99b6516a13f3328d140fb91e5581e32ae50414c20a799a"
+  },
+  "MIK-SEC-006": {
+    "source": "f9129641ea2ce908fc5ef7b0fd21e6e085b8da8db83866e7e73899f2fdd189ce",
+    "behaviour": "aa3c3c185994796181da67063be11360172a6c5bfdcdb749053d43dd2b27918a"
+  },
+  "MIK-SEC-007": {
+    "source": "8c431689e1b97641552a494fff6248016ead4227fd31c8c6f0c68cd698525fbb",
+    "behaviour": "58eb51a99dc76ccfe8dc3f2ca527a282a9ca4326bc639a6eeabd09e7d9e783ef"
+  },
+  "MIK-SEC-008": {
+    "source": "645198ffe06ac9cf4960d0a9fc090eb264ca1557261f7a4d9eceb1e2c58cac30",
+    "behaviour": "11cd18d3026eb15cb3470402a2e1bf6897360610a2463453feaa276868f52e30"
+  },
+  "MIK-SEC-009": {
+    "source": "14d76b38202ec64a4a3b25510b5cf931add53c501499a664dd103b502b69f5ac",
+    "behaviour": "fa9f80183357163c4b15bc62d86ccf48b91b29d54c0c59a577474ecf05e898e9"
+  },
+  "MIK-SEC-010": {
+    "source": "86a8a79b98a933d63fa95442473ddc0593d365db7b0d4041dd5a6dc7257f4459",
+    "behaviour": "0ca3ba81ec51a83e8288ac41d068457f8f09899a3b66cfb091a20106f78645b4"
+  },
+  "MIK-SEC-011": {
+    "source": "e3c8fdc7da1c64a549cbff394497d8983b9effcca2ba641c304493e514bbde84",
+    "behaviour": "7e4bd68cd6777b9765b93bd5404e726982e5e06156def0660da994bffb65cb06"
+  },
+  "MIK-SEC-012": {
+    "source": "c41638514a7dc011543505a1da14067fc2c5076bdc0b27d61edafb854f173aa2",
+    "behaviour": "aeec61e2cfff0e2ab72fa463290e75516c6dd049311ee1ec8950bf2b9141a7b2"
+  },
+  "MIK-SEC-013": {
+    "source": "1be5721627c33d40cfc89640c0d0c381c3e6c1d7727ad319a5ef9bad1dac0791",
+    "behaviour": "7020429f0091e31f1f922f4e3a53bf205414af2a5dbac8d288ac09f59078c05d"
+  },
+  "MIK-SEC-014": {
+    "source": "1aff4dff02625a9767043bc91844f502dc327493c4cf28082f0a05c4f90b7982",
+    "behaviour": "4e7390080142f09014684745853eef76566993633632a14b684494dfa8887e58"
+  },
+  "MIK-SEC-015": {
+    "source": "1c5156500369618d917c619a0ff25dae1d7df08896c7eb592d66abb1700f7d77",
+    "behaviour": "e446f43bb63068614e9d2f16a231a34ad56f5f23a2d9ec4fe026e8ff21539336"
+  },
+  "MIK-SYS-001": {
+    "source": "b0053e36092d556037acc38fd9b6101f30ad5e0b9dc04fabe7310f19eaa8cea7",
+    "behaviour": "30f4c48292a9bee5f4d789c524d9ac235931bbe07312c3c4efa3dd52689983db"
+  },
+  "MIK-SYS-002": {
+    "source": "023d2685edea6223e480f4a25986f58e202c7b2cb110e18a142cf4d3d8f55eb7",
+    "behaviour": "a2b901b925b8082e7e32053cd5d8eed09e7e7efb8006c8312f5408abc176b728"
+  },
+  "MIK-SYS-003": {
+    "source": "44af264e62249ecb07cc7e85988bdd568e494c5d2d1a79d67e256ad8d21b134a",
+    "behaviour": "0ea40f64b484717f5e419b4598d66f11bd7cad2a30b653e72e14f6cb78446755"
+  },
+  "MIK-TOOL-001": {
+    "source": "d36f819b7bc033bd20dccb579b0fab6671cb9db2eacd88e1336a6d69816bb159",
+    "behaviour": "925c2a12ddec619a6826a1b77ee0e1b5c675380008a6c78176ebfca05ea978ba"
+  },
+  "MIK-TOOL-002": {
+    "source": "09cf36b5050a3c9664febab847e83721ee75a2a2555e4273f8b9cbd0afe7eec6",
+    "behaviour": "e6e8d1548510ffd6e53c7d07a4a57594cdb58786e53e6baf75077e907bfdf9d3"
+  },
+  "MIK-VLAN-001": {
+    "source": "531aead4f42c3d12339ecb47544e04504455d56a6657ee98bc8652d38d4f1be3",
+    "behaviour": "5f57c40b91ae5b7d732748aac67132501e8df50e72d6988960bfa0dbe1bb4edc"
+  },
+  "MIK-VPN-001": {
+    "source": "ab9b0784c79141edf11c87645a5ab4cfbf0beb66dbf53578c7f7d4f005ad0b7e",
+    "behaviour": "2e8fe24c91f61e92455503ed9ebc3fd5bcc3a23265bd4029b3f15398bafb8e25"
+  },
+  "MIK-VPN-002": {
+    "source": "e2b12b5ed3a8d40b816b9161ec4f54f6326dacfc062c3ac29401351ce075f115",
+    "behaviour": "5096a1a872c6a849dae3b8d8e2f60929d6e5e7895c41a22a5fbd9f5a5345cd42"
   },
   "NET-AAA-003": {
     "source": "f2492329e9e16dbbf6a1dc68682adc74078a44777343f9814896730e38f77e31",

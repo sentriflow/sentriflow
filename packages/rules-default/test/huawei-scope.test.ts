@@ -55,7 +55,7 @@ const same = (name: string, text: string): number => {
 
 describe('Huawei VRP whole-configuration rules', () => {
   test('the rules that are meant to run once have a scope and no selector', () => {
-    expect(scoped.map((rule) => rule.id).sort()).toEqual(['HUAWEI-LOG-002', 'HUAWEI-SEC-001', 'HUAWEI-SYS-002', 'HUAWEI-SYS-004']);
+    expect(scoped.map((rule) => rule.id).sort()).toEqual(['HUAWEI-LOG-002', 'HUAWEI-SEC-001', 'HUAWEI-SYS-001', 'HUAWEI-SYS-002', 'HUAWEI-SYS-004']);
     expect(allHuaweiRules.filter((rule) => !rule.selector && !rule.selectors && rule.scope !== 'config')).toEqual([]);
     for (const rule of scoped) {
       expect(rule.selector, rule.id).toBeUndefined();

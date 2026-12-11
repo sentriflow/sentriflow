@@ -1,3 +1,11 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "RAW firewall should drop listed source addresses in prerouting"
+title: "IPv4 RAW prerouting lacks a source-address drop"
+checks: |
+  In a present `/ip firewall raw` menu, looks for an enabled `add` specifying `chain=prerouting`, `action=drop` and either `src-address` or `src-address-list`. The check skips an absent menu. A matching property counts without resolving a list or classifying its addresses.
+why: |
+  RAW prerouting can discard traffic before the router spends resources tracking its connection. Check the actual address or list against the source networks that are legitimate on that link.
+sources:
+  - title: "MikroTik RouterOS, RAW"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/raw/
+checked:
+  against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/raw/
+  date: 2026-12-11

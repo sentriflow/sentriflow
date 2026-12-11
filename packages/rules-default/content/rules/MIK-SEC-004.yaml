@@ -1,1 +1,17 @@
-title: "The default admin user should be renamed or other users created"
+title: "User configuration does not show a separate account or admin rename"
+checks: |
+  Checks the `/user` menu for an `add` naming a user other than `admin`, or a `set` targeting `admin` that supplies a different name. If neither appears, the rule warns. A disabled additional account still counts. The rule skips an absent user menu and does not verify permissions or the status of the original login.
+
+  CLI 0.22.1’s passing example creates a full-access user without showing a credential and disables `admin`. To keep the existing credentials when changing only the login name, rename the account. If you create a replacement account, test its login before retiring the original.
+why: |
+  RouterOS starts with an administrator account in the full-access group. Individual logins let operators assign privileges according to the work each person needs to perform.
+knownIssue: |
+  RouterOS omits user accounts from its configuration export. A router with only its default login can therefore produce no warning. Review the user list directly on the router.
+sources:
+  - title: "MikroTik RouterOS, User"
+    url: https://manual.mikrotik.com/docs/authentication-authorization-accounting/user/
+  - title: "MikroTik RouterOS, Configuration Management"
+    url: https://manual.mikrotik.com/docs/getting-started/configuration-management/
+checked:
+  against: https://manual.mikrotik.com/docs/authentication-authorization-accounting/user/
+  date: 2026-12-11

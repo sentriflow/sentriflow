@@ -1,2 +1,20 @@
-title: "BGP connections should filter received and advertised prefixes"
+title: "Enabled BGP connection lacks a recognized inbound or outbound filter"
 topic: bgp-route-filtering
+checks: |
+  Checks enabled `/routing bgp connection` additions. On input it recognizes `input.filter`, `input.accept-nlri` or `in-filter`. On output it recognizes `output.filter-chain`, `output.filter-select`, `output.filter` or `out-filter`. Each side needs a nonempty value on that command. The rule does not read a referenced chain or inherit settings from templates.
+
+  The CLI 0.22.1 example uses an older connection layout. RouterOS 7.26 requires a named BGP instance on the connection. Define the local AS on that instance.
+why: |
+  Route filters determine which prefixes can enter or leave a BGP relationship. Review each peer’s policy in both directions, including the chains and address lists it names.
+knownIssue: |
+  RouterOS supports input.filter-nlri for early prefix filtering. If that is the only incoming filter, the rule reports it missing. It also overlooks settings inherited from a BGP template.
+sources:
+  - title: "MikroTik RouterOS, /routing/bgp/connection"
+    url: https://manual.mikrotik.com/docs/cli-reference/routing/bgp/connection/
+  - title: "MikroTik RouterOS, /routing/bgp/template"
+    url: https://manual.mikrotik.com/docs/cli-reference/routing/bgp/template/
+  - title: "MikroTik RouterOS, Peering sessions"
+    url: https://manual.mikrotik.com/docs/user-guides/routing-and-networking-protocols/unicast/bgp/peering-sessions/
+checked:
+  against: https://manual.mikrotik.com/docs/cli-reference/routing/bgp/connection/
+  date: 2026-12-11

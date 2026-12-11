@@ -135,12 +135,12 @@ describe('HUAWEI-SYS-001 names an indented sysname by its statement', () => {
     new RuleEngine().run(parseExample('huawei', config), [SysnameRequired]).map((r) => r.message);
 
   test('as written', () => {
-    expect(messages(text)).toEqual(['System name is configured: sysname R1']);
+    expect(messages(text)).toEqual(['System name is configured: R1']);
   });
   for (const mode of ['double', 'tab', 'mixed'] as const) {
     test(mode, () => {
       expect(respace(text, mode)).not.toBe(text);
-      expect(messages(respace(text, mode))).toEqual(['System name is configured: sysname R1']);
+      expect(messages(respace(text, mode))).toEqual(['System name is configured: R1']);
     });
   }
   test('an unindented sysname, and one with a trailing space and no name, read as before', () => {

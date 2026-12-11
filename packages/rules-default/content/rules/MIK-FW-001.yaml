@@ -1,3 +1,13 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "Firewall input chain must have a default drop rule"
+title: "IPv4 input chain has no enabled drop entry"
+checks: |
+  Looks for an enabled `add` with `chain=input` and `action=drop` anywhere in `/ip firewall filter`. A filter with no recognized `add` or `set` produces a warning. A missing filter also warns if another recognized RouterOS export menu is present. If the filter contains an `add` or `set` but no matching drop, the finding is an error. A drop limited to one port or address passes.
+why: |
+  The input chain handles packets destined for the router. Read the chain from top to bottom to see which traffic reaches its last rule. RouterOS accepts packets that fall through without a match.
+knownIssue: |
+  A targeted drop such as one limited to TCP port 25 passes. The result does not establish that the input chain denies other unmatched traffic.
+sources:
+  - title: "MikroTik RouterOS, Filter"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+checked:
+  against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+  date: 2026-12-11
