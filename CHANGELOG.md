@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- CUM-CMD-001 and CUM-CMD-002 now flag reviewed NCLU and NVUE batches that end without a commit, apply or discard command. Configuration exports and snippets alone produce no finding.
 - Aruba AOS-Switch now flags explicit global `no spanning-tree` (AOSSW-STP-001) and checks the VLAN selected by `management-vlan` for an IPv4 address setting (AOSSW-MGMT-001). ArubaOS controllers now report custom ARM profiles with no explicit radio reference in the scanned configuration (ARUWLC-RF-001).
 - Junos `JUN-MGMT-008` now reads one-line console and auxiliary settings, repeated ports blocks and compact system ports headers.
 - Arista EOS checks follow the last explicit eAPI or SSH shutdown command and the last HTTP and HTTPS listener settings in each section. Findings point to the relevant command.

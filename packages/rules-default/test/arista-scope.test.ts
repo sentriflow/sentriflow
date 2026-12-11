@@ -50,7 +50,7 @@ const FAMILIES: readonly Family[] = [
     vendor: 'cumulus',
     dirs: ['cumulus-linux', 'cumulus-nvue-yaml'],
     rules: allCumulusRules,
-    scoped: 2,
+    scoped: 4,
     facts: [],
     header: '# comment',
   },

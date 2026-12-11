@@ -619,6 +619,14 @@
     "source": "dbb9160551848de8c50a88d91380c92674cd9f0ba18339a68033adb70c2aed5e",
     "behaviour": "4f5f3b85b6da1664c763d62ad1a34fc72a15c52b845abfd1141bd3e8036359a8"
   },
+  "CUM-CMD-001": {
+    "source": "f511137bdb8477a0ed08c2c28edd3aac24ccd952fa618565fd620df58e35bb57",
+    "behaviour": "f88ee940d54774b3ad0c7675420d89e0941a8d8ac35f00592dd72277271c4e49"
+  },
+  "CUM-CMD-002": {
+    "source": "aa7dd0cdb399f623b0b73955d6c97dcdc2d17416657a3dc33086d5f6865ba68f",
+    "behaviour": "66bb1008d350171d9ca134a791b727f8b455ad2d365057a70ca9dd74341f2e39"
+  },
   "CUM-DATA-001": {
     "source": "ce421b5757b4d075bc22899dbbfa05e5cb52047dcffbec9d116b585b27837df7",
     "behaviour": "ae458112f76bd75fe8a275b20b06b2891b2aa0fbf5fc1f11fb4dbf4ac12884ba"
