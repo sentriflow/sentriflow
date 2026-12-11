@@ -1293,8 +1293,6 @@ describe('rule pages', () => {
 // ---------- Unfinished and removed rule pages (Task 10) ----------
 
 const REMOVED = DATA.removed;
-const adopt = DATA.rules.find((x) => !x.indexable);
-if (!adopt) throw new Error('no unfinished rule in the site data');
 const CONTRIB = 'https://github.com/sentriflow/sentriflow/blob/main/CONTRIBUTING.md#finishing-a-rule-page';
 
 function hrefsOf(html: string): string[] {
@@ -1350,9 +1348,6 @@ describe('unfinished rule pages ("adopt this rule")', () => {
   });
 
   test('noindex, follow; "How to fix it" is the first H2; no "Why it matters" without why', () => {
-    const html = rulePage(adopt.id);
-    expect(html).toContain('<meta name="robots" content="noindex, follow">');
-    expect(h2s(html)[0]).toBe('How to fix it');
     for (const x of DATA.rules.filter((y) => !y.indexable)) {
       const heads = h2s(rulePage(x.id));
       expect({ id: x.id, first: heads[0] }).toEqual({ id: x.id, first: 'How to fix it' });
@@ -1522,7 +1517,7 @@ describe('community page, "Finish a rule page"', () => {
     const html = read('community/index.html');
     expect(html).toContain('id="adopt"');
     expect(decode(html)).toContain('Finish a rule page');
-    expect(hrefsOf(html)).toContain(CONTRIB);
+    expect(hrefsOf(html).includes(CONTRIB)).toBe(DATA.rules.some((rule) => !rule.indexable));
   });
 });
 
@@ -1932,8 +1927,7 @@ describe('navigation and rule links (Task 13)', () => {
 
   test('the header marks the current section: catalogue and rule pages "Rules", vendor pages "Vendors", community "Community"', () => {
     expect(navCurrent(read('rules/index.html'))).toEqual(['/rules/']);
-    expect(navCurrent(rulePage(r.id))).toEqual(['/rules/']);
-    expect(navCurrent(rulePage(adopt.id))).toEqual(['/rules/']);
+    for (const rule of DATA.rules) expect(navCurrent(rulePage(rule.id))).toEqual(['/rules/']);
     expect(navCurrent(read('vendors/index.html'))).toEqual(['/vendors/']);
     expect(navCurrent(read('vendors/cisco-ios/index.html'))).toEqual(['/vendors/']);
     expect(navCurrent(read('community/index.html'))).toEqual(['/community/']);

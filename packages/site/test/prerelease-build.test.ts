@@ -103,6 +103,19 @@ describe('prerelease placeholder pages in a fixture build', () => {
     const catalogue = readFileSync(join(out, 'rules/index.html'), 'utf8');
     expectCoverageLinks(catalogue, fixtureRules);
     const page = (id: string) => readFileSync(join(out, 'rules', id, 'index.html'), 'utf8');
+    const community = readFileSync(join(out, 'community/index.html'), 'utf8');
+    for (const rule of [noExample, noTitle]) {
+      const html = page(rule.id);
+      expect(html).toContain('<meta name="robots" content="noindex, follow">');
+      expect(html).toContain('This page is not finished');
+      expect(html).toContain('>Add what is missing</a>');
+      expect(html).toContain(`href="https://github.com/sentriflow/sentriflow/edit/main/packages/rules-default/content/rules/${rule.id}.yaml"`);
+      expect(html).toContain('CONTRIBUTING.md#finishing-a-rule-page');
+      for (const [key, done] of Object.entries(rule.completeness)) {
+        expect(html).toContain(`data-item="${key}" data-done="${done}"`);
+      }
+      expect(community).toContain(`data-rule="${rule.id}"`);
+    }
     expect(page(noExample.id)).not.toContain('/play/?rule=');
     expect(page(noExample.id)).not.toContain('Open in the playground');
     expect(page(noTitle.id)).toContain(`href="/play/?rule=${noTitle.id}">Open in the playground</a>`);

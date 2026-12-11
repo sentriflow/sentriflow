@@ -19,7 +19,13 @@ test('community lists only unfinished rules on every matching platform, Tier 1 f
   const groups = [...html.matchAll(/<details class="disclose" data-platform="([^"]+)">([\s\S]*?)<\/details>/g)];
   const vendors = [...data.vendors].filter((v) => incomplete.some((r) => r.vendors.includes(v.id)))
     .sort((a, b) => Number(b.tier === 'tier1') - Number(a.tier === 'tier1'));
-  expect(html).toContain(`<strong>${incomplete.length} unfinished rule pages</strong>`);
+  const emptyMessage = 'Every rule page has a title, a reviewed explanation and examples.';
+  expect(html.includes(emptyMessage)).toBe(incomplete.length === 0);
+  expect(html.includes('class="adopt-table"')).toBe(incomplete.length > 0);
+  if (incomplete.length > 0) {
+    const noun = incomplete.length === 1 ? 'page' : 'pages';
+    expect(html).toContain(`<strong>${incomplete.length} unfinished rule ${noun}</strong>`);
+  }
   expect(groups.map((g) => g[1])).toEqual(vendors.map((v) => v.id));
   expect(html).not.toContain('/labels/good-first-rule');
   for (const [, vendor = '', section = ''] of groups) {
