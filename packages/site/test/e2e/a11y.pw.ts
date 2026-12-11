@@ -76,6 +76,14 @@ for (const scheme of SCHEMES) {
         expect(await violations(page)).toEqual([]);
         await page.setViewportSize({ width: 320, height: 640 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+        if (path === '/guides/') {
+          // System font widths vary. Exercise wrapping even on a narrow local font.
+          const topics = page.getByRole('main').getByRole('link', { name: 'Compare settings across platforms' });
+          await topics.evaluate((link) => { link.style.fontSize = '125%'; });
+          const available = await page.locator('main .actions').evaluate((row) => row.clientWidth);
+          expect(await topics.evaluate((link) => link.scrollWidth)).toBeLessThanOrEqual(available);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+        }
       });
     }
 
