@@ -1,1 +1,11 @@
 title: "File Blocking profile should be configured"
+checks: |
+  Warns at a security `profiles` block if the configuration contains no named `file-blocking` definition or reference. A child or value under that key counts, including a reference in a profile group or a rule’s `profile-setting profiles`. A match anywhere in the document can satisfy every block. The check skips `profiles` directly under `network`, `log-settings` or `profile-setting`. Without a security profile container it produces no finding. It does not follow references or verify policy coverage.
+why: |
+  A file blocking profile can treat uploads and downloads differently. Check both the file types and the transfer direction when reviewing a policy.
+sources:
+  - title: "Palo Alto Networks, Objects and Security Profiles"
+    url: https://docs.paloaltonetworks.com/ngfw/help/10-1/objects/objects-security-profiles
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/help/10-1/objects/objects-security-profiles
+  date: 2026-12-11

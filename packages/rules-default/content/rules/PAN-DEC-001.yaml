@@ -1,1 +1,11 @@
 title: "Decryption profiles should enforce TLS 1.2 minimum"
+checks: |
+  Reports an error at a decryption profile when `ssl-protocol-settings min-version` is `sslv3`, `tls1-0` or `tls1-1`. The check assumes `tls1-0` if the setting is missing. It mentions RC4 and 3DES unless explicitly disabled, but those switches alone do not trigger the rule. It does not verify policy references.
+why: |
+  The version range on a decryption profile limits which TLS connections the firewall can negotiate. Check client and server compatibility when raising the minimum.
+sources:
+  - title: "Palo Alto Networks, Settings to Control Decrypted Traffic"
+    url: https://docs.paloaltonetworks.com/ngfw/help/10-2/objects/objects-decryption-profile/settings-to-control-decrypted-ssl-traffic
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/help/10-2/objects/objects-decryption-profile/settings-to-control-decrypted-ssl-traffic
+  date: 2026-12-11

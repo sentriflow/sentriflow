@@ -1,2 +1,16 @@
-title: "NCLU commands should be committed"
-knownIssue: "This rule currently never reports a finding: it always passes. A fix is planned."
+title: "NCLU changes reviewed without a later commit or abort"
+checks: |
+  CLI 0.22.1 always passes this rule. The repository version checks command transcripts as follows.
+
+  Looks for `net add` or `net del` followed by `net pending` or `net pending json`. A commit, abort or command export ends the batch. If the final reviewed batch is still open at the end of the transcript, the rule reports one informational finding on its first change.
+
+  A list of edits alone can be a configuration export. The rule skips such lists and selections scanned as snippets.
+why: |
+  NCLU stages edits until an operator commits them. Compare the pending changes with the intended configuration before deciding whether to keep them. A command log alone cannot tell you what is running on the switch.
+sources:
+  - title: "NVIDIA Cumulus Linux 4.4, Network Command Line Utility"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-44/System-Configuration/Network-Command-Line-Utility-NCLU/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-44/System-Configuration/Network-Command-Line-Utility-NCLU/
+  date: 2026-12-11
+knownIssue: "CLI 0.22.1 always passes this rule. The transcript check is available in the repository version."

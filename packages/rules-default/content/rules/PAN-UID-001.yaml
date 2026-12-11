@@ -1,1 +1,11 @@
 title: "User-ID should not be enabled on untrust zones"
+checks: |
+  Reports an error when `enable-user-identification yes` appears on a zone whose name contains `untrust`, `untrusted`, `external`, `internet`, `outside` or `wan` as a separate word. Trailing digits are ignored. A direct setting takes precedence over one inside `network`. The rule infers the role from the name.
+why: |
+  User-ID can associate traffic with users for policy decisions and reporting. Confirm that the source addresses in the zone belong to networks where those identity mappings are meaningful.
+sources:
+  - title: "Palo Alto Networks, Building Blocks of Security Zones"
+    url: https://docs.paloaltonetworks.com/ngfw/help/11-2/network/network-zones/building-blocks-of-security-zones
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/help/11-2/network/network-zones/building-blocks-of-security-zones
+  date: 2026-12-11

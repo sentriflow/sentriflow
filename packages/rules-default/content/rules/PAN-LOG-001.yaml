@@ -1,1 +1,11 @@
 title: "Log forwarding should be configured for centralized logging"
+checks: |
+  Checks a `shared` block outside Panorama templates and template stacks. A leaf under any `log-settings` block with a value for `send-syslog` or `send-http`, or with `send-to-panorama yes`, satisfies the check. Otherwise it warns at the local `log-settings` block or at `shared` if absent. It does not verify delivery or rule assignments.
+why: |
+  Forwarding makes events available to a collector outside the firewall. Check that the relevant log types reach the intended destination before relying on a central search.
+sources:
+  - title: "Palo Alto Networks, Configure Log Forwarding"
+    url: https://docs.paloaltonetworks.com/ngfw/administration/monitoring/configure-log-forwarding/configure-log-forwarding-pan-os
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/administration/monitoring/configure-log-forwarding/configure-log-forwarding-pan-os
+  date: 2026-12-11

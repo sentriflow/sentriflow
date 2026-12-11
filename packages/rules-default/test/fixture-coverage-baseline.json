@@ -1,6 +1,4 @@
 [
-  "CUM-CMD-001",
-  "CUM-CMD-002",
   "HUAWEI-SYS-001",
   "NOKIA-BGP-001",
   "NOKIA-BGP-002",
@@ -22,10 +20,6 @@
   "NOKIA-SVC-004",
   "NOKIA-SYS-001",
   "NOKIA-SYS-002",
-  "PAN-SYS-001",
-  "PAN-SYS-002",
-  "PAN-SYS-003",
-  "PAN-SYS-005",
   "VYOS-BGP-001",
   "VYOS-FW-003",
   "VYOS-SEC-001",

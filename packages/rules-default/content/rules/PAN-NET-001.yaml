@@ -1,1 +1,11 @@
 title: "Virtual routers should have a default route"
+checks: |
+  Warns at each virtual router without a `routing-table`. When a table exists, a static IPv4 route whose name contains `default` or `0.0.0.0/0` passes, as does a `protocol` block containing `bgp` or `ospf`. The rule does not read the destination inside a named route. A custom name can hide a valid default route, and a protocol block can pass without learning one.
+why: |
+  The default route gives a virtual router a next hop for traffic with no more specific match. Verify the destination and next hop in the correct virtual router before changing the configuration.
+sources:
+  - title: "Palo Alto Networks, Configure a Static Route"
+    url: https://docs.paloaltonetworks.com/ngfw/networking/static-routes/configure-a-static-route
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/networking/static-routes/configure-a-static-route
+  date: 2026-12-11

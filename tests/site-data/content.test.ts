@@ -100,9 +100,11 @@ describe('content files in the repository', () => {
     });
 
     it('marks the rules that carry a known issue', () => {
-        const ids = ['CUM-CMD-001', 'CUM-CMD-002'];
-        const text = 'This rule currently never reports a finding: it always passes. A fix is planned.';
-        for (const id of ids) expect({ id, knownIssue: content.rules.get(id)?.knownIssue }).toEqual({ id, knownIssue: text });
+        const transcripts = ['CUM-CMD-001', 'CUM-CMD-002'];
+        for (const id of transcripts) {
+            expect(content.rules.get(id)?.knownIssue).toContain('CLI 0.22.1 always passes');
+            expect(content.rules.get(id)?.checks).toContain('repository version');
+        }
         // JUN-MGMT-008 reports the console form a device prints on one line.
         expect(content.rules.get('JUN-MGMT-008')?.knownIssue).toContain('ports { console log-out-on-disconnect; }');
         // Juniper's noncontiguous-area example reaches the backbone through a virtual link.
@@ -123,7 +125,7 @@ describe('content files in the repository', () => {
         expect(content.rules.get('EXOS-VLAN-001')?.knownIssue).toContain('test-lab');
         expect(content.rules.get('EXOS-VLAN-002')?.knownIssue).toContain('VLAN ID list');
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
-        expect(marked.sort()).toEqual([...ids, 'AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'EXOS-CTRL-003', 'EXOS-MGMT-009', 'EXOS-OSPF-001', 'EXOS-VLAN-001', 'EXOS-VLAN-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'JUN-OSPF-001', 'NXOS-AAA-007'].sort());
+        expect(marked.sort()).toEqual([...transcripts, 'AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'EXOS-CTRL-003', 'EXOS-MGMT-009', 'EXOS-OSPF-001', 'EXOS-VLAN-001', 'EXOS-VLAN-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'JUN-OSPF-001', 'NXOS-AAA-007'].sort());
     });
 
     it('lists every vendor, Tier 1 first', () => {
