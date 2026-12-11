@@ -5125,6 +5125,361 @@ header login information "Authorized access only"
   network 192.0.2.0 0.0.0.255
 `,
     },
+    // ---- Nokia SR OS node rules, MD-CLI configuration excerpts
+    'NOKIA-BGP-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        bgp {
+            admin-state enable
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        bgp {
+            admin-state enable
+            router-id 192.0.2.1
+        }
+    }
+}`,
+    },
+    'NOKIA-BGP-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        bgp {
+            admin-state disable
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        bgp {
+            admin-state enable
+        }
+    }
+}`,
+    },
+    'NOKIA-BGP-003': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        bgp {
+            group "TRANSIT" {
+                type external
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        bgp {
+            group "TRANSIT" {
+                type external
+                description "Upstream peer"
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-IF-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        interface "uplink" {
+            admin-state enable
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        interface "uplink" {
+            admin-state enable
+            description "Core uplink"
+        }
+    }
+}`,
+    },
+    'NOKIA-IF-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        interface "uplink" {
+            admin-state enable
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        interface "uplink" {
+            admin-state enable
+            ipv4 {
+                primary {
+                    address 192.0.2.1
+                    prefix-length 30
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-LAG-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    lag "lag-1" {
+        admin-state enable
+    }
+}`,
+        pass: `configure {
+    lag "lag-1" {
+        admin-state enable
+        description "Core links"
+    }
+}`,
+    },
+    'NOKIA-LAG-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    lag "lag-1" {
+        admin-state disable
+    }
+}`,
+        pass: `configure {
+    lag "lag-1" {
+        admin-state enable
+    }
+}`,
+    },
+    'NOKIA-LOG-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    log {
+    }
+}`,
+        pass: `configure {
+    log {
+        syslog 1 {
+            address 192.0.2.10
+        }
+    }
+}`,
+    },
+    'NOKIA-OSPF-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        ospf 0 {
+            admin-state disable
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        ospf 0 {
+            admin-state enable
+        }
+    }
+}`,
+    },
+    'NOKIA-OSPF-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    router "Base" {
+        ospf 0 {
+            area 0.0.0.0 {
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    router "Base" {
+        ospf 0 {
+            area 0.0.0.0 {
+                interface "uplink" {
+                    interface-type point-to-point
+                }
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-PORT-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    port 1/1/1 {
+        admin-state enable
+    }
+}`,
+        pass: `configure {
+    port 1/1/1 {
+        admin-state enable
+        description "Core uplink"
+    }
+}`,
+    },
+    'NOKIA-PORT-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    port 1/1/1 {
+        description "Spare port"
+    }
+}`,
+        pass: `configure {
+    port 1/1/1 {
+        admin-state disable
+        description "Spare port"
+    }
+}`,
+    },
+    'NOKIA-SEC-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            ssh {
+                server-admin-state disable
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        security {
+            ssh {
+                server-admin-state enable
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-SEC-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        security {
+            telnet-server true
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        security {
+            telnet-server false
+        }
+    }
+}`,
+    },
+    'NOKIA-SVC-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    service {
+        vpls "Office-L2" {
+            service-id 200
+        }
+    }
+}`,
+        pass: `configure {
+    service {
+        vpls "Office-L2" {
+            service-id 200
+            customer "Office"
+        }
+    }
+}`,
+    },
+    'NOKIA-SVC-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    service {
+        vprn "Office-L3" {
+            service-id 300
+        }
+    }
+}`,
+        pass: `configure {
+    service {
+        vprn "Office-L3" {
+            service-id 300
+            customer "Office"
+        }
+    }
+}`,
+    },
+    'NOKIA-SVC-003': {
+        vendor: 'nokia',
+        fail: `configure {
+    service {
+        vpls "Office-L2" {
+            admin-state disable
+            customer "Office"
+        }
+    }
+}`,
+        pass: `configure {
+    service {
+        vpls "Office-L2" {
+            admin-state enable
+            customer "Office"
+        }
+    }
+}`,
+    },
+    'NOKIA-SVC-004': {
+        vendor: 'nokia',
+        fail: `configure {
+    service {
+        vpls "Office-L2" {
+            admin-state enable
+            customer "Office"
+        }
+    }
+}`,
+        pass: `configure {
+    service {
+        vpls "Office-L2" {
+            admin-state enable
+            customer "Office"
+            sap 1/1/1:200 {
+                admin-state enable
+            }
+        }
+    }
+}`,
+    },
+    'NOKIA-SYS-001': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+    }
+}`,
+        pass: `configure {
+    system {
+        name "Edge-1"
+    }
+}`,
+    },
+    'NOKIA-SYS-002': {
+        vendor: 'nokia',
+        fail: `configure {
+    system {
+        management-interface {
+            snmp {
+                admin-state disable
+            }
+        }
+    }
+}`,
+        pass: `configure {
+    system {
+        management-interface {
+            snmp {
+                admin-state enable
+            }
+        }
+    }
+}`,
+    },
     // ---- Nokia SR OS: ported rules
     'NOKIA-MGMT-001': {
         vendor: 'nokia',
@@ -5145,7 +5500,7 @@ header login information "Authorized access only"
                     tacplus {
                         server 1 {
                             address 10.0.0.5
-                            secret "x" hash2
+                            secret "example hash2"
                         }
                     }
                 }
@@ -5243,7 +5598,7 @@ exit`,
             ntp {
                 admin-state enable
                 authentication-key 1 {
-                    key "x" hash2
+                    key "example hash2"
                     type message-digest
                 }
                 server 10.0.0.1 router-instance "Base" {
@@ -5265,7 +5620,7 @@ exit`,
             ntp {
                 admin-state enable
                 authentication-key 1 {
-                    key "x" hash2
+                    key "example hash2"
                     type message-digest
                 }
                 server 10.0.0.1 router-instance "Base" {
@@ -5783,7 +6138,9 @@ exit`,
             customer "1"
             grt-leaking {
                 grt-lookup true
-                export-grt ["LEAK-OUT"]
+                export-grt {
+                    policy-name ["LEAK-OUT"]
+                }
             }
         }
     }
@@ -5808,7 +6165,7 @@ exit`,
         multi-chassis {
             peer 10.0.0.2 {
                 admin-state enable
-                authentication-key "x" hash2
+                authentication-key "example hash2"
                 mc-lag {
                     admin-state enable
                 }
@@ -5870,7 +6227,7 @@ exit`,
         pass: `configure {
     log {
         log-events {
-            security event 2001 {
+            security event cli_user_login {
                 generate true
             }
         }

@@ -1311,7 +1311,7 @@ describe('known issues (review I7)', () => {
   const catalogue = read('rules/index.html');
 
   test('the data marks the rules that carry a known issue, and they keep their pages and rows', () => {
-    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'CUM-CMD-001', 'CUM-CMD-002', 'EXOS-CTRL-003', 'EXOS-MGMT-009', 'EXOS-OSPF-001', 'EXOS-VLAN-001', 'EXOS-VLAN-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'JUN-OSPF-001', 'NXOS-AAA-007', 'VOSS-MGMT-003', 'VOSS-MGMT-004', 'VOSS-MGMT-010']);
+    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'CUM-CMD-001', 'CUM-CMD-002', 'EXOS-CTRL-003', 'EXOS-MGMT-009', 'EXOS-OSPF-001', 'EXOS-VLAN-001', 'EXOS-VLAN-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'JUN-OSPF-001', 'NOKIA-IF-002', 'NXOS-AAA-007', 'VOSS-MGMT-003', 'VOSS-MGMT-004', 'VOSS-MGMT-010']);
     for (const r of known) expect(existsSync(join(DIST, pageFile(`/rules/${r.id}/`)))).toBe(true);
   });
 

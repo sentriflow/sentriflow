@@ -1,2 +1,14 @@
-title: "Router interfaces should have uRPF enabled"
+title: "Review reverse path checks on routed interfaces"
+checks: |
+  Checks enabled interfaces under a router, VPRN or IES, excluding the system interface and loopbacks. Without a descendant named `urpf-check` the interface gets an `info` finding. Either family can supply the match. The rule does not evaluate the mode or confirm that the source address would pass a routing lookup.
+why: |
+  Unicast reverse path forwarding checks a source address against routing information. Nokia’s strict mode also checks the receiving interface. A valid packet can arrive on a different interface in an asymmetric design, so choose the mode with the expected return path in mind.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router interface ipv4 urpf-check"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43437
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router interface ipv4 urpf-check mode"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43439
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43437
+  date: 2026-12-11
 topic: urpf

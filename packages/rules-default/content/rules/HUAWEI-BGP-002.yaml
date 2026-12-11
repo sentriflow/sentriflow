@@ -7,7 +7,14 @@ checks: |
   Not judged: a peer added only with `peer <address> group <name>`, a peer group given an AS (autonomous system) number with `peer <name> as-number`, unless its name starts with a digit, and peers inside an address family view, such as those under `ipv4-family vpn-instance`. A `description` line inside an address family view does not count.
 
   The `peer ... description` command, which the rule's fix text gives, appears neither in Huawei's Security Hardening Guide for S series switches (Issue 24) nor in Huawei's four V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide), and none of those five guides gives a reason to describe a peer. The four configuration guides have no chapter on BGP. The `peer <address> as-number <number>` line appears in their example configuration files, such as the L3VPN (layer 3 virtual private network) example in the Ethernet Switching guide (pp. 369-374).
+why: |
+  An address identifies the BGP endpoint. A peer description can also record who operates the far end or which service uses the session, giving the operator context when reviewing a proposed change.
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): example of connecting Dot1q termination sub-interfaces to an L3VPN, pp. 369-374"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "OpenConfig BGP common configuration model, description leaf for peers and groups"
+    url: https://raw.githubusercontent.com/openconfig/public/master/release/models/bgp/openconfig-bgp-common.yang
+checked:
+  against: https://raw.githubusercontent.com/openconfig/public/master/release/models/bgp/openconfig-bgp-common.yang
+  date: 2026-12-11
 topic: bgp-peer-description

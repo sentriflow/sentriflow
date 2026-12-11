@@ -1,2 +1,18 @@
-title: "External BGP neighbours should use TTL security"
+title: "Set TTL security for external BGP neighbours"
+checks: |
+  Checks enabled external neighbours under router or VPRN BGP. It recognises both MD-CLI group references and classic nested neighbours. A configured peer or group type decides whether the peer is external. If neither specifies a type, the peer AS must differ from a known local AS. Disabled groups or peers are skipped.
+
+  A missing `ttl-security` under the neighbour or its group gets a `warning` on the neighbour. Any matching setting passes without checking the minimum TTL. When the rule has no group for the neighbour, it also accepts the setting directly on the BGP instance. Nokia documents the setting at the peer and group levels.
+
+  The rule compares AS numbers as written. An explicit `type no-type` prevents that comparison. For MD-CLI group references, the rule compares only the first word of the name and ignores case. Two groups that differ only by case or share the same first word can therefore be confused.
+why: |
+  SR OS can discard an incoming BGP packet whose remaining time to live is below a configured minimum. Select the minimum with the expected path length in mind, especially when the session traverses more than one hop.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp group ttl-security"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44351
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp group type"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44345
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44351
+  date: 2026-12-11
 topic: bgp-ttl-security

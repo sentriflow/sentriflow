@@ -1,6 +1,6 @@
 title: "NVUE access ports without a positive storm control rate"
 checks: |
-  Checks each `nv set interface <ports> bridge domain <bridge> access <vlan>` line. One informational finding lists ports without a positive rate for any of broadcast, multicast or unknown unicast. A single traffic class suffices. The rule reads the leading digits of the rate and ignores any trailing text. The rule recognises both NVUE `storm-control` and switchd `storm_control` settings anywhere in the file.
+  Checks each `nv set interface <ports> bridge domain <bridge> access <vlan>` line. One informational finding lists ports without a positive rate for any of broadcast, multicast or unknown unicast. A single traffic class suffices. CLI 0.22.1 accepts a rate beginning with positive digits, so a typo such as `12junk` can hide a finding. The development engine requires the whole rate token to be a positive decimal integer. The rule recognises both NVUE `storm-control` and switchd `storm_control` settings anywhere in the file.
 
   It reads comma-separated port names and expands ranges such as `swp1-4` until the list reaches 4096 entries. It still accepts individually named ports after that point. It does not judge rates against link capacity or infer access ports from `iface` stanzas.
 why: |

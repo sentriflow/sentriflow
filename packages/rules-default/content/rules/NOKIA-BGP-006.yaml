@@ -1,2 +1,20 @@
-title: "BGP neighbours should use authentication"
+title: "Configure authentication for BGP neighbours"
+checks: |
+  Checks neighbours in enabled router or VPRN BGP instances. It follows a group named by an MD-CLI neighbour or enclosing it in Classic CLI, and skips disabled peers and groups. A direct `authentication-key`, `authentication-keychain`, `auth-keychain` or `message-digest-key` at the neighbour, group or instance passes. It does not check a key’s value or resolve the keychain.
+
+  Without a match it reports at the neighbour. It gives a `warning` for an external peer and an `info` finding otherwise. An explicit peer or group type decides first. Without a type, the rule needs both AS numbers and a difference between them to classify the peer as external.
+
+  The rule compares AS numbers as written. An explicit `type no-type` prevents that comparison. For MD-CLI group references, the rule compares only the first word of the name and ignores case. Two groups that differ only by case or share the same first word can therefore be confused.
+why: |
+  A shared key lets BGP peers authenticate their transport session. Applying a keychain to a group can cover several peers. Verify that the remote side has compatible keys and that a referenced keychain actually exists.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp group authentication-keychain"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44355
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp group authentication-key"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44336
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router bgp group peer-as"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44346
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d44355
+  date: 2026-12-11
 topic: bgp-session-auth

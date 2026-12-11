@@ -1,2 +1,14 @@
-title: "Physical ports should have descriptions"
+title: "Describe enabled physical ports"
+checks: |
+  Looks for physical port definitions, excluding port references under other objects and connectors with a `breakout` setting. Only a port with an explicitly enabled state is checked. Without a direct `description` it gets a `warning` at the port header. Other port names and ports with an omitted or disabled state pass.
+why: |
+  A port number gives a location on the chassis. A description can record what is connected there so an operator can identify the right link before maintenance.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, port description"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/port-port_0.html#d39748
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, port admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/port-port_0.html#d39747
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/port-port_0.html#d39748
+  date: 2026-12-11
 topic: interface-description

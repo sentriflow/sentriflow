@@ -1,1 +1,19 @@
-title: "SSH should run version 2 with strong ciphers"
+title: "Review SSH protocol and server cipher settings"
+checks: |
+  Combines the system security blocks and their direct SSH settings. If the last version setting is `version 1` or `version 1-2`, the rule gives an `error` there. The rule checks `cipher` entries under `server-cipher-list` or `server-cipher-list-v2`. It reports `3des-cbc`, `blowfish-cbc`, `cast128-cbc`, `arcfour` and `rijndael-cbc` as errors. Other names are not validated.
+
+  An omitted server list gives a `warning` at the first SSH block, or at the first system security block when SSH is absent. A disabled SSH server suppresses that missing-list warning. Explicit findings are retained. The rule does not require a version command.
+why: |
+  The server cipher list controls which encryption algorithms are offered to an SSH client. Nokia’s documented default list includes 3DES. Check the algorithms needed by current administrators and automation before removing older choices.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security ssh server-cipher-list-v2"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65786
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security ssh server-cipher-list-v2 cipher name"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65791
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security ssh server-admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65772
+  - title: "Nokia SR OS 25.10 Classic CLI Command Reference, cipher"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/cli-books/classic-cli-command-reference/classic-c-commands-c-mc-1.html#ai9j785e6d
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65786
+  date: 2026-12-11

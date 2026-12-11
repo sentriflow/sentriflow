@@ -1,1 +1,16 @@
-title: "Router interfaces should have IP addresses configured"
+title: "Check addressing on routed interfaces"
+checks: |
+  Examines interfaces directly under a router, VPRN or IES and top-level interface snippets. It skips explicitly disabled interfaces and protocol references. It looks for a direct `address` command or one below `ipv4` or `ipv6`, including below `primary`. A missing address gives a `warning` on the interface. It does not require a separate prefix length or validate the address.
+why: |
+  An address identifies the local endpoint for a numbered link. An unnumbered interface can borrow an address instead. Check the intended addressing mode before assigning a new address to resolve this finding.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router interface ipv4 primary address"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43480
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router interface ipv4 unnumbered"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43433
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router interface ipv6 address"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43596
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43480
+  date: 2026-12-11
+knownIssue: "An unnumbered interface can be reported for having no address command of its own."

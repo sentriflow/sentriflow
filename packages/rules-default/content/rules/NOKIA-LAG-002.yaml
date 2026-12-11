@@ -1,1 +1,11 @@
-title: "LAGs should have admin-state enabled"
+title: "Review the administrative state of a LAG"
+checks: |
+  Checks a defined LAG under `configure` or at the top level. The rule gives an `info` finding on the LAG unless it sees an enabled state, such as `admin-state enable` or `no shutdown`. Disabled groups and groups with no state both receive the finding. A reference to a LAG in another context passes.
+why: |
+  Nokia defaults a LAG to disabled in MD-CLI. The state of an individual member is insufficient to tell whether the aggregate is administratively available. An unused group may intentionally be shut down.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, lag admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/lag-lag_0.html#d35357
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/lag-lag_0.html#d35357
+  date: 2026-12-11

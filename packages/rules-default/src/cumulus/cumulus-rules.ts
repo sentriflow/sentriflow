@@ -1767,8 +1767,8 @@ const stormControlInterfaces = (context: Context | undefined): Set<string> => {
   const names = new Set<string>();
   for (const n of allNodes(context)) {
     const id = n.id.trim();
-    const nvue = id.match(/^nv\s+set\s+interface\s+(\S+)\s+storm-control\s+(?:broadcast|multicast|unknown-unicast)\s+(\d+)/i);
-    const switchd = id.match(/^interface\.([^.\s]+)\.storm_control\.(?:broadcast|multicast|unknown_unicast)\s*=\s*(\d+)/i);
+    const nvue = id.match(/^nv\s+set\s+interface\s+(\S+)\s+storm-control\s+(?:broadcast|multicast|unknown-unicast)\s+(\d+)(?=\s|$)/i);
+    const switchd = id.match(/^interface\.([^.\s]+)\.storm_control\.(?:broadcast|multicast|unknown_unicast)\s*=\s*(\d+)(?=\s|$)/i);
     const list = nvue?.[1] ?? switchd?.[1];
     const rate = nvue?.[2] ?? switchd?.[2];
     if (list && rate && Number(rate) > 0) {

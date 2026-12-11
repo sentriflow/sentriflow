@@ -1,1 +1,11 @@
-title: "SSH should be enabled for secure management"
+title: "Review whether the SSH server is enabled"
+checks: |
+  Reads `ssh` directly under a matching `security` block. For system security it combines repeated blocks and reports once at the first one. Any direct `server-admin-state disable` or classic `server-shutdown` gives a `warning`, even when followed by an enable. With no disabling command the rule passes, including when the SSH block is absent. It does not verify host keys or reachability.
+why: |
+  SSH provides an encrypted channel for remote administration. Nokia’s MD-CLI defaults the SSH server to enabled. Check what other management access will remain before deliberately disabling it.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system security ssh server-admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65772
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d65772
+  date: 2026-12-11
