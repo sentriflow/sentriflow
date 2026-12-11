@@ -1,2 +1,12 @@
-title: "Router interfaces should have descriptions"
+title: "Describe routed interfaces"
+checks: |
+  Checks `interface` blocks directly under a router, VPRN or IES and accepts a top-level interface excerpt. Protocol references and explicitly disabled interfaces pass. The name check also skips any interface whose name contains `system` or `loopback`, including a transit link named `subsystem-link`. Other interfaces need a direct `description` command or the rule reports a `warning` on the interface. It does not judge whether the text identifies the circuit.
+why: |
+  An interface description can associate a configured interface with a circuit or a remote site. That gives an operator a way to cross-check a name before changing the interface.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router interface description"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43176
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43176
+  date: 2026-12-11
 topic: interface-description

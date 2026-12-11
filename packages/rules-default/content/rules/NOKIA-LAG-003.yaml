@@ -1,3 +1,15 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "LAGs should have LACP configured"
+title: "Review LACP on enabled link aggregation groups"
+checks: |
+  Looks at nonempty LAG definitions at the top level or below `configure`. It skips omitted or disabled administrative states. An enabled group without a direct `lacp` child receives a `warning` at the LAG. A matching child passes without checking its mode, member ports or the remote end.
+why: |
+  LACP coordinates aggregate membership with the peer. Nokia supports active and passive operation, and the default mode in the LACP context is passive. Check the partner’s configuration before changing a static aggregate or selecting the mode.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, lag lacp"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/lag-lag_0.html#d35376
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, lag lacp mode"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/lag-lag_0.html#d35377
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, lag admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/lag-lag_0.html#d35357
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/lag-lag_0.html#d35376
+  date: 2026-12-11

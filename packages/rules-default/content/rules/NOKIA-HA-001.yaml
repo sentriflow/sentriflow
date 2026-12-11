@@ -1,1 +1,13 @@
-title: "Multi-chassis peers should use authentication"
+title: "Authenticate enabled multi-chassis peers"
+checks: |
+  Checks `peer` directly below `multi-chassis`. A peer without an explicit enable is skipped. An enabled peer without a direct `authentication-key` receives a `warning` at the peer header. A key command passes without testing its value, the peer’s configuration or the operational state of the redundancy session.
+why: |
+  Multi-chassis redundancy relies on communication between the participating nodes. Nokia provides a key for authenticating that peer relationship. Confirm that each end of an intended relationship is using the matching key.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, redundancy multi-chassis peer authentication-key"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/redundancy-redundancy_0.html#d42825
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, redundancy multi-chassis peer admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/redundancy-redundancy_0.html#d42824
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/redundancy-redundancy_0.html#d42825
+  date: 2026-12-11

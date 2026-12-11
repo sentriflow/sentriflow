@@ -1,1 +1,13 @@
-title: "SNMP trap group should be configured"
+title: "Review SNMP trap group configuration"
+checks: |
+  Checks each nonempty block named `log` for a direct `snmp-trap-group`. With none it gives an `info` finding on the log header. It does not require a logging block to exist, check the trap targets or verify that a log actually sends events to the group.
+why: |
+  A trap group identifies recipients for event notifications. Creating the group alone leaves open where those notifications go. Verify the target addresses and that the monitoring system can receive the notifications.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, log snmp-trap-group"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/log-log_0.html#d38330
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, log snmp-trap-group trap-target address"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/log-log_0.html#d38339
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/log-log_0.html#d38330
+  date: 2026-12-11

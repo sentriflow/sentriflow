@@ -1,1 +1,11 @@
-title: "Router interfaces should have an ingress IP filter"
+title: "Review ingress IP filters on routed interfaces"
+checks: |
+  Checks enabled interfaces under a router, VPRN or IES, excluding the system interface and loopbacks. Without an IPv4 or IPv6 filter reference under the first direct `ingress` block it gives an `info` finding on the interface. It accepts a filter command or a family reference below a `filter` block. Either family passes, without checking the policy contents or both address families.
+why: |
+  An ingress filter applies a policy to traffic arriving at the interface. A reference to an IPv4 policy does not tell an operator what happens to IPv6 traffic, so check which families use the link and inspect the policies themselves.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router interface ingress filter ip"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43221
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43221
+  date: 2026-12-11

@@ -1,2 +1,14 @@
-title: "OSPF areas should have at least one interface"
+title: "Check that an OSPF area includes an interface"
+checks: |
+  Checks nodes selected by `area` for a direct child starting with `interface`. A missing match gives a `warning` at the area header. The rule does not verify the parent, check the interface state or distinguish a passive interface from one that should form an adjacency.
+why: |
+  An area’s interface configuration indicates which links participate in that area. A missing interface can explain why an expected link takes no part in OSPF. An interface intended only to advertise its network may be passive.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router ospf area interface"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d47351
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router ospf area interface passive"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d47360
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d47351
+  date: 2026-12-11
 topic: ospf-area-interfaces

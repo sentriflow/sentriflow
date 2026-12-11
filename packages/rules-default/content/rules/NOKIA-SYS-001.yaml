@@ -1,1 +1,11 @@
-title: "System name must be configured"
+title: "Give the router a system name"
+checks: |
+  Checks the system configuration under `configure` and accepts a top-level system block. Repeated system blocks are checked together. The check expects a nonempty double-quoted value on a `name` command. If none is recognised, the rule reports one `warning` at the first block. A system context nested inside a service is skipped. The rule does not compare names between devices.
+why: |
+  The system name gives a router an administrative identity. A name that is distinct within the operator’s network helps distinguish devices when comparing configuration exports or investigating an incident.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, system name"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d63751
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/system-system_0.html#d63751
+  date: 2026-12-11

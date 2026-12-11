@@ -1,1 +1,13 @@
-title: "Services should have at least one SAP configured"
+title: "Check VPLS services for an attachment point"
+checks: |
+  Checks VPLS definitions and skips VPLS references or explicitly disabled services. A VPLS with no recognised `sap` child gets a `warning` at its header. The rule does not require an explicit enable, inspect an attachment point’s state or check its encapsulation.
+why: |
+  A service access point (SAP) identifies an attachment to the VPLS. If the service is supposed to connect a local customer site, check that it has the intended SAP and that the attachment is enabled.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, service vpls sap"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d54498
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, service vpls sap admin-state"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d54501
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/service-service_0.html#d54498
+  date: 2026-12-11

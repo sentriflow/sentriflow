@@ -1,1 +1,11 @@
-title: "Router interfaces should have a CPU protection policy"
+title: "Review CPU protection on routed interfaces"
+checks: |
+  Checks enabled router, VPRN and IES interfaces, treating an omitted state as enabled. It excludes the system interface and interfaces marked as loopbacks. A missing direct `cpu-protection` command gives an `info` finding on the interface. One such command passes without checking the referenced policy.
+why: |
+  A CPU protection policy can be attached to an interface to control traffic directed to the router itself. Confirm that the chosen policy is suitable for the routing and management traffic that must reach the control plane.
+sources:
+  - title: "Nokia SR OS 25.10 MD-CLI Command Reference, router interface cpu-protection"
+    url: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43175
+checked:
+  against: https://documentation.nokia.com/sr/25-10/7750-sr/books/md-cli-command-reference/router-router_0.html#d43175
+  date: 2026-12-11
