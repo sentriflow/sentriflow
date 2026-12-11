@@ -1,41 +1,19 @@
 ---
-/**
- * Home (site design 3.1 and 4): hero, the real-config demonstration, the three
- * install paths and the contribution band. Sections that need pages or data
- * that do not exist yet (playground, rule pages, corpus numbers, platform
- * table) are left out rather than linked to nothing.
- */
 import BaseLayout from '../layouts/BaseLayout.astro';
 import AnnotatedConfig from '../components/AnnotatedConfig.astro';
-import FindingList from '../components/FindingList.astro';
-import InstallCommand from '../components/InstallCommand.astro';
-import SeverityMark from '../components/SeverityMark.astro';
-import { countLevels, getCliTranscript, getHomeDemo, type Level } from '../lib/demo';
+import Playground from '../components/Playground.astro';
+import { PLAY_CSP_META } from '../lib/play';
+import { getCliTranscript } from '../lib/demo';
 import ClaimList from '../components/ClaimList.astro';
 import PlatformTable from '../components/PlatformTable.astro';
 import { CI_PAGE, VSCODE_RULE_LINKS } from '../lib/flags.mjs';
 import { claim2 } from '../lib/home';
 import { ORIGIN, build, links } from '../lib/site';
 import { getSiteData } from '../lib/data';
-import { TIER1_BAR, engineLabel } from '../lib/text';
+import { TIER1_BAR } from '../lib/text';
 import { transcriptHtml } from '../lib/transcript';
 
-const demo = await getHomeDemo();
 const transcript = await getCliTranscript();
-const counts = countLevels(demo.findings);
-
-const rank: Record<Level, number> = { error: 3, warning: 2, info: 1 };
-// Errors first, by line; the rest in a <details>, warnings before info, by line.
-const byLine = <T extends { line: number }>(list: T[]): T[] => [...list].sort((a, b) => a.line - b.line);
-const errors = byLine(demo.findings.filter((f) => f.level === 'error'));
-const others = byLine(demo.findings.filter((f) => f.level !== 'error')).sort((a, b) => rank[b.level] - rank[a.level]);
-const otherWords = [
-  counts.warning ? `${counts.warning} warning${counts.warning === 1 ? '' : 's'}` : '',
-  counts.info ? `${counts.info} info` : '',
-].filter(Boolean).join(', ');
-
-const vendorShort = demo.vendor.split('/')[0] ?? demo.vendor;
-
 // The CLI's human output, coloured the way a terminal shows it.
 const transcriptBlock = transcriptHtml(transcript);
 
@@ -91,54 +69,18 @@ const jsonLd = [
   description="Open-source linter for Cisco, Juniper, Arista and Palo Alto configs. Paste a config in the browser or run the CLI. Findings include line numbers and fixes."
   path="/"
   jsonLd={jsonLd}
+  csp={PLAY_CSP_META}
+  copyScript={false}
+  current="playground"
 >
-<section class="hero"><div class="wrap">
-  <h1>A linter for network device configs.</h1>
-  <p class="lede">SentriFlow reads a router, switch or firewall configuration and reports the risky and broken settings, with the line number and the fix. It runs in your terminal, in CI and in your editor. Open source, Apache-2.0.</p>
-  <div class="hero-cta">
-    <a class="btn btn-primary" href="/play/">Try it on a config</a>
-    <InstallCommand command="npm install -g @sentriflow/cli" />
-  </div>
-  <p class="hero-also">Also a <a href="#install">GitHub Action</a> and a <a href="#install">VS Code extension</a>. The playground runs in your browser; your config is not uploaded.</p>
-</div></section>
+<Playground />
 
-<section class="demo-section" aria-labelledby="demo-h"><div class="wrap">
-  <h2 class="sr" id="demo-h">What it finds in a {demo.lines.length}-line {vendorShort} config</h2>
-  <div class="demo">
-    <AnnotatedConfig
-      name={demo.file}
-      meta={`${demo.vendor}, detected automatically`}
-      lines={demo.lines}
-      marks={demo.findings}
-      ariaLabel={`Configuration file ${demo.file}, ${demo.lines.length} lines`}
-    />
-    <div class="panel">
-      <div class="panel-head">
-        <strong class="panel-title">{demo.findings.length} findings</strong>
-        <span class="count">
-          {counts.error > 0 && <SeverityMark level="error" count={counts.error} />}
-          {counts.warning > 0 && <SeverityMark level="warning" count={counts.warning} />}
-          {counts.info > 0 && <SeverityMark level="info" count={counts.info} />}
-        </span>
-      </div>
-      <FindingList findings={errors} label="Errors" />
-      {others.length > 0 && (
-        <details class="findings-more">
-          <summary>Show the other {others.length} findings ({otherWords})</summary>
-          <FindingList findings={others} label="Warnings and info" />
-        </details>
-      )}
-    </div>
-  </div>
-  <div class="demo-note">
-    <p>The router is made up. The findings are not: this is what {engineLabel(getSiteData().build)} printed for this file when the page was built. Secrets in messages are masked by the tool. Each rule id links to a page that explains the finding.</p>
-    <span class="demo-links"><a class="more" href="/play/?sample=cisco-ios-edge">Open this config in the playground</a> <a class="more" href="/rules/">Browse the rules</a></span>
-  </div>
+<div class="wrap">
   <details class="disclose raw">
-    <summary>See it as the CLI prints it</summary>
+    <summary>See the default example in the CLI</summary>
     <div class="term"><div class="term-head">Terminal</div><pre id="cli-output" tabindex="0" aria-label="Terminal output" set:html={transcriptBlock} /></div>
   </details>
-</div></section>
+</div>
 
 <section class="section band" id="install" aria-labelledby="install-h"><div class="wrap">
   <div class="section-head"><h2 id="install-h">Run it where you already work</h2>

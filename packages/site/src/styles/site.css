@@ -40,7 +40,7 @@
   --s6: 2rem; --s7: 3rem; --s8: 4rem; --s9: 6rem;
   --radius: 6px;
   --radius-lg: 8px;
-  --wrap: 72rem;
+  --wrap: 94rem; /* 90rem of content plus two 2rem desktop gutters. */
   --prose: 44rem;
 }
 @media (prefers-color-scheme: dark) {

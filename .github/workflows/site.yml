@@ -126,22 +126,22 @@ jobs:
       - name: Check the playground CSP is live
         if: steps.creds.outputs.available == 'true'
         run: |
-          # /play/ must carry exactly one policy, and it must be the playground's.
-          # Checked on the project's production alias: Pages applies _headers on
-          # every hostname, and this works before the custom domain is attached.
-          # Once www.sentriflow.com.au is attached, also curl https://www.sentriflow.com.au/play/:
-          # a zone-level header (a Cloudflare rule on the domain) would show only there.
-          for attempt in 1 2 3 4 5; do
-            headers=$(curl -sI --max-time 20 https://sentriflow-site.pages.dev/play/ || true)
-            policies=$(printf '%s\n' "$headers" | tr -d '\r' | grep -i '^content-security-policy:' || true)
-            count=$(printf '%s' "$policies" | grep -c . || true)
-            if [ "$count" = "1" ] && printf '%s' "$policies" | grep -q "worker-src 'self'" && printf '%s' "$policies" | grep -q "connect-src 'none'"; then
-              echo "playground CSP ok: $policies"
-              exit 0
-            fi
-            echo "attempt $attempt: $count policy line(s); waiting for the deploy to propagate"
-            sleep 10
+          # Compare the full value to catch repeated headers and comma-joined policies.
+          expected=$(awk '/^\/play\/$/ { play=1 } play && /^  Content-Security-Policy:/ { sub(/^  Content-Security-Policy: /, ""); print; exit }' packages/site/public/_headers)
+          test -n "$expected"
+          for path in / /play/; do
+            for attempt in 1 2 3 4 5; do
+              headers=$(curl -fsSI --max-time 20 "https://sentriflow-site.pages.dev$path" || true)
+              policies=$(printf '%s\n' "$headers" | tr -d '\r' | sed -n 's/^content-security-policy: *//Ip')
+              if [ "$policies" = "$expected" ]; then
+                echo "$path playground CSP ok"
+                break
+              fi
+              if [ "$attempt" = 5 ]; then
+                echo "::error::$path does not carry exactly one playground Content-Security-Policy"
+                printf '%s\n' "$headers"
+                exit 1
+              fi
+              sleep 10
+            done
           done
-          echo "::error::/play/ does not carry exactly one playground Content-Security-Policy"
-          printf '%s\n' "$headers"
-          exit 1
