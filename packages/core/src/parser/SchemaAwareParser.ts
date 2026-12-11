@@ -1265,7 +1265,9 @@ export class SchemaAwareParser {
       // stays attached so a copied header retains all masking evidence.
       if (node.indent || !node.children.length) continue;
       const name = this.vendor.id === 'arista-eos' &&
-        /^(?:spanning-tree mode (?:mstp|rstp|rapid-pvst|backup|none)|ip virtual-router mac-address (?:(?:[a-f0-9]{2}:){5}[a-f0-9]{2}|(?:[a-f0-9]{4}\.){2}[a-f0-9]{4}))$/i.test(node.id)
+        (/^aaa authentication login default local$/i.test(node.id) ||
+         /^spanning-tree mode (?:mstp|rstp|rapid-pvst|backup|none)$/i.test(node.id) ||
+         /^ip virtual-router mac-address (?:(?:[a-f0-9]{2}:){5}[a-f0-9]{2}|(?:[a-f0-9]{4}\.){2}[a-f0-9]{4})$/i.test(node.id))
         ? /^hostname [a-z0-9][a-z0-9_.-]*$/i
         : this.vendor.id === 'huawei-vrp' && /^(?:dhcp enable|vlan batch(?: \d+(?: to \d+)?)+)$/i.test(node.id)
           ? /^sysname [a-z0-9][a-z0-9_.-]*$/i
