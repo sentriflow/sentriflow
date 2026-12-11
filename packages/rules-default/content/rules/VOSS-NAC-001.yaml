@@ -1,1 +1,13 @@
-title: "EAPoL (802.1X) should be enabled"
+title: "Enable EAPoL globally for port authentication"
+checks: |
+  When global `eapol enable` is on, the rule passes without requiring any port configuration. Otherwise it reports `info` at each `eapol status auto` in a GigabitEthernet block, or once at the first configuration line if there are none. It checks the presence of those port lines and does not establish the final status of every port.
+why: |
+  VOSS requires the global EAP setting before port authentication can operate. Configuring an individual access port for automatic authentication can look complete while the switch-wide prerequisite is still missing. A successful scan does not establish that any client has authenticated.
+sources:
+  - title: "Extreme VOSS 9.1 User Guide, Globally Enable EAP on the Device"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-E6A05234-7ED9-470D-AE4C-79F2255350E3.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, eapol enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-F468755B-52E8-4CAD-A21B-922576D38FCE.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-E6A05234-7ED9-470D-AE4C-79F2255350E3.shtml
+  date: 2026-12-11

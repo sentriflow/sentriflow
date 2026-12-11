@@ -1,1 +1,13 @@
-title: "SPBM should have B-VIDs configured"
+title: "Associate a backbone VLAN with the SPBM instance"
+checks: |
+  For every standalone `spbm <number>` in a `router isis` block, looks across all such blocks for `spbm <same number> b-vid`. A missing declaration produces an `error` at the instance. The rule checks for the command prefix and does not validate its VLANs, the primary choice, or a later removal. Without an instance it returns no finding.
+why: |
+  An SPBM backbone VLAN carries fabric traffic. VOSS allows one or two backbone VLANs on an instance and requires a primary when two are configured. Verify the actual B-VIDs and their roles across the fabric as a separate step.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, spbm <1-100> b-vid"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-D28FC009-F55B-40FF-9AF7-CCB06BEC72F5.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, spbm <1-100>"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-57CB1168-F7C7-4B72-963D-2F94A216FDEA.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-D28FC009-F55B-40FF-9AF7-CCB06BEC72F5.shtml
+  date: 2026-12-11

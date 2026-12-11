@@ -1,2 +1,15 @@
-title: "Web management should be HTTPS only"
+title: "Restrict enabled web management to HTTPS"
 topic: http-management
+checks: |
+  Reports an `error` when the global web-server enable setting is on and the last secure-only setting is negated or reset. An omitted secure-only command passes. A disabled web server also passes. The rule checks these switches and does not inspect certificates or test a browser connection.
+why: |
+  Enterprise Device Manager is available through the switch’s web server. VOSS 9.1 starts with the server disabled and secure-only access selected. Disabling the latter permits HTTP access to the management interface while the server is running.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, web-server secure-only"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-BB487031-449E-4B8D-A00F-D24C7FB1B4C6.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, web-server enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-CA023A74-10B5-44CC-8D27-A143E342E266.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-BB487031-449E-4B8D-A00F-D24C7FB1B4C6.shtml
+  date: 2026-12-11
+knownIssue: "With the web server on, default web-server secure-only produces an error in CLI 0.22.1 and the repository scanner. The VOSS 9.1 default is HTTPS-only, so the reset actually restores the protected setting."

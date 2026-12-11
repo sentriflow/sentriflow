@@ -1,2 +1,14 @@
-title: "SNMPv1/v2c community access should be removed"
+title: "Review SNMP community access separately from SNMPv3"
 topic: snmpv3
+checks: |
+  An enabled global `boot config flags block-snmp` suppresses findings. Otherwise each positive `snmp-server community` declaration produces an `error`. Without a declaration the rule gives `info` unless enhanced secure mode is explicitly enabled. Absence alone cannot establish whether a community was removed on the switch.
+why: |
+  The VOSS 9.1 User Guide describes default read and write communities, including management-VRF variants. Community values are excluded from the saved configuration. Verify active entries on the device before concluding that only SNMPv3 is available.
+sources:
+  - title: "Extreme VOSS 9.1 User Guide, SNMP Community Strings"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-7B7AAA5A-BF2D-4B2F-88E2-7DDDEB0575D8.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, boot config flags block-snmp"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-D43CB5E7-2CF2-4B54-AAF8-67623C09709A.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-7B7AAA5A-BF2D-4B2F-88E2-7DDDEB0575D8.shtml
+  date: 2026-12-11

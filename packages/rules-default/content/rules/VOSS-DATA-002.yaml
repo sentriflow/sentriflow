@@ -1,1 +1,15 @@
-title: "DHCP snooping should be enabled"
+title: "Enable DHCP snooping globally and on a VLAN"
+checks: |
+  Warns if the global `ip dhcp-snooping enable` setting is absent or off. If it is on, at least one `interface Vlan <number>` block must also enable snooping. The last matching toggle is used inside each block. One qualifying block suffices, even if other VLANs lack snooping. Repeated blocks for the same VLAN are evaluated separately.
+why: |
+  DHCP snooping inspects DHCP traffic on participating VLANs. Enabling the global switch without selecting a VLAN leaves the intended client segment outside that inspection. Review trust settings for the ports carrying legitimate server replies separately.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, ip dhcp-snooping enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-4132735D-97A8-400F-9A52-493BB1981350.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, ip dhcp-snooping enable (for VLAN)"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-C350EFD0-387D-4380-8399-4DD8D9CD0A88.shtml
+  - title: "Extreme VOSS 9.1 User Guide, Configure DHCP Snooping on VLANs"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-3962E7CD-E72C-4CA4-9643-69E61CA738A9.shtml#GUID-3962E7CD-E72C-4CA4-9643-69E61CA738A9
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-4132735D-97A8-400F-9A52-493BB1981350.shtml
+  date: 2026-12-11

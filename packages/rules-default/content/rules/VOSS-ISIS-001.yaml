@@ -1,1 +1,13 @@
-title: "IS-IS must be enabled for Fabric Connect"
+title: "Enable IS-IS globally when an IS-IS block is present"
+checks: |
+  Looks for any `router isis` block and then checks the last standalone global `router isis enable` setting. If it is missing, negated or reset to default, the rule reports an `error`. A configuration with no IS-IS block is outside this check. Per-interface enable commands do not satisfy it.
+why: |
+  Entering the routing configuration mode lets an operator define IS-IS settings. Starting the routing process is a separate global operation, disabled by default in VOSS 9.1. Its absence can leave fabric configuration present without an active routing process.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, router isis enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-9475CE83-5C3F-41F5-9DF5-9069D6BA9B9C.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, router isis"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-8FA823BE-DF47-4600-B744-6E2F15E42E2E.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-9475CE83-5C3F-41F5-9DF5-9069D6BA9B9C.shtml
+  date: 2026-12-11

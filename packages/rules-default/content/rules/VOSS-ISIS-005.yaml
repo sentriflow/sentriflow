@@ -1,1 +1,17 @@
-title: "Auto-sense ports should authenticate IS-IS"
+title: "Authenticate IS-IS on ports using Auto-sense"
+checks: |
+  Checks the last global Auto-sense hello authentication setting. With `hmac-md5` or `hmac-sha-256` selected, no warning is issued. Otherwise each GigabitEthernet block with `auto-sense enable` on gets a `warning`. An omitted port setting does not count as enabled. The rule does not verify the platform release, key contents or whether a live neighbour authenticated.
+why: |
+  An Auto-sense port can establish a fabric adjacency without a separately provisioned interface session. Extreme documents a global authentication key for Auto-sense ports and matching keys at the two ends. Review both ends when bringing such a link into service. Extreme advisory SA-2025-115 separately identifies an SD-WAN AutoSense authentication defect in releases before 9.3. A passing configuration check cannot confirm that the switch runs a fixed release.
+sources:
+  - title: "Extreme VOSS 9.1 User Guide, Configure Auto-sense IS-IS Authentication"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-CB481423-0C11-4A4C-8F16-E7EBD93875C1.shtml#GUID-CB481423-0C11-4A4C-8F16-E7EBD93875C1
+  - title: "Extreme VOSS 9.1 Command Reference, auto-sense isis hello-auth type hmac-sha-256"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-EC7CE44B-2C64-4172-AB9C-39FB56E85481.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, auto-sense enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-D52337BB-1A16-4D8D-82EC-13B3BD144604.shtml
+  - title: "Extreme Networks security advisory SA-2025-115, SD-WAN AutoSense authentication"
+    url: https://community.extremenetworks.com/t5/security-advisories-formerly/sa-2025-115-fabric-engine-voss-autosense-authentication-bypass/ba-p/120395
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-CB481423-0C11-4A4C-8F16-E7EBD93875C1.shtml#GUID-CB481423-0C11-4A4C-8F16-E7EBD93875C1
+  date: 2026-12-11

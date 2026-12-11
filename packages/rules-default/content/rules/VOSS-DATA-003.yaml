@@ -1,1 +1,15 @@
-title: "IP Source Guard should protect access ports"
+title: "Check for IP Source Guard when DHCP snooping is active"
+checks: |
+  Applies only when DHCP snooping is enabled globally and within a VLAN block. A `warning` appears if no GigabitEthernet block enables `ip source verify`. One matching block passes, even if it is unrelated to the snooped VLAN. The rule does not enumerate access ports or inspect the bindings used by the switch.
+why: |
+  IPv4 Source Guard uses the address bindings learned for a port to filter incoming traffic. Snooping and source verification perform different jobs. A populated binding table does not by itself establish that every client-facing port enforces those bindings.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, ip source verify"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-2017A465-4ECF-43D0-8F65-976C0DCCBDF6.shtml
+  - title: "Extreme VOSS 9.1 User Guide, IP Source Guard"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-5AD2183D-B21D-482E-BEF8-5C3C4AD337B2.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, ip dhcp-snooping enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-4132735D-97A8-400F-9A52-493BB1981350.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-2017A465-4ECF-43D0-8F65-976C0DCCBDF6.shtml
+  date: 2026-12-11

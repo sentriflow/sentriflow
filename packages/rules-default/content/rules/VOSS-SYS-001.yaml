@@ -1,1 +1,11 @@
-title: "SNMP server name must be configured"
+title: "Give the switch an explicit SNMP system name"
+checks: |
+  Checks the last global `snmp-server name` setting. An absent name, an empty name, or a final `no` or `default` for the name produces a `warning`. The rule accepts a quoted name with spaces and does not test uniqueness.
+why: |
+  VOSS 9.1 leaves sysName unset until it is configured. A distinct name gives operators using SNMP a way to identify the switch when they review an inventory or investigate an event.
+sources:
+  - title: "Extreme VOSS 9.1 Command Reference, snmp-server name"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-3FFCD846-E0E2-4B0A-BC29-D619D6AB367F.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-3FFCD846-E0E2-4B0A-BC29-D619D6AB367F.shtml
+  date: 2026-12-11

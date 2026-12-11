@@ -1,1 +1,15 @@
-title: "Logging should be configured"
+title: "Enable an addressed remote syslog host"
+checks: |
+  Warns if global syslog sending is explicitly disabled or if no numbered host has both an address and an enable command. Address and enable must refer to the same host. Removing a host clears its settings. The rule follows the 9.1 User Guide for global sending, so omission or `default syslog enable` permits a configured host to pass. The 9.1 Command Reference lists a different global default.
+why: |
+  A remote collector retains a copy of switch messages outside the device. VOSS configures each host separately. The User Guide describes the host as disabled initially, so entering its address alone does not start delivery. A passing scan cannot confirm receipt at the collector.
+sources:
+  - title: "Extreme VOSS 9.1 User Guide, Configure a UNIX System Log and Syslog Host"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-F8C555E8-434A-4A0D-A600-0BF8D0441FA7.shtml#GUID-F8C555E8-434A-4A0D-A600-0BF8D0441FA7
+  - title: "Extreme VOSS 9.1 Command Reference, syslog host"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-78CD2F9B-E332-4958-B548-9D0905BD96F1.shtml
+  - title: "Extreme VOSS 9.1 Command Reference, syslog enable"
+    url: https://documentation.extremenetworks.com/VOSS%20v9.1%20Command%20References/GUID-A043DB17-E6D9-4184-9F07-70ED2B9A5403.shtml
+checked:
+  against: https://documentation.extremenetworks.com/VOSS%20v9.1%20User%20Guide/GUID-F8C555E8-434A-4A0D-A600-0BF8D0441FA7.shtml#GUID-F8C555E8-434A-4A0D-A600-0BF8D0441FA7
+  date: 2026-12-11
