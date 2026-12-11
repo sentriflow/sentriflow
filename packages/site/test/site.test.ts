@@ -31,7 +31,7 @@ const ENGINE_ROOT = resolve(process.env['SENTRIFLOW_ENGINE_ROOT'] || REPO);
 const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
-const PAGES = ['/', '/corpus/', '/changelog/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
+const PAGES = ['/', '/compare/', '/corpus/', '/changelog/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
 /** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER), Share a config while SHARE_CONFIG is off. */
 const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/') && !(!SHARE_CONFIG && p === '/community/share-config/'));
 
@@ -2027,10 +2027,9 @@ describe('home page, full (plan 1b Task 8)', () => {
     expect((section('check-h').match(/<li>/g) ?? []).length).toBe(4);
     expect(section('check-h')).toContain('<a class="more" href="/corpus/">Corpus results and method</a>');
     expect(section('check-h')).toContain('<a class="more" href="/play/#verify">How to verify it</a>');
-    // Claim 4 has no link yet (/compare/ is phase 2).
     const claim4 = section('check-h').split('<li>')[4] ?? '';
     expect(claim4).toContain('It says what it does not do');
-    expect(claim4).not.toContain('<a ');
+    expect(claim4).toContain('<a class="more" href="/compare/">Where it fits</a>');
   });
 
   test('claim 2 names the CLI and the extension only when each is true', () => {
@@ -2095,13 +2094,11 @@ describe('home page, full (plan 1b Task 8)', () => {
     expect(/\b\d+\+|trusted by|stars?\b/i.test(prose())).toBe(false);
   });
 
-  test('home links to the corpus and CI, with no comparison link yet', () => {
+  test('home links to the corpus, CI and comparison', () => {
     const hrefs = [...html().matchAll(/href="([^"]+)"/g)].map((m) => m[1] ?? '');
     expect(hrefs).toContain('/ci/');
     expect(hrefs).toContain('/corpus/');
-    for (const h of hrefs) {
-      expect(h.startsWith('/compare/')).toBe(false);
-    }
+    expect(hrefs).toContain('/compare/');
   });
 });
 
@@ -2206,6 +2203,7 @@ describe('sitemap lastmod (ruling C5, Task 13)', () => {
     const sources: Record<string, string> = {
       '/': 'index.astro',
       '/play/': 'play/index.astro',
+      '/compare/': 'compare/index.astro',
       '/corpus/': 'corpus/index.astro',
       '/community/': 'community/index.astro',
       '/privacy/': 'privacy/index.astro',
@@ -2432,4 +2430,27 @@ describe('public corpus snapshot', () => {
       expect(decode(row)).toContain(`${p?.filesFired} of ${p?.applicableFiles}`);
     }
   });
+});
+
+test('comparison links each task and tool explanation to the project documentation', () => {
+  const html = read('compare/index.html');
+  expect(html).toContain('<h1>Where SentriFlow fits</h1>');
+  expect(html).toContain('<title>Where SentriFlow fits next to Batfish, Nipper and others</title>');
+  expect(html).toMatch(/Last reviewed <time datetime="\d{4}-\d{2}-\d{2}"/);
+  expect(html).toContain('/edit/main/packages/site/src/pages/compare/index.astro');
+  expect(html).toContain('href="/play/"');
+  expect(html).toContain('href="/ci/"');
+  const table = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? '';
+  const tools = [
+    ['Batfish', 'batfish.readthedocs.io'], ['Nipper', 'docs.titania.com'],
+    ['ciscoconfparse2', 'github.com/mpenning/ciscoconfparse2'], ['Oxidized', 'github.com/ytti/oxidized'],
+    ['RANCID', 'www.shrubbery.net'], ['Nautobot Golden Config', 'docs.nautobot.com'],
+    ['CIS-CAT Assessor', 'ssapi.docs.cisecurity.org'], ['Nessus', 'docs.tenable.com'],
+  ] as const;
+  for (const [name, host] of tools) {
+    const row = table.split('</tr>').find((r) => r.includes(`>${name}</a>`));
+    expect(row).toContain(`href="https://${host}`);
+    const section = html.split('</section>').find((s) => s.includes(`>${name}</h2>`));
+    expect(section).toContain(`href="https://${host}`);
+  }
 });
