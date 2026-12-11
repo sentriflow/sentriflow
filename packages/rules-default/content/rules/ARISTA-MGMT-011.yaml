@@ -1,1 +1,11 @@
-title: "Management interface should be in a management VRF"
+title: "Management interface without an explicit VRF"
+checks: |
+  Warns on a Management interface without a `vrf <name>` or `vrf forwarding <name>` child. Any name satisfies the rule. It does not inspect routes or determine who can reach the interface.
+why: |
+  A separate routing table can keep management paths apart from production routes. An explicit assignment makes it possible to review which table carries administrative traffic.
+sources:
+  - title: "Arista EOS, IPv4"
+    url: https://www.arista.com/en/um-eos/eos-ipv4
+checked:
+  against: https://www.arista.com/en/um-eos/eos-ipv4
+  date: 2026-12-11

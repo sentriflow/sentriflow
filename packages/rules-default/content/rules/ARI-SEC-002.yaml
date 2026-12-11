@@ -1,1 +1,13 @@
-title: "Management SSH should be enabled"
+title: "Explicit shutdown of SSH management"
+checks: |
+  The repository version reads direct commands in each `management ssh` section in order. A final `shutdown` produces an informational finding on that line. A later `no shutdown` clears it. The check evaluates each section independently.
+
+  In CLI 0.22.1, the rule reports an informational finding for a `management ssh` block with a direct `shutdown` child and no `no shutdown` child. Both commands together pass in either order. An omitted block gives no result. This check does not test whether a remote login succeeds.
+why: |
+  Shutting down the SSH service removes that route into the switch. Check how administrators will connect before disabling it, especially when the usual maintenance procedure depends on SSH.
+sources:
+  - title: "Arista EOS, Session Management Commands"
+    url: https://www.arista.com/en/um-eos/eos-session-management-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-session-management-commands
+  date: 2026-12-11

@@ -1,2 +1,14 @@
-title: "IS-IS must use authentication"
+title: "Missing, incomplete or plain text IS-IS authentication"
+checks: |
+  Checks interfaces with `isis enable` for the instance, skipping loopbacks and `isis passive`. It considers only levels allowed by both the instance and the interface circuit type. An interface mode takes precedence over the instance mode for that level.
+
+  Missing or plain text authentication is an error. MD5 requires a key and SHA requires a matching numbered key in the same scope as the mode. The rule reports at most one error per interface for the instance. If no interface qualifies, the rule still reports plain text authentication configured on the instance.
+why: |
+  IS-IS can run two levels on one link. Configuring authentication for only one of them can leave the other accepting updates without checking that the sender knows a shared key.
+sources:
+  - title: "Arista EOS, IS-IS"
+    url: https://www.arista.com/en/um-eos/eos-is-is
+checked:
+  against: https://www.arista.com/en/um-eos/eos-is-is
+  date: 2026-12-11
 topic: isis-authentication

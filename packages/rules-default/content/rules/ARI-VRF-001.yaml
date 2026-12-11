@@ -1,1 +1,11 @@
-title: "VRF instance should have description"
+title: "Named VRF without a description"
+checks: |
+  Reports an informational finding for each `vrf instance` block without a direct `description` command. The names `default` and `management` are exempt regardless of case. The rule does not judge the quality of the text.
+why: |
+  Each VRF keeps a separate routing table. Recording which network a table serves helps operators choose the right context when investigating a route.
+sources:
+  - title: "Arista EOS, IPv4"
+    url: https://www.arista.com/en/um-eos/eos-ipv4
+checked:
+  against: https://www.arista.com/en/um-eos/eos-ipv4
+  date: 2026-12-11
