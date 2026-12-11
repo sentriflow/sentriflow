@@ -10,6 +10,7 @@ import {
   VxlanSourceInterface,
   VxlanVniMappings,
   ManagementApiHttps,
+  EosEapiHttpWithHttps,
   ManagementApiEnabled,
   L3InterfaceIpAddress,
   BgpRouterId,
@@ -124,6 +125,98 @@ describe('Arista VXLAN Rules', () => {
 // ============================================================================
 // Management API Rules Tests
 // ============================================================================
+
+describe('EOS explicit management settings', () => {
+  const api = 'management api http-commands';
+  const ssh = 'management ssh';
+  const inspect = (header: string, body: string[], rules: IRule[]) => {
+    const parser = new SchemaAwareParser({ vendor: AristaEOSSchema, source: 'snippet' });
+    const nodes = parser.parse([header, ...body.map((line) => '   ' + line)].join('\n'));
+    return new RuleEngine().run(nodes, rules);
+  };
+
+  for (const [header, rule] of [[api, ManagementApiEnabled], [ssh, ManagementSshEnabled]] as const) {
+    describe(rule.id, () => {
+      test('anchors the final shutdown and honors a later no shutdown', () => {
+        const disabled = inspect(header, ['no shutdown', 'shutdown'], [rule]);
+        expect(disabled).toMatchObject([{
+          passed: false, level: 'info', nodeId: 'shutdown', loc: { startLine: 2 },
+        }]);
+        expect(inspect(header, ['shutdown', 'no shutdown'], [rule])).toMatchObject([{ passed: true }]);
+      });
+
+      test('does not infer an enabled service from missing or VRF-only state', () => {
+        const result = inspect(header, ['vrf BLUE', '   shutdown'], [rule]);
+        expect(result).toMatchObject([{ passed: true }]);
+        expect(result[0]?.message).not.toMatch(/is enabled/i);
+        const direct = inspect(header, ['shutdown', 'vrf BLUE', '   no shutdown'], [rule]);
+        expect(direct).toMatchObject([{ passed: false, loc: { startLine: 1 } }]);
+      });
+
+      test('ignores longer headers and incomplete or unrelated commands', () => {
+        expect(inspect(header + '-extra', ['shutdown'], [rule]).filter((r) => !r.passed)).toEqual([]);
+        expect(inspect(header, ['no shutdown', 'shutdown extra', 'no'], [rule]))
+          .toMatchObject([{ passed: true }]);
+      });
+    });
+  }
+
+  test('default shutdown restores disabled eAPI access', () => {
+    expect(inspect(api, ['no shutdown', 'default shutdown'], [ManagementApiEnabled]))
+      .toMatchObject([{ passed: false, nodeId: 'default shutdown', loc: { startLine: 2 } }]);
+  });
+
+  const transport = (lines: string[], header = api) =>
+    inspect(header, lines, [ManagementApiHttps, EosEapiHttpWithHttps])
+      .filter((r) => !r.passed).map((r) => [r.ruleId, r.nodeId, r.loc?.startLine]);
+
+  test('applies the final HTTP binding and reports its line, even in a shut section', () => {
+    expect(transport(['no protocol http', 'protocol http', 'shutdown']))
+      .toEqual([['ARI-API-001', 'protocol http', 2]]);
+    expect(transport(['protocol http', 'protocol https', 'protocol http port 8080']))
+      .toEqual([['ARISTA-MGMT-014', 'protocol http port 8080', 3]]);
+    for (const reset of ['no protocol http', 'default protocol http', 'no protocol http port 80']) {
+      expect(transport(['protocol http', reset])).toEqual([]);
+      expect(transport([reset, 'protocol http', 'protocol https']))
+        .toEqual([['ARISTA-MGMT-014', 'protocol http', 2]]);
+    }
+  });
+
+  test('the separate localhost listener cannot clear or enable non-local HTTP', () => {
+    for (const local of ['protocol http localhost', 'no protocol http localhost port 8080']) {
+      expect(transport(['protocol http', local])).toEqual([['ARI-API-001', 'protocol http', 1]]);
+      expect(transport(['no protocol http', local])).toEqual([]);
+    }
+  });
+
+  test('assigns HTTP to exactly one rule using the last explicit HTTPS setting', () => {
+    expect(transport(['protocol https', 'no protocol https', 'protocol http']))
+      .toEqual([['ARI-API-001', 'protocol http', 3]]);
+    for (const enable of ['protocol https', 'protocol https port 8443', 'default protocol https', 'transport https']) {
+      expect(transport(['no protocol https', 'protocol http', enable]))
+        .toEqual([['ARISTA-MGMT-014', 'protocol http', 2]]);
+    }
+    expect(transport(['transport https', 'no transport https', 'protocol http']))
+      .toEqual([['ARI-API-001', 'protocol http', 3]]);
+  });
+
+  test('does not confuse a certificate setting, near miss or nested command with a protocol switch', () => {
+    expect(transport(['protocol http', 'protocol https certificate example.crt', 'protocol https-extra',
+      'protocol https ssl profile example', 'protocol https port', 'vrf BLUE', '   protocol https']))
+      .toEqual([['ARI-API-001', 'protocol http', 1]]);
+    for (const header of [api + '-extra', 'management api gnmi']) {
+      expect(transport(['protocol http'], header)).toEqual([]);
+      expect(transport(['protocol https', 'protocol http'], header)).toEqual([]);
+    }
+    expect(transport(['protocol http port 0', 'protocol http port 65536', 'protocol http port'])).toEqual([]);
+  });
+
+  test('makes no claim of active HTTPS when only a disable instruction is visible', () => {
+    const result = inspect(api, ['no protocol https'], [ManagementApiHttps]);
+    expect(result).toMatchObject([{ passed: true }]);
+    expect(result[0]?.message).not.toMatch(/uses the default HTTPS|is using HTTPS/);
+  });
+});
 
 describe('Arista Management API Rules', () => {
   describe('ARI-API-001: Management API HTTPS', () => {
