@@ -144,7 +144,7 @@ describe('Aruba Rule Collections', () => {
   });
 
   // Common rules that declare only some platforms are left out of the others.
-  const commonWithout = (...ids: string[]) => allArubaCommonRules.filter((r) => !ids.includes(r.id));
+  const commonWithout = (...ids: string[]) => ['NET-IP-001', ...allArubaCommonRules.map((r) => r.id)].filter((id) => !ids.includes(id));
 
   it('should return correct rules for AOS-CX vendor', () => {
     const rules = getRulesByArubaVendor('aruba-aoscx');

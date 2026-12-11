@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import { ArubaAOSSwitchSchema, RuleEngine, applySuppressions, parseInlineDirectives, ruleAppliesToVendor } from '@sentriflow/core';
-import { allRules } from '../../src/index';
+import { allRules, getRulesByVendor } from '../../src/index';
 import { parseExample, runExample, type ExampleVendor } from '../../examples';
 import { countingTree, expectLinearWork } from '../../../core/test/helpers/work-counter';
 import { defectSuite, type DefectCase } from './cases';
@@ -731,22 +731,24 @@ describe('NET-IP-001: vendors it runs on', () => {
         ['aruba-aoscx', 'aoscx', 'interface 1/1/1\n    ip address 192.0.2.0/24\n', '192.0.2.0/24', '/24', 1],
         ['aruba-aosswitch', 'aosswitch', 'vlan 10\n   ip address 192.0.2.0 255.255.255.0\n', '192.0.2.0', '255.255.255.0', 1],
         ['aruba-wlc', 'arubawlc', 'interface vlan 10\n ip address 192.0.2.0 255.255.255.0\n', '192.0.2.0', '255.255.255.0', 1],
-    ] as const)('%s: applies in a directory scan and reports the network ID', (vendorId, example, config, token, label, line) => {
+    ] as const)('%s: reports the same network ID in auto-directory and vendor scans', (vendorId, example, config, token, label, line) => {
         const rule = ruleOf('NET-IP-001');
         expect(ruleAppliesToVendor(rule, vendorId)).toBe(true);
-        const rules = allRules.filter((r) => ruleAppliesToVendor(r, vendorId));
-        expect(rules).toContain(rule);
-        const results = new RuleEngine()
-            .run(parseExample(example, config), rules)
-            .filter((r) => r.ruleId === 'NET-IP-001');
-        expect(results.map((r) => ({ ok: r.passed, level: r.level, line: r.loc?.startLine, message: r.message }))).toEqual([
-            { ok: false, level: 'error', line, message: netId(token, label) },
-        ]);
-        // and a valid host passes, with the exact message
-        const ok = new RuleEngine()
-            .run(parseExample(example, config.replace('192.0.2.0', '192.0.2.1')), rules)
-            .filter((r) => r.ruleId === 'NET-IP-001');
-        expect(ok.map((r) => r.message)).toEqual([`IP address ${token.replace('192.0.2.0', '192.0.2.1')} is valid.`]);
+        const auto = allRules.filter((r) => ruleAppliesToVendor(r, vendorId));
+        for (const rules of [auto, getRulesByVendor(vendorId)]) {
+            expect(rules.filter((r) => r.id === rule.id)).toEqual([rule]);
+            const results = new RuleEngine()
+                .run(parseExample(example, config), rules)
+                .filter((r) => r.ruleId === 'NET-IP-001');
+            expect(results.map((r) => ({ ok: r.passed, level: r.level, line: r.loc?.startLine, message: r.message }))).toEqual([
+                { ok: false, level: 'error', line, message: netId(token, label) },
+            ]);
+            // and a valid host passes, with the exact message
+            const ok = new RuleEngine()
+                .run(parseExample(example, config.replace('192.0.2.0', '192.0.2.1')), rules)
+                .filter((r) => r.ruleId === 'NET-IP-001');
+            expect(ok.map((r) => r.message)).toEqual([`IP address ${token.replace('192.0.2.0', '192.0.2.1')} is valid.`]);
+        }
     });
 
     test('linear in the configuration', () => {

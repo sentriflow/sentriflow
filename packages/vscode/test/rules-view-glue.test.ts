@@ -882,37 +882,36 @@ describe('framework and control nodes', () => {
 
 describe('built-in rules sit under the vendors whose scans run them', () => {
   const ARUBA = ['aruba-aoscx', 'aruba-aosswitch', 'aruba-wlc'];
-  /** A built-in rule that names vendors whose scans do not run it (NET-IP-001 names the Aruba platforms). */
+  /** A built-in rule that names vendors whose scans do not run it. */
   const gap = allRules.find((r) => {
     const named = Array.isArray(r.vendor) ? r.vendor : [];
     return named.some((v) => typeof v === 'string' && v !== 'common' && !getRulesByVendor(v).includes(r));
   });
 
-  it('NET-IP-001 is not under the Aruba vendor nodes, which its scans skip', () => {
+  it('NET-IP-001 appears under each Aruba vendor and category', () => {
     const netIp = find(allRules, (r) => r.id === 'NET-IP-001', 'NET-IP-001');
     grouping('vendor');
     for (const vendor of ARUBA) {
-      expect(getRulesByVendor(vendor).includes(netIp)).toBe(false);
-      expect(tree.getChildren(vendorNode(vendor)).some((n) => n.rule === netIp)).toBe(false);
-      expect(tree.getNodeRules(DEFAULT, vendor).includes(netIp)).toBe(false);
+      expect(getRulesByVendor(vendor).includes(netIp)).toBe(true);
+      expect(tree.getChildren(vendorNode(vendor)).some((n) => n.rule === netIp)).toBe(true);
+      expect(tree.getNodeRules(DEFAULT, vendor).includes(netIp)).toBe(true);
     }
     // it stays under the vendors whose scans run it
     expect(tree.getChildren(vendorNode('cisco-ios')).some((n) => n.rule === netIp)).toBe(true);
     grouping('vendor-category');
     for (const vendor of ARUBA) {
       const categories = tree.getChildren(vendorNode(vendor));
-      expect(categories.some((c) => tree.getChildren(c).some((n) => n.rule === netIp))).toBe(false);
+      expect(categories.some((c) => tree.getChildren(c).some((n) => n.rule === netIp))).toBe(true);
     }
   });
 
-  it('turning an Aruba vendor off leaves NET-IP-001 enabled, as every scan that runs it does', async () => {
+  it('disabling Aruba WLC removes NET-IP-001 from WLC scans and keeps it on IOS', async () => {
     grouping('vendor');
+    expect(scanIds('aruba-wlc')).toContain('NET-IP-001');
     await commands.cmdDisableTreeItem(vendorNode('aruba-wlc'));
-    expect(ruleNode('NET-IP-001', 'cisco-ios').state).toBe('enabled');
-    const netIp = find(allRules, (r) => r.id === 'NET-IP-001', 'NET-IP-001');
-    const runs = ruleManager.builtInVendors().get(netIp) ?? [];
-    expect(runs.length).toBeGreaterThan(0);
-    for (const vendor of runs) expect(scanIds(vendor)).toContain('NET-IP-001');
+    expect(ruleNode('NET-IP-001', 'cisco-ios').state).toBe('partial');
+    expect(scanIds('aruba-wlc')).not.toContain('NET-IP-001');
+    expect(scanIds('cisco-ios')).toContain('NET-IP-001');
   });
 
   it('Show Rule Packs lists a built-in rule with the vendors whose scans run it', async () => {
@@ -933,7 +932,7 @@ describe('built-in rules sit under the vendors whose scans run them', () => {
     const runs = ruleManager.builtInVendors().get(netIp) ?? [];
     const named = Array.isArray(netIp.vendor) ? netIp.vendor : [];
     expect(row.description).toBe(named.filter((v) => runs.includes(v)).join(', '));
-    expect(row.description).not.toContain('aruba');
+    for (const vendor of ARUBA) expect(row.description).toContain(vendor);
     expect(find(shownRules, (i) => i['ruleId'] === 'NET-DOC-001', 'NET-DOC-001 row').description).toBe('common');
   });
 
@@ -945,7 +944,7 @@ describe('built-in rules sit under the vendors whose scans run them', () => {
         if (item.rule) listed.set(item.rule, [...(listed.get(item.rule) ?? []), node.vendorId ?? '']);
       }
     }
-    expect(gap?.id).toBe('NET-IP-001');
+    expect(gap?.id).toBeUndefined();
     for (const r of allRules) {
       const named = Array.isArray(r.vendor) ? r.vendor : r.vendor !== undefined ? [r.vendor] : [];
       const where = listed.get(r) ?? [];
