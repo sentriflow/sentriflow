@@ -43,6 +43,16 @@ for (const scheme of SCHEMES) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     });
 
+    test('/changelog/ is accessible and fits a narrow viewport', async ({ page }) => {
+      // Axe scans the full release history, including hundreds of long list items.
+      test.setTimeout(60_000);
+      await page.goto('/changelog/');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Changelog');
+      expect(await violations(page)).toEqual([]);
+      await page.setViewportSize({ width: 320, height: 640 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    });
+
     test('/ci/ has no axe violations', async ({ page }) => {
       await page.goto('/ci/');
       expect(await violations(page)).toEqual([]);

@@ -2,7 +2,7 @@
 import { getSiteData } from './data';
 import { buildLabel } from './text';
 
-export const ORIGIN = 'https://www.sentriflow.com.au';
+export { ORIGIN } from './origin';
 const DOCS = 'https://docs.sentriflow.com.au';
 const REPO = 'https://github.com/sentriflow/sentriflow';
 
@@ -23,7 +23,9 @@ export const links = {
   vscode: '/vscode',
   releases: `${REPO}/releases`,
   releasesFeed: `${REPO}/releases.atom`,
-  changelog: `${REPO}/blob/main/CHANGELOG.md`,
+  changelog: '/changelog/',
+  changelogFeed: '/changelog/rss.xml',
+  changelogSource: `${REPO}/blob/main/CHANGELOG.md`,
   contributing: `${REPO}/blob/main/CONTRIBUTING.md`,
   finishRulePage: `${REPO}/blob/main/CONTRIBUTING.md#finishing-a-rule-page`,
   codeOfConduct: `${REPO}/blob/main/CODE_OF_CONDUCT.md`,

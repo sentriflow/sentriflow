@@ -274,6 +274,11 @@ svg.i { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; s
 .prose h2 { margin-top: var(--s7); margin-bottom: var(--s3); }
 .prose h3 { margin-top: var(--s5); margin-bottom: var(--s2); }
 .prose p + p, .prose p + ul, .prose ul + p, .prose p + .actions, .prose ul + .actions { margin-top: var(--s3); }
+.changelog { overflow-wrap: anywhere; }
+.changelog nav { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin-top: var(--s4); font-family: var(--font-mono); }
+.changelog section { margin-top: var(--s6); border-top: 1px solid var(--border); }
+.changelog section h2 { margin-top: var(--s5); margin-bottom: var(--s1); }
+.changelog pre { overflow-x: auto; margin-top: var(--s3); padding: var(--s3); background: var(--bg-code); }
 .prose ul:not([class]) { padding-left: 1.25rem; }
 .prose li + li { margin-top: var(--s1); }
 .prose .actions { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }

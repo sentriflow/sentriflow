@@ -24,6 +24,7 @@ const STATIC: Record<string, Card> = {
   play: { eyebrow: 'Playground', title: 'Check a network config in your browser' },
   corpus: { eyebrow: 'Corpus', title: 'What the rules found in public configs' },
   ci: { eyebrow: 'CI', title: 'Lint network configs in CI: GitHub Actions, GitLab, pre-commit' },
+  changelog: { eyebrow: 'Releases', title: 'Changelog' },
   about: { eyebrow: 'About', title: 'About SentriFlow' },
   community: { eyebrow: 'Community', title: 'Get help, report a false positive, contribute' },
   'community/share-config': { eyebrow: 'Community', title: 'Share a config: test data for the parser and rules' },

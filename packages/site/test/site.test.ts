@@ -16,7 +16,7 @@ import { readSnippet, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
 import { expectedH2s as expectedRuleH2s, relatedControlsProblems } from './related-controls';
-import { bannedWordHits, brokenLinks, sitemapEntries, type SitemapEntry } from './dist-checks';
+import { bannedWordHits, brokenLinks, frameworkUiFiles, sitemapEntries, type SitemapEntry } from './dist-checks';
 import { frameworkPagesProblems } from './framework-pages';
 import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason, renderMessage } from '../src/lib/text';
 import { buildPlayground } from '../scripts/build-playground';
@@ -31,7 +31,7 @@ const ENGINE_ROOT = resolve(process.env['SENTRIFLOW_ENGINE_ROOT'] || REPO);
 const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
-const PAGES = ['/', '/corpus/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
+const PAGES = ['/', '/corpus/', '/changelog/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
 /** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER), Share a config while SHARE_CONFIG is off. */
 const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/') && !(!SHARE_CONFIG && p === '/community/share-config/'));
 
@@ -978,11 +978,8 @@ describe('related controls (plan 1C Task 11)', () => {
     expect(relatedControlsProblems(DIST, DATA)).toEqual([]);
   });
 
-  test('pages say "Related controls" and link /frameworks/ exactly when FRAMEWORKS_PUBLISHED is on (the other state: frameworks-build.test.ts)', () => {
-    const hits = htmlFiles().filter((f) => {
-      const html = readFileSync(f, 'utf8');
-      return html.includes('Related controls') || html.includes('href="/frameworks/');
-    });
+  test('pages expose the related controls UI and link /frameworks/ exactly when FRAMEWORKS_PUBLISHED is on (the other state: frameworks-build.test.ts)', () => {
+    const hits = frameworkUiFiles(DIST);
     if (FRAMEWORKS_PUBLISHED) expect(hits.length).toBeGreaterThan(0);
     else expect(hits.map((f) => relative(DIST, f))).toEqual([]);
   });
@@ -2372,6 +2369,30 @@ describe('CI page (Task 9)', () => {
     expect(read('play/index.html')).toContain('href="/ci/"');
     expect(read('index.html')).toContain('href="/ci/"');
   });
+});
+
+test('changelog HTML and RSS include every dated release in source order with stable permalinks', () => {
+  const html = read('changelog/index.html');
+  const rss = read('changelog/rss.xml');
+  const releases = [...readFileSync(join(REPO, 'CHANGELOG.md'), 'utf8').matchAll(/^## \[([\d.]+)\] - (\d{4}-\d{2}-\d{2})/gm)];
+  expect(releases.length).toBeGreaterThan(0);
+  expect(html).toContain('<link rel="alternate" type="application/rss+xml"');
+  expect(html).toContain('href="/changelog/rss.xml"');
+  expect(read('community/index.html')).toContain('href="/changelog/rss.xml"');
+  expect(read('index.html')).toContain('href="/changelog/"');
+  expect(html).not.toContain('[Unreleased]');
+  expect(rss).not.toContain('[Unreleased]');
+  expect(rss).toContain('<rss version="2.0"');
+  const items = rss.split('<item>').slice(1);
+  expect(items).toHaveLength(releases.length);
+  expect([...html.matchAll(/<h2 id="v([\d.]+)"/g)].map((m) => m[1])).toEqual(releases.map((r) => r[1]));
+  for (const [i, [, version, date]] of releases.entries()) {
+    const link = `${ORIGIN}/changelog/#v${version}`;
+    expect(items[i]).toContain(`<link>${link}</link>`);
+    expect(items[i]).toContain(`<guid isPermaLink="true">${link}</guid>`);
+    expect(items[i]).toContain(`<pubDate>${new Date(`${date}T00:00:00Z`).toUTCString()}</pubDate>`);
+    expect(items[i]).toContain('&lt;li&gt;');
+  }
 });
 
 describe('public corpus snapshot', () => {
