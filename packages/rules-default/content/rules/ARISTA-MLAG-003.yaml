@@ -1,3 +1,11 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "MLAG should set reload-delay mlag and reload-delay non-mlag"
+title: "MLAG reload delays missing for one or both port groups"
+checks: |
+  Reports an informational finding if an `mlag configuration` lacks either `reload-delay mlag` or `reload-delay non-mlag`. It checks for command prefixes only. It does not interpret delay values or device defaults.
+why: |
+  After a reboot a switch needs time to rebuild forwarding state before ports resume carrying traffic. EOS lets operators choose separate delays for ports in the MLAG and other ports.
+sources:
+  - title: "Arista EOS, Multi-Chassis Link Aggregation"
+    url: https://www.arista.com/en/um-eos/eos-multi-chassis-link-aggregation
+checked:
+  against: https://www.arista.com/en/um-eos/eos-multi-chassis-link-aggregation
+  date: 2026-12-11

@@ -1,6 +1,8 @@
 title: "HA should be configured for production firewalls"
 checks: |
-  Checks each `config system ha` block. The last direct `set mode` with exactly one value or `unset mode` with no value determines the result. A missing, unset, blank or `standalone` value produces an informational finding at the block header. The comparison ignores case and surrounding whitespace.
+  CLI 0.22.1 reads the first matching `set` for `mode` in the block. It can miss a later change or `unset`.
+
+  The repository version checks each `config system ha` block. The last direct `set mode` with exactly one value or `unset mode` with no value determines the result. A missing, unset, blank or `standalone` value produces an informational finding at the block header. The comparison ignores case and surrounding whitespace.
 
   Any other nonempty value passes, even an unrecognized mode. The rule cannot confirm that a peer is available or that failover works.
 

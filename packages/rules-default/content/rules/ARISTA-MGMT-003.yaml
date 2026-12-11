@@ -1,2 +1,12 @@
-title: "Plain HTTP server must be disabled"
+title: "Plain HTTP server command"
+checks: |
+  Reports an error on an `ip http server` line, including one with additional arguments. The `ip http secure-server` spelling does not match. This check only recognises the command text. It does not probe a listener or inspect eAPI settings.
+why: |
+  A plain HTTP connection leaves management requests readable in transit. HTTPS protects the contents and lets the client verify the identity of the server.
+sources:
+  - title: "RFC 9110, HTTP Semantics"
+    url: https://www.rfc-editor.org/rfc/rfc9110
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc9110
+  date: 2026-12-11
 topic: http-management

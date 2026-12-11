@@ -51,7 +51,7 @@ function rule(id: string, vendor: IRule['vendor'], category?: IRule['category'])
 const R1 = rule('R1', 'cisco-ios', 'A');
 const R2 = rule('R2', ['cisco-ios', 'cisco-nxos'], 'B');
 const R3 = rule('R3', undefined, 'A');
-/** An explicit `vendor: 'common'`, like NET-IP-001 in the built-in pack. */
+/** An explicit `vendor: 'common'`, like NET-DOC-001 in the built-in pack. */
 const RC = rule('RC', 'common', 'A');
 const R4 = rule('R4', 'cisco-ios', 'B');
 
@@ -425,7 +425,7 @@ describe('setting writers', () => {
 });
 
 describe('built-in rules count under the vendors whose scans run them', () => {
-  /** R2 names IOS and NX-OS, but only the IOS scan runs it (like NET-IP-001 and the Aruba platforms). */
+  /** R2 names IOS and NX-OS, but only the IOS scan runs it. */
   const builtInVendors = new Map<IRule, readonly string[]>([
     [R1, ['cisco-ios']],
     [R2, ['cisco-ios']],

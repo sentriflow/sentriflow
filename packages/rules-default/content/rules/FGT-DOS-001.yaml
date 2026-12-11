@@ -1,6 +1,8 @@
 title: "DoS policies should be configured with anomaly detection"
 checks: |
-  Checks each `config firewall DoS-policy` and `config firewall DoS-policy6` block. An empty block triggers a warning at its header. The rule skips policies with `status` set to `disable`, `disabled`, `no`, `false`, `off` or `0`. For each remaining policy it examines direct `edit` entries in the first `config anomaly` subsection. The last direct single-value `set` or bare `unset` wins for each setting. Policies default to enabled, anomalies to disabled and their action to `pass`.
+  CLI 0.22.1 uses the first matching `set` for policy status, anomaly status and action. It can miss a later change or reset.
+
+  The repository version checks each `config firewall DoS-policy` and `config firewall DoS-policy6` block. An empty block triggers a warning at its header. The rule skips policies with `status` set to `disable`, `disabled`, `no`, `false`, `off` or `0`. For each remaining policy it examines direct `edit` entries in the first `config anomaly` subsection. The last direct single-value `set` or bare `unset` wins for each setting. Policies default to enabled, anomalies to disabled and their action to `pass`.
 
   An anomaly counts as enabled when its `status` is `enable`, `enabled`, `yes`, `true`, `on` or `1`. The rule warns at the policy entry if no anomaly is enabled. Otherwise it checks only enabled `tcp_syn_flood`, `udp_flood` and `icmp_flood` entries and combines any actions other than `block` into one warning per policy. Comparisons ignore case. The rule does not require all three anomalies, check thresholds or verify WAN coverage. A block containing only disabled policies passes.
 

@@ -1,6 +1,8 @@
 title: "SSL inspection profiles must not allow weak TLS versions"
 checks: |
-  Checks direct `edit` entries in each `config firewall ssl-ssh-profile` block except `no-inspection`. For each profile the rule takes the first matching subsection for each of `ssl`, `https`, `ftps`, `imaps`, `pop3s`, `smtps` and `dot`. It skips sections with `status` set to `disable`, `disabled`, `no`, `false`, `off` or `0`. For `status` and `min-allowed-ssl-version`, the last direct single-value `set` or bare `unset` wins.
+  CLI 0.22.1 uses the first matching `set` for status and minimum protocol in each inspected section. Later changes can leave the result out of date.
+
+  The repository version checks direct `edit` entries in each `config firewall ssl-ssh-profile` block except `no-inspection`. For each profile the rule takes the first matching subsection for each of `ssl`, `https`, `ftps`, `imaps`, `pop3s`, `smtps` and `dot`. It skips sections with `status` set to `disable`, `disabled`, `no`, `false`, `off` or `0`. For `status` and `min-allowed-ssl-version`, the last direct single-value `set` or bare `unset` wins.
 
   The rule reports one error at the block header listing profiles with `ssl-3.0`, `tls-1.0` or `tls-1.1` as a minimum, ignoring case. Other explicit values escape the weak-version check. A profile without a weak value gets a hint if no section remains or any remaining section omits its minimum. Hints accompany the error or appear alone as an informational finding. An empty block passes. An absent block produces no result.
 

@@ -1,1 +1,11 @@
-title: "Virtual-router MAC must be configured where VARP is used"
+title: "Virtual gateway address without a global virtual MAC"
+checks: |
+  Reports an informational finding on each interface using `ip virtual-router address` or `ip address virtual` if the configuration has no global `ip virtual-router mac-address`. It does not compare MAC addresses between switches.
+why: |
+  VARP peers answer for the same gateway address. A shared MAC lets hosts keep using the same link-layer destination whichever peer forwards the traffic.
+sources:
+  - title: "Arista EOS, VRRP and VARP"
+    url: https://www.arista.com/en/um-eos/eos-vrrp-and-varp
+checked:
+  against: https://www.arista.com/en/um-eos/eos-vrrp-and-varp
+  date: 2026-12-11

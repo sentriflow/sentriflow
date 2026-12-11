@@ -1877,6 +1877,113 @@ interface GigabitEthernet0/1
 `,
     },
     // ---- TS: Arista --------------------------------------------------------
+    'ARI-API-002': {
+        vendor: 'arista',
+        fail: `management api http-commands
+   shutdown
+`,
+        pass: `management api http-commands
+   protocol https
+   no shutdown
+`,
+    },
+    'ARI-BGP-001': {
+        vendor: 'arista',
+        fail: `router bgp 64512
+   neighbor 192.0.2.2 remote-as 64513
+`,
+        pass: `router bgp 64512
+   router-id 192.0.2.1
+   neighbor 192.0.2.2 remote-as 64513
+`,
+    },
+    'ARI-BGP-002': {
+        vendor: 'arista',
+        fail: `interface Vxlan1
+   vxlan source-interface Loopback0
+!
+router bgp 64512
+   router-id 192.0.2.1
+`,
+        pass: `interface Vxlan1
+   vxlan source-interface Loopback0
+!
+router bgp 64512
+   router-id 192.0.2.1
+   address-family evpn
+      neighbor 192.0.2.2 activate
+`,
+    },
+    'ARI-INT-002': {
+        vendor: 'arista',
+        fail: `interface Loopback0
+   description Router ID
+`,
+        pass: `interface Loopback0
+   description Router ID
+   ip address 192.0.2.1/32
+`,
+    },
+    'ARI-MLAG-001': {
+        vendor: 'arista',
+        fail: `mlag configuration
+   domain-id pair1
+   local-interface Vlan4094
+   peer-link Port-Channel10
+`,
+        pass: `mlag configuration
+   domain-id pair1
+   local-interface Vlan4094
+   peer-address 192.0.2.2
+   peer-link Port-Channel10
+`,
+    },
+    'ARI-SEC-002': {
+        vendor: 'arista',
+        fail: `management ssh
+   shutdown
+`,
+        pass: `management ssh
+   no shutdown
+`,
+    },
+    'ARI-SYS-001': {
+        vendor: 'arista',
+        fail: `hostname
+`,
+        pass: `hostname leaf1
+`,
+    },
+    'ARI-VRF-001': {
+        vendor: 'arista',
+        fail: `vrf instance BLUE
+   rd 64512:1
+`,
+        pass: `vrf instance BLUE
+   description Research lab
+   rd 64512:1
+`,
+    },
+    'ARI-VXLAN-001': {
+        vendor: 'arista',
+        fail: `interface Vxlan1
+   vxlan vlan 10 vni 10010
+`,
+        pass: `interface Vxlan1
+   vxlan source-interface Loopback0
+   vxlan vlan 10 vni 10010
+`,
+    },
+    'ARI-VXLAN-002': {
+        vendor: 'arista',
+        fail: `interface Vxlan1
+   vxlan source-interface Loopback0
+`,
+        pass: `interface Vxlan1
+   vxlan source-interface Loopback0
+   vxlan vlan 10 vni 10010
+`,
+    },
     // interface-level spanning-tree lines must not count as a missing mode.
     'ARI-STP-001': {
         vendor: 'arista',
