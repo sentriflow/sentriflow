@@ -1,5 +1,7 @@
 title: "Management VLAN without an IPv4 address setting"
 checks: |
+  CLI 0.22.1 always passes this rule. The following behavior applies to the repository version.
+
   Reads the last global `management-vlan` selection on AOS-Switch and looks for the corresponding `vlan <id>` block by number or name. When the same VLAN ID appears in several blocks, the last name and IPv4 settings for that ID carry across blocks. A global `no vlan <id>` deletes that record. A new block for the same ID then starts without the previous name or address. The first remaining block receives an informational finding if there is no `ip address` line with a value or if a later `no ip address` clears the setting. An address obtained through `ip address dhcp-bootp` counts. The rule does not validate the value or check for a DHCP lease.
 
   A missing selection, a final `no management-vlan` or a selection without a matching VLAN block gives no result. The check concerns IPv4 only. A network managed over IPv6 can intentionally omit this setting.

@@ -1,5 +1,7 @@
 title: "Spanning tree explicitly disabled on an AOS-Switch"
 checks: |
+  CLI 0.22.1 always passes this rule. The following behavior applies to the repository version.
+
   Reports a warning at the last global `no spanning-tree` line unless a later `spanning-tree` line enables the protocol again. Only an unindented line containing one of these two commands counts. Port settings, trunk priorities and quoted names do not set the global state. If both commands are absent, the rule gives no result.
 why: |
   Redundant links can form loops that slow traffic or bring the network to a halt. HPE explains that disabling spanning tree removes this protection while leaving the protocol settings in place. A saved priority alone therefore does not show that the switch is preventing loops.
