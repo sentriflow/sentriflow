@@ -594,3 +594,11 @@ mark.san { background: var(--accent-soft); color: var(--text); text-decoration: 
 .ci .jump { margin-bottom: var(--s2); }
 .ci .more-link { margin-top: var(--s3); }
 .ci .more { white-space: normal; }
+
+/* Guides share the rule pages' file panels and the CI page's terminal. */
+.guide-index .more { white-space: normal; }
+.guide .disclose, .guide .file, .guide .term, .guide figure + p, .guide .term + p { margin-top: var(--s4); }
+.guide .disclose ul { columns: 2 16rem; padding-inline: var(--s5); }
+.guide .disclose li { break-inside: avoid; }
+.guide .recommendation + .recommendation { margin-top: var(--s5); border-top: 1px solid var(--border); }
+.guide-anchor { display: block; }

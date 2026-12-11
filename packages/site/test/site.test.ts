@@ -599,7 +599,7 @@ describe('playground page (plan 1b Task 4)', () => {
     }
     const ios = read('vendors/cisco-ios/index.html');
     expect(ios).toContain('href="/play/?sample=cisco-ios-edge"');
-    expect(ios).toContain('href="https://docs.sentriflow.com.au/guides/cisco-ios-hardening-checklist/"');
+    expect(ios).toContain('href="/guides/cisco-ios-hardening-checklist/"');
   });
 
   test('every playground sample uses documentation addresses and placeholder secrets only', () => {
@@ -1311,7 +1311,7 @@ describe('known issues (review I7)', () => {
   const catalogue = read('rules/index.html');
 
   test('the data marks the rules that carry a known issue, and they keep their pages and rows', () => {
-    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'CUM-CMD-001', 'CUM-CMD-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'NXOS-AAA-007']);
+    expect(known.map((r) => r.id).sort()).toEqual(['AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'CUM-CMD-001', 'CUM-CMD-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'JUN-OSPF-001', 'NXOS-AAA-007']);
     for (const r of known) expect(existsSync(join(DIST, pageFile(`/rules/${r.id}/`)))).toBe(true);
   });
 
@@ -1810,9 +1810,9 @@ describe('vendor pages', () => {
     for (const g of v?.knownGaps ?? []) expect(decode(sec)).toContain(g.replace(/`/g, ''));
   });
 
-  test('the Cisco platform page keeps its existing guide link', () => {
+  test('the Cisco platform page links the staged guide under the same path', () => {
     const html = vendorPage('cisco-ios');
-    expect(hrefsOf(html)).toContain(cisco?.guides[0]?.url ?? '?');
+    expect(hrefsOf(html)).toContain(new URL(cisco?.guides[0]?.url ?? '').pathname);
   });
 
   test('breadcrumb, canonical, title, description and indexability', () => {

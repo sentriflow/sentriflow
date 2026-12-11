@@ -6,6 +6,7 @@
  * A card is keyed by its slug, which is also the image's file name:
  * `/` is "index", `/rules/CISCO-SEC-001/` is "rules/CISCO-SEC-001".
  */
+import { guides } from './guides';
 import { publishedTopics } from './topics';
 import { getSiteData } from './data';
 import { FRAMEWORKS_INDEX_TITLE, frameworkHeading, platformsPhrase, prereleaseHeading, ruleHeading, tierWord } from './text';
@@ -23,6 +24,7 @@ export interface Card {
 const STATIC: Record<string, Card> = {
   index: { eyebrow: 'Open source', title: 'A linter for network device configs.' },
   play: { eyebrow: 'Playground', title: 'Check a network config in your browser' },
+  guides: { eyebrow: 'Guides', title: 'Network hardening guides' },
   topics: { eyebrow: 'Topics', title: 'Network configuration topics' },
   compare: { eyebrow: 'Tools', title: 'Where SentriFlow fits next to Batfish, Nipper and others' },
   corpus: { eyebrow: 'Corpus', title: 'What the rules found in public configs' },
@@ -52,6 +54,7 @@ export function ogPath(path: string | undefined): string {
 export function allCards(): Map<string, Card> {
   const data = getSiteData();
   const cards = new Map<string, Card>();
+  for (const guide of Object.values(guides)) cards.set(ogSlug(guide.path), { eyebrow: 'Guides', title: guide.title });
   for (const [slug, card] of Object.entries(STATIC)) cards.set(slug, card);
 
   for (const topic of publishedTopics(data.rules)) {
