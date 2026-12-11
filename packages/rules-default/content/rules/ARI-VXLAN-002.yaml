@@ -1,1 +1,13 @@
-title: "VXLAN interface should have VNI mappings"
+title: "VXLAN interface without a VNI mapping"
+checks: |
+  Warns when a VXLAN interface has no recognised VNI mapping. A line starting with `vxlan vlan <vlan> vni <id>` or `vxlan vrf <name> vni <id>` satisfies the check.
+
+  The rule also counts `vxlan vni` followed by a number anywhere in a child command. Even `vxlan vni 10000` without a VLAN or `no vxlan vni 10000 vlan 10` can therefore pass. It does not compare mappings between endpoints.
+why: |
+  A VNI identifies a segment inside the overlay. The mapping tells an endpoint which segment corresponds to a local VLAN when it handles encapsulated traffic.
+sources:
+  - title: "Arista EOS, VXLAN Commands"
+    url: https://www.arista.com/en/um-eos/eos-vxlan-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-vxlan-commands
+  date: 2026-12-11
