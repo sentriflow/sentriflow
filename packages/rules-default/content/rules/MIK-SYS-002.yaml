@@ -1,1 +1,11 @@
-title: "NTP client should be enabled RouterOS ships with the NTP client disabled"
+title: "NTP client is not enabled"
+checks: |
+  Looks for `enabled=yes` in the last assignment to `enabled` under `/system ntp client`. If the export has another recognized RouterOS menu, omission of the client menu also warns. A server entry alone cannot satisfy the check. An enabled client passes even with no server or synchronization status in the export.
+why: |
+  RouterOS can use NTP to keep its clock aligned with other devices. Checking the client’s status on the router distinguishes successful synchronization from a configuration that merely enables the feature.
+sources:
+  - title: "MikroTik RouterOS, NTP"
+    url: https://manual.mikrotik.com/docs/system-information-and-utilities/ntp/
+checked:
+  against: https://manual.mikrotik.com/docs/system-information-and-utilities/ntp/
+  date: 2026-12-11

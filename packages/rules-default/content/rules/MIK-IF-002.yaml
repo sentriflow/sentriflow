@@ -1,3 +1,11 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "Bridges should have STP enabled"
+title: "Bridge explicitly disables spanning tree"
+checks: |
+  Warns on `/interface bridge` additions or changes specifying `protocol-mode=none` unless the same command marks the bridge disabled. An omitted protocol mode passes. The check does not assess port roles or identify an actual loop.
+why: |
+  A layer-2 loop can repeatedly circulate frames. Spanning tree selects a forwarding topology where redundant links exist. Check whether the bridge design relies on that protection before disabling it.
+sources:
+  - title: "MikroTik RouterOS, Spanning Tree Protocol"
+    url: https://manual.mikrotik.com/docs/bridging-and-switching/user-guides/spanning-tree-protocol/
+checked:
+  against: https://manual.mikrotik.com/docs/bridging-and-switching/user-guides/spanning-tree-protocol/
+  date: 2026-12-11

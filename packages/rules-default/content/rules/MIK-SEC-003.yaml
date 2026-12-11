@@ -1,3 +1,11 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "Winbox should be restricted to management addresses"
+title: "WinBox accepts an unrestricted source range"
+checks: |
+  Warns when enabled WinBox has no permitted source list or the list contains `0.0.0.0/0` or `::/0`. The rule reads the last `available-from` or `address` assignment in `/ip service` for WinBox. Another recognized RouterOS export menu can anchor the warning if the service menu is absent. A disabled service passes, as does another nonempty list. It does not test whether a listed prefix belongs to a management network.
+why: |
+  RouterOS checks client addresses when accepting WinBox access. Its service restriction can leave the TCP port visible even to clients it refuses. Use the input firewall when the port itself should be unreachable from an untrusted network.
+sources:
+  - title: "MikroTik RouterOS, /ip/service"
+    url: https://manual.mikrotik.com/docs/cli-reference/ip/service/
+checked:
+  against: https://manual.mikrotik.com/docs/cli-reference/ip/service/
+  date: 2026-12-11

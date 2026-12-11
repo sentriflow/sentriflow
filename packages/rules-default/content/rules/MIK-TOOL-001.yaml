@@ -1,1 +1,11 @@
-title: "Bandwidth test server should be disabled"
+title: "Bandwidth-test server is enabled or unspecified"
+checks: |
+  Warns unless `/tool bandwidth-server` sets `enabled=no`. An export containing another recognized RouterOS menu can also produce a warning when the bandwidth-server menu is absent. Requiring authentication on the server does not satisfy this check.
+why: |
+  Bandwidth tests generate traffic and consume CPU on the participating routers. Leaving the server enabled is an operational choice about where that load can be requested.
+sources:
+  - title: "MikroTik RouterOS, Bandwidth test"
+    url: https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/bandwidth-test/
+checked:
+  against: https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/bandwidth-test/
+  date: 2026-12-11

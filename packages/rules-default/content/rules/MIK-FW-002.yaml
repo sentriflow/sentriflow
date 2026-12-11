@@ -1,1 +1,11 @@
-title: "Forward chain should be configured"
+title: "IPv4 forward chain has no enabled rule"
+checks: |
+  Warns unless `/ip firewall filter` has an enabled `add` for `chain=forward`. A missing filter can report at another recognized RouterOS export menu. Any action counts, regardless of what the rule matches or where it appears.
+why: |
+  The forward chain handles traffic routed through the device. Even a populated chain can admit traffic by falling through, so examine the rules against the networks the router connects.
+sources:
+  - title: "MikroTik RouterOS, Filter"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+checked:
+  against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+  date: 2026-12-11

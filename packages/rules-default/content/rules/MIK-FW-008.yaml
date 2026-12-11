@@ -1,3 +1,13 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "Firewall drop rules should log"
+title: "IPv4 filter drop entry lacks logging"
+checks: |
+  Reports each enabled `/ip firewall filter` addition using `drop`, `reject` or `tarpit` without `log=yes`. It skips entries whose state list contains only `invalid`. A `log-prefix` alone does not satisfy the check.
+why: |
+  Packet logs can show which traffic hit a blocking rule. Select the entries worth logging and account for their volume so routine drops do not overwhelm the records needed for troubleshooting.
+sources:
+  - title: "MikroTik RouterOS, Filter"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+  - title: "MikroTik RouterOS, /ip/firewall/filter"
+    url: https://manual.mikrotik.com/docs/cli-reference/ip/firewall/filter/
+checked:
+  against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+  date: 2026-12-11

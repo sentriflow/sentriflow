@@ -1,1 +1,13 @@
-title: "IPsec profiles (phase 1) should use strong algorithms"
+title: "IPsec phase 1 profile explicitly lists a weak algorithm"
+checks: |
+  Checks `add` and `set` commands in `/ip ipsec profile`, skipping entries marked `disabled=yes`. It reports any listed `des`, `3des` or `null` encryption, or `md5` hashing. One matching item in a list is enough. Omitted algorithm defaults and the Diffie–Hellman group are outside the check.
+why: |
+  The phase 1 profile supplies settings used to negotiate IKE. Including a legacy algorithm among stronger choices can leave it available for negotiation. Review both peers’ proposals and their negotiated security association.
+sources:
+  - title: "MikroTik RouterOS, /ip/ipsec/profile"
+    url: https://manual.mikrotik.com/docs/cli-reference/ip/ipsec/profile/
+  - title: "IETF RFC 8247, IKEv2 algorithm usage"
+    url: https://www.rfc-editor.org/rfc/rfc8247
+checked:
+  against: https://manual.mikrotik.com/docs/cli-reference/ip/ipsec/profile/
+  date: 2026-12-11

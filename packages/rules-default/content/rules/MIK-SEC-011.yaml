@@ -1,1 +1,13 @@
-title: "IP Proxy should be disabled"
+title: "RouterOS web proxy is enabled"
+checks: |
+  Warns if the last `enabled` assignment in `/ip proxy` is `yes`. A missing assignment or menu produces no warning. The rule does not inspect access rules or test who can reach the proxy.
+
+  CLI 0.22.1 can identify the short example from that release as Cisco IOS. Use `--vendor mikrotik-routeros` when checking that fragment on its own.
+why: |
+  A web proxy makes requests on behalf of its clients. If the router provides this service intentionally, verify that the proxy’s access rules and the firewall admit only the intended clients.
+sources:
+  - title: "MikroTik RouterOS, Web Proxy"
+    url: https://manual.mikrotik.com/docs/network-management/proxy/web-proxy/
+checked:
+  against: https://manual.mikrotik.com/docs/network-management/proxy/web-proxy/
+  date: 2026-12-11

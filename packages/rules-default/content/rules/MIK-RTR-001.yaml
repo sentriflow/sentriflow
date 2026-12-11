@@ -1,1 +1,13 @@
-title: "Static routes should have comments"
+title: "Static IPv4 route addition lacks a comment"
+checks: |
+  Reports each `/ip route` `add` with an explicit `dst-address` and a missing or empty `comment`. Disabled additions are included. An entry specifying only a gateway is outside the check.
+why: |
+  A route comment can record why a prefix uses a particular next hop. That context is useful when an operator reviews similar static routes before changing a gateway.
+sources:
+  - title: "MikroTik RouterOS, Scripting"
+    url: https://manual.mikrotik.com/docs/developer-guides/scripting/
+  - title: "MikroTik RouterOS, /ip/route"
+    url: https://manual.mikrotik.com/docs/cli-reference/ip/route/
+checked:
+  against: https://manual.mikrotik.com/docs/developer-guides/scripting/
+  date: 2026-12-11

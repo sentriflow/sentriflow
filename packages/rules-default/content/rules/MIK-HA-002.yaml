@@ -1,2 +1,12 @@
-title: "OSPF interfaces should authenticate"
+title: "Active OSPF interface template lacks an authentication method"
 topic: ospf-authentication
+checks: |
+  Checks `/routing ospf interface-template` additions, skipping commands marked disabled or passive. An active entry warns when `auth` is missing or `none`. The check accepts a named method without verifying the key, key ID, peer configuration or strength of that method.
+why: |
+  An OSPF neighbor must use compatible authentication for the routers to exchange messages. A passive interface does not form adjacencies, which is why its key settings are outside this check.
+sources:
+  - title: "MikroTik RouterOS, /routing/ospf/interface-template"
+    url: https://manual.mikrotik.com/docs/cli-reference/routing/ospf/interface-template/
+checked:
+  against: https://manual.mikrotik.com/docs/cli-reference/routing/ospf/interface-template/
+  date: 2026-12-11
