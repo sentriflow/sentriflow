@@ -1,0 +1,21 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { getSiteData } from '../../lib/data';
+import { publishedTopics } from '../../lib/topics';
+
+const topics = publishedTopics(getSiteData().rules);
+---
+<BaseLayout title="Network configuration topics | SentriFlow" description="Explore configuration checks by topic. Compare examples across network platforms and follow each rule to its findings and fixes." path="/topics/">
+<div class="wrap page"><article class="prose">
+  <h1>Network configuration topics</h1>
+  <p class="lede">Start with a management service, then find your platform. Each topic pairs configuration examples with the rules that check them.</p>
+  {topics.map((topic) => (
+    <section>
+      <h2><a href={`/topics/${topic.slug}/`}>{topic.label}</a></h2>
+      <p>{topic.description}</p>
+      <p class="small muted">{topic.rules.length} rules across {new Set(topic.rules.flatMap((rule) => rule.vendors)).size} platforms</p>
+    </section>
+  ))}
+  <p class="actions"><a class="more" href="/rules/">Browse all rules</a></p>
+</article></div>
+</BaseLayout>

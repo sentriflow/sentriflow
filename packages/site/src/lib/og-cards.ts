@@ -6,6 +6,7 @@
  * A card is keyed by its slug, which is also the image's file name:
  * `/` is "index", `/rules/CISCO-SEC-001/` is "rules/CISCO-SEC-001".
  */
+import { publishedTopics } from './topics';
 import { getSiteData } from './data';
 import { FRAMEWORKS_INDEX_TITLE, frameworkHeading, platformsPhrase, prereleaseHeading, ruleHeading, tierWord } from './text';
 
@@ -22,6 +23,7 @@ export interface Card {
 const STATIC: Record<string, Card> = {
   index: { eyebrow: 'Open source', title: 'A linter for network device configs.' },
   play: { eyebrow: 'Playground', title: 'Check a network config in your browser' },
+  topics: { eyebrow: 'Topics', title: 'Network configuration topics' },
   compare: { eyebrow: 'Tools', title: 'Where SentriFlow fits next to Batfish, Nipper and others' },
   corpus: { eyebrow: 'Corpus', title: 'What the rules found in public configs' },
   ci: { eyebrow: 'CI', title: 'Lint network configs in CI: GitHub Actions, GitLab, pre-commit' },
@@ -52,6 +54,9 @@ export function allCards(): Map<string, Card> {
   const cards = new Map<string, Card>();
   for (const [slug, card] of Object.entries(STATIC)) cards.set(slug, card);
 
+  for (const topic of publishedTopics(data.rules)) {
+    cards.set(`topics/${topic.slug}`, { eyebrow: 'Topics', title: topic.title });
+  }
   const tier1 = data.vendors.filter((v) => v.tier === 'tier1').length;
   cards.set('rules', {
     eyebrow: 'Rules',

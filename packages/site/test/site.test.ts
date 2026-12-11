@@ -31,7 +31,8 @@ const ENGINE_ROOT = resolve(process.env['SENTRIFLOW_ENGINE_ROOT'] || REPO);
 const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
-const PAGES = ['/', '/compare/', '/corpus/', '/changelog/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
+const TOPICS = ['telnet', 'ssh-service', 'http-management'];
+const PAGES = ['/', '/topics/', ...TOPICS.map((slug) => `/topics/${slug}/`), '/compare/', '/corpus/', '/changelog/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
 /** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER), Share a config while SHARE_CONFIG is off. */
 const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/') && !(!SHARE_CONFIG && p === '/community/share-config/'));
 
@@ -1711,14 +1712,15 @@ describe('vendor pages', () => {
     }
   });
 
-  test('H2 order, tier paragraphs and caveat, guides only when present', () => {
+  test('H2 order, tier paragraphs and caveat, guides and topics when present', () => {
     for (const v of DATA.vendors) {
       const html = vendorPage(v.id);
       const text = decode(html);
       const main = between(html, /<div class="wrap page vendor">/, '<footer');
       const heads = [...main.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => decode(m[1] ?? '').trim());
       const shows = (v.corpus?.deviceFiles ?? 0) >= MIN;
-      const want = ['Support status', 'Check a config', 'What it checks', ...(shows ? ['Most common findings on public configs'] : []), ...(v.knownGaps.length > 0 ? ['Known gaps'] : []), ...(v.guides.length > 0 ? ['Guides and related'] : [])];
+      const hasTopic = DATA.rules.some((r) => r.topic && TOPICS.includes(r.topic) && r.vendors.includes(v.id));
+      const want = ['Support status', 'Check a config', 'What it checks', ...(shows ? ['Most common findings on public configs'] : []), ...(v.knownGaps.length > 0 ? ['Known gaps'] : []), ...(v.guides.length > 0 || hasTopic ? ['Guides and related'] : [])];
       expect({ id: v.id, heads }).toEqual({ id: v.id, heads: want });
       if (v.tier === 'tier1') {
         expect(text).toContain('Tier 1 means: at least 20 configs from at least 2 sources, 99% parse clean, 95% detected. The bar covers parsing and detection, not the accuracy of every rule.');
@@ -1808,7 +1810,7 @@ describe('vendor pages', () => {
     for (const g of v?.knownGaps ?? []) expect(decode(sec)).toContain(g.replace(/`/g, ''));
   });
 
-  test('guides and related appear only for a platform with guides', () => {
+  test('the Cisco platform page keeps its existing guide link', () => {
     const html = vendorPage('cisco-ios');
     expect(hrefsOf(html)).toContain(cisco?.guides[0]?.url ?? '?');
   });
