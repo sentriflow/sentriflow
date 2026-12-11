@@ -2,6 +2,8 @@
 
 import { describe, test, expect } from 'bun:test';
 import { SchemaAwareParser, PaloAltoPANOSSchema, RuleEngine } from '@sentriflow/core';
+import { braceAstToSet } from '../../core/test/helpers/brace-to-set';
+import { braceAstToXml } from '../../core/test/helpers/brace-to-xml';
 import type { IRule } from '@sentriflow/core';
 import { failures, fixture, lineOf } from './helpers/rule-test';
 import {
@@ -28,6 +30,8 @@ import {
   PasswordComplexityRequired,
   DecryptionTlsMinVersion,
   IkeCryptoStrong,
+  IpsecCryptoStrong,
+  VirtualRouterDefaultRoute,
   HABackupLinks,
   HAMonitoring,
   LogForwardingRequired,
@@ -1153,4 +1157,53 @@ describe('PAN-MGMT-004: Telnet and HTTP on the management interface', () => {
     const found = failures(PanMgmtServiceCleartext, cfg, PaloAltoPANOSSchema);
     expect(found.map((r) => r.message)).toEqual([TELNET]);
   });
+});
+
+describe('PAN-OS route destinations and exact profile references', () => {
+  function formats(braces: string) {
+    const ast = parsePanos(braces);
+    const xml = braceAstToXml(ast);
+    if (xml === null) throw new Error('The PAN-OS fixture cannot be represented as XML');
+    return [braces, braceAstToSet(ast), xml];
+  }
+
+  test('the destination determines the default route, independently of its name', () => {
+    const config = `network {
+      virtual-router {
+        office { routing-table { ip { static-route { "ISP north" { destination 0.0.0.0/0; } } } } }
+        lab { routing-table { ip { static-route { nondefault { destination 198.51.100.0/24; } } } } }
+        guest { routing-table { ip { static-route { default { nexthop { ip-address 192.0.2.1; } } } } } }
+      }
+    }`;
+    for (const text of formats(config)) {
+      const results = runRule(VirtualRouterDefaultRoute, text).filter((r) => !r.passed);
+      expect(results.map((r) => r.nodeId)).toEqual(['lab', 'guest']);
+    }
+  });
+
+  for (const [rule, type] of [[IkeCryptoStrong, 'ike'], [IpsecCryptoStrong, 'ipsec']] as const) {
+    test(`${rule.id} preserves case and whitespace in profile references`, () => {
+      const weak = type === 'ike' ? 'encryption des;' : 'esp { encryption des; }';
+      const gateway = type === 'ike' ? 'gateway { peer { protocol { ikev1 { ike-crypto-profile "external  team"; } } } }' : '';
+      const tunnel = type === 'ipsec' ? 'tunnel { ipsec { peer { auto-key { ipsec-crypto-profile "external  team"; } } } }' : '';
+      const config = `network {
+        ike {
+          crypto-profiles {
+            ${type}-crypto-profiles {
+              external { ${weak} }
+              "external  team" { ${weak} }
+              "external team" { ${weak} }
+              "External  team" { ${weak} }
+            }
+          }
+          ${gateway}
+        }
+        ${tunnel}
+      }`;
+      for (const text of formats(config)) {
+        const results = runRule(rule, text).filter((r) => !r.passed);
+        expect(results.map((r) => r.nodeId.replaceAll('"', ''))).toEqual(['external  team']);
+      }
+    });
+  }
 });

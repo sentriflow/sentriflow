@@ -1194,9 +1194,10 @@ export const VirtualRouterDefaultRoute: IRule = {
       if (staticRoutes) {
         const staticRoute = findStanza(staticRoutes, 'static-route');
         if (staticRoute) {
-          const hasDefault = staticRoute.children.some(
-            (route) => route.id.includes('0.0.0.0/0') || route.id.toLowerCase().includes('default')
-          );
+          const hasDefault = staticRoute.children.some((route) => {
+            const destination = childNamed(route, 'destination');
+            return destination?.params.length === 2 && destination.params[1] === '0.0.0.0/0';
+          });
           if (hasDefault) {
             continue; // Has default route
           }
@@ -1561,7 +1562,8 @@ const usedProfileNames = (ast: ConfigNode[], refKeyword: string, implicitDefault
   const used = new Set<string>();
   for (const node of descendantsOf(ast)) {
     if (node.children.length === 0 && keywordOf(node) === refKeyword) {
-      const name = valuesOf(node)[0];
+      // A quoted reference is one case-sensitive name, even when it contains spaces.
+      const name = node.params[1];
       if (name) used.add(name);
     }
   }
@@ -1620,7 +1622,8 @@ export const IkeCryptoStrong: IRule = {
 
     const findings: RuleResult[] = [];
     for (const profile of profiles.children) {
-      if (!used.has(nameOf(profile))) continue;
+      const profileName = profile.params[0];
+      if (!profileName || !used.has(profileName)) continue;
 
       const issues: string[] = [];
       const dhGroups = childNamed(profile, 'dh-group');
@@ -1684,7 +1687,8 @@ export const IpsecCryptoStrong: IRule = {
 
     const findings: RuleResult[] = [];
     for (const profile of profiles.children) {
-      if (!used.has(nameOf(profile))) continue;
+      const profileName = profile.params[0];
+      if (!profileName || !used.has(profileName)) continue;
       const encryption = childNamed(childNamed(profile, 'esp'), 'encryption');
       if (encryption && valuesOf(encryption).some((v) => WEAK_ESP_ENCRYPTION.has(v))) {
         findings.push(
