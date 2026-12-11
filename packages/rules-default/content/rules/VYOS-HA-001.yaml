@@ -1,1 +1,11 @@
-title: "VRRP groups should have preempt delay configured"
+title: "VRRP group missing a preemption delay"
+checks: |
+  Reads the first `vrrp` section in each top-level `high-availability` section. Each group without a direct entry beginning with `preempt-delay` gets an informational finding. Any value counts. The rule also reports groups with `no-preempt`, even though they disable preemption.
+why: |
+  A higher-priority router can reclaim the active role when it returns. A delay gives it time to become ready first. Check whether the group should preempt at all before choosing a delay.
+sources:
+  - title: "VyOS 1.4 High availability"
+    url: https://docs.vyos.io/en/1.4/configuration/highavailability/index.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/highavailability/index.html
+  date: 2026-12-11

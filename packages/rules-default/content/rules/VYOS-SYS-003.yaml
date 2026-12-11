@@ -1,1 +1,11 @@
-title: "Syslog must be configured"
+title: "Missing system logging configuration"
+checks: |
+  Warns on a top-level `system` section without a direct child beginning with `syslog`. Any such entry suffices. The rule does not require a remote destination or check facilities, severity levels or log delivery. Without `system` it gives no finding.
+why: |
+  VyOS 1.4 keeps some local logs by default and can also send events to another host. A missing `syslog` entry alone does not mean logging is off. Review which events the router should keep and where operators will look for them during an incident.
+sources:
+  - title: "VyOS 1.4 Syslog"
+    url: https://docs.vyos.io/en/1.4/configuration/system/syslog.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/system/syslog.html
+  date: 2026-12-11

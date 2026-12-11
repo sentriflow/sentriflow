@@ -1,2 +1,16 @@
-title: "BGP must have router-id configured"
+title: "BGP process missing an explicit router ID"
+checks: |
+  Checks the first direct `bgp` section under top-level `protocols` or `vrf name <name> protocols`. If a `parameters` section exists, it looks for a direct child beginning with `router-id` there. Otherwise it looks directly under `bgp`. A missing setting gives one warning. The rule does not validate the ID.
+
+  The check follows the VyOS 1.4 layout. On VyOS 1.3, the AS number comes between `bgp` and `parameters`. The rule can miss that process in brace format or warn despite the configured ID in a `set` export.
+why: |
+  Without an explicit router ID, VyOS can select the highest IP address among its interfaces. Setting the ID directly makes the choice predictable when interface addresses change.
+sources:
+  - title: "VyOS 1.4 BGP"
+    url: https://docs.vyos.io/en/1.4/configuration/protocols/bgp.html
+  - title: "VyOS 1.3 BGP"
+    url: https://docs.vyos.io/en/1.3/configuration/protocols/bgp.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/protocols/bgp.html
+  date: 2026-12-11
 topic: bgp-router-id

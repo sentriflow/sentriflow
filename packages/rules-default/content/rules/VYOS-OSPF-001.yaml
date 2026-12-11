@@ -1,2 +1,14 @@
-title: "OSPF areas should have interfaces assigned"
+title: "OSPF configuration without an interface or network match"
+checks: |
+  Checks the first `ospf` section under top-level `protocols` or `vrf name <name> protocols`. It warns on `ospf` if it has neither direct `interface` nor `area` entries. It also warns separately on each area without a direct `network` or `interface` entry.
+
+  The rule does not match an area number in `ospf interface <name> area <id>` to a separate `area <id>` section. It can therefore warn on an area that already has participating interfaces.
+why: |
+  VyOS can enable OSPF through an interface assignment or by matching an interface address against an area network. Review which links should participate before adding another network.
+sources:
+  - title: "VyOS 1.4 OSPF"
+    url: https://docs.vyos.io/en/1.4/configuration/protocols/ospf.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/protocols/ospf.html
+  date: 2026-12-11
 topic: ospf-area-interfaces
