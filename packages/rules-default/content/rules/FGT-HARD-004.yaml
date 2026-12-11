@@ -1,3 +1,17 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
 title: "The admin maintainer account should be disabled"
+checks: |
+  Checks each `config system global` block for the last direct `set admin-maintainer` with one value or `unset admin-maintainer` with no value. Only `disable` passes after trimming and ignoring case. Any other explicit value triggers a warning at the block header. An `unset` clears the explicit value.
+
+  If the setting is missing, the rule reports an informational finding at the header because the meaning depends on the release. FortiOS 6.4 through 7.2.3 defaults to `enable`. FortiOS 7.2.4 removed the account. The rule does not infer the firmware version. An absent global block produces no result.
+why: |
+  On older releases, someone with physical access could restart the firewall and use the maintainer login at the console. Disabling that account closes this recovery path. Plan another way to recover access before turning it off.
+sources:
+  - title: "FortiOS 7.2.3 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/7.2.3/cli-reference/1620/config-system-global
+  - title: "FortiOS 7.2.4 release notes on changes in default behavior"
+    url: https://docs.fortinet.com/document/fortigate/7.2.4/fortios-release-notes/230510/changes-in-default-behavior
+  - title: "FortiOS 6.4.15 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/6.4.15/cli-reference/1620/config-system-global
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.2.3/cli-reference/1620/config-system-global
+  date: 2026-12-11

@@ -1,3 +1,15 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
 title: "SSL inspection profiles must not allow weak TLS versions"
+checks: |
+  Checks direct `edit` entries in each `config firewall ssl-ssh-profile` block except `no-inspection`. For each profile the rule takes the first matching subsection for each of `ssl`, `https`, `ftps`, `imaps`, `pop3s`, `smtps` and `dot`. It skips sections with `status` set to `disable`, `disabled`, `no`, `false`, `off` or `0`. For `status` and `min-allowed-ssl-version`, the last direct single-value `set` or bare `unset` wins.
+
+  The rule reports one error at the block header listing profiles with `ssl-3.0`, `tls-1.0` or `tls-1.1` as a minimum, ignoring case. Other explicit values escape the weak-version check. A profile without a weak value gets a hint if no section remains or any remaining section omits its minimum. Hints accompany the error or appear alone as an informational finding. An empty block passes. An absent block produces no result.
+
+  FortiOS 7.6.0 lists a default of `tls-1.1` for `ftps`, `https` and `ssl`. Its CLI reference does not list the setting for the other four sections. Check the available options on the device before acting on a hint. Flow-based inspection cannot enforce this version control.
+why: |
+  An older protocol minimum can let clients negotiate a connection using obsolete cryptography. Where supported, a minimum of TLS 1.2 excludes SSL 3.0 and the first two TLS versions.
+sources:
+  - title: "FortiOS 7.6.0 CLI reference for config firewall ssl-ssh-profile"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/116695140/config-firewall-ssl-ssh-profile
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/116695140/config-firewall-ssl-ssh-profile
+  date: 2026-12-11

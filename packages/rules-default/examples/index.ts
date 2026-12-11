@@ -2418,6 +2418,39 @@ end
 end
 `,
     },
+    'FGT-PROF-001': {
+        vendor: 'fortinet',
+        fail: `config antivirus profile
+end
+`,
+        pass: `config antivirus profile
+    edit "branch-av"
+    next
+end
+`,
+    },
+    'FGT-PROF-002': {
+        vendor: 'fortinet',
+        fail: `config ips sensor
+end
+`,
+        pass: `config ips sensor
+    edit "branch-ips"
+    next
+end
+`,
+    },
+    'FGT-PROF-004': {
+        vendor: 'fortinet',
+        fail: `config application list
+end
+`,
+        pass: `config application list
+    edit "branch-apps"
+    next
+end
+`,
+    },
     'FGT-HA-001': {
         vendor: 'fortinet',
         fail: `config system ha

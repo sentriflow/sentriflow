@@ -1289,6 +1289,27 @@ describe('FortiGate ported rules (defaults from plain show)', () => {
     expect(failuresOf(AdminMaintainerDisabled, `config system global\n    set admin-maintainer disable\nend`)).toEqual([]);
   });
 
+  test('a maintainer reset restores the version-dependent hint', () => {
+    const result = failuresOf(AdminMaintainerDisabled, `config system global
+    set admin-maintainer disable
+    unset admin-maintainer
+end`);
+    expect(result).toMatchObject([{level: 'info', passed: false}]);
+  });
+
+  test.each([
+    ['set two-factor email', 'unset two-factor'],
+    ['set remote-auth enable', 'set remote-auth disable'],
+    ['set two-factor fortitoken', 'set two-factor disable'],
+  ])('MFA follows %s then %s', (first, last) => {
+    expect(failuresOf(Admin2FARequired, `config system admin
+    edit "ops"
+        ${first}
+        ${last}
+    next
+end`)).toMatchObject([{level: 'warning', loc: { startLine: 1 }}]);
+  });
+
   test('FGT-HARD-006: private-data-encryption defaults to disable', () => {
     expect(failuresOf(PrivateDataEncryptionEnabled, `config system global\n    set hostname "fw"\nend`)).toHaveLength(1);
     expect(failuresOf(PrivateDataEncryptionEnabled, `config system global\n    set private-data-encryption enable\nend`)).toEqual([]);
@@ -1317,6 +1338,25 @@ ${settings}    set minimum-length 12
     set min-number 1
     set min-non-alphanumeric 1
 end`;
+
+    test.each([
+      ['unset status', 'error'],
+      ['set minimum-length 8', 'warning'],
+      ['set minimum-length invalid', 'warning'],
+      ['unset min-number', 'warning'],
+      ['set apply-to ipsec-preshared-key', 'error'],
+    ])('applies a final %s to the password policy', (command, level) => {
+      const config = enabledPolicy('    set apply-to admin-password\n').replace(/end$/, `    ${command}\nend`);
+      expect(failuresOf(PasswordPolicyEnabled, config)).toMatchObject([{ level }]);
+    });
+
+    test.each(['', '    set apply-to ipsec-preshared-key\n    unset apply-to\n'])(
+      'appending an IPsec scope retains default administrator coverage after %s',
+      (before) => {
+        const config = enabledPolicy(before + '    append apply-to ipsec-preshared-key\n');
+        expect(failuresOf(PasswordPolicyEnabled, config)).toEqual([]);
+      },
+    );
 
     test('reports when a strong policy applies only to IPsec pre-shared keys', () => {
       const config = enabledPolicy('    set apply-to ipsec-preshared-key\n');
@@ -1401,6 +1441,9 @@ end`;
     expect(failuresOf(SslProfileStrongProtocol, weak)[0]?.level).toBe('error');
     const absent = weak.replace('            set min-allowed-ssl-version tls-1.0\n', '');
     expect(failuresOf(SslProfileStrongProtocol, absent)[0]?.level).toBe('info');
+    const unsupported = failuresOf(SslProfileStrongProtocol, absent.replace('config https', 'config imaps'));
+    expect(unsupported[0]?.message).not.toContain('allows TLS 1.1');
+    expect(unsupported[0]?.message).toContain('where supported');
     expect(failuresOf(SslProfileStrongProtocol, weak.replace('tls-1.0', 'tls-1.2'))).toEqual([]);
   });
 
