@@ -22,6 +22,7 @@ export interface Card {
 const STATIC: Record<string, Card> = {
   index: { eyebrow: 'Open source', title: 'A linter for network device configs.' },
   play: { eyebrow: 'Playground', title: 'Check a network config in your browser' },
+  corpus: { eyebrow: 'Corpus', title: 'What the rules found in public configs' },
   ci: { eyebrow: 'CI', title: 'Lint network configs in CI: GitHub Actions, GitLab, pre-commit' },
   about: { eyebrow: 'About', title: 'About SentriFlow' },
   community: { eyebrow: 'Community', title: 'Get help, report a false positive, contribute' },

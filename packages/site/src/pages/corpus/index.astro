@@ -1,0 +1,62 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { getSiteData } from '../../lib/data';
+import { links } from '../../lib/site';
+import { CORPUS_CAVEAT } from '../../lib/text';
+
+const { corpus, vendors, rules } = getSiteData();
+const rows = vendors.flatMap((vendor) => {
+  if (!vendor.corpus) return [];
+  const [top] = rules.flatMap((rule) => {
+    const counts = rule.prevalence[vendor.id];
+    if (!counts || counts.applicableFiles < corpus.minFilesForRate || !counts.filesFired) return [];
+    return [{ rule, counts }];
+  }).sort((a, b) => b.counts.filesFired - a.counts.filesFired || a.rule.id.localeCompare(b.rule.id));
+  return [{ vendor, files: vendor.corpus.deviceFiles, top }];
+}).sort((a, b) => b.files - a.files);
+const description = 'See which rules fired most often on public network device configurations, how SentriFlow tested them and where the sample is small.';
+---
+<BaseLayout title="What the rules found in public configs | SentriFlow" description={description} path="/corpus/">
+<div class="wrap page vendor">
+  <h1>What the rules found in public configs</h1>
+  <p class="lede">On <time datetime={corpus.date}>{corpus.date}</time>, SentriFlow checked {corpus.deviceFiles} complete device configurations from {corpus.sources} public repositories. {CORPUS_CAVEAT}</p>
+  <p>This snapshot uses engine commit <code>{corpus.engineCommit}</code>. The rules and parser have changed since that run. The links below open the current rule descriptions.</p>
+
+  <h2>Which rules fired most often?</h2>
+  <p>For each platform, the table shows the rule in the current catalogue that flagged the most files in the run. A file counts once for that rule, even if several interfaces triggered it. Ties go to the first rule ID in alphabetical order.</p>
+  <div class="table-scroll" role="region" aria-label="Corpus findings by platform" tabindex="0">
+    <table>
+      <caption class="sr">Most frequently triggered rule by number of affected files on each sampled platform</caption>
+      <thead><tr>
+        <th scope="col">Platform</th>
+        <th scope="col" class="num">Files tested</th>
+        <th scope="col">Rule</th>
+        <th scope="col" class="num">Files flagged</th>
+      </tr></thead>
+      <tbody>
+        {rows.map(({ vendor, files, top }) => (
+          <tr data-v={vendor.id}>
+            <th scope="row"><a href={`/vendors/${vendor.id}/`}>{vendor.name}</a></th>
+            <td class="num">{files}</td>
+            {top ? (
+              <>
+                <td><a href={`/rules/${top.rule.id}/`}>{top.rule.id}</a> {top.rule.title}</td>
+                <td class="num">{top.counts.filesFired} of {top.counts.applicableFiles}</td>
+              </>
+            ) : <td colspan="2">{files < corpus.minFilesForRate ? 'Small sample' : 'No qualifying finding'}</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted">The fraction counts flagged files out of those the rule applied to. We omit rules with fewer than {corpus.minFilesForRate} applicable files and platforms without device files.</p>
+
+  <h2>How we tested the files</h2>
+  <p>The runner compared its platform detection with the expected platform recorded for each file. It then used the expected platform to parse the configuration and run the applicable rules. Short syntax examples were excluded because a fragment can leave out settings that are present elsewhere on a device.</p>
+  <p>See the <a href="/vendors/">platform results</a> for detection and parsing rates. A clean parse means the parser finished without warnings. It can still misread a setting.</p>
+
+  <h2>Limits of the sample</h2>
+  <p>One repository can supply many similar configurations. A lab may leave out features that operators use in production. These counts cannot tell us how common a problem is on deployed networks or whether a particular finding is correct.</p>
+  <p><a class="more ext" href={links.corpusReport}>Report and reproduction steps</a></p>
+</div>
+</BaseLayout>
