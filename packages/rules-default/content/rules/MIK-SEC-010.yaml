@@ -1,1 +1,15 @@
-title: "IP Cloud DDNS should be disabled"
+title: "IP Cloud dynamic DNS is enabled"
+checks: |
+  Reads the final `ddns-enabled` and `back-to-home-vpn` settings in `/ip cloud`. It warns on `ddns-enabled=yes`, or on `back-to-home-vpn=enabled` when DDNS is `auto` or omitted. Other combinations and an absent menu give no warning.
+
+  CLI 0.22.1 can identify the short example from that release as Cisco IOS. Use `--vendor mikrotik-routeros` when checking that fragment on its own.
+why: |
+  IP Cloud gives the router a stable DNS name when its public address changes. RouterOS uses that name for Back To Home, so account for the dependency before changing DDNS.
+sources:
+  - title: "MikroTik RouterOS, /ip/cloud"
+    url: https://manual.mikrotik.com/docs/cli-reference/ip/cloud/
+  - title: "MikroTik RouterOS, Cloud"
+    url: https://manual.mikrotik.com/docs/network-management/cloud/
+checked:
+  against: https://manual.mikrotik.com/docs/cli-reference/ip/cloud/
+  date: 2026-12-11

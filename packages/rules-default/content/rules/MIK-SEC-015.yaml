@@ -1,2 +1,14 @@
-title: "A login banner should be configured"
+title: "Login note is hidden, missing or names the platform"
 topic: login-banner
+checks: |
+  Produces an informational finding if `/system note` lacks nonblank `note` text, `show-at-login=no` hides it, or the note contains `mikrotik`, `routeros` or `version` anywhere, ignoring case. A missing note menu can report at another recognized RouterOS export menu. Any other visible nonblank note passes, regardless of its message.
+
+  CLI 0.22.1 can identify the short example from that release as Cisco IOS. Use `--vendor mikrotik-routeros` when checking that fragment on its own.
+why: |
+  The system note appears to operators after they log in. It can identify the support contact or communicate a maintenance restriction. Choose wording that gives the reader that information without including unnecessary product details.
+sources:
+  - title: "MikroTik RouterOS, Note"
+    url: https://manual.mikrotik.com/docs/system-information-and-utilities/note/
+checked:
+  against: https://manual.mikrotik.com/docs/system-information-and-utilities/note/
+  date: 2026-12-11

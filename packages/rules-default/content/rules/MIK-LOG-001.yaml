@@ -1,4 +1,14 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "Logs should be sent to a remote syslog server"
+title: "No remote destination appears in the logging actions"
 topic: remote-syslog
+checks: |
+  Looks in `/system logging action` for an `add` or `set` with a nonempty `remote` other than `0.0.0.0` or `::`. It accepts `target=remote`, or a `set` with no explicit target. An export containing another recognized RouterOS menu can also warn when logging actions are absent. The first qualifying command passes without checking later overrides, the selected topic rules or delivery.
+why: |
+  A remote collector can retain events after the local log buffer turns over. RouterOS routes messages to actions by topic, so check both the destination and its assignments before relying on off-device records.
+knownIssue: |
+  A remote action that no logging rule uses passes. Creating the destination alone does not send any topics to it.
+sources:
+  - title: "MikroTik RouterOS, Log"
+    url: https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/log/
+checked:
+  against: https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/log/
+  date: 2026-12-11

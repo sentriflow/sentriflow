@@ -1,3 +1,11 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "System identity should not be left at the default"
+title: "System identity is missing or uses a generic name"
+checks: |
+  Warns when the last `name` set in `/system identity` is empty, missing, or equals `MikroTik` or `RouterBOARD` regardless of case. The rule can report a missing identity at another recognized RouterOS export menu. Any other nonempty name passes, even if another router uses it.
+why: |
+  RouterOS displays the identity in its terminal prompt and advertises it to neighbors. A location or role in the name helps an operator confirm which router they are about to change.
+sources:
+  - title: "MikroTik RouterOS, Identity"
+    url: https://manual.mikrotik.com/docs/system-information-and-utilities/identity/
+checked:
+  against: https://manual.mikrotik.com/docs/system-information-and-utilities/identity/
+  date: 2026-12-11

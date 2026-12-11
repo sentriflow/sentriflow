@@ -1,1 +1,13 @@
-title: "Invalid connection state should be dropped"
+title: "IPv4 filter lacks a rule that blocks invalid connection state"
+checks: |
+  Warns unless an enabled `add` in `/ip firewall filter` includes `invalid` in its `connection-state` list and uses `drop`, `reject` or `tarpit`. A single entry in any chain qualifies, including one with additional conditions. If the filter menu is missing, another recognized RouterOS export menu can anchor the warning.
+why: |
+  Connection tracking marks packets invalid when it cannot associate them with a valid connection. Evaluate the rule in the chains that receive those packets and check how asymmetric routing affects the traffic you expect.
+sources:
+  - title: "MikroTik RouterOS, Filter"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+  - title: "MikroTik RouterOS, Connection Tracking"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/connection-tracking/
+checked:
+  against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+  date: 2026-12-11

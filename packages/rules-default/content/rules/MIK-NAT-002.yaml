@@ -1,1 +1,11 @@
-title: "Destination NAT should be narrowed by address, port or interface"
+title: "IPv4 destination NAT lacks a recognized destination or ingress match"
+checks: |
+  Examines enabled `dst-nat` additions in the `dstnat` chain. A rule needs one of `dst-address`, `dst-address-list`, `dst-address-type`, `dst-port`, `in-interface` or `in-interface-list`. Other conditions and the translation target alone do not satisfy the test. Recognized values are not validated.
+why: |
+  Destination NAT redirects matching connections to another endpoint. Compare the original destination and ingress conditions with the service you mean to publish, particularly when several public services share the router.
+sources:
+  - title: "MikroTik RouterOS, NAT"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/nat/
+checked:
+  against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/nat/
+  date: 2026-12-11

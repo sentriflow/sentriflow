@@ -1,1 +1,11 @@
-title: "Masquerade should be limited to an outgoing interface"
+title: "IPv4 masquerade lacks an egress interface matcher"
+checks: |
+  Warns on each enabled `/ip firewall nat` addition with `chain=srcnat` and `action=masquerade` unless it includes `out-interface` or `out-interface-list`. Source restrictions alone do not pass. The check does not resolve the named interface or list.
+why: |
+  Masquerade uses an address from the outgoing interface. On a router with multiple paths, matching the intended egress helps avoid translating traffic that should keep its original source address.
+sources:
+  - title: "MikroTik RouterOS, NAT"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/nat/
+checked:
+  against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/nat/
+  date: 2026-12-11

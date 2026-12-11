@@ -1,3 +1,13 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "Firewall forward chain must have a drop rule"
+title: "Configured IPv4 forward chain has no qualifying drop"
+checks: |
+  Examines enabled `add` entries in the `forward` chain of `/ip firewall filter`. It reports an error if there are forward entries and none uses `drop`, `reject` or `tarpit` beyond a rule restricted to `connection-state=invalid`. Other narrowing conditions can still pass. An empty forward chain gives no error here.
+why: |
+  The forward chain controls traffic crossing the router. A targeted block leaves other destinations or services unaffected, so determine what happens to a packet that misses the block.
+knownIssue: |
+  A drop limited to one destination port can pass even while all other forwarded traffic falls through the chain.
+sources:
+  - title: "MikroTik RouterOS, Filter"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+checked:
+  against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+  date: 2026-12-11

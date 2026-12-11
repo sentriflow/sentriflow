@@ -1,1 +1,13 @@
-title: "UPnP should be disabled"
+title: "UPnP is enabled"
+checks: |
+  Reports an error when the last `enabled` assignment under `/ip upnp` is `yes`. An omitted setting or menu produces no error. The rule does not inspect interface roles or look for an existing port mapping.
+
+  CLI 0.22.1 can identify the short example from that release as Cisco IOS. Use `--vendor mikrotik-routeros` when checking that fragment on its own.
+why: |
+  UPnP allows a client on an internal interface to request a mapping through NAT. Review whether devices on that network should be able to publish services without an operator adding each mapping.
+sources:
+  - title: "MikroTik RouterOS, UPnP"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/upnp/
+checked:
+  against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/upnp/
+  date: 2026-12-11

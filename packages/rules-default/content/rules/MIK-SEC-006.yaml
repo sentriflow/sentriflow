@@ -1,3 +1,15 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "SNMP communities must use SNMPv3 with encryption, not default names"
+title: "SNMP community name or security level needs review"
+checks: |
+  When `/snmp` has `enabled=yes`, checks each community `add` or `set` except entries marked `disabled=yes`. The command can receive one finding covering multiple issues. It reports names `public` and `private`, and security levels that are absent, `none` or `authorized`. It also reports the factory `public` community unless a recognized command names or targets it. A disabled SNMP agent passes.
+why: |
+  RouterOS uses a community’s name and source prefixes to select its access rules. With the `private` security level, SNMPv3 also authenticates and encrypts traffic. Check the authentication and privacy settings on the collector as well as the router.
+knownIssue: |
+  A public community with both read-access and write-access turned off still receives a warning about its name and security level. The rule does not use those access settings.
+sources:
+  - title: "MikroTik RouterOS, /snmp/community"
+    url: https://manual.mikrotik.com/docs/cli-reference/snmp/community/
+  - title: "MikroTik RouterOS, SNMP"
+    url: https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/snmp/
+checked:
+  against: https://manual.mikrotik.com/docs/cli-reference/snmp/community/
+  date: 2026-12-11

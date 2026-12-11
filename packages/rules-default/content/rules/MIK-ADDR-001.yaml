@@ -1,1 +1,13 @@
-title: "IP addresses should have comments"
+title: "Static IPv4 address addition lacks a comment"
+checks: |
+  Reports an informational finding for each `/ip address` `add` containing `address` without a nonempty `comment`. Disabled additions count. A comment on a later `set` does not satisfy the original entry.
+why: |
+  An address comment can identify the role of a subnet or the peer on a point-to-point link. Keeping that context on the address entry makes multiple addresses on one interface easier to distinguish.
+sources:
+  - title: "MikroTik RouterOS, Scripting"
+    url: https://manual.mikrotik.com/docs/developer-guides/scripting/
+  - title: "MikroTik RouterOS, /ip/address"
+    url: https://manual.mikrotik.com/docs/cli-reference/ip/address/
+checked:
+  against: https://manual.mikrotik.com/docs/developer-guides/scripting/
+  date: 2026-12-11

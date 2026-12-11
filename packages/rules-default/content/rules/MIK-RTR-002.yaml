@@ -1,1 +1,17 @@
-title: "BGP connections should have comments"
+title: "BGP connection addition lacks a comment"
+checks: |
+  Reports each `/routing bgp connection` `add` with no nonempty `comment`, including disabled connections. A descriptive `name` alone does not pass. Later changes to the connection are outside the check.
+
+  The CLI 0.22.1 example uses an older connection layout. RouterOS 7.26 requires a named BGP instance on the connection. Define the local AS on that instance.
+why: |
+  A connection comment can record the peer’s role or its operational contact alongside the session parameters. That gives the next operator context when examining two connections with similar addresses or policy.
+sources:
+  - title: "MikroTik RouterOS, Scripting"
+    url: https://manual.mikrotik.com/docs/developer-guides/scripting/
+  - title: "MikroTik RouterOS, /routing/bgp/connection"
+    url: https://manual.mikrotik.com/docs/cli-reference/routing/bgp/connection/
+  - title: "MikroTik RouterOS, Peering sessions"
+    url: https://manual.mikrotik.com/docs/user-guides/routing-and-networking-protocols/unicast/bgp/peering-sessions/
+checked:
+  against: https://manual.mikrotik.com/docs/developer-guides/scripting/
+  date: 2026-12-11

@@ -1,3 +1,13 @@
-# Needs a title, a "why it matters" paragraph, its source and a checked record.
-
-title: "Remote DNS requests should have an input-chain default drop"
+title: "DNS client service lacks a qualifying input drop"
+checks: |
+  When `/ip dns` sets `allow-remote-requests=yes`, looks for an enabled `/ip firewall filter` addition in `input` with action `drop`, `reject` or `tarpit`. It rejects common narrowing matches such as addresses, ports and protocol. An interface restriction can count. Connection state must be omitted or include `new` without `invalid`.
+why: |
+  With remote requests enabled, RouterOS serves DNS to clients that can reach it. Review the input chain in order for both TCP and UDP port 53. An earlier accept can allow clients through before a qualifying drop is reached.
+sources:
+  - title: "MikroTik RouterOS, DNS"
+    url: https://manual.mikrotik.com/docs/network-management/dns/
+  - title: "MikroTik RouterOS, Filter"
+    url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+checked:
+  against: https://manual.mikrotik.com/docs/network-management/dns/
+  date: 2026-12-11

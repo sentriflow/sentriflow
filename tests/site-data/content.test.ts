@@ -125,8 +125,24 @@ describe('content files in the repository', () => {
         expect(content.rules.get('EXOS-VLAN-001')?.knownIssue).toContain('test-lab');
         expect(content.rules.get('EXOS-VLAN-002')?.knownIssue).toContain('VLAN ID list');
         expect(content.rules.get('NOKIA-IF-002')?.knownIssue).toContain('unnumbered interface');
+        const mikrotikNotices = {
+            'MIK-BGP-001': 'omits the TCP MD5 key',
+            'MIK-BGP-002': 'inherited from a RouterOS BGP template',
+            'MIK-BGP-003': 'input.filter-nlri',
+            'MIK-FW-001': 'limited to TCP port 25',
+            'MIK-FW-004': 'related traffic alone',
+            'MIK-FW-007': 'one destination port',
+            'MIK-HA-001': 'omits the VRRP password',
+            'MIK-LOG-001': 'no logging rule uses',
+            'MIK-SEC-004': 'omits user accounts',
+            'MIK-SEC-006': 'read-access and write-access',
+            'MIK-SYS-003': 'DNS-over-HTTPS',
+        };
+        for (const [id, detail] of Object.entries(mikrotikNotices)) {
+            expect(content.rules.get(id)?.knownIssue).toContain(detail);
+        }
         const marked = [...content.rules.entries()].filter(([, r]) => r.knownIssue !== undefined).map(([id]) => id);
-        expect(marked.sort()).toEqual([...transcripts, 'AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'EXOS-CTRL-003', 'EXOS-MGMT-009', 'EXOS-OSPF-001', 'EXOS-VLAN-001', 'EXOS-VLAN-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'JUN-OSPF-001', 'NOKIA-IF-002', 'NXOS-AAA-007'].sort());
+        expect(marked.sort()).toEqual([...transcripts, ...Object.keys(mikrotikNotices), 'AOSCX-L2-003', 'AOSSW-L2-002', 'ARU-AAA-001', 'ARU-AAA-003', 'ARU-HA-001', 'ARU-MGMT-004', 'ARU-RAD-001', 'ARUWLC-RF-002', 'ARUWLC-VAP-001', 'ARUWLC-VAP-002', 'ARUWLC-VAP-003', 'ARUWLC-WLAN-001', 'CISCO-SEC-002', 'EXOS-CTRL-003', 'EXOS-MGMT-009', 'EXOS-OSPF-001', 'EXOS-VLAN-001', 'EXOS-VLAN-002', 'HUAWEI-CTRL-001', 'HUAWEI-IF-006', 'HUAWEI-IF-007', 'HUAWEI-OSPF-003', 'HUAWEI-SYS-001', 'HUAWEI-VTY-002', 'JUN-MGMT-008', 'JUN-OSPF-001', 'NOKIA-IF-002', 'NXOS-AAA-007'].sort());
     });
 
     it('lists every vendor, Tier 1 first', () => {

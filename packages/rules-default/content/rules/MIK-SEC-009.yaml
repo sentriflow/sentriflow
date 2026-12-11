@@ -1,2 +1,14 @@
-title: "Neighbour discovery should be restricted"
+title: "Neighbor discovery is broadly enabled or names WAN"
 topic: neighbor-discovery
+checks: |
+  Warns on an omitted or empty `discover-interface-list`, the values `all`, `static` or `!dynamic`, or a comma-separated value containing the exact item `WAN`, ignoring case. Other nonempty names and `none` pass. An absent discovery menu is checked when the export includes another recognized RouterOS menu. The rule does not expand list membership or examine discovery mode.
+
+  CLI 0.22.1 can identify the short example from that release as Cisco IOS. Use `--vendor mikrotik-routeros` when checking that fragment on its own.
+why: |
+  Discovery announcements can identify the router to its neighbors. Inspect which links participate and whether the device should advertise there, especially on shared or provider-facing segments.
+sources:
+  - title: "MikroTik RouterOS, Neighbor Discovery"
+    url: https://manual.mikrotik.com/docs/system-information-and-utilities/neighbor-discovery/
+checked:
+  against: https://manual.mikrotik.com/docs/system-information-and-utilities/neighbor-discovery/
+  date: 2026-12-11

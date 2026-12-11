@@ -1,2 +1,16 @@
-title: "OSPF instances should have an explicit router-id"
+title: "OSPF instance command lacks an explicit router ID"
 topic: ospf-router-id
+checks: |
+  Looks at each `add` or `set` in `/routing ospf instance`, except commands marked `disabled=yes`. It warns at the menu or terse command when a checked entry lacks a nonempty `router-id`. A later update can therefore warn even if an earlier command assigned an ID. Any nonempty value passes.
+
+  CLI 0.22.1’s example targets the factory instance in the RouterOS 6 layout. A new RouterOS 7 installation needs an explicit OSPF instance before a router ID can be assigned.
+why: |
+  RouterOS accepts an address or a named router-ID selection. The `main` selection can choose dynamically. Review which value is in use on each router when an OSPF instance depends on a stable identifier.
+sources:
+  - title: "MikroTik RouterOS, /routing/ospf/instance"
+    url: https://manual.mikrotik.com/docs/cli-reference/routing/ospf/instance/
+  - title: "MikroTik RouterOS, Upgrading to v7"
+    url: https://manual.mikrotik.com/docs/getting-started/upgrading-to-v7/
+checked:
+  against: https://manual.mikrotik.com/docs/cli-reference/routing/ospf/instance/
+  date: 2026-12-11

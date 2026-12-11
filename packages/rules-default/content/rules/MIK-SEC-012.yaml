@@ -1,1 +1,13 @@
-title: "IP SOCKS should be disabled"
+title: "RouterOS SOCKS proxy is enabled"
+checks: |
+  Warns when the final `enabled` assignment in `/ip socks` is `yes`. If the property or menu is absent, there is no warning. The rule does not inspect access lists, authentication or active connections.
+
+  CLI 0.22.1 can identify the short example from that release as Cisco IOS. Use `--vendor mikrotik-routeros` when checking that fragment on its own.
+why: |
+  SOCKS clients ask the router to connect to a destination on their behalf. Restrict which clients can use that capability wherever the proxy is needed.
+sources:
+  - title: "MikroTik RouterOS, SOCKS"
+    url: https://manual.mikrotik.com/docs/network-management/socks/
+checked:
+  against: https://manual.mikrotik.com/docs/network-management/socks/
+  date: 2026-12-11
