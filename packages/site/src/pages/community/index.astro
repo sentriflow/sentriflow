@@ -3,6 +3,7 @@
  * Community (site design 3.8): route each kind of visitor to the one place
  * that handles their need. GitHub first. Each H2 is the visitor's intent.
  */
+import AdoptTable from '../../components/AdoptTable.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { SHARE_CONFIG } from '../../lib/flags.mjs';
 import { SUPPORT_EMAIL, links } from '../../lib/site';
@@ -31,6 +32,8 @@ const corpusList = 'https://github.com/sentriflow/sentriflow/blob/main/scripts/c
   <p><a class="ext" href={links.ruleRequest}>Rule request</a> &middot; <a class="ext" href={links.vendorRequest}>Vendor request</a></p>
 
   <h2>I want to help</h2>
+  <h3 id="adopt">Finish a rule page</h3>
+  <AdoptTable />
   <h3>Good first issues</h3>
   <p>Small, well-described tasks are labelled <a class="ext" href={links.goodFirstIssues}>good first issue</a>.</p>
   <h3>Donate a config</h3>
@@ -39,9 +42,6 @@ const corpusList = 'https://github.com/sentriflow/sentriflow/blob/main/scripts/c
     : <p>Links to public or sanitised configurations only, by pull request to the <a class="ext" href={corpusList}>corpus list</a>. Never upload a real config.</p>}
   <h3>How contributions work</h3>
   <p>Apache-2.0, with a DCO sign-off on every commit (<code>git commit -s</code>). <a class="ext" href={links.contributing}>CONTRIBUTING</a> &middot; <a class="ext" href={links.docsAuthoring}>Rule authoring guide</a></p>
-
-  <h2 id="adopt">Finish a rule page</h2>
-  <p>Every rule has a page, but a page is listed in search engines only when it has a title, a "why it matters" paragraph with its source, and a failing and a passing example. Most pages still lack some of these. Adding them is a good first contribution: you need to know the platform, not the engine. Open any unfinished rule page for what it is missing, or read <a class="ext" href={links.finishRulePage}>how to finish a rule page</a>.</p>
 
   <h2>Questions and ideas</h2>
   <p>Ask questions, suggest rules and share how you use SentriFlow in <a class="ext" href={links.discussions}>GitHub Discussions</a>. Answers stay findable for the next person.</p>
