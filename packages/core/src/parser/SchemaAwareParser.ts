@@ -1234,43 +1234,46 @@ export class SchemaAwareParser {
       nodes.pop();
     }
 
-    for (let node of nodes) {
-      // Promote only a complete, flat name command. Keep any larger body
-      // attached so a copied header still carries its masking evidence.
-      const child = node.children[0];
-      if (
-        child && node.children.length === 1 && !node.indent && !child.indent &&
-        child.type === 'command' && !child.children.length && !child.block &&
-        ((this.vendor.id === 'arista-eos' && /^spanning-tree mode (?:mstp|rstp|rapid-pvst|backup|none)$/i.test(node.id) &&
-          /^hostname [a-z0-9][a-z0-9_.-]*$/i.test(child.id)) ||
-         (this.vendor.id === 'huawei-vrp' && /^vlan batch(?: \d+(?: to \d+)?)+$/i.test(node.id) &&
-          /^sysname [a-z0-9][a-z0-9_.-]*$/i.test(child.id)))
-      ) {
-        node.children = [];
-        processedNodes.push(node);
-        currentVirtualRoot = null;
-        node = child;
+    const appendCommand = (node: ConfigNode): void => {
+      if (!currentVirtualRoot) {
+        currentVirtualRoot = this.createConfigNode({
+          original: 'virtual_root',
+          lexed: lexLine('virtual_root'),
+          lineNumber: node.loc.startLine,
+          endLineNumber: node.loc.endLine,
+          indent: 0,
+        }, 'virtual_root');
+        currentVirtualRoot.id = `virtual_root_line_${node.loc.startLine}`;
+        processedNodes.push(currentVirtualRoot);
       }
+      currentVirtualRoot.children.push(node);
+      currentVirtualRoot.loc.endLine = Math.max(
+        currentVirtualRoot.loc.endLine,
+        node.loc.endLine
+      );
+    };
+
+    for (const node of nodes) {
       if (node.type === 'command') {
-        if (!currentVirtualRoot) {
-          currentVirtualRoot = this.createConfigNode({
-            original: 'virtual_root',
-            lexed: lexLine('virtual_root'),
-            lineNumber: node.loc.startLine,
-            endLineNumber: node.loc.endLine,
-            indent: 0,
-          }, 'virtual_root');
-          currentVirtualRoot.id = `virtual_root_line_${node.loc.startLine}`;
-          processedNodes.push(currentVirtualRoot);
-        }
-        currentVirtualRoot!.children.push(node);
-        currentVirtualRoot!.loc.endLine = Math.max(
-          currentVirtualRoot!.loc.endLine,
-          node.loc.endLine
-        );
-      } else {
-        currentVirtualRoot = null;
-        processedNodes.push(node);
+        appendCommand(node);
+        continue;
+      }
+      currentVirtualRoot = null;
+      processedNodes.push(node);
+
+      // Promote only complete runs of flat name commands. A mixed body
+      // stays attached so a copied header retains all masking evidence.
+      if (node.indent || !node.children.length) continue;
+      const name = this.vendor.id === 'arista-eos' &&
+        /^(?:spanning-tree mode (?:mstp|rstp|rapid-pvst|backup|none)|ip virtual-router mac-address (?:(?:[a-f0-9]{2}:){5}[a-f0-9]{2}|(?:[a-f0-9]{4}\.){2}[a-f0-9]{4}))$/i.test(node.id)
+        ? /^hostname [a-z0-9][a-z0-9_.-]*$/i
+        : this.vendor.id === 'huawei-vrp' && /^(?:dhcp enable|vlan batch(?: \d+(?: to \d+)?)+)$/i.test(node.id)
+          ? /^sysname [a-z0-9][a-z0-9_.-]*$/i
+          : undefined;
+      if (name && node.children.every((child) => !child.indent && child.type === 'command' &&
+          !child.children.length && !child.block && name.test(child.id))) {
+        for (const child of node.children) appendCommand(child);
+        node.children = [];
       }
     }
     return processedNodes;

@@ -432,7 +432,7 @@ export class IncrementalParser {
     const inFragment = (root?: ConfigNode): boolean => {
       if (root?.type !== 'virtual_root') return root?.lexicalScope !== undefined;
       const firstCommand = root.children[0];
-      // A flat name was promoted only because it was the header's sole child.
+      // Flat names are promoted only when they form the entire body.
       // An edit after it can put the entire body back under that header.
       return firstCommand?.lexicalScope !== undefined ||
         (firstCommand?.placedBy === 'schema' &&

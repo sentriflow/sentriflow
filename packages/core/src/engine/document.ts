@@ -141,7 +141,15 @@ const uncertainTopFact = defineFact('document/uncertain-top-level', (doc) => {
   let open = false;
   for (const node of doc.topLevel()) {
     if (node.type === 'section') open = mayTakeNext(node, doc.vendor);
-    else if (open || node.placedBy !== undefined) out.add(node);
+    else if (open || node.placedBy !== undefined) {
+      // In a filtered copy, a promoted device name can be the only evidence
+      // of the omitted section. Keep later commands uncertain until a section.
+      if (node.placedBy === 'schema' && (
+        ((!doc.vendor || doc.vendor.id === 'arista-eos') && /^hostname /i.test(node.id)) ||
+        ((!doc.vendor || doc.vendor.id === 'huawei-vrp') && /^sysname /i.test(node.id))
+      )) open = true;
+      out.add(node);
+    }
   }
   return out;
 });
