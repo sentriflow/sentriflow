@@ -1,1 +1,15 @@
-title: "VXLAN needs a local tunnel IP"
+title: "VXLAN configuration without a local tunnel IP setting"
+checks: |
+  Checks each `iface` named `lo` or starting with `loopback` when a VXLAN device exists. The rule recognises VXLAN devices by `vxlan-id`, `bridge-vlan-vni-map` or a name made of `vni` followed entirely by digits or entirely by letters.
+
+  A `vxlan-local-tunnelip` keyword on that loopback or any recognised VXLAN device satisfies the check. Otherwise the loopback gets a warning. Without a loopback stanza there is no finding.
+why: |
+  A VXLAN endpoint needs a local IP address for its tunnels. NVIDIA’s configuration examples use the switch’s loopback address for this purpose. Check that the selected address belongs to this switch.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, EVPN Basic Configuration"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Network-Virtualization/Ethernet-Virtual-Private-Network-EVPN/Basic-Configuration/
+  - title: "NVIDIA Cumulus Linux 5.19, VXLAN Devices"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Network-Virtualization/VXLAN-Devices/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Network-Virtualization/Ethernet-Virtual-Private-Network-EVPN/Basic-Configuration/
+  date: 2026-12-11

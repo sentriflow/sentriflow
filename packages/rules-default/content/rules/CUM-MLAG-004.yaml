@@ -1,1 +1,11 @@
-title: "MLAG bonds should have a valid clag-id"
+title: "MLAG identifier outside the accepted numeric range"
+checks: |
+  Reads the first `clag-id` in each `iface` stanza, regardless of the interface name. An argument containing anything other than decimal digits or a number above 65535 is an error. Zero passes. A missing setting or argument gives no finding.
+why: |
+  MLAG peers need matching IDs for the two sides of a dual-connected bond. IDs from 1 through 65535 identify bonds, while zero disables MLAG on that bond. A valid number alone cannot establish that the peers agree.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Multi-Chassis Link Aggregation"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Multi-Chassis-Link-Aggregation-MLAG/
+  date: 2026-12-11

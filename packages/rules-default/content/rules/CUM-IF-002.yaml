@@ -1,2 +1,12 @@
-title: "Access ports should have BPDU guard enabled"
+title: "Access port without an explicit BPDU guard setting"
+checks: |
+  Checks `iface` names containing `swp` followed by digits when the stanza has `bridge-access` with an argument. It warns unless a child line contains both `bpduguard` and `yes`, ignoring case. A conflicting line does not cancel that match.
+why: |
+  A host connected to an access port can send spanning tree messages that change forwarding paths. BPDU guard protects the topology from those unexpected messages.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Spanning Tree and Rapid Spanning Tree"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Spanning-Tree-and-Rapid-Spanning-Tree/
 topic: bpdu-guard
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Spanning-Tree-and-Rapid-Spanning-Tree/
+  date: 2026-12-11

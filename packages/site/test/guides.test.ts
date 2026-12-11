@@ -29,6 +29,12 @@ test('each live docs guide has a staged www counterpart, outside the search inde
     expect(json).toContainEqual(expect.objectContaining({ '@type': 'BreadcrumbList' }));
     expect(json).toContainEqual(expect.objectContaining({ '@type': 'TechArticle', url: ORIGIN + path, dateModified: modified, headline: html.match(/<h1>([^<]+)<\/h1>/)?.[1] }));
     const mdx = readFileSync(join(source, slug + '.mdx'), 'utf8');
+    // Nextra also generated heading IDs for the installation tabs.
+    for (const [, items] of mdx.matchAll(/<Tabs items=\{\[([^\]]+)\]\}/g)) {
+      for (const [, tab] of (items ?? '').matchAll(/'([^']+)'/g)) {
+        expect({ slug, tab, count: html.split('id="' + tab + '"').length - 1 }).toMatchObject({ count: 1 });
+      }
+    }
     for (const [, heading] of mdx.matchAll(/^#{2,3} (.+)$/gm)) {
       const id = heading?.toLowerCase().replace(/[^a-z0-9 -]/g, '').replaceAll(' ', '-');
       expect({ slug, id, present: html.includes('id="' + id + '"') }).toMatchObject({ present: true });

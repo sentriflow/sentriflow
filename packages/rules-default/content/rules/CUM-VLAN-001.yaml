@@ -1,1 +1,11 @@
-title: "VLAN SVIs should have IP addresses"
+title: "VLAN interface without an address line"
+checks: |
+  Gives an informational finding on each `iface` whose name contains `vlan` followed by digits and that lacks an `address` line with an argument. `address-virtual` alone does not count. The rule does not validate the address or check whether routing is intended.
+why: |
+  An IP address on a switch virtual interface gives the switch an endpoint on that VLAN. Check whether the switch should provide IP service there before assigning an address.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, VLAN-aware Bridge Mode"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Ethernet-Bridging-VLANs/VLAN-aware-Bridge-Mode/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Ethernet-Bridging-VLANs/VLAN-aware-Bridge-Mode/
+  date: 2026-12-11

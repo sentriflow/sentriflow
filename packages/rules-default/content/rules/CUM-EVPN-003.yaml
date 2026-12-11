@@ -1,1 +1,13 @@
-title: "VXLAN devices should filter BPDUs"
+title: "VXLAN device without an explicit BPDU filter"
+checks: |
+  The rule recognises VXLAN devices by `vxlan-id`, `bridge-vlan-vni-map` or a name made of `vni` followed entirely by digits or entirely by letters. It reports one informational finding per device unless the first `mstpctl-portbpdufilter` value is `yes`, `on`, `true` or `1`. BPDU guard alone does not count.
+why: |
+  A BPDU filter stops spanning tree messages in both directions. On a VXLAN device this can keep those messages local. Verify the intended spanning tree boundary because filtering removes that port from the protocol.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Spanning Tree and Rapid Spanning Tree"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Spanning-Tree-and-Rapid-Spanning-Tree/
+  - title: "NVIDIA Cumulus Linux 5.19, VXLAN Devices"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Network-Virtualization/VXLAN-Devices/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Spanning-Tree-and-Rapid-Spanning-Tree/
+  date: 2026-12-11

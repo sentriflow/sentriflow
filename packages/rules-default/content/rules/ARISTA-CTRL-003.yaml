@@ -1,2 +1,14 @@
-title: "OSPF must use authentication"
+title: "OSPFv2 interfaces without digest authentication and a key"
+checks: |
+  For each OSPF process, checks interfaces in the same VRF with `ip ospf area` or an IPv4 address covered by a process network statement. Loopbacks and passive interfaces are excluded.
+
+  An interface needs both `ip ospf authentication message-digest` and a recognised `ip ospf message-digest-key` with a key ID from 1 to 255 and a nonblank value. Missing either is an error, as is simple authentication. The rule cannot compare keys between neighbours.
+why: |
+  OSPF neighbours use a shared key to check routing messages. With digest authentication, the sender computes a digest from the packet, the key and its identifier. The receiver can check that digest using its own copy of the key.
+sources:
+  - title: "Arista EOS, Open Shortest Path First Version 2"
+    url: https://www.arista.com/en/um-eos/eos-open-shortest-path-first-version-2
+checked:
+  against: https://www.arista.com/en/um-eos/eos-open-shortest-path-first-version-2
+  date: 2026-12-11
 topic: ospf-authentication

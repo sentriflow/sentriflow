@@ -1,1 +1,11 @@
-title: "Logging source-interface should be configured"
+title: "Remote logging without an explicit source interface"
+checks: |
+  Reports one informational finding at the first global logging command if a remote host is present without a `logging source-interface` setting. The rule recognises the optional `vrf <name>` form for each. A single source setting covers all hosts in the check, even across VRFs.
+why: |
+  A collector may identify a switch by its source address. Selecting a stable interface helps the collector keep identifying the same device when the outbound route changes.
+sources:
+  - title: "Arista EOS, Switch Administration Commands"
+    url: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-switch-administration-commands
+  date: 2026-12-11

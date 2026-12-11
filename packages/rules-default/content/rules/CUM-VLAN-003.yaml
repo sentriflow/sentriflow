@@ -1,2 +1,12 @@
-title: "Avoid VLAN 1 for production traffic"
+title: "VLAN 1 explicitly listed for access or bridging"
+checks: |
+  Checks the first `bridge-access` and first `bridge-vids` setting in each `iface` stanza. Each setting that names VLAN 1 directly or in a decimal range produces its own warning. It reads space-separated entries and skips `bridge-pvid` and implicit defaults.
+why: |
+  Cumulus Linux uses VLAN 1 as the starting default for access and trunk ports. Explicitly carrying it can place user traffic on the same network as management traffic. Review which ports need that connectivity.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, VLAN-aware Bridge Mode"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Ethernet-Bridging-VLANs/VLAN-aware-Bridge-Mode/
 topic: default-vlan
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Ethernet-Bridging-VLANs/VLAN-aware-Bridge-Mode/
+  date: 2026-12-11

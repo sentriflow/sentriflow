@@ -1,1 +1,11 @@
-title: "Console idle timeout must be configured"
+title: "Console idle timeout missing, zero or above 15 minutes"
+checks: |
+  Warns for a global `management console` section with no recognised `idle-timeout`, a value of zero or a value above 15 minutes. The rule reads the leading decimal digits. It warns about an absent section only in a whole configuration identified by a device name or version line.
+why: |
+  A console session can remain available when its operator walks away. An idle timeout limits how long the next person at the terminal can use the existing session.
+sources:
+  - title: "Arista EOS, Session Management Commands"
+    url: https://www.arista.com/en/um-eos/eos-session-management-commands
+checked:
+  against: https://www.arista.com/en/um-eos/eos-session-management-commands
+  date: 2026-12-11

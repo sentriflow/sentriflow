@@ -1,1 +1,11 @@
-title: "Management interface should be in management VRF"
+title: "Management port eth0 outside the mgmt VRF"
+checks: |
+  Warns on each `iface eth0` stanza if the first `vrf` setting is missing, has no argument or names anything other than `mgmt`, ignoring case. The rule does not check `eth1` or test connectivity.
+why: |
+  The management VRF gives administrative traffic its own routing table. Check the VRF assignment before relying on separate routes for out-of-band access.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Management VRF"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/VRFs/Management-VRF/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/VRFs/Management-VRF/
+  date: 2026-12-11

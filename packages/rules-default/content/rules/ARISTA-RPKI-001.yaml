@@ -1,2 +1,14 @@
-title: "RPKI should be configured for origin validation"
+title: "Public eBGP peers without an RPKI cache or origin validation"
+checks: |
+  Checks a BGP process when a resolved neighbour has a `remote-as` the rule classifies as public and its text differs from the AS on `router bgp`. Both decimal and dotted forms are recognised. The comparison ignores `local-as` overrides and can treat two spellings of the same AS as different.
+
+  No direct `rpki cache` prefix gives an informational finding. With a cache present, absence of `rpki origin-validation` gives a warning. The rule does not test the cache or evaluate route policy.
+why: |
+  Origin validation compares the prefix and origin AS in a route announcement with authorised combinations. An operator can use that result in routing policy. It says nothing about the rest of the AS path.
+sources:
+  - title: "RFC 6811, BGP Prefix Origin Validation"
+    url: https://www.rfc-editor.org/rfc/rfc6811
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc6811
+  date: 2026-12-11
 topic: rpki-origin-validation
