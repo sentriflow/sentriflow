@@ -5,7 +5,14 @@ checks: |
   Interfaces without such a description are not judged, whatever their address; the result is a pass whose message says "Not judged" and lists these words.
 
   LLDP (Link Layer Discovery Protocol) is on globally by default, and turning it on in the system view turns it on for every interface (Huawei's V200R024C10 Ethernet Switching guide for the S5700 and S6700, pp. 406-407). That guide documents `lldp enable` in the system view and in the interface view. Neither it nor Huawei's Security Hardening Guide for S series switches (Issue 24), nor the other V200R024C10 guides for the S5700 and S6700 (Basic Configuration, IP Service and the Web-based Configuration Guide), documents `undo lldp enable`, `lldp disable` or `lldp admin-status disable`, or gives a reason to turn LLDP off on an external interface.
+why: |
+  An LLDP advertisement identifies the sending device and port to a directly connected neighbour. It can also include a system name or management address. On a provider-facing link, check which of those details the neighbour needs.
 sources:
   - title: "Huawei S5700 and S6700 Configuration Guide - Ethernet Switching (V200R024C10): advertising voice VLAN information to an IP phone, pp. 406-407"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100459445
+  - title: "Huawei, What Is LLDP?, LLDP packet fields"
+    url: https://info.support.huawei.com/info-finder/encyclopedia/en/LLDP.html
+checked:
+  against: https://info.support.huawei.com/info-finder/encyclopedia/en/LLDP.html
+  date: 2026-12-11
 topic: neighbor-discovery
