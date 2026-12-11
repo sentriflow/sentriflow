@@ -6,7 +6,7 @@ checks: |
 
   With no warnings, the block receives an informational pass that lists any remote accounts. An empty block also passes. An absent block produces no result. The rule cannot confirm whether a remote server requires a second factor.
 why: |
-  A stolen administrator password can give someone control of the firewall. Requiring a second factor makes the password alone insufficient to sign in.
+  A stolen administrator password can give someone control of the firewall. A second factor prevents access with the password alone.
 sources:
   - title: "FortiOS 7.6.0 CLI reference for config system admin"
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/390485493/config-system-admin
