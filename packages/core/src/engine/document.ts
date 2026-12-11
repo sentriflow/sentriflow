@@ -14,6 +14,7 @@ import { isEosLeaf } from '../parser/vendors/arista-eos';
 import { sanitizeText } from '../parser/Sanitizer';
 import { isValidIPv4, isValidSubnet } from '../ip/extractor';
 import { iosPeerEnd, iosRequired, redundancyCommands } from '../parser/iosBoundary';
+import { eosRouterGlobals } from '../parser/eosRouter';
 import { wlcContract, wlcProfiles } from '../parser/wlcBoundary';
 import { vrpNxRequired, vrpSslEnd, vrpSslPolicy } from '../parser/vrpNxBoundary';
 import { vrpIndentedGlobals } from '../parser/vrpIndent';
@@ -215,6 +216,7 @@ const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SAN
   const confirmed = new Set<ConfigNode>();
   const table = doc.lineTable();
   if (!table || !doc.vendor) return confirmed;
+  if (doc.vendor.id === 'arista-eos') eosRouterGlobals(doc, table, confirmed);
   if (doc.vendor.id === 'aruba-wlc') wlcProfiles(doc, table, confirmed);
   if (doc.vendor.id === 'huawei-vrp') vrpIndentedGlobals(doc, table, confirmed);
   if (doc.vendor.id === 'fortinet-fortigate') {

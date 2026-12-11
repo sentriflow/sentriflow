@@ -79,3 +79,16 @@ test.each([
   const stale = ConfigDocument.from({ roots: [...doc.roots], vendor: doc.vendor, text: text.replace(body, 'other') });
   expect(stale.hasGlobalBoundary(stale.topLevel().at(-1)!)).toBe(false);
 });
+
+test.each(['', '   '])('VRRP shutdown state with indent "%s" remains uncertain along with the end marker', indent => {
+  const text = prefix + [
+    'vrrp 1', indent + 'ip address 192.0.2.1', indent + 'vlan 42', indent + 'no shutdown', '!', 'end',
+  ].join('\n');
+  const doc = parsedDocument(vendor, text);
+  const tail = doc.topLevel().slice(-2);
+  expect(tail.map(node => node.id)).toEqual(['no shutdown', 'end']);
+  for (const node of tail) {
+    expect(doc.uncertainTopLevel(node)).toBe(true);
+    expect(doc.hasGlobalBoundary(node)).toBe(false);
+  }
+});

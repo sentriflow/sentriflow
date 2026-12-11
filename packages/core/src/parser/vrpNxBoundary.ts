@@ -33,7 +33,10 @@ export function vrpNxRequired(vendor: string, id: string): Pick<RegExp, 'test'> 
     return /^boot (?:nxos|kickstart|system) bootflash:\/(?:\/sup-[12]\/)?[a-z0-9][a-z0-9_.-]*\.bin$/i;
   }
   if (/^vrf context [a-z0-9][a-z0-9_.-]*$/i.test(id)) {
-    return /^hardware access-list tcam region (?:arp-ether|copp|racl) (?:256|512|1024|2048|4096)(?: double-wide)?$/i;
+    const hardware = /^hardware access-list tcam region (?:arp-ether|copp|racl) (?:256|512|1024|2048|4096)(?: double-wide)?$/i;
+    if (!/^vrf context management$/i.test(id)) return hardware;
+    const management = /^(?:logging level sysmgr [0-7]|nxapi ssl (?:ciphers weak|protocols TLSv1))$/i;
+    return { test: value => hardware.test(value) || management.test(value) };
   }
   return undefined;
 }
