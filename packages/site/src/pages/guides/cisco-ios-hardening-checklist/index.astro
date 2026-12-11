@@ -1,0 +1,85 @@
+---
+import GuideLayout from '../../../layouts/GuideLayout.astro';
+import AnnotatedConfig from '../../../components/AnnotatedConfig.astro';
+import TierTag from '../../../components/TierTag.astro';
+import { getSiteData, getVendor, ruleHref } from '../../../lib/data';
+import { links } from '../../../lib/site';
+
+const { rules } = getSiteData();
+const vendor = getVendor('cisco-ios');
+function checked(anchor: string, title: string, id: string, why: string) {
+  const rule = rules.find((r) => r.id === id);
+  if (!rule?.indexable || rule.examples?.vendor !== 'cisco-ios') throw new Error('Missing Cisco guide example for ' + id);
+  return { anchor, title, why, id, text: rule.examples.pass.text };
+}
+const manual = (anchor: string, title: string, text: string, why: string) => ({ anchor, title, why, text, id: undefined });
+
+const areas = [
+  { id: '1-password-and-authentication-security', title: 'Passwords and authentication', items: [
+    checked('11-never-use-plaintext-passwords', 'Review stored line passwords', 'NET-SEC-001', 'Cleartext and type 7 passwords expose credentials to anyone who can read a backup. Protect the encryption key separately when using type 6.'),
+    checked('12-use-strong-enable-secret', 'Use an enable secret', 'NET-AAA-003', 'Replace the legacy enable password and choose a supported hash. The rule distinguishes the commands but does not measure the strength of your secret.'),
+    manual('13-configure-aaa-authentication', 'Test central login and recovery', 'aaa new-model\naaa authentication login default group tacacs+ local', 'Central login gives each administrator an identity. Before changing a method list, test server access and the local recovery path from a separate console.'),
+  ] },
+  { id: '2-ssh-and-remote-access-hardening', title: 'SSH and remote access', items: [
+    checked('21-enforce-ssh-version-2', 'Require SSH version 2', 'CISCO-MGMT-004', 'An explicit version removes ambiguity about older protocols. Confirm the device has working host keys before switching access methods.'),
+    checked('22-restrict-vty-line-access', 'Restrict the management sources', 'JSON-CISCO-005', 'An inbound access class limits who can attempt a connection. Define MGMT first and inspect its entries separately. This check only looks for the access class.'),
+    checked('23-disable-telnet-everywhere', 'Remove Telnet from VTY lines', 'NET-MGMT-001', 'Telnet exposes session contents in transit. Check every VTY range and confirm a second SSH session works before closing the first.'),
+  ] },
+  { id: '3-snmp-security', title: 'SNMP security', items: [
+    checked('31-never-use-default-community-strings', 'Replace default community strings', 'NET-SNMP-002', 'Where older systems still require a community, remove public and private. Check read permissions and source restrictions separately.'),
+    checked('snmpv3', 'Use authentication and privacy for SNMPv3', 'CISCO-SNMP-003', 'Authentication verifies the sender and privacy protects the data in transit. Update the collector at the same time and retire old community access after testing.'),
+  ] },
+  { id: '4-network-segmentation-and-layer-2-security', title: 'Switch ports and VLANs', items: [
+    checked('41-disable-dtp-on-all-trunk-ports', 'Turn off trunk negotiation', 'JSON-CISCO-004', 'For a fixed trunk, configure both ends deliberately so that the far end does not depend on negotiation.'),
+    checked('allowed-vlans', 'Limit the VLANs on a trunk', 'NET-TRUNK-003', 'An explicit list limits how far traffic travels. Compare it with the services that need to cross this link.'),
+    checked('42-explicitly-configure-access-ports', 'Set the mode on an access port', 'NET-ACCESS-001', 'A static access port gives an endpoint one intended VLAN. Check the VLAN against the port inventory.'),
+    checked('portfast', 'Review PortFast on access ports', 'NET-ACCESS-005', 'Confirm each affected port connects to an endpoint before changing a global default. Check BPDU guard separately.'),
+    manual('43-secure-unused-ports', 'Close unused ports', 'interface GigabitEthernet0/10\n switchport mode access\n switchport access vlan 999\n shutdown', 'Confirm the port is unused and the parking VLAN is isolated before applying this example. A saved configuration cannot establish what is physically connected.'),
+  ] },
+  { id: '5-logging-and-monitoring', title: 'Logging and monitoring', items: [
+    manual('51-configure-adequate-logging-buffer', 'Size the local log buffer', 'logging buffered 131072 informational', 'Measure how much history survives an incident at the actual event rate. The example size is a starting point for testing.'),
+    manual('52-enable-remote-syslog', 'Verify remote log delivery', 'logging host 192.0.2.20\nlogging source-interface Loopback0', 'Off-device logs survive a restart. Generate a test event and check the timestamp and sender at the collector.'),
+  ] },
+  { id: '6-service-hardening', title: 'Management services', items: [
+    checked('61-disable-unnecessary-services', 'Disable unused web management', 'NET-MGMT-005', 'If administrators and automation use other access methods, shutting down the web servers removes two listening services. Check for API dependencies first.'),
+    checked('62-configure-a-login-banner', 'Keep device details out of the login banner', 'CISCO-MGMT-008', 'Use an approved notice without giving unauthenticated visitors the software version or platform name.'),
+  ] },
+  { id: '7-interface-documentation', title: 'Interface documentation', items: [
+    checked('71-add-descriptions-to-all-interfaces', 'Describe each interface', 'NET-DOC-001', 'A clear destination helps the next operator identify the link before changing it. Compare the description with current cabling records.'),
+  ] },
+  { id: '8-routing-protocol-security', title: 'Routing protocols', items: [
+    checked('81-authenticate-routing-protocols', 'Check OSPF authentication', 'CISCO-CTRL-002', 'Check both interface and area settings. This example illustrates the legacy message-digest syntax the rule recognises. Choose an approved algorithm supported by both peers and verify the adjacency after rotation.'),
+    checked('bgp-authentication', 'Authenticate BGP sessions', 'CISCO-BGP-002', 'Coordinate authentication with the peer before changing either side. The rule checks for a configured method. Keep key material out of source control and review its storage separately.'),
+  ] },
+];
+const sections = [...areas, { id: 'quick-reference-checklist', title: 'Quick reference' },
+  { id: 'automate-your-cisco-ios-audits', title: 'Automate the review' }];
+---
+<GuideLayout guide="cisco" sections={sections} command="sentriflow -v cisco-ios -f human router.cfg">
+  <span slot="applies"><a href="/vendors/cisco-ios/">{vendor.name}</a> <TierTag tier={vendor.tier} /></span>
+  <p>Start with a saved configuration and a recovery plan. Each synthetic excerpt clears only the named finding. Replace all example credentials and addresses, check support on your release and test changes away from production.</p>
+  {areas.map((area) => (
+    <>
+      <h2 id={area.id}>{area.title}</h2>
+      {area.items.map((item) => (
+        <section class="recommendation">
+          <h3 id={item.anchor}>{item.title}</h3>
+          <p>{item.why}</p>
+          <AnnotatedConfig name="router.cfg" lines={item.text.trimEnd().split(/\r?\n/)} lineNumbers={false} ariaLabel={item.title} />
+          <p class="small">{item.id ? <>Checked by <a class="mono" href={ruleHref(item.id)}>{item.id}</a></> : <strong>Not checked by SentriFlow</strong>}</p>
+        </section>
+      ))}
+    </>
+  ))}
+  <h2 id="quick-reference-checklist">Quick reference</h2>
+  <p>Record the outcome of these manual checks alongside the scan report.</p>
+  <ul>{areas.map((area) => area.items.filter((item) => !item.id).map((item) => <li><a href={'#' + area.id}>{item.title}</a></li>))}</ul>
+  <h2 id="automate-your-cisco-ios-audits">Automate the review</h2>
+  <p id="install-sentriflow"><a href="/play/?sample=cisco-ios-edge">Try the sample router</a> or <a class="ext" href={links.docsInstall}>install the CLI</a>.</p>
+  <p id="validate-a-single-configuration">Run the command below on the saved file. Open each rule to compare the finding with its scope.</p>
+  <p id="scan-your-entire-config-repository">For a directory of configurations, run <code>sentriflow -D ./configs -R</code>. <a id="integrate-with-cicd" href="/ci/">Check each proposed change in CI</a>.</p>
+  <Fragment slot="sources">
+    <li><a class="ext" href="https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html">Cisco Guide to Harden Cisco IOS Devices</a></li>
+    <li><a class="ext" href="https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/vlan/vlan-configuration-guide.pdf">Catalyst 9000 VLAN configuration guide (PDF)</a></li>
+  </Fragment>
+</GuideLayout>
