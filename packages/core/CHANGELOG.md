@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Group a final flat `shutdown` or `no shutdown` with the adjacent EOS interface and bare `ntp serve`. Recognise `no ip routing` and `undo stelnet server enable` in supported global command sequences.
 - Keep flat hostnames global after plain Aruba WLC IPv4 NTP servers. Recognise mixed global device names and `ip routing` on IOS and EOS or `stelnet server enable` on VRP after supported one-line commands.
 - Keep flat IOS hostnames at global scope after complete SNMP views and IPv4 prefix-list entries. Preserve masking across edits and filtered copies.
 - Keep one or more flat EOS `hostname` commands after `aaa authentication login default local`, `spanning-tree mode` or `ip virtual-router mac-address` and VRP `sysname` commands after `vlan batch` or `dhcp enable` at global scope, including after edits.

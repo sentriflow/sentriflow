@@ -9,7 +9,10 @@ describe.each([
   ['cisco-ios', 'snmp-server view SAFE iso included', 'hostname leaf', 'ip routing', 'exit'],
   ['arista-eos', 'spanning-tree mode mstp', 'hostname leaf', 'ip routing', 'exit'],
   ['huawei-vrp', 'vlan batch 10 20', 'sysname leaf', 'stelnet server enable', 'quit'],
-])('%s flat global settings', (vendor, header, name, setting, exit) => {
+  ['cisco-ios', 'snmp-server view SAFE iso included', 'hostname leaf', 'no ip routing', 'exit'],
+  ['arista-eos', 'spanning-tree mode mstp', 'hostname leaf', 'no ip routing', 'exit'],
+  ['huawei-vrp', 'vlan batch 10 20', 'sysname leaf', 'undo stelnet server enable', 'quit'],
+])('%s flat global settings after %s with %s and %s', (vendor, header, name, setting, exit) => {
   test('keeps the setting global even without a device name', () => {
     const doc = parsedDocument(vendor, [header, setting].join('\n'));
     expect(doc.topLevel().map((node) => node.id)).toEqual([header, setting]);
@@ -21,6 +24,15 @@ describe.each([
     const doc = parsedDocument(vendor, lines.join('\n'));
     expect(doc.topLevel().map((node) => node.id)).toEqual(lines);
     expect(doc.roots[1]).toMatchObject({ type: 'virtual_root', loc: { startLine: 1, endLine: 2 } });
+  });
+
+  test('preserves the source order of opposite settings around a device name', () => {
+    const opposite = /^(?:no |undo )/.test(setting)
+      ? setting.replace(/^(?:no |undo )/, '')
+      : (vendor === 'huawei-vrp' ? 'undo ' : 'no ') + setting;
+    const lines = [header, setting, name, opposite];
+    const doc = parsedDocument(vendor, lines.join('\n'));
+    expect(doc.topLevel().map((node) => node.id)).toEqual(lines);
   });
 
   test.each([setting + ' extra', ' ' + setting, 'password AAA ' + marker])(

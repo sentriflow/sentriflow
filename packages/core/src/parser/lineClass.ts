@@ -13,8 +13,8 @@ import type { VendorSchema } from './VendorSchema';
 export function isFlatGlobal(id: string, vendor: VendorSchema | undefined, mode: 'place' | 'recover'): boolean {
   const platform = vendor?.id;
   const iosOrEos = !platform || platform === 'cisco-ios' || platform === 'arista-eos';
-  if (iosOrEos && /^ip routing$/i.test(id)) return true;
-  if ((!platform || platform === 'huawei-vrp') && /^stelnet server enable$/i.test(id)) return true;
+  if (iosOrEos && /^(?:no )?ip routing$/i.test(id)) return true;
+  if ((!platform || platform === 'huawei-vrp') && /^(?:undo )?stelnet server enable$/i.test(id)) return true;
   const name = ((iosOrEos || platform === 'aruba-wlc') && /^hostname /i.test(id)) ||
     ((!platform || platform === 'huawei-vrp') && /^sysname /i.test(id));
   return name && (mode === 'recover' || /^\S+ [a-z0-9][a-z0-9_.-]*$/i.test(id));

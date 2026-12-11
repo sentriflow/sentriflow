@@ -69,6 +69,49 @@ describe('Arista NTP settings', () => {
     }
   });
 
+  test.each(['shutdown', 'NO\tSHUTDOWN'])('a final flat %s and bare serving command share their interface', (state) => {
+    const text = ['interface Vlan25', 'ntp serve', state, '!'].join('\r\n');
+    const doc = parsedDocument(eos, text);
+    const [port, serve, command] = doc.statements();
+    if (!port || !serve || !command) throw new Error('missing interface commands');
+    expect(doc.topLevel()).toEqual([port]);
+    expect(port.children).toEqual([serve, command]);
+    expect(serve).toMatchObject({ type: 'command', placedBy: 'schema', children: [] });
+    expect(serve.blockDepth).toBeUndefined();
+    expect(doc.parentOf(command)).toBe(port);
+    expect(doc.lineTable()?.statementAt(2)).toBe(command);
+  });
+
+  test('a gap, indentation, profile or later section keeps the serving header', () => {
+    for (const tail of [
+      ['ntp serve', '!', 'shutdown'], ['ntp serve', '  shutdown'], [profile, 'shutdown'],
+      ['ntp serve', 'shutdown extra'], ['ntp serve', 'shutdown', 'interface Vlan26'],
+    ]) {
+      const doc = parsedDocument(eos, ['interface Vlan25', ...tail].join('\n'));
+      expect(doc.byFirstWord('ntp')[0]?.type).toBe('section');
+    }
+  });
+
+  test.each(['', '  '])('a clipped serving header retains a password after shutdown (indent %j)', (indent) => {
+    const lines = ['interface Vlan25', 'ntp serve', 'shutdown', indent + 'password AAA ' + marker];
+    const original = parsedDocument(eos, lines.join('\n'));
+    const roots = structuredClone(original.roots.filter((node) => node.id === 'ntp serve'));
+    const copy = ConfigDocument.from({ roots, vendor, startLine: 1, text: lines.slice(1).join('\n') });
+    expect(copy.firstStatement()?.children[0]?.id).toBe('shutdown');
+    expect(SecretIndex.of(copy).maskedLine(3)).toBe(indent + 'password **** ****');
+  });
+
+  test('edits to the last interface state agree with a full parse', () => {
+    const parser = new IncrementalParser({ vendor });
+    const lines = ['router bgp 64512', 'interface Vlan25', 'ntp serve', 'shutdown'];
+    const edits = [lines, [...lines, 'interface Vlan26'], lines, lines.with(3, 'no shutdown'),
+      lines.with(3, '  shutdown'), lines, [...lines, 'password AAA ' + marker], lines, lines.with(2, profile)];
+    for (const [index, edit] of edits.entries()) {
+      const text = edit.join('\n');
+      expect(parser.parseDocument('example', text, index + 1).roots).toEqual(parsedDocument(eos, text).roots);
+    }
+  });
+
   test('a flat serving header keeps its group when it has children or no adjacent interface', () => {
     for (const gap of [[], ['!'], ['exit'], ['shutdown'], ['description example-port'], ['  shutdown']]) {
       const text = ['interface Vlan25', ...gap, 'ntp serve', 'ip ospf authentication-key ' + marker].join('\n');
