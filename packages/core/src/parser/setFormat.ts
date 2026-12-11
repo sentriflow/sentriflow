@@ -35,6 +35,7 @@ import type {
   SetKeywordRule,
 } from './VendorSchema';
 import { MAX_NESTING_DEPTH } from '../constants';
+import { scanParameters } from './lexLine';
 
 /**
  * A statement rebuilt from set commands, as it would appear in the brace display.
@@ -47,6 +48,10 @@ export interface SetFormatStatement {
   /** Index (0-based, relative to the parsed text) of the set line that introduced it. */
   lineIndex: number;
   children: SetFormatStatement[];
+  /** Junos list members may come from different set commands. */
+  memberLines?: number[];
+  /** An implicit set prefix left behind by deactivating its last value. */
+  emptiedValue?: boolean;
 }
 
 /**
@@ -77,7 +82,7 @@ const SET_COMMAND = /^set\s+[^\s{};]/i;
 const OTHER_OPERATION =
   /^(delete|deactivate|activate|annotate|protect|unprotect|insert|rename|copy|replace|edit|top|up|exit|commit)(\s|$)/i;
 
-/** Operations applied to the rebuilt hierarchy (see SetHierarchyBuilder.apply). */
+/** Operations applied to the rebuilt hierarchy (see applyCommand). */
 const APPLIED_OPERATIONS = new Set(['delete', 'deactivate', 'activate']);
 
 const DEFAULT_HINTS: SetFormatHints = {
@@ -295,6 +300,8 @@ interface TrieNode {
   inactive?: boolean;
   /** Had children, all of them deactivated: displayed as an empty block. */
   emptied?: boolean;
+  /** A Junos list split into individual members for set operations. */
+  splitList?: boolean;
 }
 
 function newTrieNode(lineIndex: number): TrieNode {
@@ -337,24 +344,22 @@ class SetHierarchyBuilder {
     const root = newTrieNode(lines[0]?.lineIndex ?? 0);
     const singleQuotes = this.#hints.singleQuoteStrings ?? false;
     const unapplied: number[] = [];
+    const junos = this.#vendor.id === 'juniper-junos';
+    const memberPaths = junos ? operatedLists(lines) : undefined;
 
     for (const line of lines) {
       const tokens = tokenizeSetCommand(line.text, singleQuotes);
       const operation = (tokens.shift() ?? '').toLowerCase();
-      if (operation !== 'set') {
-        if (!applyOperation(root, operation, tokens)) unapplied.push(line.lineIndex);
-        continue;
-      }
-      let node = root;
-      for (const token of tokens) {
-        let child = node.children.get(token);
-        if (!child) {
-          child = newTrieNode(line.lineIndex);
-          node.children.set(token, child);
+      const last = tokens.at(-1);
+      if (memberPaths?.size && last && isBracketList(last) && memberPaths.has(listKey(tokens))) {
+        const inner = last.slice(1, -1);
+        let applied = true;
+        for (const word of scanParameters(inner)) {
+          tokens[tokens.length - 1] = inner.slice(word.start, word.end);
+          if (!applyCommand(root, operation, tokens, line.lineIndex, junos, true)) applied = false;
         }
-        node = child;
-      }
-      node.explicit = true;
+        if (!applied) unapplied.push(line.lineIndex);
+      } else if (!applyCommand(root, operation, tokens, line.lineIndex, junos)) unapplied.push(line.lineIndex);
     }
 
     return { statements: this.#renderChildren(activeTrie(root), '', 0), unapplied };
@@ -384,7 +389,7 @@ class SetHierarchyBuilder {
       return [this.#statement(kw, !this.#isPlainValue(parentKw, kw, node), node, [])];
     }
 
-    const rule = this.#resolveRule(parentKw, kw, depth);
+    const rule: ResolvedRule = node.splitList ? { kind: 'list', args: 0 } : this.#resolveRule(parentKw, kw, depth);
 
     switch (rule.kind) {
       case 'tag':
@@ -430,7 +435,11 @@ class SetHierarchyBuilder {
           );
           const last = lastChild(node);
           const text = values.length === 1 ? `${kw} ${values[0]}` : `${kw} [ ${values.join(' ')} ]`;
-          return [this.#statement(text, false, last ?? node, [])];
+          const statement = this.#statement(text, false, last ?? node, []);
+          if (this.#vendor.id === 'juniper-junos') {
+            statement.memberLines = Array.from(node.children.values(), (entry) => entry.lineIndex);
+          }
+          return [statement];
         }
         return this.#renderAuto(kw, node, depth);
       }
@@ -539,7 +548,9 @@ class SetHierarchyBuilder {
     node: TrieNode,
     children: SetFormatStatement[]
   ): SetFormatStatement {
-    return { text, block, lineIndex: node.lineIndex, children };
+    const statement: SetFormatStatement = { text, block, lineIndex: node.lineIndex, children };
+    if (this.#vendor.id === 'juniper-junos' && node.emptied && !node.explicit) statement.emptiedValue = true;
+    return statement;
   }
 
   /**
@@ -624,21 +635,60 @@ class SetHierarchyBuilder {
   }
 }
 
-/**
- * Applies a `delete`, `deactivate` or `activate` line (keyword removed) to the
- * trie. Returns false when the line cannot be applied: another operation, no
- * path, or a path that is not configured.
- */
-function applyOperation(root: TrieNode, operation: string, path: readonly string[]): boolean {
-  if (!APPLIED_OPERATIONS.has(operation) || path.length === 0) return false;
+function junosListMember(path: readonly string[], index: number): boolean {
+  const keyword = path[index - 1];
+  return keyword === 'apply-groups' || keyword === 'apply-groups-except' ||
+    (keyword === 'authentication-order' && path[index - 2] === 'system') ||
+    (keyword === 'interface' && path[index - 2] === 'snmp');
+}
 
+// Index only the Junos lists targeted by an operation on a member. Split
+// those lists on insertion, so even failed operations are direct trie lookups.
+function operatedLists(lines: readonly SetSourceLine[]): Set<string> {
+  const paths = new Set<string>();
+  for (const line of lines) {
+    if (!/^(?:delete|deactivate|activate)\s/i.test(line.text)) continue;
+    const tokens = tokenizeSetCommand(line.text);
+    if (junosListMember(tokens, tokens.length - 1)) paths.add(listKey(tokens.slice(1)));
+  }
+  return paths;
+}
+
+function listKey(tokens: readonly string[]): string {
+  const path = tokens.slice(0, -1);
+  if (path[0] === 'groups' && path[1]) path[1] = path[1].replace(/^"(.*)"$/, '$1');
+  return JSON.stringify(path);
+}
+
+function applyCommand(
+  root: TrieNode, operation: string, path: string[], lineIndex: number, junos: boolean, splitList = false
+): boolean {
+  const set = operation === 'set';
+  if (!set && (!APPLIED_OPERATIONS.has(operation) || path.length === 0)) return false;
   const ancestors: TrieNode[] = [root];
   let node = root;
-  for (const token of path) {
-    const child = node.children.get(token);
-    if (!child) return false;
-    ancestors.push(child);
+  for (let i = 0; i < path.length; i++) {
+    let token = path[i];
+    if (token === undefined) return false;
+    // Preserve the spelling first configured, including its quotes. Match
+    // operations against the same group or list member as the resolver.
+    if (junos && (path[i - 1] === 'groups' || junosListMember(path, i)) && !node.children.has(token)) {
+      const other = token.startsWith('"') && token.endsWith('"') ? token.slice(1, -1) : '"' + token + '"';
+      if (node.children.has(other)) path[i] = token = other;
+    }
+    let child = node.children.get(token);
+    if (!child) {
+      if (!set) return false;
+      child = newTrieNode(lineIndex);
+      node.children.set(token, child);
+    }
+    if (splitList && i === path.length - 1) node.splitList = true;
+    if (!set) ancestors.push(child);
     node = child;
+  }
+  if (set) {
+    node.explicit = true;
+    return true;
   }
 
   if (operation === 'deactivate') {

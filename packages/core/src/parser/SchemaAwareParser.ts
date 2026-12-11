@@ -25,6 +25,7 @@ import {
 } from './setFormat';
 import { buildXmlStatements, looksLikeXml, parseXml, type XmlBodyCapture, type XmlTextCapture } from './xmlFormat';
 import { buildFlatPathHierarchy } from './flatPathFormat';
+import { rememberEmptyJunosValue, rememberJunosMembers } from './junosMembers';
 import { BlockStarterIndex } from './blockDispatch';
 import { LineSearch } from './lineSearch';
 import { readFreeTextBlock, type FreeTextBlock } from './freeText';
@@ -41,7 +42,7 @@ import {
   isFullPathLine,
   opensBraceDisplayBlock,
 } from './lineClass';
-import { rememberXmlPasswordBodySource, type XmlPasswordBodyRange } from '../engine/document';
+import { ConfigDocument, rememberXmlPasswordBodySource, type XmlPasswordBodyRange } from '../engine/document';
 
 /**
  * Options for the SchemaAwareParser.
@@ -336,6 +337,10 @@ export class SchemaAwareParser {
       });
     }
 
+    // An empty Junos export has no node on which to preserve its vendor.
+    if (this.vendor.id === 'juniper-junos') {
+      ConfigDocument.from({ roots: nodes, vendor: this.vendor, inputFormat: this.inputFormat, startLine: this.options.startLine });
+    }
     return nodes;
   }
 
@@ -588,6 +593,8 @@ export class SchemaAwareParser {
       isSection ? 'section' : 'command',
       blockStarterDepth >= 0 ? blockStarterDepth : depth
     );
+    if (statement.memberLines) rememberJunosMembers(node, statement.memberLines, lines, this.options.startLine);
+    if (statement.emptiedValue) rememberEmptyJunosValue(node);
     const lastIndex =
       statement.lastLineIndex ?? (source === 'set' && text.includes('\n') ? this.setValueEnds.get(statement.lineIndex) : undefined);
     if (lastIndex !== undefined && lastIndex > statement.lineIndex) node.lastLine = this.options.startLine + lastIndex;

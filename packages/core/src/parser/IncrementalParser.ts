@@ -293,6 +293,10 @@ export class IncrementalParser {
       vendorId: resolvedVendor.id,
     };
 
+    // A partial reparse assembles a new root array outside SchemaAwareParser.
+    if (resolvedVendor.id === 'juniper-junos') {
+      ConfigDocument.from({ roots: update.ast, vendor: resolvedVendor, inputFormat: cached.inputFormat, startLine: 0 });
+    }
     return update.ast;
   }
 
