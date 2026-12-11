@@ -23,3 +23,17 @@ test('reject ambiguous release IDs, bad dates, missing notes and an empty feed',
     expect(() => parseChangelog(invalid)).toThrow(/CHANGELOG/);
   }
 });
+
+test('flag-off release notes keep historical wording and formatting without live framework links', () => {
+  const source = [
+    '## [1.0.0] - 2026-01-01',
+    'See [**Related controls**](/frameworks/nist-csf/), [PCI](../frameworks/pci-dss/),',
+    '[index](https://www.sentriflow.com.au/frameworks/), and [example](https://example.org/frameworks/).',
+    'Historical path: `/frameworks/`',
+  ].join('\n');
+  const html = parseChangelog(source, false)[0]?.html;
+  expect(html).toContain('See <strong>Related controls</strong>, PCI,');
+  expect(html).toContain('index, and <a href="https://example.org/frameworks/">example</a>');
+  expect(html).toContain('<code>/frameworks/</code>');
+  expect(parseChangelog(source, true)[0]?.html).toContain('href="/frameworks/nist-csf/"');
+});
