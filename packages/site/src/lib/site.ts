@@ -16,7 +16,6 @@ export const links = {
   docsVscode: `${DOCS}/vscode/installation/`,
   docsSuppressions: `${DOCS}/cli/suppressions/`,
   docsAuthoring: `${DOCS}/authoring/typescript-rules/`,
-  docsHardening: `${DOCS}/guides/cisco-ios-hardening-checklist/`,
   // Short redirects (public/_redirects), so a changed target never needs a copy change.
   github: '/github',
   discord: '/discord',
@@ -27,6 +26,7 @@ export const links = {
   changelogFeed: '/changelog/rss.xml',
   changelogSource: `${REPO}/blob/main/CHANGELOG.md`,
   contributing: `${REPO}/blob/main/CONTRIBUTING.md`,
+  editExamples: `${REPO}/edit/main/packages/rules-default/examples/index.ts`,
   finishRulePage: `${REPO}/blob/main/CONTRIBUTING.md#finishing-a-rule-page`,
   codeOfConduct: `${REPO}/blob/main/CODE_OF_CONDUCT.md`,
   licence: `${REPO}/blob/main/LICENSE`,

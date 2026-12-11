@@ -139,7 +139,9 @@ const tested = corpus ? `tested on ${countOf(corpus.deviceFiles, 'public device 
     <section aria-labelledby="guides">
       <h2 id="guides">Guides and related</h2>
       <ul>
-        {vendor.guides.map((g) => <li><a class="ext" href={g.url}>{g.title}</a></li>)}
+        {vendor.guides.map((g) => <li>{g.url === links.docs + 'guides/cisco-ios-hardening-checklist/'
+          ? <a href="/guides/cisco-ios-hardening-checklist/">Cisco IOS hardening checklist</a>
+          : <a class="ext" href={g.url}>{g.title}</a>}</li>)}
         {topics.map((topic) => <li><a href={`/topics/${topic.slug}/`}>{topic.label} across platforms</a></li>)}
       </ul>
     </section>
