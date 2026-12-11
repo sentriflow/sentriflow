@@ -1,2 +1,12 @@
 title: "Login banner should be configured"
 topic: login-banner
+checks: |
+  Reports an informational finding on `deviceconfig` when `system` exists without a `login-banner` command. It skips Panorama templates and template stacks. A missing `system` section gives no finding. The rule does not evaluate the text or require acknowledgement.
+why: |
+  PAN-OS can display a notice before an administrator signs in. Requiring the administrator to acknowledge the notice is a separate choice. Check both settings if your organisation requires explicit acknowledgement.
+sources:
+  - title: "Palo Alto Networks, Configure Banners, Message of the Day, and Logos"
+    url: https://docs.paloaltonetworks.com/ngfw/administration/firewall-administration/launch-the-web-interface/configure-banners-message-of-the-day-and-logos/configure-banners-message-of-the-day-and-logos-pan-os
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/administration/firewall-administration/launch-the-web-interface/configure-banners-message-of-the-day-and-logos/configure-banners-message-of-the-day-and-logos-pan-os
+  date: 2026-12-11

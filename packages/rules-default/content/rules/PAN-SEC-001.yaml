@@ -1,1 +1,11 @@
 title: "Security rules should have logging enabled"
+checks: |
+  Warns at each enabled rule under `rulebase security rules` when session-end logging is explicitly disabled. The check treats a missing `log-end` as enabled. Enabling `log-start` alone does not clear an explicit `log-end no`. It does not inspect log forwarding.
+why: |
+  A session can change application classification as traffic flows. The closing record identifies the final application and policy, which can differ from what the firewall saw at the beginning.
+sources:
+  - title: "Palo Alto Networks, Session Logging Considerations"
+    url: https://docs.paloaltonetworks.com/network-security/security-policy/administration/security-rules/session-logging-considerations
+checked:
+  against: https://docs.paloaltonetworks.com/network-security/security-policy/administration/security-rules/session-logging-considerations
+  date: 2026-12-11

@@ -1,1 +1,11 @@
 title: "Hostname must be configured"
+checks: |
+  Within each `deviceconfig`, warns on `system` when it has no `hostname` command. If `system` is missing, the warning points to `deviceconfig`. The check skips Panorama templates and template stacks. It does not validate the name or compare it with other devices.
+why: |
+  PAN-OS can include the firewall hostname in the syslog header. A distinct name helps operators trace an event back to the device that sent it.
+sources:
+  - title: "Palo Alto Networks, Configure Syslog Monitoring"
+    url: https://docs.paloaltonetworks.com/ngfw/administration/monitoring/use-syslog-for-monitoring/configure-syslog-monitoring/configure-syslog-monitoring-pan-os
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/administration/monitoring/use-syslog-for-monitoring/configure-syslog-monitoring/configure-syslog-monitoring-pan-os
+  date: 2026-12-11
