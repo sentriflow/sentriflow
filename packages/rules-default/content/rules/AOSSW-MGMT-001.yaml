@@ -1,4 +1,19 @@
-title: "Management VLAN IP address check that never reports a finding"
+title: "Management VLAN without an IPv4 address setting"
 checks: |
-  Reads each `vlan <n>` block on Aruba AOS-Switch and looks for a line starting with `ip address`. Every branch passes: a VLAN with an address passes as having a management address, and a VLAN without one passes too. The rule does not read which VLAN is meant for management, so it never reports a finding.
-knownIssue: "This rule currently never reports a finding: it always passes. A fix is planned."
+  CLI 0.22.1 always passes this rule. The following behavior applies to the repository version.
+
+  Reads the last global `management-vlan` selection on AOS-Switch and looks for the corresponding `vlan <id>` block by number or name. When the same VLAN ID appears in several blocks, the last name and IPv4 settings for that ID carry across blocks. A global `no vlan <id>` deletes that record. A new block for the same ID then starts without the previous name or address. The first remaining block receives an informational finding if there is no `ip address` line with a value or if a later `no ip address` clears the setting. An address obtained through `ip address dhcp-bootp` counts. The rule does not validate the value or check for a DHCP lease.
+
+  A missing selection, a final `no management-vlan` or a selection without a matching VLAN block gives no result. The check concerns IPv4 only. A network managed over IPv6 can intentionally omit this setting.
+why: |
+  HPE describes the management VLAN as an isolated path to the switch. Only member ports can carry management traffic to it. If administrators use IPv4 on that path, an address on a different VLAN cannot take the place of one on the selected VLAN.
+sources:
+  - title: "AOS-S 16.11 Advanced Traffic Management Guide (2930M/F), secure management VLAN"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-S/16.11/ATMG/WC/content/common%20files/the-sec-man-vla.htm
+  - title: "AOS-S 16.10 Advanced Traffic Management Guide (3810M/5400R), management-vlan"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-S/16.10/ATMG/KB/content/kb/man-vla.htm
+  - title: "AOS-S 16.11 Advanced Traffic Management Guide (3810M/5400R), deleting a static VLAN"
+    url: https://arubanetworking.hpe.com/techdocs/AOS-S/16.11/ATMG/KB/content/kb/del-sta-vla.htm
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-S/16.11/ATMG/WC/content/common%20files/the-sec-man-vla.htm
+  date: 2026-12-11
