@@ -1,1 +1,11 @@
-title: "SVIs on an MLAG pair should use VRR for an active-active gateway"
+title: "Addressed VLAN interface without a virtual gateway setting on an MLAG switch"
+checks: |
+  Looks for `clagd-peer-ip` in any `iface` stanza. When present, each interface whose name contains `vlan` followed by digits and that has an `address` line with an argument gets an informational finding unless it has `address-virtual` or `vrrp`. The rule accepts either keyword without checking its arguments.
+why: |
+  With VRR, both switches in an MLAG pair can forward traffic for a shared gateway IP and MAC address. Check which VLANs should offer that gateway and whether the peers agree on its addresses.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Virtual Router Redundancy"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Virtual-Router-Redundancy-VRR/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-2/Virtual-Router-Redundancy-VRR/
+  date: 2026-12-11

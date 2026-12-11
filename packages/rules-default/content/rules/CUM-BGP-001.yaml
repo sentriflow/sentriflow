@@ -1,2 +1,12 @@
-title: "BGP should have router-id configured"
+title: "BGP process without an explicit router ID"
+checks: |
+  Warns on a `router bgp` section without a direct `bgp router-id` line followed by an argument. The rule does not validate the address or check for duplicate IDs. With no BGP section it gives no finding.
+why: |
+  FRR can select a router ID from a loopback or another interface address. An explicit ID makes the choice predictable when addresses change.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Basic BGP Configuration"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Border-Gateway-Protocol-BGP/Basic-BGP-Configuration/
 topic: bgp-router-id
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Border-Gateway-Protocol-BGP/Basic-BGP-Configuration/
+  date: 2026-12-11

@@ -1,1 +1,11 @@
-title: "Uplink interfaces should keep a jumbo MTU"
+title: "Explicit MTU below 9000 or unreadable on a possible uplink"
+checks: |
+  Checks only `iface` names from `swp50` through `swp59` and their breakout ports such as `swp51s1`. It reads the first `mtu` setting. An argument without a leading integer or a value below 9000 gives a warning. An omitted setting or missing argument passes. Port numbering is the rule’s only indication of an uplink.
+why: |
+  Cumulus Linux uses an MTU of 9216 by default with ifupdown2. Encapsulation such as VXLAN needs extra room for headers. Check the largest packet the path must carry before lowering the MTU.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Switch Port Attributes"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Interface-Configuration-and-Management/Switch-Port-Attributes/
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Interface-Configuration-and-Management/Switch-Port-Attributes/
+  date: 2026-12-11

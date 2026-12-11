@@ -1,2 +1,12 @@
-title: "Switch port interfaces should have descriptions"
+title: "Switch port without an interface alias"
+checks: |
+  Warns on each `iface` stanza whose name contains `swp` followed by digits and that has no `alias` line with an argument. The rule checks for the presence of a description without assessing what it says.
+why: |
+  Cumulus Linux exposes the interface alias to SNMP as `ifAlias`. Naming a connected server or circuit can help an operator match a monitoring alert to the right cable.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Interface Configuration and Management"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Interface-Configuration-and-Management/
 topic: interface-description
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-1-and-Switch-Ports/Interface-Configuration-and-Management/
+  date: 2026-12-11

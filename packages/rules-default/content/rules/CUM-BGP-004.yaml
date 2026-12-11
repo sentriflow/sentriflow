@@ -1,2 +1,12 @@
-title: "BGP neighbors should use BFD for fast failure detection"
+title: "BGP neighbours without a BFD setting"
+checks: |
+  Reports one informational finding per neighbour declared with `remote-as` or assigned to a peer group, including interface neighbours. A direct `neighbor <name> bfd` line for the neighbour or its group satisfies the check. The rule recognises group declarations as it reads the section and does not test whether a BFD session is up.
+why: |
+  BFD checks reachability between two devices. When the path fails, it can notify BGP quickly so the router can reconsider routes through that peer.
+sources:
+  - title: "NVIDIA Cumulus Linux 5.19, Bidirectional Forwarding Detection"
+    url: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Bidirectional-Forwarding-Detection-BFD/
 topic: bfd
+checked:
+  against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-519/Layer-3/Bidirectional-Forwarding-Detection-BFD/
+  date: 2026-12-11
