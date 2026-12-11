@@ -483,7 +483,9 @@ export function resolveJunosGroups(doc: ConfigDocument): JunosResolution {
           const reason = path[0]?.words[0] === 'logical-systems' ? 'logical-system' : 'unsupported-path';
           const references = members(node);
           if (!references.length) issue(node.loc.startLine, reason);
-          for (const { member } of references) issue(member.line, reason);
+          for (const { value, member } of references) {
+            if (!excluded.has(value)) issue(member.line, reason);
+          }
           continue;
         }
         for (const item of project(entry, path, excluded)) applied.push(item);

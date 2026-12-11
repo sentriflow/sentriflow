@@ -901,3 +901,39 @@ for (const scope of ['routing-instances', 'system login user abc', 'logical-syst
     expect(r.unresolved).toEqual([{ line: 20, reason }, { line: 21, reason }]);
   });
 }
+
+for (const format of ['set', 'brace'] as const) {
+  test('excluded members at unsupported parents leave only unexcluded application lines / ' + format, () => {
+    const input = format === 'set' ? [
+      'set system apply-groups-except [ A C ]',
+      'set system ntp apply-groups A',
+      'set system ntp apply-groups [ A B ]',
+      'set system ntp apply-groups C',
+      'set system host-name local',
+    ] : [
+      'system { apply-groups-except [ A C ]; ntp {',
+      'apply-groups A;',
+      'apply-groups [ A B ];',
+      'apply-groups C;',
+      '} host-name local; }',
+    ];
+    const r = resolveJunosGroups(parse(input.join('\n'), 20));
+    expect(r.unresolved).toEqual([{ line: 22, reason: 'unsupported-path' }]);
+    expect(paths(r.effective)).toContain('system host-name local');
+  });
+
+  test('fully excluded members at unsupported parents produce no warning / ' + format, () => {
+    const input = format === 'set' ? [
+      'set logical-systems L system apply-groups-except [ A B ]',
+      'set logical-systems L system apply-groups A',
+      'set logical-systems L system apply-groups B',
+    ] : [
+      'logical-systems { L { system { apply-groups-except [ A B ];',
+      'apply-groups A;',
+      'apply-groups B; } } }',
+    ];
+    const r = resolveJunosGroups(parse(input.join('\n'), 20));
+    expect(r.unresolved).toEqual([]);
+    expect(r.advice).toBeUndefined();
+  });
+}
