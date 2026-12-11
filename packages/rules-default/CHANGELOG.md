@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On Arista EOS, ARI-API-002 and ARI-SEC-002 use the final shutdown setting in each management section. ARI-API-001 and ARISTA-MGMT-014 use the last direct listener settings and report the non-local HTTP line.
+
 ### Changed
 
 - Explain 29 Aruba checks with links to HPE command references and configuration guides, including nine checks with known issues.

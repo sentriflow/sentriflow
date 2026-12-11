@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Arista EOS checks follow the last explicit eAPI or SSH shutdown command and the last HTTP and HTTPS listener settings in each section. Findings point to the relevant command.
+
 ### Changed
 
 - Explain 29 Aruba checks with links to HPE command references and configuration guides, including nine checks with known issues.

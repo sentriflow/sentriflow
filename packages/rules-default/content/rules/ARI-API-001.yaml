@@ -1,6 +1,8 @@
 title: "eAPI should use HTTPS, not plain HTTP"
 checks: |
-  Reads each `management api http-commands` section on Arista EOS. A section that serves plain HTTP (`protocol http`, or `protocol http port <n>`) and has no `protocol https` or `transport https` line is an `error`. `protocol http localhost` serves the loopback address only and does not count, and neither does HTTP switched off with `no protocol http`. A section with no `protocol` line passes, and so does one with `protocol https`. The section is judged whether or not it is `shutdown`.
+  Checks direct listener settings in each `management api http-commands` section, independently of shutdown. A non-local `protocol http` listener without an explicit HTTPS listener setting is an error. An omitted HTTPS setting does not prove that EOS disabled HTTPS. ARISTA-MGMT-014 covers HTTP alongside explicit HTTPS.
 
-  HTTP served alongside HTTPS is reported by ARISTA-MGMT-014.
+  In the repository version, the last recognised setting for each listener wins. `no protocol http` and `default protocol http` clear the non-local listener. A `port` number must be 1 to 65535. Local HTTP is independent. The rule counts `protocol https`, `default protocol https` and `transport https` as explicit HTTPS settings. `no protocol https` and `no transport https` clear that evidence. A certificate or SSL profile alone does not enable a listener.
+
+  CLI 0.22.1 lets any `no protocol http` suppress a later HTTP setting. It can still count an earlier `protocol https` after `no protocol https`, or count an HTTPS certificate setting on its own. It reports errors at the section header. The repository version points to the final non-local HTTP command.
 topic: http-management
