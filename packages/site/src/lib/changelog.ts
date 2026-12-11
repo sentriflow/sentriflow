@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import MarkdownIt from 'markdown-it';
+import { FRAMEWORKS_PUBLISHED } from './flags.mjs';
+import { ORIGIN } from './origin';
 import { repoPath } from './repo';
 
 interface Release {
@@ -11,8 +13,24 @@ interface Release {
 // Keep markup in examples inert and avoid embedding third-party assets in the feed.
 const markdown = new MarkdownIt({ html: false }).disable('image');
 
-export function parseChangelog(source: string): Release[] {
+// HTML and RSS share these tokens. Keep a disabled link's formatted label in both.
+export function parseChangelog(source: string, frameworks = FRAMEWORKS_PUBLISHED): Release[] {
   const tokens = markdown.parse(source, {});
+  if (!frameworks) {
+    for (const token of tokens) {
+      let hidden = false;
+      for (const child of token.children ?? []) {
+        if (child.type === 'link_open') {
+          const url = URL.parse(child.attrGet('href') ?? '', ORIGIN + '/changelog/');
+          hidden = url?.origin === ORIGIN && /^\/frameworks(?:\/|$)/.test(url.pathname);
+          child.hidden = hidden;
+        } else if (child.type === 'link_close') {
+          child.hidden = hidden;
+          hidden = false;
+        }
+      }
+    }
+  }
   const headings = tokens.flatMap((token, index) =>
     token.level === 0 && token.type === 'heading_open' && token.tag === 'h2' ? [index] : []
   );
@@ -35,6 +53,6 @@ export function parseChangelog(source: string): Release[] {
   return releases;
 }
 
-export function readChangelog(): Release[] {
-  return parseChangelog(readFileSync(repoPath('CHANGELOG.md'), 'utf8'));
+export function readChangelog(frameworks = FRAMEWORKS_PUBLISHED): Release[] {
+  return parseChangelog(readFileSync(repoPath('CHANGELOG.md'), 'utf8'), frameworks);
 }
