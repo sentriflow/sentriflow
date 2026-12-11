@@ -73,7 +73,13 @@ const jsonLd = [
   copyScript={false}
   current="playground"
 >
-<Playground />
+<Playground>
+  <Fragment slot="intro">
+    <h1>A linter for network device configs.</h1>
+    <p class="home-intro">SentriFlow checks router, switch and firewall configurations for mistakes and risky settings. Each finding shows the line number, explains the problem and suggests a fix.</p>
+    <p class="home-intro">Try the sample below or paste your own config. You can also <a href="#install">run SentriFlow in a terminal, in CI or in VS Code</a>. Open source under Apache-2.0.</p>
+  </Fragment>
+</Playground>
 
 <div class="wrap">
   <details class="disclose raw">

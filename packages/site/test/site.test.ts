@@ -638,7 +638,13 @@ describe('home page', () => {
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/">`);
     const h1s = html.match(/<h1[\s>][\s\S]*?<\/h1>/g) ?? [];
     expect(h1s.length).toBe(1);
-    expect(decode(h1s[0] ?? '').trim()).toBe("Paste a config. See what's wrong with it.");
+    expect(decode(h1s[0] ?? '').trim()).toBe('A linter for network device configs.');
+    const intro = html.slice(0, html.indexOf('id="sample"'));
+    expect(intro).toContain('SentriFlow checks router, switch and firewall configurations');
+    expect(intro).toContain('line number');
+    expect(intro).toContain('href="#install"');
+    expect(intro).toContain('Apache-2.0');
+    expect(html.indexOf('id="sample"')).toBeLessThan(html.indexOf('id="cfg"'));
   });
 
   test('findings list equals the CLI -f json output for the fixture', () => {

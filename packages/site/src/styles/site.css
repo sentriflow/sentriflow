@@ -448,6 +448,7 @@ meter::-moz-meter-bar { background: var(--text); border-radius: 999px; }
 .play-head { padding-block: var(--s5) var(--s4); }
 .play-head h1 { font-size: clamp(1.75rem, 1.4rem + 1.6vw, 2.25rem); letter-spacing: -0.02em; }
 .play-head p { color: var(--muted); margin-top: var(--s2); max-width: 44rem; }
+.play-head .home-intro { max-width: 78ch; }
 .proof { display: flex; gap: var(--s3); align-items: flex-start; border: 1px solid var(--border); border-left: 3px solid var(--pass); border-radius: var(--radius); padding: var(--s3) var(--s4); font-size: 0.9375rem; margin-bottom: var(--s4); }
 .proof svg { color: var(--pass); font-size: 1.125rem; margin-top: 0.2em; }
 .proof details { margin-top: var(--s1); }
