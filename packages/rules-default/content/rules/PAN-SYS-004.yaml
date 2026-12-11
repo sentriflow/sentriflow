@@ -1,2 +1,12 @@
 title: "Management interface access should be restricted"
 topic: management-access-acl
+checks: |
+  Reports an error for a `permitted-ip` entry of `any` or an IPv4 or IPv6 prefix with a zero prefix length, even alongside narrower entries. It also reports an absent or empty list when `deviceconfig` has a `system` section outside a Panorama template or template stack. Explicit open entries are checked inside templates too. The rule does not validate every address or determine which services are reachable.
+why: |
+  The management interface accepts connections from the source addresses on its permitted list. Compare that list with the addresses administrators actually use, including the source address of any jump host.
+sources:
+  - title: "Palo Alto Networks, Device Setup Interfaces"
+    url: https://docs.paloaltonetworks.com/ngfw/help/11-2/device/device-setup-interfaces
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/help/11-2/device/device-setup-interfaces
+  date: 2026-12-11

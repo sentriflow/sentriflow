@@ -1,1 +1,11 @@
 title: "NAT rules should have descriptions"
+checks: |
+  Reports one informational finding at each rule under `rulebase nat rules` that lacks a `description` command. Disabled rules are included. The check looks for the command without evaluating the wording. An absent rule list produces no finding.
+why: |
+  A translation can outlive the service that required it. A description gives the reviewer a reason to keep the rule or a starting point for checking whether it can be retired.
+sources:
+  - title: "Palo Alto Networks, Enforce Policy Rule Description, Tag, and Audit Comment"
+    url: https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/policy/enforce-policy-rule-description-tag-and-audit-comment
+checked:
+  against: https://docs.paloaltonetworks.com/pan-os/11-1/pan-os-admin/policy/enforce-policy-rule-description-tag-and-audit-comment
+  date: 2026-12-11

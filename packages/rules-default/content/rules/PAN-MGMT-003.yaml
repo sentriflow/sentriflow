@@ -1,2 +1,12 @@
 title: "Interface management profiles should not enable insecure services"
 topic: cleartext-management
+checks: |
+  Reports one error per `network profiles interface-management-profile` entry with `http yes`, `telnet yes` or both. It checks the profile definition even if no interface uses it. It does not check the dedicated management port.
+why: |
+  An interface management profile selects which services an interface accepts. Review the assigned interfaces and permitted source addresses before enabling administrative access.
+sources:
+  - title: "Palo Alto Networks, Interface Management Profiles"
+    url: https://docs.paloaltonetworks.com/ngfw/help/11-2/network/network-network-profiles/network-network-profiles-interface-mgmt
+checked:
+  against: https://docs.paloaltonetworks.com/ngfw/help/11-2/network/network-network-profiles/network-network-profiles-interface-mgmt
+  date: 2026-12-11

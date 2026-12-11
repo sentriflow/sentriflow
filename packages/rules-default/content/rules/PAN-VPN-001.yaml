@@ -1,1 +1,13 @@
 title: "IKE crypto profiles should use strong algorithms"
+checks: |
+  Checks IKE profiles named by an `ike-crypto-profile` reference anywhere in the configuration. A gateway missing a profile for a configured version also selects `default`. With `ikev2-preferred`, the check considers both versions. Reports one error per matching profile listing DH group 1, 2 or 5, MD5, SHA-1, DES or 3DES. The check cannot determine which proposal the peers negotiated.
+
+  Reference matching ignores case and uses only the first word of each reference. A name containing spaces can go unmatched, and two names differing only in case can be confused.
+why: |
+  IKE peers use a common proposal to establish their control channel. Review the algorithms offered by both ends before removing a legacy option.
+sources:
+  - title: "Palo Alto Networks, IKE Phase 1"
+    url: https://docs.paloaltonetworks.com/network-security/ipsec-vpn/administration/ipsec-vpn-basics/internet-key-exchange-ike-for-vpn/ike-phase-1
+checked:
+  against: https://docs.paloaltonetworks.com/network-security/ipsec-vpn/administration/ipsec-vpn-basics/internet-key-exchange-ike-for-vpn/ike-phase-1
+  date: 2026-12-11

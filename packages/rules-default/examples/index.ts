@@ -6449,6 +6449,56 @@ profile-group {
     software { network { layer3 [ ethernet1/5 ]; } enable-user-identification yes; }
 }`,
     },
+    'PAN-SYS-001': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    system {
+        ip-address 192.0.2.10;
+    }
+}`,
+        pass: `deviceconfig {
+    system {
+        ip-address 192.0.2.10;
+        hostname fw-edge-01;
+    }
+}`,
+    },
+    'PAN-SYS-002': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+    }
+}`,
+        pass: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+        ntp-servers {
+            primary-ntp-server {
+                ntp-server-address 192.0.2.123;
+            }
+        }
+    }
+}`,
+    },
+    'PAN-SYS-003': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+    }
+}`,
+        pass: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+        dns-setting {
+            servers {
+                primary 192.0.2.53;
+            }
+        }
+    }
+}`,
+    },
     'PAN-SYS-004': {
         vendor: 'paloalto',
         // an all-addresses entry restricts nothing
@@ -6467,6 +6517,20 @@ profile-group {
             192.0.2.0/24;
             198.51.100.0/24;
         }
+    }
+}`,
+    },
+    'PAN-SYS-005': {
+        vendor: 'paloalto',
+        fail: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+    }
+}`,
+        pass: `deviceconfig {
+    system {
+        hostname fw-edge-01;
+        login-banner "Authorized administrators only";
     }
 }`,
     },
