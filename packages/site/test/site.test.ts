@@ -16,7 +16,7 @@ import { readSnippet, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
 import { expectedH2s as expectedRuleH2s, relatedControlsProblems } from './related-controls';
-import { bannedWordHits, brokenLinks, sitemapEntries, type SitemapEntry } from './dist-checks';
+import { bannedWordHits, brokenLinks, frameworkUiFiles, sitemapEntries, type SitemapEntry } from './dist-checks';
 import { frameworkPagesProblems } from './framework-pages';
 import { EXPERIMENTAL_MEANS, buildLabel, catalogueDescription, categorySlug, engineLabel, experimentalReason, renderMessage } from '../src/lib/text';
 import { buildPlayground } from '../scripts/build-playground';
@@ -978,11 +978,8 @@ describe('related controls (plan 1C Task 11)', () => {
     expect(relatedControlsProblems(DIST, DATA)).toEqual([]);
   });
 
-  test('pages say "Related controls" and link /frameworks/ exactly when FRAMEWORKS_PUBLISHED is on (the other state: frameworks-build.test.ts)', () => {
-    const hits = htmlFiles().filter((f) => {
-      const html = readFileSync(f, 'utf8');
-      return html.includes('Related controls') || html.includes('href="/frameworks/');
-    });
+  test('pages expose the related controls UI and link /frameworks/ exactly when FRAMEWORKS_PUBLISHED is on (the other state: frameworks-build.test.ts)', () => {
+    const hits = frameworkUiFiles(DIST);
     if (FRAMEWORKS_PUBLISHED) expect(hits.length).toBeGreaterThan(0);
     else expect(hits.map((f) => relative(DIST, f))).toEqual([]);
   });

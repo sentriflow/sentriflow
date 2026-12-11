@@ -2,7 +2,7 @@
 import { getSiteData } from './data';
 import { buildLabel } from './text';
 
-export const ORIGIN = 'https://www.sentriflow.com.au';
+export { ORIGIN } from './origin';
 const DOCS = 'https://docs.sentriflow.com.au';
 const REPO = 'https://github.com/sentriflow/sentriflow';
 
