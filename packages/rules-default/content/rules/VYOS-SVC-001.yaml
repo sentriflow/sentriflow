@@ -1,1 +1,11 @@
-title: "SSH service must be enabled"
+title: "SSH missing from the service configuration"
+checks: |
+  Warns on a top-level `service` section if no direct child begins with `ssh`. It does not test whether the service listens on a reachable address or accepts logins. A file without `service` gives no finding.
+why: |
+  SSH provides an encrypted channel for remote administration. Review the intended management path before enabling another way to log in.
+sources:
+  - title: "VyOS 1.4 SSH"
+    url: https://docs.vyos.io/en/1.4/configuration/service/ssh.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/service/ssh.html
+  date: 2026-12-11

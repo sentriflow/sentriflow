@@ -1,1 +1,11 @@
-title: "Name servers should be configured"
+title: "No system DNS server setting"
+checks: |
+  Reports one informational finding on a top-level `system` section without a direct child beginning with `name-server`. It checks for the setting alone. DNS forwarding under `service` does not count, and without `system` the rule gives no finding.
+why: |
+  The router uses its own DNS settings to resolve names. Check how it learns which resolver to contact if a service refers to a host by name.
+sources:
+  - title: "VyOS 1.4 System DNS"
+    url: https://docs.vyos.io/en/1.4/configuration/system/name-server.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/system/name-server.html
+  date: 2026-12-11

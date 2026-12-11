@@ -1,1 +1,13 @@
-title: "WireGuard peers should have allowed-ips configured"
+title: "WireGuard peer missing allowed IPs"
+checks: |
+  Checks `wireguard` entries under top-level `interfaces`. Each direct `peer` entry without a child beginning with `allowed-ips` gets an error. The check does not validate the prefixes, compare peers or skip disabled interfaces.
+why: |
+  WireGuard uses the destination address to choose a peer for outgoing traffic. On receipt it checks whether the decrypted source address belongs to that peer’s allowed IPs. Review both directions when selecting prefixes.
+sources:
+  - title: "VyOS 1.4 WireGuard"
+    url: https://docs.vyos.io/en/1.4/configuration/interfaces/wireguard.html
+  - title: "WireGuard cryptokey routing"
+    url: https://www.wireguard.com/
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/interfaces/wireguard.html
+  date: 2026-12-11

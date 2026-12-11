@@ -1,1 +1,15 @@
-title: "IPsec IKE group should use strong encryption"
+title: "Possible DES or 3DES in an IPsec proposal"
+checks: |
+  Checks proposal lines in `ike-group` and `esp-group` entries under the first `ipsec` section of a top-level `vpn` section. It looks for `encryption` in each direct child of a proposal. On a matching line, `3des` always gives a warning. The substring `des` alone gives a warning only when `aes` is absent. The check ignores case and does not verify the negotiated algorithm.
+why: |
+  IKE protects key exchange and ESP protects traffic. RFC 8247 prohibits DES in IKEv2 implementations and makes 3DES support optional. For ESP, RFC 8221 prohibits DES and advises against implementing 3DES. Review the algorithms both peers support before retiring a legacy proposal.
+sources:
+  - title: "VyOS 1.4 IPsec site-to-site VPN"
+    url: https://docs.vyos.io/en/1.4/configuration/vpn/ipsec/site2site_ipsec.html
+  - title: "RFC 8247, IKEv2 algorithm requirements"
+    url: https://www.rfc-editor.org/rfc/rfc8247
+  - title: "RFC 8221, ESP and AH algorithm requirements"
+    url: https://www.rfc-editor.org/rfc/rfc8221
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/vpn/ipsec/site2site_ipsec.html
+  date: 2026-12-11

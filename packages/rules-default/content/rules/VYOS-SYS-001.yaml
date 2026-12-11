@@ -1,1 +1,11 @@
-title: "System must have a hostname configured"
+title: "Missing system host name"
+checks: |
+  Warns on a top-level `system` section with no direct child beginning with `host-name`. The rule checks for the setting alone. An empty value passes, and a file without a `system` section produces no finding.
+why: |
+  VyOS shows the host name in the command prompt. A recognisable name helps an operator check which router will receive a change.
+sources:
+  - title: "VyOS 1.4 Host information"
+    url: https://docs.vyos.io/en/1.4/configuration/system/host-name.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/system/host-name.html
+  date: 2026-12-11

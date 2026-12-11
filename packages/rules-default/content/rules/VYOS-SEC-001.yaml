@@ -1,2 +1,14 @@
-title: "Plaintext passwords should not appear in the configuration"
+title: "Nonempty plaintext password in an authentication section"
+checks: |
+  Reports one error per `authentication` section on its first direct `plaintext-password` entry with a nonempty value. It ignores empty quoted values and counts a nonempty placeholder as a value. The check is not limited to local users. It does not examine `password` or `encrypted-password` fields.
+why: |
+  VyOS normally hashes the plaintext password supplied for a local user. Anyone with access to a copy that still contains the original password can read it. Review the saved configuration and rotate any exposed password.
+sources:
+  - title: "VyOS 1.4 Login and user management"
+    url: https://docs.vyos.io/en/1.4/configuration/system/login.html
+  - title: "MITRE CWE-256, Plaintext storage of a password"
+    url: https://cwe.mitre.org/data/definitions/256.html
+checked:
+  against: https://docs.vyos.io/en/1.4/configuration/system/login.html
+  date: 2026-12-11
 topic: plaintext-passwords
