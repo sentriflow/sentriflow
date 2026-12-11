@@ -1,8 +1,10 @@
 title: "NTP configuration or server missing"
 checks: |
-  Checks each top-level `system` section. It looks for `system ntp` first, then `ntp` under the first top-level `service` section. The first layout appears in VyOS 1.3 and the second in 1.4. If both exist, the system setting takes precedence.
+  CLI 0.22.1 runs this rule only when a top-level `system` section is present. It skips a fragment containing only `service ntp`.
 
-  The rule warns on the system section if it finds neither setting or on the selected NTP section if no direct child starts with `server`. It does not validate the server address. Without a `system` section it gives no finding.
+  The repository version checks for a configured NTP server when a top-level `system` section exists or the first top-level `service` section explicitly contains `ntp`. It reads `system ntp` in preference to `service ntp` if both appear. VyOS 1.3 documents the system path and 1.4 uses the service path.
+
+  It warns on `system` when the configuration has neither NTP section, or on the selected NTP section if no direct child starts with `server`. It does not validate server addresses. A fragment containing only an unrelated service gives no finding.
 why: |
   VyOS 1.3 and 1.4 both document default NTP servers. The rule checks the supplied configuration and cannot tell whether the clock is in sync. Check that the router can reach the configured sources before relying on timestamps to compare events across devices.
 sources:

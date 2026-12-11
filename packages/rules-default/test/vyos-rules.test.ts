@@ -828,8 +828,7 @@ describe('VyOS Routing Protocol Rules', () => {
     }
 }`;
       const results = runRule(VyosBgpRouterId, config);
-      // This test checks the rule runs on bgp blocks - some rules pass info level when router-id isn't explicitly missing
-      expect(results.length).toBeGreaterThan(0);
+      expect(results.map(r => r.passed)).toEqual([false]);
     });
 
     test('should pass when BGP has router-id in parameters', () => {
@@ -859,8 +858,7 @@ describe('VyOS Routing Protocol Rules', () => {
     }
 }`;
       const results = runRule(VyosBgpNeighborDescription, config);
-      // Rule runs on neighbor blocks - verify it executes
-      expect(results.length).toBeGreaterThan(0);
+      expect(results.map(r => r.passed)).toEqual([false]);
     });
 
     test('should pass when BGP neighbor has description', () => {
@@ -1469,5 +1467,167 @@ vrf {
 }
 `;
     expect(resultsOf(VyosVrrpPreemptDelay, config)).toEqual([]);
+  });
+});
+
+// VyOS 1.3 uses protocols bgp <asn>. Since 1.4 the AS is a system-as leaf.
+// Explicitly exercise both parser layouts, including the offending physical lines.
+describe('VyOS release-specific CLI layouts', () => {
+  for (const [format, config] of [
+    ['set', `set protocols bgp 64512 parameters router-id 192.0.2.1
+set protocols bgp 64512 neighbor 192.0.2.2 remote-as 64513
+set protocols bgp 64512 neighbor 192.0.2.3 description upstream`],
+    ['brace', `protocols {
+    bgp 64512 {
+        parameters {
+            router-id 192.0.2.1
+        }
+        neighbor 192.0.2.2 {
+            remote-as 64513
+        }
+        neighbor 192.0.2.3 {
+            description upstream
+        }
+    }
+}`],
+  ] as const) {
+    test(`1.3 BGP ID and peer descriptions in ${format}`, () => {
+      expect(runRule(VyosBgpRouterId, config).map(r => r.message)).toEqual(['BGP router-id is configured.']);
+      expect(failuresOf(VyosBgpNeighborDescription, config, VyOSSchema).map(r => r.loc?.startLine))
+        .toEqual([lineOf(config, 'neighbor 192.0.2.2')]);
+    });
+  }
+
+  test('legacy set BGP instances do not share parameters or peers', () => {
+    const config = `set protocols bgp 64512 parameters router-id 192.0.2.1
+set protocols bgp 64513 neighbor 192.0.2.2 remote-as 64512`;
+    for (const rule of [VyosBgpRouterId, VyosBgpNeighborDescription]) {
+      expect(failuresOf(rule, config, VyOSSchema).map(r => r.loc?.startLine)).toEqual([1]);
+    }
+  });
+
+  for (const config of [
+    `set high-availability vrrp group A no-preempt
+set high-availability vrrp group B vrid 2`,
+    `high-availability {
+    vrrp {
+        group A {
+            no-preempt
+        }
+        group B {
+            vrid 2
+        }
+    }
+}`,
+  ]) {
+    test(`no-preempt exempts only its own group in ${config.split(' ')[0]}`, () => {
+      expect(failuresOf(VyosVrrpPreemptDelay, config, VyOSSchema).map(r => r.nodeId)).toEqual(['group B']);
+    });
+  }
+
+  for (const config of [
+    `set protocols ospf interface eth0 area 000
+set protocols ospf area 0.0.0.0 authentication plaintext-password
+set protocols ospf area 1 authentication plaintext-password
+set vrf name RED protocols ospf area 0 authentication plaintext-password`,
+    `protocols {
+    ospf {
+        interface eth0 {
+            area 0.0.0.0
+        }
+        area 000 {
+            authentication plaintext-password
+        }
+        area 1 {
+            authentication plaintext-password
+        }
+    }
+}
+vrf {
+    name RED {
+        protocols {
+            ospf {
+                area 0 {
+                    authentication plaintext-password
+                }
+            }
+        }
+    }
+}`,
+  ]) {
+    test(`interface area assignments are local to each OSPF instance in ${config.split(' ')[0]}`, () => {
+      expect(failuresOf(VyosOspfAreaInterfaces, config, VyOSSchema).map(r => r.nodeId)).toEqual(['area 1', 'area 0']);
+    });
+  }
+});
+
+describe('VyOS service, firewall and proposal syntax', () => {
+  // Build a single path both as show configuration commands and as a brace export.
+  function formats(parents: string[], leaves: string[]) {
+    return [
+      leaves.map(leaf => 'set ' + [...parents, leaf].join(' ')).join('\n'),
+      [...parents.map((p, i) => '    '.repeat(i) + p + ' {'),
+       ...leaves.map(l => '    '.repeat(parents.length) + l),
+       ...parents.map((_, i) => '    '.repeat(parents.length - i - 1) + '}')].join('\n'),
+    ];
+  }
+  const cases: [typeof VyosHostnameRequired, string[], string[], boolean][] = [
+    [VyosNtpRequired, ['service', 'ntp'], ['listen-address 192.0.2.1'], false],
+    [VyosNtpRequired, ['service', 'ntp'], ['server 192.0.2.1'], true],
+    [VyosSshNonDefaultPort, ['service', 'ssh'], ['port 2222', 'port 22'], false],
+    [VyosSshNonDefaultPort, ['service', 'ssh'], ['port 22', 'port 2222'], false],
+    [VyosSshNonDefaultPort, ['service', 'ssh'], ['port 2222', 'port 2022'], true],
+    [VyosFirewallRuleAction, ['firewall', 'ipv6-name F', 'rule 1'], ['description test'], false],
+    [VyosFirewallRuleAction, ['firewall', 'ipv4', 'name F', 'rule 1'], ['description test'], false],
+    [VyosFirewallRuleAction, ['firewall', 'ipv6', 'name F', 'rule 1'], ['action jump'], true],
+    [VyosFirewallRuleAction, ['firewall', 'name F', 'rule 1'], ['action jump'], false],
+    [VyosFirewallRuleAction, ['firewall', 'name F', 'rule 1'], ['action undropped'], false],
+    [VyosFirewallRuleAction, ['firewall', 'bridge', 'name F', 'rule 1'], ['action reject'], false],
+    [VyosFirewallRuleAction, ['firewall', 'bridge', 'name F', 'rule 1'], ['action queue'], true],
+    [VyosBgpRouterId, ['protocols', "bgp '64512'", 'neighbor 192.0.2.2'], ['remote-as 64513'], false],
+    [VyosBgpNeighborDescription, ['protocols', 'bgp "64512"', 'neighbor 192.0.2.2'], ['remote-as 64513'], false],
+    [VyosBgpRouterId, ['protocols', 'bgp "64512"', 'parameters'], ['router-id 192.0.2.1'], true],
+    [VyosBgpRouterId, ['protocols', 'bgp', 'parameters'], ['router-id-extra 12'], false],
+    [VyosBgpNeighborDescription, ['protocols', 'bgp', 'neighbor 192.0.2.2'], ['description-extra extra'], false],
+    [VyosVrrpPreemptDelay, ['high-availability', 'vrrp', 'group G'], ['preempt-delay-extra 12'], false],
+    [VyosFirewallStateful, ['firewall', 'name F', 'rule 1'], ['description "state inspection"'], false],
+    [VyosFirewallStateful, ['firewall', 'name F', 'rule 1', 'state'], ['new disable'], false],
+    [VyosFirewallStateful, ['firewall', 'name F', 'rule 1', 'state'], ['established disable'], false],
+    [VyosFirewallStateful, ['firewall', 'name F', 'rule 1', 'state'], ['related enable'], true],
+    [VyosFirewallStateful, ['firewall', 'ipv4', 'name F', 'rule 1'], ['state new'], false],
+    [VyosFirewallStateful, ['firewall', 'ipv4', 'name F', 'rule 1'], ['state related'], true],
+    [VyosFirewallStateful, ['firewall', 'ipv6', 'name F', 'rule 1'], ['action accept'], false],
+    [VyosIpsecStrongEncryption, ['vpn', 'ipsec', 'ike-group WAN', 'proposal 1'], ['description encryption'], true],
+    [VyosIpsecStrongEncryption, ['vpn', 'ipsec', 'esp-group WAN', 'proposal 1'], ['encryption 3des'], false],
+  ];
+  for (const [rule, parents, leaves, passed] of cases) {
+    test([rule.id, ...parents, ...leaves].join(' '), () => {
+      for (const config of formats(parents, leaves)) {
+        expect(runRule(rule, config).map(r => r.passed)).toEqual([passed]);
+      }
+    });
+  }
+
+  test('SSH port 22 accepts decimal padding and reports the listener line', () => {
+    for (const config of formats(['service', 'ssh'], ['port 2222', 'port 00022', 'port 022'])) {
+      expect(failuresOf(VyosSshNonDefaultPort, config, VyOSSchema).map(r => r.loc?.startLine))
+        .toEqual([lineOf(config, 'port 00022')]);
+    }
+    for (const config of formats(['service', 'ssh'], ['port 220', 'port 22x', 'port 0x16'])) {
+      expect(failuresOf(VyosSshNonDefaultPort, config, VyOSSchema)).toEqual([]);
+    }
+  });
+
+  test('modern global state-policy is recognized alongside a named chain', () => {
+    const chain = formats(['firewall', 'ipv4', 'name F', 'rule 1'], ['action accept']);
+    const policy = formats(['firewall', 'global-options', 'state-policy', 'established'], ['action accept']);
+    const brace = chain[1]!.slice(0, -1) + policy[1]!.slice('firewall {'.length);
+    for (const config of [chain[0] + '\n' + policy[0], brace]) {
+      expect(runRule(VyosFirewallStateful, config).map(r => r.message)).toEqual(['Firewall state-policy is configured.']);
+    }
+  });
+
+  test('unrelated service fragment does not imply missing NTP', () => {
+    expect(runRule(VyosNtpRequired, 'set service ssh port 2222')).toEqual([]);
   });
 });

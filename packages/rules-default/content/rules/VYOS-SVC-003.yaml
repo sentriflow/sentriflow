@@ -1,13 +1,15 @@
 title: "SSH port omitted or set to 22"
 checks: |
-  Reads the first `ssh` entry under each top-level `service` section. It reports an informational finding on `ssh` if no direct child begins with `port`. Otherwise it checks only the first such line and reports it if the leading digits after `port` and an optional quote are exactly `22`.
+  CLI 0.22.1 checks only the first line beginning with `port`. It can miss a listener on 22 when another port appears first.
 
-  A missing SSH section gives no finding. The rule does not validate the port number or inspect later port settings.
+  The repository version checks the first `ssh` section under each top-level `service` section. With no explicit `port` setting, it reports the default listener on the SSH section. A decimal port value of 22, including leading zeroes, gives an informational finding on the first such line, even if other ports are also configured. A missing SSH section gives no finding.
 why: |
   SSH listens on port 22 by default. Compare the listener with the port that administrators and access policies expect. A different port still needs suitable authentication and access controls.
 sources:
   - title: "VyOS 1.4 SSH"
     url: https://docs.vyos.io/en/1.4/configuration/service/ssh.html
+  - title: "VyOS 1.4 SSH configuration schema"
+    url: https://raw.githubusercontent.com/vyos/vyos-1x/sagitta/interface-definitions/service_ssh.xml.in
 checked:
   against: https://docs.vyos.io/en/1.4/configuration/service/ssh.html
   date: 2026-12-11

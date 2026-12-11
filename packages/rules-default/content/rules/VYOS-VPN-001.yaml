@@ -1,6 +1,8 @@
 title: "Possible DES or 3DES in an IPsec proposal"
 checks: |
-  Checks proposal lines in `ike-group` and `esp-group` entries under the first `ipsec` section of a top-level `vpn` section. It looks for `encryption` in each direct child of a proposal. On a matching line, `3des` always gives a warning. The substring `des` alone gives a warning only when `aes` is absent. The check ignores case and does not verify the negotiated algorithm.
+  CLI 0.22.1 searches proposal text for algorithm substrings. A field other than `encryption` can trigger a warning on input that is outside the documented proposal syntax.
+
+  The repository version checks the `encryption` setting of each proposal under an IKE or ESP group in the first `ipsec` section of top-level `vpn`. An explicit algorithm of `des` or `3des` gives a warning on the setting. Other fields and text containing those algorithm names do not count. The check does not verify the negotiated algorithm.
 why: |
   IKE protects key exchange and ESP protects traffic. RFC 8247 prohibits DES in IKEv2 implementations and makes 3DES support optional. For ESP, RFC 8221 prohibits DES and advises against implementing 3DES. Review the algorithms both peers support before retiring a legacy proposal.
 sources:
