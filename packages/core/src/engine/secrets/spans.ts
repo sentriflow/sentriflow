@@ -810,6 +810,10 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
   };
   const host = snmpHostValue(tokens);
   const first = tokens[0]?.word ?? '';
+  // A trailing NX-OS storage type can make a keyword-shaped NTP key look like a modifier.
+  // Keep the positional key in addition to any value found by the generic reading.
+  if (first === 'ntp' && tokens[1]?.word === 'authentication-key' && tokens[3]?.word === 'md5' &&
+      tokens[4] && (tokens.length === 5 || (tokens.length === 6 && /^[07]$/.test(tokens[5]?.word ?? '')))) add(tokens[4].start, 4, false, false, '', false).word = true;
   const fixed = [host, positionalValue(tokens)].filter((v) => v >= 0);
   for (const v of fixed) add(tokens[v]?.start ?? 0, v, false, v === host || first.startsWith('com2sec'));
 

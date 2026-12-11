@@ -13,9 +13,10 @@ import { blockKindOf, isFlatGlobal, isRuleBoundary } from '../parser/lineClass';
 import { isEosLeaf } from '../parser/vendors/arista-eos';
 import { sanitizeText } from '../parser/Sanitizer';
 import { isValidIPv4, isValidSubnet } from '../ip/extractor';
-import { iosRequired } from '../parser/iosBoundary';
+import { iosPeerEnd, iosRequired, redundancyCommands } from '../parser/iosBoundary';
 import { wlcContract, wlcProfiles } from '../parser/wlcBoundary';
 import { vrpNxRequired, vrpSslEnd, vrpSslPolicy } from '../parser/vrpNxBoundary';
+import { vrpIndentedGlobals } from '../parser/vrpIndent';
 import { selectorText } from './selector';
 import { SentriflowError } from '../errors';
 
@@ -215,6 +216,7 @@ const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SAN
   const table = doc.lineTable();
   if (!table || !doc.vendor) return confirmed;
   if (doc.vendor.id === 'aruba-wlc') wlcProfiles(doc, table, confirmed);
+  if (doc.vendor.id === 'huawei-vrp') vrpIndentedGlobals(doc, table, confirmed);
   if (doc.vendor.id === 'fortinet-fortigate') {
     fortiEnds(doc, table, confirmed);
     return confirmed;
@@ -240,6 +242,14 @@ const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SAN
     const eosBlock = doc.vendor.id === 'arista-eos' && /^(?:system l1|ip security)$/i.test(node.id);
     const ssl = doc.vendor.id === 'huawei-vrp' && /^ssl policy(?: |$)/i.test(node.id);
     if (node.children.length || firewall || eosBlock || ssl) {
+      if (required === redundancyCommands && next === line) {
+        const after = iosPeerEnd(node, doc.lines(), table);
+        if (after !== undefined) {
+          confirmed.add(node);
+          next = after;
+          continue;
+        }
+      }
       if (ssl && !required && next === line && vrpSslPolicy.test(node.id)) {
         const after = vrpSslEnd(node, doc.lines(), table);
         if (after !== undefined) {

@@ -4,18 +4,33 @@ The baseline is `fe87b3cc` and the input is the 2,346-file corpus. Count a state
 
 | Vendor | Before | Confirmed | Remaining | Breakdown of remaining statements |
 |---|---:|---:|---:|---|
-| Aruba WLC | 136 | 100 | 36 | 1 OpenFlow profile whose controller is parsed separately, 17 after indented headers, 18 in flattened AAA, WLAN or VLAN configurations |
-| Cisco IOS | 86 | 49 | 37 | 16 after redundancy, 7 line terminators, 8 after PKI or other crypto headers, 2 each after ACLs, class maps and tracking sections |
-| Huawei VRP | 51 | 23 | 28 | 15 after indented headers, 11 after VTY blocks (8 returns, 3 WLAN commands), 2 after stack headers |
-| Cisco NX-OS | 39 | 6 | 33 | 15 at or beyond NTP keys, 8 indented VRF cases, 4 after IPv6 ACLs, 3 other VRF cases, 2 MST bodies, 1 route map |
+| Aruba WLC | 136 | 116 | 20 | 2 nested settings, 18 flattened statements including AAA, SSID, VRRP, redundancy and an end marker |
+| Cisco IOS | 86 | 65 | 21 | 7 line terminators, 8 after PKI or other crypto headers, 2 each after ACLs, class maps and tracking sections |
+| Huawei VRP | 51 | 33 | 18 | 9 returns, 3 portal and 3 WLAN commands, an end marker, a licence and a warranty line |
+| Cisco NX-OS | 39 | 21 | 18 | 8 indented VRF cases, 4 after IPv6 ACLs, 3 other VRF cases, 2 MST bodies, 1 route map |
 | Arista EOS | 37 | 10 | 27 | 16 after router headers, 5 after interfaces, 3 after VRF definitions, 2 after logging, 1 after a prefix list |
 | Aruba AOS-CX | 23 | 5 | 18 | 11 after user password settings, 3 after SNMP settings, 1 interface VLAN, 3 following blocks with bodies |
 | Aruba AOS-Switch | 14 | 3 | 11 | 6 nested commands or exits, 2 key-chain bodies, 3 SNMP settings |
 | Cumulus Linux | 12 | 0 | 12 | 10 routes after a placeholder FRR version, 2 incomplete version lines after interfaces |
 | FortiGate | 1 | 0 | 1 | An inner multicast terminator while the outer global configuration remains open |
-| **Total** | **399** | **196** | **203** | |
+| **Total** | **399** | **253** | **146** | |
 
-## Changes since `c2af5989`
+## EA-31 exit criteria
+
+EA-31 remains open until the following evidence is recorded for the candidate revision.
+
+1. Reproduce each original one-line family with synthetic fixtures and check the affected rules. Cover EOS spanning-tree, IP virtual-router, AAA, NTP, SNMP and IP routing VRF, IOS SNMP views and IPv4 prefix lists, VRP VLAN batch and DHCP enable, and WLC NTP servers. Pair each positive case with a real block or ambiguous counterexample.
+2. Verify mixed commands, flattened layouts, missing source, clipped trees, stale lines and incremental edits. A rule may use independent placement evidence only where the source establishes scope. Never use it to narrow credential masking.
+3. Classify every residual group with a reproducible example and a reason to retain uncertainty or a tracked fix. Resolve every reproducible in-scope rule error. Zero uncertain statements is unnecessary. The counts below are a triage inventory and do not establish that every group has been reviewed.
+4. Compare parse trees and ordered findings in both scanner and raw engine modes across all 2,346 files against the recorded parent. Explain and regression-test any intended change. Require zero unexplained differences.
+5. Check all nine masking paths and both sanitiser modes, including default communities and repeated sanitisation. Require no newly exposed values in the full corpus and zero planted leaks across 20,000 documents each for seeds 19 and 4271.
+6. Pass type checks, affected tests, rule fingerprints, all-vendor browser and worker budgets and the separate sanitiser budget. Record independent review, resolve blockers, push the reviewed revision and verify CI. Release and deployment require separate approval.
+
+## Changes since `1bf0a265`
+
+57 of 203 placements gained rule evidence. The 16 IOS cases require matching keyring or transceiver bodies after redundancy. The 15 NX-OS cases require independently recognised NTP commands after an ACL. The 16 Aruba cases use complete split profile bodies and physical delimiters. The 10 VRP cases use a shared margin and column-zero separators. The NX-OS masking regression covers keyword-shaped and numeric keys with and without a trailing storage type.
+
+## Changes from `c2af5989` to `1bf0a265`
 
 The three checks below confirmed 126 of the 329 previously unresolved placements.
 
@@ -27,6 +42,6 @@ The three checks below confirmed 126 of the 329 previously unresolved placements
 
 - **Insufficient context.** A profile with optional children, flattened indentation or an omitted section can make the same line valid at more than one level. A blank line or comment alone does not establish scope. An exit can close a nested block. Keep these cases uncertain until the source establishes depth.
 - **Known exclusions.** The nested FortiGate terminator cannot establish an outer boundary. A placeholder FRR version cannot validate a release. Do not add fixture-specific exceptions for either case.
-- **Possible further work.** A command beyond an unverified line may still be global. Verify its syntax and enclosing context independently before confirming it. The largest remaining groups include flattened or indented Aruba configurations, IOS redundancy sections and NX-OS NTP keys. Credential-bearing NTP, user and SNMP settings need masking tests for omitted headers and clipped copies. Never infer that their followers are global solely from the keyword.
+- **Possible further work.** A command beyond an unverified line may still be global. Verify its syntax and enclosing context independently before confirming it. Prioritise EOS router sections, flattened Aruba bodies and NX-OS VRF contexts. Credential-bearing NTP, user and SNMP settings need masking tests for omitted headers and clipped copies. Never infer that their followers are global solely from the keyword.
 
 These are placement counts, not a count of defects or exposed values. The breakdown groups each statement by its preceding section or the point where evidence stopped.

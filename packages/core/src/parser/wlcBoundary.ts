@@ -43,7 +43,8 @@ const hotspotPeer = /^wlan hotspot (?:anqp-(?:venue-name|nwk-auth|roam-cons|nai-
 const globalPeer = /^(?:web-server profile|guest-access-email|aaa password-policy mgmt|control-plane-security|ids (?:management-profile|wms-general-profile|wms-local-system-profile|ap-rule-matching)|valid-network-oui-profile|activate|file syncing profile|papi-security|aruba-central|wlan sae-profile|ifmap cppm|pan-options|websocket clearpass|pan active-profile|rf arm-rf-domain-profile|ap spectrum local-override|ap-lacp-striping-ip|ap (?:general|deploy)-profile)$/i;
 const uccPeer = /^ucc (?:skype4b|teams|webrtc|custom-sip|rtpa-config|jabber|sip|h323|vocera|sccp|noe|facetime|ich|session-idle-timeout|wificalling)$/i;
 
-const peers = [namedPeer, radioPeer, hotspotPeer, globalPeer, uccPeer];
+const apPeer = /^(?:dump-collection-profile|gps service-profile|ap (?:regulatory-domain-profile|wired-ap-profile|enet-link-profile|mesh-ht-ssid-profile|lldp med-network-policy-profile|mesh-cluster-profile|mesh-accesslist-profile|wifi-uplink-profile|multizone-profile|usb-acl-prof|wired-port-profile)) "[a-z0-9_.-]+"$/i;
+const peers = [apPeer, namedPeer, radioPeer, hotspotPeer, globalPeer, uccPeer];
 
 export function wlcProfiles(doc: ConfigDocument, table: LineTable, confirmed: Set<ConfigNode>): void {
   const lines = doc.lines();
@@ -53,11 +54,35 @@ export function wlcProfiles(doc: ConfigDocument, table: LineTable, confirmed: Se
       node.lexicalScope === undefined && (raw === node.rawText || raw + '\r' === node.rawText);
   };
   let next: number | undefined;
-  for (const node of doc.topLevel()) {
+  const roots = doc.topLevel();
+  for (let i = 0; i < roots.length; i++) {
+    const node = roots[i]!;
     const at = node.loc.startLine;
     const adjacent = at === next;
     next = undefined;
     if (node.indent || node.placedBy || !present(node, at)) continue;
+    // A nested controller or AAA reference can split a profile into roots.
+    // Verify both physical body lines without promoting either reference.
+    const flow = /^openflow-profile$/i.test(node.id) && adjacent;
+    const wired = (!adjacent || roots[i + 1]?.indent) && /^ap wired-port-profile "[a-z0-9_.-]+"$/i.test(node.id) && node.children.length === 1 &&
+      lines[at - table.first - 1] === '!' && table.kind(at - 1) === 'comment';
+    if (node.type === 'command' && (flow || wired)) {
+      const first = flow ? roots[i + 1] : node.children[0];
+      const last = roots[i + (flow ? 2 : 1)];
+      if (!first || !last || !first.indent || first.indent !== last.indent ||
+          first.children.length || last.children.length || !present(first, at + 1) || !present(last, at + 2) ||
+          lines[at + 3 - table.first] !== '!' || table.kind(at + 3) !== 'comment') continue;
+      if (flow) {
+        const range = /^bind-vlan ([1-9]\d{0,3})-([1-9]\d{0,3})$/i.exec(last.id);
+        if (node.children.length || !/^controller-ip "[a-z0-9_.-]+" (?:6633|6653)$/i.test(first.id) ||
+            !range || Number(range[1]) > Number(range[2]) || Number(range[2]) > 4094) continue;
+        confirmed.add(node);
+      } else if (!/^wired-ap-profile "[a-z0-9_.-]+"$/i.test(first.id) ||
+                 !/^aaa-profile "[a-z0-9_.-]+"$/i.test(last.id)) continue;
+      i += flow ? 2 : 1;
+      next = at + 4;
+      continue;
+    }
     if (node.type === 'section') {
       if (node.blockDepth !== 0 || node.children.length || !profileStart.test(node.id)) continue;
     } else if (!adjacent || node.type !== 'command' ||

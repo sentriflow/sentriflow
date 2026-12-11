@@ -1,3 +1,4 @@
+import { isValidIPv4 } from '../ip/extractor';
 import type { ConfigNode } from '../types/ConfigNode';
 import type { LineTable } from './lines';
 
@@ -6,14 +7,27 @@ export function vrpNxBoundary(vendor: string, id: string): boolean {
   return vendor === 'huawei-vrp' && /^snmp-agent$/i.test(id);
 }
 
+// Recognize only complete global forms. An ACL can still own unrelated
+// commands, so the caller checks each line without changing parser placement.
+const nxNtp = {
+  test(id: string): boolean {
+    if (/^ntp (?:authenticate|commit|distribute|source-interface mgmt0|access-group (?:match-all|(?:peer|query-only|serve|serve-only) [a-z0-9][a-z0-9_.-]*))$/i.test(id)) return true;
+    const key = /^ntp (?:authentication-key ([1-9]\d{0,4}) md5 [a-z0-9_.-]{1,32}(?: [07])?|trusted-key ([1-9]\d{0,4}))$/i.exec(id);
+    if (key) return Number(key[1] ?? key[2]) <= 65535;
+    const peer = /^ntp (?:peer|server) ([\d.]+)(?: use-vrf [a-z0-9][a-z0-9_.-]*)?(?: key ([1-9]\d{0,4}))?(?: minpoll ([4-9]|1[0-7]))?(?: maxpoll ([4-9]|1[0-7]))?(?: prefer)?$/i.exec(id);
+    return !!peer?.[1] && isValidIPv4(peer[1]) && Number(peer[2] ?? 1) <= 65535 &&
+      Number(peer[3] ?? 4) <= Number(peer[4] ?? 17);
+  },
+};
+
 /** These headers can own commands. Require independent evidence on every following line. */
-export function vrpNxRequired(vendor: string, id: string): RegExp | undefined {
+export function vrpNxRequired(vendor: string, id: string): Pick<RegExp, 'test'> | undefined {
   if (vendor === 'huawei-vrp' && /^diffserv domain [a-z0-9][a-z0-9_.-]*$/i.test(id)) {
     return /^drop-profile [a-z0-9][a-z0-9_.-]*$/i;
   }
   if (vendor !== 'cisco-nxos') return undefined;
   if (/^ip access-list [a-z0-9][a-z0-9_.-]*$/i.test(id)) {
-    return /^ntp (?:authenticate|access-group (?:match-all|(?:peer|query-only|serve|serve-only) [a-z0-9][a-z0-9_.-]*))$/i;
+    return nxNtp;
   }
   if (/^line vty$/i.test(id)) {
     return /^boot (?:nxos|kickstart|system) bootflash:\/(?:\/sup-[12]\/)?[a-z0-9][a-z0-9_.-]*\.bin$/i;
