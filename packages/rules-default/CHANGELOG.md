@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- FGT-SYS-003 applies the last valid setting for each primary DNS address. FGT-SYS-003 and FGT-HA-002 ignore unrelated FortiGate blocks with similar names.
+
 ## [0.22.0] - 2026-12-11
 
 ### Fixed
