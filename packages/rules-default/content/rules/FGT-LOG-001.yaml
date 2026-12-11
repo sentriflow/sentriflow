@@ -1,2 +1,16 @@
 title: "Syslog should be configured for centralized logging"
+checks: |
+  Checks each `config log syslogd setting` block. For `status` and `server` separately, the last direct `set` with exactly one value or `unset` with no value wins. The rule trims both values and ignores case when checking `status`.
+
+  The rule warns at the block header unless `status` is `enable`, `enabled`, `yes`, `true`, `on` or `1`. Once enabled, a missing, unset or blank `server` or the value `0.0.0.0` also triggers a warning. Any other destination passes without address validation or a delivery test.
+
+  FortiOS defaults `status` to `disable`. If the block is absent throughout the file, the rule warns once at the first `config system global` header, including one inside `config global`. Numbered syslog destinations do not satisfy this check. If neither the checked block nor the global header appears, the rule produces no result.
+why: |
+  Forwarding logs to a separate collector lets responders compare events across firewalls and retain a copy if a device becomes unavailable.
+sources:
+  - title: "FortiOS 7.6.0 CLI reference for config log syslogd setting"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/141516630/config-log-syslogd-setting
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/141516630/config-log-syslogd-setting
+  date: 2026-12-11
 topic: remote-syslog

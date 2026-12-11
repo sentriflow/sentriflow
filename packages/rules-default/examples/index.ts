@@ -2418,6 +2418,51 @@ end
 end
 `,
     },
+    'FGT-HA-001': {
+        vendor: 'fortinet',
+        fail: `config system ha
+    set mode standalone
+end
+`,
+        pass: `config system ha
+    set mode a-p
+end
+`,
+    },
+    'FGT-LOG-001': {
+        vendor: 'fortinet',
+        fail: `config log syslogd setting
+    set status enable
+end
+`,
+        pass: `config log syslogd setting
+    set status enable
+    set server 192.0.2.10
+end
+`,
+    },
+    'FGT-SYS-001': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set alias "Branch firewall"
+end
+`,
+        pass: `config system global
+    set hostname "branch-fw"
+end
+`,
+    },
+    'FGT-SYS-006': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set pre-login-banner disable
+end
+`,
+        pass: `config system global
+    set pre-login-banner enable
+end
+`,
+    },
     'FGT-HA-002': {
         vendor: 'fortinet',
         fail: `config system ha

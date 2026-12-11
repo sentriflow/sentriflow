@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- FGT-SYS-006, FGT-HA-001 and FGT-LOG-001 now honor the last `set` or `unset` for the FortiGate pre-login banner, HA mode, syslog status and syslog server within each block.
+
 ## [0.22.1] - 2026-12-11
 
 ### Fixed
