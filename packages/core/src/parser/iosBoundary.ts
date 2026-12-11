@@ -9,6 +9,12 @@ export function iosBoundary(id: string): boolean {
   return !entry[1] || (isValidIPv4(entry[1]) && !!entry[2] && isValidIPv4(entry[2]));
 }
 
+/** An IPv4-mapped prefix includes the 96 fixed bits before its dotted address. */
+export function iosInlineAcl(id: string): boolean {
+  const mapped = /^ipv6 access-list standard [a-z][\w.-]* (?:permit|deny) ::ffff:([\d.]+)\/(?:9[6-9]|1[01]\d|12[0-8])$/i.exec(id);
+  return !!mapped?.[1] && isValidIPv4(mapped[1]);
+}
+
 // These settings cannot be VRF subcommands. Test every statement in the
 // run separately, including the credential form, without changing its scope.
 const vrfGlobals = [

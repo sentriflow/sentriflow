@@ -1,3 +1,6 @@
+import type { ConfigDocument } from '../engine/document';
+import type { ConfigNode } from '../types/ConfigNode';
+import { hasIndentedFollower, type LineTable } from './lines';
 import { isValidIPv4 } from '../ip/extractor';
 
 // A complete local account setting has no body. Still require a global
@@ -37,4 +40,56 @@ export function switchSnmpRequired(id: string): RegExp | undefined {
     return switchSnmpCommands;
   }
   return undefined;
+}
+
+// Only the exact physical sequence can join an empty section to these
+// global peers. In particular a clipped CLI body cannot establish Central.
+export function cxPeers(doc: ConfigDocument, table: LineTable, confirmed: Set<ConfigNode>): void {
+  const lines = doc.lines();
+  const source = (node: ConfigNode): boolean => {
+    const at = node.loc.startLine;
+    const raw = lines[at - table.first];
+    return !node.placedBy && !node.block && node.lexicalScope === undefined &&
+      table.statementAt(at) === node && raw !== undefined && (raw === node.rawText || raw + '\r' === node.rawText);
+  };
+  const separator = (at: number): boolean => lines[at - table.first] === '!' && table.kind(at) === 'comment';
+  let next: number | undefined;
+  let expected: 'https' | 'session' | 'central' | undefined;
+  for (const node of doc.topLevel()) {
+    const at = node.loc.startLine;
+    const kind = expected;
+    const adjacent = next === at;
+    expected = undefined;
+    if (node.indent || !source(node)) continue;
+    if (node.type === 'section' && node.blockDepth === 0 && !node.children.length) {
+      next = at + 1;
+      if (/^ntp enable$/i.test(node.id)) expected = 'session';
+      else if (separator(next)) {
+        const vlan = /^interface vlan ([1-9]\d{0,3})$/i.exec(node.id);
+        if (vlan?.[1] && Number(vlan[1]) <= 4094) expected = 'https';
+        if (/^aaa authentication login console group tacacs local$/i.test(node.id)) expected = 'central';
+        next++;
+      }
+      continue;
+    }
+    if (!adjacent || !kind || node.type !== 'command') continue;
+    if (kind === 'https') {
+      if (!node.children.length && !hasIndentedFollower(lines, table, at) && /^https-server vrf default$/i.test(node.id)) confirmed.add(node);
+      continue;
+    }
+    const child = node.children[0];
+    if (node.children.length !== 1 || !child?.indent || child.loc.startLine !== at + 1 ||
+        child.type !== 'command' || child.children.length || !source(child)) continue;
+    const timeout = /^timeout (0|[1-9]\d{0,3})$/i.exec(child.id);
+    if (kind === 'session' && /^cli-session$/i.test(node.id) && timeout && Number(timeout[1]) <= 4320 &&
+        separator(at + 2) && !hasIndentedFollower(lines, table, at + 1)) {
+      confirmed.add(node);
+      next = at + 3;
+      while (separator(next)) next++;
+      expected = 'central';
+    } else if (kind === 'central' && /^aruba-central$/i.test(node.id) && /^disable$/i.test(child.id)) {
+      const after = table.statementAt(at + 2);
+      if (after && !after.indent && after.type === 'section' && after.blockDepth === 0 && source(after)) confirmed.add(node);
+    }
+  }
 }

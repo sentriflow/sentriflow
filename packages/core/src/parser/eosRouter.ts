@@ -4,7 +4,7 @@ import type { LineTable } from './lines';
 import { isValidIPv4, isValidSubnet } from '../ip/extractor';
 
 /** Only complete global routing commands can follow an empty interface. */
-export const eosInterface = {
+const eosInterface = {
   test(id: string): boolean {
     if (/^(?:no )?ip routing$/i.test(id)) return true;
     const route = /^ip route ([\d.]+\/\d{1,2}) (Ethernet[1-9]\d*|[\d.]+)(?: ([1-9]\d{0,2})| tag ([1-9]\d{0,9}))?$/i.exec(id);
@@ -13,6 +13,37 @@ export const eosInterface = {
     return (/^Ethernet/i.test(route[2]) || isValidIPv4(route[2])) && (!route[3] || Number(route[3]) <= 255);
   },
 };
+
+const eosHosts = {
+  test(id: string): boolean {
+    const host = /^ip route vrf [a-z0-9][\w.-]* ([\d.]+) 255\.255\.255\.255 Null0$/i.exec(id);
+    return !!host?.[1] && isValidIPv4(host[1]);
+  },
+};
+
+const eosNames = {
+  test(id: string): boolean {
+    return /^hostname [a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(id) ||
+      /^ip domain-name (?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i.test(id);
+  },
+};
+
+const eosCommunities = {
+  test(id: string): boolean {
+    const list = /^ip community-list [a-z][\w.-]* permit (\d{1,5}:\d{1,5}(?: \d{1,5}:\d{1,5})*)$/i.exec(id);
+    return !!list?.[1] && list[1].split(/[ :]/).every(part => Number(part) <= 65535);
+  },
+};
+
+// Keep each run restricted to independently global peers. A route names
+// its own VRF, which need not be the last empty definition in the file.
+export function eosRequired(id: string): Pick<RegExp, 'test'> | undefined {
+  if (/^interface (?:Management\d+|Ethernet[1-9]\d*(?:\/\d+){0,2})$/i.test(id)) return eosInterface;
+  if (/^vrf definition [a-z0-9][\w.-]*$/i.test(id)) return eosHosts;
+  if (/^logging level ZTP informational$/i.test(id)) return eosNames;
+  const prefix = /^ip prefix-list [a-z][\w.-]* seq [1-9]\d{0,4} permit ([\d.]+\/\d{1,2})$/i.exec(id);
+  return prefix?.[1] && isValidSubnet(prefix[1]) ? eosCommunities : undefined;
+}
 
 const ssl = /^ssl profile [a-z0-9][\w.-]*$/i;
 

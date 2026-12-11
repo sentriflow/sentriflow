@@ -60,3 +60,36 @@ test('a verified IPv6 ACL cannot confirm an arbitrary following command', () => 
   const doc = parsedDocument('cisco-ios', aclSource + 'unknown setting');
   expect(doc.topLevel().slice(-2).map(n => doc.hasGlobalBoundary(n))).toEqual([true, false]);
 });
+
+const inlinePrefix = prefix + 'access-list 10 permit 192.0.2.0 0.0.0.255\n';
+const inlineAcl = 'ipv6 access-list standard BLOCK permit ::ffff:192.0.2.0/120';
+
+test('an inline mapped IPv6 ACL confirms only its own placement', () => {
+  const text = inlinePrefix + inlineAcl + '\n!\nunknown setting';
+  const doc = parsedDocument('cisco-ios', text);
+  const acl = doc.topLevel().at(-2)!;
+  expect(doc.uncertainTopLevel(acl)).toBe(true);
+  expect(doc.topLevel().slice(-2).map(n => doc.hasGlobalBoundary(n))).toEqual([true, false]);
+  expect(ConfigDocument.from({ roots: [...doc.roots], vendor: doc.vendor, text: text.replace('/120', '/129') })
+    .hasGlobalBoundary(acl)).toBe(false);
+});
+
+test.each(['::ffff:192.0.2.0/129', '::ffff:999.0.2.0/120', '::ffff:192.0.2.0', '::ffff:192.0.2.0/120 extra'])(
+  'invalid inline IPv6 ACL stays uncertain for %s', operand => {
+    const doc = parsedDocument('cisco-ios', inlinePrefix + inlineAcl.replace('::ffff:192.0.2.0/120', operand));
+    expect(doc.hasGlobalBoundary(doc.topLevel().at(-1)!)).toBe(false);
+  },
+);
+
+test('end can leave VTY configuration even after two separators', () => {
+  const doc = parsedDocument('cisco-ios', prefix + 'line vty 5 15\n!\n!\nend\n');
+  const end = doc.topLevel().at(-1)!;
+  expect(doc.uncertainTopLevel(end)).toBe(true);
+  expect(doc.hasGlobalBoundary(end)).toBe(false);
+});
+
+test.each([95, 96, 104, 128, 129])('mapped ACL prefix length %i includes the fixed IPv6 portion', length => {
+  const text = inlinePrefix + inlineAcl.replace('192.0.2.0/120', '0.0.0.0/' + length);
+  const doc = parsedDocument('cisco-ios', text);
+  expect(doc.hasGlobalBoundary(doc.topLevel().at(-1)!)).toBe(length >= 96 && length <= 128);
+});

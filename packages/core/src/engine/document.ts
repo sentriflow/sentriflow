@@ -8,13 +8,13 @@ import type { ConfigNode } from '../types/ConfigNode';
 import type { Context } from '../types/IRule';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser';
-import { buildLineTable, type LineTable } from '../parser/lines';
+import { buildLineTable, hasIndentedFollower, type LineTable } from '../parser/lines';
 import { blockKindOf, isFlatGlobal, isRuleBoundary } from '../parser/lineClass';
 import { isEosLeaf } from '../parser/vendors/arista-eos';
 import { sanitizeText } from '../parser/Sanitizer';
-import { iosAclPeers, iosPeerEnd, iosRequired } from '../parser/iosBoundary';
-import { cxRequired, switchSnmpRequired } from '../parser/cxBoundary';
-import { eosInterface, eosRouterGlobals } from '../parser/eosRouter';
+import { iosAclPeers, iosInlineAcl, iosPeerEnd, iosRequired } from '../parser/iosBoundary';
+import { cxPeers, cxRequired, switchSnmpRequired } from '../parser/cxBoundary';
+import { eosRequired, eosRouterGlobals } from '../parser/eosRouter';
 import { wlcContract, wlcProfiles } from '../parser/wlcBoundary';
 import { vrpNxRequired, vrpSslEnd, vrpSslPolicy } from '../parser/vrpNxBoundary';
 import { vrpIndentedGlobals } from '../parser/vrpIndent';
@@ -208,6 +208,7 @@ const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SAN
   const table = doc.lineTable();
   if (!table || !doc.vendor) return confirmed;
   if (doc.vendor.id === 'arista-eos') eosRouterGlobals(doc, table, confirmed);
+  if (doc.vendor.id === 'aruba-aoscx') cxPeers(doc, table, confirmed);
   if (doc.vendor.id === 'aruba-wlc') wlcProfiles(doc, table, confirmed);
   if (doc.vendor.id === 'huawei-vrp') vrpIndentedGlobals(doc, table, confirmed);
   if (doc.vendor.id === 'fortinet-fortigate') {
@@ -292,13 +293,22 @@ const confirmedGlobals = typeof __SF_SANITIZE_ONLY__ !== 'undefined' && __SF_SAN
       required = doc.vendor.id === 'cisco-ios' ? iosRequired(node.id)
         : doc.vendor.id === 'aruba-aoscx' ? cxRequired(node.id)
         : doc.vendor.id === 'aruba-aosswitch' ? switchSnmpRequired(node.id)
-        : doc.vendor.id === 'arista-eos' && /^interface (?:Management\d+|Ethernet[1-9]\d*(?:\/\d+){0,2})$/i.test(node.id)
-          ? eosInterface : vrpNxRequired(doc.vendor.id, node.id);
+        : doc.vendor.id === 'arista-eos' ? eosRequired(node.id)
+        : vrpNxRequired(doc.vendor.id, node.id);
       flatAcl = required === iosAclPeers;
       next = node.blockDepth === 0 && (required || isRuleBoundary(node, doc.vendor)) ? line + 1 : undefined;
       continue;
     }
     if (next === undefined) continue;
+    if (hasIndentedFollower(doc.lines(), table, line)) {
+      next = undefined;
+      continue;
+    }
+    if (flatAcl && next === line && !node.placedBy && iosInlineAcl(node.id)) {
+      confirmed.add(node);
+      next = undefined;
+      continue;
+    }
     const matches = required && !flatAcl ? required.test(node.id)
       : !(flatAcl && /^ipv6 access-list(?: |$)/i.test(node.id)) &&
         (node.placedBy === undefined || isFlatGlobal(node.id, doc.vendor, 'place'));
