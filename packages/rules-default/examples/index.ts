@@ -1158,10 +1158,31 @@ protocols {
         }
     }
 }`,
-        pass: `forwarding-options {
+        pass: `interfaces {
+    ge-0/0/0 {
+        unit 0 {
+            family inet {
+                sampling {
+                    input;
+                }
+                address 192.0.2.1/24;
+            }
+        }
+    }
+}
+forwarding-options {
     sampling {
         input {
             rate 1000;
+        }
+        family inet {
+            output {
+                file {
+                    filename ingress-samples;
+                    files 5;
+                    size 1m;
+                }
+            }
         }
     }
 }`,

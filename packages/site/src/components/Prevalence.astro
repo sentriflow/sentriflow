@@ -39,5 +39,5 @@ const findingsWord = (n: number): string => `${n} finding${n === 1 ? '' : 's'}`;
   {few.length > 0 && <p data-v={few.map((v) => v.id).join(' ')}>Not enough public {list(few.map((v) => v.name))} configs to give a rate.</p>}
   {notRun.length > 0 && <p data-v={notRun.map((v) => v.id).join(' ')}>The corpus run of {corpusDate} has no result for this rule on {list(notRun.map((v) => v.name))}.</p>}
   {neverFired && <p>{rule.id} did not fire on any public device config in the corpus run of {corpusDate}.</p>}
-  <p class="small muted">The corpus is public lab and example configurations, not production networks. <a class="more ext" href={links.corpusResults}>Corpus results and method</a></p>
+  <p class="small muted">The corpus is public lab and example configurations, not production networks. <a class="more" href={links.corpusResults}>Corpus results and method</a></p>
 </section>

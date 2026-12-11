@@ -2,10 +2,11 @@
 /**
  * "Related rules" (site design 3.4): the same check on other platforms (rules
  * sharing the topic key that reach a platform this rule does not) and up to
- * six other rules of the same category sharing a platform. Rendered only when
- * one of the two lists has entries.
+ * six other rules of the same category sharing a platform. Also links the topic page
+ * when a sourced introduction and enough matching rules exist.
  */
-import { getRule, ruleHref } from '../lib/data';
+import { publishedTopics } from '../lib/topics';
+import { getRule, getSiteData, ruleHref } from '../lib/data';
 import { platformLabel, platformsPhrase, ruleHeading } from '../lib/text';
 import type { SiteRule, SiteVendor } from '../lib/types';
 
@@ -18,13 +19,15 @@ const resolve = (ids: string[]): SiteRule[] => ids.flatMap((id) => {
   const r = getRule(id);
   return r ? [r] : [];
 });
+const topic = publishedTopics(getSiteData().rules).find((t) => t.slug === rule.topic);
 const same = resolve(rule.sameCheck);
 const category = resolve(rule.sameCategory);
 const platforms = platformsPhrase(rule, vendors, 'shortName');
 ---
-{(same.length > 0 || category.length > 0) && (
+{(topic || same.length > 0 || category.length > 0) && (
   <section aria-labelledby="related">
     <h2 id="related">Related rules</h2>
+    {topic && <p><a href={`/topics/${topic.slug}/`}>{topic.label} across platforms</a></p>}
     {same.length > 0 && (
       <Fragment>
         <h3>The same check on other platforms</h3>
