@@ -6,7 +6,7 @@ import type { Context } from '../types/IRule';
 import type { VendorSchema } from '../parser/VendorSchema';
 import type { ParseInputFormat, ParseWarning } from '../parser/SchemaAwareParser';
 import { buildLineTable, type LineTable } from '../parser/lines';
-import { blockKindOf, isFlatGlobal, isGlobalBoundary } from '../parser/lineClass';
+import { blockKindOf, isFlatGlobal, isRuleBoundary } from '../parser/lineClass';
 import { isEosLeaf } from '../parser/vendors/arista-eos';
 import { sanitizeText } from '../parser/Sanitizer';
 import { selectorText } from './selector';
@@ -201,6 +201,9 @@ const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
     return confirmed;
   }
   let next: number | undefined;
+  // A real block cannot certify arbitrary following commands. Require
+  // independent global syntax for each one until the first mismatch.
+  let required: RegExp | undefined;
   for (const node of doc.topLevel()) {
     const line = node.loc.startLine;
     const source = doc.lines()[line - table.first];
@@ -217,7 +220,7 @@ const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
     if (node.children.length) {
       const child = node.children[0];
       const body = doc.lines()[line + 1 - table.first];
-      if (next === line && node.type === 'command' && !node.placedBy && body !== undefined && child && child.indent > 0 && child.loc.startLine === line + 1 &&
+      if (!required && next === line && node.type === 'command' && !node.placedBy && body !== undefined && child && child.indent > 0 && child.loc.startLine === line + 1 &&
           table.statementAt(line + 1) === child && (body === child.rawText || body + '\r' === child.rawText) &&
           ((doc.vendor.id === 'arista-eos' && /^system l1$/i.test(node.id)) ||
            (doc.vendor.id === 'aruba-wlc' && /^firewall$/i.test(node.id)))) confirmed.add(node);
@@ -225,11 +228,15 @@ const confirmedGlobals = defineFact('document/confirmed-globals', (doc) => {
       continue;
     }
     if (node.type === 'section') {
-      next = node.blockDepth === 0 && isGlobalBoundary(node, doc.vendor) ? line + 1 : undefined;
+      required = doc.vendor.id === 'cisco-ios' && /^redundancy$/i.test(node.id)
+        ? /^(?:no cdp log mismatch duplex|ip tcp synwait-time (?:[5-9]|[1-9]\d|[12]\d\d|300))$/i
+        : doc.vendor.id === 'arista-eos' && /^interface (?:Management\d+|Ethernet[1-9]\d*(?:\/\d+){0,2})$/i.test(node.id)
+          ? /^(?:no )?ip routing$/i : undefined;
+      next = node.blockDepth === 0 && (required || isRuleBoundary(node, doc.vendor)) ? line + 1 : undefined;
       continue;
     }
     if (next === undefined) continue;
-    if (next !== line || (node.placedBy !== undefined && !isFlatGlobal(node.id, doc.vendor, 'place'))) {
+    if (next !== line || (required && !required.test(node.id)) || (node.placedBy !== undefined && !isFlatGlobal(node.id, doc.vendor, 'place'))) {
       next = undefined;
       continue;
     }

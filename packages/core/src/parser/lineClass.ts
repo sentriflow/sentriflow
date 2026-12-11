@@ -9,6 +9,8 @@ import { classifySetLine } from './setFormat';
 import type { VendorSchema } from './VendorSchema';
 import type { ConfigNode } from '../types/ConfigNode';
 import { isValidIPv4 } from '../ip/extractor';
+import { iosBoundary } from './iosBoundary';
+import { wlcBoundary } from './wlcBoundary';
 import { isIosNameBoundary } from './vendors/cisco-ios';
 
 /** Complete one-line settings that cannot own a following flat command. */
@@ -22,6 +24,20 @@ export function isGlobalBoundary(node: ConfigNode, vendor: VendorSchema): boolea
     (/^aaa authentication login default local$/i.test(node.id) ||
      /^spanning-tree mode (?:mstp|rstp|rapid-pvst|backup|none)$/i.test(node.id) ||
      /^ip virtual-router mac-address (?:(?:[a-f0-9]{2}:){5}[a-f0-9]{2}|(?:[a-f0-9]{4}\.){2}[a-f0-9]{4})$/i.test(node.id));
+}
+
+/** Additional evidence for rules only. Never promote children during parsing. */
+export function isRuleBoundary(node: ConfigNode, vendor: VendorSchema): boolean {
+  return isGlobalBoundary(node, vendor) ||
+    (vendor.id === 'aruba-wlc' && wlcBoundary(node.id)) ||
+    (vendor.id === 'cisco-ios' && iosBoundary(node.id)) ||
+    (vendor.id === 'arista-eos' && (isMstPriority(node.id) ||
+      /^aaa (?:authentication policy local allow-nopassword-remote-login|authorization exec default local)$/i.test(node.id)));
+}
+
+function isMstPriority(id: string): boolean {
+  const match = /^spanning-tree mst 0 priority (0|[1-9]\d{0,4})$/i.exec(id);
+  return !!match && Number(match[1]) <= 61440 && Number(match[1]) % 4096 === 0;
 }
 
 // Only promote complete commands. A copied fragment can omit its vendor

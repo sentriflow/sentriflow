@@ -148,7 +148,8 @@ const PLAY_SHARE_GZIP_BUDGET = 4096;
 // Flat EOS hostname and VRP sysname handling brought the all-vendor sanitiser to 79,606 gzip bytes.
 // Allow the IOS SNMP view and IPv4 prefix-list checks in the all-vendor parser.
 // FortiOS terminator checks and the EOS and WLC block definitions share this parser.
-const SANITIZE_GZIP_BUDGET = 81_100;
+// The all-vendor EOS, IOS and WLC boundary checks share the document module.
+const SANITIZE_GZIP_BUDGET = 81_500;
 /** An engine root from a release before the sanitiser has no sanitiser entry: the playground then has no sanitiser module. */
 const HAS_SANITIZER = existsSync(join(ENGINE_ROOT, 'scripts', 'browser-sanitize-entry.ts'));
 
