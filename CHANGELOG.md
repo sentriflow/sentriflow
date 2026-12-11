@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Explain Junos interface descriptions, OSPF area membership and traffic sampling. Flag the OSPF warning on a backbone reached only through a virtual link.
 - Explain 29 Aruba checks with links to HPE command references and configuration guides, including nine checks with known issues.
 - Explain the remaining four Cisco IOS and five NX-OS checks with references to Cisco documentation and RFCs.
 
