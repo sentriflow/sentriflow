@@ -10,7 +10,7 @@ import { detectVendorWithConfidence, getVendor, isValidVendor } from '@sentriflo
 import { getState } from '../state/context';
 import { scheduleScan, rescanActiveEditor } from '../services/scanner';
 import { DEBOUNCE_MS } from '../utils/helpers';
-import { updateStatusBar, updateVendorStatusBar } from '../ui/statusBar';
+import { updateStatusForDiagnostics, updateVendorStatusBar } from '../ui/statusBar';
 import { unknownFilterWarning } from '../frameworks/frameworkText';
 import { rememberEditor } from '../services/recentEditor';
 
@@ -123,17 +123,7 @@ export function onActiveEditorChange(
 
     // Update status bar for current document
     const diagnostics = state.diagnosticCollection.get(editor.document.uri);
-    if (diagnostics) {
-      const errors = diagnostics.filter(
-        (d) => d.severity === vscode.DiagnosticSeverity.Error
-      ).length;
-      const warnings = diagnostics.filter(
-        (d) => d.severity === vscode.DiagnosticSeverity.Warning
-      ).length;
-      updateStatusBar('ready', errors, warnings);
-    } else {
-      updateStatusBar('ready');
-    }
+    updateStatusForDiagnostics(diagnostics ?? []);
   }
 }
 
@@ -164,15 +154,7 @@ export function onConfigurationChange(
       const diagnostics = state.diagnosticCollection.get(
         vscode.window.activeTextEditor.document.uri
       );
-      if (diagnostics) {
-        const errors = diagnostics.filter(
-          (d) => d.severity === vscode.DiagnosticSeverity.Error
-        ).length;
-        const warnings = diagnostics.filter(
-          (d) => d.severity === vscode.DiagnosticSeverity.Warning
-        ).length;
-        updateStatusBar('ready', errors, warnings);
-      }
+      if (diagnostics) updateStatusForDiagnostics(diagnostics);
     }
   }
 

@@ -25,6 +25,8 @@ const SEVERITY_COLORS: Record<string, string> = {
 export interface HumanFormatOptions {
   /** Enable ANSI color codes in output. Default: false */
   color?: boolean;
+  /** The engine could not evaluate all applied Junos groups. */
+  partial?: boolean;
 }
 
 /**
@@ -91,7 +93,11 @@ export function formatFinding(result: RuleResult, color: boolean): string {
  * - "✔ No problems found"
  * - "✖ 2 problems (1 error, 1 warning)"
  */
-export function formatSummary(counts: SeverityCounts, color: boolean): string {
+export function formatSummary(counts: SeverityCounts, color: boolean, partial = false): string {
+  if (partial) {
+    const count = counts.total === 1 ? '1 problem' : counts.total + ' problems';
+    return '\nPartial scan. Junos inheritance could not be fully resolved. ' + count + ' reported.\n';
+  }
   if (counts.total === 0) {
     const check = color ? `${COLORS.bold}✔${COLORS.reset}` : '✔';
     return `\n${check} No problems found\n`;
@@ -143,7 +149,7 @@ export function formatHuman(
 
   // Summary
   const counts = countSeverities(results);
-  lines.push(formatSummary(counts, color));
+  lines.push(formatSummary(counts, color, options?.partial));
 
   return lines.join('\n');
 }
@@ -187,7 +193,7 @@ export function formatMultiFileHuman(
   }
 
   // Summary (covers all files)
-  lines.push(formatSummary(totalCounts, color));
+  lines.push(formatSummary(totalCounts, color, options?.partial));
 
   return lines.join('\n');
 }

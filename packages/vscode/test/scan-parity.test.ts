@@ -43,8 +43,8 @@ interface FakeUri {
 }
 interface Sel {
   isEmpty: boolean;
-  start: { line: number };
-  end: { line: number };
+  start: { line: number; character?: number };
+  end: { line: number; character?: number };
 }
 interface FakeDoc {
   uri: FakeUri;
@@ -69,7 +69,15 @@ function makeDoc(path: string, initial: string): FakeDoc {
     version: 1,
     isClosed: false,
     lineCount: lines.length,
-    getText: (range?: Sel) => (range ? lines.slice(range.start.line, range.end.line + 1) : lines).join('\n'),
+    getText: (range?: Sel) => {
+      if (!range) return lines.join('\n');
+      const selected = lines.slice(range.start.line, range.end.line + 1);
+      if (range.end.character !== undefined) {
+        selected[selected.length - 1] = (selected.at(-1) ?? '').slice(0, range.end.character);
+      }
+      selected[0] = (selected[0] ?? '').slice(range.start.character ?? 0);
+      return selected.join('\n');
+    },
     lineAt: (n: number) => {
       const t = lines[n] ?? '';
       return { text: t, range: { start: { line: n }, end: { line: n } } };
@@ -585,4 +593,171 @@ describe('on-demand vendor detection explanation', () => {
       explain.mockRestore();
     }
   });
+});
+
+describe('partial Junos inheritance', () => {
+  const code = 'JUNOS_INHERITANCE_UNRESOLVED';
+  const missing = 'set apply-groups GROUP_CANARY';
+  const junos = (text: string) => fixtureDoc({ name: 'partial', vendorId: 'juniper-junos', text });
+  const notices = (doc: FakeDoc) => (diagnostics.get(doc.uri.toString()) ?? []) as {
+    code: string; message: string; range: { start: { line: number } };
+  }[];
+
+  it('preserves a notice on the end-exclusive line of a selection', async () => {
+    const doc = junos('# context\n' + missing);
+    const selection: Sel = { isEmpty: false, start: { line: 0 }, end: { line: 1, character: 0 } };
+    editors.active = { document: doc, selection };
+    expect(runScan(doc as never, true)).toMatchObject({ kind: 'scanned', partial: true });
+    expect(doc.getText(selection)).toBe('# context\n');
+    await scanning.cmdScanSelection();
+    expect(notices(doc).filter((d) => d.code === code)).toMatchObject([{ range: { start: { line: 1 } } }]);
+    expect(getState().statusBarItem.text).toContain('Partial');
+  });
+
+  it('keeps the unresolved notice and partial feedback when scanning a fragment of its line', async () => {
+    for (const [start, end] of [[17, missing.length], [0, 3]] as const) {
+      const doc = junos(missing);
+      const selection: Sel = { isEmpty: false, start: { line: 0, character: start }, end: { line: 0, character: end } };
+      editors.active = { document: doc, selection };
+      expect(runScan(doc as never, true)).toMatchObject({ kind: 'scanned', partial: true });
+      expect(doc.getText(selection)).toBe(missing.slice(start, end));
+      await scanning.cmdScanSelection();
+      expect(notices(doc).filter((d) => d.code === code)).toHaveLength(1);
+      expect(getState().statusBarItem.text).toContain('Partial');
+      expect(messages.at(-1)?.text).toContain('Partial scan');
+    }
+  });
+
+  it('replaces a notice when scanning a fragment still emits a warning on that line', async () => {
+    const doc = junos('  ' + missing);
+    const selection: Sel = { isEmpty: false, start: { line: 0, character: 2 }, end: { line: 0, character: missing.length + 2 } };
+    editors.active = { document: doc, selection };
+    expect(runScan(doc as never, true)).toMatchObject({ kind: 'scanned', partial: true });
+    await scanning.cmdScanSelection();
+    expect(notices(doc).filter((d) => d.code === code)).toHaveLength(1);
+    expect(getState().statusBarItem.text).toContain('Partial');
+  });
+
+  it('restores partial status when the selected text has no detectable vendor', async () => {
+    const doc = makeDoc('/work/auto-partial.cfg', '# context\n' + missing);
+    const selection: Sel = { isEmpty: false, start: { line: 0 }, end: { line: 0 } };
+    editors.active = { document: doc, selection };
+    expect(runScan(doc as never, true)).toMatchObject({ kind: 'scanned', partial: true });
+    await scanning.cmdScanSelection();
+    expect(notices(doc).filter((d) => d.code === code)).toHaveLength(1);
+    expect(getState().statusBarItem.text).toContain('Partial');
+  });
+
+  it('keeps the active partial status and vendor when delayed scans finish on another file', () => {
+    const doc = junos(missing);
+    editors.active = { document: doc };
+    expect(runScan(doc as never, true)).toMatchObject({ kind: 'scanned', partial: true });
+    const state = getState();
+    const status = state.statusBarItem;
+    const vendor = state.currentVendor;
+    expect(status.text).toContain('Partial');
+    const other = fixtureDoc({ name: 'other', vendorId: 'cisco-ios', text: 'hostname other' });
+    expect(runScan(other as never, false).kind).toBe('scanned');
+    expect(diagnostics.has(other.uri.toString())).toBe(true);
+    expect(status.text).toContain('Partial');
+    expect(state.currentVendor).toBe(vendor);
+    other.setText('');
+    expect(runScan(other as never, false).kind).toBe('empty');
+    expect(status.text).toContain('Partial');
+    const unknown = makeDoc('/work/unknown.cfg', '# context');
+    expect(runScan(unknown as never, false).kind).toBe('undetected');
+    expect(status.text).toContain('Partial');
+    unknown.getText = () => { throw new Error('failed background read'); };
+    expect(runScan(unknown as never, false).kind).toBe('failed');
+    expect(status.text).toContain('Partial');
+  });
+
+  it('publishes background partial diagnostics without changing the active clean status', () => {
+    const doc = junos('# no settings');
+    editors.active = { document: doc };
+    expect(runScan(doc as never, true).kind).toBe('scanned');
+    const status = getState().statusBarItem;
+    const clean = status.text;
+    expect(clean).toContain('$(check)');
+    const other = junos(missing);
+    expect(runScan(other as never, false)).toMatchObject({ kind: 'scanned', partial: true });
+    expect(notices(other).filter((d) => d.code === code)).toHaveLength(1);
+    expect(status.text).toBe(clean);
+  });
+
+  it('keeps incremental parser notices, flags partial analysis, and clears stale warnings on edit', async () => {
+    const doc = junos(missing + '\ndeactivate protocols ospf');
+    await scanning.scanAndAnnounce(doc as never);
+    expect(notices(doc).filter((d) => d.code === code)).toMatchObject([{ range: { start: { line: 0 } } }]);
+    expect(notices(doc).filter((d) => d.message.includes('could not be structured'))).toHaveLength(1);
+    expect(editorFindings(doc)).toEqual([]);
+    expect(messages.at(-1)).toMatchObject({ kind: 'warning', actions: ['Show'] });
+    expect(messages.at(-1)?.text).toContain('Partial scan');
+    expect(JSON.stringify([notices(doc), messages])).not.toContain('GROUP_CANARY');
+    expect(getState().statusBarItem.text).toContain('Partial');
+    onActiveEditorChange({ document: doc } as never);
+    expect(getState().statusBarItem.text).toContain('Partial');
+    doc.setText('set interfaces xe-0/0/1 disable');
+    expect(runScan(doc as never, true).kind).toBe('scanned');
+    expect(notices(doc).some((d) => d.code === code)).toBe(false);
+    expect(getState().statusBarItem.text).not.toContain('Partial');
+  });
+
+  it('recomputes inheritance after an incremental brace edit without changing finding counts', () => {
+    const lines = ['groups {', '  G {', '    interfaces {', '      xe-1 {', '        description ok;', '      }',
+      '    }', '  }', '}', 'interfaces {', '  xe-1 {', '    apply-groups G;', '  }', '}', 'snmp {', '  contact ops;', '}'];
+    const doc = junos(lines.join('\n'));
+    runScan(doc as never, true);
+    doc.setText(lines.join('\n').replace('apply-groups G;', 'apply-groups MISSING;'));
+    const result = runScan(doc as never, true);
+    expect(getState().incrementalParser.getLastStats()?.fullParse).toBe(false);
+    expect(result).toMatchObject({ kind: 'scanned', partial: true, findings: editorFindings(doc).length });
+    expect(notices(doc).filter((d) => d.code === code)).toMatchObject([{ range: { start: { line: 11 } } }]);
+    doc.setText(lines.join('\n'));
+    runScan(doc as never, true);
+    expect(notices(doc).some((d) => d.code === code)).toBe(false);
+  });
+
+  it('uses absolute selection coordinates and warns in both selection and Explorer summaries', async () => {
+    const doc = junos('# context\n' + missing);
+    const selection: Sel = { isEmpty: false, start: { line: 1 }, end: { line: 1 } };
+    editors.active = { document: doc, selection };
+    Object.assign(fake.workspace, {
+      fs: { stat: async () => ({ type: fake.FileType.File }) },
+      openTextDocument: async () => doc,
+    });
+    Object.assign(fake.window, {
+      withProgress: async (_options: unknown, task: (progress: { report(): void }, token: { isCancellationRequested: boolean }) => Promise<unknown>) =>
+        task({ report() {} }, { isCancellationRequested: false }),
+    });
+    for (const execute of [() => scanning.cmdScanSelection(), () => scanning.cmdScanBulk(undefined, [doc.uri] as never)]) {
+      diagnostics.clear();
+      messages.length = 0;
+      await execute();
+      expect(editorFindings(doc)).toEqual([]);
+      expect(notices(doc).filter((d) => d.code === code)).toMatchObject([{ range: { start: { line: 1 } } }]);
+      expect(messages.at(-1)?.kind).toBe('warning');
+      expect(messages.at(-1)?.text).toContain('Partial scan');
+      expect(messages.at(-1)?.text).not.toContain('No findings');
+      expect(getState().statusBarItem.text).toContain('Partial');
+    }
+    doc.setText('# Corrected export');
+    await scanning.cmdScanBulk(undefined, [doc.uri] as never);
+    expect(getState().statusBarItem.text).not.toContain('Partial');
+    expect(notices(doc).some((d) => d.code === code)).toBe(false);
+  });
+});
+
+it('never echoes an inherited secret or unresolved group in Junos scan feedback', async () => {
+  const marker = 'Synthetic' + 'EditorValue';
+  const doc = fixtureDoc({ name: 'secret', vendorId: 'juniper-junos', text: [
+    'set groups A system radius-server 192.0.2.1 secret ' + marker,
+    'set apply-groups [ A UNRESOLVED_CANARY ]',
+  ].join('\n') });
+  await scanning.scanAndAnnounce(doc as never);
+  expect(messages.at(-1)?.kind).toBe('warning');
+  const displayed = JSON.stringify([diagnostics.get(doc.uri.toString()), messages, getState().statusBarItem.tooltip]);
+  expect(displayed).not.toContain(marker);
+  expect(displayed).not.toContain('UNRESOLVED_CANARY');
+  expect(displayed).toContain('display inheritance');
 });

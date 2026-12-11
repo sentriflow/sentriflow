@@ -6,7 +6,9 @@ checks: |
 
   When no `autonomous-system` applies but every BGP session takes its AS from `local-as`, the finding is `info` instead of `error`, and its message says that BGP relies on `local-as` and passes on Juniper's advice to set `routing-options autonomous-system` as well. That holds when `local-as` is set at the `bgp` level, on every group, or, for a group without one, on every neighbour of that group; a group with no neighbour (dynamic peers with `allow`) needs its own. Without BGP the stanza passes, and without any `routing-options` stanza the rule reports nothing.
 
-  What `apply-groups` adds is not worked out, so BGP or an `autonomous-system` that a group supplies is not read. `routing-options` is read only as a block: a one-line `routing-options autonomous-system 64512;` is reported when it is judged in brace form, and passes in `set` form; it is read as the number a routing instance uses. An `autonomous-system` or `bgp` printed with a `protect:` prefix counts. In brace form, CLI 0.22.1 skips `protect: routing-options { ... }`.
+  `routing-options` is read only as a block: a one-line `routing-options autonomous-system 64512;` is reported when it is judged in brace form, and passes in `set` form; it is read as the number a routing instance uses. An `autonomous-system` or `bgp` printed with a `protect:` prefix counts. In brace form, CLI 0.22.1 skips `protect: routing-options { ... }`.
+
+  CLI 0.22.1 does not expand `apply-groups`. In the repository version an inherited BGP group or neighbour can bring a router into this check. The rule cannot inherit `autonomous-system` or `local-as`. If the scan reports partial inheritance, verify those numbers with `show configuration | display inheritance`.
 why: |
   Juniper's reference for `autonomous-system` says a routing device that runs Border Gateway Protocol (BGP) needs an autonomous system (AS) number. An AS is a group of routing devices run under one technical administration. Each time the device advertises a route to an external BGP peer, it prepends its AS number to the route's AS path.
 
@@ -20,6 +22,8 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/bgp/topics/topic-map/autonomous-systems.html
   - title: "Juniper Junos OS CLI reference: local-as"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/local-as-edit-protocols-bgp.html
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/autonomous-system-edit-routing-options.html
   date: 2026-12-05

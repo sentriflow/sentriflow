@@ -2110,3 +2110,40 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
     }
   });
 });
+
+test('unresolved Junos groups keep partial results visible even with zero findings', async ({ page }) => {
+  await page.route('**/play/engine.*', (route) => route.fulfill({
+    contentType: 'application/javascript',
+    body: `
+      self.onmessage = ({ data }) => {
+        const partial = data.content.includes('apply-groups');
+        const findings = data.content.includes('host-name') ? [{
+          ruleId: 'JUN-SYS-001', level: 'error', message: 'Example', loc: { startLine: 0, endLine: 0 }
+        }] : [];
+        self.postMessage({ id: data.id, outcome: {
+          vendor: { id: 'juniper-junos', name: 'Junos' }, findings,
+          parserWarnings: partial ? [{
+            code: 'JUNOS_INHERITANCE_UNRESOLVED', lines: [1], message: 'Partial Junos inheritance'
+          }] : []
+        } });
+      };
+      self.postMessage({ ready: true });
+    `,
+  }));
+  await page.goto('/play/');
+  const editor = page.locator('#cfg');
+  for (const extra of ['', '\nset system host-name edge']) {
+    await editor.fill('set apply-groups missing' + extra);
+    await page.locator('#check').click();
+    await expect(page.locator('#res-h')).toContainText('Partial analysis');
+    await expect(page.locator('#play-live')).toContainText('Partial analysis');
+    await expect(page.locator('#play-msgs')).toContainText('display inheritance');
+    await expect(page.locator('#play-warn summary')).toContainText('inheritance');
+    await expect(page.locator('.play-msg-pass')).toHaveCount(0);
+    await expect(page.locator('[data-rule="JUN-SYS-001"]')).toHaveCount(extra ? 1 : 0);
+  }
+  await editor.fill('set system domain-name example.test');
+  await page.locator('#check').click();
+  await expect(page.locator('#res-h')).toHaveText('No findings');
+  await expect(page.locator('#play-warn')).toBeHidden();
+});

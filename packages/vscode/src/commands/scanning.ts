@@ -13,10 +13,10 @@ import {
   isValidVendor,
   scan,
 } from '@sentriflow/core';
-import type { VendorSchema } from '@sentriflow/core';
+import type { ParseWarning, VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { runScan, mapSeverity, noticeToDiagnostic, linkedDiagnosticCode } from '../services/scanner';
-import { vendorNotice } from '../services/vendorDetection';
+import { hasPartialScan, isPartialScanNotice, parseWarningNotices, vendorNotice } from '../services/vendorDetection';
 import { NO_EDITOR_TEXT, bulkScanFeedback, scanFeedback } from '../services/scanFeedback';
 import type { BulkScanCounts, ScanFeedback, ScanOutcome } from '../services/scanFeedback';
 import { editorForCommand } from '../services/recentEditor';
@@ -26,7 +26,7 @@ import {
   isConfigFile as isConfigFilePath,
   MAX_FILE_SIZE,
 } from '../utils/helpers';
-import { updateStatusBar } from '../ui/statusBar';
+import { updateStatusBar, updateStatusForDiagnostics } from '../ui/statusBar';
 
 // ============================================================================
 // Logging Helpers
@@ -184,6 +184,18 @@ export async function cmdScanSelection(): Promise<void> {
   await announceScanResult(scanFeedback('explicit', outcome, 'the selection', autoReveal()), true, editor.document);
 }
 
+/** Notices are shown alongside diagnostics but never counted as rule findings. */
+function appendScanWarnings(
+  document: vscode.TextDocument,
+  diagnostics: vscode.Diagnostic[],
+  warnings: readonly ParseWarning[],
+): void {
+  for (const notice of parseWarningNotices(warnings, document.lineCount)) {
+    const diagnostic = noticeToDiagnostic(document, notice);
+    if (diagnostic) diagnostics.push(diagnostic);
+  }
+}
+
 /**
  * Scan the selected text and merge its diagnostics with the rest of the
  * document's. The vendor is chosen as for a file scan: the vendor chosen for
@@ -198,6 +210,7 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
 
   try {
     const text = editor.document.getText(selection);
+    const existingDiagnostics = state.diagnosticCollection.get(editor.document.uri) ?? [];
 
     // Determine vendor for selection parsing: the vendor chosen for this file
     // (Select Vendor), then the setting, then detection
@@ -205,13 +218,13 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
     const detection = vendorOption === 'auto' ? detectVendorWithConfidence(text) : null;
     const vendor = vendorOption === 'auto' ? detection?.vendor : vendorOption;
     if (!vendor) {
-      // Do not guess Cisco IOS for a selection we cannot identify
-      updateStatusBar('ready');
+      // The selection did not replace any of the document's diagnostics.
+      updateStatusForDiagnostics(existingDiagnostics);
       return { kind: 'undetected', reason: detection?.reason ?? 'unknown' };
     }
 
     // A snippet starting at the selection's first line; no suppressions apply
-    const { results } = scan(text, {
+    const { results, warnings } = scan(text, {
       vendor,
       rules: ruleSource(),
       engine: state.engine,
@@ -221,8 +234,6 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
     });
 
     const diagnostics: vscode.Diagnostic[] = [];
-    let errorCount = 0;
-    let warningCount = 0;
 
     for (const result of results) {
       if (!result.passed && result.loc) {
@@ -255,30 +266,44 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
           diagnostic.source = 'SentriFlow';
           diagnostic.code = linkedDiagnosticCode(result.ruleId);
           diagnostics.push(diagnostic);
-
-          if (result.level === 'error') errorCount++;
-          if (result.level === 'warning') warningCount++;
         }
       }
     }
 
-    // Merge with existing diagnostics (only update selection range)
-    const existingDiagnostics =
-      state.diagnosticCollection.get(editor.document.uri) ?? [];
-    const outsideSelection = [...existingDiagnostics].filter(
-      (d) =>
-        d.range.end.line < selection.start.line ||
-        d.range.start.line > selection.end.line
-    );
+    const findings = diagnostics.length;
+    appendScanWarnings(editor.document, diagnostics, warnings);
+    let partial = hasPartialScan(warnings);
 
-    state.diagnosticCollection.set(editor.document.uri, [
-      ...outsideSelection,
-      ...diagnostics,
-    ]);
+    // VS Code excludes the end position. A selection ending at column zero
+    // leaves the entire last line and its diagnostics untouched.
+    const end = selection.end;
+    const lastLine = end.character === 0 ? end.line - 1 : end.line;
 
+    // A fragment cannot clear a full-line inheritance warning. Keep it unless
+    // the snippet already produced a replacement on the same line.
+    const fragments = new Set<number>();
+    if (selection.start.character > 0) fragments.add(startLine);
+    if (end.character > 0 && end.character < editor.document.lineAt(end.line).text.length) {
+      fragments.add(end.line);
+    }
+    for (const diagnostic of diagnostics) {
+      if (isPartialScanNotice(diagnostic)) fragments.delete(diagnostic.range.start.line);
+    }
+    const preserved: vscode.Diagnostic[] = [];
+    for (const diagnostic of existingDiagnostics) {
+      const line = diagnostic.range.start.line;
+      if (diagnostic.range.end.line < startLine || line > lastLine) {
+        preserved.push(diagnostic);
+      } else if (fragments.has(line) && isPartialScanNotice(diagnostic)) {
+        preserved.push(diagnostic);
+        partial = true;
+      }
+    }
+    const combined = preserved.concat(diagnostics);
+    state.diagnosticCollection.set(editor.document.uri, combined);
     state.currentVendor = vendor;
-    updateStatusBar('ready', errorCount, warningCount);
-    return { kind: 'scanned', findings: diagnostics.length };
+    updateStatusForDiagnostics(combined);
+    return { kind: 'scanned', findings, ...(partial && { partial }) };
   } catch (e) {
     updateStatusBar('error');
     log(`Selection scan error: ${e instanceof Error ? e.message : e}`);
@@ -348,7 +373,7 @@ async function collectFilesToScan(
 
 /** What an Explorer scan did with one file. */
 type BulkFileResult =
-  | { kind: 'scanned'; findings: number }
+  | { kind: 'scanned'; findings: number; partial?: boolean }
   | { kind: 'undetected'; reason: string }
   | { kind: 'tooLarge'; size: number };
 
@@ -370,6 +395,7 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
   // Skip empty files
   if (text.trim().length === 0) {
     state.diagnosticCollection.set(uri, []);
+    if (vscode.window.activeTextEditor?.document.uri.toString() === uri.toString()) updateStatusBar('ready');
     return { kind: 'scanned', findings: 0 };
   }
 
@@ -393,7 +419,7 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
 
   // Parse, run the rules, then drop findings suppressed by inline
   // sentriflow-disable comments or .sentriflow-suppressions.json
-  const { results } = scan(text, {
+  const { results, warnings } = scan(text, {
     vendor,
     rules: ruleSource(),
     engine: state.engine,
@@ -437,11 +463,14 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
     }
   }
 
-  // Set diagnostics for this file
+  const findings = diagnostics.length;
+  appendScanWarnings(document, diagnostics, warnings);
+  const partial = hasPartialScan(warnings);
   state.diagnosticCollection.set(uri, diagnostics);
-
-  // What the user sees: findings left after suppression
-  return { kind: 'scanned', findings: diagnostics.length };
+  if (vscode.window.activeTextEditor?.document.uri.toString() === uri.toString()) {
+    updateStatusForDiagnostics(diagnostics);
+  }
+  return { kind: 'scanned', findings, ...(partial && { partial }) };
 }
 
 /**
@@ -509,7 +538,7 @@ export async function cmdScanBulk(
 
       // 2. Scan each file
       let opened = 0;
-      const counts = { scanned: 0, findings: 0, undetected: 0, tooLarge: 0, failed: 0 };
+      const counts = { scanned: 0, partial: 0, findings: 0, undetected: 0, tooLarge: 0, failed: 0 };
       const notScanned: string[] = [];
 
       for (const fileUri of files) {
@@ -531,6 +560,7 @@ export async function cmdScanBulk(
           const result = await scanFileByUri(fileUri);
           if (result.kind === 'scanned') {
             counts.scanned++;
+            if (result.partial) counts.partial++;
             counts.findings += result.findings;
           } else if (result.kind === 'undetected') {
             counts.undetected++;

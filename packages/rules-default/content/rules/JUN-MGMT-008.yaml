@@ -4,7 +4,9 @@ checks: |
 
   The rule follows both nested and one-line port settings, including a `system ports` header and repeated `ports` blocks. In CLI 0.22.1, use `set` format for these checks. That version can miss a one-line `console log-out-on-disconnect;` or overlook an enabled port written as `auxiliary type vt100;`.
 
-  The console's `insecure` and `disable` settings do not satisfy the logout check. Inactive settings do not count. The rule does not expand `apply-groups` or judge a `system` stanza inside a group or logical system.
+  The console's `insecure` and `disable` settings do not satisfy the logout check. Inactive settings do not count.
+
+  CLI 0.22.1 does not expand `apply-groups`. The repository version counts an inherited `system ports console log-out-on-disconnect`. It does not inherit `system ports auxiliary disable`, so an auxiliary port can still be reported when only a group disables it. Check the port settings with `show configuration | display inheritance` if the scan reports partial inheritance. Logical systems and unused group definitions are skipped.
 why: |
   By default, Junos keeps a console session logged in when the console modem control lines lose their data carrier. The `log-out-on-disconnect` statement logs the session out automatically when that happens. Juniper's guidelines for securing console port access name, as one way to secure the port, logging the user out of the console when the serial cable is pulled out.
 
@@ -20,6 +22,8 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/ports-edit-system.html
   - title: "Juniper Junos OS: Master Password for Configuration Encryption"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/master-password-configuration-encryption.html
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
 checked:
   against: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-overview/topics/task/port-console-and-auxiliary-configuring.html
   date: 2026-12-04

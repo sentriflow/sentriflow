@@ -13,7 +13,7 @@ export type ScanTrigger = 'explicit' | 'automatic';
 
 /** What a scan of one document did. */
 export type ScanOutcome =
-  | { readonly kind: 'scanned'; readonly findings: number }
+  | { readonly kind: 'scanned'; readonly findings: number; readonly partial?: boolean }
   | { readonly kind: 'undetected'; readonly reason: string }
   | { readonly kind: 'empty' }
   /** An untitled document: never scanned until it is saved. */
@@ -66,6 +66,16 @@ export function scanFeedback(
   if (trigger === 'automatic') return SILENT;
   switch (outcome.kind) {
     case 'scanned':
+      if (outcome.partial) {
+        return {
+          message: {
+            level: 'warning',
+            text: `SentriFlow: Partial scan of ${target}. Junos inheritance is unresolved. ${plural(outcome.findings, 'finding')} reported.`,
+            actions: ['Show'],
+          },
+          revealProblems: autoReveal,
+        };
+      }
       return outcome.findings > 0
         ? {
             message: { level: 'info', text: findingsText(outcome.findings, target), actions: ['Show'] },
@@ -127,6 +137,8 @@ export function scanFeedback(
 export interface BulkScanCounts {
   /** Files scanned (rules ran on them; an empty file counts, with no findings). */
   readonly scanned: number;
+  /** Scanned files with unresolved Junos inheritance. */
+  readonly partial?: number;
   /** Findings across the scanned files. */
   readonly findings: number;
   /** Files not scanned because their vendor could not be detected. */
@@ -143,24 +155,26 @@ export interface BulkScanCounts {
  * the output channel (Show Log) lists them by path.
  */
 export function bulkScanFeedback(counts: BulkScanCounts, sizeLimit: number, autoReveal: boolean): ScanFeedback {
-  const { scanned, findings, undetected, tooLarge, failed } = counts;
+  const { scanned, findings, undetected, tooLarge, failed, partial = 0 } = counts;
   const notScanned: string[] = [];
   if (undetected > 0) notScanned.push(`${plural(undetected, 'file')} whose vendor could not be detected`);
   if (tooLarge > 0) notScanned.push(`${plural(tooLarge, 'file')} over ${sizeLimit.toLocaleString('en-US')} characters`);
   if (failed > 0) notScanned.push(`${plural(failed, 'file')} with an error`);
 
-  const result =
-    findings === 0 ? `No findings in ${plural(scanned, 'file')}` : `${plural(findings, 'finding')} in ${plural(scanned, 'file')}`;
+  const result = partial > 0
+    ? `Partial scan. Junos inheritance is unresolved in ${plural(partial, 'file')}. ${plural(findings, 'finding')} across ${plural(scanned, 'file')}`
+    : findings === 0 ? `No findings in ${plural(scanned, 'file')}` : `${plural(findings, 'finding')} in ${plural(scanned, 'file')}`;
   let text: string;
   if (notScanned.length === 0) text = `SentriFlow: ${result}`;
   else if (scanned === 0) text = `SentriFlow: No file was scanned. Not scanned: ${notScanned.join(', ')}.`;
   else text = `SentriFlow: ${result}. Not scanned: ${notScanned.join(', ')}.`;
 
   const actions: FeedbackAction[] = [];
-  if (findings > 0) actions.push('Show');
+  const hasDiagnostics = findings > 0 || partial > 0;
+  if (hasDiagnostics) actions.push('Show');
   if (notScanned.length > 0) actions.push('Show Log');
   return {
-    message: { level: notScanned.length > 0 ? 'warning' : 'info', text, actions },
-    revealProblems: autoReveal && findings > 0,
+    message: { level: notScanned.length > 0 || partial > 0 ? 'warning' : 'info', text, actions },
+    revealProblems: autoReveal && hasDiagnostics,
   };
 }

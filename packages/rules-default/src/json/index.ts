@@ -62,7 +62,12 @@ export const commonJsonRules: IRule[] = loadJsonRuleFile(
 export const juniperJsonRules: IRule[] = loadJsonRuleFile(
     juniperJsonRulesFile,
     'juniper-json-rules.json'
-);
+).map((rule) => {
+    // SSHv1 and Telnet findings belong to the physical statements, even
+    // when a group is never applied or is applied at several sites.
+    if (rule.id === 'JSON-JUNOS-001' || rule.id === 'JSON-JUNOS-002') return { ...rule, junosView: 'physical' };
+    return rule;
+});
 
 /**
  * All JSON rules combined.

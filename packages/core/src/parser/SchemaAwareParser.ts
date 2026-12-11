@@ -25,6 +25,7 @@ import {
 } from './setFormat';
 import { buildXmlStatements, looksLikeXml, parseXml, type XmlBodyCapture, type XmlTextCapture } from './xmlFormat';
 import { buildFlatPathHierarchy } from './flatPathFormat';
+import { rememberEmptyJunosValue, rememberJunosMembers } from './junosMembers';
 import { BlockStarterIndex } from './blockDispatch';
 import { LineSearch } from './lineSearch';
 import { readFreeTextBlock, type FreeTextBlock } from './freeText';
@@ -41,7 +42,7 @@ import {
   isFullPathLine,
   opensBraceDisplayBlock,
 } from './lineClass';
-import { rememberXmlPasswordBodySource, type XmlPasswordBodyRange } from '../engine/document';
+import { ConfigDocument, rememberXmlPasswordBodySource, type XmlPasswordBodyRange } from '../engine/document';
 
 /**
  * Options for the SchemaAwareParser.
@@ -107,6 +108,8 @@ export interface ParseWarning {
    * - XML_DTD_IGNORED: XML input has a DOCTYPE declaration. It is skipped
    *   without being processed: entities it declares are not expanded and
    *   nothing it references is loaded.
+   * - JUNOS_INHERITANCE_UNRESOLVED: the engine could not resolve all Junos
+   *   group applications. The listed lines need review on the device.
    * - UNSUPPORTED_FORMAT: the input looks like a format of this vendor that the
    *   parser does not read (see VendorSchema.unsupportedFormats, e.g. Cumulus
    *   Linux NVUE startup.yaml), so rules do not read its settings. Reported
@@ -121,6 +124,7 @@ export interface ParseWarning {
     | 'LINE_TOO_LONG'
     | 'XML_MALFORMED'
     | 'XML_DTD_IGNORED'
+    | 'JUNOS_INHERITANCE_UNRESOLVED'
     | 'UNSUPPORTED_FORMAT';
   message: string;
   /** Affected line numbers (same numbering as ConfigNode.loc). */
@@ -336,6 +340,10 @@ export class SchemaAwareParser {
       });
     }
 
+    // An empty Junos export has no node on which to preserve its vendor.
+    if (this.vendor.id === 'juniper-junos') {
+      ConfigDocument.from({ roots: nodes, vendor: this.vendor, inputFormat: this.inputFormat, startLine: this.options.startLine, warnings: this.warnings });
+    }
     return nodes;
   }
 
@@ -588,6 +596,8 @@ export class SchemaAwareParser {
       isSection ? 'section' : 'command',
       blockStarterDepth >= 0 ? blockStarterDepth : depth
     );
+    if (statement.memberLines) rememberJunosMembers(node, statement.memberLines, lines, this.options.startLine);
+    if (statement.emptiedValue) rememberEmptyJunosValue(node);
     const lastIndex =
       statement.lastLineIndex ?? (source === 'set' && text.includes('\n') ? this.setValueEnds.get(statement.lineIndex) : undefined);
     if (lastIndex !== undefined && lastIndex > statement.lineIndex) node.lastLine = this.options.startLine + lastIndex;
@@ -1606,7 +1616,7 @@ function mergeByLine(a: SetSourceLine[], b: SetSourceLine[]): SetSourceLine[] {
 /**
  * Formats line numbers (0-based) for a human-readable warning (1-based).
  */
-function formatLineList(lineNumbers: number[]): string {
+export function formatLineList(lineNumbers: number[]): string {
   const MAX_LISTED = 5;
   const shown = lineNumbers.slice(0, MAX_LISTED).map((n) => n + 1).join(', ');
   const more = lineNumbers.length > MAX_LISTED ? `, +${lineNumbers.length - MAX_LISTED} more` : '';

@@ -2,7 +2,9 @@ title: "Syslog should keep a local file when it sends to a remote host"
 checks: |
   Reads the `syslog` block of the top-level `system` stanza on Juniper Junos. When it has a `host` statement and no `file` statement, it is a `warning` on the `syslog` line: "No local syslog file configured; logs go only to the remote host." Any `file` passes, whatever it logs, and `host other-routing-engine` counts as a host. In brace form, a statement marked `inactive:` is not counted; in `set` form, a `deactivate` line for a `file` or `host` named with its file name or address, such as `deactivate system syslog host 192.0.2.10`, leaves it counted.
 
-  Other cases are left to the two sibling rules: no `syslog` block, or one with neither `file` nor `host`, is JUN-SYS-003's finding, and a `file` without a `host` is JSON-JUNOS-005's. A one-line `syslog host 192.0.2.10 any notice;` directly under `system` is not read in brace form (JUN-SYS-003 reports syslog as missing) and is reported here in `set` form; the same holds for a `system syslog { ... }` written as one line at the top level, which in `set` form is reported only when it has no `file`. In brace form, CLI 0.22.1 skips `protect: system { ... }` and treats `protect: syslog { ... }` as absent. A `system` stanza in a configuration group or a logical system is not judged, and what `apply-groups` adds is not worked out.
+  Other cases are left to the two sibling rules: no `syslog` block, or one with neither `file` nor `host`, is JUN-SYS-003's finding, and a `file` without a `host` is JSON-JUNOS-005's. A one-line `syslog host 192.0.2.10 any notice;` directly under `system` is skipped in brace form, even during group resolution. JUN-SYS-003 reports a missing `syslog` block instead. CLI 0.22.1 also skips a top-level `system syslog { ... }` header. The repository version reads that header only when resolving an active `apply-groups` statement. A host without a file then triggers this warning, as it does in `set` form. In brace form, CLI 0.22.1 skips `protect: system { ... }` and treats `protect: syslog { ... }` as absent.
+
+  The rule skips logical systems and unused group definitions. Neither CLI 0.22.1 nor the repository version inherits `system syslog`. With an explicit host and an inherited file, the rule can report the file as missing. Check `show configuration | display inheritance` when a group supplies either destination.
 why: |
   A `file` statement keeps system log messages in a file under `/var/log` on the local Routing Engine, and a `host` statement sends them to a remote machine. RFC 5424, The Syslog Protocol, describes no mechanism to ensure delivery. Over an unreliable transport such as User Datagram Protocol (UDP) some messages may be lost: dropped through network congestion, or intercepted and discarded by an attacker to hide unauthorised activities.
 
@@ -14,6 +16,8 @@ sources:
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/topic-map/system-logging-on-a-single-chassis-system.html
   - title: "RFC 5424: The Syslog Protocol"
     url: https://www.rfc-editor.org/rfc/rfc5424
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
 checked:
   against: https://www.rfc-editor.org/rfc/rfc5424
   date: 2026-12-04

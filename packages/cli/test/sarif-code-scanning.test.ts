@@ -580,3 +580,20 @@ describe('SARIF fingerprints for several results on one line', () => {
     expect(b).toEqual(a);
   });
 });
+
+test('partial inheritance and skipped files share a valid unsuccessful SARIF invocation', () => {
+  const warnings = [{ code: 'JUNOS_INHERITANCE_UNRESOLVED' as const, lines: [2, 8], message: 'Partial Junos inheritance.' }];
+  const single = generateSarif([], 'partial.cfg', [], { warnings });
+  const multi = generateMultiFileSarif([
+    { filePath: 'partial.cfg', results: [], warnings },
+    { filePath: 'skipped.cfg', results: [], skipped: { reason: 'unknown vendor' } },
+  ]);
+  for (const output of [single, multi]) {
+    expectValidSarif(output);
+    const { invocations, results } = JSON.parse(output).runs[0];
+    expect(results).toEqual([]);
+    expect(invocations).toHaveLength(1);
+    expect(invocations[0].executionSuccessful).toBe(false);
+    expect(invocations[0].toolExecutionNotifications).toHaveLength(output === single ? 1 : 2);
+  }
+});

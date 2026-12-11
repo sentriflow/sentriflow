@@ -4,12 +4,14 @@ checks: |
 
   When no peer of a group passes, the group gets one finding; otherwise each failing neighbour gets its own. The rule checks that a limit exists, not its value. iBGP groups are not judged.
 
-  A `protocols` stanza inside `groups` is not judged, and statements that `apply-groups` adds to a peer are not read.
+  CLI 0.22.1 does not expand `apply-groups`. The repository version can check an inherited neighbour in an explicitly external BGP group. It does not inherit `type external` or the prefix limits. Check both with `show configuration | display inheritance` if the scan reports partial inheritance.
 why: |
   RFC 7454 (BCP 194) recommends a limit on the number of routes accepted from a peer. From peers, the limit should sit below the size of the full Internet routing table, so that the session is shut down if a peer suddenly announces the whole table. From upstreams that send the full table, it should be higher, and still protects the routers' memory if the upstream sends too many routes.
 sources:
   - title: "RFC 7454: BGP Operations and Security (BCP 194), section 8"
     url: https://www.rfc-editor.org/rfc/rfc7454#section-8
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
 checked:
   against: https://www.rfc-editor.org/rfc/rfc7454#section-8
   date: 2026-12-05

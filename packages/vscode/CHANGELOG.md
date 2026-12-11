@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Show a partial-scan warning when Junos configuration group evaluation is incomplete, including scans with zero findings.
+
 ### Fixed
 
 - Show and run `NET-IP-001` on AOS-CX, AOS-Switch and Aruba WLC.

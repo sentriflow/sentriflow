@@ -3,11 +3,15 @@ checks: |
   Reads the top-level `interfaces` stanza on Juniper Junos. It looks at the units of physical ports (`ge-`, `xe-`, `et-` and `ae` interfaces) that are not disabled and have `family inet` or `family inet6`. If none of those units has `rpf-check`, the stanza gets one `info` finding. One unit with `rpf-check` passes the whole stanza. Management ports (`em` and `fxp`) are skipped.
 
   The rule does not work out which interfaces face outside.
+
+  CLI 0.22.1 does not expand `apply-groups`. In the repository version, an inherited address can bring a unit into this check. The rule cannot inherit `rpf-check` or `disable`. Check `show configuration | display inheritance` before acting on a partial scan.
 why: |
   Unicast Reverse Path Forwarding (uRPF) looks up a packet's source address in the forwarding table. In strict mode the packet passes only if it arrived on the interface the router would use to reach that source; RFC 3704 (BCP 84) presents this as a simple form of ingress filtering, the filtering that denies traffic with spoofed source addresses. In loose mode the packet passes if any route to the source exists, so only packets from unrouted addresses, such as Martian addresses, are dropped; the RFC says this makes loose mode useless as an ingress filter in most cases.
 sources:
   - title: "RFC 3704: Ingress Filtering for Multihomed Networks (BCP 84)"
     url: https://www.rfc-editor.org/rfc/rfc3704
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
 checked:
   against: https://www.rfc-editor.org/rfc/rfc3704
   date: 2026-12-05

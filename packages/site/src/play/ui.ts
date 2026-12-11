@@ -519,9 +519,13 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
   const n = lineCount(ta.value);
   paintGutter(n, findings);
   const warnings = ran && c ? outcomeDefaults(c.o).parserWarnings : [];
+  const partial = warnings.some((warning) => warning.code === 'JUNOS_INHERITANCE_UNRESOLVED');
+  const warningSummary = partial
+    ? 'Junos inheritance and parser warnings'
+    : `The parser skipped or could not place ${lines(skippedLines(warnings))}`;
   warnBox.hidden = warnings.length === 0;
   warnBox.innerHTML = warnings.length
-    ? `<summary>The parser skipped or could not place ${lines(skippedLines(warnings))}</summary><ul>${warnings
+    ? `<summary>${warningSummary}</summary><ul>${warnings
         .map((w) => `<li><code>${esc(w.code)}</code>: ${esc(parserWarningText(w))}</li>`)
         .join('')}</ul>`
     : '';
@@ -536,14 +540,18 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
     meta.textContent = `${lines(n)} · ${c.name} (${c.vendorId ? 'chosen' : 'detected'})`;
     if (auto) auto.text = c.vendorId ? 'Auto-detect' : `Auto-detect: ${c.name}`;
     const note = suppressedNote(outcomeDefaults(c.o).suppressed);
-    statusText = `Checked ${lines(lineCount(c.text))}${note ? ` · ${note}` : ''}`;
+    const action = partial ? 'Partial analysis of' : 'Checked';
+    statusText = `${action} ${lines(lineCount(c.text))}${note ? ` · ${note}` : ''}`;
   } else if (s.kind !== 'engine-failed') {
     statusText = '';
   }
   if (ready || engineDown()) status.textContent = statusText;
 
   // Findings panel: banners (Experimental, uncertain, partial), then the state message or the list.
-  msgs.innerHTML = (ran && c ? bannersFor(c.o, c.tier, c.text).map((b) => banner(b, c)).join('') : '') + message(s);
+  const notice = partial
+    ? msg('warning', 'partial', '<p>Some Junos group settings could not be resolved. Run <code>show configuration | display inheritance</code> on the device and check the expanded configuration.</p>')
+    : message(s);
+  msgs.innerHTML = (ran && c ? bannersFor(c.o, c.tier, c.text).map((b) => banner(b, c)).join('') : '') + notice;
   list.innerHTML = findings.map(item).join('');
   filterGroup.hidden = s.kind !== 'results';
   for (const input of filters) {
@@ -552,9 +560,11 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
     if (label) label.textContent = `${level} (${findings.filter((f) => f.level === level).length})`;
   }
   applyFilters();
-  heading.textContent = s.kind === 'results' ? summary(findings) : s.kind === 'no-findings' ? 'No findings' : 'Findings';
-  live.textContent =
-    s.kind === 'results' ? summary(findings) : s.kind === 'no-findings' ? (msgs.querySelector('.play-msg p')?.textContent ?? '') : '';
+  const title = s.kind === 'results' ? summary(findings) : s.kind === 'no-findings' ? 'No findings' : 'Findings';
+  heading.textContent = partial ? `Partial analysis · ${title}` : title;
+  live.textContent = s.kind === 'no-findings' && !partial
+    ? (msgs.querySelector('.play-msg p')?.textContent ?? '')
+    : ran ? heading.textContent : '';
 
   if (mode === 'quiet') return;
   const narrow = matchMedia('(max-width: 61.99rem)').matches;

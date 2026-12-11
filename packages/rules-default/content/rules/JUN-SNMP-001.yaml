@@ -3,6 +3,8 @@ checks: |
   Reads the `snmp` stanza on Juniper Junos. Each `community` named `public` or `private`, in any letter case, is an `error`, one finding per community. The message names the community in lower case.
 
   SNMPv1 and v2c communities in general are reported by JUN-MGMT-005.
+
+  The rule checks the community where it is written, even in an unused configuration group. Repeated applications of a group do not repeat the finding.
 why: |
   An SNMP community string is a password that controls a client's access to the device. Juniper's documentation says that a community without a `clients` statement accepts every client, and that in its minimal SNMP configuration, `community public` lets any client read all MIB data. SNMPv1 and SNMPv2c send the community in plain text, and RFC 3410 calls them fundamentally insecure.
 

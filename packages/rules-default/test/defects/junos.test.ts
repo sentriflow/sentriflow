@@ -517,7 +517,7 @@ describe('JUN-BGP-001: an instance needs a router-id only when it runs BGP or OS
             bad('error', 5, ASN.instance('"$junos-routing-instance" (dynamic profile PROF)', TOP)),
         ]);
     });
-    test('configuration groups are not judged, and apply-groups is not expanded', () => {
+    test('unsupported routing-instance inheritance leaves the explicit instance intact', () => {
         const config = conf(
             'groups {',
             '    G {',
@@ -533,7 +533,8 @@ describe('JUN-BGP-001: an instance needs a router-id only when it runs BGP or OS
             '    }',
             '}'
         );
-        expect(run(config)).toEqual([good(3, RID.group), good(6, RID.pass), good(10, RID.idle('CUST'))]);
+        expect(run(config)).toEqual([good(6, RID.pass), good(10, RID.idle('CUST'))]);
+        expect(run(config.replace('apply-groups G;', ''))).toEqual([good(3, RID.group), good(6, RID.pass), good(10, RID.idle('CUST'))]);
     });
     test('set form: deactivate removes the instance protocol', () => {
         const lines = [
@@ -679,9 +680,10 @@ describe('JUN-BGP-002: autonomous-system where BGP runs', () => {
         expect(run(tenant(''))).toEqual([good(0, ASN.noBgp), bad('error', 5, ASN.tenant('CUST (tenant system T1)'))]);
         expect(run(tenant('local-as 65009; '))).toEqual([good(0, ASN.noBgp), bad('info', 5, ASN.localTenant('CUST (tenant system T1)'))]);
     });
-    test('configuration groups are not judged', () => {
+    test('an applied BGP group needs an autonomous system, an unused one does not', () => {
         const config = conf('groups {', '    G {', '        routing-options { router-id 192.0.2.1; }', '        protocols { bgp { group X { neighbor 192.0.2.9; } } }', '    }', '}', 'apply-groups G;', 'routing-options { router-id 192.0.2.1; }');
-        expect(run(config)).toEqual([good(2, ASN.group), good(7, ASN.noBgp)]);
+        expect(run(config)).toEqual([bad('error', 7, ASN.missing)]);
+        expect(run(config.replace('apply-groups G;', ''))).toEqual([good(2, ASN.group), good(7, ASN.noBgp)]);
     });
 });
 
@@ -743,9 +745,10 @@ describe('JUN-MGMT-003: root password logins', () => {
         expect(run(conf('set system services ssh root-login deny', 'set system services ssh root-login allow'))).toEqual([bad('error', 1, ROOT.allow)]);
         expect(run(conf('set system services ssh root-login allow', 'deactivate system services ssh root-login'))).toEqual([bad('info', 0, ROOT.unset)]);
     });
-    test('a configuration group is not judged', () => {
+    test('an applied root-login is judged at its source, an unused group is ignored', () => {
         const config = conf('groups {', '    G {', '        system {', '            services {', '                ssh {', '                    root-login allow;', '                }', '            }', '        }', '    }', '}', 'apply-groups G;');
-        expect(run(config)).toEqual([good(2, ROOT.notTop)]);
+        expect(run(config)).toEqual([bad('error', 5, ROOT.allow)]);
+        expect(run(config.replace('apply-groups G;', ''))).toEqual([good(2, ROOT.notTop)]);
     });
 });
 
@@ -812,7 +815,7 @@ describe('JUN-LOG-002: security logs must reach a log host', () => {
             good(0, LOG.stream('"my siem"', '192.0.2.50')),
         ]);
     });
-    test('a log statement in a configuration group is not read', () => {
+    test('unsupported security-log inheritance leaves the explicit security stanza intact', () => {
         const config = conf(
             'groups {',
             '    G {',
@@ -828,7 +831,8 @@ describe('JUN-LOG-002: security logs must reach a log host', () => {
             '    }',
             '}'
         );
-        expect(run(config)).toEqual([good(2, LOG.notSrx), bad('warning', 8, LOG.none)]);
+        expect(run(config)).toEqual([bad('warning', 8, LOG.none)]);
+        expect(run(config.replace('apply-groups G;', ''))).toEqual([good(2, LOG.notSrx), bad('warning', 8, LOG.none)]);
     });
     test('a logical system is judged on its own stanza', () => {
         const config = conf(

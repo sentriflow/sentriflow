@@ -3,6 +3,8 @@ checks: |
   Reads `system services` on Juniper Junos. `finger`, `ftp`, `xnm-clear-text`, and an `http` statement under `web-management`, are reported together in one `error` finding that lists them. `web-management https` passes.
 
   Telnet is reported by JSON-JUNOS-002.
+
+  The rule checks each `system` stanza where it is written, including one in an unused configuration group. Repeated applications of a group do not repeat the finding.
 why: |
   Juniper's documentation calls Telnet and FTP legacy applications that send passwords in cleartext, and recommends SSH and SCP instead. For J-Web, HTTP allows web access but no encryption: without SSL, traffic between the device and the browser crosses the network in the clear and can be intercepted. The Junos XML protocol documentation says the cleartext protocol does not encrypt information, and recommends SSH or SSL.
 

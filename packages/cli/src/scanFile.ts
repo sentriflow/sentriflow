@@ -26,7 +26,7 @@ import type {
 } from '@sentriflow/core';
 import { maskedLinesOf, type FileResults } from './sarif';
 import type { CliSuppressor } from './suppressions';
-import { formatParseWarnings } from './parseWarnings';
+import { formatParseWarnings, partialScanInfo } from './parseWarnings';
 import { validateInputFilePath } from './security/pathValidator';
 
 function formatVendorExplanation(label: string, { selection, matches, runnerUp }: VendorDetectionExplanation): string {
@@ -213,7 +213,7 @@ export async function scanOneFile(
     }
 
     // The rule source gives one rule list per vendor, so the engine indexes each vendor once
-    const { results: kept, suppressed, document } = scanText(content, vendor, rules, suppressor, filePath, engine);
+    const { results: kept, suppressed, document, warnings } = scanText(content, vendor, rules, suppressor, filePath, engine);
     let results = kept;
 
     // Filter to failures only if quiet mode
@@ -235,6 +235,7 @@ export async function scanOneFile(
         results,
         vendor: { id: vendor.id, name: vendor.name },
         ipSummary: fileIpSummary,
+        ...partialScanInfo(warnings),
         suppressed,
         // masked where the document is (this thread or a worker), so the text never leaves it
         ...(settings.maskedLines && {

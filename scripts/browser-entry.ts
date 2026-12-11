@@ -23,7 +23,7 @@
  *
  * With no vendorId the vendor is auto-detected exactly as the CLI does, and
  * `confidence` is the detection's; a vendor chosen by hand is `'high'`.
- * `parserWarnings` are SchemaAwareParser#getWarnings() with the lines made
+ * `parserWarnings` include parser and inheritance warnings with lines made
  * 1-based (getWarnings() numbers them like ConfigNode.loc, from 0); `message`
  * is core's text, the one the CLI prints, which names lines from 1 and tells
  * the cases of one code apart (a guessed banner from another unterminated

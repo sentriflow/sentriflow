@@ -4,7 +4,7 @@ checks: |
 
   `defaults ebgp no-policy receive reject` (or `reject-always`) under `bgp` turns off the import check, and `defaults ebgp no-policy advertise reject` (or `reject-always`) the export check. The rule does not read what the policies do. iBGP groups are not judged.
 
-  A `protocols` stanza inside `groups` is not judged, and statements that `apply-groups` adds to a peer are not read.
+  CLI 0.22.1 does not expand `apply-groups`. The repository version can check an inherited neighbour in an explicitly external BGP group. It does not inherit `type external`, `import` or `export`. For a partial scan, verify the peer's policies with `show configuration | display inheritance`.
 why: |
   Where no policy is configured, Junos applies its default BGP policy: whatever routes configured neighbours send are taken in, and the router passes its active BGP routes on to every BGP speaker. PTX Series routers have a different default.
 
@@ -14,6 +14,8 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc8212
   - title: "Juniper Junos OS: Default Routing Policies"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/routing-policy/topics/concept/policy-routing-policies-actions-defaults.html
+  - title: "Juniper Junos OS, configuration groups and inheritance"
+    url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/configuration-groups-usage.html
 checked:
   against: https://www.rfc-editor.org/rfc/rfc8212
   date: 2026-12-05
