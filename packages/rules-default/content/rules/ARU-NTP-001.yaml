@@ -1,8 +1,14 @@
 title: "At least one NTP server should be configured with ntp server"
 checks: |
-  Reads a recognised AOS-CX or ArubaOS (WLC) configuration for a top-level line that starts with `ntp server` and goes on to an address or name. Any such line passes, whatever follows it. With none, the rule reports one `warning` at the first line, marked absent. Lines indented under another statement are not read, and `no ntp server ...` does not count. A fragment without such statements gets no result.
+  Reads a recognised AOS-CX or ArubaOS (WLC) configuration for a top-level line that starts with `ntp server` and goes on to an address or name. Any such line passes, whatever follows it. With none, the rule reports one `warning` at the first line, marked absent. Lines indented under another statement are not read, and `no ntp server ...` does not count. A fragment without recognised platform markers gets no result.
 
-  On AOS-CX (a configuration with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line), HPE's AOS-CX 10.13 CLI guide for the 9300 says the Network Time Protocol (NTP) client starts out off and that `ntp enable` turns it on (pp. 1248-1249). The rule reads neither `ntp enable` nor `ntp disable`: a configuration with an `ntp server` line and no `ntp enable` passes, although its NTP client is off by default. The `ntp server` entry says that NTP servers can also be learnt through DHCP options, and that a switch in its factory default configuration is set up with `pool.ntp.org` for Activate, zero-touch provisioning (ZTP) and similar features (p. 1251). The rule judges only the lines in the configuration, so servers learnt through DHCP do not count.
+  ### AOS-CX
+
+  On AOS-CX (a configuration with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line), HPE's AOS-CX 10.13 CLI guide for the 9300 says the Network Time Protocol (NTP) client starts out off and that `ntp enable` turns it on (pp. 1248-1249). The rule reads neither `ntp enable` nor `ntp disable`: a configuration with an `ntp server` line and no `ntp enable` passes, although its NTP client is off by default.
+
+  The `ntp server` entry says that NTP servers can also be learnt through DHCP options, and that a switch in its factory default configuration is set up with `pool.ntp.org` for Activate, zero-touch provisioning (ZTP) and similar features (p. 1251). The rule judges only the lines in the configuration, so servers learnt through DHCP do not count.
+
+  ### ArubaOS (WLC)
 
   On ArubaOS (a configuration with a `wlan ssid-profile`, `wlan virtual-ap`, `ap-group`, `rf arm-profile`, `rf dot11a-radio-profile`, `rf dot11g-radio-profile`, `aaa authentication-server radius "<name>"`, `aaa profile "<name>"` or `netservice` line), the AOS-8 CLI Reference Guide says the Mobility Conductor sets its system clock by NTP once you name one or more servers with `ntp server`, which takes an IPv4 address, an IPv6 address or a fully qualified domain name (pp. 1017-1018).
 

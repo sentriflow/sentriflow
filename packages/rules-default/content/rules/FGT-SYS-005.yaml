@@ -2,7 +2,7 @@ title: "Admin lockout threshold should be 5 or less and strong crypto enabled"
 checks: |
   Checks `set admin-lockout-threshold` and `set strong-crypto` in each `config system global` block. SentriFlow reports an `error` on the block header if the threshold exceeds five failed attempts or cannot be read as an integer. The strong crypto setting also triggers an `error` unless its value matches `enable`, `enabled`, `yes`, `true`, `on` or `1` after trimming and ignoring case.
 
-  CLI 0.22.1 reads the first direct `set` line with a value. The development engine applies the last direct scalar `set` or `unset` for each setting. An `unset` restores the default. It parses a leading base-ten integer for the threshold and can accept trailing characters. For settings without a valued line, the rule uses the FortiOS defaults of three attempts for the threshold and `enable` for strong crypto. The rule produces results only for matching blocks.
+  CLI 0.22.1 reads the first direct `set` line with a value. CLI 0.23.1 applies the last direct scalar `set` or `unset` for each setting. An `unset` restores the default. It parses a leading base-ten integer for the threshold and can accept trailing characters. For settings without a valued line, the rule uses the FortiOS defaults of three attempts for the threshold and `enable` for strong crypto. The rule produces results only for matching blocks.
 
   `FGT-MGMT-005` checks lockout duration. `FGT-MGMT-004` checks the password policy.
 why: |

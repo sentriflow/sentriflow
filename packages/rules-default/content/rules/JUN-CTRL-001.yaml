@@ -1,8 +1,20 @@
 title: "OSPF interfaces should have authentication where others in their area do"
 checks: |
-  Reads the `ospf` stanza of the top-level `protocols` stanza on Juniper Junos. In each area where at least one interface has an `authentication` statement, every other interface without one is a `warning` at the interface's line. Interfaces whose name starts with `lo`, `passive` interfaces and disabled interfaces are skipped. An area where no interface has `authentication` is skipped too: JSON-JUNOS-004 reports that area. Any statement starting with `authentication` counts, `simple-password` included, and the keys are not compared. IP Security (IPsec) authentication (`ipsec-sa`), which Juniper lists among the Open Shortest Path First (OSPF) version 2 authentication types, does not count, so an `ipsec-sa` interface beside an authenticated one is reported.
+  Warns on an unauthenticated Junos OSPFv2 interface when another interface in the same area has authentication. The warning points to the unauthenticated interface.
 
-  OSPF version 3 (`ospf3`) is not read, and the `ospf` stanzas of routing instances and logical systems are not judged. JSON-JUNOS-004 judges those stanzas only for areas with no authenticated interface, so there an unauthenticated interface beside an authenticated one is reported by neither rule. An interface written on one line with its authentication, such as `interface ge-0/0/0.0 authentication md5 1 key ...;`, is not seen as authenticated in brace form and is in `set` form. An `authentication` marked `inactive:` is not counted. In brace form, CLI 0.22.1 skips `protect: ospf { ... }`.
+  ### Areas and interfaces in scope
+
+  The rule reads `ospf` under top-level `protocols`. It skips `ospf3`, routing instances and logical systems. It also skips interface names starting with `lo`, passive interfaces and disabled interfaces.
+
+  JSON-JUNOS-004 covers areas with no authenticated interface, including in routing instances and logical systems. In those nested stanzas, a mixed area with both authenticated and unauthenticated interfaces gets no finding from either rule.
+
+  ### What counts as authentication
+
+  Any statement starting with `authentication` counts, including `simple-password`. The rule does not compare keys. Juniper lists IPsec (`ipsec-sa`) among the OSPFv2 authentication types. The rule does not count `ipsec-sa`, so it reports an interface using only that setting beside one with a counted `authentication` statement.
+
+  ### Configuration syntax
+
+  A one-line `interface ge-0/0/0.0 authentication md5 1 key ...;` is missed in brace form. The equivalent `set` lines count. An `authentication` marked `inactive:` is not counted. In brace form, CLI 0.22.1 skips `protect: ospf { ... }`.
 why: |
   Open Shortest Path First (OSPF) version 2 authentication lets routers check that OSPF packets come from trusted routing devices, and Junos has it disabled by default. Juniper's reference for the interface `authentication` statement says neighbouring routers use the key to check that packets sent from that interface are genuine, and that every router on one IP subnet needs the same scheme and key. RFC 2328 sets the authentication type per interface, or per network, and with its null authentication type, routing exchanges over the network are not authenticated.
 

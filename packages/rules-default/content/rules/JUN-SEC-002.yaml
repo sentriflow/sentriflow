@@ -1,8 +1,20 @@
 title: "Secrets must not be in plain text, and $9$ secrets need a master password"
 checks: |
-  Reads the whole configuration once on Juniper Junos, including unused configuration groups, and reports each secret at its line. Applying a group more than once does not duplicate the finding. The secrets read are the values of `secret`, `shared-secret`, `authentication-key`, `hello-authentication-key`, `simple-password`, `authentication-password`, `privacy-password`, `privacy-key` and `cak` statements, Challenge Handshake Authentication Protocol (CHAP) and Password Authentication Protocol (PAP) secrets and passwords, the `value` of a Network Time Protocol (NTP) `authentication-key`, the key of Open Shortest Path First (OSPF) `md5 <n> key`, and `ascii-text` or `hexadecimal` after `pre-shared-key` or `key`. Hashed login passwords (`encrypted-password`) are not read, statements marked `inactive:` are not read, and a placeholder such as `<removed>` is not judged.
+  Scans the whole Junos configuration once for plaintext secrets and `$9$` secrets without evidence of a master password. It includes unused groups and reports each secret at its line. Applying a group more than once does not duplicate findings.
 
-  A value in neither `$9$` nor `$8$` form is a plain-text secret: an `error` for each one. Secrets in `$9$` form get one `warning` for the whole file, at the first of them, when the configuration has no `master-password` statement and no `$8$` value; the message names up to three of them. In brace form, CLI 0.22.1 misses `protect: master-password { ... }`, so it can wrongly report that `$9$` secrets have no master password. It recognises the master password in `set` form. That warning is not given when only part of a configuration is checked, such as an editor selection or snippet. `$8$` values pass.
+  ### Secrets in scope
+
+  - Values of `secret`, `shared-secret`, `authentication-key`, `hello-authentication-key`, `simple-password`, `authentication-password`, `privacy-password`, `privacy-key` and `cak`.
+  - CHAP and PAP secrets and passwords, the `value` of an NTP `authentication-key`, and the key in OSPF's `md5 <n> key`.
+  - `ascii-text` or `hexadecimal` values after `pre-shared-key` or `key`.
+
+  The rule skips hashed login passwords (`encrypted-password`), statements marked `inactive:` and placeholders such as `<removed>`.
+
+  ### Findings and masking
+
+  A secret in neither `$9$` nor `$8$` form gives an `error`. A `$8$` value passes. If a complete configuration contains `$9$` secrets, no `master-password` and no `$8$` value, there is one `warning` at the first `$9$` secret. The message names up to three. Editor selections and snippets do not get this warning.
+
+  In brace form, CLI 0.22.1 misses `protect: master-password { ... }`, so it can wrongly report that `$9$` secrets have no master password. It recognises the master password in `set` form.
 
   Each message prints the statement's path with the value masked as `****`. With no finding, the rule passes once, at the first line.
 why: |

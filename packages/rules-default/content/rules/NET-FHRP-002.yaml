@@ -1,8 +1,14 @@
 title: "Interfaces with HSRP should have HSRP authentication"
 checks: |
-  Reads each `interface` on Cisco IOS and judges each HSRP group on it. A group is made of the `standby <group> ...` lines that carry one group number; a line without a number, such as `standby ip 192.0.2.1`, belongs to group 0. Interface-wide lines such as `standby version 2` and `standby use-bia` belong to no group. A group runs HSRP once it has a `standby <group> ip` line, with or without an address, or a `standby <group> ipv6` line. Each such group without its own `standby <group> authentication` line is a `warning`, at the group's first line, so two groups without authentication give two findings. Any kind of authentication passes, plain text included; whether it is MD5 is checked by CISCO-CTRL-003, which leaves groups without authentication to this rule.
+  Reads each `interface` on Cisco IOS and judges each HSRP group on it, including on shut-down interfaces.
 
-  Only HSRP (`standby`) lines are read: VRRP (`vrrp`) and GLBP (`glbp`) groups are not judged. A group with settings such as `standby 1 priority 110` but no `ip` or `ipv6` line is not judged. Shut-down interfaces are read too.
+  ### Which groups are checked
+
+  A group is made of the `standby <group> ...` lines that carry one group number; a line without a number, such as `standby ip 192.0.2.1`, belongs to group 0. Interface-wide lines such as `standby version 2` and `standby use-bia` belong to no group. A group runs HSRP once it has a `standby <group> ip` line, with or without an address, or a `standby <group> ipv6` line. A group with only other settings, such as `standby 1 priority 110`, is skipped. VRRP (`vrrp`) and GLBP (`glbp`) are outside the check.
+
+  ### When authentication is reported missing
+
+  Each group running HSRP without its own `standby <group> authentication` line is a `warning`, at the group's first line, so two groups without authentication give two findings. Any kind of authentication passes, plain text included; whether it is MD5 is checked by CISCO-CTRL-003, which leaves groups without authentication to this rule.
 why: |
   First hop redundancy protocols (FHRPs), such as the Hot Standby Router Protocol (HSRP), provide redundancy for the devices that act as default gateways, often a pair of Layer 3 devices serving a network segment. Cisco's IOS hardening guide says these protocols communicate without authentication by default. An attacker can then pretend to be one of these devices, take over as the default gateway, and sit in the middle of all user traffic that leaves the network. Cisco's IOS XE HSRP guide gives text as the default authentication type and `cisco` as the default string.
 

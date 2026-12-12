@@ -1,10 +1,26 @@
 title: "Default login must use a remote AAA server group (NX-OS)"
 checks: |
-  Reads the top-level `aaa authentication login default ...` lines of a Cisco NX-OS configuration, which set how Telnet and Secure Shell (SSH) logins are authenticated. The last such line, `no` form included, decides. The rule passes when that line is `aaa authentication login default group <group> ...`, whatever follows, so `group TAC none` passes here; NXOS-AAA-004 reports the `none`. The group is not checked. These all pass: `group radius`, which uses every Remote Authentication Dial-In User Service (RADIUS) server; `group tacacs+`; a named Lightweight Directory Access Protocol (LDAP) group; and a name that no `aaa group server` defines. `aaa authentication login console` is not read.
+  Reads the top-level `aaa authentication login default ...` lines of a Cisco NX-OS configuration, which set how Telnet and Secure Shell (SSH) logins are authenticated.
 
-  On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, anything else is a `warning`, marked absent, at the first statement of the configuration (comment lines are skipped): no login line, `aaa authentication login default local`, `aaa authentication login default none`, or a last line in the `no` form. A pasted fragment is not reported. Filtered `show running-config` output that keeps its top-level `version` line, as the Interfaces Configuration Guide's sample `show running-config interface mgmt0` output does (Configure MTU size for interfaces), is judged as a whole configuration too, so it gets the absent `warning` even though the filter has left the global lines out.
+  ### Which settings pass
 
-  `[no] aaa authentication login default fallback error local` also begins with `aaa authentication login default`, and the rule takes it as the login line. When it comes after the group line, the group is lost: on a whole configuration, `aaa authentication login default group tacacs+` followed by `aaa authentication login default fallback error local`, the pair in the NX-OS Hardening Guide's fallback example, is reported, and so is the group line followed by `no aaa authentication login default fallback error local`, the form the Security Configuration Guide's Disable fallback to local authentication section uses to turn fallback off. As printed, the Hardening Guide's example has no `hostname`, `switchname` or `version` line, so it is a fragment and is not reported.
+  The last such line, `no` form included, decides. The rule passes when that line is `aaa authentication login default group <group> ...`, whatever follows, so `group TAC none` passes here; NXOS-AAA-004 reports the `none`.
+
+  The group is not checked. These all pass: `group radius`, which uses every Remote Authentication Dial-In User Service (RADIUS) server; `group tacacs+`; a named Lightweight Directory Access Protocol (LDAP) group; and a name that no `aaa group server` defines. `aaa authentication login console` is not read.
+
+  ### When a finding appears
+
+  On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, anything else is a `warning`, marked absent, at the first statement of the configuration (comment lines are skipped): no login line, `aaa authentication login default local`, `aaa authentication login default none`, or a last line in the `no` form. A pasted fragment is not reported.
+
+  Filtered `show running-config` output that keeps its top-level `version` line, as the Interfaces Configuration Guide's sample `show running-config interface mgmt0` output does (Configure MTU size for interfaces), is judged as a whole configuration too, so it gets the absent `warning` even though the filter has left the global lines out.
+
+  ### Login fallback
+
+  `[no] aaa authentication login default fallback error local` also begins with `aaa authentication login default`, and the rule takes it as the login line. When it comes after the group line, the group is lost: on a whole configuration, `aaa authentication login default group tacacs+` followed by `aaa authentication login default fallback error local`, the pair in the NX-OS Hardening Guide's fallback example, is reported, and so is the group line followed by `no aaa authentication login default fallback error local`, the form the Security Configuration Guide's Disable fallback to local authentication section uses to turn fallback off.
+
+  As printed, the Hardening Guide's example has no `hostname`, `switchname` or `version` line, so it is a fragment and is not reported.
+
+  ### How to read the finding
 
   The finding says login then uses only local accounts. In the fallback case above, the group line is still in the configuration, before the fallback line; and Cisco's NX-OS 10.6(x) Security Configuration Guide describes `none` as no authentication at all. The guide gives local as the default method for both default and console login. It also says that changing the default method without the `local` keyword overrides the console method, unless you set the console method yourself.
 why: |

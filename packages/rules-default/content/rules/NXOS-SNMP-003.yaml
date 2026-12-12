@@ -1,8 +1,22 @@
 title: "Each SNMP community must name an ACL on one of its lines (NX-OS)"
 checks: |
-  Reads the top-level `snmp-server community <name> ...` lines of a Cisco NX-OS configuration and groups them by community name, letter case counted, since Cisco gives the role and the access control list (ACL) of a community as separate commands. A community passes when one of its lines has `use-ipv4acl`, `use-ipv6acl` or `use-acl`; the word after `group` is a role name and is not taken as a keyword. A later `no snmp-server community <name>` line with one of those keywords takes away the community's ACL, every one of them, even when the line names only one of an IPv4 and an IPv6 ACL; any other `no` form removes the community. Each community left without an ACL keyword gets a `warning` at its first line. Every line is read, so a pasted fragment is judged too. With nothing to report, the rule passes once, at the first statement of the configuration, also when there is no community.
+  Reads the top-level `snmp-server community <name> ...` lines of a Cisco NX-OS configuration and groups them by community name, letter case counted, since Cisco gives the role and the access control list (ACL) of a community as separate commands.
 
-  The rule does not check that the ACL exists or what it permits, and does not read the ACLs of Simple Network Management Protocol version 3 (SNMPv3) users. The NX-OS 10.6(3) command reference lists `use-ipv4acl` and `use-ipv6acl` for a community; the NX-OS Hardening Guide's example uses `use-acl`. Its SNMP Community Strings section gives `rw` to a community named `READWRITE`; its SNMP Community Strings with ACLs section gives an ACL to one named `readwrite` and says this limits read-write access to one host. Run together, those lines get a `warning` for `READWRITE`, as names are compared with letter case counted. No cited page says whether NX-OS compares community names with or without letter case, and this page takes no side.
+  ### What qualifies
+
+  A community passes when one of its lines has `use-ipv4acl`, `use-ipv6acl` or `use-acl`; the word after `group` is a role name and is not taken as a keyword.
+
+  A later `no snmp-server community <name>` line with one of those keywords takes away the community's ACL, every one of them, even when the line names only one of an IPv4 and an IPv6 ACL; any other `no` form removes the community.
+
+  ### Where findings appear
+
+  Each community left without an ACL keyword gets a `warning` at its first line. Every line is read, so a pasted fragment is judged too. With nothing to report, the rule passes once, at the first statement of the configuration, also when there is no community.
+
+  ### Scope and command spellings
+
+  The rule does not check that the ACL exists or what it permits, and does not read the ACLs of Simple Network Management Protocol version 3 (SNMPv3) users. The NX-OS 10.6(3) command reference lists `use-ipv4acl` and `use-ipv6acl` for a community; the NX-OS Hardening Guide's example uses `use-acl`.
+
+  Its SNMP Community Strings section gives `rw` to a community named `READWRITE`; its SNMP Community Strings with ACLs section gives an ACL to one named `readwrite` and says this limits read-write access to one host. Run together, those lines get a `warning` for `READWRITE`, as names are compared with letter case counted. No cited page says whether NX-OS compares community names with or without letter case, and this page takes no side.
 why: |
   Cisco's NX-OS 10.6(x) System Management Configuration Guide describes filtering SNMP (Simple Network Management Protocol) requests with an ACL (access control list) given to a community: SNMP handles a request the ACL permits, and drops one it denies, raising a system message.
 

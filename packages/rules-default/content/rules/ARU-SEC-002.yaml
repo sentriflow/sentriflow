@@ -1,10 +1,22 @@
 title: "SNMP communities must not be named public or private"
 checks: |
-  Reads every line that starts with `snmp-server`, at any depth, on AOS-CX, AOS-Switch and ArubaOS (WLC); the configuration does not have to be recognised as any of them. On a line that contains `community`, the rule takes the name after the first `community`: an opening quote is skipped, and the name ends at the first character that is not a letter, digit or underscore. When that name is `public` or `private`, in any case, the line is an `error`. So `"public"`, `PUBLIC` and `public-ro` are reported, while `public_ro` and `publicity` are not. A trap receiver line such as `snmp-server host <address> community "public"` is judged the same way. Every other `snmp-server` line passes. The finding's message names the matched word in lower case, `public` or `private`, also for a longer name such as `public-ro`.
+  Reads every line that starts with `snmp-server`, at any depth, on AOS-CX, AOS-Switch and ArubaOS (WLC), even without platform markers.
+
+  ### What matches
+
+  On a line that contains `community`, the rule takes the name after the first `community`: an opening quote is skipped, and the name ends at the first character that is not a letter, digit or underscore. When that name is `public` or `private`, in any case, the line is an `error`. So `"public"`, `PUBLIC` and `public-ro` are reported, while `public_ro` and `publicity` are not.
+
+  A trap receiver line such as `snmp-server host <address> community "public"` is judged the same way. Every other `snmp-server` line passes. The finding's message names the matched word in lower case, `public` or `private`, also for a longer name such as `public-ro`.
+
+  ### AOS-CX
 
   On AOS-CX, HPE's AOS-CX 10.13 CLI guide for the 9300 says that `snmp-server community <string>` adds a Simple Network Management Protocol (SNMP) version 1 or 2c community, that the community `public` is defined automatically while no other exists, and that adding one of your own removes it (p. 1944). The rule does not read that default: a configuration with no community line gets no finding here, and ARU-LOG-003 reports it once `snmp-server vrf` turns the agent on. Lines that start with `snmpv3`, such as `snmpv3 context ... community <string>`, whose community defaults to `public` (p. 1966), are not read.
 
+  ### AOS-Switch
+
   On AOS-Switch, the AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists the community `public` with unrestricted access as the factory SNMP setting (p. 667), and a `show running-config` sample in the AOS-S 16.11 Management and Configuration Guide for the 2930M/F shows it as `snmp-server community "public" unrestricted` (p. 134). The rule reports that line.
+
+  ### ArubaOS (WLC)
 
   On ArubaOS, the AOS-8 CLI Reference Guide says `snmp-server community <string>` sets the community used for read-only access, and gives no default for it (p. 3734). A name given after `version` on an `snmp-server host` line is not read.
 why: |
