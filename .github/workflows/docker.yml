@@ -13,7 +13,7 @@ on:
     # Version tags only (ADR 0009 section 6): moving the v0 major tag must not build an image.
     tags:
       - 'v*.*.*'
-      - 'cli-v*'
+      - 'cli-*'
 
 permissions:
   contents: read
