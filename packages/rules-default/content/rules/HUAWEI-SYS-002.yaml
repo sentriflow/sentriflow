@@ -1,10 +1,28 @@
 title: "A configuration should name an NTP server and not run ntp-service disable"
 checks: |
-  Judges a Huawei VRP (Versatile Routing Platform) configuration once, at its first line, and reads the lines outside interface blocks. It looks for an NTP (Network Time Protocol) server: an `ntp-service unicast-server <address>` line, also in the forms `ntp-service ipv6 unicast-server <address>` and `ntp-service unicast-server ipv6 <address>`, and with or without `vpn-instance <name>`. A `unicast-server` line under a bare `ntp-service` line counts too. A later `undo ntp-service unicast-server <address>` line takes that server away; a server with `vpn-instance` is taken away only by an `undo` line that names the same instance. Without a server, the rule reports one `warning` at the first line, marked absent. When only `ntp-service unicast-peer` lines are present, the message says that a peer is not a server. In a text without a `sysname` line, this finding is dropped and the rule passes the text as not a whole configuration.
+  Checks global Network Time Protocol (NTP) settings once per Huawei VRP configuration. An effective `ntp-service disable` command takes precedence over the server check.
 
-  Of the `ntp-service disable` and `undo ntp-service disable` lines, the last one decides. When it is `ntp-service disable`, that line gets a `warning` in place of the server check, also in a text without a `sysname` line. A server line or an `ntp-service disable` line inside an interface block is not read.
+  ### Server commands
 
-  Neither Huawei's Security Hardening Guide for S series switches (Issue 24) nor Huawei's V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) document `ntp-service unicast-server`, the command in the rule's fix text, or `ntp-service unicast-peer`, `ntp-service disable` or whether NTP runs by default. For automatic synchronisation, the web-based guide's system time page asks only for the address of a remote NTP server (Web-based Configuration Guide, p. 526). The message's remark that time synchronisation is critical for logging is the rule's own; no Huawei page cited here says it.
+  The rule reads lines outside interface blocks. It counts these forms with or without `vpn-instance <name>`.
+
+  - `ntp-service unicast-server <address>`
+  - `ntp-service ipv6 unicast-server <address>`
+  - `ntp-service unicast-server ipv6 <address>`
+  - A bare `unicast-server` line, including one under `ntp-service`.
+  - The same server forms with the YunShan OS prefix `ntp`.
+
+  A later `undo` form removes the matching server. The address and VPN instance must match. A server configured without an instance matches an undo line without one.
+
+  ### Findings
+
+  - If the last `ntp-service disable` or `undo ntp-service disable` line is `ntp-service disable`, the rule reports a `warning` at that line, even in a snippet without `sysname`.
+  - Otherwise, a configuration without a server gets one `warning` at its first line, marked absent. If the rule finds a `unicast-peer` command but no server, the message distinguishes peers from servers.
+  - A text without `sysname` passes as a snippet when the only issue is a missing server.
+
+  ### Command coverage
+
+  The reviewed Huawei S series Security Hardening Guide (Issue 24) and S5700 and S6700 V200R024C10 configuration guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) leave the server, peer and disable commands and the NTP default unspecified. The web-based system time page asks for the address of a remote NTP server (p. 526). The finding's statement about the importance of time synchronisation for logging comes from the rule.
 why: |
   RFC 5905 specifies version 4 of the Network Time Protocol (NTP), which carries time from primary servers to other servers and their clients, across private networks and the Internet, and keeps their system clocks in step (Section 1).
 

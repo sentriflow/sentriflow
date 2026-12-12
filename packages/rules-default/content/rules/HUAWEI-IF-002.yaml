@@ -1,10 +1,23 @@
 title: "Access ports should have an stp edged-port enable line"
 checks: |
-  Reads each `interface` on Huawei VRP (Versatile Routing Platform) whose name does not contain Vlanif, LoopBack, NULL, Tunnel, Eth-Trunk, NVE or VBDIF, and judges it only when it has a line that contains `port link-type access` and a line that reads exactly `undo shutdown`; because the text is matched anywhere in the line, `undo port link-type access` still makes the port an access port to the rule. Such a port without a line that contains `stp edged-port enable` gets a `warning` at its first line, which asks for that line "for faster convergence". The text is matched anywhere in the line, so `undo stp edged-port enable` passes as well; `stp edged-port disable` does not count.
+  Reports a `warning` at the first line of each active Huawei VRP access port whose own configuration lacks `stp edged-port enable`. The message recommends the command for faster convergence.
 
-  Only an explicit `port link-type access` line makes a port an access port to the rule. By default an Ethernet interface's link type is `negotiation-desirable`, or `negotiation-auto` on the S5736-S (Ethernet Switching, pp. 195-196), so a port left at that default is not judged, nor is a trunk or hybrid port. A port without `undo shutdown` passes as "Not an active access port." Neither Huawei's Security Hardening Guide for S series switches (Issue 24) nor Huawei's V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) say whether a port starts out shut down, and Huawei's own configuration files show access ports in use without that line (Ethernet Switching, p. 234; Basic Configuration, p. 185).
+  ### Ports in scope
 
-  The rule reads only the port's own lines. A port still gets the warning when the system view has `stp edged-port default`, which makes every port an edge port (Ethernet Switching, p. 648). The rule also leaves out automatic edge port detection: the guide's STP (Spanning Tree Protocol) questions and answers say that a port with STP enabled becomes an edge port when no BPDU (bridge protocol data unit) reaches it within twice the Hello timer plus one second, and becomes a non-edge port when one does; configuring `stp edged-port enable`, `stp edged-port disable` or `stp edged-port default` turns that detection off (p. 663). The MSTP (Multiple Spanning Tree Protocol) chapter describes the same detection for MSTP, the mode Huawei switches run by default (pp. 628 and 671). The configuration steps, by contrast, say that no port is an edge port by default (pp. 648 and 714). The rule does not read the spanning tree mode, whether STP is enabled, or `stp bpdu-filter enable`.
+  - An interface needs a line containing `port link-type access` and a line that reads exactly `undo shutdown`. The access match also accepts `undo port link-type access`. Without `undo shutdown`, the rule passes the port as inactive.
+  - Interface names containing Vlanif, LoopBack, NULL, Tunnel, Eth-Trunk, NVE or VBDIF are excluded. Ports left at the default `negotiation-desirable` link type, or `negotiation-auto` on S5736-S, and ports configured solely as trunk or hybrid also fall outside the check (Ethernet Switching, pp. 195-196).
+
+  ### Edge port commands
+
+  The rule matches `stp edged-port enable` anywhere on a port line, including `undo stp edged-port enable`. A line with `stp edged-port disable` does not satisfy the check. The rule leaves the spanning tree mode, STP enablement and `stp bpdu-filter enable` unchecked.
+
+  A port still gets a warning if the system view alone sets `stp edged-port default`, which makes every port an edge port (Ethernet Switching, p. 648).
+
+  ### Platform defaults and detection
+
+  The reviewed Huawei S series Security Hardening Guide (Issue 24) and S5700 and S6700 V200R024C10 configuration guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) leave the initial shutdown state unspecified. Huawei shows access ports in use without `undo shutdown` (Ethernet Switching, p. 234; Basic Configuration, p. 185).
+
+  The rule skips automatic edge port detection. The STP guide says an STP-enabled port becomes an edge port if no BPDU arrives within twice the Hello timer plus one second, and becomes a non-edge port if one arrives. Setting `stp edged-port enable`, `stp edged-port disable` or `stp edged-port default` turns detection off (p. 663). The guide describes the same detection for MSTP, Huawei's default spanning tree mode (pp. 628 and 671). The configuration steps state that ports are non-edge by default (pp. 648 and 714).
 why: |
   In Huawei's description of RSTP (Rapid Spanning Tree Protocol), a port with only a terminal behind it is an edge port: RSTP leaves it out of its calculation, and it forwards as soon as it comes up (Ethernet Switching, p. 631). RSTP takes a non-edge port that moves to Forwarding as a change of topology: the switches then delete learned MAC (media access control) address entries and pass the change on in BPDUs (bridge protocol data units) until it has spread across the network (p. 628).
 

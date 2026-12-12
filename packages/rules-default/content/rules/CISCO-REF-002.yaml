@@ -1,8 +1,22 @@
 title: "Commands other than interface and line filters should not name an undefined ACL"
 checks: |
-  Reads the whole configuration on Cisco IOS for commands that name an IPv4 or IPv6 ACL, apart from interface and line filters, which CISCO-REF-001 reports as an `error`. Each command that names an ACL defined nowhere in the configuration is a `warning`, on its line. The commands read are the ACLs of `snmp-server community`, `snmp-server group` and `snmp-server user`, `ntp access-group`, `ip http access-class`, `match ip address`, `match ip next-hop` and `match ip route-source` in a route-map, with their `match ipv6` forms, `match access-group` in a class-map, `match address` in a crypto map, a dynamic crypto map or a GETVPN group, NAT `ip nat ... list`, `distribute-list` under a routing process, and BGP `neighbor ... distribute-list`. An `ip access-group` or `ipv6 traffic-filter` outside an `interface` section, as in an interface template, and an `access-class` outside a `line` section, are reported here too.
+  The rule scans a whole Cisco IOS configuration once. A command referencing an undefined IPv4 or IPv6 ACL gets a `warning` at its line. CISCO-REF-001 reports undefined ACLs on interface and line filters as errors.
 
-  The message says what the broken reference does: for the SNMP, NTP and HTTP server ACLs, that Cisco's ACL guide says all packets pass when an access list referenced by name does not exist, that it does not say so for that command or for numbered ACLs, and that the filter should be assumed to admit every host. When an ACL of the same name in a different letter case exists, the message names it, because IOS names are case-sensitive. An SNMP community string in the message is shown as `****`, except `public` and `private` in any letter case, which are shown as written. Lines that start with `no` are not read. The rule judges the whole configuration once, so it does not run on a snippet such as an editor selection.
+  ### Commands checked
+
+  - Server filters in `snmp-server community`, `snmp-server group`, `snmp-server user`, `ntp access-group` and `ip http access-class`.
+  - Route-map `match ip address`, `match ip next-hop` and `match ip route-source`, including their `match ipv6` forms.
+  - Class-map `match access-group`, and `match address` in a crypto map, a dynamic crypto map or a GETVPN group.
+  - NAT `ip nat ... list`, routing-process `distribute-list`, and BGP `neighbor ... distribute-list`.
+  - `ip access-group` and `ipv6 traffic-filter` outside an `interface` section, for example in an interface template, and `access-class` outside a `line` section.
+
+  The rule skips lines starting with `no` and does not run on snippets such as editor selections.
+
+  ### What the warning says
+
+  - For an SNMP, NTP or HTTP server ACL, the message says Cisco's ACL guide states that all packets pass when a referenced named ACL is missing. The guide does not specify that behaviour for the individual command or for numbered ACLs. The message advises assuming the filter admits every host.
+  - If a differently capitalised ACL exists, the warning names it because IOS ACL names are case-sensitive.
+  - The warning masks an SNMP community string as `****`, except for `public` and `private`, which appear as written regardless of case.
 why: |
   Cisco's ACL guide says that configuring an access list is not enough on its own: the list has no effect until it is applied to an interface or a line, or another command that accepts an access list refers to it. Many IOS commands accept one. It advises you to create an ACL before you apply it, to an interface or elsewhere. When an ACL that does not exist yet is applied to an interface and configured afterwards, the ACL is in force as soon as its first statement is entered, and the implicit deny behind that statement can cause access problems at once. The guide's access list rules add that all packets pass when a name refers to an access list that does not exist, and that an empty access list, on an interface or in a command, lets all traffic pass.
 sources:

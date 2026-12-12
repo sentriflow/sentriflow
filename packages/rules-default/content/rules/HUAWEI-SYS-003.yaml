@@ -1,10 +1,21 @@
 title: "SNMP communities should not be named public or private"
 checks: |
-  Reads each line that starts with `snmp-agent` on Huawei VRP (Versatile Routing Platform), and the lines under a bare `snmp-agent` line, for SNMP (Simple Network Management Protocol) communities. A `community read <name>` or `community write <name>` line whose name is `public` or `private`, in any letter case, is an `error` at that line, one finding per line. A `cipher` keyword before the name is skipped, so `community read cipher public` is reported too. Any other name passes, `public123` for example, and so does `community read irreversible-cipher public`, where the rule takes `irreversible-cipher` for the name. A flat `undo snmp-agent community ...` line is not read, but an `undo community read public` line under a bare `snmp-agent` line is read like the other lines there and is an `error` too. The message names the community in lower case, `public` or `private`, on every line it reports, `undo` lines included.
+  Reports one `error` per Huawei VRP SNMP community named `public` or `private`, regardless of case. The message displays the matched name in lower case.
 
-  Neither Huawei's Security Hardening Guide for S series switches (Issue 24) nor Huawei's four V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) document the `snmp-agent community` command. The Web-based Configuration Guide lets you choose whether a community name is entered as plain text or as cipher text (p. 534). The rule compares only the word written in the configuration, so a community stored in cipher text, such as `community read cipher %^%#key%^%#`, is never matched against `public` or `private`. The rule's message and fix text call `public` and `private` default community names; none of the Huawei pages cited here says that a switch sets either by default. The Security Hardening Guide's SNMP section advises managing the switch through an SNMPv3 user with authentication and encryption, and names no default community (p. 21).
+  ### Community commands
 
-  HUAWEI-SYS-004 reports SNMPv1 and SNMPv2c communities whatever their name.
+  - The rule checks `community read <name>` and `community write <name>` on `snmp-agent` lines or under a bare `snmp-agent` line.
+  - It skips a leading `cipher` keyword, so `community read cipher public` triggers an error. It treats `irreversible-cipher` as the name in `community read irreversible-cipher public`, so that line passes. A different name, such as `public123`, also passes.
+  - It skips a flat `undo snmp-agent community ...` line. Under bare `snmp-agent`, an `undo community read public` line still triggers an error.
+  - The rule compares the literal name in the configuration. A ciphertext value such as `%^%#key%^%#` passes that comparison.
+
+  ### Command coverage
+
+  The reviewed Huawei S series Security Hardening Guide (Issue 24) and S5700 and S6700 V200R024C10 configuration guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) leave the `snmp-agent community` command undocumented. The Web-based Configuration Guide offers a choice between plain text and ciphertext entry (p. 534).
+
+  The message and remediation call `public` and `private` defaults. The cited Huawei pages identify neither as a switch default. The Security Hardening Guide recommends using an authenticated and encrypted SNMPv3 user (p. 21).
+
+  HUAWEI-SYS-004 reports SNMPv1 and SNMPv2c communities regardless of name.
 why: |
   With community-based SNMP, someone who guesses the community string can make requests within its assigned permissions. A familiar value such as public is a poor secret even when it grants only read access.
 sources:

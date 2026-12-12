@@ -1,10 +1,27 @@
 title: "Spanning-tree edge ports should have a storm-control level below 100 percent (NX-OS)"
 checks: |
-  Reads each `interface` of a Cisco NX-OS configuration and judges the same enabled Layer 2 spanning tree protocol (STP) edge ports as NXOS-L2-001, whose page gives the full definition. In short: an `Ethernet...` or `port-channel...` interface named without a space before the number; Layer 2 through `switchport`, or through `system default switchport` when the port has no address and no virtual routing and forwarding (VRF) membership; an edge port through `spanning-tree port type edge trunk`, or through `spanning-tree port type edge` or the global `spanning-tree port type edge default` on an access port; and, for an Ethernet port, a `no shutdown` line, so a bare Ethernet stanza without `no shutdown` is not judged. This rule needs no whole configuration, so a pasted fragment is judged too; a fragment that lacks the global line a port depends on has no edge port to judge.
+  Checks Cisco NX-OS spanning tree edge ports for a broadcast, multicast or unicast storm-control level. NXOS-L2-001 gives the full definition of an eligible port.
 
-  An edge port passes when any one of its `storm-control broadcast level`, `storm-control multicast level` or `storm-control unicast level` lines sets a number below 100, or anything other than a number, such as `level pps 5000` (packets per second); a line with no value after `level` passes too. One kind of traffic is enough, so a port with only a unicast level passes. When every such line is at 100 or above, each gets an `info` at its line, because Cisco's NX-OS 10.6(x) Security Configuration Guide says "100 percent means no traffic storm control" (Guidelines and limitations for traffic storm control); the message calls a higher value 100 percent too. A port with none of these lines gets one `info` at its `interface` line. Which ports to judge, and asking for a level at all, are SentriFlow's choices: the guide does not say which ports should have storm control. `0.0`, which the guide says suppresses all traffic, passes.
+  ### Ports in scope
 
-  `no storm-control` lines are not read, so a level that a later `no` line removes still passes. The two-level form from the guide's two-level threshold procedure (`storm-control multi unicast level1 5 level2 10`) is not read either, so a port that has only those lines gets the `info` saying it has no storm-control level. `storm-control action` is not read. The finding for a port without a level says broadcast, multicast and unicast traffic is not rate limited, which goes past the guide in two ways. On Nexus 9000 switches storm control applies to unknown unicast traffic, not to known unicast. Fabric Extender (FEX) host interfaces do not support storm control, yet the rule reports them like any other edge port.
+  - Names start with `Ethernet` or `port-channel` and have no space before the number.
+  - The port is Layer 2 through `switchport`, or through `system default switchport` if it has no address or VRF membership.
+  - The port uses `spanning-tree port type edge trunk`, or is an access port with `spanning-tree port type edge` or the global `spanning-tree port type edge default`.
+  - An Ethernet port needs `no shutdown`. A bare Ethernet stanza is skipped.
+
+  A pasted fragment is enough to run the rule. A port that depends on a global setting for eligibility is skipped if the fragment omits that setting.
+
+  ### What counts as a level
+
+  The rule reads `storm-control broadcast level`, `storm-control multicast level` and `storm-control unicast level`. Any one line passes if it gives a number below 100, a nonnumeric value such as `level pps 5000`, or no value. Unicast alone suffices. `0.0` passes, which Cisco says suppresses all traffic.
+
+  If all matching lines set 100 or higher, each gets an informational finding on its line. Cisco's NX-OS 10.6(x) Security Configuration Guide says 100 percent disables storm control. The message also calls larger values 100 percent. If no matching line exists, the rule produces one informational finding on the `interface` line. SentriFlow chooses which ports to check and asks for a level. The guide leaves port selection unspecified.
+
+  ### Commands and platform limits
+
+  The rule ignores `no storm-control`, so a configured level still counts after a later removal. It also ignores `storm-control action` and the two-level form `storm-control multi unicast level1 5 level2 10`. A port with only the two-level form is reported as having no level.
+
+  The missing-level message refers to broadcast, multicast and unicast traffic. Cisco specifies storm control for unknown unicast on Nexus 9000 switches. The rule still checks Fabric Extender (FEX) host interfaces even though Cisco says they lack storm-control support.
 why: |
   Cisco's NX-OS 10.6(x) Security Configuration Guide describes a traffic storm as packets flooding the local area network (LAN), creating so much traffic that the network slows down. Traffic storm control keeps a storm of broadcast, multicast or unicast traffic arriving on a port from disrupting it. The switch measures incoming traffic of these kinds in 3.9-millisecond intervals as a share of the port's bandwidth, and once the level you set is reached, it drops that traffic until the interval ends. Traffic storm control is off by default.
 sources:

@@ -1,8 +1,22 @@
 title: "SRX zones whose names contain untrust, external or internet should have a screen"
 checks: |
-  Reads each `security-zone` under `security zones` on Juniper Junos, including the zones of a logical system and of a tenant system; zones in a configuration group are not judged. A zone counts as facing an untrusted network when its name contains `untrust`, `external` or `internet`, in any case, such as `untrust`, `UNTRUST-WAN` or `Internet-1`. Each such zone without a statement starting with `screen` is a `warning` on its `security-zone` line, one finding per zone. Zones with other names, such as `trust` or `dmz`, are not judged whatever network they face, and `functional-zone management` is not read. Unlike JUN-ZONE-001, this rule does not first check that the stanza is an SRX Series Firewall's.
+  Warns when a Junos security zone named like an untrusted zone has no `screen` statement. Each eligible zone gets at most one finding, on its `security-zone` line.
 
-  Any `screen` statement passes. The rule does not check that the named `ids-option` exists or what it enables, so a zone whose `ids-option` holds only `alarm-without-drop`, which Juniper describes as generating an alarm without blocking the attack, passes. A zone written on one line, such as `security-zone untrust screen untrust-screen;`, is reported in brace form, with the rest of the line in the zone name, and passes in `set` form; Juniper's own `show security zones` output prints the zone as a block. A `zones` statement written on one line, such as `zones security-zone untrust;` or `security zones security-zone untrust;`, is not read in brace form, so its zone is not judged, and it is judged in `set` form. In brace form, CLI 0.22.1 skips `protect: security { ... }` and treats `protect: zones { ... }` as absent. A `screen` marked `inactive:` is not counted. JUN-ZONE-004 uses the same zone names to choose its level.
+  ### Zones in scope
+
+  The rule reads `security-zone` under `security zones`, including in logical and tenant systems. It skips zones in configuration groups and `functional-zone management`. The name must contain `untrust`, `external` or `internet`, ignoring case. Examples include `untrust`, `UNTRUST-WAN` and `Internet-1`. Names such as `trust` and `dmz` are outside scope regardless of what network they face.
+
+  The rule applies without the SRX firewall stanza check used by JUN-ZONE-001. JUN-ZONE-004 uses the same zone names to choose its severity.
+
+  ### What counts as a screen
+
+  Any statement starting with `screen` passes unless it is inactive. The rule does not verify that the named `ids-option` exists or inspect its settings. A profile with only `alarm-without-drop` passes. Juniper describes that option as raising an alarm without blocking the attack.
+
+  ### Configuration syntax
+
+  - A compact zone such as `security-zone untrust screen untrust-screen;` warns in brace form and includes the rest of the line in the zone name. The equivalent `set` lines pass. Juniper's `show security zones` example prints the zone as a block.
+  - A compact `zones` statement such as `zones security-zone untrust;` or `security zones security-zone untrust;` is skipped in brace form and checked in `set` form.
+  - In brace form, CLI 0.22.1 skips `protect: security { ... }` and treats `protect: zones { ... }` as absent.
 why: |
   Screen options on an SRX Series Firewall work at the zone level: each connection attempt that has to cross an interface bound to the zone is inspected, then allowed or denied. Each security zone can have a set of predefined screen options turned on, which detect and block traffic that the device judges potentially harmful. They include statistics-based screens, such as protection against Internet Control Message Protocol (ICMP) and User Datagram Protocol (UDP) floods, Transmission Control Protocol (TCP) SYN (synchronise) floods and port scans, and signature-based screens, such as TCP SYN fragment protection.
 

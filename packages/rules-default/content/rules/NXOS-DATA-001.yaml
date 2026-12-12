@@ -1,8 +1,22 @@
 title: "IP source routing must be disabled (NX-OS)"
 checks: |
-  Reads the top-level `ip source-route` and `no ip source-route` lines of a Cisco NX-OS configuration, in any letter case; the last of them decides. A final `ip source-route` gets a `warning` at that line, in a pasted fragment too. A final `no ip source-route` passes. With neither line, a whole configuration (one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection) gets one `warning`, marked absent, at its first statement (comment lines are skipped); a pasted fragment passes with a message saying it was not judged. A line inside a section, such as under `vrf context`, is not read. Filtered output with a top-level `version` line counts as a whole configuration too: the Interfaces Configuration Guide's sample `show running-config interface mgmt0` output (Configure MTU size for interfaces), which holds only that `version` line and the one interface, gets the absent warning, although such output leaves out global lines such as `no ip source-route`.
+  Warns when a Cisco NX-OS configuration enables IP source routing or when a whole configuration lacks an explicit setting.
 
-  The absent finding rests on the NX-OS Hardening Guide's statement that IP source routing is on by default in all NX-OS releases. The 10.6(3) command reference lists `[no] ip source-route` with no default, and no cited 10.6(x) configuration guide gives one. The Hardening Guide asks for `no ip source-route` when IP options have not been fully disabled through the IP Options Selective Drop feature; the rule does not read any IP options setting.
+  ### Explicit settings
+
+  The rule reads top-level `ip source-route` and `no ip source-route` case-insensitively. The last matching line wins. `ip source-route` warns on its line, including in a fragment. `no ip source-route` passes. Commands inside a section such as `vrf context` are ignored.
+
+  ### When both commands are absent
+
+  A top-level `hostname`, `switchname` or `version` marks a whole configuration, except for editor selections. With neither command present, a whole configuration gets one absence warning on its first non-comment statement. A fragment passes with a message saying it was not judged.
+
+  Filtered output can qualify as whole if it includes a top-level `version`. The Interfaces Configuration Guide's sample `show running-config interface mgmt0` output, under Configure MTU size for interfaces, contains only that marker and the interface. It gets the absence warning even though global commands such as `no ip source-route` fall outside the output.
+
+  ### Cisco's default guidance
+
+  The warning relies on the NX-OS Hardening Guide's statement that IP source routing is enabled by default in all NX-OS releases. The 10.6(3) command reference lists `[no] ip source-route` without a default, and the cited 10.6(x) configuration guides leave it unspecified.
+
+  The Hardening Guide calls for `no ip source-route` when IP Options Selective Drop has left some IP options enabled. The rule ignores the IP options settings.
 why: |
   IP source routing lets the sender of a packet choose the path it takes through the network, using the Loose Source Route or the Strict Source Route option together with the Record Route option. The NX-OS Hardening Guide says this can be used to steer traffic around a network's security controls, and that NX-OS turns IP source routing on by default in every release. Unless the IP Options Selective Drop feature already disables IP options completely, it calls turning source routing off with `no ip source-route` important.
 
