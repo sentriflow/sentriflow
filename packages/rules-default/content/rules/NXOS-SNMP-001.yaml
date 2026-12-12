@@ -1,10 +1,30 @@
 title: "SNMPv3 users without a line that sets authentication and privacy are reported (NX-OS)"
 checks: |
-  Reads the top-level `snmp-server user <name> ...` lines of a Cisco NX-OS configuration and groups them by user name, letter case counted, since one Simple Network Management Protocol version 3 (SNMPv3) user can take several lines, one per role for example. A line that only sets `enforcePriv`, or starts with `use-ipv4acl` or `use-ipv6acl` after the name, is an option and does not define a user. A bare `no snmp-server user <name>` removes the user and its earlier lines; a `no` form with more words does not. A user passes, at the line that proves it, when one of its lines has `auth`, then an algorithm (`md5`, `sha`, or `sha-` with a number), then a passphrase, and `priv` after that passphrase. Otherwise the user gets one `warning` at its first line: with `auth` but no `priv` it is reported as having authentication without privacy, and otherwise as having neither. Words are matched one at a time, so a role or passphrase spelt like a keyword proves nothing. Every line is read, so a pasted fragment is judged too; a configuration without users gets no result. The privacy algorithm is not judged: `des` passes as `aes-128` does.
+  The rule checks whether each SNMPv3 user has authentication and privacy configured together on a top-level `snmp-server user` line. It evaluates pasted fragments as well as whole configurations. Text without users produces no result.
 
-  A user named only on role lines, such as `snmp-server user ops network-operator`, is reported as having neither authentication nor privacy. That includes a user that a `username` line also defines, for example `username ops password 0 Example-Pass-1 role network-operator`: `username` lines are not read, and neither is `snmp-server disable snmp-aaa sync`. Cisco's NX-OS 10.6(x) System Management Configuration Guide says, in Security Levels and Models and again in Guidelines and Limitations, that the noAuthNoPriv level, with neither authentication nor privacy, is not supported for SNMPv3 on NX-OS. Its Guidelines and Limitations add that a user created or changed in AAA (authentication, authorisation and accounting) with a clear-text password gets SNMP's default authentication and privacy types. Its User Configuration Synchronization section says the password set with `username` is also used as the user's SNMP authentication and privacy passphrases. Its Enforce SNMP Message Encryption section, on the other hand, says that by default the agent "accepts SNMPv3 messages without authentication and encryption"; NXOS-SNMP-002's page gives both statements, and this page takes no side between them. The sample `show running-config sanitized` output in the Fundamentals Configuration Guide's Verifying the Device Configuration, labelled release 10.3(2), prints the local account `username admin password 5 <removed> role network-admin` together with `snmp-server user admin network-admin auth md5 <removed> priv aes-128 <removed> localizedV2key`, and the rule passes it. No cited page prints a role-only `snmp-server user` line as the only line of such an account.
+  ### How the rule identifies users
+
+  - Lines with the same case-sensitive username belong to one user, including separate lines for each role.
+  - A line that only sets `enforcePriv`, or that starts with `use-ipv4acl` or `use-ipv6acl` after the name, configures an option. It does not define a user.
+  - A bare `no snmp-server user <name>` removes the user and its earlier lines. A `no` form with more words leaves them in place.
+
+  ### How the rule reports authentication and privacy
+
+  - A single line passes when it contains `auth`, an algorithm (`md5`, `sha` or `sha-` followed by a number), a passphrase, and then `priv`. The rule records the pass on that line. The privacy algorithm does not affect the check. Both `des` and `aes-128` pass.
+  - The rule matches whole words in order, so a role or passphrase spelled like a keyword does not by itself satisfy the check.
+  - If no line passes, the rule reports one `warning` at the user's first definition. A line that proves authentication without privacy gives the authentication-only warning. Otherwise the warning says the user has neither.
+
+  ### Users shared with AAA
+
+  A role-only line such as `snmp-server user ops network-operator` produces a warning for neither authentication nor privacy, even if a `username` command also defines the account. The rule reads only the SNMP user definitions. `username` and `snmp-server disable snmp-aaa sync` do not affect the result.
+
+  Cisco's NX-OS 10.6(x) System Management Configuration Guide says SNMPv3 noAuthNoPriv is unsupported (Security Levels and Models and Guidelines and Limitations). It also says that a user created or changed in AAA with a clear-text password gets default SNMP authentication and privacy types (Guidelines and Limitations), and that SNMP uses the `username` password as both passphrases (User Configuration Synchronization).
+
+  The same guide says the agent "accepts SNMPv3 messages without authentication and encryption" by default (Enforce SNMP Message Encryption). The NXOS-SNMP-002 page also records both statements.
+
+  The Fundamentals Configuration Guide's NX-OS 10.3(2) example shows both a local `username admin` line and `snmp-server user admin network-admin auth md5 <removed> priv aes-128 <removed> localizedV2key`. The SNMP line passes (Verifying the Device Configuration). The cited examples do not show a role-only line as the sole SNMP definition for a shared account.
 why: |
-  SNMPv3 authentication lets the receiver check which user a message represents and whether anyone altered it in transit. Privacy encrypts the management data so that an observer cannot read it. Authentication alone leaves that data exposed. Check the effective user settings as well as the lines shown here, particularly for accounts shared with AAA.
+  SNMPv3 authentication lets the receiver verify the user associated with a message and detect changes made in transit. Privacy encrypts management data. Authentication alone leaves the data readable. Check the effective settings as well as the configuration lines, especially for accounts shared with AAA.
 sources:
   - title: "RFC 3414, sections 1.2 and 1.3, SNMPv3 user security services"
     url: https://www.rfc-editor.org/rfc/rfc3414

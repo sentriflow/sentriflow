@@ -1,12 +1,30 @@
 title: "Interfaces must not enable IP directed broadcast"
 checks: |
-  Reads each `interface` on Cisco IOS and Cisco NX-OS. An interface with an `ip directed-broadcast` line and no `no ip directed-broadcast` line is reported, at the `interface` line. The bare form, which forwards every directed broadcast, is an `error`. The form with an access list, `ip directed-broadcast 110` on IOS or `ip directed-broadcast <acl-name>` on NX-OS, forwards only what the list permits, so it is an `info` finding that names the list. An interface without the line passes. `ip directed-broadcast hw-assist`, which Cisco's NX-OS 10.6(x) Unicast Routing Configuration Guide adds in 10.6(2)F for forwarding directed broadcasts in hardware, is an `error` like the bare form. With more than one `ip directed-broadcast` line, the first sets the level, although the guide says that of the list and `hw-assist` forms the later one takes precedence (Configure IP directed broadcasts).
+  The rule checks enabled interfaces on Cisco IOS and NX-OS for `ip directed-broadcast`. It reports the finding at the `interface` line. An interface passes when the command is absent or `no ip directed-broadcast` is present.
 
-  Interfaces that are `shutdown`, and Loopback interfaces, are not judged; other interfaces, including VLAN and tunnel interfaces, are. On NX-OS an interface whose name starts with `Ethernet` or `Vlan` without `no shutdown` is not judged either, while any other, such as a port-channel or an abbreviated `Eth1/1`, is judged unless it is `shutdown`. Cisco's NX-OS 10.6(x) Interfaces Configuration Guide gives shut down as the default administrative status of its basic interface parameters (Default settings for interface parameters) and shut as the default admin state of Layer 3 interfaces (Configuring Layer 3 Interfaces, Default Settings). Its port-channel chapter lists a port channel as admin up by default (Configuring Port Channels, Default Settings). The same Layer 3 chapter says NX-OS enables a subinterface when its parent interface is enabled (Subinterfaces), yet the rule also needs a subinterface whose name starts with `Ethernet`, such as `Ethernet1/1.10`, to have its own `no shutdown`: one in service through its parent is not judged. On platforms whose Ethernet ports are enabled by default, such as the Nexus 5000 family, a port in service without `no shutdown` is therefore not judged. The NX-OS reading applies only to a text with a top-level NX-OS line, such as `feature ...`, `vrf context ...`, `switchname ...` or an NX-OS `version` line like `version 10.6(1)`, which `show running-config` prints, and no top-level `cdp run` or `lldp run` line, with or without `no`, which marks IOS (`hostname` marks neither); a text without such a line, such as a pasted interface, is read as IOS, also when NX-OS is the chosen vendor.
+  ### What gets reported
+
+  - `ip directed-broadcast` forwards every directed broadcast and gets an `error`.
+  - `ip directed-broadcast 110` on IOS or `ip directed-broadcast <acl-name>` on NX-OS forwards only broadcasts the access list permits. The `info` finding names the list.
+  - `ip directed-broadcast hw-assist` forwards directed broadcasts in hardware and also gets an `error`. Cisco added this form in NX-OS 10.6(2)F (Configure IP directed broadcasts).
+  - When several `ip directed-broadcast` lines appear, the rule uses the first to set the severity. Cisco's NX-OS 10.6(x) Unicast Routing Configuration Guide says the later of the access-list and `hw-assist` forms takes precedence on the device (Configure IP directed broadcasts).
+
+  ### Which interfaces are checked
+
+  - The rule skips Loopback interfaces and interfaces with `shutdown`. It checks other interfaces, including VLANs and tunnels, subject to the NX-OS conditions below.
+  - With NX-OS handling, names starting with `Ethernet` or `Vlan` also require `no shutdown`. Other interfaces, including port-channels and abbreviations such as `Eth1/1`, are checked unless they have `shutdown`.
+  - Cisco's NX-OS 10.6(x) Interfaces Configuration Guide lists basic and Layer 3 interfaces as administratively down by default, and port-channels as up by default (Default settings for interface parameters, Configuring Layer 3 Interfaces, and Configuring Port Channels).
+  - Cisco says a subinterface becomes enabled when its parent is enabled (Subinterfaces). The rule still requires a separate `no shutdown` line on a subinterface such as `Ethernet1/1.10`. It also skips an in-service Ethernet interface that lacks `no shutdown` on platforms where Ethernet defaults to enabled, such as the Nexus 5000 family.
+
+  ### How the rule identifies NX-OS
+
+  NX-OS interface defaults apply when the text includes a top-level marker such as `feature ...`, `vrf context ...`, `switchname ...` or an NX-OS `version` line such as `version 10.6(1)` from `show running-config`. A top-level `cdp run` or `lldp run` line, including either command in its `no` form, makes the rule use IOS defaults even when an NX-OS marker is present. `hostname` alone identifies neither platform for this check.
+
+  If the text contains no NX-OS marker, the rule applies IOS interface defaults, even with NX-OS selected. This includes a pasted interface stanza without the surrounding configuration.
 why: |
-  An IP directed broadcast is sent to a remote subnet, where the last router sends it as a Layer 2 broadcast to every station on that subnet. Cisco's IOS hardening guide says this has been used to amplify and reflect several attacks, including the smurf attack.
+  The last router on the path to a remote subnet forwards an IP directed broadcast as a Layer 2 broadcast to every station on that subnet. Cisco's IOS hardening guide says attackers have used this behaviour to amplify and reflect traffic, including in smurf attacks.
 
-  Current Cisco IOS releases disable directed broadcast by default, and the `ip directed-broadcast` interface command turns it on; releases before 12.0 had it on by default. The guide says that if a network needs directed broadcasts, you can limit them with an ACL given to the `ip directed-broadcast` command.
+  Cisco IOS disables directed broadcasts by default starting with release 12.0. Earlier releases enabled them by default. Where a network needs directed broadcasts, Cisco recommends limiting them with an ACL on `ip directed-broadcast`.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html

@@ -1,10 +1,32 @@
 title: "An SRX should send its security logs to a log host"
 checks: |
-  Judges a `security` stanza on Juniper Junos only when it holds a statement that the rule takes as a sign of an SRX Series Firewall: `zones`, `policies`, `screen`, `nat`, `flow`, `address-book`, `utm`, `alg`, `idp`, `application-firewall` or `log` directly under it. Only the top-level `security` stanza and a logical system's are judged. A stanza with only other statements, such as `ike`, `ipsec` or `forwarding-options`, passes as "Not an SRX security stanza." The rule skips tenant systems and group definitions. A judged stanza without a `log` statement is a `warning` on the `security` line: "No security log stanza: no security log stream to a log host is configured."
+  Checks Junos SRX security stanzas for a configured log host. A missing `log` statement produces the warning “No security log stanza: no security log stream to a log host is configured.” on the `security` line. A `disable` statement produces a warning on its own line.
 
-  Otherwise the `log` statements are read. `disable` is a `warning` on its line. With `mode event`, stream hosts are not used. Juniper says security logs then still go to any external destination that system logging sends to, so for the top-level `security` stanza the top-level `system syslog` hosts are read: a `host` that logs `any any` (the form of Juniper's eventd setup) passes; a `host` with only other filters, such as `any info` or `user info` with `match RT_FLOW_SESSION`, is an `info` finding on the `mode` line that names each host and its facility, severity and `match` filters, since the security logs reach it only if its filter includes them; with no `host` it is a `warning` on the `mode` line, because the security logs then stay on the device. For a logical system's stanza the device's system syslog hosts are not read, and event mode is a `warning`. In `stream` or `stream-event` mode, and with no `mode` statement, the stanza passes when a `stream` has a `host` with an address; without a `mode` the pass message says that the platform's default mode applies, which Juniper gives as event mode on some SRX models and vSRX. A stream that writes to a `file`, or a `host` with only a `port`, does not count, and the stanza is then a `warning` on the first `log` line. The host's port, transport and format are not checked, and `root-streaming` for logical systems is not read. Session logging in security policies (`log` with `session-init` or `session-close`) is not read either.
+  ### Security stanzas in scope
 
-  When `set` lines repeat `mode`, the last one wins. A one-line statement such as `log mode event;` and a statement printed with a `protect:` prefix are read; one marked `inactive:` or deactivated is not. Neither CLI 0.22.1 nor the repository version inherits `security log` or `system syslog` through `apply-groups`. A destination supplied only by a group can be missed. In brace form, CLI 0.22.1 skips `protect: security { ... }`. A one-line statement such as `security zones security-zone untrust;` is not taken as an SRX stanza in brace form. JUN-ZONE-001 and JUN-ZONE-002 use the same test for an SRX stanza.
+  The rule checks top-level and logical-system `security` stanzas that directly contain any of `zones`, `policies`, `screen`, `nat`, `flow`, `address-book`, `utm`, `alg`, `idp`, `application-firewall` or `log`. A stanza containing only other statements, such as `ike`, `ipsec` or `forwarding-options`, passes as “Not an SRX security stanza.” The rule skips tenant systems and group definitions. JUN-ZONE-001 and JUN-ZONE-002 use the same test for an SRX stanza.
+
+  ### Event mode
+
+  Juniper documents that event-mode security logs can reach external destinations through system logging. Stream hosts do not count in this mode. For a top-level `security` stanza, the finding depends on the top-level `system syslog` hosts.
+
+  - A host with `any any`, as in Juniper's eventd setup, passes.
+  - If hosts exist and none has `any any`, the rule reports an info finding on the `mode` line. It names each host and lists its configured facility, severity and `match` filters, such as `any info` or `user info` with `match RT_FLOW_SESSION`. Those filters determine which security logs reach the host.
+  - If there is no `host`, the rule warns on the `mode` line because security logs stay on the device.
+
+  In a logical system, event mode triggers a warning. The rule does not use the device's system syslog hosts for logical systems.
+
+  ### Stream mode and omitted mode
+
+  In `stream` or `stream-event` mode, or when `mode` is omitted, a `stream` with a `host` address passes. When `mode` is omitted, the pass message says the platform default applies. Juniper documents event mode as the default on some SRX models and vSRX.
+
+  A stream to a `file` or a `host` with only a `port` does not count. Without a qualifying destination, the rule warns on the first `log` line. It does not check host port, transport or format, logical-system `root-streaming`, or policy-level `log session-init` and `log session-close`.
+
+  ### Configuration syntax and inheritance
+
+  - In `set` form, the last `mode` wins. The rule reads one-line syntax such as `log mode event;` and statements marked `protect:`. It skips statements marked `inactive:` or deactivated.
+  - The `security log` and `system syslog` paths are outside the inheritance support in CLI 0.23.1. An applied group that supplies the destination can trigger both a partial inheritance diagnostic and a missing destination finding. CLI 0.22.1 can also miss group-only destinations.
+  - In brace form, CLI 0.23.1 checks `protect: security { ... }`. CLI 0.22.1 skips that stanza. A one-line statement such as `security zones security-zone untrust;` does not qualify as an SRX stanza in brace form.
 why: |
   On a security device, Junos OS generates two kinds of log. Control plane logs, also called system logs, record events that occur on the device and are configured with `syslog` under `[edit system]`. Data plane logs, also called security logs, record security events that the device handles in the data plane, and are configured with the `log` statement at the `[edit security]` hierarchy level.
 
