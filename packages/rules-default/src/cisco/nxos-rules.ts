@@ -1200,7 +1200,7 @@ export const NxosNtpAuthenticate: IRule = {
     const line = lastSetting(index, /ntp\s+authenticate\s*$/);
     if (!line) {
       if (index.whole) {
-        return [failAt(id, first.node, 'warning', 'NTP authentication is not enabled: any source can set the clock.', context, true)];
+        return [failAt(id, first.node, 'warning', 'An NTP source is configured and global NTP authentication is disabled.', context, true)];
       }
       return [passAt(id, anchor, 'Not a whole configuration: NTP authentication is not judged.', context)];
     }
