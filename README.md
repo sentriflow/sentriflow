@@ -46,7 +46,7 @@ line vty 0 4                           ← No access-class (unrestricted access)
 
 *Output formats: JSON (default), human-readable for terminal, or SARIF for CI/CD integration. JSON `loc` lines are 0-based; human and SARIF output count from 1.*
 
-**CI/CD:** use the GitHub Action (`uses: sentriflow/sentriflow@v0`), the Docker image (`docker run -v "$PWD:/work" ghcr.io/sentriflow/cli -D . -R`) or the pre-commit hook (`id: sentriflow`). See the [integration docs](https://docs.sentriflow.com.au/integrations/).
+**CI/CD:** use the GitHub Action (`uses: sentriflow/sentriflow@v0`), the Docker image (`docker run -v "${PWD}:/work" ghcr.io/sentriflow/cli -D . -R`) or the pre-commit hook (`id: sentriflow`). See the [integration docs](https://docs.sentriflow.com.au/integrations/).
 
 **Use cases:**
 - Pre-deployment validation in CI/CD pipelines

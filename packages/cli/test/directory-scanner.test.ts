@@ -75,24 +75,21 @@ describe('scanDirectory order', () => {
   });
 });
 
-// PAN-OS XML is opt-in: with `xml` in the defaults, any unrelated
-// XML file in a scanned tree (pom.xml, IDE settings) would be skipped as an
-// undetectable vendor, and that makes the whole run exit 2.
 describe('XML files in directory scans', () => {
   const xmlRoot = realpathSync(mkdtempSync(join(tmpdir(), 'dirscan-xml-')));
   afterAll(() => rmSync(xmlRoot, { recursive: true, force: true }));
   writeFileSync(join(xmlRoot, 'r1.cfg'), 'hostname r1\n');
   writeFileSync(join(xmlRoot, 'pom.xml'), '<?xml version="1.0"?>\n<project/>\n');
 
-  test('are not scanned by default', async () => {
-    expect(DEFAULT_CONFIG_EXTENSIONS).not.toContain('xml');
+  test('are discovered by default', async () => {
+    expect(DEFAULT_CONFIG_EXTENSIONS).toContain('xml');
     const result = await scanDirectory(xmlRoot, {});
-    expect(relativeTo(xmlRoot, result.files)).toEqual(['r1.cfg']);
+    expect(relativeTo(xmlRoot, result.files)).toEqual(['pom.xml', 'r1.cfg']);
   });
 
-  test('are scanned when xml is among the extensions', async () => {
-    const result = await scanDirectory(xmlRoot, { extensions: [...DEFAULT_CONFIG_EXTENSIONS, 'xml'] });
-    expect(relativeTo(xmlRoot, result.files)).toEqual(['pom.xml', 'r1.cfg']);
+  test('can be excluded with an explicit extension list', async () => {
+    const result = await scanDirectory(xmlRoot, { extensions: ['cfg'] });
+    expect(relativeTo(xmlRoot, result.files)).toEqual(['r1.cfg']);
   });
 });
 

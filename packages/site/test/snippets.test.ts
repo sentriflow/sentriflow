@@ -47,6 +47,6 @@ describe('readSnippet', () => {
   });
 
   test('the docker snippet is the one-line run command', () => {
-    expect(readSnippet('docker').text).toBe('docker run --rm -v "$PWD:/work" ghcr.io/sentriflow/cli -D configs/ -R -f human');
+    expect(readSnippet('docker').text).toBe('docker run --rm -v "${PWD}:/work" ghcr.io/sentriflow/cli -D configs/ -R -f human');
   });
 });
