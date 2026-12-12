@@ -181,7 +181,7 @@ export const NtpRequired: IRule = {
     remediation: 'Configure NTP servers under "config system ntp" using "set ntpsync enable" and adding NTP servers.',
   },
   check: judgedByDefaults(['config system ntp'], (node: ConfigNode): RuleResult => {
-    const ntpsync = getEffectiveSetting(node, 'ntpsync', undefined, 'system ntp');
+    const ntpsync = readOrderedSetting(node, 'ntpsync', 'system ntp');
     if (!isFeatureEnabled(ntpsync.value)) {
       const note = ntpsync.explicit ? '' : ' (ntpsync is not set; the FortiOS default is disable)';
       return {
@@ -194,7 +194,7 @@ export const NtpRequired: IRule = {
       };
     }
 
-    const type = getEffectiveSetting(node, 'type', undefined, 'system ntp').value ?? 'fortiguard';
+    const type = readScalarDefault(node, 'type', 'system ntp') ?? 'fortiguard';
     if (equalsIgnoreCase(type, 'fortiguard')) {
       return {
         passed: true,
@@ -264,6 +264,11 @@ const readScalarSetting = (
     if (operation === 'set' && words.length === 3) return value?.text.trim();
   }
   return undefined;
+};
+
+const readOrderedSetting = (node: ConfigNode, key: string, path: string) => {
+  const value = readScalarSetting(node, key);
+  return { value: value ?? FORTINET_VENDOR_DEFAULTS[path]?.[key], explicit: value !== undefined };
 };
 
 const readScalarDefault = (node: ConfigNode, key: string, path: string): string | undefined =>
@@ -365,13 +370,13 @@ export const PasswordPolicyRequired: IRule = {
   check: (node: ConfigNode): RuleResult => {
     const issues: string[] = [];
 
-    const lockout = getEffectiveSetting(node, 'admin-lockout-threshold', undefined, 'system global');
+    const lockout = readOrderedSetting(node, 'admin-lockout-threshold', 'system global');
     const lockoutValue = lockout.value === undefined ? null : parseInteger(lockout.value);
     if (lockoutValue === null || lockoutValue > 5) {
       issues.push(`Admin lockout threshold is ${lockout.value ?? 'invalid'}; it should be 5 or less failed attempts.`);
     }
 
-    const strong = getEffectiveSetting(node, 'strong-crypto', undefined, 'system global');
+    const strong = readOrderedSetting(node, 'strong-crypto', 'system global');
     if (!isFeatureEnabled(strong.value)) {
       issues.push('Strong crypto should be enabled ("set strong-crypto enable") for secure communications.');
     }

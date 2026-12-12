@@ -1,6 +1,6 @@
 title: "NTP must be configured for time synchronization"
 checks: |
-  Checks each `config system ntp` block. The rule reads the first direct `set` line with a value for each setting. It uses `disable` when `ntpsync` is omitted and warns at the block header unless the value is `enable`, `enabled`, `yes`, `true`, `on` or `1` after trimming and ignoring case. Fortinet's CLI reference lists `disable` for an unset `ntpsync` and describes a factory reset as enabling it.
+  Checks each `config system ntp` block. For synchronization and server type, CLI 0.22.1 reads the first direct `set` line with a value. The development engine applies the last direct scalar `set` or `unset` for each setting. An `unset` restores the default. It uses `disable` when `ntpsync` is omitted and warns at the block header unless the value is `enable`, `enabled`, `yes`, `true`, `on` or `1` after trimming and ignoring case. Fortinet's CLI reference lists `disable` for an unset `ntpsync` and describes a factory reset as enabling it.
 
   Once synchronization is enabled, the rule accepts `type fortiguard` (the default) without a server entry. Any other value, including `custom`, requires at least one `edit` entry with a single nonblank `set server` value. The rule looks for entries inside the first direct `config ntpserver` subsection and directly inside the NTP block. It checks the first `set server` line with a value in each entry. A missing qualifying entry produces a warning. A pass confirms the configuration text only.
 
