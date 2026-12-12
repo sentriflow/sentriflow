@@ -216,10 +216,12 @@ describe('junosStatements', () => {
 
     test('protect: prefixes and trailing semicolons are left out; inactive: statements are not in the tree', () => {
         const config = 'protect: log {\n    protect: mode event;\n    inactive: disable;\n}';
-        const [statement] = junosStatements(parse(config));
+        const statements = junosStatements(parse(config));
+        expect(statements).toHaveLength(1);
+        const [statement] = statements;
         expect(statement?.path).toBe('log mode event');
         expect(statement?.prefixes).toEqual(['log', 'log mode event']);
-        expect(statement?.nodes.map((n) => n.id)).toEqual(['protect: log', 'protect: mode event']);
+        expect(statement?.nodes.map((n) => n.id)).toEqual(['log', 'mode event']);
     });
 });
 
