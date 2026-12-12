@@ -244,9 +244,14 @@ describe('the flag-off build', () => {
 
   test('the related-controls checks catch the missing sections: for the flag-on data, every expected section is missing', () => {
     const data = on().data;
-    const expected = data.rules.filter((r) => shown(data, r)).map((r) => `${r.id}: no Related controls section`);
-    expect(expected.length).toBeGreaterThan(0);
-    expect(relatedControlsProblems(off().dist, data)).toEqual(expected);
+    const hidden = off();
+    const hiddenIds = new Set(hidden.data.rules.map((r) => r.id));
+    const expected = data.rules.flatMap((r) => {
+      if (!hiddenIds.has(r.id)) return [`${r.id}: no page`];
+      return shown(data, r) ? [`${r.id}: no Related controls section`] : [];
+    });
+    expect(expected.some((problem) => problem.endsWith(': no Related controls section'))).toBe(true);
+    expect(relatedControlsProblems(hidden.dist, data)).toEqual(expected);
   });
 
   test('every internal link of the build resolves', () => {
