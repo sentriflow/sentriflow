@@ -1697,8 +1697,8 @@ export const JunosTcpIpOptions: IRule = {
     if (!isTopLevel(node, context)) {
       return passResult('JUN-DATA-003', node, 'Not the top-level system stanza.');
     }
-    const internetOptions = findStanza(node, 'internet-options');
-    if (!internetOptions) {
+    const internetOptions = findStanzas(node, /^internet-options$/i);
+    if (!internetOptions.length) {
       return failResult(
         'JUN-DATA-003',
         node,
@@ -1707,12 +1707,17 @@ export const JunosTcpIpOptions: IRule = {
       );
     }
     // JunOS defaults: source-quench is honoured, SYN+FIN packets are accepted.
-    const missing = ['no-source-quench', 'tcp-drop-synfin-set'].filter((o) => !hasChildCommand(internetOptions, o));
-    if (missing.length > 0) {
+    const flags = new Set(internetOptions.flatMap((block) => block.children.map((child) => child.id.trim().toLowerCase())));
+    const missing = ['no-source-quench', 'tcp-drop-synfin-set'].filter((option) => !flags.has(option));
+    const problems = missing.length ? [`TCP/IP security options missing: ${missing.map((o) => `${o} not configured`).join(', ')}.`] : [];
+    if (flags.has('source-quench') && flags.has('no-source-quench')) {
+      problems.push('The source-quench and no-source-quench settings conflict. Check the effective configuration on the device.');
+    }
+    if (problems.length > 0) {
       return failResult(
         'JUN-DATA-003',
         node,
-        `TCP/IP security options missing: ${missing.map((o) => `${o} not configured`).join(', ')}.`,
+        problems.join(' '),
         'warning'
       );
     }
