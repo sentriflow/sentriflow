@@ -1,10 +1,26 @@
 title: "BGP should log neighbour changes"
 checks: |
-  Reads each `router bgp` section on Cisco IOS and NX-OS. A section without `bgp log-neighbor-changes` (IOS) or `log-neighbor-changes` (NX-OS) directly under it is an `info` finding. A `no bgp log-neighbor-changes` line does not count as the command, and on NX-OS the last of `log-neighbor-changes` and `no log-neighbor-changes` decides; the per-neighbour `log-neighbor-changes disable` and a line under a `vrf` section are not the router setting. Cisco's NX-OS 10.6(x) BGP chapter lists the router command, which logs every change of a neighbour's state, and the per-neighbour `disable` form (Tune BGP); its own example writes that form as `disable log-neighbor-changes` (Configuration Examples), which does not count either. The chapter gives no default for the command (Default Settings), so the disagreement on the default in Why it matters concerns IOS. The finding names the NX-OS form, `log-neighbor-changes` under `router bgp`, when the text has a top-level NX-OS line (such as `feature ...`, `switchname ...` or an NX-OS `version` line) or the section has a `[no] log-neighbor-changes` line, a `vrf` or `template peer` section, or a neighbour with lines below it; when NX-OS is not the chosen vendor and the text is parsed as IOS, an `address-family` line is not part of the neighbour above it. Otherwise it names the IOS form, so a bare NX-OS `router bgp` section in a text without such a line is told to add `bgp log-neighbor-changes`.
-why: |
-  `bgp log-neighbor-changes` logs each BGP neighbour going up or down, and each reset. Cisco's BGP command reference says the messages help troubleshoot connectivity problems and measure network stability, that unexpected resets can point to high error rates or packet loss, and that the logging has no substantial performance impact.
+  The rule reads each `router bgp` section on Cisco IOS and NX-OS. It returns an `info` finding if the section lacks an enabled router-level neighbour logging command.
 
-  Cisco's documents disagree on the default. The command reference says logging of neighbour resets is not enabled by default, while the IOS XE 17 BGP configuration guide lists logging neighbour resets among the features that are enabled by default. The command reference adds that when the command is not enabled, neighbour status changes are not tracked, except for the reset reason, which `show ip bgp neighbors` always shows.
+  ### Cisco IOS
+
+  The rule looks for `bgp log-neighbor-changes` directly under `router bgp`. The `no bgp log-neighbor-changes` form does not satisfy the check.
+
+  ### Cisco NX-OS
+
+  - The last `log-neighbor-changes` or `no log-neighbor-changes` line directly under `router bgp` determines whether the NX-OS setting is enabled.
+  - `log-neighbor-changes disable` applies to one neighbour. The command also appears as `disable log-neighbor-changes` in Cisco's NX-OS 10.6(x) BGP chapter (Tune BGP and Configuration Examples). Neither form nor a command under `vrf` counts as the router-level setting.
+  - The chapter says the router command logs every neighbour state change (Tune BGP). It lists no default for the command (Default Settings). The disagreement described below applies to IOS.
+
+  ### How the finding chooses the command to suggest
+
+  The finding suggests `log-neighbor-changes` when the text has a top-level NX-OS marker such as `feature ...`, `switchname ...` or an NX-OS `version` line. It also suggests that form when `router bgp` contains `[no] log-neighbor-changes`, a `vrf` or `template peer` section, or a neighbour with settings below it.
+
+  Otherwise the finding suggests `bgp log-neighbor-changes`, including for a bare NX-OS `router bgp` section in a fragment without an NX-OS marker. If the linter parses the text as IOS, it treats an `address-family` line as separate from the neighbour above it, so that line alone does not select the NX-OS wording.
+why: |
+  `bgp log-neighbor-changes` logs when neighbours come up, go down or reset. Cisco's command reference says the messages help troubleshoot connectivity and track network stability. Unexpected resets can point to high error rates or packet loss. The reference says logging has no substantial performance impact.
+
+  Cisco's IOS documents give different defaults. The command reference says neighbour reset logging is disabled by default. The IOS XE 17 BGP configuration guide lists it as enabled by default. The command reference also says that without logging, the device tracks only the reset reason, which `show ip bgp neighbors` always displays.
 sources:
   - title: "Cisco IOS IP Routing: BGP Command Reference, BGP Commands A through B (bgp log-neighbor-changes)"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html

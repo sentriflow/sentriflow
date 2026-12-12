@@ -1,10 +1,30 @@
 title: "Interfaces that run OSPF should use message-digest or key-chain authentication"
 checks: |
-  Reads each `interface` on Cisco IOS and judges the interfaces that run OSPF version 2. An interface runs it when it has an `ip ospf <process> area <area>` line, or when a `network` statement of a `router ospf` process in the interface's routing table covers its primary address; for an `ip unnumbered <interface>` line, that is the primary address of the named interface, which the unnumbered interface borrows. A statement that covers only a secondary address does not count. A process without a `vrf` keyword reaches only interfaces in the global table, and `router ospf <process> vrf <name>` reaches only interfaces with `vrf forwarding <name>` or `ip vrf forwarding <name>`, so two VRFs can reuse the same addresses. An unnumbered interface is matched in its own VRF. An `ip ospf <process> area <area>` line puts the interface in that process whatever its VRF. When the configuration has no OSPF section at all (no `router ospf`, `router ospfv3` or `ipv6 router ospf`), as with one interface linted in the editor, an interface with its own `ip ospf authentication`, `ip ospf authentication-key` or `ip ospf message-digest-key` line is judged on those lines. A configuration that runs only OSPFv3 is not such a fragment, so there only an `ip ospf <process> area <area>` line makes an interface judged. Other `ip ospf` lines, such as `ip ospf cost 10`, do not make an interface an OSPF interface.
+  Checks Cisco IOS interfaces that run OSPFv2. An active interface passes with message-digest authentication and a message-digest key, or with a named authentication key chain.
 
-  The interface's own `ip ospf authentication` line sets its type; without one, the `area <area> authentication` line of its process and area applies. It passes with message-digest authentication and an `ip ospf message-digest-key` line, or with `ip ospf authentication key-chain <name>`. Every other OSPF interface is a `warning`, at the interface line, and the message names the cause: `ip ospf authentication null`, plain-text authentication, message-digest without a key, a key without message-digest authentication, a `key-chain` keyword with no name, or no authentication at all. An interface whose name contains `Loopback` passes, and so does an interface with a `shutdown` line, which forms no adjacency while it is down. So does an interface with `ip ospf shutdown`, which puts OSPF in shutdown mode on that interface, and a passive interface of its process (`passive-interface <name>`, or `passive-interface default` without `no passive-interface <name>`), because OSPF sends no hello packets on a passive interface.
+  ### Which interfaces run OSPFv2
 
-  A key chain is not looked up, so its keys and algorithm are not read. When several `network` statements cover an interface, the one with the narrowest wildcard sets its area. Cisco's `network area` reference says that when the address ranges of different areas overlap, the software goes with the earliest statement in the `network` list; that the earliest is the narrowest one rests on reports that IOS sorts the list from the most specific statement down, which no Cisco page states. OSPFv3 authentication (`ospfv3 authentication`, `ipv6 ospf authentication`) is not read; an interface that runs only OSPFv3 passes with a message saying so.
+  - An explicit `ip ospf <process> area <area>` assigns the interface to that process regardless of its VRF.
+  - A `network` statement under `router ospf` matches the interface's primary address in the same routing table. The global process uses the global table. A VRF process matches interfaces with that `vrf forwarding` or `ip vrf forwarding` name.
+  - An `ip unnumbered <interface>` interface uses the named interface's primary address and is matched in its own VRF. A match on a secondary address does not count.
+
+  If the input has no `router ospf`, `router ospfv3` or `ipv6 router ospf` section, the rule also checks standalone interfaces with an `ip ospf authentication`, `ip ospf authentication-key` or `ip ospf message-digest-key` line. A cost setting alone does not qualify. A configuration that contains only OSPFv3 processes does not take this fragment path. Only an explicit OSPFv2 interface assignment makes a check applicable there.
+
+  ### Which authentication qualifies
+
+  The interface's `ip ospf authentication` setting takes precedence over `area <area> authentication` for its process and area.
+
+  - Message-digest authentication needs an `ip ospf message-digest-key` line. A digest key without message-digest authentication still warns.
+  - `ip ospf authentication key-chain <name>` passes. The rule checks the reference without resolving the key chain or reading its keys and algorithm.
+  - Missing authentication, null authentication, plain-text authentication or a key chain without a name warns on the interface line. The finding identifies the reason.
+
+  ### Interfaces that pass without authentication
+
+  A name containing `Loopback`, an interface with `shutdown` or `ip ospf shutdown`, or a passive interface passes. The rule recognises both `passive-interface <name>` and `passive-interface default` unless `no passive-interface <name>` excepts that interface. OSPFv3 authentication is outside this check, and an OSPFv3-only interface gets a pass message to that effect.
+
+  ### Overlapping network statements
+
+  The rule chooses the matching statement with the narrowest wildcard. Cisco's `network area` reference says IOS chooses the earliest matching statement when areas overlap. Reports of IOS sorting the list by specificity explain when those approaches agree. Cisco's reference does not document that sorting.
 why: |
   Open Shortest Path First (OSPF) routers exchange routing information with their neighbours. Cisco's IOS hardening guide warns that when this exchange is left unprotected, an attacker can feed false routes into the network.
 
