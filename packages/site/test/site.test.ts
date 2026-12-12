@@ -969,7 +969,7 @@ if (!r) throw new Error('no indexable Cisco IOS rule in the site data (Task 5 gu
 
 describe('related controls (plan 1C Task 11)', () => {
   test('a framework is published only with FRAMEWORKS_PUBLISHED on and at least five related rules (preflight A7)', () => {
-    expect(DATA.frameworks.map((f) => f.slug)).toEqual(['nist-csf', 'pci-dss']);
+    expect(DATA.frameworks.map((f) => f.slug)).toEqual(['nist-csf', 'pci-dss', 'cis']);
     for (const f of DATA.frameworks) {
       expect({ slug: f.slug, published: f.published }).toEqual({ slug: f.slug, published: FRAMEWORKS_PUBLISHED && REVIEWED_FRAMEWORKS.includes(f.slug) && f.ruleCount >= 5 });
     }

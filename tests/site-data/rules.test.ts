@@ -16,7 +16,6 @@ import { loadEngine, SiteDataError } from '../../scripts/site-data/engine';
 import { buildRules } from '../../scripts/site-data/rules';
 import { buildFrameworks, FRAMEWORK_PAGE_MIN_RULES } from '../../scripts/site-data/framework-data';
 import { loadFrameworks, type Framework } from '../../scripts/site-data/frameworks';
-import { REVIEWED_FRAMEWORKS } from '../../packages/site/src/lib/flags.mjs';
 import type { Engine, SiteRule } from '../../scripts/site-data/types';
 import type { CorpusSummary } from '../../scripts/corpus/summary';
 
@@ -370,9 +369,9 @@ describe('related controls in site data (buildFrameworks)', () => {
         expect(unmapped?.frameworks).toEqual([]);
     });
 
-    it('lists the frameworks in page order with controls and the number of related rules: NIST CSF 2.0 and PCI DSS v4.0.1', () => {
+    it('lists the frameworks in page order with controls and the number of related rules', () => {
         const site = buildFrameworks(loaded, fresh(), false);
-        expect(site.map((f) => f.slug)).toEqual(['nist-csf', 'pci-dss']);
+        expect(site.map((f) => f.slug)).toEqual(['nist-csf', 'pci-dss', 'cis']);
         for (const f of site) {
             const ids = new Set(f.controls.flatMap((c) => c.rules.map((m) => m.id)));
             expect({ slug: f.slug, ruleCount: f.ruleCount }).toEqual({ slug: f.slug, ruleCount: ids.size });
@@ -394,7 +393,6 @@ describe('related controls in site data (buildFrameworks)', () => {
     });
 
     it('publishes only frameworks in REVIEWED_FRAMEWORKS: a fixture framework with enough rules stays unpublished with the flag on', () => {
-        expect(REVIEWED_FRAMEWORKS).toEqual(['nist-csf', 'pci-dss']);
         const nist = loaded.find((f) => f.slug === 'nist-csf');
         if (!nist) throw new Error('no nist-csf in the repository');
         const example = exampleFramework(nist);
@@ -403,21 +401,23 @@ describe('related controls in site data (buildFrameworks)', () => {
         expect(got).toEqual([
             { slug: 'nist-csf', ruleCount: true, published: true },
             { slug: 'pci-dss', ruleCount: true, published: true },
+            { slug: 'cis', ruleCount: true, published: true },
             { slug: 'example-framework', ruleCount: true, published: false },
         ]);
         // Listed, it is published like any other; the flag still has to be on.
         expect(buildFrameworks([example], fresh(), true, ['example-framework']).map((f) => f.published)).toEqual([true]);
         expect(buildFrameworks([example], fresh(), false, ['example-framework']).map((f) => f.published)).toEqual([false]);
-        // And NIST CSF and PCI DSS are each published only while they are on the list.
-        expect(buildFrameworks(loaded, fresh(), true, []).map((f) => f.published)).toEqual([false, false]);
-        expect(buildFrameworks(loaded, fresh(), true, ['nist-csf']).map((f) => f.published)).toEqual([true, false]);
-        expect(buildFrameworks(loaded, fresh(), true, ['pci-dss']).map((f) => f.published)).toEqual([false, true]);
+        // Each real framework is published only while it is on the list.
+        expect(buildFrameworks(loaded, fresh(), true, []).map((f) => f.published)).toEqual([false, false, false]);
+        expect(buildFrameworks(loaded, fresh(), true, ['nist-csf']).map((f) => f.published)).toEqual([true, false, false]);
+        expect(buildFrameworks(loaded, fresh(), true, ['pci-dss']).map((f) => f.published)).toEqual([false, true, false]);
+        expect(buildFrameworks(loaded, fresh(), true, ['cis']).map((f) => f.published)).toEqual([false, false, true]);
     });
 
     it('publishes a framework only with the flag on and at least FRAMEWORK_PAGE_MIN_RULES related rules (preflight A7)', () => {
         expect(FRAMEWORK_PAGE_MIN_RULES).toBe(5);
-        expect(buildFrameworks(loaded, fresh(), false).map((f) => f.published)).toEqual([false, false]);
-        expect(buildFrameworks(loaded, fresh(), true).map((f) => f.published)).toEqual([true, true]);
+        expect(buildFrameworks(loaded, fresh(), false).map((f) => f.published)).toEqual([false, false, false]);
+        expect(buildFrameworks(loaded, fresh(), true).map((f) => f.published)).toEqual([true, true, true]);
         // Four NIST rules left in the engine: no page for NIST CSF; five: a page.
         const nist = nistRuleIds();
         const keep = (n: number): SiteRule[] => fresh().filter((x) => !nist.includes(x.id) || nist.slice(0, n).includes(x.id));
@@ -440,7 +440,7 @@ describe('related controls in site data (buildFrameworks)', () => {
     it('fails when a benchmark mapping names a rule that runs on none of the benchmark vendors (preflight E4; fixture framework)', () => {
         const id = BENCH_FIXTURE.controls[0]?.rules[0]?.id;
         if (id === undefined) throw new Error('no mapping in the benchmark fixture');
-        const frameworks = [...loaded, BENCH_FIXTURE];
+        const frameworks = [...loaded.filter((f) => f.slug !== BENCH_FIXTURE.slug), BENCH_FIXTURE];
         expect(() => buildFrameworks(frameworks, fresh(), false)).not.toThrow();
         const recs = fresh();
         const target = recs.find((x) => x.id === id);

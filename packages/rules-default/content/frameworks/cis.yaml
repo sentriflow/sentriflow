@@ -1,0 +1,244 @@
+# Related CIS Benchmark recommendations for SentriFlow rules (decision 0022). Format and checks:
+# scripts/site-data/frameworks.ts. Each benchmark (id, name, version) lists its public
+# recommendation listings, one per level ({ level: 1 or 2, title: the page's own title, url }),
+# and the site vendor ids it applies to. Controls form one list; each names its benchmark
+# (benchmark: <id>), and each rule entry records the listing url it was checked against and
+# the date.
+#
+# Recommendation numbers and titles belong to their owner, the Center for Internet Security
+# (CIS). They are copied only from public recommendation listings, as the listing shows them;
+# no benchmark document and no other benchmark text is used. Notes are SentriFlow's own words.
+framework: cis
+name: CIS Benchmarks
+benchmarks:
+  - id: cis-cisco-ios-xe-17
+    name: "CIS Cisco IOS XE 17.x Benchmark"
+    version: "v2.2.2"
+    listings:
+      - level: 1
+        title: "CIS Cisco IOS XE 17.x v2.2.2 L1"
+        url: "https://www.tenable.com/audits/CIS_Cisco_IOS_XE_17.x_v2.2.2_L1"
+    vendors: [cisco-ios]
+  - id: cis-cisco-nx-os
+    name: "CIS Cisco NX-OS Benchmark"
+    version: "v1.2.1"
+    listings:
+      - level: 1
+        title: "CIS Cisco NX-OS v1.2.1 L1"
+        url: "https://www.tenable.com/audits/CIS_Cisco_NX-OS_v1.2.1_L1"
+    vendors: [cisco-nxos]
+  - id: cis-palo-alto-firewall-11
+    name: "CIS Palo Alto Firewall 11 Benchmark"
+    version: "v1.2.0"
+    listings:
+      - level: 1
+        title: "CIS Palo Alto Firewall 11 v1.2.0 L1"
+        url: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_11_Benchmark_v1.2.0_L1"
+    vendors: [paloalto-panos]
+  - id: cis-palo-alto-firewall-10
+    name: "CIS Palo Alto Firewall 10 Benchmark"
+    version: "v1.3.0"
+    listings:
+      - level: 1
+        title: "CIS Palo Alto Firewall 10 v1.3.0 L1"
+        url: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_10_Benchmark_v1.3.0_L1"
+    vendors: [paloalto-panos]
+  - id: cis-fortigate-7-4
+    name: "CIS FortiGate 7.4.x Benchmark"
+    version: "v1.0.1"
+    listings:
+      - level: 1
+        title: "CIS FortiGate 7.4.x v1.0.1 L1"
+        url: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1"
+      - level: 2
+        title: "CIS FortiGate 7.4.x v1.0.1 L2"
+        url: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2"
+    vendors: [fortinet-fortigate]
+  - id: cis-fortigate-7-0
+    name: "CIS FortiGate 7.0.x Benchmark"
+    version: "v1.4.0"
+    listings:
+      - level: 1
+        title: "CIS Fortigate 7.0.x v1.4.0 L1"
+        url: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1"
+      - level: 2
+        title: "CIS Fortigate 7.0.x v1.4.0 L2"
+        url: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2"
+    vendors: [fortinet-fortigate]
+  - id: cis-arista-eos
+    name: "CIS Arista EOS Benchmark"
+    version: "v1.0.0"
+    listings:
+      - level: 1
+        title: "CIS Arista EOS benchmark v1.0.0 L1"
+        url: "https://www.tenable.com/audits/CIS_Arista_EOS_benchmark_v1.0.0_L1"
+    vendors: [arista-eos]
+controls:
+  - benchmark: cis-cisco-ios-xe-17
+    id: "1.2.2"
+    title: "Set 'transport input ssh' for 'line vty' connections"
+    rules:
+      - id: NET-MGMT-001
+        note: "Allowing only SSH on the VTY lines keeps remote logins and passwords off clear-text Telnet."
+        checked: { against: "https://www.tenable.com/audits/CIS_Cisco_IOS_XE_17.x_v2.2.2_L1", date: "2026-12-04" }
+  - benchmark: cis-cisco-ios-xe-17
+    id: "1.5.4"
+    title: "Do not set 'RW' for any 'snmp-server community'"
+    rules:
+      - id: NET-SNMP-004
+        note: "A read-write SNMP community lets anyone who knows the string change the device configuration."
+        checked: { against: "https://www.tenable.com/audits/CIS_Cisco_IOS_XE_17.x_v2.2.2_L1", date: "2026-12-04" }
+  - benchmark: cis-cisco-nx-os
+    id: "1.2.7"
+    title: "Disable the Telnet Feature"
+    rules:
+      - id: CISCO-MGMT-009
+        note: "Turning off the Telnet feature keeps remote logins on SSH rather than clear text."
+        checked: { against: "https://www.tenable.com/audits/CIS_Cisco_NX-OS_v1.2.1_L1", date: "2026-12-04" }
+  - benchmark: cis-palo-alto-firewall-11
+    id: "1.1.2"
+    title: "Ensure 'Login Banner' is set"
+    rules:
+      - id: PAN-SYS-005
+        note: "A login banner shows a warning to anyone who connects to the management interface."
+        checked: { against: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_11_Benchmark_v1.2.0_L1", date: "2026-12-04" }
+  - benchmark: cis-palo-alto-firewall-11
+    id: "1.2.4"
+    title: "Ensure HTTP and Telnet options are disabled for all management profiles"
+    rules:
+      - id: PAN-MGMT-003
+        note: "Disabling Telnet and HTTP in interface management profiles keeps administrator credentials off clear-text protocols."
+        checked: { against: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_11_Benchmark_v1.2.0_L1", date: "2026-12-04" }
+  - benchmark: cis-palo-alto-firewall-11
+    id: "1.3.1"
+    title: "Ensure 'Minimum Password Complexity' is enabled"
+    rules:
+      - id: PAN-MGMT-001
+        note: "Minimum password complexity, including a minimum length of 12, makes administrator passwords harder to guess."
+        checked: { against: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_11_Benchmark_v1.2.0_L1", date: "2026-12-04" }
+  - benchmark: cis-palo-alto-firewall-11
+    id: "1.3.2"
+    title: "Ensure 'Minimum Length' is greater than or equal to 12"
+    rules:
+      - id: PAN-MGMT-001
+        note: "Minimum password complexity, including a minimum length of 12, makes administrator passwords harder to guess."
+        checked: { against: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_11_Benchmark_v1.2.0_L1", date: "2026-12-04" }
+  - benchmark: cis-palo-alto-firewall-11
+    id: "5.6"
+    title: "Ensure 'WildFire Update Schedule' is set to download and install updates in real-time"
+    rules:
+      - id: PAN-UPD-001
+        note: "Real-time WildFire updates install new signatures as they are released. The rule reports a WildFire schedule that is missing or not real-time."
+        checked: { against: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_11_Benchmark_v1.2.0_L1", date: "2026-12-04" }
+  - benchmark: cis-palo-alto-firewall-10
+    id: "1.1.2"
+    title: "Ensure 'Login Banner' is set"
+    rules:
+      - id: PAN-SYS-005
+        note: "A login banner shows a warning to anyone who connects to the management interface."
+        checked: { against: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_10_Benchmark_v1.3.0_L1", date: "2026-12-04" }
+  - benchmark: cis-palo-alto-firewall-10
+    id: "1.2.4"
+    title: "Ensure HTTP and Telnet options are disabled for all management profiles"
+    rules:
+      - id: PAN-MGMT-003
+        note: "Disabling Telnet and HTTP in interface management profiles keeps administrator credentials off clear-text protocols."
+        checked: { against: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_10_Benchmark_v1.3.0_L1", date: "2026-12-04" }
+  - benchmark: cis-palo-alto-firewall-10
+    id: "1.3.1"
+    title: "Ensure 'Minimum Password Complexity' is enabled"
+    rules:
+      - id: PAN-MGMT-001
+        note: "Minimum password complexity, including a minimum length of 12, makes administrator passwords harder to guess."
+        checked: { against: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_10_Benchmark_v1.3.0_L1", date: "2026-12-04" }
+  - benchmark: cis-palo-alto-firewall-10
+    id: "1.3.2"
+    title: "Ensure 'Minimum Length' is greater than or equal to 12"
+    rules:
+      - id: PAN-MGMT-001
+        note: "Minimum password complexity, including a minimum length of 12, makes administrator passwords harder to guess."
+        checked: { against: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_10_Benchmark_v1.3.0_L1", date: "2026-12-04" }
+  - benchmark: cis-palo-alto-firewall-10
+    id: "5.6"
+    title: "Ensure 'WildFire Update Schedule' is set to download and install updates in real-time"
+    rules:
+      - id: PAN-UPD-001
+        note: "Real-time WildFire updates install new signatures as they are released. The rule reports a WildFire schedule that is missing or not real-time."
+        checked: { against: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_10_Benchmark_v1.3.0_L1", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-4
+    id: "2.1.1"
+    title: "Ensure 'Pre-Login Banner' is set"
+    rules:
+      - id: FGT-SYS-006
+        note: "A pre-login banner shows a warning before anyone logs in."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-4
+    id: "2.1.4"
+    title: "Ensure correct system time is configured through NTP"
+    rules:
+      - id: FGT-SYS-002
+        note: "NTP synchronisation keeps the firewall clock correct, so log timestamps and certificates can be trusted."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-4
+    id: "2.1.7"
+    title: "Disable USB Firmware and configuration installation"
+    rules:
+      - id: FGT-HARD-002
+        note: "Disabling USB auto-install stops firmware or configuration from being loaded from a USB drive at boot; the rule judges the \"config system auto-install\" section and does not report a configuration without one."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-4
+    id: "2.1.9"
+    title: "Enable Global Strong Encryption"
+    rules:
+      - id: FGT-SYS-005
+        note: "An admin lockout threshold limits password guessing, and strong-crypto allows only strong ciphers and digests on management connections."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-4
+    id: "2.5.1"
+    title: "Ensure High Availability configuration is enabled"
+    rules:
+      - id: FGT-HA-001
+        note: "A high-availability cluster lets a second unit take over the traffic if the first one fails."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-0
+    id: "2.1.1"
+    title: "Ensure 'Pre-Login Banner' is set"
+    rules:
+      - id: FGT-SYS-006
+        note: "A pre-login banner shows a warning before anyone logs in."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-0
+    id: "2.1.4"
+    title: "Ensure correct system time is configured through NTP"
+    rules:
+      - id: FGT-SYS-002
+        note: "NTP synchronisation keeps the firewall clock correct, so log timestamps and certificates can be trusted."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-0
+    id: "2.1.7"
+    title: "Disable USB Firmware and configuration installation"
+    rules:
+      - id: FGT-HARD-002
+        note: "Disabling USB auto-install stops firmware or configuration from being loaded from a USB drive at boot; the rule judges the \"config system auto-install\" section and does not report a configuration without one."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-0
+    id: "2.1.9"
+    title: "Enable Global Strong Encryption"
+    rules:
+      - id: FGT-SYS-005
+        note: "An admin lockout threshold limits password guessing, and strong-crypto allows only strong ciphers and digests on management connections."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-0
+    id: "2.5.1"
+    title: "Ensure High Availability configuration is enabled"
+    rules:
+      - id: FGT-HA-001
+        note: "A high-availability cluster lets a second unit take over the traffic if the first one fails."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-04" }
+  - benchmark: cis-arista-eos
+    id: "1.1.1.1"
+    title: "Ensure the Management VRF Exists"
+    rules:
+      - id: ARISTA-MGMT-011
+        note: "Checks for an explicit VRF assignment on each configured Management interface. A shared VRF also counts as an assignment."
+        checked: { against: "https://www.tenable.com/audits/CIS_Arista_EOS_benchmark_v1.0.0_L1", date: "2026-12-04" }
