@@ -115,6 +115,18 @@ end`;
       expect(failures[0]?.message).toContain('NTP');
     });
 
+    test.each([
+      ['set ntpsync enable\n set ntpsync disable', false],
+      ['set ntpsync disable\n set ntpsync enable', true],
+      ['set ntpsync enable\n unset ntpsync', false],
+      ['set ntpsync enable\n set type fortiguard\n set type custom', false],
+      ['set ntpsync enable\n set type custom\n unset type', true],
+    ])('uses the last direct NTP settings from %s', (commands, passed) => {
+      const results = runRule(NtpRequired, `config system ntp\n ${commands}\nend`);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passed);
+    });
+
     test('should pass when NTP is enabled with servers', () => {
       const config = `config system ntp
     set ntpsync enable
@@ -326,6 +338,20 @@ end`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
       expect(failures[0]?.message).toContain('Strong crypto');
+    });
+
+    test.each([
+      ['set admin-lockout-threshold 3\n set admin-lockout-threshold 10', 'threshold is 10'],
+      ['set admin-lockout-threshold 10\n set admin-lockout-threshold 3', undefined],
+      ['set admin-lockout-threshold 10\n unset admin-lockout-threshold', undefined],
+      ['set admin-lockout-threshold 3\n set admin-lockout-threshold invalid', 'threshold is invalid'],
+      ['set strong-crypto enable\n set strong-crypto disable', 'Strong crypto'],
+      ['set strong-crypto disable\n unset strong-crypto', undefined],
+    ])('uses the last direct global settings from %s', (commands, failure) => {
+      const results = runRule(PasswordPolicyRequired, `config system global\n ${commands}\nend`);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(failure === undefined);
+      if (failure) expect(results[0]?.message).toContain(failure);
     });
 
     test('should pass when password policy is configured', () => {
