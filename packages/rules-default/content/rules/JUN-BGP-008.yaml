@@ -2,7 +2,7 @@ title: "BGP routers should use graceful restart or nonstop routing"
 checks: |
   Reads the top-level `routing-options` stanza on Juniper Junos when the top-level `protocols` stanza has `bgp`. Without `graceful-restart` or `nonstop-routing` directly under `routing-options`, it is an `info` finding. Graceful restart set under a single protocol or inside a routing instance does not count.
 
-  CLI 0.22.1 does not expand `apply-groups`. In the repository version an inherited BGP neighbour can bring a router into this check. A group cannot supply `graceful-restart` or `nonstop-routing` to the rule. Check `show configuration | display inheritance` after a partial scan.
+  CLI 0.22.1 does not expand `apply-groups`. In CLI 0.23.1, an inherited neighbour under top-level `protocols bgp` can bring the router into this check. Group-only `routing-options graceful-restart` and `routing-options nonstop-routing` are outside inheritance support. Check `show configuration | display inheritance` after a partial scan.
 why: |
   When BGP on a router restarts, its peers see the session go down and come up again. RFC 4724 calls this a routing flap, and says such flaps may create transient forwarding black holes and forwarding loops. Graceful restart lets a router say that it can preserve its forwarding state during a BGP restart, and sets out how its peers temporarily retain the routing information they learned from it.
 

@@ -2,7 +2,7 @@ title: "Routing protocols should use BFD"
 checks: |
   Reads each `protocols` stanza on Juniper Junos that has BGP, OSPF or IS-IS: the top-level one, a logical system's, a tenant system's and a routing instance's. If no `bfd-liveness-detection` statement appears on the `bgp` stanza, a BGP group or neighbour, an OSPF area interface or an IS-IS interface, the stanza gets one `info` finding. One such statement anywhere passes it: the rule does not check each adjacency.
 
-  CLI 0.22.1 does not expand `apply-groups`. In the repository version an inherited BGP neighbour can bring a `protocols` stanza into this check, but a `bfd-liveness-detection` statement supplied only by a group does not count. The `protocols` list of a security zone's `host-inbound-traffic` is not a routing stanza and is not judged.
+  CLI 0.22.1 does not expand `apply-groups`. In CLI 0.23.1, an inherited neighbour under top-level `protocols bgp` can bring the stanza into this check. A group-only `bfd-liveness-detection` setting is outside inheritance support. The `protocols` list of a security zone's `host-inbound-traffic` is not a routing stanza and is not judged.
 why: |
   Routing protocols find a failed neighbour with their own hello messages. RFC 5880 notes that failure detection by these means takes a second at best, which some applications cannot tolerate and which, at gigabit rates, means a large amount of lost data. Bidirectional Forwarding Detection (BFD) detects faults in the path between two forwarding engines with low overhead and potentially very low latency, independently of the routing protocol.
 sources:

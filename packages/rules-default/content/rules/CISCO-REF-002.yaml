@@ -18,7 +18,9 @@ checks: |
   - If a differently capitalised ACL exists, the warning names it because IOS ACL names are case-sensitive.
   - The warning masks an SNMP community string as `****`, except for `public` and `private`, which appear as written regardless of case.
 why: |
-  Cisco's ACL guide says that configuring an access list is not enough on its own: the list has no effect until it is applied to an interface or a line, or another command that accepts an access list refers to it. Many IOS commands accept one. It advises you to create an ACL before you apply it, to an interface or elsewhere. When an ACL that does not exist yet is applied to an interface and configured afterwards, the ACL is in force as soon as its first statement is entered, and the implicit deny behind that statement can cause access problems at once. The guide's access list rules add that all packets pass when a name refers to an access list that does not exist, and that an empty access list, on an interface or in a command, lets all traffic pass.
+  An IOS access list takes effect when an interface, line or other command refers to it. Cisco recommends creating the list first. Cisco also documents that a reference to a missing list or an empty list lets traffic pass.
+
+  If you apply a missing list to an interface and then add its first statement, the list takes effect immediately. The implicit deny can block access from that point, even while you are still adding entries.
 sources:
   - title: "Cisco IOS Security Configuration Guide: Access Control Lists, Release 15S. IP Access List Overview"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/sec_data_acl/configuration/15-s/sec-data-acl-15-s-book/sec-access-list-ov.html

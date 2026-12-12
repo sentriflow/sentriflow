@@ -4,7 +4,11 @@ checks: |
 
   Only `password`, which turns on TCP MD5 authentication (p. 269), counts. A neighbour or peer group that uses the TCP Authentication Option (TCP-AO) with `neighbor ... ao <keychain>` (pp. 250-251) is still reported. A peer group's own lines are not judged, and neither is a neighbour that has a `password` line but no `remote-as` or `peer-group` line.
 why: |
-  The Border Gateway Protocol (BGP) runs over TCP, and RFC 2385 was written to protect it from spoofed TCP segments, TCP resets above all (abstract, section 1.0). The RFC has both ends add an MD5 digest to every segment, computed over the segment and a password they share. A segment whose digest does not match is dropped with no reply, so a spoofer needs the password as well as the TCP sequence numbers (sections 1.0, 2.0). RFC 5925 replaces this with TCP-AO: its message authentication codes are stronger, and replayed segments are caught even on a connection that stays up for a long time (abstract). On AOS-CX, the 9300 CLI guide says `neighbor <address> password` turns on MD5 authentication for the session, that a password set on a peer group applies to its members, and that the session must be reset with `clear ip bgp` before the password takes effect (p. 269). The same guide documents TCP-AO as `neighbor ... ao`, which cannot be combined with a password (pp. 250-251).
+  BGP runs over TCP. RFC 2385 uses a shared password to authenticate each TCP segment with an MD5 digest. The receiver drops segments that fail verification without replying, which protects BGP sessions against forged traffic such as resets (sections 1.0 and 2.0).
+
+  RFC 5925 replaces that option with TCP-AO. It uses stronger message authentication and detects replayed segments on long-lived connections.
+
+  On AOS-CX, the 9300 CLI guide says `neighbor <address> password` enables MD5 for the session and a peer-group password applies to its members. The new password takes effect after a session reset with `clear ip bgp` (p. 269). The guide documents TCP-AO as `neighbor ... ao` and says it cannot be combined with a password (pp. 250–251).
 sources:
   - title: "AOS-CX 10.13 CLI Guide (9300): neighbor password, pp. 269-270"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf

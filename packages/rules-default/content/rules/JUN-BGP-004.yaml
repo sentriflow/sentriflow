@@ -4,7 +4,7 @@ checks: |
 
   The group gets one finding when all its peers fail at the same severity. If any peer passes or the failures mix warnings and informational findings, each failing neighbour gets its own finding. The firewall filter that discards BGP packets with a lower TTL is not checked. Session authentication is checked by JUN-BGP-003.
 
-  CLI 0.22.1 does not expand `apply-groups`. The repository version can check an inherited neighbour in an explicitly external BGP group. It cannot inherit `type external`, `ttl`, `apply-macro ttl-security` or `multihop`. Check the peer settings with `show configuration | display inheritance` after a partial scan.
+  CLI 0.22.1 does not expand `apply-groups`. CLI 0.23.1 can inherit a neighbour under top-level `protocols bgp` and check it when the local group has `type external`. Group-only `type external`, `ttl`, `apply-macro ttl-security` and `multihop` are outside inheritance support. Check the peer settings with `show configuration | display inheritance` after a partial scan.
 why: |
   RFC 5082 describes the Generalized TTL Security Mechanism (GTSM) for directly connected peers. Each router sends BGP packets with a TTL of 255 and checks the TTL on arrival. Every routing hop reduces the TTL, so the check helps reject spoofed packets from beyond the shared link. It cannot exclude an attacker on that link. RFC 7454 (BCP 194) recommends TTL security for directly connected BGP peers.
 sources:

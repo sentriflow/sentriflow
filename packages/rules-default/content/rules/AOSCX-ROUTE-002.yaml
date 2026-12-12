@@ -2,7 +2,11 @@ title: "Each BGP process should set its router ID with bgp router-id"
 checks: |
   Reads every AOS-CX statement that starts with `router bgp`. When no line directly inside the block starts with `bgp router-id` or `router-id`, the rule reports a `warning` on the `router bgp` line. Any such line passes; the rule does not check the address it gives. A `bgp router-id` line inside a `vrf <name>` block under `router bgp` is not read. HPE's AOS-CX 10.13 CLI guide for the 9300 documents `bgp router-id` in the `config-bgp` context (pp. 239-240). It shows no bare `router-id` line in that context (p. 239), but the rule accepts one.
 why: |
-  A Border Gateway Protocol (BGP) speaker sends its BGP Identifier in the OPEN message, the first message on each new session. RFC 4271 has the speaker set the identifier to one of its own IP addresses when it starts, and use that one value for every peer and every local interface (sections 1.1, 4.2). When two speakers open connections to each other at once, comparing their identifiers decides which connection stays up (section 6.8). On AOS-CX, `bgp router-id` gives the process a fixed router ID. Without it, the 9300 CLI guide says the switch takes the highest loopback address, and failing that the highest address on any interface. The same page warns that changing the router ID takes down every active BGP session, which then restarts with the new ID (p. 239).
+  A Border Gateway Protocol (BGP) speaker sends its BGP Identifier in the OPEN message that starts each session. RFC 4271 has the speaker select one of its own IP addresses at startup and use that identifier for every peer and local interface (sections 1.1, 4.2).
+
+  When two speakers open connections to each other at the same time, comparing their identifiers determines which connection stays up (section 6.8).
+
+  On AOS-CX, `bgp router-id` fixes the ID. Without it, the 9300 CLI guide says the switch uses the highest loopback address or, failing that, the highest interface address. Changing the ID takes down every active BGP session, which then restarts with the new ID (p. 239).
 sources:
   - title: "AOS-CX 10.13 CLI Guide (9300): bgp router-id, pp. 239-240"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf

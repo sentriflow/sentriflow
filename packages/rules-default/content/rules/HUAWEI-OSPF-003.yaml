@@ -21,9 +21,15 @@ checks: |
 
   The reviewed Security Hardening Guide and S5700 and S6700 V200R024C10 configuration guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) give no OSPF command examples with `simple`, `null`, `md5`, `keychain` or `ospf enable`. The hardening guide shows `keychain` for BGP (p. 53) and `md5` for VRRP (p. 69).
 why: |
-  Huawei's Security Hardening Guide describes attacks in which forged OSPF (Open Shortest Path First) packets keep the switch's CPU (central processing unit) busy, or tamper with fields such as a packet's age, the sequence number of a link state advertisement or the neighbour list in a hello packet (Security Hardening Guide, p. 53). Among its optional level-2 policies it lists OSPF packet authentication as a defence: devices that fail authentication cannot become a device's neighbours. One method and one password then apply to every switch in an area that uses area authentication. Where interface authentication is also set, for the link between two neighbouring switches, it takes priority over the area's. The guide's examples use HMAC-SHA256 (Hash-based Message Authentication Code with SHA-256) for both (pp. 54-55).
+  Huawei's Security Hardening Guide describes attacks in which forged OSPF (Open Shortest Path First) packets keep the switch's CPU (central processing unit) busy, or tamper with fields such as a packet's age, the sequence number of a link state advertisement or the neighbour list in a hello packet (Security Hardening Guide, p. 53).
 
-  RFC 2328 says simple password authentication stops a router from joining the routing domain by accident, but that the password is open to anyone who can physically reach the network. With cryptographic authentication the key itself never crosses the network in clear text, which protects against passive attacks, and a sequence number in each packet limits replay (Appendix D).
+  Among its optional level-2 policies it lists OSPF packet authentication as a defence: devices that fail authentication cannot become a device's neighbours.
+
+  One method and one password then apply to every switch in an area that uses area authentication. Where interface authentication is also set, for the link between two neighbouring switches, it takes priority over the area's. The guide's examples use HMAC-SHA256 (Hash-based Message Authentication Code with SHA-256) for both (pp. 54-55).
+
+  RFC 2328 says simple password authentication stops a router from joining the routing domain by accident, but that the password is open to anyone who can physically reach the network.
+
+  With cryptographic authentication the key itself never crosses the network in clear text, which protects against passive attacks, and a sequence number in each packet limits replay (Appendix D).
 sources:
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): OSPF/OSPFv3 security, pp. 53-56"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362

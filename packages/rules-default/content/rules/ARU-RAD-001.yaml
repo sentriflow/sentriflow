@@ -24,7 +24,11 @@ checks: |
 
   The AOS-8 CLI Reference Guide uses the `aaa authentication-server radius <name>` profile with `host` and `key` lines (pp. 38–39). This profile produces no result here. ARUWLC-AAA-002 checks the profile's `key` line.
 why: |
-  RFC 2865 defines Remote Authentication Dial-In User Service (RADIUS). The device that sends logins to a RADIUS server and the server share a secret that does not itself cross the network, and that secret is what authenticates their exchanges (section 1). A user's password in a request is hidden by combining it with a hash of the secret and the request's random authenticator (section 5.2). A server has to discard, without replying, a request from any client it holds no secret for (section 2), and the RFC forbids an empty secret, because packets could then be forged with no effort (section 3). HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says the switch does not contact a RADIUS server that has neither a key of its own nor a global one (p. 162).
+  RFC 2865 defines Remote Authentication Dial-In User Service (RADIUS). The client device and server use a shared secret to authenticate their exchanges without sending the secret itself over the network (section 1). A request hides the user's password by combining it with a hash of the secret and the request's random authenticator (section 5.2).
+
+  The server must discard a request without replying if it has no secret for the client (section 2). RFC 2865 forbids empty secrets because they make packets trivial to forge (section 3).
+
+  HPE says AOS-CX does not contact a RADIUS server when both its per-server and global keys are missing (AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400, p. 162).
 sources:
   - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): radius-server host, pp. 161-165"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf

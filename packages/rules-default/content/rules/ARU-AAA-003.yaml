@@ -8,9 +8,11 @@ checks: |
 
   The rule does not run on ArubaOS (WLC).
 why: |
-  RFC 8907 describes accounting in Terminal Access Controller Access-Control System Plus (TACACS+) as keeping a record of what a user does or has done, with records sent when a service starts, while it runs and when it stops (section 7). RFC 2866 extends Remote Authentication Dial-In User Service (RADIUS) so that a device can hand such records to a RADIUS accounting server (section 1).
+  Terminal Access Controller Access-Control System Plus (TACACS+) accounting records what users do. Records are sent when a service starts, while it runs, and when it stops (RFC 8907, section 7). RFC 2866 extends Remote Authentication Dial-In User Service (RADIUS) to send such records to an accounting server (section 1).
 
-  On AOS-CX, HPE's 10.13 Security Guide for the 6200, 6300 and 6400 says the switch keeps a local accounting log of logins and logouts, the commands users run, remote accounting being turned on or off, and use of the REST and web interfaces, and can also send these records to remote servers (p. 84). They go to the first reachable server in the list (p. 85). On AOS-Switch, the AOS-S 16.11 Access Security Guide for the 3810M and 5400R says the switch sends RADIUS accounting data to the server when, for instance, a user logs off or the switch restarts, and that the data records user activity as well as system events (p. 396). Where Telnet and web access stay on, the guide suggests RADIUS accounting, so that logins made with a password leave a record (p. 665).
+  HPE says AOS-CX logs logins, logouts, user commands, changes to remote accounting, and use of the REST and web interfaces locally. It can also send the records to the first reachable server in the list (AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400, pp. 84–85).
+
+  On AOS-Switch, RADIUS accounting records user activity and system events. The switch sends records at events such as logout or restart (AOS-S 16.11 Access Security Guide for the 3810M and 5400R, p. 396). Where Telnet and web access stay on, HPE suggests RADIUS accounting so password logins leave a record (p. 665).
 sources:
   - title: "AOS-CX 10.13 Security Guide (6200, 6300, 6400): local accounting, p. 84"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/security_6200-6300-6400.pdf

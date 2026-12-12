@@ -16,7 +16,11 @@ checks: |
 
   The check also applies to LDAP login groups. Cisco's NX-OS 10.6(x) Security Configuration Guide names RADIUS and TACACS+ for accounting and lists local accounting as the default.
 why: |
-  Cisco's NX-OS 10.6(x) Security Configuration Guide says accounting tracks each management session on the switch, and that its logs can stay on the switch or go to remote authentication, authorisation and accounting (AAA) servers; local is the default method. With a TACACS+ (Terminal Access Controller Access-Control System Plus) or Remote Authentication Dial-In User Service (RADIUS) group, the switch sends records of user activity to the servers, where they are stored. The NX-OS Hardening Guide says command accounting reports each EXEC or configuration command to the servers, and that a TACACS+ server receives the command, when it ran and who entered it. It strongly advises turning it on, so that configuration changes and the commands behind them leave a trail you can review.
+  Cisco's NX-OS 10.6(x) Security Configuration Guide says accounting tracks each management session on the switch, and that its logs can stay on the switch or go to remote authentication, authorisation and accounting (AAA) servers; local is the default method.
+
+  With a TACACS+ (Terminal Access Controller Access-Control System Plus) or Remote Authentication Dial-In User Service (RADIUS) group, the switch sends records of user activity to the servers, where they are stored.
+
+  The NX-OS Hardening Guide says command accounting reports each EXEC or configuration command to the servers, and that a TACACS+ server receives the command, when it ran and who entered it. It strongly advises turning it on, so that configuration changes and the commands behind them leave a trail you can review.
 sources:
   - title: "Cisco Nexus 9000 NX-OS Security Configuration Guide, 10.6(x): Configuring AAA, AAA security services"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/security/cisco-nexus-9000-series-nx-os-security-configuration-guide-release-106x/m-configuring-aaa.html

@@ -10,9 +10,11 @@ checks: |
 
   A proposal or policy in an unused configuration group can also produce a finding. The rule checks it where it is written, once even if the group is applied several times.
 why: |
-  An IP Security (IPsec) proposal is the list of protocols and algorithms that the device negotiates with the remote IPsec peer. RFC 8221 sets requirement levels for implementations of Authentication Header (AH) and Encapsulating Security Payload (ESP): which algorithms an implementation must, should or must not include. It says it gives recommendations for implementations only, and that the algorithms you use are a matter for your own security policy. At those levels it lists the Data Encryption Standard (DES) at MUST NOT and triple DES (3DES) at SHOULD NOT. It keeps the Advanced Encryption Standard (AES) in cipher block chaining mode (AES-CBC) at MUST so that implementations interoperate, but expects authenticated encryption, such as AES in Galois/Counter Mode (AES-GCM), also at MUST, to replace it in the long term. Because an IPsec session can last a very long time and carry many packets, the RFC sees a long-term need for 256-bit keys, and it puts 128-bit and 256-bit keys at the same level, MUST.
+  An IPsec proposal lists the protocols and algorithms the device can negotiate with its peer. RFC 8221 specifies what Authentication Header (AH) and Encapsulating Security Payload (ESP) implementations must or should include. Operators still choose algorithms according to their own security policy.
 
-  Juniper deprecates `des-cbc` and `3des-cbc` in the IPsec `encryption-algorithm` statement from Junos OS 25.2R1. Since Junos OS 20.2R1 the command-line help has described them as NOT RECOMMENDED on devices running the iked process with the junos-ike package installed.
+  The RFC lists DES as MUST NOT and triple DES as SHOULD NOT. It keeps AES-CBC at MUST for interoperability and expects authenticated encryption such as AES-GCM, also at MUST, to replace it over time. It places 128-bit and 256-bit keys at MUST and discusses a long-term need for 256-bit keys because an IPsec session can last a long time and carry many packets.
+
+  Juniper deprecated `des-cbc` and `3des-cbc` for IPsec in Junos OS 25.2R1. Since Junos OS 20.2R1, command-line help has labelled them NOT RECOMMENDED on devices running the iked process with the junos-ike package installed.
 sources:
   - title: "RFC 8221: Cryptographic Algorithm Implementation Requirements and Usage Guidance for Encapsulating Security Payload (ESP) and Authentication Header (AH)"
     url: https://www.rfc-editor.org/rfc/rfc8221

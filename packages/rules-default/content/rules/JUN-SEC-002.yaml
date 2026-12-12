@@ -6,7 +6,9 @@ checks: |
 
   Each message prints the statement's path with the value masked as `****`. With no finding, the rule passes once, at the first line.
 why: |
-  Junos OS stores shared secrets in `$9$` form, which Juniper describes as an obfuscation algorithm that does not give configuration secrets very strong encryption: the `request system decrypt password` command turns a `$9$` value back into plain text. With a master password configured, Junos derives a key from it with the Password-Based Key Derivation Function 2 (PBKDF2) and encrypts secrets such as the Remote Authentication Dial-In User Service (RADIUS) password and Internet Key Exchange (IKE) pre-shared keys with the Advanced Encryption Standard (AES), using a 256-bit key in Galois/Counter Mode (AES256-GCM), as `$8$` strings. The master password itself is not stored in the configuration, and `$8$` secrets can only be shared between devices that use the same master password.
+  Juniper describes the Junos OS `$9$` form as reversible obfuscation for shared secrets. The device can turn the stored value back into plain text with `request system decrypt password`.
+
+  When a master password is configured, Junos derives a key with PBKDF2 and stores secrets such as RADIUS passwords and IKE pre-shared keys as `$8$` strings encrypted with AES-256-GCM. The configuration does not store the master password. Only devices using the same master password can share those encrypted values.
 sources:
   - title: "Juniper Junos OS: Master Password for Configuration Encryption"
     url: https://networkingdocs.hpe.com/documentation/us/en/software/junos/user-access/topics/topic-map/master-password-configuration-encryption.html

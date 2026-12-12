@@ -4,7 +4,7 @@ checks: |
 
   A missing NTP configuration is reported by JUN-SYS-004. The rule does not check the key type.
 
-  Neither CLI 0.22.1 nor the repository version inherits `system ntp`. A server configured only through `apply-groups` is skipped. For a partial scan, review the servers and their key references with `show configuration | display inheritance`.
+  Neither CLI 0.22.1 nor 0.23.1 inherits `system ntp`. A server configured only through `apply-groups` is skipped. In CLI 0.23.1, an explicit server can still get a warning when a group supplies its authentication or trusted key statements. For a partial scan, review the servers and their key references with `show configuration | display inheritance`.
 why: |
   By default, network time synchronization on Junos is unauthenticated. Juniper's documentation says time synchronization can be authenticated, so that the device accepts time only from sources it knows, with `trusted-key` naming the keys used to authenticate other time servers.
 sources:
