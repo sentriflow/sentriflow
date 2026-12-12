@@ -37,18 +37,23 @@ export function flagOnData(real: SiteData): SiteData {
   const control = { id: 'FX-01', title: 'Fixture control', rules: [...keep].map((id) => ({ id, note: 'Fixture note.', checked: { against: source, date } })) };
   const small: SiteFramework = { slug: SMALL, name: 'Fixture Framework', version: '1.0', source, controls: [control], ruleCount: keep.size, published: false };
   const ref = (): FrameworkRef => ({ framework: SMALL, frameworkName: small.name, version: '1.0', controlId: control.id, controlTitle: control.title, note: 'Fixture note.', checkedAgainst: source, date });
+  const mappedRule = real.rules.find((r) => r.id === 'NET-MGMT-001');
+  const unfinishedId = 'TEST-CONTROL-001';
+  if (!mappedRule || real.rules.some((r) => r.id === unfinishedId)) {
+    throw new Error('Cannot seed the incomplete mapped rule fixture');
+  }
+  const unfinished = {
+    ...mappedRule, id: unfinishedId, indexable: false,
+    completeness: { ...mappedRule.completeness, examples: false },
+  };
+  delete unfinished.examples;
   return {
     ...real,
     frameworks: [...real.frameworks, small].map((f) => ({ ...f, published: f.ruleCount >= 5 })),
-    rules: real.rules.map((r) => {
-      // Exercise an incomplete mapped page when the alternate build publishes frameworks.
-      if (r.id === 'NET-MGMT-001') {
-        const rule = { ...r, indexable: false, completeness: { ...r.completeness, examples: false } };
-        delete rule.examples;
-        return rule;
-      }
-      return keep.has(r.id) ? { ...r, frameworks: [...r.frameworks, ref()] } : r;
-    }),
+    rules: [
+      ...real.rules.map((r) => keep.has(r.id) ? { ...r, frameworks: [...r.frameworks, ref()] } : r),
+      unfinished,
+    ],
   };
 }
 
