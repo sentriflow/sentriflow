@@ -1,6 +1,12 @@
 name: Docker
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional version tag (e.g. 0.22.1). Leave blank to push latest only.'
+        required: false
+        default: ''
   pull_request:
     paths:
       - 'Dockerfile'
@@ -10,10 +16,9 @@ on:
       - 'packages/rules-default/**'
       - '.github/workflows/docker.yml'
   push:
-    # Version tags only (ADR 0009 section 6): moving the v0 major tag must not build an image.
     tags:
       - 'v*.*.*'
-      - 'cli-v*'
+      - 'cli-*'
 
 permissions:
   contents: read
@@ -31,23 +36,27 @@ jobs:
       - uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # vX.Y.Z / cli-vX.Y.Z -> X.Y.Z and latest; a prerelease (cli-v0.6.0-rc.1) -> 0.6.0-rc.1 only.
       - name: Image version
         id: ver
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           version=''
           final=false
-          if [ "$REF_TYPE" = tag ] && [[ "$REF_NAME" =~ ^(cli-)?v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            version="$INPUT_VERSION"
+            final=true
+          elif [ "$REF_TYPE" = "tag" ] && [[ "$REF_NAME" =~ ^(cli-)?v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
             version="${BASH_REMATCH[2]}"
             if [[ "$version" != *-* ]]; then final=true; fi
           fi
@@ -64,12 +73,13 @@ jobs:
             type=raw,value=${{ steps.ver.outputs.version }},enable=${{ steps.ver.outputs.version != '' }}
             type=raw,value=latest,enable=${{ steps.ver.outputs.final == 'true' }}
 
-      - name: Build (and push on version tags)
+      - name: Build and push
         uses: docker/build-push-action@v7
         with:
           context: .
-          push: ${{ github.event_name == 'push' && steps.ver.outputs.version != '' }}
+          push: ${{ github.event_name != 'pull_request' && (steps.ver.outputs.version != '' || steps.ver.outputs.final == 'true') }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          
