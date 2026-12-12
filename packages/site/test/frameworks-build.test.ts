@@ -6,11 +6,10 @@
  * (test/frameworks-fixture.ts, into a temporary directory), then checks the
  * flag-on build and the flag-off build, whichever of the two each one is.
  *
- * NIST CSF 2.0 and PCI DSS v4.0.1 are the mapping files in the repository. The
- * flag is on in flags.mjs, so dist/ is the flag-on build (both published) and
- * the fixture is the flag-off build. Built with SITE_FRAMEWORKS_PUBLISHED=0,
- * dist/ is the flag-off build and the flag-on fixture publishes both and adds a
- * fixture framework under five rules, so that case is exercised too.
+ * The flag is on in flags.mjs, so dist/ publishes the three reviewed frameworks
+ * and the fixture is the flag-off build. With SITE_FRAMEWORKS_PUBLISHED=0, dist/
+ * is the flag-off build. The flag-on fixture publishes the reviewed frameworks
+ * and includes a fixture framework under five rules to exercise that case.
  *
  * Needs src/data/site-data.json and the playground assets: run `bun run build` first (CI does).
  */
@@ -69,9 +68,9 @@ const find = (data: SiteData, pred: (r: SiteRule) => boolean, what: string): Sit
 };
 
 describe('the flag-on build: framework pages', () => {
-  test('which frameworks are published: NIST CSF and PCI DSS only (in the fixture, not the fixture framework under five rules)', () => {
+  test('publishes the three reviewed frameworks and leaves the small fixture unpublished', () => {
     const b = on();
-    expect(published(b.data)).toEqual(['nist-csf', 'pci-dss']);
+    expect(published(b.data)).toEqual(['nist-csf', 'pci-dss', 'cis']);
     if (b.fixture) {
       expect(b.data.frameworks.find((f) => f.slug === SMALL)?.ruleCount).toBe(SMALL_RULES);
     } else {
@@ -189,7 +188,9 @@ describe('the flag-on build: related controls on rule pages', () => {
     expect(text).toContain('PR.DS-02');
     expect(sec).toContain('href="/frameworks/nist-csf/"');
     // A NIST ref names no benchmark and no level.
-    expect(text).not.toContain('Level');
+    const nistRow = /<tr data-framework="nist-csf">([\s\S]*?)<\/tr>/.exec(sec)?.[1] ?? '';
+    expect(nistRow).toContain('PR.DS-02');
+    expect(nistRow).not.toContain('Level');
   });
 
   test('FGT-HARD-006 lists PCI DSS v4.0.1 8.3.2 under the intro, linked to the PCI DSS page', () => {
@@ -261,6 +262,6 @@ describe('the flag-off build', () => {
 
 describe('the framework labels the pages use (preflight C4)', () => {
   test('are the exact names and versions of the H1s and titles', () => {
-    expect(REAL.frameworks.map(frameworkLabel)).toEqual(['NIST Cybersecurity Framework 2.0', 'PCI DSS v4.0.1']);
+    expect(REAL.frameworks.map(frameworkLabel)).toEqual(['NIST Cybersecurity Framework 2.0', 'PCI DSS v4.0.1', 'CIS Benchmarks']);
   });
 });

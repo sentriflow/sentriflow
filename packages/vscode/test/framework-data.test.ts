@@ -61,7 +61,9 @@ ${rules}`;
 
 const VALID_CIS =
   `${BENCH_HEAD}controls:\n` +
-  control('1.1.1', 'Example recommendation', rule('NET-AAA-003', BENCH_A_L1), 'example-bench-a') +
+  control('1.1.1', 'Example recommendation',
+    ['NET-AAA-003', 'NET-MGMT-001', 'NET-SNMP-004', 'CISCO-MGMT-008'].map((id) => rule(id, BENCH_A_L1)).join(''),
+    'example-bench-a') +
   control('2.1.1', 'Another example recommendation', rule('NET-MGMT-003', BENCH_B_L1), 'example-bench-b');
 
 /** A NIST CSF file with one control and these rules. */
@@ -147,17 +149,17 @@ describe('bundled framework data', () => {
   }, 60_000);
 
   it('an unreviewed framework file fails the bundle', () => {
-    const cis = withFiles(['nist-csf.yaml'], { 'cis.yaml': VALID_CIS }, (dir) => problemsOf({ dir, published: true }));
+    const cis = withFiles(['nist-csf.yaml'], { 'cis.yaml': VALID_CIS }, (dir) => problemsOf({ dir, published: true, reviewed: ['nist-csf'] }));
     expect(cis).toEqual(['frameworks/cis.yaml: ' + unreviewedMessage('cis')]);
     const pci = withFiles(['pci-dss.yaml'], {}, (dir) => problemsOf({ dir, published: true, reviewed: ['nist-csf'] }));
     expect(pci).toEqual(['frameworks/pci-dss.yaml: ' + unreviewedMessage('pci-dss')]);
   });
 
-  it('CIS is refused even when listed as reviewed', () => {
-    withFiles(['nist-csf.yaml', 'pci-dss.yaml'], { 'cis.yaml': VALID_CIS }, (dir) => {
-      expect(() => bundledFrameworks({ dir, published: true, reviewed: ['nist-csf', 'pci-dss', 'cis'] })).toThrow(
-        'CIS mappings are never bundled in the extension',
-      );
+  it('validates reviewed CIS without bundling it even when it meets the five-rule threshold', () => {
+    const nistAndPci = ['nist-csf.yaml', 'pci-dss.yaml'];
+    const expected = withFiles(nistAndPci, {}, (dir) => bundledFrameworks({ dir, published: true }));
+    withFiles(nistAndPci, { 'cis.yaml': VALID_CIS }, (dir) => {
+      expect(bundledFrameworks({ dir, published: true, reviewed: ['nist-csf', 'pci-dss', 'cis'] })).toEqual(expected);
     });
   });
 
@@ -166,15 +168,21 @@ describe('bundled framework data', () => {
     expect(frameworkDefine({ published: false })).toEqual({ __SENTRIFLOW_FRAMEWORKS__: '[]' });
   });
 
-  it('with FRAMEWORKS_PUBLISHED off, an unreviewed file and CIS still fail the bundle, as they fail the site build', () => {
-    const cis = withFiles(['nist-csf.yaml'], { 'cis.yaml': VALID_CIS }, (dir) => problemsOf({ dir, published: false }));
+  it('an unreviewed file still fails the bundle when FRAMEWORKS_PUBLISHED is off', () => {
+    const cis = withFiles(['nist-csf.yaml'], { 'cis.yaml': VALID_CIS }, (dir) => problemsOf({ dir, published: false, reviewed: ['nist-csf'] }));
     expect(cis).toEqual(['frameworks/cis.yaml: ' + unreviewedMessage('cis')]);
     const pci = withFiles(['pci-dss.yaml'], {}, (dir) => problemsOf({ dir, published: false, reviewed: ['nist-csf'] }));
     expect(pci).toEqual(['frameworks/pci-dss.yaml: ' + unreviewedMessage('pci-dss')]);
-    withFiles(['nist-csf.yaml'], { 'cis.yaml': VALID_CIS }, (dir) => {
-      expect(() => bundledFrameworks({ dir, published: false, reviewed: ['nist-csf', 'pci-dss', 'cis'] })).toThrow(
-        'CIS mappings are never bundled in the extension',
-      );
+  });
+
+  it('invalid reviewed CIS fails the bundle in either flag state', () => {
+    const invalid = VALID_CIS.replace('date: "2026-12-05"', 'date: "invalid"');
+    withFiles([], { 'cis.yaml': invalid }, (dir) => {
+      for (const published of [true, false]) {
+        const problems = problemsOf({ dir, published, reviewed: ['cis'] });
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toContain('"checked.date" must be YYYY-MM-DD');
+      }
     });
   });
 

@@ -129,17 +129,20 @@ function expectOne(problems: string[], file: string, ...parts: string[]): void {
 describe('mapping files in the repository', () => {
     const frameworks = loadFrameworks(FRAMEWORKS_DIR, RULE_IDS);
 
-    it('load: NIST CSF 2.0 and PCI DSS v4.0.1 only, the frameworks whose mappings passed the independent review', () => {
-        expect(readdirSync(FRAMEWORKS_DIR).sort()).toEqual(['nist-csf.yaml', 'pci-dss.yaml']);
-        expect(frameworks.map((f) => f.slug)).toEqual(['nist-csf', 'pci-dss']);
+    it('loads the frameworks whose mappings passed independent review', () => {
+        expect(readdirSync(FRAMEWORKS_DIR).sort()).toEqual(['cis.yaml', 'nist-csf.yaml', 'pci-dss.yaml']);
+        expect(frameworks.map((f) => f.slug)).toEqual(ALL_SLUGS);
     });
 
     it('hold the name, display version and source the pages print', () => {
-        const [n, p] = frameworks;
+        const [n, p, cis] = frameworks;
         expect(n).toMatchObject({ name: 'NIST Cybersecurity Framework', version: '2.0', source: { title: 'NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0', url: NIST_URL } });
         expect(n?.benchmarks).toBeUndefined();
         expect(p).toMatchObject({ name: 'PCI DSS', version: 'v4.0.1', source: { title: 'PCI DSS v4.0.1 (June 2024), PCI SSC Document Library', url: PCI_URL } });
         expect(p?.benchmarks).toBeUndefined();
+        expect(cis?.name).toBe('CIS Benchmarks');
+        expect(cis?.version).toBeUndefined();
+        expect(cis?.source).toBeUndefined();
         // "<name> <version>" is the page heading form.
         expect(`${n?.name} ${n?.version}`).toBe('NIST Cybersecurity Framework 2.0');
         expect(`${p?.name} ${p?.version}`).toBe('PCI DSS v4.0.1');
@@ -151,7 +154,8 @@ describe('mapping files in the repository', () => {
         expect(head('pci-dss')).toContain('belong to their owner, the PCI Security Standards Council');
         // PCI DSS titles are SentriFlow's own labels, not text of the standard.
         expect(head('pci-dss')).toContain("SentriFlow's own short labels of each requirement, not quotes");
-        for (const slug of ['nist-csf', 'pci-dss']) {
+        expect(head('cis')).toContain('belong to their owner, the Center for Internet Security');
+        for (const slug of ALL_SLUGS) {
             expect(head(slug)).not.toMatch(/public domain|not licensed/i);
         }
     });
@@ -170,6 +174,17 @@ describe('mapping files in the repository', () => {
         expect(fgt?.note).toContain('FortiOS 7.2.4 removed the account');
     });
 
+    it('CIS Benchmarks: 24 mappings to 13 rules across seven benchmarks', () => {
+        const cis = frameworks.find((f) => f.slug === 'cis');
+        const rules = cis?.controls.flatMap((c) => c.rules.map((m) => m.id)) ?? [];
+        expect(rules).toHaveLength(24);
+        expect(new Set(rules).size).toBe(13);
+        expect(cis?.benchmarks).toHaveLength(7);
+        expect(new Set(cis?.benchmarks?.flatMap((b) => b.vendors))).toEqual(
+            new Set(['cisco-ios', 'cisco-nxos', 'paloalto-panos', 'fortinet-fortigate', 'arista-eos']),
+        );
+    });
+
     it('load in page order, and a framework without a file is not an error (fixture files)', () => {
         const benchFile = bench(BENCH_OK + control('2.1.1', 'y', rule('NET-MGMT-003', BENCH_B_L1), 'example-bench-b'));
         const files = { 'cis.yaml': benchFile, 'nist-csf.yaml': nist(NIST_OK), 'pci-dss.yaml': req(REQ_OK) };
@@ -184,21 +199,21 @@ describe('mapping files in the repository', () => {
 });
 
 describe('review gate (REVIEWED_FRAMEWORKS, decisions 0022 and 0025)', () => {
-    it('lists NIST CSF 2.0 and PCI DSS v4.0.1 only, and every mapping file in the repository is on the list', () => {
-        expect(REVIEWED_FRAMEWORKS).toEqual(['nist-csf', 'pci-dss']);
+    it('lists the three reviewed frameworks and every mapping file in the repository', () => {
+        expect(REVIEWED_FRAMEWORKS).toEqual(ALL_SLUGS);
         for (const name of readdirSync(FRAMEWORKS_DIR)) expect(REVIEWED_FRAMEWORKS).toContain(name.replace(/\.yaml$/, ''));
         // The default list is the one the site data script passes.
-        expect(loadFrameworks(FRAMEWORKS_DIR, RULE_IDS).map((f) => f.slug)).toEqual(['nist-csf', 'pci-dss']);
+        expect(loadFrameworks(FRAMEWORKS_DIR, RULE_IDS).map((f) => f.slug)).toEqual(ALL_SLUGS);
     });
 
     it('fails the load for a file whose slug has not passed review, even a valid one, naming the file', () => {
         const files = { 'nist-csf.yaml': nist(NIST_OK), 'cis.yaml': bench(BENCH_OK + control('2.1.1', 'y', rule('NET-MGMT-003', BENCH_B_L1), 'example-bench-b')) };
         // Valid when the slug is reviewed ...
         expect(withFiles(files, (dir) => loadFrameworks(dir, RULE_IDS, undefined, ALL_SLUGS)).map((f) => f.slug)).toEqual(['nist-csf', 'cis']);
-        // ... and a load error with the default list.
+        // Omitting CIS from the reviewed list makes the same file a load error.
         const problems = withFiles(files, (dir) => {
             try {
-                loadFrameworks(dir, RULE_IDS);
+                loadFrameworks(dir, RULE_IDS, undefined, ['nist-csf', 'pci-dss']);
             } catch (e) {
                 expect(e).toBeInstanceOf(FrameworkError);
                 return (e as FrameworkError).problems;
