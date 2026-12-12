@@ -1,10 +1,25 @@
 title: "Secrets must not be stored in plain text or as type 7"
 checks: |
-  Reads the whole configuration once on Cisco IOS and IOS XE, and reports each stored secret at its line. A secret in plain text (no type, or type 0) is an `error`. A secret stored as type 7 is a `warning`, including BGP and OSPF keys, whose message says to move the key to a key chain that can store it as type 6. Type 6 passes. With no finding, the rule passes once, at the first line.
+  Checks stored secrets across a Cisco IOS or IOS XE configuration. Each affected secret is reported on its own line, with its value masked.
 
-  The secrets read are: RADIUS and TACACS+ keys (`radius-server` and `tacacs-server` keys, per-host keys, and `key` and `pac key` under `radius server` and `tacacs server`), AAA `server-private` keys and RADIUS dynamic-author keys; BGP `neighbor ... password`; OSPF `ip ospf message-digest-key`, `ip ospf authentication-key` and virtual-link keys; IS-IS `area-password`, `domain-password` and `isis password`, which the rule always reads as plain text; key chain `key-string`; `ntp authentication-key`; IKE pre-shared keys (`crypto isakmp key`, `pre-shared-key` in a `crypto keyring` or `crypto ikev2 keyring`, and `authentication ... pre-share key` in an IKEv2 profile); and the client passwords of `ppp chap password`, `ip ftp password`, `ip http client password` and `mpls ldp neighbor ... password`. For those client passwords type 7 passes. A placeholder such as `<removed>` in place of a plain-text secret is not judged; after a type 7 marker it is still a `warning`.
+  ### Severity and exceptions
 
-  The message masks the secret and names the fix. For every secret except those client passwords, it also says when the configuration has no `password encryption aes` line; that note is not added when only part of a configuration is checked, such as an editor selection or snippet. `enable` secrets are checked by NET-AAA-003, `username` passwords by NET-SEC-004 and other `password` commands by NET-SEC-001. SNMP communities are not judged, and NX-OS keys are checked by CISCO-SEC-002.
+  - Plain text, including an explicit type 0, produces an `error`. A plain-text placeholder such as `<removed>` is skipped.
+  - Type 7 produces a `warning` even with a placeholder. For BGP and OSPF keys, the message recommends a key chain that can store the key as type 6.
+  - Type 6 passes. Type 7 also passes for the client passwords listed below. With no findings, the rule passes once at the first line.
+
+  ### Which secrets are checked
+
+  - RADIUS and TACACS+ global and per-host keys, including `key` and `pac key` inside server blocks. AAA `server-private` and RADIUS dynamic-author keys are included.
+  - BGP neighbour passwords, OSPF message-digest, authentication and virtual-link keys, IS-IS area, domain and interface passwords, and key chain `key-string`. The IS-IS forms are treated as plain text.
+  - NTP authentication keys and IKE pre-shared keys in ISAKMP, IKE keyrings and IKEv2 profiles.
+  - Client passwords under `ppp chap password`, `ip ftp password`, `ip http client password` and `mpls ldp neighbor ... password`.
+
+  ### How to read the finding
+
+  The message recommends a fix. For secrets outside the client-password group, it also notes a missing `password encryption aes` setting when checking a whole configuration. Editor selections and snippets omit that note.
+
+  Separate rules check enable secrets (NET-AAA-003), usernames (NET-SEC-004), other password commands (NET-SEC-001) and NX-OS keys (CISCO-SEC-002). SNMP communities are outside this rule.
 why: |
   Cisco's IOS hardening guide notes that a configuration can hold other password information, such as an NTP key, an SNMP community string or a routing protocol key. According to Cisco's guide on protecting secrets, a type 0 credential is kept in the configuration file as readable plain text, so whoever can open that file can see it.
 

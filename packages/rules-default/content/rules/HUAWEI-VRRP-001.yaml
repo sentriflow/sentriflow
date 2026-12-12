@@ -1,10 +1,22 @@
 title: "Each VRRP group on an interface should have an authentication mode other than simple"
 checks: |
-  Reads each `interface` on Huawei VRP (Versatile Routing Platform) and its lines that start with `vrrp vrid <number>` and have a word after the number. Each VRID (virtual router ID) named on such a line is a VRRP (Virtual Router Redundancy Protocol) group, whatever the line sets, so a group with only a `priority` line is judged. The group's last `vrrp vrid <number> authentication-mode <mode>` line decides. `simple`, in any letter case, gets a `warning` that calls it plain text and suggests MD5 (Message Digest 5) or HMAC-SHA256 (Hash-based Message Authentication Code with SHA-256); no such line, or one with no mode, gets a `warning` asking for MD5; any other mode passes, such as `md5`. Each finding sits at the group's first line. An `undo vrrp vrid <number> authentication-mode` line is not read, so the earlier mode still counts. IPv6 groups (`vrrp6 vrid`) are not read, and an interface without VRRP passes.
+  Reports a `warning` at the first line of each Huawei VRP interface VRRP group with missing or `simple` authentication.
 
-  Huawei's Security Hardening Guide names three choices for VRRP advertisement packets, no authentication, simple text and MD5, and advises MD5; it does not list HMAC-SHA256 for VRRP. The same guide tells you not to use MD5 for BGP (Border Gateway Protocol) where high security is needed (p. 52) and sees possible security risks in MD5 for the Intermediate System to Intermediate System protocol, IS-IS (p. 58); for VRRP it names nothing stronger than MD5. It also says that at present only VRRP version 2 supports authentication (p. 68). The rule does not read the VRRP version, so a group that runs version 3 gets the same `warning` as any other group without authentication. Neither the Security Hardening Guide nor Huawei's V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) give a command for setting the version.
+  ### Group and mode matching
 
-  The guide's example is `vrrp vrid 1 authentication-mode md5 <key>` on a VLANIF (virtual LAN interface) (p. 69). Huawei's example of an MSTP (Multiple Spanning Tree Protocol) and VRRP network sets no authentication, and `display vrrp` there shows the authentication type as NONE (Ethernet Switching, pp. 739-742); the rule reports each of its groups.
+  - Any interface line beginning with `vrrp vrid <number>` and another word identifies a group, even if it only sets `priority`. The rule skips IPv6 groups written with `vrrp6 vrid` and passes interfaces with no matching groups.
+  - The last `vrrp vrid <number> authentication-mode` line that supplies a mode controls the result. If none supplies a mode, the rule warns and recommends MD5. A `simple` mode, in any case, triggers a plain-text warning that recommends MD5 or HMAC-SHA256. Any other mode, such as `md5`, passes.
+  - The rule skips `undo vrrp vrid <number> authentication-mode`, so the earlier mode still counts. The same test applies regardless of VRRP version.
+
+  ### Modes in Huawei's guide
+
+  The Security Hardening Guide lists no authentication, simple text and MD5 for VRRP advertisements. It recommends MD5 and lists no stronger VRRP option such as HMAC-SHA256. The same guide advises against MD5 for BGP when high security is needed (p. 52) and identifies potential MD5 risks for IS-IS (p. 58).
+
+  Huawei says only VRRP version 2 supports authentication (p. 68). The rule still warns about an unauthenticated VRRP version 3 group. The reviewed Security Hardening Guide and S5700 and S6700 V200R024C10 configuration guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) give no version-setting command.
+
+  ### Huawei examples
+
+  The hardening guide shows `vrrp vrid 1 authentication-mode md5 <key>` on a VLANIF (p. 69). In Huawei's MSTP and VRRP example, `display vrrp` shows authentication type NONE. The rule flags each group in that example (Ethernet Switching, pp. 739-742).
 why: |
   Huawei's Security Hardening Guide warns of attacks on a switch with malformed VRRP (Virtual Router Redundancy Protocol) packets, or with a flood of VRRP packets in a short time. As a protocol defence it lists authentication of VRRP advertisement packets, with a key, among its optional level-2 policies. Of the modes it names, no authentication, simple text and MD5 (Message Digest 5), it advises MD5 for security, and it notes that, at present, authentication is available in VRRP version 2 only (Security Hardening Guide, p. 68). Its example sets MD5 for the group with VRID (virtual router ID) 1 on a VLAN (virtual LAN) interface (p. 69).
 sources:

@@ -1,8 +1,22 @@
 title: "A console inactivity timer or idle timeout should be set above 0"
 checks: |
-  Reads the unindented `console inactivity-timer <n>` and `console idle-timeout <n>` lines of an Aruba AOS-Switch configuration. For each of the two commands the last line counts, and its `no` form, a line without a value or a value of 0 counts as off. When either command has a value above 0, the rule passes at that line. When neither is, it reports a `warning` at the last timer line. A recognised AOS-Switch configuration (one with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists) with no timer line gets one `warning`, marked absent, at the first line. A fragment without AOS-Switch statements gets no result unless it has a timer line, which is judged; a configuration recognised as AOS-CX or ArubaOS gets no result. A configuration is recognised as the system with the most marker lines, and on a tie as the one whose first marker line comes first, so a single `interface mgmt` line among more AOS-Switch marker lines does not stop the rule.
+  The AOS-Switch check looks for a positive console inactivity timer or idle timeout. It reads unindented `console inactivity-timer <n>` and `console idle-timeout <n>` lines.
 
-  HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R documents only `console inactivity-timer`, as `console inactivity-timer {0 | <1 | 5 | 10 | 15 | 20 | 30 | 60 | 120>}` (p. 14). The rule does not compare the value with that list, so `console inactivity-timer 7` passes. `console idle-timeout` appears neither in that guide nor in the AOS-S 16.11 Management and Configuration Guide for the 2930M/F. `console idle-timeout serial-usb <n>` and indented timer lines are not read.
+  ### How timer lines are read
+
+  The last line for each command wins. Its `no` form, a missing value or a value of 0 counts as off. If either final value is above 0, the rule passes at that line. Otherwise, it warns at the last timer line.
+
+  ### When a missing timer is reported
+
+  A recognised AOS-Switch configuration without a timer line gets one `warning` marked absent at the first line. AOS-Switch markers include `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` and VLANs with port lists.
+
+  A fragment without recognised markers is checked only if it has a timer line. A configuration recognised as AOS-CX or ArubaOS gives no result. The platform with the most marker lines wins. On a tie, the platform with the earliest marker wins. A single `interface mgmt` line does not override more AOS-Switch markers.
+
+  ### HPE syntax and limits
+
+  The AOS-S 16.11 Access Security Guide for the 3810M and 5400R documents `console inactivity-timer {0 | <1 | 5 | 10 | 15 | 20 | 30 | 60 | 120>}` (p. 14). The check accepts other positive values such as `console inactivity-timer 7`.
+
+  Neither that guide nor the AOS-S 16.11 Management and Configuration Guide for the 2930M/F documents `console idle-timeout`. The check skips `console idle-timeout serial-usb <n>` and indented timer lines.
 why: |
   HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R describes the console inactivity timer as a setting that closes a console session once it has been idle for the period you choose, available after a manager password is set. The guide presents it as an extra safeguard against console access by people who are not allowed it. When the timer runs out, the switch also closes any Telnet or Secure Shell (SSH) sessions that were opened from it to other devices.
 sources:

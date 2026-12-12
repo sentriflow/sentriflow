@@ -1,10 +1,24 @@
 title: "Firewall filters should end with a discard or reject term, not an accept-all term"
 checks: |
-  Reads each `filter` in a `firewall` stanza on Juniper Junos, directly under `firewall` or under a `family` such as `inet`, `inet6` or `ethernet-switching`, including a logical system's `firewall`. A `firewall` stanza in a configuration group is not judged, `service-filter` and `simple-filter` are not read, and a filter with no terms is skipped. Only the last term of each filter is judged, with at most one finding per filter, on its `filter` line.
+  Checks the last term of each Junos firewall filter and reports at most one finding on its `filter` line.
 
-  The last term passes when its action is `discard` or `reject`, written as `then discard;` or inside a `then` block, with or without `count` or `syslog` beside it. It is a `warning` when it has no `from` match conditions and no other terminating action, so that it accepts every packet that reaches it: `then accept`, a `then` with only nonterminating actions such as `count`, or no `then` at all. Any other last term is `info`, with a message that unmatched packets hit the implicit discard: for example a term with `from` conditions and `then accept`, a `routing-instance` action, a call to another filter, or `reject` with a message type such as `reject tcp-reset`.
+  ### Filters in scope
 
-  Juniper says every firewall filter ends with an implicit discard, so an `info` finding is about seeing what the filter drops, not about what it lets through. Juniper also recommends a final `then accept` term when you want a filter to accept any traffic it does not specifically discard, so a `warning` means only that the filter ends that way, which may be intended. A term marked `inactive:` is not counted, so the term before it is judged. In brace form a term written on one line, such as `term DENY then discard;` or `term LAST from protocol tcp;`, is read as a term with neither match conditions nor actions, so it is reported as accepting everything (`warning`); in `set` form the first passes and the second is `info`. A filter written as `family inet filter F1 { ... }` on one line is not read in brace form, and is judged in `set` form. In brace form, CLI 0.22.1 skips `protect: firewall { ... }` and any filter with a `protect:` prefix.
+  The rule reads `filter` directly under `firewall` or under a family such as `inet`, `inet6` or `ethernet-switching`, including in logical systems. It skips configuration group stanzas, `service-filter`, `simple-filter` and filters without terms. It ignores inactive terms, so if the final term is inactive, the preceding active term is checked.
+
+  ### How the final term is judged
+
+  - Explicit `discard` or `reject` passes, whether written as `then discard;` or in a `then` block, with or without companion actions such as `count` or `syslog`.
+  - A term with no `from` conditions warns if it accepts every packet that reaches it. Examples include `then accept`, a `then` with only nonterminating actions such as `count`, or no `then` at all.
+  - Other final terms produce an informational finding that unmatched packets hit the implicit discard. Examples include conditional `then accept`, a `routing-instance` action, a call to another filter, and `reject` with a message type such as `reject tcp-reset`.
+
+  Juniper says every firewall filter has an implicit discard. The informational finding concerns how the filter shows its drops. Juniper also recommends a final `then accept` when the intended policy is to accept all traffic that earlier terms do not discard.
+
+  ### Configuration syntax
+
+  A compact term such as `term DENY then discard;` or `term LAST from protocol tcp;` is read in brace form as a term with no match conditions or actions, so it warns. In `set` form the first passes and the second produces an informational finding.
+
+  A compact header such as `family inet filter F1 { ... }` is skipped in brace form and checked in `set` form. In brace form, CLI 0.22.1 skips `protect: firewall { ... }` and any filter with a `protect:` prefix.
 why: |
   Junos evaluates a packet against the terms of a firewall filter in order, beginning with the first. A term without match conditions matches every packet. A packet that matches a term that specifies no action is accepted, and every nonterminating action, such as `count`, includes an implicit accept unless the term has another terminating action. A packet that matches no term is discarded: Juniper describes this implicit discard as equivalent to a final term with `then discard`.
 

@@ -1,10 +1,23 @@
 title: "Trunk ports should not allow all VLANs"
 checks: |
-  Reads each `interface` on Huawei VRP (Versatile Routing Platform) that has a line containing `port link-type trunk` and a line that reads exactly `undo shutdown`, whatever its name, so an Eth-Trunk is judged as well as a physical port. The text is matched anywhere in the line, so `undo port link-type trunk` still makes the port a trunk port to the rule. The rule reads the first line that starts with `port trunk allow-pass vlan`, and reports a `warning` at the interface's first line when the VLAN (virtual LAN) list on it is `all`, in any letter case, or contains the text `1 to 4094`. That text is matched anywhere in the list, so `11 to 4094` is reported too. Any other list passes however many VLANs it names: `2 to 4094` passes. A second `port trunk allow-pass vlan` line is not read.
+  Reports a `warning` at the first line of an active Huawei VRP trunk interface when its first `port trunk allow-pass vlan` list allows `all` or contains `1 to 4094`.
 
-  A trunk port without a `port trunk allow-pass vlan` line passes with the message "Trunk port has VLAN restrictions." Huawei's V200R024C10 Ethernet Switching guide for the S5700 and S6700 gives two defaults for the VLANs of a trunk port. Its table of VLAN defaults has trunk interfaces join VLANs 1 to 4094 tagged (`port trunk allow-pass vlan 1 to 4094`, p. 195). Its section on restoring an interface's default VLAN settings has a trunk interface join only VLAN 1, tagged, and puts that default back with `undo port trunk allow-pass vlan all` and then `port trunk allow-pass vlan 1`; there, VLANs 1 to 4094 are the default of an interface that link-type negotiation made a trunk (pp. 227-228). The guide's description of LNP (Link-type Negotiation Protocol), and its steps for setting a port up through LNP, also give all VLANs as the default of a trunk reached by negotiation (pp. 170 and 201). The command takes up to ten VLAN IDs or ranges, or `all` (p. 197).
+  ### Ports in scope
 
-  Only an explicit `port link-type trunk` line makes a port a trunk port to the rule. By default an Ethernet interface's link type is `negotiation-desirable`, or `negotiation-auto` on the S5736-S (pp. 195-196), so a port left at that default is not judged, even when negotiation makes it a trunk. A trunk port without `undo shutdown` passes as "Not an active trunk port." Neither Huawei's Security Hardening Guide for S series switches (Issue 24) nor Huawei's four V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) say whether a port starts out shut down, and Huawei's own configuration files show trunk ports in use without that line, such as both ports of Switch_1 in an example of intra-VLAN communication (Ethernet Switching, pp. 233-234).
+  An interface needs a line containing `port link-type trunk` and a line that reads exactly `undo shutdown`. Eth-Trunk interfaces count alongside physical ports, and `undo port link-type trunk` satisfies the text match. Without `undo shutdown`, the port passes as inactive.
+
+  The rule skips ports left at the default link type of `negotiation-desirable`, or `negotiation-auto` on S5736-S, even if negotiation makes the port a trunk (Ethernet Switching, pp. 195-196).
+
+  ### VLAN list matching
+
+  - `all` matches in any letter case. The substring test also flags `11 to 4094`, while `2 to 4094` passes.
+  - The rule skips later `port trunk allow-pass vlan` lines. If none is present, it passes with the message "Trunk port has VLAN restrictions."
+
+  ### Platform defaults
+
+  Huawei's V200R024C10 Ethernet Switching guide for the S5700 and S6700 gives two VLAN defaults. Its defaults table shows trunk ports joining VLANs 1 to 4094 tagged (p. 195). Its restoration steps show trunk ports joining only VLAN 1 tagged after `undo port trunk allow-pass vlan all` and `port trunk allow-pass vlan 1`. Those steps and the Link-type Negotiation Protocol (LNP) guidance give VLANs 1 to 4094 as the default for negotiated trunks (pp. 170, 201 and 227-228). The command accepts up to ten VLAN IDs or ranges, or `all` (p. 197).
+
+  The reviewed Huawei S series Security Hardening Guide (Issue 24) and S5700 and S6700 V200R024C10 configuration guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) leave the initial shutdown state unspecified. The Ethernet Switching guide shows trunk ports in use without `undo shutdown`, including both Switch_1 ports in its intra-VLAN example (pp. 233-234).
 why: |
   A trunk carries traffic for several VLANs over one link. Checking the allowed VLANs against the services at the far end helps keep an unrelated broadcast domain from extending across that link.
 sources:

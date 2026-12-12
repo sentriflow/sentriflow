@@ -1,14 +1,18 @@
 title: "SSH server key must be RSA of at least 2048 bits or ECDSA (NX-OS)"
 checks: |
-  Reads the top-level Secure Shell (SSH) `ssh key` lines of a Cisco NX-OS configuration. Each key type is a setting of its own: Rivest-Shamir-Adleman (RSA), Digital Signature Algorithm (DSA) and Elliptic Curve Digital Signature Algorithm (ECDSA). For each type the last `ssh key <type>` or `no ssh key <type>` line decides. A bare `no ssh key` removes every key, and `ssh key ... export` lines are not counted as keys.
+  Checks the configured SSH server keys on Cisco NX-OS. All DSA keys warn. RSA keys warn below 2048 bits. ECDSA passes at any size.
 
-  A DSA key is a `warning`. An RSA key is a `warning` when it has fewer than 2048 bits, and `ssh key rsa` written without a bit count is read as 1024 bits, the bit count the Security Configuration Guide gives as the default for key generation. An ECDSA key passes at any size. Each finding is at the key's own line. A key line is judged wherever it stands: in a pasted fragment too, and also when the last `feature ssh` line is `no feature ssh`.
+  ### Which key setting is effective
 
-  The 2048-bit floor is SentriFlow's. The Security Configuration Guide leaves the key size to your security requirements; its chapter on Federal Information Processing Standards (FIPS) mode and the NX-OS Hardening Guide's SSH example both generate the key with `ssh key rsa 2048`.
+  The rule reads top-level `ssh key` commands. The last positive or negative line for each key type decides. A bare `no ssh key` removes every key, and `ssh key ... export` does not configure one.
 
-  When no key is left, the rule gives one `info`, marked absent, saying the switch falls back to its default RSA key of 1024 bits. It does so only on a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, and only when the last `feature ssh` line is not `no feature ssh`. A configuration with no `feature ssh` line at all also gets the `info`, since the guide lists the SSH server as on by default. A pasted fragment with no key line is not reported. Filtered `show running-config` output that keeps its top-level `version` line, as the Interfaces Configuration Guide's sample `show running-config interface mgmt0` output does (Configure MTU size for interfaces), is judged as a whole configuration too, so it gets the absent `info` even though the filter has left the global lines out. A bare `no ssh key` line gets the same `info`, although the guide cautions that the SSH service cannot start once every key is deleted.
+  Findings point to each affected key line. A bare `ssh key rsa` uses the guide's 1024-bit generation default. Configured keys are checked in fragments and even when the last feature setting disables SSH. SentriFlow uses a 2048-bit RSA floor. Cisco's NX-OS FIPS and hardening examples use that size. Cisco lists DSA commands as deprecated from 10.6(1)F, and the rule checks DSA across releases.
 
-  From NX-OS 10.6(1)F Cisco lists the DSA commands, `ssh key dsa` among them, as deprecated. The rule reports a DSA key on any release.
+  ### When no key is configured
+
+  A whole configuration with no remaining key gets an absent `info` that describes a default 1024-bit RSA key. A final `no feature ssh` suppresses that absent finding. If the feature is never specified, the rule uses the guide's SSH-enabled default. The guide also cautions that the SSH service cannot start once all keys are deleted, though a bare `no ssh key` can trigger the same finding.
+
+  A top-level `hostname`, `switchname` or `version` marks a whole configuration unless it is an editor selection. A fragment without keys produces no finding. Filtered output such as Cisco's `show running-config interface mgmt0` example can retain `version` and omit its key lines, triggering the absent finding.
 why: |
   Cisco's NX-OS 10.6(x) Security Configuration Guide says the Secure Shell (SSH) service needs a server key pair, and gives the default server key as a Rivest-Shamir-Adleman (RSA) key of 1024 bits. From release 10.6(1)F it deprecates the Digital Signature Algorithm (DSA) commands and, for better security, advises RSA or Elliptic Curve Digital Signature Algorithm (ECDSA) keys for SSH. The guide's chapter on Federal Information Processing Standards (FIPS) mode gives the steps to replace the RSA server key with one of 2048 bits, which it says enhances security. The NX-OS Hardening Guide's SSH example also creates its key with `ssh key rsa 2048`.
 sources:

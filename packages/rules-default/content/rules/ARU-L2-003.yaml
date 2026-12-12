@@ -1,10 +1,20 @@
 title: "Access ports should have a port security, 802.1X or MAC authentication line"
 checks: |
-  Reads each AOS-CX physical port (`interface 1/1/1`) that has a line starting with `vlan access`, no line starting with `vlan trunk` and no `shutdown` (or `disable`) line, and reports a `warning` on the `interface` line when no line starts with `port-access port-security`, `aaa authentication port-access dot1x` or `aaa authentication port-access mac-auth`. Link aggregation group (LAG) interfaces are not judged.
+  An AOS-CX access port gets a `warning` on its `interface` line if it lacks a port security, 802.1X or MAC authentication command.
 
-  Only the start of each line is compared, and the `enable` or `disable` that turns the feature on or off is not read. `port-access port-security disable` and `aaa authentication port-access dot1x authenticator disable` both pass, and so does a `mac-auth` block that holds only `disable`, although HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 writes each of these commands with `{enable | disable}` (pp. 519-520, 538-539, 718-719). `port-access port-security client-limit <n>` passes on its own, and so does `aaa authentication port-access dot1x supplicant`, which is for a switch that authenticates itself to another one (p. 512). The rule's fix text writes `port-access port-security mac-limit <n>`; neither 10.13 guide has `mac-limit`, and the Security Guide's command for the number of clients a port allows is `client-limit` (p. 719). The guide's entries also turn each feature on or off for the whole switch from the `config` context; the rule does not read those global lines.
+  ### Which ports are checked
 
-  A port with no `no shutdown` line is judged, although HPE's AOS-CX 10.13 CLI guide for the 9300 says interfaces are disabled when created (p. 763). MAC authentication is accepted in place of port security, as the Security Guide says the two cannot both be used on one port (p. 513), and 802.1X is accepted as well. ARU-DOT1X-001 asks for 802.1X or MAC authentication alone, as an `info` finding.
+  The rule reads physical ports such as `interface 1/1/1` with a line starting with `vlan access`, no line starting with `vlan trunk`, and no `shutdown` or `disable` line. It skips link aggregation group (LAG) interfaces. A port without `no shutdown` is checked even though HPE says new interfaces are disabled by default (AOS-CX 10.13 CLI guide for the 9300, p. 763).
+
+  ### Which commands pass
+
+  - A line starting with `port-access port-security`, `aaa authentication port-access dot1x` or `aaa authentication port-access mac-auth` passes.
+  - The check uses command prefixes, so `port-access port-security disable`, `aaa authentication port-access dot1x authenticator disable`, and a `mac-auth` block containing only `disable` pass. HPE documents explicit `enable` and `disable` options for all three (AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400, pp. 519–520, 538–539, 718–719).
+  - `port-access port-security client-limit <n>` and `aaa authentication port-access dot1x supplicant` pass on their own. The latter sets up a switch to authenticate itself to another switch (p. 512). Global commands in the `config` context are outside the check.
+
+  The fix text suggests `port-access port-security mac-limit <n>`. Neither cited 10.13 guide documents `mac-limit`, and the Security Guide uses `client-limit` (p. 719).
+
+  The rule accepts MAC authentication in place of port security. HPE says the two cannot be used together on the same port (p. 513). It also accepts 802.1X. ARU-DOT1X-001 specifically asks for 802.1X or MAC authentication and reports an `info` finding.
 why: |
   Port security controls which devices may send traffic into a switch port. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says you can give each port its own list of authorised MAC addresses, and the port then notices traffic from devices not on that list, stops it and records the attempt. Unless you tell the switch to shut the port when this happens, it blocks only the unauthorised traffic and the port stays up, so authorised users behind a hub or another switch on that port keep their network access.
 

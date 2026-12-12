@@ -1,8 +1,18 @@
 title: "High availability should be configured"
 checks: |
-  Reads each `deviceconfig` stanza on Palo Alto PAN-OS. HA counts only when the last `enabled` statement of the `high-availability` block is `yes` and a peer is named: on a firewall every `group` has a `peer-ip`; on Panorama, which sets up HA with an Enable HA switch and a Peer HA IP Address instead of groups, the block has a `peer` with an `ip-address` (`set deviceconfig high-availability peer ip-address <ip>`). Palo Alto's documentation names the field but shows no command path; this path comes from one published Panorama configuration export, so Palo Alto does not confirm it. A stanza without the block, or with an empty one, with `enabled no`, with `enabled` not set (no Palo Alto page documents a default), or without a peer, is an `info` finding. Each finding says which of these applies. PAN-HA-002 and PAN-HA-003 judge HA only under the same `enabled yes` condition. A `deviceconfig` stanza inside a Panorama `template` or `template-stack` is not judged: a template holds only the settings it pushes.
+  Reports an `info` finding when a PAN-OS `deviceconfig` stanza lacks enabled high availability (HA) with a configured peer.
 
-  Backup HA links are checked by PAN-HA-002, and link and path monitoring by PAN-HA-003.
+  ### What passes
+
+  - The last `enabled` statement in the `high-availability` block must be `yes`.
+  - On a firewall, the `group` must have a nonempty `peer-ip`. With older syntax that nests group entries, each entry must have one.
+  - On Panorama, the block must have a `peer` with an `ip-address`, as in `set deviceconfig high-availability peer ip-address <ip>`. Palo Alto documents the Enable HA switch and Peer HA IP Address field. The command path comes from a published Panorama configuration export and is unconfirmed by the vendor documentation.
+
+  ### Findings and related checks
+
+  The finding identifies whether the HA block is missing or empty, enablement is `no` or unset, or a peer is missing. The cited Palo Alto documentation leaves the default enablement unspecified. The rule skips `deviceconfig` stanzas inside Panorama `template` and `template-stack` blocks, which hold the settings they push.
+
+  PAN-HA-002 checks backup links and PAN-HA-003 checks link and path monitoring. Both use the same `enabled yes` condition.
 why: |
   Palo Alto Networks' documentation describes two firewalls set up as an HA pair that keep their configuration in step, so that losing one firewall does not take the service down: its peer takes over. HA provides redundancy to ensure business continuity.
 sources:

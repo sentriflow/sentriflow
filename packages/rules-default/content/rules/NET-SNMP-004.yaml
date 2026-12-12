@@ -1,8 +1,18 @@
 title: "SNMP communities should not give read-write access"
 checks: |
-  Reads every `snmp-server community` line on Cisco IOS and NX-OS. A line is read-write, a `warning` with one finding per line, when the access keyword after the community name is `rw`, in any letter case. Other lines pass, such as `snmp-server community EXAMPLE RO`, `... RO 99` or, on NX-OS, `snmp-server community example-ro group network-operator`.
+  The rule reads `snmp-server community` lines on Cisco IOS and NX-OS. It reports one `warning` per line when the community's access keyword is `rw`, ignoring case.
 
-  The match is on whole words. The access keyword is the first `ro` or `rw` word after the name; the values of `view`, `group` and `ipv6`, of the NX-OS `use-ipv4acl` and `use-ipv6acl` keywords and of the `use-acl` in the NX-OS Hardening Guide's example are names, so a community, view, group or ACL named `rwexample` or `rw` is not read as the access. NX-OS `group network-admin` passes, as the rule reads only the `rw` keyword. Cisco's NX-OS 10.6(x) System Management Configuration Guide says each SNMP group is like a command-line role and has read or read-write access (Groups), and the Security Configuration Guide gives the network-admin role read-write access to the whole device (User roles); no cited section states the access of a community in that group, and this page takes no side. Well-known community names are checked by NET-SNMP-002 and CISCO-SNMP-001, and SNMPv3 users by CISCO-SNMP-003 on IOS and NXOS-SNMP-001 on NX-OS.
+  ### How the access keyword is read
+
+  The first standalone `ro` or `rw` after the community name sets the access. The rule skips values for `view`, `group`, `ipv6`, NX-OS `use-ipv4acl` and `use-ipv6acl`, and `use-acl` as shown in the NX-OS Hardening Guide. Names such as `rwexample` or `rw` in those positions do not set access.
+
+  Passing examples include `snmp-server community EXAMPLE RO`, `... RO 99` and, on NX-OS, `snmp-server community example-ro group network-operator`.
+
+  ### NX-OS groups
+
+  A community assigned to `group network-admin` passes if it has no `rw` access keyword. Cisco's NX-OS 10.6(x) System Management Configuration Guide says each SNMP group is like a CLI role and has read or read-write access (Groups). The Security Configuration Guide gives the network-admin role read-write access to the whole device (User roles). The cited sections leave the access for a community in that group unspecified.
+
+  NET-SNMP-002 and CISCO-SNMP-001 check well-known community names. CISCO-SNMP-003 checks SNMPv3 users on IOS, and NXOS-SNMP-001 covers NX-OS.
 why: |
   SNMPv1 and SNMPv2c communities are sent in clear text. Cisco's SNMP guide spells out what a leaked community string gives away: an unauthorised user who obtains it, whether through reuse, a configuration file or traffic captured on the network, can poll the device for information or, if the community is read-write, change its settings.
 

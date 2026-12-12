@@ -1,10 +1,18 @@
 title: "Failed-login logging must be turned on (NX-OS)"
 checks: |
-  Reads the top-level `[no] login on-failure log` lines of a Cisco NX-OS configuration; the last of them decides. When it is `login on-failure log`, the rule passes at that line, in a pasted fragment too. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration without the line, or whose last line is `no login on-failure log`, gets one `info`, marked absent, at its first statement (comment lines are skipped). A pasted fragment without the line is not reported. Filtered `show running-config` output that keeps its top-level `version` line, as the Interfaces Configuration Guide's sample `show running-config interface mgmt0` output does (Configure MTU size for interfaces), is judged as a whole configuration too, so it gets the absent `info` even though the filter has left the global lines out. `login on-success log` does not count.
+  Checks the last top-level `[no] login on-failure log` line on Cisco NX-OS. A positive setting passes at that line, including in a fragment. `login on-success log` does not qualify.
 
-  `logging level authpriv` is not read. Cisco's NX-OS 10.6(x) Security Configuration Guide says the messages of `login on-failure log` reach the syslog server only at logging level 6, and this rule's own finding says `logging level authpriv 6` is needed as well, yet `login on-failure log` with no `logging level authpriv` line passes. The same step of the guide shows the message that follows a failed login as `AUTHPRIV-3-SYSTEM_MSG`, and its note says that extra Linux kernel messages appear at authpriv level 6 and that a value of 3 leaves them out. Whether a syslog server is configured is not read here either; NXOS-LOG-001 reads that.
+  ### When a setting is absent
 
-  The finding says failed logins are not logged. The guide describes what the command sends to the syslog server, not what the switch records without it.
+  A whole configuration with no setting or a final `no` form gets one absent `info` at the first non-comment statement. A top-level `hostname`, `switchname` or `version` marks a whole configuration unless the input is an editor selection. A fragment without the setting produces no finding.
+
+  Filtered output can retain `version` and omit global login settings. Cisco's `show running-config interface mgmt0` example therefore gets the absent finding.
+
+  ### Which messages reach syslog
+
+  The rule does not check `logging level authpriv` or whether a remote server is configured. NXOS-LOG-001 checks for the server. The finding recommends `logging level authpriv 6` alongside failed-login logging. The NX-OS 10.6(x) Security Configuration Guide says failed-login messages reach remote syslog only at level 6, shows `AUTHPRIV-3-SYSTEM_MSG` after a failure, and notes that level 6 also includes Linux kernel messages that level 3 omits.
+
+  The finding describes failed logins as unlogged. The cited guide discusses what a remote syslog server receives and leaves local recording outside that description.
 why: |
   Failed sign-ins belong in the audit trail. RFC 3871 includes them among the events a network device should record so that operators can account for access attempts. After enabling the command, verify that a failed test login reaches the intended log server.
 sources:

@@ -1,10 +1,20 @@
 title: "Access ports should have spanning-tree portfast enabled"
 checks: |
-  Reads each interface on Cisco IOS whose last `switchport mode` line is `switchport mode access`. Only physical ports that are not shut down are read: an interface whose name contains `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, in any letter case, is skipped, and so is one with a `shutdown` line. An access port is `info`, at the interface line, unless it has PortFast. PortFast is read as NET-ACCESS-004 reads it: `spanning-tree portfast` or `spanning-tree portfast edge` on the interface, with or without `trunk` after it, or, without such a line, the global `spanning-tree portfast default` or `spanning-tree portfast edge default`. `spanning-tree portfast disable` and `spanning-tree portfast network` leave it off, also under the global default. Statements are read word by word, in any letter case and with any spacing. When an interface has more than one line of a kind, the last one counts.
+  The rule reports one `info` finding at a Cisco IOS access interface when PortFast is off.
 
-  Until 0.14.0 this rule was the JSON rule JSON-CISCO-002, which could read only the interface and so not the global default.
+  ### Which ports are checked
 
-  NET-ACCESS-004 checks the opposite side: it reports PortFast without BPDU guard. This rule passes an access port that has PortFast and no BPDU guard, and NET-ACCESS-004 reports that port.
+  The last `switchport mode` line must be `switchport mode access`. The rule skips interfaces with `shutdown` and names containing `Loopback`, `Vlan`, `Tunnel`, `Port-channel`, `Null`, `BVI` or `NVE`, ignoring case.
+
+  ### What enables PortFast
+
+  - `spanning-tree portfast` or `spanning-tree portfast edge` enables PortFast on the interface, with or without a trailing `trunk`.
+  - Without a setting on the interface, the global `spanning-tree portfast default` or `spanning-tree portfast edge default` enables it.
+  - `spanning-tree portfast disable` and `spanning-tree portfast network` keep PortFast off even when the global default is on.
+
+  The rule matches whole words regardless of case or spacing. The last statement of each kind wins. Before 0.14.0, the check was JSON-CISCO-002, which only read the interface and could not check the global default.
+
+  NET-ACCESS-004 reports PortFast without BPDU Guard. Such a port passes this check and is reported by NET-ACCESS-004.
 why: |
   Without PortFast, a port that comes up waits for spanning tree to converge before it forwards traffic. Cisco's Catalyst 9300 Layer 2 configuration guide presents PortFast as an option for an interface that serves a single workstation or server, letting that device join the network immediately: the port goes straight from blocking to forwarding, bypassing the listening and learning states. PortFast is disabled on all interfaces by default.
 

@@ -1,10 +1,18 @@
 title: "Each bgp process should have a router-id line of its own"
 checks: |
-  Reads each BGP (Border Gateway Protocol) process on Huawei VRP (Versatile Routing Platform), that is each line that starts with `bgp`, such as `bgp 64512`, and the lines directly below it. When none of those lines starts with `router-id`, in any letter case, the `bgp` line gets a `warning` asking for a stable router ID. A `router-id` line passes whatever follows it, even nothing, and a `router-id` line inside an address family view, such as `ipv4-family vpn-instance`, is not read. `undo router-id` does not count.
+  Reports a `warning` on a Huawei VRP `bgp` line when the process has no direct `router-id` line. The message asks for a stable router ID.
 
-  The rule does not read the global `router id` line. Huawei's example that joins termination sub-interfaces to a layer 3 virtual private network (L3VPN) types `router id 1.1.1.1` on the first provider edge switch in the step that sets up OSPF (Open Shortest Path First) on the backbone (Huawei's V200R024C10 Ethernet Switching guide for the S5700 and S6700, p. 364). The configuration files of both provider edge switches have a global `router id` line, `router id 1.1.1.1` or `router id 3.3.3.3`, and a `bgp 100` block with no `router-id` line (pp. 371-374). On the first of them, `display bgp peer` and the other `display bgp` commands give 1.1.1.1 as the BGP local router ID, the same address as its global `router id` line, its loopback interface and its `mpls lsr-id` line (pp. 369-372). The rule reports each of those `bgp` blocks. The customer edge switches of the same example have neither line, and the rule reports their `bgp` blocks too (pp. 374-375).
+  ### Router ID matching
 
-  None of Huawei's four V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) has a chapter on BGP. The `router-id` line under `bgp` appears in an IPv6 provider edge example in the IP Service guide (pp. 523-526). None of those guides, nor Huawei's Security Hardening Guide for S series switches (Issue 24), says what the global `router id` line does, or which router ID BGP takes when no `router-id` line sets one.
+  The rule selects lines starting with `bgp`, such as `bgp 64512`. Any direct child line starting with `router-id` passes, regardless of case, even if it has no value. The rule skips `undo router-id`, global `router id` and `router-id` within an address family such as `ipv4-family vpn-instance`.
+
+  ### Huawei examples
+
+  The L3VPN example configures `router id 1.1.1.1` on the first provider edge switch while setting up backbone OSPF (Ethernet Switching, p. 364). Both provider edge switches set a global `router id` (`1.1.1.1` or `3.3.3.3`) and configure `bgp 100` without a local `router-id` (pp. 371-374). On the first switch, `display bgp peer` and the other `display bgp` commands show 1.1.1.1 as the local BGP router ID, matching its global router ID, loopback and `mpls lsr-id` (pp. 369-372). The rule warns on both `bgp` blocks and on the customer edge switches' blocks, which have neither form of router ID (pp. 374-375).
+
+  ### Command coverage
+
+  The S5700 and S6700 V200R024C10 guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) have no BGP chapter. The IP Service guide shows `router-id` under `bgp` in an IPv6 provider edge example (pp. 523-526). The reviewed guides and the S series Security Hardening Guide (Issue 24) leave the global command's effects and BGP's fallback router ID unspecified.
 why: |
   A BGP speaker uses the same identifier across its sessions, and that identifier should be unique within its autonomous system. Recording the intended value in the process configuration lets an operator check for duplicates before two speakers establish a session.
 sources:

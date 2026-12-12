@@ -1,14 +1,28 @@
 title: "RADIUS and TACACS+ keys must not be stored in plain text or as type 7 (NX-OS)"
 checks: |
-  Reads every line of a Cisco NX-OS configuration that sets a RADIUS (Remote Authentication Dial-In User Service) or TACACS+ (Terminal Access Controller Access-Control System Plus) key, at any level: `radius-server key` and `tacacs-server key`, and `key` on a `radius-server host` or `tacacs-server host` line. A key with no type, or type `0`, is plain text: an `error`. Type `7` is a `warning`. Type `6` passes. Each finding is reported at its own line, and its message masks the key's value and the rest of the line. A placeholder such as `<removed>` in place of a plain-text key is not judged, and `no` forms are not read. Every line is read, so a pasted fragment is judged too; with no finding, the rule passes once, at the first statement of the configuration.
+  Checks Cisco NX-OS RADIUS and TACACS+ keys in global and per-host commands, including in pasted fragments.
 
-  When the configuration has no `feature password encryption aes` line, each message ends with a sentence saying so. Only an editor selection is spared that sentence; a pasted fragment gets it. The primary key is not part of the configuration and is not asked for, although Cisco's NX-OS 10.6(x) Security Configuration Guide says nothing is encrypted until a primary key exists. The message's fix is to re-enter the key. On keys already stored, the guide's two passages differ: its AES (Advanced Encryption Standard) password encryption and primary encryption keys section says that once the feature is on and a primary key is set, existing and new clear-text RADIUS and TACACS+ passwords are stored as type 6, and adds that you can also have the switch re-encrypt older, weakly protected passwords as type 6, while its guidelines and limitations for password encryption say that for TACACS+ you must then run `encryption re-encrypt obfuscated` to convert them. This page does not say which of the two holds.
+  ### What the rule reports
 
-  A RADIUS key that is the word `radsec` alone, in any letter case, as in the guide's RadSec procedure (RADIUS over TLS, Transport Layer Security), `radius-server host <host> key radsec auth-port 2083 acct-port 2083 authentication accounting`, is not reported when the configuration also has `radius-server secure tls`; without that line it is judged by its type: an `error` in plain text, a `warning` as type 7. The word is exempt with or without a type digit before it (`key 0 radsec`, `key 7 radsec`); a type 7 ciphertext is judged like any other key. `key radius/dtls`, from the guide's RADIUS over DTLS (Datagram Transport Layer Security) procedure, has no such exemption: it is an `error` with or without `radius-server secure dtls` (see the known issue).
+  A plain-text key without a type or with type 0 produces an `error`. Type 7 produces a `warning`, and type 6 passes. Findings mask the key and the rest of its line. Plain-text placeholders such as `<removed>` and `no` forms are skipped. With no findings, the rule passes once at the first statement.
 
-  The guide says a key you type in clear text is encrypted by the switch before it goes into the running configuration, and the NX-OS Hardening Guide calls type 7 the default for these keys. So `show running-config` prints such a key encrypted, as type 7 when type 6 encryption is not in use, which is a `warning`; by those statements, the `error` comes from configuration text written by hand or generated elsewhere. The `warning` calls type 7 a reversible encoding. The guide's shared-secret section labels it "Type-7 (Vigenere) Encryption" and also says SHA256 (Secure Hash Algorithm 256) hashing stores the encrypted secret; the cited sections do not say whether type 7 can be reversed.
+  The messages note a missing `feature password encryption aes` line, except in an editor selection. An ordinary pasted fragment still gets that note. The check does not request the primary key. Cisco says it must be configured before encryption can take effect.
 
-  Not read: the `client <host> server-key ...` and `server-key ...` lines under `aaa server radius dynamic-author` (RADIUS change of authorisation), so a plain-text key there gets no finding. The guide offers only types `0` and `7` for those two commands. Cisco IOS keys are judged by CISCO-SEC-001.
+  ### RADIUS over TLS and DTLS
+
+  The case-insensitive token `radsec` is exempt on RADIUS commands when `radius-server secure tls` is configured. The exemption applies with or without a preceding type digit. Without the TLS command, normal severity applies. Other type 7 values remain in scope.
+
+  The DTLS example's `radius/dtls` token does not receive this exemption. It gives an `error` with or without `radius-server secure dtls`. See the known issue on this page.
+
+  ### What the guides say about conversion
+
+  The finding recommends re-entering the key. The NX-OS 10.6(x) Security Configuration Guide says that enabling AES with a primary key stores existing and new clear-text keys as type 6 and can re-encrypt older keys. Its password encryption guidelines say to use `encryption re-encrypt obfuscated` for TACACS+ conversion.
+
+  Cisco says the switch encrypts keys before storing them. The NX-OS Hardening Guide identifies type 7 as the default when type 6 encryption is unavailable, so an exported key can warn even when the original entry was clear text. The finding calls type 7 reversible. The cited guide sections describe Vigenere encryption and SHA256 hashing without saying whether the type 7 value can be reversed.
+
+  ### What is outside this check
+
+  The rule does not read `client <host> server-key` or `server-key` under `aaa server radius dynamic-author`. Cisco documents types 0 and 7 for those commands. CISCO-SEC-001 checks Cisco IOS keys.
 why: |
   Cisco's NX-OS 10.6(x) Security Configuration Guide calls the key shared with a RADIUS (Remote Authentication Dial-In User Service) or TACACS+ (Terminal Access Controller Access-Control System Plus) server sensitive information, to be kept out of view. Its AES (Advanced Encryption Standard) password encryption, also called type 6, encrypts such keys with 128-bit AES under a primary key you configure on the switch. Once the feature is on and a primary key is set, RADIUS and TACACS+ keys can be kept as type 6.
 
