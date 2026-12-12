@@ -1,12 +1,26 @@
 title: "IKE should not use DH group 1, 2 or 5, nor a basic, compatible or standard proposal set"
 checks: |
-  Reads the `ike` block directly under each `security` stanza on Juniper Junos, wherever the stanza is: at the top level, in a logical system, in a tenant system or in a configuration group. Each Internet Key Exchange (IKE) `proposal` whose `dh-group` names Diffie-Hellman (DH) group 1, 2 or 5 (`group1`, `group2` or `group5`) is a `warning` on its `proposal` line: "IKE proposal "<name>" uses weak DH group." Each IKE `policy` with `proposal-set basic`, `proposal-set compatible` or `proposal-set standard` is a `warning` on that line, with a message that says the set uses "DH group 1 or 2". Every other DH group passes, including `group24`, which RFC 8247 (the algorithm requirements for IKE version 2) lists at SHOULD NOT, and so does a proposal without `dh-group`.
+  Warns on weak Diffie-Hellman (DH) groups in Junos IKE proposals and on three predefined IKE policy proposal sets.
 
-  On the three sets: Juniper's Junos OS 12.1X47 reference for `proposal-set` (Security IKE) lists DH group 1 in both `basic` proposals, DH group 2 in both `standard` proposals and in three of the four `compatible` proposals, and gives the group of the first `compatible` proposal as "Gnutella2 (G2)". So a finding on a proposal set means that the policy uses a set whose proposals, by that reference, use DH group 1 or 2. The current IKE `policy` reference does not list what the sets contain, and says support for all three is deprecated from Junos OS 25.2R1.
+  ### Where the rule looks
 
-  A policy that names its proposals with `proposals` is not followed to the proposals it names, and a name that no `proposal` defines is not reported. Perfect forward secrecy groups in IP Security (IPsec) policies are not read. A proposal written on one line, such as `proposal P2 dh-group group2;`, passes in brace form and is reported in `set` form, and so do a one-line `ike proposal ...` directly under `security` and a policy written on one line, such as `policy POL proposal-set standard;`. In brace form, CLI 0.22.1 skips `protect: security { ... }` and treats `protect: ike { ... }` as absent. A `dh-group` marked `inactive:` is not counted.
+  The rule reads `ike` directly under `security` at the top level, in logical or tenant systems, and in configuration groups. It checks unused groups too. Applying a group at several locations does not repeat findings.
 
-  The rule checks proposals and policies in unused configuration groups too. Applying a group at several locations does not repeat its findings.
+  ### Proposals and policies
+
+  - A proposal with `dh-group group1`, `group2` or `group5` gets a warning on its `proposal` line. A proposal with no `dh-group` or any other group passes. That includes `group24`, which RFC 8247 lists at SHOULD NOT for IKEv2.
+  - A policy with `proposal-set basic`, `proposal-set compatible` or `proposal-set standard` gets a warning on its `policy` line. The message says the set uses DH group 1 or 2.
+  - The rule does not follow a policy's `proposals` references or report undefined proposal names. It also skips perfect forward secrecy groups in IPsec policies.
+
+  ### What Juniper documents about the sets
+
+  On the three sets, Juniper's Junos OS 12.1X47 reference for `proposal-set` (Security IKE) lists DH group 1 in both `basic` proposals, DH group 2 in both `standard` proposals and in three of the four `compatible` proposals, and gives the group of the first `compatible` proposal as "Gnutella2 (G2)". So a finding on a proposal set means that the policy uses a set whose proposals, by that reference, use DH group 1 or 2. The current IKE `policy` reference does not list what the sets contain, and says support for all three is deprecated from Junos OS 25.2R1.
+
+  ### Configuration syntax
+
+  A compact brace-form proposal such as `proposal P2 dh-group group2;` passes and is reported in `set` form. The same applies to one-line `ike proposal ...` directly under `security` and one-line `policy POL proposal-set standard;`. A `dh-group` marked `inactive:` is not counted.
+
+  In brace form, CLI 0.22.1 skips `protect: security { ... }` and treats `protect: ike { ... }` as absent.
 why: |
   Internet Key Exchange (IKE) negotiates the parameters of IP Security (IPsec) security associations, such as which algorithms to use, and its Diffie-Hellman (DH) exchange provides the keys for the session. RFC 8247, which sets the algorithm requirements for IKE version 2 (IKEv2), warns that an attacker who retrieves one side's private value and the complementary public value can compute the keys and decrypt the exchange, and that this can be done off-line on a recorded communication, years after it happened.
 

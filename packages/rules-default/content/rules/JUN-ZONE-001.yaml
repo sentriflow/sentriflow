@@ -1,8 +1,18 @@
 title: "An SRX security stanza should define security zones"
 checks: |
-  Judges a `security` stanza on Juniper Junos only when it holds a statement that the rule takes as a sign of an SRX Series Firewall: `zones`, `policies`, `screen`, `nat`, `flow`, `address-book`, `utm`, `alg`, `idp`, `application-firewall` or `log` directly under it. Only the top-level `security` stanza and a logical system's are judged. A stanza with only other statements, such as `ike` or `ipsec` on a router, passes as "Not an SRX security stanza." The rule skips tenant systems and group definitions. When a judged stanza has no statement starting with `zones`, it is a `warning` on the `security` line: "Security zones not configured. Configure zones for traffic segmentation." So a `security` stanza with only `screen`, `nat` or `policies` is reported.
+  Warns when a Junos `security` stanza that looks like an SRX firewall configuration has no `zones` statement. The warning appears on the `security` line.
 
-  Any `zones` statement passes, even one that holds only `functional-zone management` and no security zone, and the zones' interfaces are not read. A `zones` marked `inactive:` is not counted. CLI 0.23.1 does not inherit `security zones` through `apply-groups`. Zones supplied only by a group can still produce a missing-zones finding and a partial-inheritance warning. In brace form, CLI 0.23.1 checks protected `security` stanzas and counts protected `zones` blocks. CLI 0.22.1 skips the protected stanza or treats the protected zones as absent. A one-line statement such as `security zones security-zone untrust;` is not taken as an SRX stanza in brace form. JUN-ZONE-002 and JUN-LOG-002 use the same test for an SRX stanza.
+  ### How the rule identifies SRX stanzas
+
+  The rule checks the top-level `security` stanza and a logical system's `security` stanza. It skips tenant systems and group definitions. A stanza is in scope when it directly contains `zones`, `policies`, `screen`, `nat`, `flow`, `address-book`, `utm`, `alg`, `idp`, `application-firewall` or `log`. A stanza with only different statements, such as `ike` or `ipsec` on a router, passes as "Not an SRX security stanza." JUN-ZONE-002 and JUN-LOG-002 use the same identification test.
+
+  A qualifying stanza with only `screen`, `nat` or `policies` still warns if it has no `zones` statement. Any statement starting with `zones` passes, including one with only `functional-zone management`. The rule does not check interfaces assigned to zones.
+
+  ### Configuration syntax and inheritance
+
+  An inactive `zones` statement does not count. A one-line statement such as `security zones security-zone untrust;` is not taken as an SRX stanza in brace form. In brace form, CLI 0.23.1 checks protected `security` stanzas and counts protected `zones` blocks. CLI 0.22.1 skips the protected stanza or treats the protected zones as absent.
+
+  CLI 0.23.1 does not inherit `security zones` through `apply-groups`. Zones supplied only by a group can still produce a missing-zones finding and a partial-inheritance warning.
 why: |
   A security zone groups one or more network segments, and policies regulate the traffic that enters and leaves it; interfaces are bound to zones. Juniper says interfaces are in the null zone by default and do not pass traffic until they are assigned to a zone, and that you need at least two security zones, so that one part of the network is protected from the other.
 

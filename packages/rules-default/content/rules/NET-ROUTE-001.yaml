@@ -1,8 +1,14 @@
 title: "OSPF processes should have an explicit router-id"
 checks: |
-  Reads each `router ospf` and `ipv6 router ospf` section on Cisco IOS and NX-OS; `router ospfv3` sections are read too, because their first line starts the same way. A process with no line starting `router-id` directly under it is a `warning`, at its first line; the message names the process, such as `1` or `1 vrf EXAMPLE`, and says IPv6 for an `ipv6 router ospf` process. On NX-OS, a `vrf <name>` section inside a process can carry its own `router-id` line, as Cisco's Layer 3 virtualization example shows, so a `vrf` section with no `router-id` line of its own is a `warning` too, at the `vrf` line, and the message names the VRF. Each process and VRF is judged on its own, so a configuration with two processes and one `router-id` gets one finding. The `address-family` sections of a `router ospfv3` process are not judged on their own.
+  Reports a `warning` at the first line of each Cisco IOS or NX-OS OSPF process that lacks its own direct `router-id` line.
 
-  The value of the router ID is not checked, and neither is whether two routers use the same one.
+  ### Processes and VRFs
+
+  - The rule reads `router ospf`, `ipv6 router ospf` and `router ospfv3`. The message names the process, such as `1` or `1 vrf EXAMPLE`, and identifies IPv6 for `ipv6 router ospf`.
+  - On NX-OS, a `vrf <name>` section within a process needs a separate direct `router-id` line, as shown by Cisco's Layer 3 virtualization example. A missing one produces a warning at the `vrf` line and names the VRF.
+  - Each process and VRF is checked independently. For example, two processes with one `router-id` between them produce one finding. The rule skips separate `address-family` sections under `router ospfv3`.
+
+  The rule leaves the router ID's value and uniqueness unchecked.
 why: |
   Every Open Shortest Path First (OSPF) router has a router ID, which uniquely identifies it within the OSPF domain. Without a `router-id` line, Cisco IOS selects one when the OSPF process starts: the highest IP address of a loopback interface, or, with no loopback, the highest IP address on the router. Cisco's tech note on duplicate router IDs says the chosen ID then stays in place until the OSPF process is restarted or the router is reloaded.
 

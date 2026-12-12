@@ -2,7 +2,11 @@ title: "Access ports should have an 802.1X or MAC authentication line"
 checks: |
   Reads each AOS-CX physical port (`interface 1/1/1`) that has a line starting with `vlan access`, no line starting with `vlan trunk` and no `shutdown` (or `disable`) line, and reports an `info` finding on the `interface` line when no line starts with `aaa authentication port-access dot1x` or `aaa authentication port-access mac-auth`. Port security alone does not count; ARU-L2-003 accepts it. Link aggregation group (LAG) interfaces are not judged.
 
-  Only the start of each line is compared, and the `enable` or `disable` that turns the feature on or off is not read. `aaa authentication port-access dot1x authenticator disable` passes, and so does a `mac-auth` block that holds only `disable`, although HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 writes both commands with `{enable | disable}` (pp. 519-520, 538-539). `aaa authentication port-access dot1x supplicant`, which is for a switch that authenticates itself to another one (p. 512), passes too. The guide's entries also turn 802.1X and MAC authentication on or off for the whole switch from the `config` context; the rule does not read those global lines, nor whether a Remote Authentication Dial-In User Service (RADIUS) server is configured.
+  ### What counts as an authentication line
+
+  - The check uses command prefixes. `aaa authentication port-access dot1x authenticator disable` and a `mac-auth` block containing only `disable` pass. HPE documents explicit `enable` and `disable` options for both commands (AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400, pp. 519-520, 538-539).
+  - `aaa authentication port-access dot1x supplicant` also passes. It sets up a switch to authenticate itself to another switch (p. 512).
+  - Global settings in the `config` context and Remote Authentication Dial-In User Service (RADIUS) server configuration are outside the check.
 
   A port with no `no shutdown` line is judged, although HPE's AOS-CX 10.13 CLI guide for the 9300 says interfaces are disabled when created (p. 763).
 why: |

@@ -1,6 +1,16 @@
 title: "An enabled SNMP agent should not use SNMPv1 or SNMPv2c communities"
 checks: |
-  Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line). Without a top-level `snmp-server vrf` line the rule passes: HPE's AOS-CX 10.13 CLI guide for the 9300 says the Simple Network Management Protocol (SNMP) agent listens on no virtual routing and forwarding (VRF) instance unless you name one (p. 1965). With that line and no `snmp-server community` line, the rule reports an `error` at the first line, marked absent, because the guide says the community `public` is defined automatically when no other exists (p. 1944). Each `snmp-server community` line whose name is anything but `public` or `private` (in any case) is a `warning` on that line. Communities named `public` or `private` are left to ARU-SEC-002, which reports them as an `error`; when they are the only ones, this rule passes.
+  Reads a recognised AOS-CX configuration (one with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line).
+
+  ### When communities are reported
+
+  Without a top-level `snmp-server vrf` line the rule passes: HPE's AOS-CX 10.13 CLI guide for the 9300 says the Simple Network Management Protocol (SNMP) agent listens on no virtual routing and forwarding (VRF) instance unless you name one (p. 1965).
+
+  With that line and no `snmp-server community` line, the rule reports an `error` at the first line, marked absent, because the guide says the community `public` is defined automatically when no other exists (p. 1944).
+
+  Each `snmp-server community` line whose name is anything but `public` or `private` (in any case) is a `warning` on that line. Communities named `public` or `private` are left to ARU-SEC-002, which reports them as an `error`; when they are the only ones, this rule passes.
+
+  ### SNMPv3 and overlapping findings
 
   The rule does not look for SNMPv3 users: a configuration with `snmpv3 user` lines still gets a `warning` for each community. A community set with `snmpv3 context ... community <string>`, whose default is `public` (p. 1966), is not read, and neither is an access list on a community (p. 1945). A name that only starts with `public` or `private`, such as `public-ro`, gets this rule's `warning` and ARU-SEC-002's `error` as well.
 why: |

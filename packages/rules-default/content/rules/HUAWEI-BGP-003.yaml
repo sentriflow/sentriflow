@@ -1,10 +1,20 @@
 title: "Every BGP peer should have a password, keychain or TCP-AO line"
 checks: |
-  Reads every line below each `bgp <number>` line on Huawei VRP (Versatile Routing Platform), address family views such as `ipv4-family unicast` and `ipv4-family vpn-instance` included. A BGP (Border Gateway Protocol) peer is an IPv4 or IPv6 address named in a `peer <address> as-number <number>` or `peer <address> group <name>` line. Peers are told apart by address alone, so a peer in a VPN (virtual private network) instance that has the same address as another peer is judged as one peer with it.
+  Reports an `error` at the first line of each Huawei VRP BGP peer without a qualifying authentication command on the peer or its group. Both internal and external peers count.
 
-  Every peer is judged, internal (iBGP) and external (eBGP) alike. It passes when it, or the peer group it joins, has a `peer ... password`, `peer ... keychain` or `peer ... tcp-ao` line with something after the keyword; otherwise it gets an `error` at its first line. The rule does not read how a password is stored or which algorithm a keychain uses, so `password simple` passes here; HUAWEI-SEC-001 reports a key stored that way.
+  ### Peers in scope
 
-  The rule accepts an MD5 (Message Digest 5) password, and its message offers "an MD5 password, keychain or TCP-AO", TCP-AO being the TCP Authentication Option. Huawei's Security Hardening Guide, however, tells you not to use MD5 authentication for BGP on networks that need high security, and points those networks to keychain authentication (p. 52). The guide shows only the keychain form, `peer <address> keychain <name>` (p. 53). The rule's fix text gives `peer <ip> password cipher <password>` first and the keychain form second. Huawei's V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) have no chapter on BGP, and the `password` and `tcp-ao` forms and peer groups appear neither in them nor in the Security Hardening Guide, so those lines rest on the rule's code.
+  The rule reads all views under `bgp <number>`, including address families such as `ipv4-family unicast` and `ipv4-family vpn-instance`. It identifies IPv4 and IPv6 peers from `peer <address> as-number <number>` and `peer <address> group <name>`. Peers sharing an address within the process count as one, even across VPN instances.
+
+  ### Authentication commands
+
+  A `peer ... password`, `peer ... keychain` or `peer ... tcp-ao` line qualifies when a value follows the keyword. The rule leaves password storage and keychain algorithms unchecked. `password simple` passes this check, while HUAWEI-SEC-001 reports keys stored that way.
+
+  ### Huawei guidance
+
+  The message offers an MD5 password, keychain or TCP Authentication Option (TCP-AO). Huawei's Security Hardening Guide advises against MD5 for BGP on networks that require high security and recommends keychain authentication there (p. 52). It shows `peer <address> keychain <name>` (p. 53). The remediation lists `peer <ip> password cipher <password>` before the keychain form.
+
+  The Huawei S5700 and S6700 V200R024C10 guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) have no BGP chapter. The `password` and `tcp-ao` forms and peer-group matching follow the implementation. The reviewed guides, including the Security Hardening Guide, leave those forms and peer groups undocumented.
 why: |
   Huawei's Security Hardening Guide lists BGP (Border Gateway Protocol) authentication among its optional level-2 policies. BGP runs over TCP (Transmission Control Protocol), and the guide explains that it takes a packet as valid once the addresses, ports and TCP sequence number fit, values an attacker can often learn. It also warns that a stream of forged BGP packets can keep the switch's CPU (central processing unit) busy (Security Hardening Guide, p. 51).
 

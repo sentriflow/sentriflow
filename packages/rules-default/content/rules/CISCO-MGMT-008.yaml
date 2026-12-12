@@ -1,8 +1,17 @@
 title: "The login banner should not name Cisco, IOS or a software version"
 checks: |
-  Reads `banner login` on Cisco IOS, with its text. The text is taken from after the opening delimiter up to the next one. The delimiter is `^C` when the statement starts and ends with those two characters, as IOS prints it, or starts with them and has no other `^`; otherwise it is the first character after `banner login`, so `banner login ^Cisco router^` is read as `Cisco router`. A banner whose text contains the whole word `cisco`, `ios` or `ios-xe`, in any letter case, or the word `version` followed by a number with a dot, such as `version 15.2`, is a `warning`, at the `banner login` line. Words that only contain these letters, such as `previous` or `various`, do not count, and neither does `version 3`. A word written straight after the delimiter, as in `^CIOS-XE` or `#IOS`, counts.
+  Reports a `warning` at a Cisco IOS `banner login` line when its text reveals Cisco, IOS, IOS XE or a dotted software version.
 
-  `banner motd`, `banner exec` and other banners are not read. The host name, model and owner are not looked for, and a configuration with no `banner login` gets no result.
+  ### How banner text is read
+
+  The text begins after the opening delimiter and ends at the next matching delimiter. The rule uses the two characters `^C` when the text starts and ends with them, as in IOS output, or starts with them and has no other `^`. Otherwise it uses the first character after `banner login`. For example, the text in `banner login ^Cisco router^` is `Cisco router`.
+
+  ### Text that triggers a warning
+
+  - Whole words `cisco`, `ios` or `ios-xe`, regardless of case, including immediately after a delimiter as in `^CIOS-XE` or `#IOS`. Words such as `previous` or `various` pass.
+  - The word `version` followed by a dotted number, such as `version 15.2`. `version 3` passes.
+
+  The rule skips `banner motd`, `banner exec` and other banners. It leaves host names, models and owners unchecked. With no `banner login`, it produces no result.
 why: |
   Cisco's IOS hardening guide suggests a `banner login` banner as one way to tell users that they have no permission to use the device. Leaving the legal wording aside, it says that for security the banner should give away nothing specific about the router, such as its name, model, software or owner, since attackers can make use of those details.
 sources:

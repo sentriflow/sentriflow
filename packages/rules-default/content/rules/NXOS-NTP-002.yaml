@@ -1,10 +1,24 @@
 title: "NTP authentication must be turned on when NTP sources are configured (NX-OS)"
 checks: |
-  Reads the top-level `ntp server <host> ...` and `ntp peer <host> ...` lines of a Cisco NX-OS configuration, and the top-level `[no] ntp authenticate` lines. A Network Time Protocol (NTP) source counts unless a later `no ntp server <host>` or `no ntp peer <host>` line names the same host. Without a source the rule gives no result. With one, the last `[no] ntp authenticate` line decides: `ntp authenticate` passes at that line, in a pasted fragment too. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration without the line, or whose last line is the `no` form, gets one `warning`, marked absent, at the first source line. A pasted fragment without the line is not reported.
+  Reads the top-level `ntp server <host> ...` and `ntp peer <host> ...` lines of a Cisco NX-OS configuration, and the top-level `[no] ntp authenticate` lines.
 
-  The keys are not read here; NXOS-NTP-003 judges whether each source names a trusted, defined key. Nor does the rule read `ntp access-group`, the access list scheme that Cisco's NX-OS 10.6(x) System Management Configuration Guide offers beside authentication. It does not read `ntp passive`, `ntp broadcast client` or `ntp multicast client` either, and the `warning` is the same with or without them. So a configuration with `ntp passive` and no server or peer gets no result, although that is the case the guidelines' note on `ntp authenticate` warns about.
+  ### Which sources qualify
 
-  CLI 0.22.1 says any source can set the clock. The development engine reports the two settings it checked: a configured NTP source and disabled global authentication. Cisco distinguishes temporary associations accepted through passive, broadcast-client or multicast-client mode from configured server and peer associations. For a configured association, Cisco directs administrators to select a key on its source line.
+  A Network Time Protocol (NTP) source counts unless a later `no ntp server <host>` or `no ntp peer <host>` line names the same host. Without a source the rule gives no result. With one, the last `[no] ntp authenticate` line decides: `ntp authenticate` passes at that line, in a pasted fragment too.
+
+  ### When a warning appears
+
+  On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration without the line, or whose last line is the `no` form, gets one `warning`, marked absent, at the first source line. A pasted fragment without the line is not reported.
+
+  ### Authentication scope
+
+  The keys are not read here; NXOS-NTP-003 judges whether each source names a trusted, defined key.
+
+  Nor does the rule read `ntp access-group`, the access list scheme that Cisco's NX-OS 10.6(x) System Management Configuration Guide offers beside authentication. It does not read `ntp passive`, `ntp broadcast client` or `ntp multicast client` either, and the `warning` is the same with or without them. So a configuration with `ntp passive` and no server or peer gets no result, although that is the case the guidelines' note on `ntp authenticate` warns about.
+
+  ### CLI wording
+
+  CLI 0.22.1 says any source can set the clock. CLI 0.23.1 reports that an NTP source is configured and global authentication is disabled. Cisco distinguishes temporary associations accepted through passive, broadcast-client or multicast-client mode from configured server and peer associations. For a configured association, Cisco directs administrators to select a key on its source line.
 why: |
   Cisco's NX-OS 10.6(x) System Management Configuration Guide calls the time kept on the switch a critical resource. It strongly recommends using the security features of NTP (Network Time Protocol), so that a wrong time is not set by mistake or by an attacker, and names two of them: an access list scheme and authentication. NTP authentication is off by default. The guide asks for `ntp authenticate` before `ntp passive`, `ntp broadcast client` or `ntp multicast client`: otherwise the switch can take its time from any device that sends it those packets, an attacker's device included.
 

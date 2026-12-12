@@ -1,10 +1,25 @@
 title: "Remote login authentication should come with accounting sent to a server"
 checks: |
-  Runs on AOS-CX and AOS-Switch. In a recognised configuration, it finds the first top-level line that sets login authentication by a remote server, read the same way as ARU-AAA-001 reads it on these two systems: a line that starts with `aaa authentication` and either has `login` as its third word and `group` among its words (the AOS-CX form), or has some other third word and `radius` or `tacacs` among the words after it (the AOS-Switch form). Either form counts on either system. With no such line, the rule gives no result. Otherwise it passes when any top-level line starts with `aaa accounting` and has `group`, `tacacs`, `radius` or `syslog` among its later words, and reports a `warning` at that authentication line when no line does. Lines indented under another statement are not read. A fragment that is not recognised gets no result.
+  On a recognised AOS-CX or AOS-Switch configuration, the rule finds the first top-level login authentication line using the same match as ARU-AAA-001. If no such line exists, or a fragment has no platform markers, the rule gives no result.
 
-  On AOS-CX (a configuration with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line), `aaa authentication login default group local`, which names no server (p. 89), triggers the rule as well. HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says local accounting always runs and cannot be turned off, and that `aaa accounting all-mgmt <connection-type> start-stop {local | group <group-list>}` also sends the records to the listed server groups, with local accounting still there when no server can be reached (pp. 84-86, 147-148). The rule counts any `group` word, so `aaa accounting all-mgmt default start-stop group local` passes, and so does `aaa accounting port-access ... group <name>`, which records clients admitted by 802.1X or MAC authentication rather than management sessions (p. 150).
+  ### Which commands count
 
-  On AOS-Switch (a configuration with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists), `aaa authentication ssh login radius local` triggers the rule, and so does an `enable` line such as `aaa authentication ssh enable tacacs local`. The AOS-S 16.11 Access Security Guide for the 3810M and 5400R gives `aaa accounting <exec | network | system | commands> <start-stop | stop-only | interim-update> <radius | syslog | tacacs>` (p. 314). It describes exec accounting as covering login sessions over the console, Telnet or Secure Shell (SSH), and network accounting as covering 802.1X access through the switch's ports (p. 362). Any of these lines passes, `network` included; `aaa accounting session-id` does not count.
+  - On either platform, a line beginning with `aaa authentication` triggers the check if its third word is `login` and it contains `group`, or if its third word differs and the following words include `radius` or `tacacs`.
+  - Any top-level `aaa accounting` line with `group`, `tacacs`, `radius` or `syslog` among its later words passes. Otherwise, the first matching authentication line gets a `warning`. The rule skips indented lines.
+
+  ### AOS-CX
+
+  On AOS-CX (a configuration with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line), `aaa authentication login default group local`, which names no server (p. 89), triggers the rule as well.
+
+  HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 says local accounting always runs and cannot be turned off, and that `aaa accounting all-mgmt <connection-type> start-stop {local | group <group-list>}` also sends the records to the listed server groups, with local accounting still there when no server can be reached (pp. 84-86, 147-148).
+
+  The rule counts any `group` word, so `aaa accounting all-mgmt default start-stop group local` passes, and so does `aaa accounting port-access ... group <name>`, which records clients admitted by 802.1X or MAC authentication rather than management sessions (p. 150).
+
+  ### AOS-Switch
+
+  On AOS-Switch (a configuration with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists), `aaa authentication ssh login radius local` triggers the rule, and so does an `enable` line such as `aaa authentication ssh enable tacacs local`.
+
+  The AOS-S 16.11 Access Security Guide for the 3810M and 5400R gives `aaa accounting <exec | network | system | commands> <start-stop | stop-only | interim-update> <radius | syslog | tacacs>` (p. 314). It describes exec accounting as covering login sessions over the console, Telnet or Secure Shell (SSH), and network accounting as covering 802.1X access through the switch's ports (p. 362). Any of these lines passes, `network` included; `aaa accounting session-id` does not count.
 
   The rule does not run on ArubaOS (WLC).
 why: |

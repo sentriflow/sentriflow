@@ -1,10 +1,21 @@
 title: "System internet-options should set icmpv4-rate-limit or icmpv6-rate-limit"
 checks: |
-  Reads the top-level `system` stanza on Juniper Junos. Without an `internet-options` block, it is an `info` finding on the `system` line. A block with neither `icmpv4-rate-limit` nor `icmpv6-rate-limit` is an `info` finding on the `internet-options` line. Either statement passes, so a configuration that limits only Internet Control Message Protocol (ICMP) messages for IPv6 passes, and the rates are not read.
+  Checks the top-level Junos `system internet-options` configuration for an ICMP rate limit.
 
-  The rate of ICMP error messages, which Junos limits by default and which is set under `chassis` (`icmp` and `icmp6`), is not read. A finding means only that neither statement is in `system internet-options`, not that the device sends ICMP messages without any limit. Juniper's `internet-options` reference lists the two statements in its Junos OS syntax and not in its Junos OS Evolved syntax. The rule does not tell the two systems apart, so a configuration from Junos OS Evolved is reported although, by that reference, it has no such statements to set.
+  ### What triggers a finding
 
-  A missing `internet-options` block is also reported by JUN-DATA-003, at `warning`. In brace form, CLI 0.22.1 reports a missing block for `internet-options icmpv4-rate-limit ...;` or `internet-options no-source-quench;` directly under `system` and for a top-level `system internet-options { ... }` header. CLI 0.23.1 also reports a missing block in those layouts unless it resolves an active `apply-groups` statement. During resolution it reads those local settings as it does in `set` form. An explicit rate limit passes, while `no-source-quench` alone still leaves the block without a rate limit. In brace form, CLI 0.23.1 recognises a `protect:` prefix on `system` or `internet-options`. CLI 0.22.1 skips a protected `system` block and treats a protected `internet-options` block as missing. A rate-limit statement marked `inactive:` is not counted.
+  - A missing `internet-options` block gives an `info` finding on the `system` line. JUN-DATA-003 also reports the missing block at `warning`.
+  - A block with neither `icmpv4-rate-limit` nor `icmpv6-rate-limit` gives an `info` finding on the `internet-options` line. Either statement passes, including an IPv6-only setting. The rule does not read the rate.
+
+  Junos limits ICMP error messages by default. The rule does not check those rates under `chassis` (`icmp` and `icmp6`). Juniper's `internet-options` reference lists the two settings for Junos OS and omits them from the Junos OS Evolved syntax. The rule applies the same check to both systems.
+
+  ### Compact syntax and protected blocks
+
+  In brace form, CLI 0.22.1 reports a missing block for `internet-options icmpv4-rate-limit ...;` or `internet-options no-source-quench;` directly under `system` and for a top-level `system internet-options { ... }` header. CLI 0.23.1 also reports a missing block in those layouts unless it resolves an active `apply-groups` statement. During resolution it reads those local settings as it does in `set` form. An explicit rate limit passes, while `no-source-quench` alone still leaves the block without a rate limit.
+
+  In brace form, CLI 0.23.1 recognises a `protect:` prefix on `system` or `internet-options`. CLI 0.22.1 skips a protected `system` block and treats a protected `internet-options` block as missing. A rate-limit statement marked `inactive:` is not counted.
+
+  ### Group inheritance
 
   CLI 0.22.1 does not expand `apply-groups`. In CLI 0.23.1, an applied group can supply the `internet-options` block through a setting such as `no-source-quench`. Both ICMP rate-limit paths are outside inheritance support, so a rate limit supplied only by a group can still be reported as missing. Check `show configuration | display inheritance` before acting on a partial scan. The rule skips logical systems and unused group definitions.
 why: |

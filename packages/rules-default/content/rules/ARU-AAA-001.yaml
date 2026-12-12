@@ -1,14 +1,31 @@
 title: "Management logins should be authenticated by a RADIUS or TACACS+ server"
 checks: |
-  Reads a recognised AOS-CX, AOS-Switch or ArubaOS (WLC) configuration for a top-level line that sets management login authentication by a remote server, and passes at the first one. With none, the rule reports one `warning` at the first line, marked absent: management logins use local accounts only. Lines indented under another statement are not read. A fragment without such statements gets no result.
+  Reads a recognised AOS-CX, AOS-Switch or ArubaOS (WLC) configuration for a top-level line that sets management login authentication by a remote server, and passes at the first one. With none, the rule reports one `warning` at the first line, marked absent: management logins use local accounts only. Lines indented under another statement are not read. A fragment without recognised platform markers gets no result.
 
-  On AOS-CX and AOS-Switch, a line counts when it starts with `aaa authentication` and either has `login` as its third word and `group` among its words (the AOS-CX form), or has some other third word and `radius` or `tacacs` among the words after it (the AOS-Switch form). Either form counts on either system.
+  ### Matching on AOS-CX and AOS-Switch
+
+  A line starts with `aaa authentication` and matches either of these forms on both platforms.
+
+  - Third word `login`, with `group` among the words on the line (AOS-CX form).
+  - A different third word, with `radius` or `tacacs` among the words that follow it (AOS-Switch form).
+
+  ### AOS-CX
 
   On AOS-CX (a configuration with an `interface <n>/<n>/<n>`, `interface mgmt`, `ssh server vrf` or `https-server vrf` line), HPE's AOS-CX 10.13 Security Guide for the 6200, 6300 and 6400 gives `aaa authentication login <connection-type> {local | group <group-list>}`. The list may name the `tacacs` and `radius` groups and your own server groups, and also `local`, which the guide says is not a group name but may appear in the list (pp. 89-90). So `aaa authentication login default group local` passes, although it names no server. A line for a single connection type, such as `console`, is enough to pass.
 
-  On AOS-Switch (a configuration with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists), the AOS-S 16.11 Access Security Guide for the 3810M and 5400R sets login and enable authentication for each access method (console, Telnet, Secure Shell (SSH), web and REST) with lines such as `aaa authentication ssh login tacacs local` and `aaa authentication console enable tacacs local` (pp. 300-301), and adds `server-group <name>` after `radius` to pick a Remote Authentication Dial-In User Service (RADIUS) server group (p. 370). Both kinds of line pass. `aaa authentication login privilege-mode` (p. 301) does not count, and neither do the port-access forms, such as `aaa authentication port-access eap-radius` (p. 370).
+  ### AOS-Switch
 
-  On ArubaOS (a configuration with a `wlan ssid-profile`, `wlan virtual-ap`, `ap-group`, `rf arm-profile`, `rf dot11a-radio-profile`, `rf dot11g-radio-profile`, `aaa authentication-server radius "<name>"`, `aaa profile "<name>"` or `netservice` line), the rule passes at a top-level `aaa authentication mgmt` block that has a line starting `server-group`, whatever group that line names. The AOS-8 CLI Reference Guide says this profile turns on authentication of administrative users through its `enable` line, which is disabled by default (p. 30), and its own example names `server-group internal` to check users against the Mobility Conductor's internal database (p. 31), the predefined `internal` group (p. 105). The rule reads neither: a block without `enable` passes, and so does one that names `internal`. A block with `enable` and no `server-group` line gets the `warning`.
+  On AOS-Switch (a configuration with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists), the AOS-S 16.11 Access Security Guide for the 3810M and 5400R sets login and enable authentication for each access method (console, Telnet, Secure Shell (SSH), web and REST) with lines such as `aaa authentication ssh login tacacs local` and `aaa authentication console enable tacacs local` (pp. 300-301), and adds `server-group <name>` after `radius` to pick a Remote Authentication Dial-In User Service (RADIUS) server group (p. 370). Both kinds of line pass.
+
+  `aaa authentication login privilege-mode` (p. 301) does not count, and neither do the port-access forms, such as `aaa authentication port-access eap-radius` (p. 370).
+
+  ### ArubaOS (WLC)
+
+  On ArubaOS (a configuration with a `wlan ssid-profile`, `wlan virtual-ap`, `ap-group`, `rf arm-profile`, `rf dot11a-radio-profile`, `rf dot11g-radio-profile`, `aaa authentication-server radius "<name>"`, `aaa profile "<name>"` or `netservice` line), the rule passes at a top-level `aaa authentication mgmt` block that has a line starting `server-group`, whatever group that line names.
+
+  The AOS-8 CLI Reference Guide says this profile turns on authentication of administrative users through its `enable` line, which is disabled by default (p. 30), and its own example names `server-group internal` to check users against the Mobility Conductor's internal database (p. 31), the predefined `internal` group (p. 105).
+
+  A `server-group` line passes even if it names `internal` or the block omits `enable`. A block with `enable` and no `server-group` line gets the `warning`.
 
   Accounting is judged by ARU-AAA-003, and server keys by ARU-RAD-001 and ARU-TAC-001.
 why: |

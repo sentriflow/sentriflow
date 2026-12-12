@@ -1,10 +1,21 @@
 title: "NTP should be authenticated, with a key named on each server and peer line"
 checks: |
-  Judges a Huawei VRP (Versatile Routing Platform) configuration once, at its first `ntp-service` line, and reads every `ntp-service` line, flat or under a bare `ntp-service` line, inside interface blocks too. It works in two stages. Without an `ntp-service unicast-server` or `ntp-service unicast-peer` line, it passes. With one, it first needs both `ntp-service authentication enable` and a key, an `ntp-service authentication-keyid <id> authentication-mode <mode> ...` line. When either is missing, it reports one `warning` at the first `ntp-service` line, marked absent, naming what is missing. When both are present, each server or peer line without `authentication-keyid <id>` is a `warning` at that line. The findings are reported in a text without a `sysname` line too.
+  Checks that Huawei VRP NTP authentication is enabled, a key is defined, and each configured server and peer names a key. Findings also appear in fragments without `sysname`.
 
-  The rule does not require `ntp-service reliable authentication-keyid <id>`, which marks a key as trusted and which the Security Hardening Guide's example sets (p. 67). It does not check that the key a server line names exists, and does not read the key's algorithm: a key with `authentication-mode md5` passes, though RFC 8573 deprecates authentication with MD5 (Message Digest 5) for NTP (Network Time Protocol). It does not read `undo` lines, so a server removed by `undo ntp-service unicast-server` still counts, and `undo ntp-service authentication enable` does not cancel the enable line. An `ntp-service ipv6 unicast-server` line is not read as a server.
+  ### How findings are reported
 
-  The key on each server line is SentriFlow's own requirement: the guide's example enables authentication and sets a trusted key, and shows no server line (p. 67). HUAWEI-SYS-002 judges whether a server is configured at all.
+  The rule reads flat `ntp-service` lines and lines under a bare `ntp-service` block, including inside interfaces. With no `ntp-service unicast-server` or `ntp-service unicast-peer` line, it passes.
+
+  - If either `ntp-service authentication enable` or an `ntp-service authentication-keyid <id> authentication-mode <mode> ...` line is missing, the rule reports one `warning` at the first NTP line, marked absent, and names what's missing.
+  - If both are present, the rule reports a `warning` at each server or peer line lacking `authentication-keyid <id>`.
+
+  ### Limits and documented guidance
+
+  - The rule skips `undo` lines. A removed server still counts, and `undo ntp-service authentication enable` leaves the enable line in effect for this check. The rule skips `ntp-service ipv6 unicast-server` when looking for servers.
+  - The rule leaves key lookups and algorithms unchecked, so `authentication-mode md5` passes even though RFC 8573 deprecates MD5 authentication for NTP.
+  - Huawei's Security Hardening Guide enables authentication and marks a key as trusted with `ntp-service reliable authentication-keyid <id>` in an example without a server line (p. 67). The rule's per-server key requirement comes from SentriFlow, and the trusted-key command is optional for this check.
+
+  HUAWEI-SYS-002 checks whether an NTP server is configured.
 why: |
   For networks with high security needs, the Security Hardening Guide advises turning on authentication for the Network Time Protocol (NTP), so that attackers cannot alter the time data in clock packets, and so that clients take their time only from switches that pass authentication. Its example enables authentication, sets a key in cipher text for HMAC-SHA256 authentication (HMAC: hash-based message authentication code), and marks the key as trusted. The guide lists this among its level-2 hardening policies, which it marks optional (p. 67).
 

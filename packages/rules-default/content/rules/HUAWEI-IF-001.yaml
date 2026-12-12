@@ -1,10 +1,18 @@
 title: "Physical interfaces with undo shutdown should have a description"
 checks: |
-  Reads each `interface` on Huawei VRP (Versatile Routing Platform) and takes it as physical unless its name contains Vlanif, LoopBack, NULL, Tunnel, Eth-Trunk, NVE or VBDIF, in any letter case, so a management port such as `MEth0/0/1` is judged too. A physical interface is judged only when it has a line that reads exactly `undo shutdown`. Without a line that starts with `description`, it gets a `warning` at its first line; the text of the description is not read. Access, trunk, hybrid and Layer 3 ports are judged alike. A `shutdown` line is not read, so a block that has both `shutdown` and `undo shutdown` is judged.
+  Reports a `warning` at the first line of each Huawei VRP physical interface with `undo shutdown` but no line starting with `description`. The rule leaves the description text unchecked.
 
-  A physical interface without an `undo shutdown` line passes with the message "Interface is shutdown, description optional." Neither Huawei's Security Hardening Guide for S series switches (Issue 24) nor Huawei's four V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) say whether a port starts out shut down, and Huawei's own configuration files show ports in use with no `undo shutdown` line: in an example of intra-VLAN (virtual LAN) communication, the trunk and access ports of all four switches (Ethernet Switching, pp. 233-234), and the access port in VLAN 10 of a basic switch configuration example (Basic Configuration, p. 185). The rule passes each of those ports without judging it.
+  ### Interfaces in scope
 
-  The Ethernet Switching guide documents an interface `description` only for a VLANIF (virtual LAN interface), in that interface's view (p. 215), and the interface settings page of the Web-based Configuration Guide has a Description field for a port (p. 164). Neither gives a reason to describe a port.
+  The rule checks access, trunk, hybrid and Layer 3 ports, including management ports such as `MEth0/0/1`. It excludes names containing Vlanif, LoopBack, NULL, Tunnel, Eth-Trunk, NVE or VBDIF in any letter case.
+
+  An interface qualifies with an exact `undo shutdown` line, even if the block also contains `shutdown`. Without `undo shutdown`, it passes with the message "Interface is shutdown, description optional."
+
+  ### Huawei examples
+
+  The reviewed Huawei S series Security Hardening Guide (Issue 24) and S5700 and S6700 V200R024C10 guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) leave the initial shutdown state unspecified. Huawei shows ports in use without `undo shutdown`, including the trunk and access ports of four switches in an intra-VLAN example (Ethernet Switching, pp. 233-234) and the VLAN 10 access port in a basic switch example (Basic Configuration, p. 185). The rule passes those ports.
+
+  The Ethernet Switching guide documents `description` in the VLANIF view (p. 215), and the Web-based Configuration Guide shows a port's Description field (p. 164). Both leave the reason to describe a port unstated.
 why: |
   The physical port name identifies local hardware. An operator-assigned label can also identify the circuit connected to it. RFC 2863 gives the example of recording a carrier’s circuit number on a WAN interface, information an operator can use when reporting a fault.
 sources:
