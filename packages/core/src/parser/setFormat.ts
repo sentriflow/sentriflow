@@ -28,6 +28,8 @@
  * always placed somewhere in the tree.
  */
 
+declare const __SF_SANITIZE_ONLY__: boolean;
+
 import type {
   VendorSchema,
   SetFormatHints,
@@ -436,7 +438,7 @@ class SetHierarchyBuilder {
           const last = lastChild(node);
           const text = values.length === 1 ? `${kw} ${values[0]}` : `${kw} [ ${values.join(' ')} ]`;
           const statement = this.#statement(text, false, last ?? node, []);
-          if (this.#vendor.id === 'juniper-junos') {
+          if ((typeof __SF_SANITIZE_ONLY__ === 'undefined' || !__SF_SANITIZE_ONLY__) && this.#vendor.id === 'juniper-junos') {
             statement.memberLines = Array.from(node.children.values(), (entry) => entry.lineIndex);
           }
           return [statement];
@@ -549,7 +551,7 @@ class SetHierarchyBuilder {
     children: SetFormatStatement[]
   ): SetFormatStatement {
     const statement: SetFormatStatement = { text, block, lineIndex: node.lineIndex, children };
-    if (this.#vendor.id === 'juniper-junos' && node.emptied && !node.explicit) statement.emptiedValue = true;
+    if ((typeof __SF_SANITIZE_ONLY__ === 'undefined' || !__SF_SANITIZE_ONLY__) && this.#vendor.id === 'juniper-junos' && node.emptied && !node.explicit) statement.emptiedValue = true;
     return statement;
   }
 

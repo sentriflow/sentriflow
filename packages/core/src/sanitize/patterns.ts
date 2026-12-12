@@ -99,14 +99,36 @@ export const claimUrlCredentials = (claims: LineClaims): void => {
   }
 };
 
-/** The query string of a URL (`?token=...`), to the end of the word. */
-const scanUrlQueries = (claims: LineClaims): void => {
+/** Provider-defined webhook credentials and URL query strings. */
+const scanUrlTokens = (claims: LineClaims): void => {
   const text = claims.text;
   let at = text.indexOf('://');
   while (at >= 0) {
     const from = at + 3;
     let end = from;
     while (end < text.length && !isUrlEnd(text, end)) end++;
+    // These providers document a credential at a particular HTTPS path position.
+    // A long segment of another URL may instead be a commit ID or an artifact name.
+    if (at >= 5 && text.slice(at - 5, at).toLowerCase() === 'https' &&
+        (at === 5 || !/[a-z0-9+.-]/i.test(text[at - 6] ?? ''))) {
+      const url = text.slice(from, end);
+      const authority = /^(hooks\.slack\.com|discord\.com|(?:sfhost-\d+\.)?d\d+\.example\.net)(?::443)?(?=\/)/i.exec(url);
+      if (authority) {
+        const path = url.slice(authority[0].length);
+        const host = authority[1]?.toLowerCase();
+        const mapped = host?.endsWith('.example.net') === true;
+        const match = host === 'discord.com' || (mapped && path.startsWith('/api/'))
+          ? /^\/api\/(?:v\d+\/)?webhooks\/\d+\/([A-Za-z0-9._~-]+)(?=[/?#]|[;,)]+$|$)/.exec(path)
+          : /^\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/([A-Za-z0-9_-]+)(?=[?#]|[;,)]+$|$)/.exec(path);
+        const credential = match?.[1];
+        if (match && credential) {
+          const stop = from + authority[0].length + match[0].length;
+          // After host anonymisation only protect an existing placeholder on replay.
+          if (isOwnPlaceholder(credential) || hasMarker(credential)) claims.protect(stop - credential.length, stop);
+          else if (!mapped) claims.add(stop - credential.length, stop, 'token', 'plain');
+        }
+      }
+    }
     const query = text.indexOf('?', Math.max(from, text.lastIndexOf('@', end - 1)));
     if (query >= 0 && query < end) {
       let queryEnd = end;
@@ -390,7 +412,7 @@ const scanTokens = (claims: LineClaims, context: ScanContext): void => {
 /** Claims what D3 rules 5 to 7 find in the parts of the line no earlier rule holds. */
 export const scanPatterns = (claims: LineClaims, context: ScanContext): void => {
   claimUrlCredentials(claims);
-  scanUrlQueries(claims);
+  scanUrlTokens(claims);
   scanEmails(claims);
   scanMacs(claims, context.macSixSix);
   scanIpv6(claims);

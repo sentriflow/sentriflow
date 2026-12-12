@@ -44,6 +44,8 @@ import {
 } from './lineClass';
 import { ConfigDocument, rememberXmlPasswordBodySource, type XmlPasswordBodyRange } from '../engine/document';
 
+declare const __SF_SANITIZE_ONLY__: boolean;
+
 /**
  * Options for the SchemaAwareParser.
  */
@@ -596,8 +598,11 @@ export class SchemaAwareParser {
       isSection ? 'section' : 'command',
       blockStarterDepth >= 0 ? blockStarterDepth : depth
     );
-    if (statement.memberLines) rememberJunosMembers(node, statement.memberLines, lines, this.options.startLine);
-    if (statement.emptiedValue) rememberEmptyJunosValue(node);
+    // The standalone sanitiser reads physical statements but never resolves groups.
+    if (typeof __SF_SANITIZE_ONLY__ === 'undefined' || !__SF_SANITIZE_ONLY__) {
+      if (statement.memberLines) rememberJunosMembers(node, statement.memberLines, lines, this.options.startLine);
+      if (statement.emptiedValue) rememberEmptyJunosValue(node);
+    }
     const lastIndex =
       statement.lastLineIndex ?? (source === 'set' && text.includes('\n') ? this.setValueEnds.get(statement.lineIndex) : undefined);
     if (lastIndex !== undefined && lastIndex > statement.lineIndex) node.lastLine = this.options.startLine + lastIndex;

@@ -11,10 +11,14 @@ export const TOKEN_MIN_ENTROPY = 3.5;
 const HEX_MIN_LENGTH = 32;
 /**
  * A `-` or `_` joins the words of a name (`MLAG_PEER_DC9-LEAF8A_Po5`, `RoutesOutExt-default-DCX1`).
- * A token with one of them per this many characters, or more, is such a name: random base64 has
+ * A token with one of them per this many characters, or more, often names a device or policy: random base64 has
  * none, and base64url one per 32 characters on average.
  */
-const NAME_SEPARATOR_SPAN = 14;
+const DENSE_SEPARATOR_SPAN = 14;
+/** At one separator per seven characters, even long interface names can exceed 4.75 bits. */
+const NAME_SEPARATOR_SPAN = 7;
+/** Require stronger evidence of randomness for strings shaped like compound names. */
+const DENSE_TOKEN_MIN_ENTROPY = 4.75;
 
 /** `+`, `/`, `=`, `_`, `-`: the rest of the base64 and base64url alphabets. */
 const isTokenPunct = (c: number): boolean => c === 43 || c === 47 || c === 61 || c === 95 || c === 45;
@@ -36,10 +40,9 @@ const entropy = (s: string): number => {
  * an upper-case and a lower-case letter and an entropy of at least TOKEN_MIN_ENTROPY, or for a token
  * of at least 32 hex digits.
  *
- * Two shapes are names, not tokens, however long (the corpus run of Task 5: 650 distinct interface,
- * policy and description names passed the test above, and 22 real keys): a word followed only by
- * numbers (`TenGigabitEthernet1/1/21`, `TP-self-signed-4471120993`), and words joined by `-` or `_`
- * (see NAME_SEPARATOR_SPAN). Neither test applies to a run of hex digits.
+ * Words followed only by numbers are treated as names (`TenGigabitEthernet1/1/21`).
+ * Strings with frequent hyphens or underscores need at least 4.75 bits per
+ * character. The hexadecimal rule takes precedence over both shape checks.
  */
 export const isUnknownSecretToken = (token: string): boolean => {
   if (token.length < TOKEN_MIN_LENGTH) return false;
@@ -64,5 +67,6 @@ export const isUnknownSecretToken = (token: string): boolean => {
   if (allHex && token.length >= HEX_MIN_LENGTH) return true;
   if (!digit || !upper || !lower || !letterAfterDigit) return false;
   if (separators * NAME_SEPARATOR_SPAN >= token.length) return false;
-  return entropy(token) >= TOKEN_MIN_ENTROPY;
+  const dense = separators * DENSE_SEPARATOR_SPAN >= token.length;
+  return entropy(token) >= (dense ? DENSE_TOKEN_MIN_ENTROPY : TOKEN_MIN_ENTROPY);
 };

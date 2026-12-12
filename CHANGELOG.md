@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Improve configuration sanitising for webhook credentials and dense token formats, and preserve element and attribute names in recognised PAN-OS XML.
 - CUM-BGP-005 compares plain and dotted AS numbers by value when checking eBGP multipath settings.
 - CUM-DATA-001 now reports an uncovered access port when its only storm-control rate contains a malformed number such as `12junk`.
 - VyOS BGP checks now read legacy AS-numbered processes and current per-VRF settings. OSPF recognises interface area assignments, and VRRP groups with preemption disabled no longer need a delay.
