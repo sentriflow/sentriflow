@@ -1,12 +1,29 @@
 title: "Layer 3 interfaces must not send ICMP redirects (NX-OS)"
 checks: |
-  Reads each `interface` of a Cisco NX-OS configuration that is enabled and has an `ip address` line, whatever its value (`ip address dhcp` included); an interface with only an IPv6 address is not judged, and neither is an `ip unnumbered` interface, although the Interfaces Configuration Guide's procedure for IP unnumbered on secondary virtual local area network (VLAN) interfaces asks for `no ip redirects` on every unnumbered primary and secondary Vlan interface. Enabled means that an interface whose name starts with `Ethernet` or `Vlan`, in any letter case, has `no shutdown` and no `shutdown` line, and that any other interface, such as a port-channel, a tunnel or an abbreviated `Eth1/1`, has no `shutdown` line. Three kinds of interface are left out: interfaces whose name starts with `loopback` (an abbreviated `lo1` is judged), interfaces whose name starts with `mgmt`, and interfaces with a positive `ip local-proxy-arp` line. A judged interface passes when the last of its `ip redirects` and `no ip redirects` lines is `no ip redirects`. Otherwise it gets a `warning`, at that last `ip redirects` line or, with neither line, at the `interface` line. The rule needs no whole configuration, so a pasted fragment is judged too.
+  The rule checks eligible IPv4 interfaces for `no ip redirects` on Cisco NX-OS. It also checks pasted fragments.
 
-  The Internet Control Message Protocol (ICMP) section of Cisco's NX-OS 10.6(x) Unicast Routing Configuration Guide notes that ICMP redirects are off on interfaces where local proxy ARP (Address Resolution Protocol) is on, which is why those interfaces are left out; NXOS-DATA-003 reports the `ip local-proxy-arp` line itself. Any positive `ip local-proxy-arp` line leaves the interface out, even one that a later `no ip local-proxy-arp` line removes, while NXOS-DATA-003 reads the last line, so neither rule reports such an interface. The same note says the N93-C64E-SG2-Q switch does not support ICMP redirects, and that they must be disabled there if they are on; the rule does not know the switch model.
+  ### Which interfaces are checked
 
-  Management interfaces are left out although the 10.6(3) command reference lists `ip redirects` in the management interface's configuration mode as well, so `interface mgmt0` with `ip redirects` is not judged. The Interfaces Configuration Guide's vPC Peer-Gateways section says enabling `peer-gateway` makes NX-OS turn off IP redirects on the Vlan interfaces mapped over a virtual port channel (vPC) VLAN, while its Configure a vPC Peer-Gateway procedure says to disable IP redirects on all of the domain's Vlan interfaces. The rule does not read `peer-gateway`, so such a Vlan interface without `no ip redirects` is reported; this page takes no side. The finding says the interface sends ICMP redirects. That rests on the NX-OS Hardening Guide's statement that NX-OS sends them by default: the command reference lists `ip redirects | no ip redirects` with no default, and no cited 10.6(x) configuration guide gives one; the Unicast Routing Configuration Guide's ICMP section says only that ICMP is enabled by default.
+  - An eligible interface has an `ip address` line with a value, including `ip address dhcp`. IPv6-only and `ip unnumbered` interfaces fall outside the check. Cisco's Interfaces Configuration Guide calls for `no ip redirects` on unnumbered primary and secondary Vlan interfaces in its procedure for IP unnumbered on secondary VLAN interfaces.
+  - Names starting with `Ethernet` or `Vlan` require `no shutdown` and no `shutdown` line, regardless of case. Other names, including port-channels, tunnels and an abbreviation such as `Eth1/1`, require only that `shutdown` be absent.
+  - The rule skips names starting with `loopback` or `mgmt`. An abbreviated `lo1` is eligible. `interface mgmt0` is skipped even with `ip redirects`, a command the 10.6(3) command reference lists for management interfaces.
+  - Any positive `ip local-proxy-arp` line excludes the interface, even if followed by `no ip local-proxy-arp`.
+
+  ### How the configuration is evaluated
+
+  The last `ip redirects` or `no ip redirects` line wins. `no ip redirects` passes. A final `ip redirects` receives a `warning` at that line. An eligible interface with neither line receives the warning at the `interface` line.
+
+  ### Cisco platform and feature notes
+
+  - Cisco's NX-OS 10.6(x) Unicast Routing Configuration Guide says ICMP redirects are off when local proxy ARP is on (Internet Control Message Protocol). NXOS-DATA-003 checks the last proxy ARP setting. With a positive line followed by `no ip local-proxy-arp`, the redirects rule skips the interface and the proxy ARP rule also produces no warning.
+  - The same guide says the N93-C64E-SG2-Q does not support ICMP redirects and to disable them if they are on. The rule applies regardless of the switch model.
+  - The Interfaces Configuration Guide says `peer-gateway` turns off IP redirects on Vlan interfaces mapped over a virtual port channel (vPC) VLAN (vPC Peer-Gateways). The Configure a vPC Peer-Gateway procedure also calls for disabling them on every Vlan interface in the domain. The rule does not read `peer-gateway`, so an eligible Vlan interface without `no ip redirects` still gets a warning.
+
+  ### Where the default comes from
+
+  The warning says the interface sends ICMP redirects, based on the NX-OS Hardening Guide's stated default. The command reference gives `ip redirects | no ip redirects` without specifying a default. The cited 10.6(x) configuration guides also give no default for redirects. The Unicast Routing Configuration Guide's ICMP section lists ICMP itself as enabled by default.
 why: |
-  The NX-OS Hardening Guide says NX-OS by default sends an Internet Control Message Protocol (ICMP) redirect when it has to route a packet back out of the interface it came in on, to tell the sender about a better path. It warns that an attacker might, in some cases, get the switch to send many of these messages and so drive up its central processing unit (CPU) load. For that reason it recommends turning redirects off, using the interface command `no ip redirects`.
+  The NX-OS Hardening Guide says an Internet Control Message Protocol (ICMP) redirect tells the sender about a better path when the switch routes a packet back out of its incoming interface. Generating many redirects can raise switch CPU load. The guide recommends disabling them with `no ip redirects`.
 sources:
   - title: "Cisco NX-OS Software Hardening Guide: Disabling ICMP Redirect Messages"
     url: https://sec.cloudapps.cisco.com/security/center/resources/securing_nx_os.html

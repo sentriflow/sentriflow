@@ -1,10 +1,31 @@
 title: "IS-IS processes not limited to Level-1 should have domain authentication"
 checks: |
-  Reads each `isis <process>` line on Huawei VRP (Versatile Routing Platform) and the lines directly below it. A process with `is-level level-1` passes without a check, as running at Level-1 only. Any other process is judged, including one with no `is-level` line, which the rule takes to run both levels. Its last `domain-authentication-mode` line decides, and an `undo domain-authentication-mode` line clears the lines before it. With no such line, or with one that names no mode, the `isis` line gets a `warning`, and `simple` gets a `warning` with a plain-text message. Any other mode passes, such as `md5`, `hmac-sha256` or `keychain`, unless the line also has the word `all-send-only`, which gets a `warning` because received LSPs (link state PDUs, protocol data units) and SNPs (sequence number PDUs) are then not checked. A line with `snp-packet send-only` or `snp-packet authentication-avoid` passes, with a passing message that says received SNPs are not checked and names that option, as `"****"` when the key is written in the `%^%#...%^%#` cipher-text form. A bare `isis` line, with no process number, gets no result; Huawei's Security Hardening Guide types it that way and then works in process 1 (p. 58). Interface lines such as `isis authentication-mode` are not read.
+  Checks `domain-authentication-mode` on numbered Huawei VRP IS-IS processes that run at Level 2.
 
-  The rule passes `md5`, and its message for a missing mode asks for MD5 (Message Digest 5), as does its fix text, `domain-authentication-mode md5 cipher <key>`; the plain-text message offers MD5, HMAC-SHA256 (Hash-based Message Authentication Code with SHA-256) or a keychain. For IS-IS (Intermediate System to Intermediate System), the guide recommends HMAC-SHA256 and sees possible security risks in simple and MD5 authentication (p. 58). When the key is written in the `%^%#...%^%#` cipher-text form, as in the example, the message for `all-send-only` shows that word as `"****"`, both where it names the option and where it says to remove it, although the word is not a secret. With a key in plain text, even after `cipher` as in the guide's own command (p. 58), or on a `keychain` line, the word is shown.
+  ### Processes in scope
 
-  The guide shows `domain-authentication-mode hmac-sha256 key-id 33 cipher <password>` in the IS-IS view (p. 58). The `md5`, `simple` and `keychain` keywords, `all-send-only`, `snp-packet` and `is-level` appear in no IS-IS command in the Security Hardening Guide or in Huawei's V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide). The Security Hardening Guide's commands use `keychain` for BGP (Border Gateway Protocol) peers, for example, and `md5` for VRRP (Virtual Router Redundancy Protocol), on pp. 53 and 69. None of those guides says which level domain authentication protects, or which level a process runs when `is-level` is not set. The rule treats domain authentication as the Level-2 setting.
+  The rule reads `isis <process>` and its direct child lines. A process with `is-level level-1` passes without checking authentication. The rule checks all other processes and treats a missing `is-level` as running at both levels.
+
+  A bare `isis` line gets no result, even though Huawei's Security Hardening Guide enters process 1 that way (p. 58). Interface commands such as `isis authentication-mode` are outside the check.
+
+  ### Authentication findings
+
+  The last `domain-authentication-mode` line that names a mode controls the result. An `undo domain-authentication-mode` clears any earlier setting. Findings attach to the `isis` process line.
+
+  - A missing mode or `null` gets a warning to enable MD5. The rule's fix text gives `domain-authentication-mode md5 cipher <key>`.
+  - `simple` gets a plain-text authentication warning. Its message offers MD5, HMAC-SHA256 or a keychain.
+  - Other modes, including `md5`, `hmac-sha256` and `keychain`, pass unless the line contains `all-send-only`. That option triggers a warning because received link-state PDUs (LSPs) and sequence number PDUs (SNPs) go unchecked.
+  - `snp-packet send-only` and `snp-packet authentication-avoid` still pass. The pass message names the option and says received SNPs go unchecked.
+
+  ### How messages show packet options
+
+  With a `%^%#...%^%#` ciphertext key, the `all-send-only` warning displays the option as `"****"` both when it names the option and when it asks to remove it. The SNP pass message also masks its option. The warning displays `all-send-only` when the key is written in plain text, including after `cipher` as in Huawei's example, or when the mode is `keychain`.
+
+  ### Huawei guide examples and limits
+
+  Huawei's Security Hardening Guide recommends HMAC-SHA256 for IS-IS, flags possible risks with simple and MD5 authentication, and gives `domain-authentication-mode hmac-sha256 key-id 33 cipher <password>` in the IS-IS view (p. 58).
+
+  The Security Hardening Guide and the S5700 and S6700 V200R024C10 Basic Configuration, Ethernet Switching, IP Service and Web-based Configuration guides give no IS-IS command examples that use `md5`, `simple`, `keychain`, `all-send-only`, `snp-packet` or `is-level`. The hardening guide does use `keychain` for BGP peers (p. 53) and `md5` for VRRP (p. 69). The guides leave the level protected by domain authentication and the default without `is-level` unspecified. The rule treats domain authentication as the Level 2 setting.
 why: |
   Huawei's Security Hardening Guide warns of forged IS-IS (Intermediate System to Intermediate System) packets sent to the switch, built from valid hello or link state packets that an attacker captured on the network (Security Hardening Guide, p. 57). With IS-IS authentication, a switch drops packets from another switch whose password does not match its own. Area and domain authentication put the password into the IS-IS packets themselves, so the switch accepts only packets that authenticate. Of the three methods the guide offers, simple, MD5 (Message Digest 5) and HMAC-SHA256 (Hash-based Message Authentication Code with SHA-256), it recommends HMAC-SHA256 and sees possible security risks in the other two (p. 58). IS-IS authentication is one of the guide's optional level-2 policies.
 sources:

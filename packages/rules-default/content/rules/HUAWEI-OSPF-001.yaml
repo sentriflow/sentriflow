@@ -1,8 +1,22 @@
 title: "The ospf process line should name a router-id"
 checks: |
-  Reads each OSPF (Open Shortest Path First) process line on Huawei VRP (Versatile Routing Platform): `ospf` alone, or `ospf` followed by a process number, such as `ospf 1` or `ospf 2 vpn-instance V1`. When the line itself does not contain `router-id`, it gets a `warning` asking for a stable router ID. Lines below the process line are not read, and nor are OSPF version 3 processes (`ospfv3`) or interface lines such as `ospf enable`. Huawei's V200R024C10 IP Service guide for the S5700 and S6700 types `ospf router-id <address>` and shows it saved as `ospf 1 router-id <address>` (pp. 523-526); the typed form, with no process number, gets no result.
+  Warns when a Huawei VRP OSPF process line lacks an explicit `router-id`. The warning asks for a stable router ID.
 
-  The rule does not read the global `router id` line. In Huawei's example of VLANIF (virtual LAN interface) communication across an OSPF network, the two switches that run OSPF, Switch_1 and Switch_2, type `router id` and then a bare `ospf` under the step comment "# Configure basic OSPF functions." (Huawei's V200R024C10 Ethernet Switching guide for the S5700 and S6700, pp. 232-233), and their configuration files have the global `router id` line and an `ospf 1` line without `router-id` (pp. 233-234); the rule reports each `ospf 1` line. Another example sets no router ID at all (pp. 236-237), and the rule reports it too. In a third example, where the global line and a loopback interface both carry 1.1.1.1, `display ospf peer` shows the OSPF process running with router ID 1.1.1.1 (p. 324). Huawei's V200R024C10 Basic Configuration, Ethernet Switching and IP Service guides for the S5700 and S6700 have no chapter on OSPF, and the OSPF page of Huawei's V200R024C10 Web-based Configuration Guide for the S5700 and S6700 only names a Router ID field, with no default (pp. 239-241). None of those guides, nor Huawei's Security Hardening Guide for S series switches (Issue 24), says what the global `router id` line does, or how VRP picks the router ID when no line sets it.
+  ### Process lines in scope
+
+  The rule reads bare `ospf` and numbered process lines such as `ospf 1` or `ospf 2 vpn-instance V1`. It looks for `router-id` on the process line itself. It skips child lines, OSPFv3 (`ospfv3`), and interface commands such as `ospf enable`.
+
+  The S5700 and S6700 V200R024C10 IP Service guide shows `ospf router-id <address>` entered and `ospf 1 router-id <address>` saved (pp. 523–526). The entered form gets no result because the rule expects a process number when arguments follow `ospf`.
+
+  ### Global router ID and Huawei examples
+
+  The rule ignores the global `router id` setting. Huawei's V200R024C10 Ethernet Switching guide for the S5700 and S6700 illustrates the distinction.
+
+  - In the VLANIF example on pp. 232–234, Switch_1 and Switch_2 each configure a global `router id` and enter bare `ospf`. The saved process lines are `ospf 1` without `router-id`, so the rule reports both.
+  - The example on pp. 236–237 sets no router ID. The rule reports it too.
+  - In the example on p. 324, the global line and a loopback interface both use `1.1.1.1`. The `display ospf peer` output shows the process running with that ID.
+
+  The V200R024C10 Basic Configuration, Ethernet Switching and IP Service guides have no OSPF chapter. The Web-based Configuration Guide names a Router ID field without a default (pp. 239–241). Those guides and the S Series Security Hardening Guide (Issue 24) leave the effect of the global setting and the choice of router ID without a configured value unspecified.
 why: |
   OSPF identifies each participating router by its router ID. Huawei recommends assigning this value explicitly for stability. When planning a change, check the intended ID against the other routers in the domain.
 sources:
