@@ -73,6 +73,14 @@ benchmarks:
         title: "CIS Arista EOS benchmark v1.0.0 L1"
         url: "https://www.tenable.com/audits/CIS_Arista_EOS_benchmark_v1.0.0_L1"
     vendors: [arista-eos]
+  - id: cis-juniper-os
+    name: "CIS Juniper OS Benchmark"
+    version: "v2.1.0"
+    listings:
+      - level: 1
+        title: "CIS Juniper OS Benchmark v2.1.0 L1"
+        url: "https://www.tenable.com/audits/CIS_Juniper_OS_v2.1.0_L1"
+    vendors: [juniper-junos]
 controls:
   - benchmark: cis-cisco-ios-xe-17
     id: "1.2.2"
@@ -242,3 +250,73 @@ controls:
       - id: ARISTA-MGMT-011
         note: "Checks for an explicit VRF assignment on each configured Management interface. A shared VRF also counts as an assignment."
         checked: { against: "https://www.tenable.com/audits/CIS_Arista_EOS_benchmark_v1.0.0_L1", date: "2026-12-04" }
+  - benchmark: cis-juniper-os
+    id: "6.5.4"
+    title: "Ensure TCP SYN/FIN is Set to Drop"
+    rules:
+      - id: JUN-DATA-003
+        note: "Ignoring ICMP source-quench and dropping TCP packets with both SYN and FIN set removes two old attack and scanning vectors."
+        checked: { against: "https://www.tenable.com/audits/CIS_Juniper_OS_v2.1.0_L1", date: "2026-12-04" }
+  - benchmark: cis-juniper-os
+    id: "6.6.8"
+    title: "Ensure login message is set"
+    rules:
+      - id: JSON-JUNOS-003
+        note: "A login message shows a warning to anyone who connects to the device."
+        checked: { against: "https://www.tenable.com/audits/CIS_Juniper_OS_v2.1.0_L1", date: "2026-12-04" }
+  - benchmark: cis-juniper-os
+    id: "6.10.1.1"
+    title: "Ensure SSH Service is Configured if Remote CLI is Required"
+    rules:
+      - id: JUN-SYS-002
+        note: "The SSH service gives an encrypted channel for remote command-line access."
+        checked: { against: "https://www.tenable.com/audits/CIS_Juniper_OS_v2.1.0_L1", date: "2026-12-04" }
+  - benchmark: cis-juniper-os
+    id: "6.10.1.2"
+    title: "Ensure SSH is Restricted to Version 2"
+    rules:
+      - id: JSON-JUNOS-001
+        note: "Restricting SSH to version 2 removes the weaknesses of the version 1 protocol."
+        checked: { against: "https://www.tenable.com/audits/CIS_Juniper_OS_v2.1.0_L1", date: "2026-12-04" }
+  - benchmark: cis-juniper-os
+    id: "6.10.2.1"
+    title: "Ensure Web-Management is not Set to HTTP"
+    rules:
+      - id: JUN-MGMT-002
+        note: "Clear-text management services such as FTP, finger, xnm-clear-text and HTTP web management expose credentials and data on the wire."
+        checked: { against: "https://www.tenable.com/audits/CIS_Juniper_OS_v2.1.0_L1", date: "2026-12-04" }
+  - benchmark: cis-juniper-os
+    id: "6.10.3.1"
+    title: "Ensure XNM-Clear-Text Service is Not Set"
+    rules:
+      - id: JUN-MGMT-002
+        note: "Clear-text management services such as FTP, finger, xnm-clear-text and HTTP web management expose credentials and data on the wire."
+        checked: { against: "https://www.tenable.com/audits/CIS_Juniper_OS_v2.1.0_L1", date: "2026-12-04" }
+  - benchmark: cis-juniper-os
+    id: "6.10.6"
+    title: "Ensure Telnet is Not Set"
+    rules:
+      - id: JSON-JUNOS-002
+        note: "Turning off the Telnet service keeps remote logins on SSH rather than clear text."
+        checked: { against: "https://www.tenable.com/audits/CIS_Juniper_OS_v2.1.0_L1", date: "2026-12-04" }
+  - benchmark: cis-juniper-os
+    id: "6.10.8"
+    title: "Ensure FTP Service is Not Set"
+    rules:
+      - id: JUN-MGMT-002
+        note: "Clear-text management services such as FTP, finger, xnm-clear-text and HTTP web management expose credentials and data on the wire."
+        checked: { against: "https://www.tenable.com/audits/CIS_Juniper_OS_v2.1.0_L1", date: "2026-12-04" }
+  - benchmark: cis-juniper-os
+    id: "6.10.9"
+    title: "Ensure Finger Service is Not Set"
+    rules:
+      - id: JUN-MGMT-002
+        note: "Clear-text management services such as FTP, finger, xnm-clear-text and HTTP web management expose credentials and data on the wire."
+        checked: { against: "https://www.tenable.com/audits/CIS_Juniper_OS_v2.1.0_L1", date: "2026-12-04" }
+  - benchmark: cis-juniper-os
+    id: "6.11.5"
+    title: "Ensure Log-out-on-disconnect is Set for Console"
+    rules:
+      - id: JUN-MGMT-008
+        note: "Ending a console session when its cable is unplugged stops the next person at the port from taking it over, though Junos documents that this does not work on MX80 routers or on node-slicing guest network functions; a disabled auxiliary port accepts no logins. The rule reports both settings."
+        checked: { against: "https://www.tenable.com/audits/CIS_Juniper_OS_v2.1.0_L1", date: "2026-12-04" }

@@ -174,14 +174,14 @@ describe('mapping files in the repository', () => {
         expect(fgt?.note).toContain('FortiOS 7.2.4 removed the account');
     });
 
-    it('CIS Benchmarks: 24 mappings to 13 rules across seven benchmarks', () => {
+    it('CIS Benchmarks: 34 mappings to 20 rules across eight benchmarks', () => {
         const cis = frameworks.find((f) => f.slug === 'cis');
         const rules = cis?.controls.flatMap((c) => c.rules.map((m) => m.id)) ?? [];
-        expect(rules).toHaveLength(24);
-        expect(new Set(rules).size).toBe(13);
-        expect(cis?.benchmarks).toHaveLength(7);
+        expect(rules).toHaveLength(34);
+        expect(new Set(rules).size).toBe(20);
+        expect(cis?.benchmarks).toHaveLength(8);
         expect(new Set(cis?.benchmarks?.flatMap((b) => b.vendors))).toEqual(
-            new Set(['cisco-ios', 'cisco-nxos', 'paloalto-panos', 'fortinet-fortigate', 'arista-eos']),
+            new Set(['cisco-ios', 'cisco-nxos', 'paloalto-panos', 'fortinet-fortigate', 'arista-eos', 'juniper-junos']),
         );
     });
 
