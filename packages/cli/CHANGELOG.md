@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-12
+
+### Fixed
+
+- Junos scans evaluate active statements marked as protected, and `sanitize` masks credentials in protected statements.
+
 ## [0.23.0] - 2026-12-12
 
 ### Added

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-12
+
+### Fixed
+
+- Built-in checks evaluate active protected Junos statements through the updated parser.
+
 ## [0.23.0] - 2026-12-12
 
 ### Added
