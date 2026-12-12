@@ -1,14 +1,34 @@
 title: "eBGP neighbours should have TTL security"
 checks: |
-  Reads each `router bgp` section on Cisco IOS and NX-OS and judges every eBGP neighbour: a neighbour whose remote AS (its own, or from its peer-group or peer-session template) differs from its `local-as`, else from the `router bgp` AS. Neighbours in another member AS of a confederation, and neighbours whose session type cannot be worked out, count as eBGP. Each such neighbour without `neighbor ... ttl-security` (its own, its peer-group's or its template's) is a `warning`, one finding per neighbour.
+  The rule reads each `router bgp` section on Cisco IOS and NX-OS. It reports one `warning` for each eBGP neighbour without TTL security. CISCO-BGP-002 checks session authentication.
 
-  iBGP neighbours and neighbours with `ebgp-multihop` are not judged. Session authentication is checked by CISCO-BGP-002.
+  ### Which neighbours count as eBGP
 
-  On NX-OS a neighbour is a section (`neighbor <ip>` with its settings below it, also under a `vrf` section) and `ttl-security hops` counts from the section or from a `template peer`, `template peer-session` or `template peer-policy` it inherits by that kind and name (an `inherit peer-session T` does not reach `template peer T`); the finding names that form when the neighbour has lines below it, and the IOS form otherwise. These NX-OS readings need the text to be parsed as NX-OS: NX-OS is the chosen vendor, or no vendor is chosen and the linter detects NX-OS from a top-level line such as `feature ...`, `switchname ...` or an NX-OS `version` line. Otherwise the text is parsed as IOS, where an `address-family` line is not part of the neighbour above it, so an `inherit peer-policy` there is not read and a neighbour with only address families below it gets the IOS form. A neighbour with `remote-as internal` or `remote-as external`, which Cisco's NX-OS 10.6(x) BGP chapter offers for setting up iBGP and eBGP sessions without an AS number (Configure BGP Peers), has no AS number to compare, so it counts as eBGP: an `internal` neighbour without `ttl-security hops` gets the `warning`, and the finding calls it an eBGP peer. A `local-as` set for a whole `vrf` section, as in the chapter's Configure Local AS Support example, is not read. A prefix peer (`neighbor <prefix>`) is a neighbour like any other, and one with `remote-as route-map` is judged even with `ebgp-multihop`, because the chapter says the sessions of such a peer disregard the multihop time-to-live (TTL) (in its guidelines and limitations, and in Configure Dynamic AS Numbers for Prefix Peers). Any other neighbour with `ebgp-multihop` is not judged, also when it has `ttl-security hops` as well. The chapter's Configure TTL Security Hops section uses the setting on multihop sessions too, saying `ebgp-multihop` is not needed there and should be removed first; its guidelines say that since 9.3(5) NX-OS accepts both lines for one neighbour and gives `ttl-security hops` priority.
+  - The rule compares the neighbour's remote AS with its `local-as`, falling back to the AS on the `router bgp` line. It uses the remote AS configured on the neighbour or inherited from a peer-group or peer-session template. Different AS numbers count as eBGP.
+  - A neighbour in another member AS of a confederation also counts as eBGP. When the rule cannot determine the session type, it treats it as eBGP.
+  - The rule skips iBGP neighbours. It also skips neighbours with `ebgp-multihop`, with an exception for the NX-OS dynamic AS prefix peers described below.
+
+  ### Cisco IOS
+
+  `neighbor ... ttl-security` counts on the neighbour or when inherited from a peer-group or template.
+
+  ### Cisco NX-OS
+
+  - The rule reads `ttl-security hops` under a `neighbor <ip>` section, including neighbours in a `vrf`. It also checks any `template peer`, `template peer-session` or `template peer-policy` the neighbour inherits by matching kind and name. For example, `inherit peer-session T` requires `template peer-session T`.
+  - The warning gives the NX-OS command form when the neighbour has settings below its `neighbor` line. Otherwise it gives the IOS form.
+  - `remote-as internal` and `remote-as external` provide no AS number to compare (Configure BGP Peers). The rule treats both as eBGP, so it labels an `internal` neighbour without `ttl-security hops` as an eBGP peer in the warning.
+  - A `local-as` on the neighbour counts. The rule falls back to the `router bgp` AS even when the enclosing `vrf` has `local-as` (Configure Local AS Support).
+  - The rule checks `neighbor <prefix>` like any other neighbour, with one exception. On a prefix peer with `remote-as route-map`, it checks for TTL security even when `ebgp-multihop` is present because NX-OS disregards the multihop TTL on those sessions (Guidelines and limitations for basic and advanced BGP and Configure Dynamic AS Numbers for Prefix Peers).
+  - Other neighbours with `ebgp-multihop` are skipped even when `ttl-security hops` is also present. Cisco's NX-OS 10.6(x) guide says to remove `ebgp-multihop` before configuring TTL security on multihop sessions (Configure TTL Security Hops). Its guidelines say NX-OS has accepted both commands on one neighbour since 9.3(5), with `ttl-security hops` taking precedence.
+
+  ### Vendor selection
+
+  Choose Cisco NX-OS explicitly. With no vendor selected, the linter can detect NX-OS from a top-level marker such as `feature ...`, `switchname ...` or an NX-OS `version` line. If the configuration is parsed as IOS, the parser treats the address family as separate from the neighbour above it and misses `inherit peer-policy` there. A neighbour with only address families below its line gets the IOS wording.
+
 why: |
-  The Generalized TTL Security Mechanism (GTSM, RFC 5082), also called TTL security, has BGP routers send their packets with a TTL of 255 and check the TTL of what they receive. A packet with TTL 255 cannot come from a host that is not directly connected, so this stops spoofing attacks from third parties outside the shared link. RFC 7454 (BCP 194) says operators should use TTL security on BGP sessions between directly connected routers.
+  The Generalized TTL Security Mechanism (GTSM, RFC 5082) sends BGP packets with a TTL of 255 and checks the TTL of received packets. A received TTL of 255 indicates a directly connected sender. This protects the session from spoofed packets sent from outside the shared link. RFC 7454 (BCP 194) recommends TTL security on BGP sessions between directly connected routers.
 
-  TTL security must be set on each of the two routers in the session. On IOS it is `neighbor <ip> ttl-security hops <hop-count>`.
+  Configure TTL security at both ends of the session. On IOS, use `neighbor <ip> ttl-security hops <hop-count>`.
 sources:
   - title: "RFC 7454: BGP Operations and Security (BCP 194), section 5.2"
     url: https://www.rfc-editor.org/rfc/rfc7454#section-5.2

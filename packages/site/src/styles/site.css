@@ -352,10 +352,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .rule-head .lede { margin-top: var(--s4); max-width: 46rem; }
 .rule-grid { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "facts" "body" "rail"; gap: var(--s6); padding-bottom: var(--s8); }
 .rule-grid > .facts { grid-area: facts; } .rule-body { grid-area: body; } .rail { grid-area: rail; }
-@media (min-width: 62rem) { .rule-grid { grid-template-columns: minmax(0, 1fr) 17rem; grid-template-areas: "body facts" "body rail"; grid-template-rows: auto 1fr; gap: var(--s5) var(--s7); align-items: start; } }
+@media (min-width: 62rem) { .rule-grid { grid-template-columns: minmax(0, 53rem) 17rem; grid-template-areas: "body facts" "body rail"; grid-template-rows: auto 1fr; gap: var(--s5) clamp(var(--s5), 3vw, var(--s7)); align-items: start; } }
 .jump { margin-top: var(--s4); font-size: 0.9375rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); }
 .jump a { padding-block: var(--s1); }
-.rule-body { min-width: 0; max-width: 48rem; }
+.rule-body { min-width: 0; }
 .rule-body > section { padding-block: var(--s5); border-top: 1px solid var(--border-soft); }
 .rule-body > section:first-child { border-top: 0; padding-top: 0; }
 .rule-body h2 { font-size: 1.375rem; margin-bottom: var(--s3); }
@@ -363,6 +363,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .rule-body p + p, .rule-body p + ul, .rule-body ul + p { margin-top: var(--s3); }
 .rule-body ul:not([class]) { padding-left: 1.25rem; }
 .rule-body li + li { margin-top: var(--s1); }
+.rule-checks > :is(p, ul) { max-inline-size: 72ch; line-height: 1.7; overflow-wrap: anywhere; }
+.rule-checks > h3 { font-size: 1.125rem; margin-top: var(--s5); }
+.rule-checks > ul li + li { margin-top: var(--s2); }
 .rule-body .file, .rule-body .panel, .rule-body .term { margin-top: var(--s4); }
 .rule-body .file + .panel { margin-top: var(--s2); }
 .rule-body .file + p, .rule-body .panel + p { margin-top: var(--s4); }

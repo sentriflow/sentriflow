@@ -73,7 +73,7 @@ let leader = '#';
 let jump: Array<{ href: string; label: string }> = [];
 if (rule) {
   heading = ruleHeading(rule);
-  lede = rule.description ?? (rule.title ? asSentence(rule.title) : undefined);
+  lede = rule.description === asSentence(heading) ? undefined : rule.description;
   const titlePlatforms = platformsPhrase(rule, vendors, 'shortName').replace(/^all platforms$/, 'All platforms');
   title = `${rule.id}: ${heading} (${titlePlatforms}) | SentriFlow`;
   description = ruleDescription(rule, vendors);
@@ -88,9 +88,10 @@ if (rule) {
     { href: '#suppress', label: 'how to suppress it' },
     ...(rule.sameCheck.length > 0 || rule.sameCategory.length > 0 ? [{ href: '#related', label: 'related rules' }] : []),
   ];
+  const checksLink = rule.checks ? [{ href: '#what', label: 'what it checks' }] : [];
   jump = rule.indexable
-    ? [...(rule.examples ? [{ href: '#fail', label: 'failing example' }] : []), { href: '#fix', label: 'how to fix it' }, ...tail]
-    : [{ href: '#fix', label: 'how to fix it' }, ...(rule.messages.length > 0 ? [{ href: '#reports', label: 'what it reports' }] : []), ...tail];
+    ? [...checksLink, ...(rule.examples ? [{ href: '#fail', label: 'failing example' }] : []), { href: '#fix', label: 'how to fix it' }, ...tail]
+    : [{ href: '#fix', label: 'how to fix it' }, ...(rule.messages.length > 0 ? [{ href: '#reports', label: 'what it reports' }] : []), ...checksLink, ...tail];
 } else if (removed) {
   heading = removed.title;
   const where = removed.vendor === 'common' ? 'all platforms' : (vendors.find((v) => v.id === removed.vendor)?.name ?? removed.vendor);

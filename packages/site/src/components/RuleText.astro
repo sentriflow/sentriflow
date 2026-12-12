@@ -5,7 +5,7 @@
  * A section without data is left out. The page picks the order: a finished
  * page reads checks, why, examples, fix; an unfinished one leads with the fix.
  */
-import { linkRuleIds, renderMessage, renderParagraphs, renderRemediation } from '../lib/text';
+import { linkRuleIds, renderMessage, renderParagraphs, renderRemediation, renderRuleChecks } from '../lib/text';
 import type { SiteRule } from '../lib/types';
 
 interface Props {
@@ -17,9 +17,9 @@ const { rule, part, activeIds } = Astro.props;
 const checked = rule.checked;
 ---
 {part === 'checks' && rule.checks && (
-  <section aria-labelledby="what">
+  <section class="rule-checks" aria-labelledby="what">
     <h2 id="what">What it checks</h2>
-    <Fragment set:html={linkRuleIds(renderParagraphs(rule.checks), activeIds, rule.id)} />
+    <Fragment set:html={linkRuleIds(renderRuleChecks(rule.checks), activeIds, rule.id)} />
   </section>
 )}
 {part === 'why' && rule.why && (

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  asSentence, crumbsForPrerelease, crumbsForRemoved, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation,
+  asSentence, crumbsForPrerelease, crumbsForRemoved, crumbsForRule, linkRuleIds, platformLabel, platformsPhrase, renderMessage, renderParagraphs, renderRemediation, renderRuleChecks,
   FRAMEWORK_BANNED, RELATED_CONTROLS_INTRO, frameworkDisclaimer, frameworkRefLabel, relatedControls, relatedControlsDisclaimer,
   FRAMEWORKS_INDEX_DESCRIPTION, FRAMEWORKS_INDEX_TITLE, frameworkChecks, frameworkColumn, frameworkDescription, frameworkGroups, frameworkHeading, frameworkLabel,
   frameworkSummary, frameworkTitleNote, frameworkControlLevel, frameworksDisclaimer, howMappingsWereChosen, frameworkNotSettings, frameworkRowsHeading,
@@ -59,6 +59,19 @@ describe('renderParagraphs', () => {
   test('blank lines split, extra blank lines and edges are ignored', () => {
     expect(renderParagraphs('\n\nA\n\n\n\nB\n')).toBe('<p>A</p><p>B</p>');
     expect(renderParagraphs('')).toBe('');
+  });
+});
+
+describe('renderRuleChecks', () => {
+  test('renders structured checks and escapes markup inside each block', () => {
+    expect(renderRuleChecks('Checks <mode>.\n\n### Cisco IOS & NX-OS\n\n- Use `limit <count>`.\n- Read <tag>.')).toBe(
+      '<p>Checks &lt;mode&gt;.</p><h3>Cisco IOS &amp; NX-OS</h3><ul><li>Use <code>limit &lt;count&gt;</code>.</li><li>Read &lt;tag&gt;.</li></ul>',
+    );
+  });
+
+  test('keeps legacy prose and mixed blocks intact', () => {
+    const text = 'First `command`.\n\nParagraph with a dash\n- still one paragraph.';
+    expect(renderRuleChecks(text)).toBe(renderParagraphs(text));
   });
 });
 

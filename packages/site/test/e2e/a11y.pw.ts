@@ -30,6 +30,18 @@ for (const scheme of SCHEMES) {
       expect(await violations(page)).toEqual([]);
     });
 
+    test('structured rule checks fit mobile and can be reached from the page links', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto('/rules/CISCO-BGP-004/');
+      const jump = page.getByRole('navigation', { name: 'On this page' });
+      await jump.getByRole('link', { name: 'what it checks' }).press('Enter');
+      await expect(page).toHaveURL(/#what$/);
+      const checks = page.getByRole('region', { name: 'What it checks' });
+      await expect(checks.getByRole('heading', { level: 3 }).first()).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      expect(await violations(page)).toEqual([]);
+    });
+
     test('community adoption tables open from the keyboard and fit narrow screens', async ({ page }) => {
       await page.goto('/community/#adopt');
       if (siteData.rules.some((rule) => !rule.indexable)) {
