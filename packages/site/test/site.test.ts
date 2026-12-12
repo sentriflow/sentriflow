@@ -33,7 +33,7 @@ const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
 const TOPICS = ['telnet', 'ssh-service', 'http-management'];
-const PAGES = ['/', '/topics/', ...TOPICS.map((slug) => `/topics/${slug}/`), '/compare/', '/corpus/', '/changelog/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
+const PAGES = ['/', '/guides/', '/guides/cisco-ios-hardening-checklist/', '/guides/automating-network-compliance/', '/topics/', ...TOPICS.map((slug) => `/topics/${slug}/`), '/compare/', '/corpus/', '/changelog/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
 /** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER), Share a config while SHARE_CONFIG is off. */
 const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/') && !(!SHARE_CONFIG && p === '/community/share-config/'));
 

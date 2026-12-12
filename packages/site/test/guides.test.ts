@@ -12,16 +12,18 @@ const slugs = Object.keys(JSON.parse(readFileSync(join(source, '_meta.json'), 'u
 const page = (path: string) => readFileSync(join(dist, path, 'index.html'), 'utf8');
 const data = getSiteData();
 
-test('each live docs guide has a staged www counterpart, outside the search index and sitemap', () => {
+test('the guide index and both migrated guides are indexable and in the sitemap', () => {
   expect(slugs.sort()).toEqual(['automating-network-compliance', 'cisco-ios-hardening-checklist']);
-  expect(sitemapEntries(dist).filter((entry) => entry.loc.includes('/guides/'))).toEqual([]);
+  const guideUrls = ['/guides/', ...slugs.map((slug) => '/guides/' + slug + '/')].map((path) => ORIGIN + path);
+  expect(sitemapEntries(dist).map((entry) => entry.loc).filter((loc) => loc.startsWith(ORIGIN + '/guides/')).sort())
+    .toEqual(guideUrls.sort());
   expect(page('/')).toContain('href="/guides/"');
-  expect(page('/guides/')).toContain('content="noindex, follow"');
+  expect(page('/guides/')).not.toContain('content="noindex, follow"');
   for (const slug of slugs) {
     const path = '/guides/' + slug + '/';
     expect(page('/guides/')).toContain('href="' + path + '"');
     const html = page(path);
-    expect(html).toContain('content="noindex, follow"');
+    expect(html).not.toContain('content="noindex, follow"');
     expect(html).toContain('rel="canonical" href="' + ORIGIN + path + '"');
     const modified = fileCommitDate(repoRoot(), 'packages/site/src/pages' + path + 'index.astro') ?? data.build.releaseDate;
     expect(html).toContain('datetime="' + modified + '"');
