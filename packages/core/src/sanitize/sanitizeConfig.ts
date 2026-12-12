@@ -17,6 +17,7 @@ import type { SanitizedSpan } from './rewrite';
 import { emptyStructure, readStructure } from './structure';
 import type { Structure } from './structure';
 import type { Span } from './found';
+import { TOKEN_MIN_LENGTH } from './tokens';
 import { SANITIZE_CATEGORIES, SanitizeError } from './types';
 import type { SanitizeCategory, SanitizeNotice } from './types';
 
@@ -47,6 +48,12 @@ export interface SanitizeResult {
 
 const BOM = '\uFEFF';
 const PANOS_BANNER_FIELDS: ReadonlySet<string> = new Set(['message', 'banner-header']);
+
+const addXmlSpan = (byLine: Map<number, Span[]>, line: number, start: number, end: number): void => {
+  const spans = byLine.get(line);
+  if (spans) spans.push({ start, end });
+  else byLine.set(line, [{ start, end }]);
+};
 
 /** The lines of `text` and the ending of each: `\n`, `\r\n`, a bare `\r`, or '' for a last line without one. */
 const splitLines = (text: string): { texts: string[]; endings: string[] } => {
@@ -103,6 +110,7 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
     // The parsed document only tells where a line stands and which lines are free text. It is read
     // from the lines joined by `\n`, so its line numbers are ours whatever the endings. Without it
     // (D2.4) every table applies.
+    let xmlNames: Map<number, Span[]> | undefined;
     let structure: Structure;
     let parsed = true;
     try {
@@ -111,20 +119,20 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
       const joined = texts.join('\n');
       let xmlBanners: Map<number, Span[]> | undefined;
       const roots = vendor.id === 'paloalto-panos' ? parseWithXmlTextCapture(parser, joined, {
+        names: {
+          // A slash or base64 padding can make an adjoining name look like a longer token.
+          minLength: TOKEN_MIN_LENGTH - 2,
+          add: (line, start, end) => addXmlSpan(xmlNames ??= new Map(), line, start, end),
+        },
         parent: 'motd-and-banner',
         elements: PANOS_BANNER_FIELDS,
-        add: (line, start, end) => {
-          xmlBanners ??= new Map();
-          const spans = xmlBanners.get(line);
-          const span = { start, end };
-          if (spans) spans.push(span);
-          else xmlBanners.set(line, [span]);
-        },
+        add: (line, start, end) => addXmlSpan(xmlBanners ??= new Map(), line, start, end),
       }) : parser.parse(joined);
       const doc = ConfigDocument.from({ roots, text: joined, vendor, inputFormat: parser.getInputFormat(), inactive: parser.getInactive() });
       structure = readStructure(doc, texts, doc.inputFormat === 'set' || doc.inputFormat === 'flat');
       if (xmlBanners) structure.xmlBanners = xmlBanners;
     } catch {
+      xmlNames = undefined;
       structure = emptyStructure();
       parsed = false;
       notices.push('parse-failed');
@@ -139,7 +147,7 @@ export function sanitizeConfig(content: string, options: SanitizeOptions = {}): 
     // and every range either reading claims is replaced; only the lines it can change are read twice
     const analysis = Analyser.read(texts, structure, identity, quotesRunOn, keepText);
     const rewriter = new Rewriter(content, texts, analysis, vendorId === 'aruba-aosswitch');
-    const out = rewriter.run();
+    const out = rewriter.run(xmlNames);
     if (rewriter.slotsExhausted) notices.push('ipv4-slots-exhausted');
 
     let text = bom;

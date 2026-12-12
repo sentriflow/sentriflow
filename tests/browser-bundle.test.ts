@@ -27,6 +27,15 @@ const samples = (Bun.YAML.parse(readFileSync(join(samplesDir, 'samples.yaml'), '
 // Use one regression ceiling with room for normal rule growth. The scan
 // and worker tests report actual sizes so changes remain visible in CI.
 const GZIP_BUDGET = 300_000;
+
+const JUNOS_GROUP_INPUT = [
+  'set groups PRESENT system radius-server 192.0.2.1 secret synthetic-radius-marker',
+  'set apply-groups PRESENT',
+  'set apply-groups MISSING_ONE',
+  'set apply-groups MISSING_TWO',
+  'delete apply-groups MISSING_ONE',
+].join('\n');
+
 /** The sanitiser module the worker imports on the first sanitise request (ruling A14; 52,053 B gzip at gzipSync default level when set). */
 // Raised from 56,000: the 0.16 masking and parsing fixes add about 2.3 KB gzip to the sanitiser path.
 // Raised from 58,000 to 60,000 for 0.17 (about 59,667 B measured): block-starter dispatch, the line decisions
@@ -130,6 +139,16 @@ describe('browser bundle', () => {
     expect(gzipBytes).toBeLessThan(GZIP_BUDGET);
     expectBrowserSafe(readFileSync(outfile, 'utf-8'));
     expect(readFileSync(outfile, 'utf-8')).toContain('document/confirmed-globals');
+  });
+
+  test('the browser scanner keeps the surviving Junos group member on its physical line', () => {
+    const { scanConfig: scan } = loadBundle<{ scanConfig: typeof scanConfig }>(outfile);
+    const { parserWarnings } = scan(JUNOS_GROUP_INPUT, 'juniper-junos');
+    expect(structuredClone(parserWarnings)).toEqual([{
+      code: 'JUNOS_INHERITANCE_UNRESOLVED',
+      lines: [4],
+      message: expect.stringContaining('display inheritance'),
+    }]);
   });
 
   test('exports scanConfig only: the sanitiser is its own module (ruling A14)', () => {
@@ -315,6 +334,15 @@ describe('sanitiser module (scripts/browser-sanitize-entry.ts)', () => {
     expect((outcome as { spans: unknown[] }).spans.length).toBeGreaterThan(0);
     expect(plain(sanitizeForShare(fixture, 'cisco-ios', true))).toEqual(plain(sanitizeConfig(fixture, { vendorId: 'cisco-ios', keepText: true })));
     expect(plain(sanitizeForShare(fixture, 'auto', false))).toEqual(plain(sanitizeConfig(fixture, { vendorId: 'auto' })));
+  });
+
+  test('the standalone sanitiser masks physical Junos group statements like the CLI', () => {
+    const { sanitizeForShare } = loadBundle<{ sanitizeForShare: SanitizeForShare }>(sanitizeOutfile);
+    for (const keepText of [false, true]) {
+      const output = structuredClone(sanitizeForShare(JUNOS_GROUP_INPUT, 'juniper-junos', keepText)) as SiteSanitizeOutcome;
+      expect(output).toEqual(sanitizeConfig(JUNOS_GROUP_INPUT, { vendorId: 'juniper-junos', keepText }));
+      expect(output.text).not.toContain('synthetic-radius-marker');
+    }
   });
 
   test('PAN-OS leading markup keeps the selected vendor and masks the trailing command credential', () => {

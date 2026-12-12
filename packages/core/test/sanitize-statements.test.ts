@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { sanitizeConfig } from '../src/sanitize';
 import { KEPT_NAMES, isKeptName, looksLikeDomainName } from '../src/sanitize/names';
 import {
   DEFAULT_ACCOUNTS,
@@ -611,6 +612,41 @@ describe('unknown secret tokens (D3 rule 7)', () => {
     expect(isUnknownSecretToken('ghp_Zx9QpL2mWv7RtY4kHs8NcB3dKq7ZpL2mWv9R')).toBe(true); // one name separator in 40 characters
     expect(isUnknownSecretToken('Zx9QpL2m-Wv7RtY4kHs8N_cB3dKq7ZpL2mWv9RtY4k')).toBe(true); // base64url: two in 42
   });
+
+  test('dense base64url tokens require at least 4.75 bits per character', () => {
+    // Each repeated pair in this 32-character string lowers entropy by 1/16 bit.
+    const dense = (pairs: number) =>
+      '_-1a' + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.slice(0, 28 - pairs) + '_-1aABC'.slice(0, pairs);
+    expect(isUnknownSecretToken(dense(5))).toBe(false);
+    expect(isUnknownSecretToken(dense(4))).toBe(true);
+    expect(isUnknownSecretToken(dense(3))).toBe(true);
+    expect(isUnknownSecretToken('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno_123456789')).toBe(false);
+  });
+
+  test('separator density selects the ordinary, dense and compound name ranges', () => {
+    const ordinary = 'a1BCDEFGHIJKLMNOPQRSTUVWBB';
+    // Two separators in 28 characters select the higher entropy floor.
+    expect(isUnknownSecretToken(ordinary + '_-')).toBe(false);
+    expect(isUnknownSecretToken(ordinary + '_-A')).toBe(true);
+    const diverse = 'A0bcdefghijklmnopqrstuvwxyz123456789';
+    expect(isUnknownSecretToken(diverse + '_-_-_-')).toBe(false);
+    expect(isUnknownSecretToken(diverse + '_-_-_-A')).toBe(true);
+  });
+
+  for (const keepText of [false, true]) {
+    test(`dense tokens are masked once with exact output spans, keepText=${keepText}`, () => {
+      const value = '_-1aABCDEFGHIJKLMNOPQRSTUVWX_-1a';
+      const options = { vendorId: 'cisco-ios', keepText };
+      for (const token of [value, value + '=']) {
+        const result = sanitizeConfig(`custom "${token}"`, options);
+        expect(result.text).toBe('custom "sftoken-1"');
+        expect(result.spans).toEqual([{ line: 0, start: 8, end: 17, category: 'token' }]);
+        expect(sanitizeConfig(result.text, options).text).toBe(result.text);
+      }
+      const named = sanitizeConfig('enable password ' + value, options);
+      expect(named.spans.map((span) => span.category)).toEqual(['secret']);
+    });
+  }
 
   test('names and placeholders are not tokens', () => {
     for (const t of [

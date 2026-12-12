@@ -177,6 +177,8 @@ export function decodeXmlEntities(text: string): string {
 
 /** @internal A bare, single-line text field whose original columns a caller needs. */
 export interface XmlTextCapture {
+  /** Optional raw ranges of markup names, in source order. Attribute values and text never qualify. */
+  names?: { minLength: number; add: (line: number, start: number, end: number) => void };
   parent: string;
   elements: ReadonlySet<string>;
   add: (line: number, start: number, end: number) => void;
@@ -213,6 +215,7 @@ interface Frame {
  * input; see the module comment for the safety limits.
  */
 export function parseXml(text: string, capture?: XmlTextCapture, bodyCapture?: XmlBodyCapture): XmlDocument {
+  const names = capture?.names;
   const roots: XmlElement[] = [];
   const problems: XmlProblem[] = [];
   const stack: Frame[] = [];
@@ -234,6 +237,11 @@ export function parseXml(text: string, capture?: XmlTextCapture, bodyCapture?: X
     }
     if (end > lineCursor) lineCursor = end;
     return line;
+  };
+
+  const captureNameAt = (start: number, end: number): void => {
+    const row = lineAt(start);
+    names?.add(row, start - lineStart, end - lineStart);
   };
 
   const malformed = (message: string, pos: number): void => {
@@ -336,11 +344,13 @@ export function parseXml(text: string, capture?: XmlTextCapture, bodyCapture?: X
       if (capture || bodyCapture) {
         const top = stack.at(-1);
         if (top?.element.name === name) {
+          const captureName = names && name.length >= names.minLength;
           const banner = capture && top.textStart === pos && lt > pos && lineAt(lt) === top.element.line;
           const bodyStart = top.bodyStart;
           // These captures require the actual end tag before permissive recovery.
-          if ((banner || bodyStart !== undefined) && text.startsWith(name, lt + 2) &&
+          if ((captureName || banner || bodyStart !== undefined) && text.startsWith(name, lt + 2) &&
               /^[\t\r\n ]*$/.test(text.slice(lt + 2 + name.length, end))) {
+            if (captureName) captureNameAt(lt + 2, lt + 2 + name.length);
             if (capture && banner) capture.add(line, pos - lineStart, lt - lineStart);
             const openName = top.bodyOpenName;
             if (bodyCapture && bodyStart !== undefined && openName !== undefined) {
@@ -362,7 +372,7 @@ export function parseXml(text: string, capture?: XmlTextCapture, bodyCapture?: X
     }
 
     // Start tag
-    const tag = readStartTag(text, lt);
+    const tag = readStartTag(text, lt, names?.minLength);
     if (!tag) {
       // `<` that starts no tag: keep it as text
       addText('<', lt, lt + 1);
@@ -378,6 +388,10 @@ export function parseXml(text: string, capture?: XmlTextCapture, bodyCapture?: X
       text: '',
       line: lineAt(lt),
     };
+    if (!tag.error && names) {
+      if (tag.name.length >= names.minLength) captureNameAt(lt + 1, lt + 1 + tag.name.length);
+      if (tag.nameSpans) for (const [start, end] of tag.nameSpans) captureNameAt(start, end);
+    }
     const tagEnd = lineAt(tag.end - 1);
     if (tagEnd > element.line) element.tagEndLine = tagEnd;
     const parent = stack.at(-1);
@@ -473,6 +487,7 @@ function declarationEnd(text: string, from: number): number {
 }
 
 interface StartTag {
+  nameSpans?: [number, number][];
   name: string;
   attributes: Map<string, string>;
   selfClosing: boolean;
@@ -482,7 +497,8 @@ interface StartTag {
 }
 
 /** Reads a start tag at `lt` (`<name attr="v" ...>` or `.../>`); null when `<` starts no tag. */
-function readStartTag(text: string, lt: number): StartTag | null {
+function readStartTag(text: string, lt: number, minName?: number): StartTag | null {
+  let nameSpans: [number, number][] | undefined;
   const n = text.length;
   let i = lt + 1;
   const nameStart = i;
@@ -497,8 +513,8 @@ function readStartTag(text: string, lt: number): StartTag | null {
       return { name, attributes, selfClosing: false, end: n, error: `unterminated start tag <${name}>` };
     }
     const c = text[i];
-    if (c === '>') return { name, attributes, selfClosing: false, end: i + 1 };
-    if (c === '/' && text[i + 1] === '>') return { name, attributes, selfClosing: true, end: i + 2 };
+    if (c === '>') return { name, attributes, nameSpans, selfClosing: false, end: i + 1 };
+    if (c === '/' && text[i + 1] === '>') return { name, attributes, nameSpans, selfClosing: true, end: i + 2 };
 
     const attrStart = i;
     while (i < n && NAME_CHAR.test(text[i] ?? '')) i++;
@@ -517,6 +533,7 @@ function readStartTag(text: string, lt: number): StartTag | null {
     if (valueEnd === -1) {
       return { name, attributes, selfClosing: false, end: n, error: `unterminated attribute in <${name}>` };
     }
+    if (minName !== undefined && attrName.length >= minName) (nameSpans ??= []).push([attrStart, attrStart + attrName.length]);
     if (!attributes.has(attrName)) {
       attributes.set(attrName, decodeXmlEntities(text.slice(i + 1, valueEnd)));
     }

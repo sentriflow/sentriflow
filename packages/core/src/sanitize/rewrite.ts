@@ -108,7 +108,7 @@ export class Rewriter {
   }
 
   /** The output lines, in order. */
-  run(): string[] {
+  run(xmlNames?: ReadonlyMap<number, readonly { start: number; end: number }[]>): string[] {
     const texts = this.#texts;
     const { claims, long, configWords, keptCanon, deactivationEnd, xmlCdata, routerOsPrefixes } = this.#analysis;
     // Rule 6: a collected value is replaced wherever it stands as a whole token, unless it doubles as a configuration word
@@ -157,6 +157,8 @@ export class Rewriter {
         if (routerOs) line.protect(routerOs.start, routerOs.end);
         const cdata = xmlCdata?.get(i);
         if (cdata) for (const part of cdata) if (part.kind !== 'tag-attributes') line.protect(part.start, part.end);
+        const names = xmlNames?.get(i);
+        if (names) for (const name of names) line.protect(name.start, name.end);
         scanPatterns(line, context);
       }
       out[i] = this.#apply(i, line);
