@@ -1,16 +1,35 @@
 title: "An NTP, SNTP or TimeP time source should be configured"
 checks: |
-  Reads a recognised AOS-Switch configuration (one with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists) for a time source. Each of these passes: a Network Time Protocol (NTP) server line, `ntp server <address>`; a Simple NTP (SNTP) server line, `sntp server priority <n> <address>` or `sntp server <address>`; a TimeP line, `ip timep dhcp` or `ip timep manual <address>`; and `timesync sntp` together with `sntp dhcp` or `sntp broadcast`, where SNTP learns its server without an address. `sntp dhcp` or `sntp broadcast` without `timesync sntp` does not pass. Server and TimeP lines are read at the top level and directly under a top-level line, where the parser puts an `ip timep` line that follows a `vlan` line with no indented body in text without indentation. `timesync sntp`, `sntp dhcp` and `sntp broadcast` are read at the top level only. With none of these, the rule reports one `warning` at the first line that is not a comment, marked absent. A fragment without AOS-Switch statements gets no result.
+  The rule checks AOS-Switch for a configured time source. If none qualifies, it reports one `warning` marked absent at the first non-comment line.
 
-  The rule does not check that the source it finds is in use. In HPE's AOS-S 16.11 Management and Configuration Guide for the 2930M/F, `timesync ntp` selects NTP as the time protocol (pp. 12, 34) and `ntp enable` turns NTP on (p. 35). An `ntp server` line passes without either line. TimeP passes without `timesync timep`, which the guide uses to select TimeP (p. 15). Apart from `timesync sntp` for the SNTP modes above, no `timesync` line is read, so `no timesync`, which turns time synchronisation off (p. 13), does not change the result. `timesync sntp` with `sntp dhcp` passes, although the guide's syntax for the SNTP mode lists only `broadcast` and `unicast` (p. 21); its overview describes a DHCP mode, in which the DHCP reply supplies the server address (pp. 11-12).
+  ### What counts as a source
 
-  `timesync sntp` with no SNTP mode line and no server gets the `warning`. The guide is not consistent about the default SNTP mode here: its table of SNTP parameters lists Disabled as the default (p. 18), while its overview of the SNTP modes says "DHCP mode is enabled by default" (p. 12).
+  - Network Time Protocol (NTP) with `ntp server <address>`.
+  - Simple NTP (SNTP) with `sntp server priority <n> <address>` or `sntp server <address>`.
+  - TimeP with `ip timep dhcp` or `ip timep manual <address>`.
+  - SNTP that learns its server address, configured as `timesync sntp` with either `sntp dhcp` or `sntp broadcast`. Either mode command alone is insufficient.
 
-  Whether SNTP servers are used (`timesync sntp` and `sntp unicast`) is judged by ARU-NTP-002. On AOS-CX and ArubaOS, NTP servers are judged by ARU-NTP-001.
+  ### Which input is checked
+
+  The rule recognises AOS-Switch from `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists. A fragment without those markers produces no result.
+
+  Server and TimeP lines count at the top level and directly below a top-level line. For example, in flat text the parser nests an `ip timep` line under a `vlan` with no indented body. `timesync sntp`, `sntp dhcp` and `sntp broadcast` count only at the top level.
+
+  ### Configured sources and active synchronisation
+
+  - An NTP server counts without `timesync ntp` or `ntp enable`, which HPE uses to select and enable NTP (AOS-S 16.11 Management and Configuration Guide for the 2930M/F, pp. 12, 34–35). TimeP also counts without `timesync timep` (p. 15).
+  - The rule reads `timesync` only for learned SNTP modes. `no timesync` disables actual synchronisation (p. 13) and leaves the result unchanged.
+  - The check accepts `sntp dhcp` with `timesync sntp`. The guide describes DHCP supplying a server address (pp. 11–12), while the syntax entry lists only broadcast and unicast (p. 21).
+
+  ### SNTP defaults and related checks
+
+  `timesync sntp` without a mode line or server gets a warning. The guide gives two defaults for the mode. Its SNTP parameters table lists Disabled (p. 18), and the modes overview lists DHCP (p. 12).
+
+  ARU-NTP-002 checks whether an explicit SNTP server has `timesync sntp` and `sntp unicast`. ARU-NTP-001 checks NTP servers on AOS-CX and ArubaOS.
 why: |
-  HPE's AOS-S 16.11 Management and Configuration Guide for the 2930M/F says time synchronisation gives devices that work together one common time, so the times attached to event and error messages are useful when you manage the switch and track down faults. The guide also says time synchronisation is off in the factory-default configuration. For the 2930F, which has no real-time clock chip, it advises you to set up one of the time protocols: without one, a reload, a software upgrade or a power cycle could put the clock back to its factory value of 1 January 1990.
+  HPE's AOS-S 16.11 Management and Configuration Guide for the 2930M/F says a common clock lets administrators correlate event and error messages across devices. Synchronisation is off in the factory configuration. The 2930F lacks a real-time clock chip, so a reload, upgrade or power cycle can reset its clock to 1 January 1990 without a configured time protocol.
 
-  RFC 5905, which specifies version 4 of the Network Time Protocol (NTP), describes NTP as keeping the system clocks of time servers and their clients in step, and Simple NTP (SNTP) version 4 as a subset of it. The syslog standard, RFC 5424, gives a device a way to state in its messages whether its clock is synchronised with a reliable time source outside the device, NTP for example, so that the message shows how far its timestamp can be trusted.
+  RFC 5905 defines NTPv4 to synchronise server and client clocks and describes SNTPv4 as a subset. RFC 5424 lets a device include whether its clock is synchronised with a reliable external source in syslog messages, so readers can assess the timestamp.
 sources:
   - title: "AOS-S 16.11 Management and Configuration Guide (2930M/F): Time Protocols, p. 11"
     url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%202930%20M&F%20Management%20and%20Configuration%20Guide%20for%20AOS-S%2016.11.pdf

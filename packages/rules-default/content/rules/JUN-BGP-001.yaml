@@ -1,8 +1,20 @@
 title: "Routing-options should set router-id, in a routing instance once it runs BGP or OSPF"
 checks: |
-  Reads every `routing-options` stanza on Juniper Junos outside `groups`: the top-level one, a logical system's and those of routing instances. The top-level stanza, a logical system's and a dynamic profile's own `routing-options` (outside its routing instances) are always judged: without a `router-id` statement it is a `warning` at its line, whether or not a routing protocol runs. A routing instance's stanza (also one inside a logical system, a tenant system or a dynamic profile, whose `routing-instances "$junos-routing-instance"` sets up a subscriber's routing instance) is judged only when the same instance's `protocols` holds `bgp`, `ospf` or `ospf3` (Border Gateway Protocol, BGP; Open Shortest Path First, OSPF, and its version 3); then a missing `router-id` is a `warning` at the stanza that names the instance and the protocols. An instance that runs none of them passes, so one whose `routing-options` holds only a static route is not reported. A protocol counts when it is in the instance's `protocols` block or in a one-line `protocols ospf ...;` statement: `bgp` listed under a security zone's `host-inbound-traffic protocols` does not count, and neither does a protocol marked `inactive:` or deactivated.
+  Warns when a Junos `routing-options` stanza in scope lacks an explicit `router-id`. The warning appears on the stanza line.
 
-  Neither CLI 0.22.1 nor the repository version reads a `router-id` or a routing instance's protocols supplied only through `apply-groups`. `routing-options` is read only as a block: a one-line `routing-options router-id 192.0.2.1;` is reported in brace form and passes in `set` form. A `router-id` marked `inactive:` is not counted. A `router-id` or `protocols` statement with a `protect:` prefix counts. In brace form, CLI 0.22.1 skips `protect: routing-options { ... }`.
+  ### Stanzas in scope
+
+  - The device, a logical system and a dynamic profile's own `routing-options` stanzas are always checked, even when no routing protocol runs.
+  - A routing instance's stanza is checked only when its own `protocols` contains BGP, OSPF or OSPFv3. This includes instances in logical systems, tenant systems and dynamic profiles, such as a subscriber instance under `routing-instances "$junos-routing-instance"`. The warning names the instance and the protocols.
+  - An instance with none of these protocols passes. For example, an instance with only a static route is skipped. Group definitions are outside the check.
+
+  A protocol counts in a `protocols` block or a one-line statement such as `protocols ospf ...;`. BGP under a security zone's `host-inbound-traffic protocols`, inactive protocols and deactivated protocols do not count.
+
+  ### Syntax and inheritance
+
+  The rule needs a `routing-options` block in brace form. A one-line `routing-options router-id 192.0.2.1;` is reported in brace form and passes in `set` form. An inactive `router-id` is ignored. A `protect:` prefix on `router-id` or `protocols` counts, and CLI 0.23.1 also checks `protect: routing-options { ... }`, which CLI 0.22.1 skips.
+
+  The `routing-options router-id` path and protocols inside a routing instance are outside CLI 0.23.1 inheritance support. A group that supplies either can trigger a partial inheritance diagnostic, and its value remains unavailable to the rule. CLI 0.22.1 also misses these group-only settings.
 why: |
   Border Gateway Protocol (BGP) and Open Shortest Path First (OSPF) use the router identifier to tell which routing device a packet came from. Without a `router-id` statement, the router picks one from its interface addresses, starting with the instance's first loopback address. Juniper strongly recommends that you configure the router identifier under `[edit routing-options]` to avoid unpredictable behaviour if the address on a loopback interface changes.
 

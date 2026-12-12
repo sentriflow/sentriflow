@@ -1,10 +1,24 @@
 title: "eBGP peers should have an import or export prefix filter"
 checks: |
-  Reads every line below each `bgp <number>` line on Huawei VRP (Versatile Routing Platform), address family views included, and judges external BGP (eBGP, Border Gateway Protocol) peers only. A peer is an IPv4 or IPv6 address named in a `peer <address> as-number <number>` or `peer <address> group <name>` line. It counts as external when its group was set up with `group <name> external`, or, unless the group was set up with `internal`, when its AS (autonomous system) number, its own or its group's, differs from the number on the `bgp` line. Internal (iBGP) peers, and peers whose AS number the rule cannot find, are not judged. Peers are told apart by address alone, so a peer in a VPN (virtual private network) instance that has the same address as an earlier peer is taken to be that peer, with its AS number, and the setting lines written for that address count for both: an external peer in a VPN instance that shares its address with an internal peer is not judged, and one that shares it with an external peer passes when either of them has the setting.
+  Reports a `warning` at the first definition of each external BGP (eBGP) peer that lacks an import or export filter on Huawei VRP. A filter on the peer or its group counts.
 
-  An external peer passes when it, or its group, has a `peer ... ip-prefix <name>`, `peer ... route-policy <name>` or `peer ... filter-policy <name>` line with `import` or `export` after the name; otherwise it gets a `warning` at its first line. One direction is enough, so a peer with only `route-policy <name> export` passes, although RFC 8212 asks for both an import and an export policy on every eBGP session. A filter for the whole address family, such as `filter-policy 2000 import` in `ipv4-family unicast`, does not count, nor does `peer ... as-path-filter`. What the filter permits is not read.
+  ### Peers in scope
 
-  None of these peer commands appears in Huawei's Security Hardening Guide for S series switches (Issue 24) or in Huawei's V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide), which have no chapter on BGP, so their forms here rest on the rule's code. Those guides do not say what VRP does with routes on an eBGP session that has no policy. The rule's fix text gives `peer <ip> ip-prefix <name> import/export` and `peer <ip> route-policy <name>`; the second leaves out the `import` or `export` that the rule needs, so a peer set up that way still gets the warning.
+  The rule reads all views under `bgp <number>`, including address families and VPN instances. It identifies IPv4 and IPv6 peers from `peer <address> as-number <number>` and `peer <address> group <name>`.
+
+  - A group declared with `group <name> external` makes its peers external. A group declared `internal` excludes its peers.
+  - Otherwise the rule compares the peer's AS number, falling back to its group's AS number, with the local AS number. It skips peers with the same AS number or no resolvable AS number.
+  - The rule tracks peers by address within each BGP process, including across VPN instances. It keeps the first AS number and group recorded for that address and pools its settings. A VPN peer sharing an address with a peer classified as internal is skipped. If the shared address is classified as external, a qualifying setting on either peer counts.
+
+  ### Filter settings
+
+  The rule accepts `peer ... ip-prefix <name>`, `peer ... route-policy <name>` or `peer ... filter-policy <name>` followed by `import` or `export`. Either direction passes. RFC 8212 calls for both an import and an export policy. The remediation's `route-policy` example omits the direction, so that form still triggers a warning.
+
+  The rule skips address-family-wide filters such as `filter-policy 2000 import` and peer-level `as-path-filter`. It leaves the filter's permitted routes unchecked.
+
+  ### Command coverage
+
+  The peer command forms follow the implementation. The reviewed Huawei S series Security Hardening Guide (Issue 24) does not cover them, and the reviewed S5700 and S6700 V200R024C10 configuration guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) have no BGP chapter. These sources leave VRP's default behavior for eBGP sessions without policies unspecified.
 why: |
   RFC 7454 (BCP 194) says that deciding which prefixes a router takes from its BGP (Border Gateway Protocol) peers, and which it announces to them, is at the heart of securing BGP, and that this is done with inbound and outbound filters. For networks that carry the full Internet table, it recommends rules for the routes received and the routes announced at every border of the autonomous system, so that a mistake on either side does less harm (sections 6 and 6.2).
 
