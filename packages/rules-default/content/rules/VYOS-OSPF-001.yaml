@@ -2,7 +2,7 @@ title: "OSPF configuration without an interface or network match"
 checks: |
   CLI 0.22.1 does not associate an interface’s area setting with a separate declaration of the same area. That release can warn on an area with participating interfaces.
 
-  The repository version checks the first OSPF process under top-level `protocols` or inside each named VRF. A process with no direct interface or area gets a warning. A declared area needs a direct network or interface, or a matching area assignment on an interface in the same process. The check treats decimal and dotted-quad area IDs as equivalent.
+  CLI 0.23.1 checks the first OSPF process under top-level `protocols` or inside each named VRF. A process with no direct interface or area gets a warning. A declared area needs a direct network or interface, or a matching area assignment on an interface in the same process. The check treats decimal and dotted-quad area IDs as equivalent.
 why: |
   VyOS can enable OSPF through an interface assignment or by matching an interface address against an area network. Review which links should participate before adding another network.
 sources:

@@ -2,7 +2,7 @@ title: "SSH port omitted or set to 22"
 checks: |
   CLI 0.22.1 checks only the first line beginning with `port`. It can miss a listener on 22 when another port appears first.
 
-  The repository version checks the first `ssh` section under each top-level `service` section. With no explicit `port` setting, it reports the default listener on the SSH section. A decimal port value of 22, including leading zeroes, gives an informational finding on the first such line, even if other ports are also configured. A missing SSH section gives no finding.
+  CLI 0.23.1 checks the first `ssh` section under each top-level `service` section. With no explicit `port` setting, it reports the default listener on the SSH section. A decimal port value of 22, including leading zeroes, gives an informational finding on the first such line, even if other ports are also configured. A missing SSH section gives no finding.
 why: |
   SSH listens on port 22 by default. Compare the listener with the port that administrators and access policies expect. A different port still needs suitable authentication and access controls.
 sources:

@@ -1,6 +1,6 @@
 title: "NVUE changes reviewed without a later apply or detach"
 checks: |
-  CLI 0.22.1 always passes this rule. The repository version checks command transcripts as follows.
+  CLI 0.22.1 always passes this rule. CLI 0.23.1 checks command transcripts as follows.
 
   Looks for `nv set` or `nv unset` followed by `nv config diff`, `nv config verify` or `nv config verify --verbose`. The final reviewed batch produces one informational finding on its first change. An apply, detach, attach, replace or show command ends tracking. Checking confirmation status, requesting help or declining the apply leaves the batch open.
 
@@ -15,4 +15,4 @@ sources:
 checked:
   against: https://docs.nvidia.com/networking-ethernet-software/nvue-reference/Config-Commands/
   date: 2026-12-11
-knownIssue: "CLI 0.22.1 always passes this rule. The transcript check is available in the repository version."
+knownIssue: "CLI 0.22.1 always passes this rule. The transcript check is available in CLI 0.23.1."

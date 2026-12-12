@@ -2,7 +2,7 @@ title: "Review explicit disabling of attack source tracing"
 checks: |
   CLI 0.22.1 also produces an informational finding on a CPU defence policy without an explicit auto-defend setting.
 
-  The repository version warns at the final direct undo auto-defend enable in a policy. A later auto-defend enable in that same policy block clears the finding. A policy with neither command passes. Huawei documents attack source tracing as enabled by default from V200R009.
+  CLI 0.23.1 warns at the final direct undo auto-defend enable in a policy. A later auto-defend enable in that same policy block clears the finding. A policy with neither command passes. Huawei documents attack source tracing as enabled by default from V200R009.
 why: |
   Huawei uses attack source tracing to count traffic sent to the CPU and identify an address or ingress port when a threshold is exceeded. Disabling tracing removes one way to locate the source of excess traffic during an incident. Check the policy before relying on its alarms.
 sources:

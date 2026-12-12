@@ -1,6 +1,6 @@
 title: "Virtual routers should have a default route"
 checks: |
-  Warns at each virtual router without a `routing-table`. With a table present, the repository version looks for a static IPv4 route with `destination 0.0.0.0/0`. It does not resolve address objects or validate the next hop. A `protocol` block containing `bgp` or `ospf` also passes, even if the router has learned no default route.
+  Warns at each virtual router without a `routing-table`. With a table present, CLI 0.23.1 looks for a static IPv4 route with `destination 0.0.0.0/0`. It does not resolve address objects or validate the next hop. A `protocol` block containing `bgp` or `ospf` also passes, even if the router has learned no default route.
 
   CLI 0.22.1 looks for `default` or `0.0.0.0/0` in the route name. A route named `uplink` can therefore trigger a warning despite its default destination. A route named `nondefault` can pass regardless of destination.
 why: |

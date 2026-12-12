@@ -2,7 +2,7 @@ title: "IPSec crypto profiles should use strong algorithms"
 checks: |
   Reports an error on an IPsec crypto profile listing `des`, `3des` or `null` under `esp encryption` when an `ipsec-crypto-profile` reference names the profile. References anywhere in the document count. An `auto-key` tunnel without an explicit profile also selects `default`. The rule does not evaluate authentication algorithms.
 
-  CLI 0.22.1 ignores case and reads only the first word of each reference. It can miss names containing spaces or confuse two names differing only in case. The repository version compares the complete name, including case and spaces.
+  CLI 0.22.1 ignores case and reads only the first word of each reference. It can miss names containing spaces or confuse two names differing only in case. CLI 0.23.1 compares the complete name, including case and spaces.
 why: |
   The IPsec proposal determines how tunnel traffic is protected. With null encryption, ESP can authenticate packets while leaving their contents readable.
 sources:

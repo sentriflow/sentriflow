@@ -1,6 +1,6 @@
 title: "Spanning tree explicitly disabled on an AOS-Switch"
 checks: |
-  CLI 0.22.1 always passes this rule. The following behavior applies to the repository version.
+  CLI 0.22.1 always passes this rule. The following behavior applies to CLI 0.23.1.
 
   Reports a warning at the last global `no spanning-tree` line unless a later `spanning-tree` line enables the protocol again. Only an unindented line containing one of these two commands counts. Port settings, trunk priorities and quoted names do not set the global state. If both commands are absent, the rule gives no result.
 why: |
