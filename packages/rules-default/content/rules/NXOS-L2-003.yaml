@@ -1,8 +1,18 @@
 title: "A vPC domain must have a peer-keepalive link (NX-OS)"
 checks: |
-  Reads each `vpc domain <number>` section of a Cisco NX-OS configuration, wherever it appears, so a pasted fragment is judged too; a `vpc domain` line without a number gets no result. The section passes when one of its lines starts `peer-keepalive destination` and has a word after it; the rule does not check that the word is an address. Otherwise it gets a `warning` at the `vpc domain` line, saying the virtual port channel (vPC) peer-link cannot come up without the peer-keepalive link, as the Interfaces Configuration Guide's Peer-Keepalive Links and Messages section says. A `no peer-keepalive` line is not read, and `feature vpc` is not read. Because the section is judged as given, the guide's short examples that re-enter a domain to add one setting, such as `vpc domain 5` with `peer-gateway` (Configure a vPC Peer-Gateway) or `vpc domain 1` with `track 44` (vPC Object Tracking, whose sample `show vpc brief` output then reports the peer as alive), get the warning when pasted on their own. So does the `vpc domain 1` step of Configure the vPCs when its lines are pasted as the guide prints them, with the `peer-keepalive` command wrapped over two lines; joined on one line, it passes.
+  Warns on each numbered `vpc domain` that lacks a `peer-keepalive destination` followed by a value. The rule checks pasted fragments too. An unnumbered domain produces no result.
 
-  Only the destination is looked for. The rest of the line is not judged: the source address, the timers and the virtual routing and forwarding (VRF) instance. A keepalive in the management VRF (`vrf management`) therefore passes like one in a VRF of its own. Cisco's NX-OS 10.6(x) Interfaces Configuration Guide recommends a VRF of its own, tied to a Layer 3 interface on each vPC peer, and says that without one the switch falls back to the management VRF (vPC Terminology; Peer-Keepalive Links and Messages); it also says not to send the keepalive messages over the vPC peer-link itself. The rule does not check either point, nor whether the addresses are unique, reachable or global unicast addresses, which the guide also asks for.
+  ### What qualifies
+
+  A line beginning with `peer-keepalive destination` and a following word passes. The rule does not validate that word as an IP address or evaluate `no peer-keepalive` and `feature vpc`.
+
+  Cisco's short domain examples with only `peer-gateway` or `track 44` therefore warn when pasted alone. The guide's wrapped peer-keepalive example also warns as printed. Putting the complete command on one line passes.
+
+  ### What the check does not cover
+
+  The check reads only the destination token. It does not judge the source, timers, VRF or whether addresses are unique, reachable global unicast addresses.
+
+  The guide recommends a dedicated Layer 3 VRF and explains that the switch uses the management VRF as a fallback. Either passes the rule. The guide also advises against sending keepalives over the vPC peer-link. The rule does not check that path.
 why: |
   Cisco's NX-OS 10.6(x) Interfaces Configuration Guide says the two virtual port channel (vPC) peers exchange periodic keepalive messages over the peer-keepalive link, and that the switch does not bring the vPC peer-link up until that link is running. When the peer-link fails, the keepalive messages tell the switch whether only the peer-link has failed or the peer switch itself: if the peer is still up, the secondary peer disables all its vPC ports to prevent loops. When the peer-keepalive link and the peer-link both fail while both peers keep running, the secondary peer assumes the primary is inactive and acts as primary itself, so both peers act as primary.
 sources:

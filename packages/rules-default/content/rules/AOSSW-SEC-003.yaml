@@ -1,10 +1,22 @@
 title: "SSH should not be turned off by a no ip ssh line"
 checks: |
-  Reads a recognised AOS-Switch configuration (one with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists) for a top-level line that reads exactly `no ip ssh`, which turns the Secure Shell (SSH) server off. That line is one `error`, and a later `ip ssh` line does not clear it. Without it, the rule passes at the first line: HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R says SSH is on by default for both IPv4 and IPv6 (p. 513) and lists it as enabled in its table of defaults (p. 666). `no ip ssh` followed by more words, such as the `listen` option that the AOS-S 16.11 Management and Configuration Guide for the 2930M/F shows (pp. 731-732), is not read. Only lines the parser keeps at the top level are read. An unindented `no ip ssh` line is one of them in every layout, also in a configuration with its indentation removed, where it ends a `vlan`, `interface` or other block written without an indented body; a `no ip ssh` indented under another line is not read. A configuration laid out like the guide's `show running-config` sample, with indented `oobm` and `vlan` bodies (p. 307), is read correctly. A fragment without AOS-Switch statements gets no result.
+  On a recognised AOS-Switch configuration, the rule reports one `error` at the first top-level `no ip ssh` line. A later `ip ssh` line does not clear the finding. Without an exact match, it passes at the first line.
 
-  Telnet is reported by ARU-SEC-003. On AOS-CX, the SSH server is judged by ARU-SEC-001.
+  ### Which input is checked
+
+  The rule recognises AOS-Switch from `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists. A fragment without those statements produces no result.
+
+  ### Which lines count
+
+  - An unindented `no ip ssh` line remains top-level in both indented and flat input. In flat input it ends a `vlan`, `interface` or other block with no indented body. An indented `no ip ssh` under another line is skipped.
+  - An input laid out like the HPE AOS-S 16.11 Access Security Guide's `show running-config` example with indented `oobm` and `vlan` bodies is read correctly (p. 307).
+  - Extra words prevent a match. For example, the rule skips the `listen` option after `no ip ssh` (AOS-S 16.11 Management and Configuration Guide for the 2930M/F, pp. 731–732).
+
+  The AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists SSH as enabled by default for IPv4 and IPv6 (pp. 513, 666). ARU-SEC-003 covers Telnet. ARU-SEC-001 checks the SSH server on AOS-CX.
 why: |
-  Secure Shell (SSH) gives remote management of a switch an encrypted channel. HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R describes SSH on these switches as doing the job of Telnet, but with sessions that are encrypted and authenticated. RFC 4251, which sets out the architecture of the SSH protocol, says its transport layer authenticates the server and protects the session with encryption and integrity checks, and that it keeps passwords and other secret login data confidential. The RFC adds that even when the server's host key is not checked on first contact, SSH is far more secure than older remote login protocols such as Telnet.
+  Secure Shell (SSH) provides an encrypted and authenticated channel for remote switch management. HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R describes those protections for sessions that would otherwise use Telnet.
+
+  RFC 4251 says the SSH transport layer authenticates the server, encrypts traffic, and checks its integrity. This protects passwords and other secret login data. The RFC describes SSH as more secure than older protocols such as Telnet even if the server's host key goes unchecked on first contact.
 sources:
   - title: "RFC 4251: The Secure Shell (SSH) Protocol Architecture"
     url: https://www.rfc-editor.org/rfc/rfc4251
