@@ -15,13 +15,15 @@ Mount the directory you want to validate at `/work`:
 
 {/* site-snippet:docker */}
 ```bash
-docker run --rm -v "$PWD:/work" ghcr.io/sentriflow/cli -D configs/ -R -f human
+docker run --rm -v "${PWD}:/work" ghcr.io/sentriflow/cli -D configs/ -R -f human
 ```
+
+Pass file and directory arguments relative to the mount, such as `configs/edge.cfg`, or use an absolute container path such as `/work/configs/edge.cfg`. For a directory containing other XML files, use `--glob` to select the configuration exports you want to scan.
 
 Write SARIF to a file:
 
 ```bash
-docker run --rm -v "$PWD:/work" ghcr.io/sentriflow/cli \
+docker run --rm -v "${PWD}:/work" ghcr.io/sentriflow/cli \
   -D configs/ -R -f sarif --fail-on warning > results.sarif
 ```
 
