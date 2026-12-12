@@ -27,7 +27,11 @@ checks: |
 
   The Security Hardening Guide and the S5700 and S6700 V200R024C10 Basic Configuration, Ethernet Switching, IP Service and Web-based Configuration guides give no IS-IS command examples that use `md5`, `simple`, `keychain`, `all-send-only`, `snp-packet` or `is-level`. The hardening guide does use `keychain` for BGP peers (p. 53) and `md5` for VRRP (p. 69). The guides leave the level protected by area authentication and the default without `is-level` unspecified. The rule treats area authentication as the Level 1 setting.
 why: |
-  Huawei's Security Hardening Guide warns of forged IS-IS (Intermediate System to Intermediate System) packets sent to the switch, built from valid hello or link state packets that an attacker captured on the network (Security Hardening Guide, p. 57). With IS-IS authentication, a switch drops packets from another switch whose password does not match its own. Area and domain authentication put the password into the IS-IS packets themselves, so the switch accepts only packets that authenticate. Of the three methods the guide offers, simple, MD5 (Message Digest 5) and HMAC-SHA256 (Hash-based Message Authentication Code with SHA-256), it recommends HMAC-SHA256 and sees possible security risks in the other two (p. 58). IS-IS authentication is one of the guide's optional level-2 policies.
+  Huawei's Security Hardening Guide warns of forged IS-IS (Intermediate System to Intermediate System) packets sent to the switch, built from valid hello or link state packets that an attacker captured on the network (Security Hardening Guide, p. 57).
+
+  With IS-IS authentication, a switch drops packets from another switch whose password does not match its own. Area and domain authentication put the password into the IS-IS packets themselves, so the switch accepts only packets that authenticate.
+
+  Of the three methods the guide offers, simple, MD5 (Message Digest 5) and HMAC-SHA256 (Hash-based Message Authentication Code with SHA-256), it recommends HMAC-SHA256 and sees possible security risks in the other two (p. 58). IS-IS authentication is one of the guide's optional level-2 policies.
 sources:
   - title: "Huawei S Series Switches Security Hardening Guide (Issue 24): IS-IS security, pp. 57-58"
     url: https://support.huawei.com/enterprise/en/doc/EDOC1100038362

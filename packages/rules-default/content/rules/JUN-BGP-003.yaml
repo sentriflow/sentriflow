@@ -4,7 +4,7 @@ checks: |
 
   The rule does not judge the key or its algorithm. TTL security is checked by JUN-BGP-004.
 
-  CLI 0.22.1 does not expand `apply-groups`. The repository version can check a neighbour supplied by an applied configuration group, but it cannot inherit the authentication key or key chain. Check `show configuration | display inheritance` if a partial scan reports a peer without authentication.
+  CLI 0.22.1 does not expand `apply-groups`. CLI 0.23.1 can check a neighbour inherited under top-level `protocols bgp`. Group-only `authentication-key` and `authentication-key-chain` are outside inheritance support. Check `show configuration | display inheritance` if a partial scan reports a peer without authentication.
 why: |
   A spoofed TCP reset can bring down a BGP session, and an attacker who gets into the path, for example by ARP spoofing, may even inject packets into it. TCP MD5 (RFC 2385) authenticates each TCP segment with a keyed MD5 digest. RFC 5925 replaced TCP MD5 with the TCP Authentication Option (TCP-AO). Both routers use a shared key to compute a message authentication code for each segment. The receiver silently drops a segment if the codes differ. RFC 7454 (BCP 194) says TCP-AO, which offers stronger protection, should be preferred where it is implemented.
 

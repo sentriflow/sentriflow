@@ -8,9 +8,11 @@ checks: |
 
   On ArubaOS, the AOS-8 CLI Reference Guide says `snmp-server community <string>` sets the community used for read-only access, and gives no default for it (p. 3734). A name given after `version` on an `snmp-server host` line is not read.
 why: |
-  HPE's AOS-CX 10.13 CLI guide for the 9300 likens a Simple Network Management Protocol (SNMP) community string to a password: a management program has to present it to read from or write to the switch's agent, and `public` is the name the switch sets up when you configure none (p. 1944). The AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists `public`, with unrestricted access, as the factory SNMP setting. In that state, it says, management stations running SNMP software can both view and change the switch's settings and status, so control over SNMP access should be central to how you secure the network (p. 667). In the AOS-S 16.11 Management and Configuration Guide for the 2930M/F, an unrestricted community may read and also set values in the management information base (MIB) (p. 175).
+  HPE's AOS-CX 10.13 CLI guide for the 9300 compares a Simple Network Management Protocol (SNMP) community string to a password. A management program presents it to read from or write to the switch's agent. The switch sets up `public` when you configure none (p. 1944).
 
-  Community-based SNMPv2 (SNMPv2c) places the community name in the outer wrapper of every message, beside the version number and the data (RFC 1901, section 3). RFC 3410 says SNMPv1 and SNMPv2c authenticate a request only by these community strings, sent as plain text, and calls the two versions "fundamentally insecure" for that reason (section 8.2).
+  The AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists unrestricted `public` as the factory SNMP setting. Management stations can then view and change settings and status, so the guide treats access control as central to securing the network (p. 667). The 2930M/F Management and Configuration Guide confirms that an unrestricted community can read and set management information base (MIB) values (p. 175).
+
+  Community-based SNMPv2 (SNMPv2c) puts the community name in each message's outer wrapper alongside the version and data (RFC 1901, section 3). SNMPv1 and SNMPv2c authenticate requests only with these plain-text strings. RFC 3410 calls both versions “fundamentally insecure” for that reason (section 8.2).
 sources:
   - title: "AOS-CX 10.13 CLI Guide (9300): snmp-server community, pp. 1944-1945"
     url: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf

@@ -2,7 +2,7 @@ title: "lo0 should have an input filter that protects the Routing Engine"
 checks: |
   Reads the top-level `interfaces` stanzas on Juniper Junos together. If `lo0 unit 0 family inet` has no `filter input` or `filter input-list`, the configuration gets one `warning` finding. The rule does not read what the filter does, and does not judge `family inet6`.
 
-  CLI 0.22.1 does not expand `apply-groups`. In the repository version a group can supply the loopback address. The check still misses filters set only through a group. If the rule reports a missing filter in a partial scan, verify `lo0` with `show configuration | display inheritance`.
+  CLI 0.22.1 does not expand `apply-groups`. CLI 0.23.1 can inherit the address under `interfaces lo0 unit 0 family inet`. A group that supplies the address can bring an otherwise absent `interfaces` stanza into the check. The input filter paths are outside inheritance support, so a filter supplied only by a group can still be reported as missing. If the rule reports a missing filter in a partial scan, verify `lo0` with `show configuration | display inheritance`.
 why: |
   The loopback interface, which carries local packets only, is the way in to the Routing Engine, where every control protocol is run and monitored. Juniper's documentation says firewall filters applied to it act on the packets to and from the Routing Engine, and that the appropriate filters protect it against attacks such as TCP and ICMP floods (denial of service) and traffic from untrusted sources.
 

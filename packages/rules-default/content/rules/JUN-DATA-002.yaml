@@ -4,7 +4,7 @@ checks: |
 
   The rule does not work out which interfaces face outside.
 
-  CLI 0.22.1 does not expand `apply-groups`. In the repository version, an inherited address can bring a unit into this check. The rule cannot inherit `rpf-check` or `disable`. Check `show configuration | display inheritance` before acting on a partial scan.
+  CLI 0.22.1 does not expand `apply-groups`. In CLI 0.23.1, an inherited address can bring a unit into this check. Group-only `rpf-check` and `disable` settings are unsupported. The scan can report missing uRPF and a partial-inheritance warning when either setting comes only from a group. Check `show configuration | display inheritance` before acting on a partial scan.
 why: |
   Unicast Reverse Path Forwarding (uRPF) looks up a packet's source address in the forwarding table. In strict mode the packet passes only if it arrived on the interface the router would use to reach that source; RFC 3704 (BCP 84) presents this as a simple form of ingress filtering, the filtering that denies traffic with spoofed source addresses. In loose mode the packet passes if any route to the source exists, so only packets from unrouted addresses, such as Martian addresses, are dropped; the RFC says this makes loose mode useless as an ingress filter in most cases.
 sources:
