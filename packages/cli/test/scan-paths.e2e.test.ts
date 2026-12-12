@@ -207,3 +207,41 @@ test('partial Junos reports keep an applied RADIUS secret and missing group name
     expect(stdout + stderr).not.toContain('UNRESOLVED_CANARY');
   }
 });
+
+test('directory discovery includes XML and an explicit glob overrides extensions', () => {
+  mkdirSync(join(dir, 'xml-inputs'));
+  const source = join(fixtures, 'paloalto-panos', 'basic-config.xml');
+  copyFileSync(source, join(dir, 'xml-inputs', 'firewall.xml'));
+  copyFileSync(source, join(dir, 'xml-inputs', 'firewall.bak'));
+  for (const args of [[], ['--glob', '*.xml', '--extensions', 'cfg'], ['--glob', '*.bak']]) {
+    const result = run(['-D', 'xml-inputs', ...args, '--fail-on', 'never']);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(args.includes('*.bak') ? 'firewall.bak' : 'firewall.xml');
+  }
+  const empty = run(['-D', 'xml-inputs', '--glob', '*.missing']);
+  expect(empty.code).toBe(2);
+  expect(empty.stderr).toContain('Glob pattern: *.missing');
+  expect(empty.stderr).not.toContain('Searched extensions:');
+}, 30_000);
+
+test.skipIf(process.platform === 'win32')('POSIX scan paths accept relative Windows separators and explain host drives', () => {
+  mkdirSync(join(dir, 'windows-inputs'));
+  copyFileSync(join(dir, 'ios.txt'), join(dir, 'windows-inputs', 'edge.cfg'));
+  expect(run(['windows-inputs\\edge.cfg']).stdout).toBe(run(['windows-inputs/edge.cfg']).stdout);
+  expect(run(['-D', '.\\windows-inputs']).stdout).toBe(run(['-D', 'windows-inputs']).stdout);
+  const drive = 'C:\\Users\\test\\edge.cfg';
+  for (const args of [[drive], ['-D', drive]]) {
+    const result = run(args);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain(drive);
+    expect(result.stderr).toContain('/work/...');
+  }
+  const missing = run(['.\\missing.cfg']);
+  expect(missing.code).toBe(2);
+  expect(missing.stderr).toContain('File not found: .\\missing.cfg');
+
+  copyFileSync(join(dir, 'junos.txt'), join(dir, 'windows-inputs\\edge.cfg'));
+  expect(findings(JSON.parse(run(['windows-inputs\\edge.cfg']).stdout))).toEqual(
+    findings(JSON.parse(run(['junos.txt']).stdout)),
+  );
+}, 30_000);

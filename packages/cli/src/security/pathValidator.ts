@@ -1,5 +1,6 @@
 // packages/cli/src/security/pathValidator.ts
 
+import { scanPathWithFallback, windowsHostPathError } from './scanPath';
 import { existsSync, statSync, realpathSync } from 'fs';
 import { extname, resolve, isAbsolute, sep } from 'path';
 import {
@@ -92,7 +93,7 @@ export function validatePath(
     // Check if file exists
     if (!existsSync(absolutePath)) {
       if (mustExist) {
-        return { valid: false, error: 'File not found' };
+        return { valid: false, error: `File not found: ${inputPath}` };
       }
       // If file doesn't need to exist, return the absolute path
       return { valid: true, canonicalPath: absolutePath };
@@ -219,12 +220,18 @@ export function validateInputFilePath(
   maxSize: number = 10 * 1024 * 1024, // 10MB default
   baseDirs?: string[]
 ): PathValidationResult {
-  return validatePath(filePath, {
+  const hostPathError = windowsHostPathError(filePath);
+  if (hostPathError) return { valid: false, error: hostPathError };
+  const validation = validatePath(scanPathWithFallback(filePath), {
     allowedBaseDirs: baseDirs,
     allowedExtensions: [], // Allow any extension for input files
     maxFileSize: maxSize,
     mustExist: true,
   });
+  if (validation.error?.startsWith('File not found:')) {
+    return { valid: false, error: `File not found: ${filePath}` };
+  }
+  return validation;
 }
 
 /** Maximum file size for a --pack file (5MB). */

@@ -1272,7 +1272,7 @@
     "behaviour": "6925fd79a9b4d5d1e5980514be7a8373243515d451ec829bf594cf414818bb2a"
   },
   "JUN-DATA-003": {
-    "source": "6e51e7063cfe0ea9e0014b553ac4df1f77d61b0c3a85d95e9d9f53d6ae1465ca",
+    "source": "92e4d9687c6d4afe3d6b313dab5bf531e29d454459e7ba9a2472681bb76adc9f",
     "behaviour": "a31a6a6ee323008e34a2f7dd3c2832cc9048d95fbedf7555e13d337b4b561fd1"
   },
   "JUN-FW-001": {
@@ -1996,8 +1996,8 @@
     "behaviour": "6ce8e9bef62b139cc55be7e412ced753840de547c04de507058f43a6c519202c"
   },
   "NXOS-NTP-002": {
-    "source": "736b0b737956db4380a71238a3bd271d7bf67033fb3dab3a737138032f0a5b49",
-    "behaviour": "387c727e38fd17531cac1113f8e980f8f291f87dd51bf28c38e7024c379ecc14"
+    "source": "c01a2e1502bc5f94b8e9a08e84c18f85a34a14a0a5f50b5db29ffa1b822252f1",
+    "behaviour": "38618cb34a98bc3c3e62e18db930396b8e36db67a9260b5deb58494fb088bda7"
   },
   "NXOS-NTP-003": {
     "source": "dbaad6370cdd5674121a58d457ca4f5dab627a9ca4bf17bcab4ba8ebb07e6181",

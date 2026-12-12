@@ -326,7 +326,7 @@ program
   )
   .option(
     '--glob <pattern>',
-    'Glob pattern for file matching (e.g., "*.cfg")',
+    'Glob pattern overriding the extension filter (e.g., "*.cfg")',
     (val) => val
   )
   .option(
@@ -699,7 +699,7 @@ program
         const scanResult = await scanDirectory(canonicalDir, {
           recursive: mergedOptions.recursive ?? false,
           patterns: options.glob ? [options.glob] : [],
-          extensions: mergedOptions.extensions ?? DEFAULT_CONFIG_EXTENSIONS,
+          extensions: options.glob ? [] : mergedOptions.extensions ?? DEFAULT_CONFIG_EXTENSIONS,
           maxFileSize: MAX_CONFIG_SIZE,
           maxDepth: mergedOptions.maxDepth,
           allowedBaseDirs,
@@ -719,13 +719,10 @@ program
           console.error(
             'No configuration files found in the specified directory.'
           );
-          console.error(
-            `Searched extensions: ${(
-              options.extensions ?? DEFAULT_CONFIG_EXTENSIONS
-            ).join(', ')}`
-          );
           if (options.glob) {
             console.error(`Glob pattern: ${options.glob}`);
+          } else {
+            console.error(`Searched extensions: ${(mergedOptions.extensions ?? DEFAULT_CONFIG_EXTENSIONS).join(', ')}`);
           }
           process.exit(2);
         }

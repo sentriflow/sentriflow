@@ -426,6 +426,18 @@ function parseSubnet(subnet: string): { network: string; prefix: number } {
   };
 }
 
+/** Clear host bits in each octet or hextet of a normalized address. */
+function maskNetwork(address: string, prefix: number, family: 'ipv4' | 'ipv6'): string {
+  const width = family === 'ipv4' ? 8 : 16;
+  const radix = family === 'ipv4' ? 10 : 16;
+  const separator = family === 'ipv4' ? '.' : ':';
+  return address.split(separator).map((part, index) => {
+    const bits = Math.max(0, Math.min(width, prefix - index * width));
+    const hostBits = width - bits;
+    return ((parseInt(part, radix) >>> hostBits) << hostBits).toString(radix);
+  }).join(separator);
+}
+
 /**
  * Sort subnets by network address, then prefix length.
  *
@@ -609,9 +621,11 @@ export function extractIPSummary(content: string, options: ExtractOptions = {}):
     for (const match of ipv4CidrMatches) {
       const subnet = match[0];
       if (isValidSubnet(subnet)) {
-        const { network } = parseSubnet(subnet);
-        const normalizedNetwork = normalizeIPv4(network);
-        ipv4SubnetSet.add(`${normalizedNetwork}/${parseSubnet(subnet).prefix}`);
+        const { network, prefix } = parseSubnet(subnet);
+        const normalizedIP = normalizeIPv4(network);
+        const normalizedNetwork = maskNetwork(normalizedIP, prefix, 'ipv4');
+        ipsWithMasks.add(normalizedIP);
+        ipv4SubnetSet.add(`${normalizedNetwork}/${prefix}`);
         subnetNetworks.add(normalizedNetwork);
       }
     }
@@ -626,8 +640,8 @@ export function extractIPSummary(content: string, options: ExtractOptions = {}):
         const normalizedIP = normalizeIPv4(ip);
         const prefix = maskToCidr(mask);
         if (prefix >= 0) {
-          // Add as subnet with the host IP (interface address)
-          ipv4SubnetSet.add(`${normalizedIP}/${prefix}`);
+          // Add the network of this interface address.
+          ipv4SubnetSet.add(`${maskNetwork(normalizedIP, prefix, 'ipv4')}/${prefix}`);
           ipsWithMasks.add(normalizedIP);
         }
       }
@@ -643,7 +657,7 @@ export function extractIPSummary(content: string, options: ExtractOptions = {}):
         const prefix = maskToCidr(mask);
         if (prefix >= 0) {
           // Add as subnet
-          ipv4SubnetSet.add(`${normalizedIP}/${prefix}`);
+          ipv4SubnetSet.add(`${maskNetwork(normalizedIP, prefix, 'ipv4')}/${prefix}`);
           ipsWithMasks.add(normalizedIP);
         }
       }
@@ -660,7 +674,7 @@ export function extractIPSummary(content: string, options: ExtractOptions = {}):
         const prefix = wildcardToCidr(wildcard);
         if (prefix >= 0) {
           // Add as subnet (network address from ACL)
-          ipv4SubnetSet.add(`${normalizedIP}/${prefix}`);
+          ipv4SubnetSet.add(`${maskNetwork(normalizedIP, prefix, 'ipv4')}/${prefix}`);
           ipsWithMasks.add(normalizedIP);
         }
       }
@@ -698,7 +712,9 @@ export function extractIPSummary(content: string, options: ExtractOptions = {}):
         const subnet = match[0];
         if (isValidSubnet(subnet)) {
           const { network, prefix } = parseSubnet(subnet);
-          const normalizedNetwork = normalizeIPv6(network);
+          const normalizedIP = normalizeIPv6(network);
+          const normalizedNetwork = maskNetwork(normalizedIP, prefix, 'ipv6');
+          ipsWithMasks.add(normalizedIP);
           ipv6SubnetSet.add(`${normalizedNetwork}/${prefix}`);
           subnetNetworks.add(normalizedNetwork);
         }
@@ -711,7 +727,7 @@ export function extractIPSummary(content: string, options: ExtractOptions = {}):
       const ip = match[0];
       if (isValidIPv6(ip)) {
         const normalized = normalizeIPv6(ip);
-        if (!subnetNetworks.has(normalized)) {
+        if (!subnetNetworks.has(normalized) && !ipsWithMasks.has(normalized)) {
           ipv6Set.add(normalized);
         }
       }
@@ -721,11 +737,11 @@ export function extractIPSummary(content: string, options: ExtractOptions = {}):
   // If includeSubnetNetworks is true, add subnet network addresses to the address sets
   if (options.includeSubnetNetworks) {
     for (const subnet of ipv4SubnetSet) {
-      const { network } = parseSubnet(subnet);
+      const { network, prefix } = parseSubnet(subnet);
       ipv4Set.add(network);
     }
     for (const subnet of ipv6SubnetSet) {
-      const { network } = parseSubnet(subnet);
+      const { network, prefix } = parseSubnet(subnet);
       ipv6Set.add(network);
     }
   }

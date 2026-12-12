@@ -1,5 +1,6 @@
 // packages/cli/src/scanner/DirectoryScanner.ts
 
+import { scanPathWithFallback, windowsHostPathError } from '../security/scanPath';
 import { readdir, stat } from 'fs/promises';
 import { join, resolve, extname } from 'path';
 import { realpathSync, existsSync } from 'fs';
@@ -56,7 +57,7 @@ export interface ScanError {
 export const DEFAULT_CONFIG_EXTENSIONS = [
     'txt', 'cfg', 'conf', 'config',
     'ios', 'junos', 'eos', 'nxos',
-    'routeros', 'vyos', 'panos',
+    'routeros', 'vyos', 'panos', 'xml',
     'sros', 'vrp', 'exos', 'voss',
 ];
 
@@ -346,11 +347,13 @@ export function validateDirectoryPath(
             };
         }
 
-        const absolutePath = resolve(dirPath);
+        const hostPathError = windowsHostPathError(dirPath);
+        if (hostPathError) return { valid: false, error: hostPathError };
+        const absolutePath = resolve(scanPathWithFallback(dirPath));
 
         // Check if exists
         if (!existsSync(absolutePath)) {
-            return { valid: false, error: 'Directory not found' };
+            return { valid: false, error: `Directory not found: ${dirPath}` };
         }
 
         // Resolve symlinks

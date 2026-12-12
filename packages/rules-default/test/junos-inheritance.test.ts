@@ -70,6 +70,54 @@ for (const form of ['brace', 'set']) {
   });
 }
 
+test('conflicting source-quench flags cannot confirm the ICMP setting', () => {
+  // Juniper's junos-conf-system YANG defines source-quench-choice as two alternate empty leaves.
+  // https://github.com/Juniper/yang/blob/7a619c35c7d59d87fc224d96bd215aaa4e02ed25/18.4/18.4R3/junos/conf/junos-conf-system%402019-01-01.yang#L4366-L4375
+  const rules = new RuleSet(select('JUN-DATA-003'));
+  const check = (input: string) => scan(input, { vendor, rules }).results;
+  for (const [local, inherited] of [['source-quench', 'no-source-quench'], ['no-source-quench', 'source-quench']]) {
+    const brace = [
+      'groups { BASE { system { internet-options { ' + inherited + '; tcp-drop-synfin-set; } } } }',
+      'apply-groups BASE;',
+      'system { internet-options { ' + local + '; } }',
+    ].join('\n');
+    const set = [
+      'set groups BASE system internet-options ' + inherited,
+      'set groups BASE system internet-options tcp-drop-synfin-set',
+      'set apply-groups BASE',
+      'set system internet-options ' + local,
+    ].join('\n');
+    const explicit = [
+      'set system internet-options ' + inherited,
+      'set system internet-options ' + local,
+      'set system internet-options tcp-drop-synfin-set',
+    ].join('\n');
+    for (const input of [brace, set, explicit]) {
+      expect(check(input)).toMatchObject([{ passed: false, level: 'warning', message: expect.stringContaining('conflict') }]);
+    }
+  }
+  const safe = 'set system internet-options no-source-quench\nset system internet-options tcp-drop-synfin-set';
+  const duplicateBlocks = 'system { internet-options { no-source-quench; tcp-drop-synfin-set; } ' +
+    'internet-options { source-quench; } }';
+  expect(check(duplicateBlocks)).toMatchObject([{ passed: false, message: expect.stringContaining('conflict') }]);
+  const grouped = [
+    'set groups A system internet-options source-quench',
+    'set groups B system internet-options no-source-quench',
+    'set system internet-options tcp-drop-synfin-set',
+    'set apply-groups [ A B ]',
+  ].join('\n');
+  expect(check(grouped)).toMatchObject([{ passed: false, message: expect.stringContaining('conflict') }]);
+  expect(check(grouped + '\nset system apply-groups-except A')).toMatchObject([{ passed: true }]);
+  const unused = check(safe + '\nset groups UNUSED system internet-options source-quench');
+  expect(unused[0]).toMatchObject({ passed: true, loc: { startLine: 0 } });
+  expect(failures(unused)).toEqual([]);
+  const missing = check('system { internet-options { source-quench; no-source-quench; } }');
+  expect(missing[0]?.message).toContain('tcp-drop-synfin-set not configured');
+  expect(missing[0]?.message).toContain('conflict');
+  expect(check(safe + '\nset system internet-options source-quench\ndeactivate system internet-options source-quench'))
+    .toMatchObject([{ passed: true }]);
+});
+
 const physical = select('JUN-SNMP-001', 'JUN-MGMT-002', 'JSON-JUNOS-001', 'JSON-JUNOS-002',
   'JUN-ZONE-004', 'JUN-VPN-001', 'JUN-VPN-002', 'JUN-SEC-002', 'JUN-MGMT-005');
 const groupLines = ['snmp community public authorization read-only', 'system services telnet', 'system services ssh protocol-version v1',

@@ -34,7 +34,7 @@ type Kind = 'container' | 'named' | 'singleton' | 'list';
 const kinds = new Map<string, Kind>([
   ['system', 'container'], ['system host-name', 'singleton'], ['system domain-name', 'singleton'],
   ['system internet-options', 'container'], ['system internet-options no-source-quench', 'singleton'],
-  ['system internet-options tcp-drop-synfin-set', 'singleton'],
+  ['system internet-options source-quench', 'singleton'], ['system internet-options tcp-drop-synfin-set', 'singleton'],
   ['system radius-server', 'container'], ['system radius-server *', 'named'], ['system radius-server * secret', 'singleton'],
   ['system tacplus-server', 'container'], ['system tacplus-server *', 'named'], ['system tacplus-server * secret', 'singleton'],
   ['system name-server', 'container'], ['system name-server *', 'named'], ['system authentication-order', 'list'],

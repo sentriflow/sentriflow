@@ -216,3 +216,14 @@ describe('InputValidationError', () => {
     expect(error.code).toBe('INVALID_FORMAT');
   });
 });
+
+test('normalizes and deduplicates IPv4 and IPv6 subnets before counting', () => {
+  const result = extractIPSummary([
+    '192.168.2.1/24', '192.168.2.0/24', '192.168.2.2 255.255.255.0',
+    '192.0.2.9/32', '0.0.0.0/0', '2001:db8::1234/64', '2001:db8::/64',
+    '2001:db8::1/128', '::/0',
+  ].join('\n'));
+  expect(result.ipv4Subnets).toEqual(['0.0.0.0/0', '192.0.2.9/32', '192.168.2.0/24']);
+  expect(result.ipv6Subnets).toEqual(['0:0:0:0:0:0:0:0/0', '2001:db8:0:0:0:0:0:0/64', '2001:db8:0:0:0:0:0:1/128']);
+  expect(result.counts).toEqual({ ipv4: 0, ipv6: 0, ipv4Subnets: 3, ipv6Subnets: 3, total: 6 });
+});
