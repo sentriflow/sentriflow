@@ -264,16 +264,39 @@ export const isSshV2Only = (servicesNode: ConfigNode): boolean => {
   const ssh = findStanza(servicesNode, 'ssh');
   if (!ssh) return false;
 
-  const versions: string[] = [];
+  // Bracket lists split over physical lines are represented by sibling nodes.
+  let continuation: 'open' | 'values' | undefined;
+  let blockComment = false;
   for (const statement of ssh.children ?? []) {
-    const id = statement?.id?.trim() ?? '';
-    if (!/^protocol-version\b/i.test(id)) continue;
-    const values = [id.slice('protocol-version'.length), ...(statement.children ?? []).map((value) => value.id)];
-    for (const value of values) {
-      versions.push(...value.toLowerCase().split(/[\s[\];]+/).filter(Boolean));
+    if (statement.type === 'comment') continue;
+    let value = statement.id.trim();
+    const start = /^protocol-version\b/i.exec(value);
+    if (!blockComment && start) {
+      if (statement.children?.some((child) => child.id.toLowerCase() === 'v1')) return false;
+      value = value.slice(start[0].length);
+      continuation = 'open';
+    }
+    if (!continuation) continue;
+    // The SSH list grammar only admits version keywords. Stop at another
+    // statement, even if the preceding list was clipped before its terminator.
+    for (const token of value.match(/\/\*|\*\/|[#\[\];]|[^\s#\[\];/*]+|[/*]/g) ?? []) {
+      if (blockComment) {
+        if (token === '*/') blockComment = false;
+      } else if (token === '#') {
+        break;
+      } else if (token === '/*') {
+        blockComment = true;
+      } else if (token === '[' && continuation === 'open') {
+        continuation = 'values';
+      } else if (token.toLowerCase() === 'v1') {
+        return false;
+      } else if (token.toLowerCase() !== 'v2' || continuation !== 'values') {
+        continuation = undefined;
+        break;
+      }
     }
   }
-  return !versions.includes('v1');
+  return true;
 };
 
 /**
