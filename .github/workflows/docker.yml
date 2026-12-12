@@ -47,7 +47,7 @@ jobs:
         run: |
           version=''
           final=false
-          if [ "$REF_TYPE" = tag ] && [[ "$REF_NAME" =~ ^(cli-)?v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+          if [ "$REF_TYPE" = tag ] && [[ "$REF_NAME" =~ ^(cli-)?v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
             version="${BASH_REMATCH[2]}"
             if [[ "$version" != *-* ]]; then final=true; fi
           fi
