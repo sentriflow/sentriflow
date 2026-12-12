@@ -17,6 +17,13 @@ import { secretSpans } from '../src/engine/secrets/spans';
 import { countBuiltinWork } from './helpers/work-counter';
 import { type CorePath, K1, K2, coreOutputs, expectHiddenEverywhere, parsedDocument, revealsIn } from './helpers/every-path';
 
+test('Junos stacked annotations preserve masking of statement values', () => {
+  for (const marks of ['inactive: protect:', 'protect: inactive:', 'replace: protect: inactive:']) {
+    expectHiddenEverywhere('juniper-junos', `security {\n    ike {\n        ${marks} ike-key ${K1} {\n            pre-shared-key ascii-text ${K2};\n        }\n    }\n}`, [K1, K2]);
+    expectHiddenEverywhere('juniper-junos', `snmp {\n    ${marks} community-name ${K1};\n}`, [K1]);
+  }
+});
+
 describe('OSPFv3 IPsec keys', () => {
   test('an OSPFv3 IPsec key is masked on every path', () => {
     for (const text of [

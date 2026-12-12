@@ -37,18 +37,20 @@ export const isDetachedSnmpAccess = (node: ConfigNode): boolean => /^(?:authoriz
  * keyword over its value. `marks` keeps what each statement says, so a statement below nested `community`
  * sections is read once, not once for each of them.
  */
-const marksSnmp = (list: readonly ConfigNode[], marks: Map<ConfigNode, boolean>): boolean =>
+const marksSnmp = (list: readonly ConfigNode[], marks: Map<ConfigNode, boolean>, detached = false): boolean =>
   list.some((node) => {
     let marked = marks.get(node);
     if (marked === undefined) {
       marked =
-        SNMP_ACCESS.test(plainId(node)) ||
+        (detached ? isDetachedSnmpAccess(node) : SNMP_ACCESS.test(plainId(node))) ||
         hasValue(node.id, { nested: true }) ||
-        (node.children.length > 0 && (isBareKeyword(plainId(node), false) || marksSnmp(node.children, marks)));
+        (node.children.length > 0 && (isBareKeyword(plainId(node), false) || marksSnmp(node.children, marks, detached)));
       marks.set(node, marked);
     }
     return marked;
   });
+
+export const marksDetachedSnmp = (node: ConfigNode): boolean => marksSnmp([node], new Map(), true);
 
 /**
  * Whether a section is an SNMP community though no SNMP section holds it: a `community <name>` section with

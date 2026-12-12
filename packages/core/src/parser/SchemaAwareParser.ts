@@ -677,10 +677,17 @@ export class SchemaAwareParser {
 
         const top = frames.at(-1);
         const inDiscarded = top?.discard ?? false;
-        const discard = discardLine || inDiscarded;
+        // Protection prevents edits on the device, but the statement still applies.
+        // Keep inactive text intact for masking, in either annotation order.
+        const junos = this.vendor.id === 'juniper-junos';
+        const prefix = junos ? /^(?:(?:protect|replace):\s+)+(?=\S)/i.exec(token.text)?.[0] ?? '' : '';
+        const body = token.text.slice(prefix.length);
+        const inactive = junos ? INACTIVE_STATEMENT.test(body) : discardLine;
+        const discard = inactive || inDiscarded;
+        const text = discard ? token.text : body;
         // A deactivated statement is parsed like any other, but kept out of
         // the tree: under the deactivated block that holds it, if any
-        const currentParent = (discardLine && !inDiscarded ? null : top?.container) ?? null;
+        const currentParent = (inactive && !inDiscarded ? null : top?.container) ?? null;
         const nodeDepth = top?.nodeDepth ?? 0;
         const opensBlock = token.kind === 'open';
         if (token.text.length === 0) {
@@ -695,7 +702,7 @@ export class SchemaAwareParser {
         // Block starters see statements as written, with their terminator,
         // and only those allowed under the enclosing block apply
         const contentLine =
-          token.kind === 'statement' && token.terminated ? `${token.text};` : token.text;
+          token.kind === 'statement' && token.terminated ? `${text};` : text;
         const blockStarterDepth =
           this.blockDepths(contentLine, currentParent ?? undefined)[0] ?? -1;
         const isSection = opensBlock || blockStarterDepth >= 0;
@@ -703,10 +710,10 @@ export class SchemaAwareParser {
 
         // The words index the line as written: the token is a slice of the
         // sanitized line, which drops control characters and the indentation
-        const lexed = lexLine(token.text);
+        const lexed = lexLine(text);
         rawOffset ??= rawOffsetsOf(originalLine, indent);
         const at = rawOffset;
-        lexed.words = shiftWords(lexed.words, (k) => at(token.start + k));
+        lexed.words = shiftWords(lexed.words, (k) => at(token.start + (token.text.length - text.length) + k));
         const newNode = this.createConfigNode(
           {
             original: originalLine,
@@ -1646,7 +1653,7 @@ function formatGuessedBanners(banners: Array<[number, number]>): string {
 /**
  * JunOS marks a deactivated statement or block with an `inactive:` prefix.
  */
-const INACTIVE_STATEMENT = /^inactive:\s/i;
+const INACTIVE_STATEMENT = /^inactive:(?:\s|$)/i;
 
 /**
  * An open brace in brace-hierarchy parsing. Content of a `discard` frame

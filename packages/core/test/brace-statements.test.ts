@@ -218,6 +218,24 @@ interfaces;`);
     ]);
   });
 
+  test('Junos protection keeps active names and original word offsets', () => {
+    const line = '  protect: system { protect: host-name r1; inactive: protect: login { } }';
+    const ast = parse(line);
+    expect(outline(ast)).toEqual(['system', '  host-name r1']);
+    const host = find(ast, 'host-name r1');
+    expect(host?.rawText).toBe(line);
+    expect(host?.words[0]?.start).toBe(line.indexOf('host-name'));
+    expect(outline(parse('protect: inactive: system { host-name r1; }'))).toEqual([]);
+    expect(outline(parse('protect: system { host-name r1; }', VyOSSchema))[0]).toBe('protect: system');
+  });
+
+  test('deactivation ends before the next protected sibling on the same line', () => {
+    for (const mark of ['inactive: protect:', 'protect: inactive:', 'replace: protect: inactive:']) {
+      const ast = parse(`${mark} system { host-name retired; } protect: snmp { location live; }`);
+      expect(outline(ast)).toEqual(['snmp', '  location live']);
+    }
+  });
+
   test('a deactivated JunOS block does not unbalance braces', () => {
     const ast = parse(`system {
     inactive: syslog {

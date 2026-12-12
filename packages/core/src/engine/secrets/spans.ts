@@ -101,6 +101,7 @@ export const keepClassicSrosAuth = (context: SecretLineContext, slot: ClassicSro
 
 /** One line being scanned: its tokens and facts worked out once. */
 interface LineScan {
+  source: string;
   tokens: readonly Token[];
   /** The source as written, where a token's spelling can be checked before treating it as syntax. */
   roleText: string | undefined;
@@ -353,7 +354,9 @@ const valueAfter = (scan: LineScan, i: number, inner = false): number => {
   let fresh = false;
   const topLevel = !scan.nested;
   /** The word starts its statement, also after a Junos `inactive:`, `replace:` or `protect:` annotation. */
-  const start = i === 0 || (i === 1 && /^(?:inactive|replace|protect):$/.test(first));
+  const previous = tokens[i - 1];
+  const start = !previous || /^(?:inactive|replace|protect):$/.test(previous.word) ||
+    ((word === 'ike-key' || word === 'community-name') && /[{};]/.test(scan.source.charAt(previous.end - 1)));
   // a top-level policy command; NX-OS `password strength-check` also where the line is nested only by a guess
   if (word === 'password' && (topLevel || (scan.guessed && nextWord === PASSWORD_POLICIES[0])) && (i === 0 || (i === 1 && first === 'no')) && isPasswordPolicy(tokens, i)) return -1;
   if (word === 'password' && i === 0) {
@@ -788,7 +791,7 @@ export const findValues = (line: string, context: SecretLineContext, firstOnly =
   // `read`: the line already split by `tokenize`
   const tokens = read ?? (everyQuote ? tokenizeOpeningEveryQuote(line) : tokenize(line));
   if (tokens.length === 0) return none;
-  const scan: LineScan = { tokens, roleText: rawRoles ? line : undefined, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], was: [], rest: false, before: -1, access: false, sameSpellingSyntax: undefined };
+  const scan: LineScan = { tokens, source: line, roleText: rawRoles ? line : undefined, snmp: context.snmp, nested: context.nested ?? /^\s/.test(line), guessed: context.guessed, extra: [], also: -1, args: [], was: [], rest: false, before: -1, access: false, sameSpellingSyntax: undefined };
   const values: ValueStart[] = [];
   /**
    * A community value (from `at` to the end of its token) that is a default name, and not the index of a

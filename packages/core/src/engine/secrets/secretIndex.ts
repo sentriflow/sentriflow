@@ -13,7 +13,7 @@ import { inactiveSectionOf } from '../../parser/SchemaAwareParser';
 import type { Context, RuleResult } from '../../types/IRule';
 import { type ConfigDocument, type Fact, defineFact, documentOf, xmlPasswordBodyRangesOf } from '../document';
 import { type ClassicSrosAuthSlot, type DeactivationMarker, type SecretLineContext, type SecretSpan, type XmlPasswordOpener, classicSrosAuthSlot, keepClassicSrosAuth, keepDeactivationMarker, keepXmlPasswordOpener, lineSecrets, xmlPasswordOpener } from './spans';
-import { type ChildScope, type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, isDetachedSnmpAccess, isWholeLine, lexicalParentLineOf, walkSecretScopes } from './contexts';
+import { type ChildScope, type IndexScope, ONE_LINE_QUOTES, contextOf, idContextOf, marksDetachedSnmp, isWholeLine, lexicalParentLineOf, walkSecretScopes } from './contexts';
 import { SecretMasks } from './secretMasks';
 
 const NO_SPANS: readonly SecretSpan[] = Object.freeze([]);
@@ -126,8 +126,12 @@ export class SecretLines {
         const children = detached.children.get(parent);
         if (children) children.push(node);
         else detached.children.set(parent, [node]);
-        if (junosBrace && parent.type === 'section' && parent.children.length === 0 && isDetachedSnmpAccess(node)) {
-          (inactiveAccess ??= new Set()).add(parent);
+        if (junosBrace && parent.type === 'section' && marksDetachedSnmp(node)) {
+          // Only a standalone community qualifies. walkSecretScopes checks the
+          // root's normalized name, so a policy community keeps its label.
+          let root = parent;
+          for (let owner = doc.enclosing(root); owner; owner = doc.enclosing(root)) root = owner;
+          (inactiveAccess ??= new Set()).add(root);
         }
       }
     }

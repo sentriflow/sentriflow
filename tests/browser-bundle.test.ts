@@ -79,7 +79,7 @@ const JUNOS_GROUP_INPUT = [
 // FortiOS terminator checks and the EOS and WLC block definitions share this parser.
 // The all-vendor EOS, IOS and WLC boundary checks share the document module.
 // Include clipped-copy masking and WLC, VRP and NX-OS scope checks.
-const SANITIZE_GZIP_BUDGET = 81_900;
+const SANITIZE_GZIP_BUDGET = 82_200;
 
 type Finding = { ruleId: string; level: string; docsUrl?: string; loc?: { startLine: number } };
 type Scan = (content: string) => { findings: Finding[] };
