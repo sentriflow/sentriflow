@@ -1,8 +1,24 @@
 title: "At least two NTP servers or peers must be configured (NX-OS)"
 checks: |
-  Reads the top-level `ntp server <host> ...` and `ntp peer <host> ...` lines of a Cisco NX-OS configuration; servers and peers both count as Network Time Protocol (NTP) sources. A source counts unless a later `no ntp server <host>` or `no ntp peer <host>` line names the same host; either form removes a server or a peer of that host. Sources are counted by host, letter case ignored, so two lines for one address make one source. Two or more sources pass, at the first source line. Exactly one source is an `info` at its first line, in a pasted fragment too. On a whole configuration, one with a top-level `hostname`, `switchname` or `version` line that is not an editor selection, a configuration with no source gets one `warning`, marked absent, at its first statement (comment lines are skipped). A pasted fragment without a source is not reported. Filtered `show running-config` output that keeps its top-level `version` line, as the Interfaces Configuration Guide's sample `show running-config interface mgmt0` output does (Configure MTU size for interfaces), is judged as a whole configuration too, so it gets the absent `warning` even though the filter has left the global lines out.
+  Checks that Cisco NX-OS has at least two distinct NTP sources. Both `ntp server` and `ntp peer` count.
 
-  The number two is SentriFlow's. Cisco's NX-OS 10.6(x) System Management Configuration Guide and the NX-OS Hardening Guide both ask for more than one source and give no number. The guide also recommends a peer association only when your own clock is reliable; the rule counts any peer. The rule does not check that a source can be reached, its virtual routing and forwarding (VRF) instance, `prefer`, or `[no] feature ntp`. NXOS-NTP-002 and NXOS-NTP-003 judge NTP authentication.
+  ### How sources are counted
+
+  The check reads top-level lines and compares host names without regard to case. A later `no ntp server <host>` or `no ntp peer <host>` removes that host regardless of which form added it. Multiple lines for the same host count once.
+
+  ### Where findings appear
+
+  - Two or more sources pass at the first source line.
+  - One source produces an `info` finding on that line, including in a fragment.
+  - A whole configuration with no sources produces an absent `warning` on the first non-comment statement. A fragment with no sources produces no finding.
+
+  A top-level `hostname`, `switchname` or `version` marks a whole configuration unless the input is an editor selection. Filtered output can retain that marker while omitting the NTP settings. Cisco's `show running-config interface mgmt0` example retains `version`, so this check warns on it.
+
+  ### What the threshold represents
+
+  Cisco's NX-OS 10.6(x) System Management Configuration Guide and NX-OS Hardening Guide recommend more than one source. SentriFlow sets the threshold at two. The guide recommends peering only when the local clock is reliable. The rule counts every configured peer.
+
+  The check does not assess reachability, VRFs, `prefer` or `[no] feature ntp`. NXOS-NTP-002 and NXOS-NTP-003 check authentication.
 why: |
   Cisco's NX-OS 10.6(x) System Management Configuration Guide says NTP (Network Time Protocol) keeps the clocks of many devices in step, so that the logs and other timed events they report can be compared. Its best practices ask for several redundant time sources, so that the switch does not depend on one server, and it says NTP peers can keep the time right if a server fails. NTP checks the time of several devices against each other before it synchronises, and ignores one that is far out of line with the rest, a stratum 1 server included. The NX-OS Hardening Guide also asks a switch that is an NTP client to use more than one NTP server, for precision and for redundancy.
 

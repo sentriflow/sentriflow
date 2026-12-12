@@ -1,14 +1,30 @@
 title: "BGP should have an autonomous-system number in routing-options"
 checks: |
-  Reads every `routing-options` stanza on Juniper Junos outside `groups`, and judges each one where Border Gateway Protocol (BGP) runs. BGP runs in an instance (the device, a logical system or a routing instance) when that instance's own `protocols` holds `bgp`, as a block or a one-line `protocols bgp ...;` statement; `protocols { bgp; }` with no groups counts. `bgp` listed under a security zone's `host-inbound-traffic protocols` is not BGP, and neither is a `bgp` marked `inactive:` or deactivated.
+  Reports a missing autonomous system (AS) number in a Junos `routing-options` stanza where BGP runs. With no `routing-options` stanza, the rule produces no result.
 
-  The top-level stanza is judged when the top-level `protocols` runs BGP, or when a routing instance (also one a dynamic profile sets up) runs BGP and has no `routing-options` stanza of its own; without an `autonomous-system` statement it is then an `error` at its line; when the top-level `protocols` runs no BGP, the message names those instances. A logical system's stanza is judged the same way, for the logical system's `protocols` and routing instances. A routing instance's stanza is judged when that instance runs BGP: it passes with its own `autonomous-system`, and without one it passes when the top-level `routing-options` (the logical system's, for an instance inside a logical system; the top-level one for a dynamic profile's) has one, which the instance then uses (see why below). With neither it is an `error` at the instance's stanza, so a missing number is reported once, where BGP runs. For a routing instance in a tenant system the rule does not use the device's number: only the instance's own counts.
+  ### How the rule identifies BGP
 
-  When no `autonomous-system` applies but every BGP session takes its AS from `local-as`, the finding is `info` instead of `error`, and its message says that BGP relies on `local-as` and passes on Juniper's advice to set `routing-options autonomous-system` as well. That holds when `local-as` is set at the `bgp` level, on every group, or, for a group without one, on every neighbour of that group; a group with no neighbour (dynamic peers with `allow`) needs its own. Without BGP the stanza passes, and without any `routing-options` stanza the rule reports nothing.
+  BGP runs in a scope when its own routing `protocols` stanza contains `bgp`. A block, a one-line `protocols bgp ...;` statement and `protocols { bgp; }` with no groups all count. The rule ignores BGP in security-zone `host-inbound-traffic protocols`, inactive or deactivated BGP, and configuration group definitions.
 
-  `routing-options` is read only as a block: a one-line `routing-options autonomous-system 64512;` is reported when it is judged in brace form, and passes in `set` form; it is read as the number a routing instance uses. An `autonomous-system` or `bgp` printed with a `protect:` prefix counts. In brace form, CLI 0.22.1 skips `protect: routing-options { ... }`.
+  ### Where the rule looks for the AS number
 
-  CLI 0.22.1 does not expand `apply-groups`. In the repository version an inherited BGP group or neighbour can bring a router into this check. The rule cannot inherit `autonomous-system` or `local-as`. If the scan reports partial inheritance, verify those numbers with `show configuration | display inheritance`.
+  - The top-level `routing-options` must have `autonomous-system` when the device runs BGP or a routing instance runs BGP without its own `routing-options`. Dynamic-profile instances count. If only the instances run BGP, a missing number produces an error naming those instances. The same logic applies within a logical system.
+  - An instance that runs BGP and has its own `routing-options` passes with its own `autonomous-system` or the one in its parent scope. That means the logical system's number for an instance in a logical system and the device's number for a dynamic-profile instance. If neither applies, the error is reported on the instance's stanza.
+  - A tenant-system routing instance must have its own `autonomous-system`. The device's number does not apply to that instance.
+
+  A stanza without BGP in scope passes.
+
+  ### When local-as lowers the severity
+
+  If no `autonomous-system` applies but every BGP session uses `local-as`, the result is informational. The message relays Juniper's advice to configure `routing-options autonomous-system` as well.
+
+  Every session is covered when `local-as` is set at the BGP level, or when each group supplies it on the group or all its neighbours. A group with no neighbours, such as a dynamic peer group using `allow`, needs its own `local-as` if the BGP level lacks one.
+
+  ### Syntax and inheritance
+
+  The rule needs a `routing-options` block in brace form. A one-line `routing-options autonomous-system 64512;` is reported when the stanza is in scope. The `set` equivalent counts, including as the parent number for a routing instance. A `protect:` prefix on `autonomous-system` or `bgp` counts. In brace form, CLI 0.23.1 also checks `protect: routing-options { ... }`, which CLI 0.22.1 skips.
+
+  CLI 0.22.1 does not expand `apply-groups`. CLI 0.23.1 can inherit a BGP group or neighbour under top-level `protocols bgp`, which can bring the router into the check. Inherited `autonomous-system` and `local-as` are outside its supported paths. After a partial scan, verify those values with `show configuration | display inheritance`.
 why: |
   Juniper's reference for `autonomous-system` says a routing device that runs Border Gateway Protocol (BGP) needs an autonomous system (AS) number. An AS is a group of routing devices run under one technical administration. Each time the device advertises a route to an external BGP peer, it prepends its AS number to the route's AS path.
 

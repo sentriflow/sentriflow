@@ -1,10 +1,28 @@
 title: "Plain-text web management (HTTP) should be turned off"
 checks: |
-  Reads a recognised AOS-Switch configuration (one with `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists). It passes when any top-level line reads exactly `no web-management` or `no web-management plaintext`, wherever that line is. Otherwise a `web-management` or `web-management plaintext` line is a `warning` at that line, and with neither, the rule reports one `warning`, marked absent, at the first line. `web-management ssl` is not read: the rule does not check that encrypted web management is on. Only lines the parser keeps at the top level are read. An unindented `web-management` or `no web-management` line is one of them in every layout, also in a configuration with its indentation removed, where it ends a `vlan`, `interface` or other block written without an indented body; one indented under another line is not read. A configuration laid out like the guide's `show running-config` sample, with indented `oobm` and `vlan` bodies (p. 307), is read correctly. A fragment without AOS-Switch statements gets no result.
+  The rule checks AOS-Switch for an explicit top-level command disabling plain-text web management. A fragment without AOS-Switch markers produces no result.
 
-  HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists web browser access as on by default and documents `no web-management` as the command that stops web access over the Hypertext Transfer Protocol (HTTP) on port 80 (p. 665). It documents `web-management ssl` as the command that turns on web management over Secure Sockets Layer (SSL) or Transport Layer Security (TLS) (p. 552). `web-management plaintext` and `no web-management plaintext` appear neither in that guide nor in the AOS-S 16.11 Management and Configuration Guide for the 2930M/F, which shows `web-management` with a `listen` option (pp. 731-732). Any other line that starts with `no web-management`, such as one with a `listen` option, is not read. The rule's own message and remediation recommend `no web-management plaintext`, a form neither guide documents.
+  ### How the rule reports HTTP
+
+  - Any exact `no web-management` or `no web-management plaintext` line passes, wherever it appears among top-level lines.
+  - Otherwise, an exact `web-management` or `web-management plaintext` line gets a `warning` there. If neither appears, the first line gets one `warning` marked absent.
+  - `web-management ssl` does not affect the check. Extra arguments after `no web-management`, such as the `listen` option, also leave the result unchanged.
+
+  ### Which input is checked
+
+  The rule recognises AOS-Switch from `module <n> type`, `trunk ... trk<n>`, `oobm`, `password manager|operator`, `web-management`, `telnet-server` or a VLAN with port lists. It reads commands only at the top level.
+
+  An unindented `web-management` or `no web-management` remains top-level with or without indentation elsewhere. In flat text it ends a `vlan`, `interface` or other block without an indented body. The rule skips commands indented inside a block. It handles the layout in HPE's `show running-config` sample with indented `oobm` and `vlan` bodies (p. 307).
+
+  ### HPE command reference
+
+  The AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists web browser access as on by default. It documents `no web-management` to stop HTTP on port 80 (p. 665) and `web-management ssl` to enable SSL or TLS (p. 552).
+
+  That guide and the AOS-S 16.11 Management and Configuration Guide for the 2930M/F omit the `web-management plaintext` and `no web-management plaintext` forms. The rule's warning and remediation still suggest `no web-management plaintext`. The 2930M/F guide documents a `listen` option for `web-management` (pp. 731–732).
 why: |
-  HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists Telnet and web browser access (the WebAgent) as on by default, and warns that these default ways of managing the switch remotely are plain-text protocols that send passwords in a form that is easy to capture. The same table lists Secure Sockets Layer (SSL) web access as off by default. It advises remote access over encrypted protocols such as Secure Shell (SSH) and SSL instead. Until Telnet and plain web access are turned off, the guide treats the switch's access protection as unfinished. With `web-management ssl`, the switch serves its web interface over SSL or Transport Layer Security (TLS): it proves its identity to the browser with a server certificate and encrypts the session, and users then log in with their passwords. The guide adds that a self-signed certificate gives encryption without authentication (p. 551), so a device posing as the switch could learn user names and passwords, a risk that does not arise with a certificate from an authority the browser already trusts (p. 552).
+  HPE's AOS-S 16.11 Access Security Guide for the 3810M and 5400R lists Telnet and HTTP WebAgent access as enabled by default and SSL web access as disabled. Telnet and HTTP expose passwords in transit. HPE advises disabling both and using encrypted protocols such as SSH and SSL for remote access.
+
+  `web-management ssl` serves the interface over SSL or TLS. The switch presents a server certificate, encrypts the session, and then accepts password login. HPE says a self-signed certificate encrypts the session without establishing the switch's identity (p. 551). A certificate from an authority the browser trusts protects against device impersonation and credential capture (p. 552).
 sources:
   - title: "AOS-S 16.11 Access Security Guide (3810M/5400R): access security defaults, Telnet and web browser access, p. 665"
     url: https://arubanetworking.hpe.com/techdocs/AOS-Switch/16.11/Aruba%203810M5400R%20Access%20Security%20Guide%20for%20AOS-S%2016.11.pdf

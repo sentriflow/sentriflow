@@ -1,10 +1,31 @@
 title: "RPKI origin validation should be configured when an eBGP peer is in a public AS"
 checks: |
-  Reads the top-level `routing-options` stanza on Juniper Junos, and judges it only when a `bgp` stanza on the device, in a routing instance or in a logical system has a peer in an external group with a `peer-as` that is a public autonomous system (AS) number. A group is external when its own `type` statement says `external` (the last one, when `set` lines repeat it); the words "type external" in a description do not count, and groups of another type are not read. A peer is a `neighbor`, or a group with `allow` and no neighbours, and its `peer-as` is taken from the neighbour, then the group, then `bgp`. Private, documentation and reserved numbers (64496 to 131071, and 4200000000 and above) and AS 23456 are not public, so a router whose external Border Gateway Protocol (eBGP) peers all use them passes without being judged. CLI 0.22.1 skips a peer written as `neighbor 198.51.100.1 peer-as 4000000000;` in brace form. The repository version recognises that local statement only when resolving an active `apply-groups` statement. Both versions read the equivalent `set` form.
+  Reports an informational finding when Junos has a public eBGP peer and top-level `routing-options` lacks origin validation backed by a cache session or static record. Without a top-level `routing-options` stanza, there is no result.
 
-  When it is judged, the stanza needs origin validation with data to check routes against: a `validation` statement with a session to a Resource Public Key Infrastructure (RPKI) cache server (`group <name> session <address>`, an IPv4 or IPv6 address), or with a static record (`static record <prefix> maximum-length <length> origin-autonomous-system <AS>`). Without a `validation` statement it is an `info` finding, and so is a `validation` statement with neither, such as one that holds only `traceoptions`. Static records in a named `database` do not count. The rule does not read whether an import policy matches `validation-database` or acts on the validation state. A `validation` statement in a routing instance, a logical system or a configuration group does not count, and their `routing-options` stanzas are not judged. Without a top-level `routing-options` stanza the rule reports nothing. A block, one-line statements such as `validation group RPKI session 192.0.2.80;` and `set` lines are read the same way; a session or record printed with a `protect:` prefix counts, and one marked `inactive:` or deactivated does not.
+  ### Which peers trigger the check
 
-  CLI 0.22.1 also counts a public peer written in a configuration group, even an unused one. The repository version does the same when there is no active `apply-groups` statement. When it resolves groups, the rule checks the resulting peers instead of the group definitions. It cannot inherit `type external`, `peer-as` or `validation`. A partial scan can therefore overlook a public peer or report missing validation. Verify both with `show configuration | display inheritance`.
+  The rule looks for a public peer in a BGP stanza on the device, in a routing instance or in a logical system.
+
+  - The group's own `type` must be `external`. In `set` form the last repeated `type` wins. The words `type external` in a description do not count.
+  - A `neighbor` qualifies as a peer. A group with `allow` and no neighbours also qualifies. The rule looks for `peer-as` first on the neighbour, then on the group, then under `bgp`.
+  - AS 23456, AS numbers 64496–131071, and AS numbers 4200000000 and above do not count as public. A router whose external peers all use those numbers passes without a validation check.
+
+  ### What satisfies origin validation
+
+  A `validation` statement under top-level `routing-options` must have at least one of these entries.
+
+  - An RPKI cache session, `group <name> session <address>`, with an IPv4 or IPv6 address.
+  - A static entry, `static record <prefix> maximum-length <length> origin-autonomous-system <AS>`.
+
+  A missing `validation` statement or an entry such as `traceoptions` alone gets an informational finding. Static records in a named `database` do not count. The rule checks only the top-level validation configuration, and it ignores how import policies match `validation-database` or use validation state.
+
+  The rule reads a block, a compact statement such as `validation group RPKI session 192.0.2.80;`, or `set` lines. A `protect:` prefix counts on a session or record. Inactive or deactivated entries are ignored.
+
+  ### Peer syntax and inheritance
+
+  Both versions read a peer AS in `set` form. CLI 0.22.1 skips compact brace syntax such as `neighbor 198.51.100.1 peer-as 4000000000;`. CLI 0.23.1 reads that local statement when it runs group resolution.
+
+  CLI 0.22.1 can count a public peer in an unused group. CLI 0.23.1 can do the same without active group resolution. During resolution it checks the resulting peers and drops unused group definitions. Inherited `type external`, `peer-as` and `validation` are outside CLI 0.23.1 support. A partial scan can therefore overlook a public peer or report missing validation. Verify both with `show configuration | display inheritance`.
 why: |
   Origin validation checks that the autonomous system (AS) that originates a route has the prefix holder's authorisation to originate it. Junos queries a database of validated prefix-to-AS mappings, downloaded from Resource Public Key Infrastructure (RPKI) cache servers, and marks each prefix received from an external Border Gateway Protocol (eBGP) peer as valid, invalid, unknown or unverified. Juniper's use case is an AS that mistakenly advertises all or part of another network's addresses: BGP has no built-in way to recognise the error, most routers select the mistaken route when it is more specific, and the affected prefix can lose service for anything from many minutes to several hours.
 

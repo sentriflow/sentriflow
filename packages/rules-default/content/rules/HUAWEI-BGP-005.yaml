@@ -1,10 +1,22 @@
 title: "eBGP peers should have a route-limit line"
 checks: |
-  Reads every line below each `bgp <number>` line on Huawei VRP (Versatile Routing Platform), address family views included, and judges external BGP (eBGP, Border Gateway Protocol) peers only. A peer is an IPv4 or IPv6 address named in a `peer <address> as-number <number>` or `peer <address> group <name>` line. It counts as external when its group was set up with `group <name> external`, or, unless the group was set up with `internal`, when its AS (autonomous system) number, its own or its group's, differs from the number on the `bgp` line. Internal (iBGP) peers, and peers whose AS number the rule cannot find, are not judged. Peers are told apart by address alone, so a peer in a VPN (virtual private network) instance that has the same address as an earlier peer is taken to be that peer, with its AS number, and the setting lines written for that address count for both: an external peer in a VPN instance that shares its address with an internal peer is not judged, and one that shares it with an external peer passes when either of them has the setting.
+  Reports a `warning` at the first definition of each external BGP (eBGP) peer that lacks a `route-limit` setting whose value starts with a digit on Huawei VRP. A setting on the peer or its group counts.
 
-  Each external peer that has no `peer ... route-limit <number>` line, its own or its group's, gets a `warning` at its first line. The line can sit in an address family view, such as `ipv4-family unicast`. The limit and any words after it, such as `alert-only`, are not read; `route-limit` with no number does not count.
+  ### Peers in scope
 
-  The `route-limit` command, which the rule's fix text gives, appears neither in Huawei's Security Hardening Guide for S series switches (Issue 24) nor in Huawei's V200R024C10 configuration guides for the S5700 and S6700 (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide), which have no chapter on BGP, so its form here rests on the rule's code.
+  The rule reads all views under `bgp <number>`, including address families and VPN instances. It identifies IPv4 and IPv6 peers from `peer <address> as-number <number>` and `peer <address> group <name>`.
+
+  - A group declared with `group <name> external` makes its peers external. A group declared `internal` excludes its peers.
+  - Otherwise the rule compares the peer's AS number, falling back to its group's AS number, with the local AS number. It skips peers with the same AS number or no resolvable AS number.
+  - The rule tracks peers by address within each BGP process, including across VPN instances. It keeps the first AS number and group recorded for that address and pools its settings. A VPN peer sharing an address with a peer classified as internal is skipped. If the shared address is classified as external, a qualifying setting on either peer counts.
+
+  ### Route-limit settings
+
+  A `peer ... route-limit <number>` line can appear in an address family view such as `ipv4-family unicast`. The first character after the command and separating whitespace must be a digit. The rule leaves the limit value and any trailing options, such as `alert-only`, unchecked.
+
+  ### Command coverage
+
+  The remediation syntax follows the implementation. The reviewed Huawei S series Security Hardening Guide (Issue 24) does not cover `route-limit`, and the reviewed S5700 and S6700 V200R024C10 configuration guides (Basic Configuration, Ethernet Switching, IP Service and the Web-based Configuration Guide) have no BGP chapter.
 why: |
   RFC 7454 (BCP 194) recommends a cap on the number of routes a router accepts from each BGP (Border Gateway Protocol) neighbour, and says the caps should be reviewed regularly, because the Internet changes quickly. It sets the cap by the kind of neighbour. From a peering partner, the cap stays below the size of the full Internet table, so the session is shut if that partner starts announcing the whole table, and it can be tuned to the routes that partner should send, with room to grow. From an upstream that sends full routes, the cap sits above the size of the table and is chosen by what the routers can hold, so that it still protects their memory. Some vendors add a lower threshold that only logs (section 8).
 sources:
