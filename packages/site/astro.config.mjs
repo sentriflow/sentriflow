@@ -81,8 +81,6 @@ export default defineConfig({
         const path = new URL(page).pathname;
         if (/\/404\/?$/.test(path)) return false;
         // A noindex page does not belong in the sitemap.
-        // Docs owns these routes until the guide redirects are verified.
-        if (path.startsWith('/guides/')) return false;
         if (noindexRules.has(path)) return false;
         if (!SHARE_CONFIG && path === '/community/share-config/') return false;
         return !(ABOUT_PLACEHOLDER && path === '/about/');
