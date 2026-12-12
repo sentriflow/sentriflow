@@ -22,6 +22,24 @@ export function renderParagraphs(text: string): string {
   return paragraphs(text, (s) => s.replace(/`([^`]+)`/g, '<code>$1</code>'));
 }
 
+/** Curated checks support standalone level-three headings and simple bullet lists. */
+export function renderRuleChecks(text: string): string {
+  return text.split(/\r?\n[ \t]*\r?\n/).map((block) => {
+    const content = block.trim();
+    if (content === '') return '';
+
+    const heading = /^### ([^\r\n]+)$/.exec(content)?.[1];
+    if (heading) return `<h3>${renderInline(heading)}</h3>`;
+
+    const lines = content.split(/\r?\n/);
+    if (lines.every((line) => /^- \S/.test(line))) {
+      return `<ul>${lines.map((line) => `<li>${renderInline(line.slice(2))}</li>`).join('')}</ul>`;
+    }
+
+    return `<p>${renderInline(content)}</p>`;
+  }).join('');
+}
+
 /**
  * A quoted span in a remediation that reads as a command: it starts with a
  * lower-case word, a digit, a `/` or a `<placeholder>` ("transport input ssh",

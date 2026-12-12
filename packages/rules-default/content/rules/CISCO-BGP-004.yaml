@@ -1,14 +1,33 @@
 title: "BGP neighbours should have a maximum-prefix limit"
 checks: |
-  Reads each `router bgp` section on Cisco IOS and NX-OS and judges every neighbour that has a remote AS, iBGP and eBGP alike. A neighbour without `neighbor ... maximum-prefix` (its own, its peer-group's or its peer template's, at the top of the section or under an `address-family`) is a `warning`, one finding per neighbour.
+  The rule checks each `router bgp` section on Cisco IOS and NX-OS. It reports one `warning` for each iBGP or eBGP neighbour with a remote AS and no `maximum-prefix` command. A section without neighbours passes.
 
-  On NX-OS a neighbour is a section and `maximum-prefix` counts anywhere in it, normally under its address family, and a limit under one address family passes the neighbour for all of them; it also counts from a `template peer`, `template peer-policy` or `template peer-session` it inherits (prefix peers and `vrf` neighbours included); the finding names that form when the neighbour has lines below it, and no form otherwise. These NX-OS readings need the text to be parsed as NX-OS: NX-OS is the chosen vendor, or no vendor is chosen and the linter detects NX-OS from a top-level line such as `feature ...`, `switchname ...` or an NX-OS `version` line. Otherwise the text is parsed as IOS, where an `address-family` line is not part of the neighbour above it: a `maximum-prefix`, or an `inherit peer-policy`, under the neighbour's address family or a `template peer`'s address family is not read, so the neighbour gets a `warning` ("has no maximum-prefix limit") although the limit is there. A template counts only when the neighbour inherits it by its kind and name. In the peer-policy example of Cisco's NX-OS 10.6(x) BGP chapter, `maximum-prefix 20` is entered under `template peer-session BasePolicy` while the neighbour inherits `peer-policy BasePolicy`, and the procedure's own step gives the syntax as `template peer-session` but its example enters `template peer-policy BasePolicy` (Configure BGP Peer-Policy Templates). With NX-OS as the chosen vendor, that example is reported, whether typed flat without its prompts or indented, and passes with `template peer-policy`. Parsed as IOS, the indented example and the one corrected to `template peer-policy` both get the `warning`, and the flat one gets no finding, since no neighbour is found. This page takes no side.
+  ### Cisco IOS
 
-  The rule checks that a limit exists, not its value or its options. On NX-OS, `maximum-prefix <maximum> [<threshold>] [restart <time> | warning-only | discard]` passes in every form, including `warning-only`, which only warns, and `discard`, added in 10.6(2)F, which makes BGP drop the excess instead (Configure Maximum Prefixes, and the chapter's guidelines and limitations).
+  `neighbor ... maximum-prefix` counts at the top of the BGP section or inside an `address-family`. The command can be set on the neighbour or inherited from its peer-group or peer template.
+
+  ### Cisco NX-OS
+
+  - `maximum-prefix` counts anywhere in the neighbour section, usually under an address family. A limit in any one address family passes the neighbour for all of them. This includes prefix peers and neighbours in a `vrf`.
+  - A limit also counts from a `template peer`, `template peer-policy` or `template peer-session` inherited by matching template kind and name.
+  - If a neighbour has settings below its `neighbor` line, the warning names the NX-OS command form. Otherwise it advises configuring a limit without giving syntax.
+  - The check looks for the command. Every form of `maximum-prefix <maximum> [<threshold>] [restart <time> | warning-only | discard]` passes, regardless of the value. `warning-only` issues a warning. `discard`, added in 10.6(2)F, drops excess prefixes (Configure Maximum Prefixes and Guidelines and limitations for basic and advanced BGP).
+
+  ### Vendor selection
+
+  Choose Cisco NX-OS explicitly. With no vendor selected, the linter can detect NX-OS from a top-level marker such as `feature ...`, `switchname ...` or an NX-OS `version` line. If the configuration is parsed as IOS, the parser treats the address family as separate from the neighbour or `template peer` above it. The rule can then warn even when that address family contains `maximum-prefix` or `inherit peer-policy`.
+
+  ### Cisco NX-OS 10.6(x) template example
+
+  In Configure BGP Peer-Policy Templates, Cisco shows `maximum-prefix 20` under `template peer-session BasePolicy` and a neighbour inheriting `peer-policy BasePolicy`. The procedure also names `template peer-session` in its syntax step and uses `template peer-policy BasePolicy` in its command example.
+
+  - Parsed as NX-OS, the mixed-kind example warns in both indented and flat text without prompts. Using `template peer-policy BasePolicy` passes.
+  - Parsed as IOS, the indented example warns with either template kind. The flat example produces no finding because the parser finds no neighbour.
+
 why: |
-  Every prefix a peer sends uses router memory. Cisco's IOS hardening guide recommends a maximum-prefix limit for each BGP peer to prevent memory exhaustion: the session is shut down when the limit is reached, and an optional percentage logs a message first.
+  Each prefix a peer sends consumes router memory. Cisco's IOS hardening guide recommends a maximum-prefix limit on every peer to prevent memory exhaustion. Reaching the limit shuts down the session. An optional percentage threshold logs a warning before that happens.
 
-  RFC 7454 (BCP 194) recommends a limit on every peering: below the number of routes in the Internet for peers, so that a peer that suddenly sends the full table is shut down, and above it for upstreams that send the full table, to protect the routers' memory.
+  RFC 7454 (BCP 194) recommends a limit for every peering. Set it below the size of the Internet routing table for peers so that an unexpected full table shuts down the session. For upstreams that send the full table, set the limit above the table size to accommodate it while protecting router memory.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
