@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-12
+
 ### Added
 
 - Junos scans now evaluate supported configuration groups where they apply. The playground, CLI and editor flag partial scans when group applications cannot be fully resolved.
@@ -14,7 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Improve configuration sanitising for webhook credentials and dense token formats, and preserve element and attribute names in recognised PAN-OS XML.
+- The standalone configuration sanitiser now masks Slack and Discord webhook credentials and more dense tokens while preserving element and attribute names in recognised PAN-OS XML.
+- CLI file and directory scans accept relative paths with Windows separators on POSIX and give Docker path guidance for Windows drive paths. Directory scans include XML by default, and an explicit `--glob` overrides the extension filter.
+- IP summaries normalise IPv4 and IPv6 subnets to their network addresses and avoid listing subnet inputs again as standalone addresses.
+- FortiGate checks use the final NTP and administrator lockout and strong-crypto settings, including resets.
+- Junos checks read SSH protocol versions across continuation lines and warn when both source-quench settings are present.
+- Cisco NX-OS NTP findings report a configured NTP source and disabled global authentication.
 - CUM-BGP-005 compares plain and dotted AS numbers by value when checking eBGP multipath settings.
 - CUM-DATA-001 now reports an uncovered access port when its only storm-control rate contains a malformed number such as `12junk`.
 - VyOS BGP checks now read legacy AS-numbered processes and current per-VRF settings. OSPF recognises interface area assignments, and VRRP groups with preemption disabled no longer need a delay.
@@ -29,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The website includes release notes and an RSS feed, a dated scan corpus report, and expanded hardening guides and rule examples.
 - Explain Junos interface descriptions, OSPF area membership and traffic sampling. Flag the OSPF warning on a backbone reached only through a virtual link.
 - Explain 29 Aruba checks with links to HPE command references and configuration guides, including nine checks with known issues.
 - Explain the remaining four Cisco IOS and five NX-OS checks with references to Cisco documentation and RFCs.

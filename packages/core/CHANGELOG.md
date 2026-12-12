@@ -7,12 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-12
+
 ### Added
 
 - Resolve supported Junos configuration group applications with scoped precedence and explicit exclusions. Preserve source locations for inherited statements and expose warnings for unresolved applications.
 
 ### Fixed
 
+- The standalone configuration sanitiser now masks Slack and Discord webhook credentials and more dense tokens while preserving element and attribute names in recognised PAN-OS XML.
+- `extractIPSummary()` normalises IPv4 and IPv6 subnets to their network addresses and avoids listing subnet inputs again as standalone addresses.
+- The Junos SSH helper reads protocol version lists across continuation lines.
+- Junos group resolution preserves both source-quench alternatives when they come from different sources.
 - Junos `JUN-MGMT-008` now reads one-line console and auxiliary settings, repeated ports blocks and compact system ports headers.
 
 ## [0.22.1] - 2026-12-11

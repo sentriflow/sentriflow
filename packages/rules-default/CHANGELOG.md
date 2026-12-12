@@ -7,13 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-12
+
 ### Added
 
-- Document how Junos checks handle configuration group inheritance in the released CLI and in the development engine.
+- Evaluate supported Junos configuration groups where they apply. Rule documentation describes inheritance limits.
 - VyOS and EdgeOS checks for visible PPPoE passwords (`VYOS-SEC-002`) and dynamic DNS credentials (`VYOS-SEC-003`). Findings point to the password setting and redact its value.
 
 ### Fixed
 
+- FGT-SYS-002 and FGT-SYS-005 apply the last direct `set` or `unset` for NTP synchronisation and server type, administrator lockout threshold, and strong crypto.
+- JSON-JUNOS-001 checks SSH protocol versions across continuation lines. JUN-DATA-003 warns when both source-quench settings are present, including settings supplied by different configuration sources.
+- NXOS-NTP-002 reports a configured NTP source and disabled global authentication.
+- VyOS checks now handle legacy and current BGP settings, OSPF interface area assignments, disabled VRRP preemption, named firewall chains, multiple SSH ports, service-only NTP fragments, and explicit weak IPsec encryption.
+- Huawei VRP checks follow the effective system name and explicit VTY Telnet, directed broadcast, proxy ARP and CPU defence settings.
 - CUM-BGP-005 compares plain and dotted AS numbers by value when checking eBGP multipath settings.
 - CUM-DATA-001 now reports an uncovered access port when its only storm-control rate contains a malformed number such as `12junk`.
 - PAN-NET-001 checks the IPv4 route destination. PAN-VPN-001 and PAN-VPN-002 preserve case and spaces when matching profile references.

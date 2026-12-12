@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-12
+
 ### Added
 
 - Report partial Junos group evaluation in scan output and return exit status 2 for an incomplete scan.
@@ -14,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- File and directory scans accept relative paths with Windows separators on POSIX and give Docker path guidance for Windows drive paths.
+- Directory scans include XML by default. An explicit `--glob` overrides the extension filter.
+- JSON and SARIF IP summaries report and deduplicate IPv4 and IPv6 subnets by network address.
+- `sanitize` masks Slack and Discord webhook credentials and more dense tokens while preserving element and attribute names in recognised PAN-OS XML.
+- Built-in FortiGate checks apply the final NTP and administrator lockout and strong-crypto settings, including resets.
+- Built-in Junos checks read SSH protocol versions across continuation lines and warn about conflicting source-quench settings. The NX-OS NTP finding reports disabled global authentication when an NTP source is configured.
 - Run `NET-IP-001` on AOS-CX, AOS-Switch and Aruba WLC in single-file scans and when a vendor is specified.
 
 ## [0.22.1] - 2026-12-11
