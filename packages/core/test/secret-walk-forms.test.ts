@@ -102,15 +102,21 @@ describe('statements the secret walk reads by what stands around them', () => {
     }
   });
 
+  test('protected Junos secrets retain their source positions in either annotation order', () => {
+    for (const mark of ['protect:', 'inactive: protect:', 'protect: inactive:']) {
+      expectHiddenEverywhere('juniper-junos', `protect: snmp {\n    ${mark} community ${K2} { authorization read-only; }\n}`, [K2]);
+    }
+  });
+
   test('a first lookup by line indexes active and inactive statements once, in that order', () => {
     const doc = parsedDocument('juniper-junos', 'system {\n  inactive: domain-name example.net; host-name example-leaf;\n}');
     const index = SecretLines.of(doc);
     const onLine = index.nodesOn(1);
-    expect(doc.inactive).toHaveLength(2);
-    expect(onLine).toEqual(doc.inactive);
+    expect(doc.inactive.map((node) => node.id)).toEqual(['inactive: domain-name example.net']);
+    expect(onLine.map((node) => node.id)).toEqual(['host-name example-leaf', 'inactive: domain-name example.net']);
     expect(index.nodesOn(1)).toBe(onLine);
     expect(index.nodes).toEqual([...doc.statements(), ...doc.inactive]);
-    expect(index.nodesOn(0)).toEqual(doc.statements());
+    expect(index.nodesOn(0)).toEqual(doc.statements().filter((node) => node.loc.startLine === 0));
     expect(index.nodesOn(2)).toEqual([]);
   });
 
@@ -136,6 +142,28 @@ describe('statements the secret walk reads by what stands around them', () => {
       const results = scan(text, { vendor: junos, rules: new RuleSet([ECHO]), suppressions: false }).results;
       expect(results.map((result) => [result.nodeId, result.loc?.startLine])).toEqual([['community ****', 0]]);
     }
+  });
+
+  test('standalone communities retain detached evidence alongside active siblings', () => {
+    for (const body of ['inactive: authorization read-only; description example;', 'inactive: authentication-key example;', '\n  protect: inactive: authorization read-only;\n  description example;\n']) {
+      expectHiddenEverywhere('juniper-junos', `community ${K1} { ${body} }`, [K1]);
+    }
+  });
+
+  test('detached evidence reaches the standalone root across nested and annotated blocks', () => {
+    expectHiddenEverywhere('juniper-junos', `community ${K1} { routing-instance example { inactive: clients { 192.0.2.1; } } }`, [K1]);
+    expectHiddenEverywhere('juniper-junos', `replace: community ${K1} { inactive: authorization read-only; }`, [K1]);
+  });
+
+  test('compact Junos values after opening braces and semicolons stay masked', () => {
+    expectHiddenEverywhere('juniper-junos', `snmp { community-name ${K1}; }`, [K1]);
+    expectHiddenEverywhere('juniper-junos', `snmp { location lab; community-name ${K1}; }`, [K1]);
+    expectHiddenEverywhere('juniper-junos', `security { ike { ike-key ${K1} { pre-shared-key ascii-text ${K2}; } } }`, [K1, K2]);
+  });
+
+  test('compact protected Junos values are masked on the original line', () => {
+    expectHiddenEverywhere('juniper-junos', `snmp { protect: community-name ${K1}; }`, [K1]);
+    expectHiddenEverywhere('juniper-junos', `security { ike { protect: ike-key ${K1} { pre-shared-key ascii-text ${K2}; } } }`, [K1, K2]);
   });
 
   test('detached access keeps stock community spellings and actual routing-policy labels', () => {
