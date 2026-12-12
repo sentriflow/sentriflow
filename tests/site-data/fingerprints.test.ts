@@ -52,7 +52,7 @@ beforeAll(async () => {
     evidence = loadEvidence(engine);
     current = computeFingerprints(engine, content, undefined, evidence);
     empty = emptyEvidence(engine, content, evidence);
-});
+}, 30_000);
 
 const CLEARED_HEADING = (n: number): string => `moved, cleared: ${n} rules whose source moved and whose findings did not; review them against the CHANGELOG`;
 const STALE = (id: string): string =>

@@ -40,7 +40,15 @@ export function flagOnData(real: SiteData): SiteData {
   return {
     ...real,
     frameworks: [...real.frameworks, small].map((f) => ({ ...f, published: f.ruleCount >= 5 })),
-    rules: real.rules.map((r) => (keep.has(r.id) ? { ...r, frameworks: [...r.frameworks, ref()] } : r)),
+    rules: real.rules.map((r) => {
+      // Exercise an incomplete mapped page when the alternate build publishes frameworks.
+      if (r.id === 'NET-MGMT-001') {
+        const rule = { ...r, indexable: false, completeness: { ...r.completeness, examples: false } };
+        delete rule.examples;
+        return rule;
+      }
+      return keep.has(r.id) ? { ...r, frameworks: [...r.frameworks, ref()] } : r;
+    }),
   };
 }
 
