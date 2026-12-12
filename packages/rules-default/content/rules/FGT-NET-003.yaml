@@ -2,7 +2,7 @@ title: "WAN interfaces should not have management access enabled"
 checks: |
   CLI 0.22.1 uses the first configured role and combines values from all `set allowaccess` lines. It can miss protocols added with `append` and retain ones removed later.
 
-  The repository version checks direct `edit` entries in each `config system interface` block. Only entries with `role` set to `wan` qualify. The last direct `set role` with one value or bare `unset role` wins. The default role is `undefined`. An interface name such as `wan1` alone does not qualify.
+  CLI 0.23.1 checks direct `edit` entries in each `config system interface` block. Only entries with `role` set to `wan` qualify. The last direct `set role` with one value or bare `unset role` wins. The default role is `undefined`. An interface name such as `wan1` alone does not qualify.
 
   The rule follows changes to `allowaccess` in order. `set` and `select` replace the list, `append` adds entries, `unselect` removes them and `unset` clears the list. The rule ignores case when matching the WAN role and the final protocol names. Each qualifying interface with `https`, `http`, `ssh`, `telnet` or `snmp` receives one error listing the matching protocols. Other entries such as `ping` do not trigger this rule.
 

@@ -2,7 +2,7 @@ title: "Admin accounts should use two-factor authentication"
 checks: |
   CLI 0.22.1 reads the first matching `set` for each administrator setting. Later changes to remote authentication or the second factor can therefore be missed.
 
-  The repository version checks each direct `edit` entry in a `config system admin` block. For each scalar setting, the last direct `set` with one value or `unset` with no value wins. The rule ignores case and trims whitespace. FortiOS defaults both `remote-auth` and `two-factor` to `disable`.
+  CLI 0.23.1 checks each direct `edit` entry in a `config system admin` block. For each scalar setting, the last direct `set` with one value or `unset` with no value wins. The rule ignores case and trims whitespace. FortiOS defaults both `remote-auth` and `two-factor` to `disable`.
 
   The rule leaves authentication to the remote server when `remote-auth` is `enable`, `enabled`, `yes`, `true`, `on` or `1`. For each remaining account, it warns at the entry when `two-factor` is `disable`, `disabled`, `no`, `false`, `off` or `0`. The warning identifies accounts with the `super_admin` profile. Other values escape the warning, even if the method is unrecognized.
 

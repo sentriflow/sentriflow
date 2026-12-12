@@ -103,7 +103,7 @@ describe('content files in the repository', () => {
         const transcripts = ['CUM-CMD-001', 'CUM-CMD-002'];
         for (const id of transcripts) {
             expect(content.rules.get(id)?.knownIssue).toContain('CLI 0.22.1 always passes');
-            expect(content.rules.get(id)?.checks).toContain('repository version');
+            expect(content.rules.get(id)?.checks).toContain('CLI 0.23.1 checks command transcripts');
         }
         // JUN-MGMT-008 reports the console form a device prints on one line.
         expect(content.rules.get('JUN-MGMT-008')?.knownIssue).toContain('ports { console log-out-on-disconnect; }');

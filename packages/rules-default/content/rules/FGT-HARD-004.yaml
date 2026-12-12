@@ -2,7 +2,7 @@ title: "The admin maintainer account should be disabled"
 checks: |
   CLI 0.22.1 reads the first matching `set admin-maintainer` and can miss a later reset.
 
-  The repository version checks each `config system global` block for the last direct `set admin-maintainer` with one value or `unset admin-maintainer` with no value. Only `disable` passes after trimming and ignoring case. Any other explicit value triggers a warning at the block header. An `unset` clears the explicit value.
+  CLI 0.23.1 checks each `config system global` block for the last direct `set admin-maintainer` with one value or `unset admin-maintainer` with no value. Only `disable` passes after trimming and ignoring case. Any other explicit value triggers a warning at the block header. An `unset` clears the explicit value.
 
   If the setting is missing, the rule reports an informational finding at the header because the meaning depends on the release. FortiOS 6.4 through 7.2.3 defaults to `enable`. FortiOS 7.2.4 removed the account. The rule does not infer the firmware version. An absent global block produces no result.
 why: |

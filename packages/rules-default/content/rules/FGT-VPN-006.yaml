@@ -2,7 +2,7 @@ title: "SSL VPN must use TLS 1.2 or higher and limit login attempts"
 checks: |
   CLI 0.22.1 combines interface names from all `set source-interface` lines and uses the first matching `set` for each scalar field. It can retain a removed listener.
 
-  The repository version checks each `config vpn ssl settings` block. A `status` of `disable`, `disabled`, `no`, `false`, `off` or `0` or an empty `source-interface` list produces an informational pass. The list follows commands in order. `set` and `select` replace it, `append` adds names, `unselect` removes names and `unset` clears it. For each scalar, the last direct single-value `set` or bare `unset` wins. The default status is `enable`.
+  CLI 0.23.1 checks each `config vpn ssl settings` block. A `status` of `disable`, `disabled`, `no`, `false`, `off` or `0` or an empty `source-interface` list produces an informational pass. The list follows commands in order. `set` and `select` replace it, `append` adds names, `unselect` removes names and `unset` clears it. For each scalar, the last direct single-value `set` or bare `unset` wins. The default status is `enable`.
 
   For a listening configuration, the rule combines all issues into one error at the block header. It flags `ssl-min-proto-ver` values of `ssl-3.0`, `tls1-0` or `tls1-1`, ignoring case. Other values escape this check. It flags `login-attempt-limit` if zero, above five or unreadable, and `idle-timeout` if zero or above 600 seconds. It reads leading decimal integers and does not flag an unreadable timeout.
 

@@ -1,6 +1,6 @@
 title: "NCLU changes reviewed without a later commit or abort"
 checks: |
-  CLI 0.22.1 always passes this rule. The repository version checks command transcripts as follows.
+  CLI 0.22.1 always passes this rule. CLI 0.23.1 checks command transcripts as follows.
 
   Looks for `net add` or `net del` followed by `net pending` or `net pending json`. A commit, abort or command export ends the batch. If the final reviewed batch is still open at the end of the transcript, the rule reports one informational finding on its first change.
 
@@ -13,4 +13,4 @@ sources:
 checked:
   against: https://docs.nvidia.com/networking-ethernet-software/cumulus-linux-44/System-Configuration/Network-Command-Line-Utility-NCLU/
   date: 2026-12-11
-knownIssue: "CLI 0.22.1 always passes this rule. The transcript check is available in the repository version."
+knownIssue: "CLI 0.22.1 always passes this rule. The transcript check is available in CLI 0.23.1."
