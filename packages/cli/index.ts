@@ -22,7 +22,7 @@ import { basename } from 'path';
 import { isMainThread, parentPort, workerData } from 'worker_threads';
 import { buildSarif, buildMultiFileSarif, maskedLinesOf } from './src/sarif';
 import { formatHuman, formatMultiFileHuman } from './src/human';
-import { formatParseWarnings, partialScanInfo, unsupportedFormatInfo } from './src/parseWarnings';
+import { formatParseWarnings, partialScanInfo } from './src/parseWarnings';
 import {
   resolveRules,
   resolveKnownRuleIds,
@@ -71,7 +71,7 @@ import {
   scanOneFile,
   scanText,
 } from './src/scanFile';
-import type { ScanSettings, ScanTotals } from './src/scanFile';
+import type { ScanSettings, ScanTotals, SkippedRuleScan } from './src/scanFile';
 import { parseJobs, resolveJobs, workersForScan } from './src/parallel/jobs';
 import type { JobsOption } from './src/parallel/jobs';
 import { captureOutput, printCaptured } from './src/parallel/capture';
@@ -629,15 +629,16 @@ program
         };
       };
 
-      const reportUnsupportedScan = async (
+      const reportSkippedScan = async (
         file: string,
         vendor: VendorSchema,
-        outcome: NonNullable<ReturnType<typeof unsupportedFormatInfo>>
+        outcome: SkippedRuleScan
       ): Promise<never> => {
         if (options.format === 'sarif') {
           await stdout().writeJson(buildSarif([], file, [], {
             relativePaths: options.relativePaths,
             baseDir: workingDir,
+            skipped: outcome.skipped,
             warnings: outcome.warnings,
           }));
         } else if (options.format === 'human') {
@@ -648,6 +649,7 @@ program
             vendor: { id: vendor.id, name: vendor.name },
             skipped: true,
             skipReason: outcome.skipped.reason,
+            skipCode: outcome.skipped.code,
             warnings: outcome.warnings,
             results: [],
           });
@@ -1044,14 +1046,13 @@ program
           return;
         }
 
-        const { results: stdinKept, suppressed: stdinSuppressed, document: stdinDocument, warnings } = scanText(
+        const { results: stdinKept, suppressed: stdinSuppressed, document: stdinDocument, warnings, skippedScan } = scanText(
           content,
           vendor,
           new RuleSet(stdinRules),
           suppressor
         );
-        const unsupported = unsupportedFormatInfo(warnings);
-        if (unsupported) return reportUnsupportedScan('<stdin>', vendor, unsupported);
+        if (skippedScan) return reportSkippedScan('<stdin>', vendor, skippedScan);
         const partial = partialScanInfo(warnings);
         let results = stdinKept;
 
@@ -1302,15 +1303,14 @@ program
         return;
       }
 
-      const { results: kept, suppressed, document, warnings } = scanText(
+      const { results: kept, suppressed, document, warnings, skippedScan } = scanText(
         content,
         vendor,
         new RuleSet(singleFileRules),
         suppressor,
         filePath
       );
-      const unsupported = unsupportedFormatInfo(warnings);
-      if (unsupported) return reportUnsupportedScan(filePath, vendor, unsupported);
+      if (skippedScan) return reportSkippedScan(filePath, vendor, skippedScan);
       const partial = partialScanInfo(warnings);
       let results = kept;
 

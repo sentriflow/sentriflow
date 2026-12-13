@@ -75,6 +75,8 @@ export interface SarifOptions {
    * Scanning shows as dismissed instead of open alerts.
    */
   suppressed?: SuppressedResult[];
+  /** Why a single-file scan yielded no results. */
+  skipped?: FileResults['skipped'];
   /** Diagnostics that prevented a complete scan. */
   warnings?: readonly ParseWarning[];
 }
@@ -90,7 +92,7 @@ export interface FileResults {
   /** IP/subnet summary extracted from the file */
   ipSummary?: IPSummary;
   /** Set when the file was not scanned (e.g. vendor could not be auto-detected) */
-  skipped?: { reason: string; code?: 'INPUT_UNAVAILABLE' | 'SCAN_FAILED' };
+  skipped?: { reason: string; code?: 'INPUT_UNAVAILABLE' | 'SCAN_FAILED' | 'NO_STATEMENTS' };
   /** The file's reported lines, masked by the scan (see {@link SarifOptions.maskedLines}) */
   maskedLines?: Readonly<Record<number, string>>;
   /** Findings suppressed by inline directives or the suppression file */
@@ -601,7 +603,7 @@ export function buildSarif(
         },
         ...(cweTaxonomy && { taxonomies: [cweTaxonomy] }),
         results: sarifResults,
-        ...incompleteInvocations([{ filePath, warnings: options.warnings }], options),
+        ...incompleteInvocations([{ filePath, skipped: options.skipped, warnings: options.warnings }], options),
         // Include IP summary in properties if available
         ...(ipSummary && {
           properties: {
