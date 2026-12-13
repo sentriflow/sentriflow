@@ -96,20 +96,29 @@ test.skipIf(process.platform === 'win32')('credits the logical inventory path wh
   }
 });
 
-test.skipIf(process.platform === 'win32')('reconciles overlapping in-root aliases without reporting an extra device', () => {
+test.skipIf(process.platform === 'win32')('credits one device for overlapping aliases and rejects duplicate captures', () => {
   const captures = join(root, 'in-root-aliases');
   mkdirSync(captures);
   writeFileSync(join(captures, 'capture.cfg'), edge);
   symlinkSync('capture.cfg', join(captures, 'first.cfg'));
   symlinkSync('capture.cfg', join(captures, 'second.cfg'));
-  const devices = [{ deviceId: 'first', path: 'first.cfg' }, { deviceId: 'second', path: 'second.cfg' }];
-  writeFileSync(join(root, 'aliases-inventory.json'), JSON.stringify({ devices }));
-  const result = run(['-D', 'in-root-aliases', '--fail-on', 'never', '--inventory', 'aliases-inventory.json']);
+  const first = { deviceId: 'first', path: 'first.cfg' };
+  const manifest = join(root, 'aliases-inventory.json');
+  const args = ['-D', 'in-root-aliases', '--fail-on', 'never', '--inventory', 'aliases-inventory.json'];
+  writeFileSync(manifest, JSON.stringify({ devices: [first] }));
+  const result = run(args);
   expect(result.code).toBe(0);
   expect(JSON.parse(result.stdout).coverage).toEqual({
-    devices: devices.map((device) => ({ ...device, required: true, state: 'scanned' })),
+    devices: [{ ...first, required: true, state: 'scanned' }],
     unexpected: [],
   });
+
+  writeFileSync(manifest, JSON.stringify({ devices: [first, { deviceId: 'second', path: 'second.cfg' }] }));
+  const duplicate = run(args);
+  expect(duplicate.code).toBe(2);
+  expect(duplicate.stderr).toContain('Inventory paths resolve to the same capture');
+  expect(duplicate.stderr).toContain('first.cfg');
+  expect(duplicate.stderr).toContain('second.cfg');
 });
 
 test.skipIf(process.platform === 'win32')('reports one unexpected target for overlapping symlinks outside the scan root', () => {

@@ -187,9 +187,12 @@ export function buildInventoryCoverage(
     const path = fromRoot(file);
     const insideRoot = path !== '..' && !path.startsWith('../') && !isAbsolute(path);
     const aliases = insideRoot ? discovery.aliases.get(file) ?? [] : [];
-    const matches = [path, ...aliases.map(toInventoryPath)].filter((candidate) => expectedPaths.has(candidate));
+    const matches = new Set([path, ...aliases.map(toInventoryPath)].filter((candidate) => expectedPaths.has(candidate)));
+    if (matches.size > 1) {
+      throw new InventoryError(`Inventory paths resolve to the same capture: ${[...matches].map((match) => JSON.stringify(match)).join(', ')}`);
+    }
     // Report one unexpected canonical target when the inventory names none of its discovered paths.
-    for (const match of matches.length ? matches : [path]) observed.set(match, state);
+    observed.set(matches.values().next().value ?? path, state);
   }
   for (const error of discovery.errors) {
     const path = fromRoot(error.path);
