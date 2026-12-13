@@ -83,6 +83,8 @@ import { SCAN_WORKER_MARKER, isScanWorkerInit, ruleFingerprint } from './src/par
 import type { ScanWorkerInit } from './src/parallel/protocol';
 import { runScanWorker } from './src/parallel/worker';
 import { ChangedFilesError, filterToChanged, getChangedFiles } from './src/changedFiles';
+import { InventoryError, buildInventoryCoverage, formatInventoryCoverage, loadInventory } from './src/scanInventory';
+import type { InventoryDevice, InventoryFreshnessPolicy } from './src/scanInventory';
 import { exitAfterOutput, stdout } from './src/output';
 
 /**
@@ -328,6 +330,8 @@ program
   .option('--explain-vendor', 'Show vendor auto-detection evidence on stderr')
   .option('--list-vendors', 'List all supported vendors and exit')
   .option('-D, --directory <path>', 'Scan all config files in a directory')
+  .option('--inventory <path>', 'Report directory scan coverage against a JSON device inventory (JSON or human output)')
+  .option('--inventory-max-age-hours <hours>', 'Report captures older than this many hours (with --inventory)')
   .option(
     '-R, --recursive',
     'Scan directories recursively (use with --directory)'
@@ -383,6 +387,17 @@ program
   )
   .action(async (files: string[], options) => {
     try {
+      if (options.inventoryMaxAgeHours !== undefined && options.inventory === undefined) {
+        throw new InventoryError('--inventory-max-age-hours requires --inventory');
+      }
+      if (options.inventory !== undefined && (!options.directory || files.length > 0 ||
+          options.listVendors || options.listRules || options.listCategories)) {
+        throw new InventoryError('--inventory requires a directory scan (-D) without positional files');
+      }
+      if (options.inventory !== undefined && (options.ast || options.format === 'sarif')) {
+        throw new InventoryError('--inventory requires a rule scan with JSON or human output');
+      }
+
       // List vendors mode
       if (options.listVendors) {
         console.log('Supported vendors:\n');
@@ -419,6 +434,22 @@ program
       // SEC-011: Enforce CWD boundary by default (use --allow-external to bypass)
       const workingDir = process.cwd();
       const allowedBaseDirs = options.allowExternal ? undefined : [workingDir];
+      let inventory: InventoryDevice[] | undefined;
+      let inventoryFreshness: InventoryFreshnessPolicy | undefined;
+      if (options.inventory !== undefined) {
+        if (options.inventoryMaxAgeHours !== undefined) {
+          const maxAgeMs = Number(options.inventoryMaxAgeHours) * 3_600_000;
+          if (!options.inventoryMaxAgeHours.trim() || !Number.isFinite(maxAgeMs) || maxAgeMs < 0) {
+            throw new InventoryError('--inventory-max-age-hours must be a finite, non-negative number of hours');
+          }
+          inventoryFreshness = { now: new Date(), maxAgeMs };
+        }
+        const validation = validateInputFilePath(options.inventory, MAX_CONFIG_SIZE, allowedBaseDirs);
+        if (!validation.valid || !validation.canonicalPath) {
+          throw new InventoryError(`--inventory: ${redactPaths(validation.error ?? 'invalid inventory path')}`);
+        }
+        inventory = loadInventory(validation.canonicalPath);
+      }
 
       // FR-003: Validate and compile regex exclusion patterns at startup
       const excludePatterns: RegExp[] = [];
@@ -789,7 +820,8 @@ program
           }
         }
 
-        if (scanResult.files.length === 0) {
+        const noConfigurationFiles = scanResult.files.length === 0;
+        if (noConfigurationFiles) {
           console.error(
             'No configuration files found in the specified directory.'
           );
@@ -798,11 +830,11 @@ program
           } else {
             console.error(`Searched extensions: ${(mergedOptions.extensions ?? DEFAULT_CONFIG_EXTENSIONS).join(', ')}`);
           }
-          process.exit(2);
+          if (inventory === undefined) process.exit(2);
         }
 
-        // keep only the files changed relative to the git ref
-        if (options.changedOnly !== undefined) {
+        // Keep only the files changed relative to the git ref.
+        if (!noConfigurationFiles && options.changedOnly !== undefined) {
           let changed: ReturnType<typeof getChangedFiles>;
           try {
             changed = getChangedFiles(
@@ -917,6 +949,9 @@ program
         // Process each file and collect results
         const totals = await scanFiles(scanResult.files, fileScanContext('directory'));
         const allFileResults = totals.fileResults;
+        const coverage = inventory === undefined
+          ? undefined
+          : buildInventoryCoverage(inventory, canonicalDir, allFileResults, scanResult, inventoryFreshness);
         const partial = allFileResults.some((fr) => fr.partial);
         const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
         const provenance = provenanceFor(rules);
@@ -941,10 +976,18 @@ program
             results: fr.results,
             ...(fr.skipped && { skipReason: fr.skipped.reason }),
           }));
-          await stdout().writeLine(withHumanProvenance(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }), provenance));
+          if (!noConfigurationFiles) {
+            const findings = formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial });
+            await stdout().writeLine(withHumanProvenance(findings, provenance));
+          }
+          if (coverage) {
+            const coverageReport = formatInventoryCoverage(coverage);
+            await stdout().writeLine(withHumanProvenance(coverageReport, noConfigurationFiles ? provenance : undefined));
+          }
         } else {
           // Combined JSON output with summary (default)
           const output = {
+            ...(coverage && { coverage }),
             ...(provenance && { provenance }),
             summary: {
               filesScanned: allFileResults.length - filesSkipped,
@@ -974,7 +1017,7 @@ program
         }
 
         // Show summary in progress mode
-        if (options.progress) {
+        if (options.progress && !noConfigurationFiles) {
           console.error(
             `\n${filesSkipped ? 'Incomplete scan' : partial ? 'Partial scan' : 'Scan complete'}: ${allFileResults.length - filesSkipped} files, ${totalFailures} failures, ${totalPassed} passed`
           );
@@ -982,7 +1025,7 @@ program
 
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
-        if (partial || filesSkipped > 0) await exitAfterOutput(2);
+        if (noConfigurationFiles || partial || filesSkipped > 0) await exitAfterOutput(2);
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
           await exitAfterOutput(1);
         }
@@ -1400,6 +1443,8 @@ program
       // Structured error handling (L-1 fix)
       if (error instanceof SentriflowError) {
         console.error(`Error: ${error.toUserMessage()}`);
+      } else if (error instanceof InventoryError) {
+        console.error(`Error: ${error.message}`);
       } else if (error instanceof InputValidationError) {
         // T013/T014: Handle size limit and format validation errors
         console.error(`Input validation error: ${error.message}`);
