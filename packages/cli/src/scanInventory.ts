@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { posix } from 'node:path';
+import { posix, relative, sep } from 'node:path';
 import { describeLoadError } from './errorText';
+import type { FileResults } from './sarif';
+import type { ScanError } from './scanner/DirectoryScanner';
 
 export class InventoryError extends Error {
   override name = 'InventoryError';
@@ -124,7 +126,9 @@ export function reconcileInventory(
 
   const observed = new Map<string, InventoryScanState>();
   for (const { path, state } of observations) {
-    const normalized = relativePath(path, 'Observed');
+    // Canonical scan paths may reach outside the scan root through allowed symlinks.
+    // Such observations cannot match a manifest entry but still belong in unexpected.
+    const normalized = posix.normalize(path);
     if (observed.has(normalized)) throw new InventoryError(`Inventory has a duplicate observed path (${normalized})`);
     observed.set(normalized, state);
   }
@@ -142,4 +146,56 @@ export function reconcileInventory(
 
   const unexpected = [...observed].sort(([a], [b]) => compare(a, b)).map(([path, state]) => ({ path, state }));
   return { devices: coverage, unexpected };
+}
+
+const STATE_ORDER: Record<InventoryScanState, number> = {
+  scanned: 0, partial: 1, undetected: 2, unsupported: 3, error: 4,
+};
+
+function scanState({ skipped, warnings, partial }: FileResults): InventoryScanState {
+  if (skipped?.code) return 'error';
+  if (warnings?.some(({ code }) => code === 'UNSUPPORTED_FORMAT')) return 'unsupported';
+  if (skipped) {
+    // Vendor detection currently conveys known unsupported exports via its reason.
+    return skipped.reason.endsWith('which is not yet supported') || skipped.reason.startsWith('XML configuration not recognised')
+      ? 'unsupported' : 'undetected';
+  }
+  return partial ? 'partial' : 'scanned';
+}
+
+/** Reconciles the scan's outcomes and discovery errors for known inventory paths. */
+export function buildInventoryCoverage(
+  devices: readonly InventoryDevice[],
+  root: string,
+  files: readonly FileResults[],
+  errors: readonly ScanError[],
+  policy?: InventoryFreshnessPolicy,
+): InventoryCoverage {
+  const observed = new Map<string, InventoryScanState>();
+  const fromRoot = (file: string): string => relative(root, file).split(sep).join('/');
+  for (const file of files) {
+    const path = fromRoot(file.filePath);
+    const state = scanState(file);
+    const prior = observed.get(path);
+    // Multiple symlink names may have discovered the same canonical file.
+    if (prior === undefined || STATE_ORDER[state] > STATE_ORDER[prior]) observed.set(path, state);
+  }
+  const expectedPaths = new Set(devices.map(({ path }) => path));
+  for (const error of errors) {
+    const path = fromRoot(error.path);
+    if (expectedPaths.has(path) && !observed.has(path)) observed.set(path, 'error');
+  }
+  return reconcileInventory(devices, [...observed].map(([path, state]) => ({ path, state })), policy);
+}
+
+export function formatInventoryCoverage(coverage: InventoryCoverage): string {
+  const lines = ['Inventory coverage'];
+  for (const { deviceId, path, required, state, freshness } of coverage.devices) {
+    lines.push(`  ${JSON.stringify(deviceId)} (${JSON.stringify(path)}, ${required ? 'required' : 'optional'}): ${state}${freshness ? `, capture ${freshness}` : ''}`);
+  }
+  for (const { path, state } of coverage.unexpected) {
+    lines.push(`  Unexpected ${JSON.stringify(path)}: ${state}`);
+  }
+  if (lines.length === 1) lines.push('  No devices or scan paths to report.');
+  return lines.join('\n');
 }

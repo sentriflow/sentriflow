@@ -381,8 +381,35 @@ Only the current working directory is searched; parent directories and the scann
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) | `100` |
 | `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Also applies to multiple file arguments | `1` |
 | `--changed-only [git-ref]` | Scan only files changed relative to a git ref (see [Changed Files Only](#changed-files-only)) | - |
+| `--inventory <path>` | Report scan coverage against a local JSON device inventory | - |
+| `--inventory-max-age-hours <hours>` | Check collector timestamps against a maximum age in hours | - |
 
 Files are scanned and reported in order of their path, compared by character code (so `B.cfg` sorts before `a.cfg` and `a.cfg` before `a/x.cfg`). The order is the same on every operating system, filesystem and runtime, and for any `--jobs` value.
+
+### Device Inventory Coverage
+
+With a directory scan, pass a JSON inventory to see which expected backups the scan reached. The inventory file path is relative to the working directory. Each device path uses forward slashes and is relative to the directory passed to `-D`. Matching is case-sensitive. For a symlink, list its target path within the scan directory.
+
+For example, save this as `inventory.json` alongside your `configs/` directory.
+
+```json
+{
+  "devices": [
+    { "deviceId": "edge", "path": "branch/edge.cfg", "capturedAt": "2026-12-12T08:00:00Z" },
+    { "deviceId": "lab", "path": "lab.cfg", "required": false }
+  ]
+}
+```
+
+```bash
+sentriflow -D configs -R --inventory inventory.json --inventory-max-age-hours 24 -f json
+```
+
+JSON adds a `coverage` object with a `devices` list and an `unexpected` list for scanned paths absent from the inventory. Use `-f human` to read the same information in the terminal. The report distinguishes completed scans, partial scans, unreadable inputs or scan errors, unsupported configurations, and files whose vendor could not be detected. A `missing` device had no observed file in this run. Filters, including `--changed-only`, can therefore make a device appear missing.
+
+The `required` field defaults to `true` and labels the report. Coverage does not affect the scan exit code. If the selected directory has no configuration files, the CLI still reports missing devices and exits with its usual code 2.
+
+Set `capturedAt` from your collector using a timestamp with a timezone. With `--inventory-max-age-hours`, observed captures are labelled fresh, stale, unknown when there is no timestamp, or future when the collector timestamp is later than the scan start. The CLI does not use file modification time to infer capture time.
 
 ### Default Extensions
 
