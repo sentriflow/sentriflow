@@ -52,8 +52,8 @@ function log(message: string): void {
  * Get the configured vendor from settings.
  * Returns 'auto' if automatic detection is enabled.
  */
-function getConfiguredVendor(): VendorSchema | 'auto' {
-  const config = vscode.workspace.getConfiguration('sentriflow');
+function getConfiguredVendor(uri: vscode.Uri): VendorSchema | 'auto' {
+  const config = vscode.workspace.getConfiguration('sentriflow', uri);
   const vendorSetting = config.get<string>('defaultVendor', 'auto');
 
   if (vendorSetting === 'auto') {
@@ -76,7 +76,7 @@ function getConfiguredVendor(): VendorSchema | 'auto' {
  */
 function vendorForDocument(uri: vscode.Uri): VendorSchema | 'auto' {
   const override = getState().documentVendorOverrides.get(uri.toString());
-  return override && isValidVendor(override) ? getVendor(override) : getConfiguredVendor();
+  return override && isValidVendor(override) ? getVendor(override) : getConfiguredVendor(uri);
 }
 
 // ============================================================================
