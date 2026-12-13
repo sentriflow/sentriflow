@@ -90,7 +90,10 @@ const workerOutfile = join(outDir, 'worker.mjs');
 const sanitizeOutfile = join(outDir, 'sanitize.mjs');
 const SANITIZE_ENTRY = join(root, 'scripts/browser-sanitize-entry.ts');
 const WORKER_ENTRY = join(root, 'packages/site/src/play/worker.ts');
-const ENGINE_ALIAS = { '@engine/browser-entry': join(root, 'scripts/browser-entry.ts') };
+const ENGINE_ALIAS = {
+  '@engine/browser-entry': join(root, 'scripts/browser-entry.ts'),
+  '@engine/parser': join(root, 'packages/core/src/index.ts'),
+};
 const FIXTURE = join(samplesDir, 'edge-rtr-01.cfg');
 
 /** The bundle builds for browsers and runs under the site CSP with no Node globals. */
