@@ -188,6 +188,7 @@ export type CheckState =
   | { kind: 'too-large' }
   | { kind: 'unknown-vendor'; reason: string }
   | { kind: 'unsupported-format'; reason: string }
+  | { kind: 'no-statements' }
   | { kind: 'results'; findings: UiFinding[] }
   | { kind: 'no-findings'; platformName: string }
   | { kind: 'timed-out' }
@@ -209,8 +210,13 @@ export function stateFor(outcome: ScanOutcome, platformName: string): CheckState
     const unsupported = reason.includes('not yet supported') || reason.startsWith('XML configuration not recognised');
     return { kind: unsupported ? 'unsupported-format' : 'unknown-vendor', reason };
   }
-  const unsupported = outcomeDefaults(outcome).parserWarnings.find((w) => w.code === 'UNSUPPORTED_FORMAT');
+  const { parserWarnings } = outcomeDefaults(outcome);
+  const unsupported = parserWarnings.find((w) => w.code === 'UNSUPPORTED_FORMAT');
   if (unsupported) return { kind: 'unsupported-format', reason: unsupported.message ?? '' };
+  if (outcome.hasConfigurationStatements === false &&
+      !parserWarnings.some((w) => w.code === 'JUNOS_INHERITANCE_UNRESOLVED')) {
+    return { kind: 'no-statements' };
+  }
   const findings = toUiFindings(outcome);
   return findings.length === 0 ? { kind: 'no-findings', platformName } : { kind: 'results', findings };
 }

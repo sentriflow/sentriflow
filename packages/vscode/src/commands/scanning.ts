@@ -16,7 +16,7 @@ import {
 import type { ParseWarning, VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { runScan, mapSeverity, noticeToDiagnostic, linkedDiagnosticCode } from '../services/scanner';
-import { hasPartialScan, parseWarningNotices, unsupportedDetection, unsupportedFormatWarning, vendorNotice } from '../services/vendorDetection';
+import { hasPartialScan, noStatementsNotice, parseWarningNotices, unsupportedDetection, unsupportedFormatWarning, vendorNotice } from '../services/vendorDetection';
 import { NO_EDITOR_TEXT, SELECTION_DIAGNOSTIC_SOURCE, bulkScanFeedback, scanFeedback } from '../services/scanFeedback';
 import type { BulkScanCounts, ScanFeedback, ScanOutcome } from '../services/scanFeedback';
 import { editorForCommand } from '../services/recentEditor';
@@ -350,7 +350,7 @@ async function collectFilesToScan(
 /** What an Explorer scan did with one file. */
 type BulkFileResult =
   | { kind: 'scanned'; findings: number; partial?: boolean }
-  | { kind: 'undetected' | 'unsupported'; reason: string }
+  | { kind: 'undetected' | 'unsupported' | 'noStatements'; reason: string }
   | { kind: 'tooLarge'; size: number };
 
 /**
@@ -399,7 +399,7 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
 
   // Parse, run the rules, then drop findings suppressed by inline
   // sentriflow-disable comments or .sentriflow-suppressions.json
-  const { results, warnings } = scan(text, {
+  const { results, warnings, document: parsed } = scan(text, {
     vendor,
     rules: ruleSource(),
     engine: state.engine,
@@ -407,14 +407,22 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
   });
 
   const unsupported = unsupportedFormatWarning(warnings);
-  if (unsupported) {
+  const partial = hasPartialScan(warnings);
+  const noStatements = !partial && !parsed?.firstStatement();
+  if (unsupported || noStatements) {
     const notices: vscode.Diagnostic[] = [];
     appendScanWarnings(document, notices, warnings);
+    if (!unsupported) {
+      const notice = noticeToDiagnostic(document, noStatementsNotice);
+      if (notice) notices.push(notice);
+    }
     state.diagnosticCollection.set(uri, notices);
     if (vscode.window.activeTextEditor?.document.uri.toString() === uri.toString()) {
       updateStatusForDiagnostics(notices);
     }
-    return { kind: 'unsupported', reason: unsupported.message };
+    return unsupported
+      ? { kind: 'unsupported', reason: unsupported.message }
+      : { kind: 'noStatements', reason: noStatementsNotice.message };
   }
 
   // Build diagnostics
@@ -456,7 +464,6 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
 
   const findings = diagnostics.length;
   appendScanWarnings(document, diagnostics, warnings);
-  const partial = hasPartialScan(warnings);
   state.diagnosticCollection.set(uri, diagnostics);
   if (vscode.window.activeTextEditor?.document.uri.toString() === uri.toString()) {
     updateStatusForDiagnostics(diagnostics);
@@ -529,7 +536,7 @@ export async function cmdScanBulk(
 
       // 2. Scan each file
       let opened = 0;
-      const counts = { scanned: 0, partial: 0, findings: 0, undetected: 0, unsupported: 0, tooLarge: 0, failed: discoveryFailures.length };
+      const counts = { scanned: 0, partial: 0, findings: 0, undetected: 0, unsupported: 0, noStatements: 0, tooLarge: 0, failed: discoveryFailures.length };
       const notScanned = [...discoveryFailures];
 
       for (const fileUri of files) {
@@ -556,8 +563,8 @@ export async function cmdScanBulk(
           } else if (result.kind === 'undetected') {
             counts.undetected++;
             notScanned.push(`SentriFlow did not scan ${fileUri.fsPath}: vendor not detected (${result.reason})`);
-          } else if (result.kind === 'unsupported') {
-            counts.unsupported++;
+          } else if (result.kind === 'unsupported' || result.kind === 'noStatements') {
+            counts[result.kind]++;
             notScanned.push(`SentriFlow did not scan ${fileUri.fsPath}: ${result.reason}`);
           } else if (result.kind === 'tooLarge') {
             counts.tooLarge++;

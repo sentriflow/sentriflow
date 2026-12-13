@@ -8,3 +8,15 @@
 declare module '@engine/browser-entry' {
   export function scanConfig(content: string, vendorId?: string): import('../lib/types').ScanOutcome;
 }
+
+declare module '@engine/parser' {
+  export function getVendor(vendorId: string): unknown;
+  export interface ParsedNode {
+    type: string;
+    children: ParsedNode[];
+  }
+  export class SchemaAwareParser {
+    constructor(options: { vendor: unknown });
+    parse(content: string): ParsedNode[];
+  }
+}

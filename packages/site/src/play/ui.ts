@@ -491,6 +491,8 @@ function message(s: CheckState): string {
       return msg('error', 'err', `<p><strong>Could not tell which platform this is.</strong> ${esc(s.reason)}. Choose a supported platform above, or check the <a href="/vendors/">platform and export guide</a>.</p>`, true);
     case 'unsupported-format':
       return msg('error', 'err', `<p><strong>This configuration format could not be analyzed.</strong> ${esc(s.reason)}</p><p>See <a href="/vendors/">supported platforms and configuration formats</a>.</p>`, true);
+    case 'no-statements':
+      return msg('error', 'err', '<p><strong>No configuration statements were parsed.</strong> Paste a configuration export for the selected platform and check again.</p>', true);
     case 'engine-failed':
       return msg('error', 'err', `<p><strong>The engine did not load.</strong> Check your connection and reload the page. The CLI works offline: ${CLI}.</p><p><button type="button" class="btn btn-quiet" data-reload>Reload</button></p>`, true);
     case 'timed-out':
@@ -507,7 +509,8 @@ function message(s: CheckState): string {
 function show(s: CheckState, mode: Mode, c?: Checked): void {
   results.removeAttribute('aria-busy');
   const findings = s.kind === 'results' ? s.findings : [];
-  const ran = c !== undefined && c.o.vendor !== null && s.kind !== 'unsupported-format';
+  const notAnalyzed = s.kind === 'unsupported-format' || s.kind === 'no-statements';
+  const ran = c !== undefined && c.o.vendor !== null && !notAnalyzed;
 
   // Platform select: invalid only when the platform could not be detected.
   const unknown = s.kind === 'unknown-vendor';
@@ -550,7 +553,7 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
   } else if (s.kind !== 'engine-failed') {
     meta.textContent = lines(ta.value === '' ? 0 : n);
     if (auto) auto.text = 'Auto-detect';
-    statusText = s.kind === 'unscanned' ? 'Ready to check' : s.kind === 'unsupported-format' ? 'Not analyzed' : '';
+    statusText = s.kind === 'unscanned' ? 'Ready to check' : notAnalyzed ? 'Not analyzed' : '';
   }
   if (ready || engineDown()) status.textContent = statusText;
 
@@ -567,7 +570,7 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
     if (label) label.textContent = `${level} (${findings.filter((f) => f.level === level).length})`;
   }
   applyFilters();
-  const titles = { 'no-findings': 'No findings', unscanned: 'Config not checked', 'unsupported-format': 'Not analyzed' };
+  const titles = { 'no-findings': 'No findings', unscanned: 'Config not checked', 'unsupported-format': 'Not analyzed', 'no-statements': 'Not analyzed' };
   const title = s.kind === 'results' ? summary(findings) : s.kind in titles ? titles[s.kind as keyof typeof titles] : 'Findings';
   heading.textContent = partial ? `Partial analysis · ${title}` : title;
   live.textContent = s.kind === 'no-findings' && !partial

@@ -137,6 +137,19 @@ test('precheck', () => {
   expect(precheck('é'.repeat(MAX_BYTES / 2 + 1))).toEqual({ kind: 'too-large' });
 });
 
+test('an empty parse never renders as a successful check', () => {
+  const empty = { vendor: { id: 'cisco-ios', name: 'Cisco IOS' }, findings: [], hasConfigurationStatements: false };
+  expect(stateFor(empty, 'Cisco IOS')).toEqual({ kind: 'no-statements' });
+  expect(stateFor({
+    ...empty,
+    parserWarnings: [{ code: 'UNSUPPORTED_FORMAT', message: 'unsupported format', lines: [] }],
+  }, 'Cisco IOS')).toEqual({ kind: 'unsupported-format', reason: 'unsupported format' });
+  expect(stateFor({
+    ...empty,
+    parserWarnings: [{ code: 'JUNOS_INHERITANCE_UNRESOLVED', lines: [] }],
+  }, 'Junos')).toEqual({ kind: 'no-findings', platformName: 'Junos' });
+});
+
 test('stateFor', () => {
   expect(stateFor({ vendor: null, findings: [], reason: 'nope' }, '')).toEqual({ kind: 'unknown-vendor', reason: 'nope' });
   const none: ScanOutcome = { vendor: { id: 'v', name: 'V' }, findings: [] };

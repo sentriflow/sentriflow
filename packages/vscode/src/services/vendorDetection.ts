@@ -18,6 +18,14 @@ export const VENDOR_UNDETECTED_CODE = 'vendor-undetected';
 /** Diagnostic code of the "vendor detected with low confidence" notice. */
 export const VENDOR_LOW_CONFIDENCE_CODE = 'vendor-low-confidence';
 export const UNSUPPORTED_FORMAT_CODE = 'UNSUPPORTED_FORMAT';
+export const NO_CONFIGURATION_STATEMENTS_CODE = 'NO_CONFIGURATION_STATEMENTS';
+
+export const noStatementsNotice: ScanNotice = {
+  line: 0,
+  message: 'No configuration statements were parsed.',
+  source: PARSER_NOTICE_SOURCE,
+  code: NO_CONFIGURATION_STATEMENTS_CODE,
+};
 export const AUTOMATIC_SIZE_LIMIT_CODE = 'automatic-size-limit';
 
 export function unsupportedDetection(reason: string): boolean {

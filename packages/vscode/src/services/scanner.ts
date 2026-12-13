@@ -29,6 +29,7 @@ import {
   clearVendorUndetected,
   hasPartialScan,
   markVendorUndetected,
+  noStatementsNotice,
   parseWarningNotices,
   resolveVendorForScan,
   PARSER_NOTICE_SOURCE,
@@ -215,7 +216,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     // rules and drop findings suppressed by inline sentriflow-disable
     // comments or .sentriflow-suppressions.json. With 'auto', the vendor the
     // parser keeps for this document stays in use, as the parser would choose.
-    const { results, warnings } = scan(text, {
+    const { results, warnings, document: parsed } = scan(text, {
       vendor: vendorOption === 'auto' ? (state.incrementalParser.getCachedVendor(uri) ?? 'auto') : vendorOption,
       rules: ruleSource(),
       engine: state.engine,
@@ -264,15 +265,19 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     // inheritance diagnostics. Reading the parser again would duplicate notices.
     notices.push(...parseWarningNotices(warnings, document.lineCount));
     const unsupported = unsupportedFormatWarning(warnings);
-    if (unsupported) {
+    const partial = hasPartialScan(warnings);
+    const noStatements = !partial && !parsed?.firstStatement();
+    if (unsupported || noStatements) {
+      if (!unsupported) notices.push(noStatementsNotice);
       state.diagnosticCollection.set(document.uri, notices.flatMap((notice) => {
         const diagnostic = noticeToDiagnostic(document, notice);
         return diagnostic ? [diagnostic] : [];
       }));
       if (showStatus) updateStatusBar('notAnalyzed');
-      return { kind: 'unsupported', reason: unsupported.message };
+      return unsupported
+        ? { kind: 'unsupported', reason: unsupported.message }
+        : { kind: 'noStatements', reason: noStatementsNotice.message };
     }
-    const partial = hasPartialScan(warnings);
 
     for (const result of results) {
       if (!result.passed && result.loc) {

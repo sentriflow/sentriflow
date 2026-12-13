@@ -104,6 +104,23 @@ test.describe('with the engine', () => {
     await expect(page.locator(`#gd${line}`)).toContainText('IPv4 Path MTU Discovery');
   });
 
+  test('a comment-only export with an explicit vendor does not look clean', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.getByRole('button', { name: 'Use my config' }).click();
+    await page.locator('#vendor').selectOption('cisco-ios');
+    await page.locator('#cfg').fill('! Export notes\n! No device configuration\n');
+    await page.locator('#check').click();
+    await expect(page.locator('#play-status')).toHaveText('Not analyzed');
+    await expect(page.locator('#res-h')).toHaveText('Not analyzed');
+    await expect(page.locator('#play-msgs')).toContainText('No configuration statements were parsed.');
+    await expect(page.getByText('No findings', { exact: true })).toHaveCount(0);
+
+    await page.locator('#cfg').fill('hostname example\n');
+    await page.locator('#check').click();
+    await expect(page.locator('#res-h')).toHaveText('No findings');
+  });
+
   test('an unsupported Cumulus export shows how to recover in Auto and manual modes', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);

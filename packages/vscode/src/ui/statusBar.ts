@@ -9,7 +9,7 @@ import * as vscode from 'vscode';
 import { getState } from '../state/context';
 import { SELECTION_DIAGNOSTIC_SOURCE } from '../services/scanFeedback';
 import { getDisabledRulesSet } from '../services/ruleManager';
-import { AUTOMATIC_SIZE_LIMIT_CODE, getVendorUndetectedReason, hasPartialScan, UNSUPPORTED_FORMAT_CODE, unsupportedDetection, VENDOR_UNDETECTED_CODE } from '../services/vendorDetection';
+import { AUTOMATIC_SIZE_LIMIT_CODE, getVendorUndetectedReason, hasPartialScan, NO_CONFIGURATION_STATEMENTS_CODE, UNSUPPORTED_FORMAT_CODE, unsupportedDetection, VENDOR_UNDETECTED_CODE } from '../services/vendorDetection';
 
 // ============================================================================
 // Configuration Helpers
@@ -31,7 +31,7 @@ function shouldShowVendorInStatusBar(): boolean {
 export function updateStatusForDiagnostics(diagnostics: readonly vscode.Diagnostic[] | undefined): void {
   const whole = diagnostics?.filter(({ source }) => source !== SELECTION_DIAGNOSTIC_SOURCE);
   if (!whole || whole.some(({ code }) =>
-    code === UNSUPPORTED_FORMAT_CODE || code === AUTOMATIC_SIZE_LIMIT_CODE || code === VENDOR_UNDETECTED_CODE
+    code === UNSUPPORTED_FORMAT_CODE || code === NO_CONFIGURATION_STATEMENTS_CODE || code === AUTOMATIC_SIZE_LIMIT_CODE || code === VENDOR_UNDETECTED_CODE
   )) {
     updateStatusBar('notAnalyzed');
     return;

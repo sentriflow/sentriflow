@@ -110,7 +110,12 @@ export async function buildPlayground(engineRoot: string, site: string = SITE): 
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
 
-  const engine = await hashedBundle(out, 'engine', join(site, 'src', 'play', 'worker.ts'), { alias: { '@engine/browser-entry': entry } });
+  const engine = await hashedBundle(out, 'engine', join(site, 'src', 'play', 'worker.ts'), {
+    alias: {
+      '@engine/browser-entry': entry,
+      '@engine/parser': join(engineRoot, 'packages/core/src/index.ts'),
+    },
+  });
   const ui = await hashedBundle(out, 'play', join(site, 'src', 'play', 'ui.ts'));
   const share = await hashedBundle(out, 'share', join(site, 'src', 'play', 'share.ts'));
   const sanitizeEntry = join(engineRoot, SANITIZE_ENTRY);
