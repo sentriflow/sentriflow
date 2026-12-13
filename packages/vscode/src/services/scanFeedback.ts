@@ -15,6 +15,7 @@ export type ScanTrigger = 'explicit' | 'automatic';
 export type ScanOutcome =
   | { readonly kind: 'scanned'; readonly findings: number; readonly partial?: boolean }
   | { readonly kind: 'undetected'; readonly reason: string }
+  | { readonly kind: 'unsupported'; readonly reason: string }
   | { readonly kind: 'empty' }
   /** An untitled document: never scanned until it is saved. */
   | { readonly kind: 'unsaved' }
@@ -40,6 +41,8 @@ export interface ScanFeedback {
 }
 
 /** Shown when a scan, vendor or language command finds no editor to act on. */
+export const SELECTION_DIAGNOSTIC_SOURCE = 'SentriFlow (selection)';
+
 export const NO_EDITOR_TEXT = 'SentriFlow: Open a configuration file first.';
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -89,6 +92,11 @@ export function scanFeedback(
           text: `SentriFlow: Couldn't detect the vendor of ${target} (${outcome.reason}). Choose one to scan it.`,
           actions: ['Select Vendor'],
         },
+        revealProblems: false,
+      };
+    case 'unsupported':
+      return {
+        message: { level: 'warning', text: `SentriFlow: Did not analyze ${target}. ${outcome.reason}`, actions: [] },
         revealProblems: false,
       };
     case 'empty':
@@ -143,6 +151,7 @@ export interface BulkScanCounts {
   readonly findings: number;
   /** Files not scanned because their vendor could not be detected. */
   readonly undetected: number;
+  readonly unsupported?: number;
   /** Files not scanned because they are larger than `sizeLimit` characters. */
   readonly tooLarge: number;
   /** Files whose scan failed with an error (unreadable, for example). */
@@ -155,9 +164,10 @@ export interface BulkScanCounts {
  * the output channel (Show Log) lists them by path.
  */
 export function bulkScanFeedback(counts: BulkScanCounts, sizeLimit: number, autoReveal: boolean): ScanFeedback {
-  const { scanned, findings, undetected, tooLarge, failed, partial = 0 } = counts;
+  const { scanned, findings, undetected, tooLarge, failed, partial = 0, unsupported = 0 } = counts;
   const notScanned: string[] = [];
   if (undetected > 0) notScanned.push(`${plural(undetected, 'file')} whose vendor could not be detected`);
+  if (unsupported > 0) notScanned.push(`${plural(unsupported, 'file')} with an unsupported format`);
   if (tooLarge > 0) notScanned.push(`${plural(tooLarge, 'file')} over ${sizeLimit.toLocaleString('en-US')} characters`);
   if (failed > 0) notScanned.push(`${plural(failed, 'file')} with an error`);
 

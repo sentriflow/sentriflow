@@ -8,6 +8,7 @@
  * the findings the command hides at once are the ones the next scan hides.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import type { Uri } from 'vscode';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -99,7 +100,16 @@ patch(ws, 'fs', {
     },
   },
 });
-patch(ws, 'openTextDocument', { value: async (uri: FakeUri) => makeDoc(uri.fsPath) });
+let discovered: FakeUri[] = [];
+const opened: string[] = [];
+const outputLines: string[] = [];
+patch(ws, 'findFiles', { value: async () => discovered });
+patch(ws, 'openTextDocument', {
+  value: async (uri: FakeUri) => {
+    opened.push(uri.fsPath);
+    return makeDoc(uri.fsPath);
+  },
+});
 patch(win, 'withProgress', {
   value: async (_o: unknown, task: (p: { report(): void }, t: { isCancellationRequested: boolean }) => Promise<unknown>) =>
     task({ report() {} }, { isCancellationRequested: false }),
@@ -125,10 +135,11 @@ function makeState(): ExtensionState {
     rulesVersion: 0,
     currentVendor: null,
     categoryFilter: undefined,
-    outputChannel: { appendLine() {}, show() {} },
+    outputChannel: { appendLine(line: string) { outputLines.push(line); }, show() {} },
     diagnosticCollection: {
       set: (uri: FakeUri, list: { source?: string; code?: unknown }[]) => diagnostics.set(uri.toString(), [uri, list]),
-      get: (uri: FakeUri) => diagnostics.get(uri.toString())?.[1],
+      get: (uri: FakeUri) => diagnostics.get(uri.toString())?.[1] ?? [],
+      has: (uri: FakeUri) => diagnostics.has(uri.toString()),
       delete: (uri: FakeUri) => diagnostics.delete(String(uri.toString())),
       forEach: (fn: (uri: FakeUri, list: { source?: string; code?: unknown }[]) => void) => {
         for (const [uri, list] of [...diagnostics.values()]) fn(uri, list);
@@ -186,6 +197,9 @@ beforeEach(() => {
   if (isStateInitialized()) disposeState();
   initState(makeState());
   diagnostics.clear();
+  discovered = [];
+  opened.length = 0;
+  outputLines.length = 0;
   folders = [];
   reasons = [];
   inputBoxes.length = 0;
@@ -217,6 +231,44 @@ function pick(...ruleIds: string[]): void {
 }
 
 const ruleItems = (): PickItem[] => quickPick.shown.filter((i) => i['ruleId'] !== undefined);
+
+describe('Scan Network Configs from the Explorer', () => {
+  test('recurses into folders, includes explicit files, and scans overlapping selections once', async () => {
+    const w = project({
+      'site/running-config': undefined,
+      'startup-config': undefined,
+      'site/router.CFG': undefined,
+      'router.export': undefined,
+      'ignored.md': undefined,
+    });
+    const files = ['site/running-config', 'startup-config', 'site/router.CFG', 'router.export', 'ignored.md'].map((file) => join(w, file));
+    const [running, startup, byExtension, explicit, ignored] = files;
+    if (!running || !startup || !byExtension || !explicit || !ignored) throw new Error('missing fixture path');
+    discovered = files.map(uriOf);
+
+    await scanning.cmdScanBulk(undefined, [w, byExtension, explicit].map(uriOf) as unknown as Uri[]);
+
+    expect(opened).toEqual([running, startup, byExtension, explicit]);
+    expect(findings(running).length).toBeGreaterThan(0);
+    expect(findings(startup).length).toBeGreaterThan(0);
+    expect(findings(explicit).length).toBeGreaterThan(0);
+  });
+
+  test('reports an inaccessible selection even when no files can be scanned', async () => {
+    const w = project({ 'router.cfg': undefined });
+    const missing = join(w, 'unavailable.cfg');
+
+    await scanning.cmdScanBulk(undefined, [uriOf(missing)] as unknown as Uri[]);
+
+    expect(opened).toEqual([]);
+    expect(messages).toContainEqual({
+      kind: 'warning',
+      text: expect.stringContaining('No file was scanned'),
+      actions: ['Show Log'],
+    });
+    expect(outputLines).toContainEqual(expect.stringContaining(`SentriFlow could not access ${missing}:`));
+  });
+});
 
 describe('Suppress... on files, folders and workspace roots', () => {
   test('a file, a folder and a root across two workspace folders; a path outside both is refused', async () => {

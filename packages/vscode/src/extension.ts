@@ -64,6 +64,7 @@ import { getDisabledRulesSet, getAllRules, getRuleById, readDisableSources } fro
 import { SuppressionManager } from './services/suppressionManager';
 import { rememberEditor } from './services/recentEditor';
 import { WALKTHROUGH_SHOWN_KEY, shouldOpenWalkthrough, walkthroughRef } from './services/firstRun';
+import { closeSampleConfig, closeSampleConfigs, isSampleConfig, openSampleConfig } from './services/sampleConfig';
 
 // Import handlers
 import { onDocumentChange, onDocumentClose, onActiveEditorChange, onConfigurationChange } from './handlers/events';
@@ -623,6 +624,9 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.commands.registerCommand('sentriflow.focusRulesView', () =>
         vscode.commands.executeCommand('sentriflowRules.focus')
       ),
+      vscode.commands.registerCommand('sentriflow.openSampleConfig', () =>
+        openSampleConfig(documentVendorOverrides, logInfo)
+      ),
       vscode.commands.registerCommand('sentriflow.getStarted', async () => {
         // The walkthrough opens as a preview tab in the active group, and a
         // preview tab replaces the group's preview tab (a file opened with a
@@ -750,7 +754,17 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.workspace.onDidChangeTextDocument(onDocumentChange),
       vscode.workspace.onDidSaveTextDocument((doc) => scheduleScan(doc, 0)), // Immediate on save
       vscode.workspace.onDidOpenTextDocument((doc) => scheduleScan(doc, 100)), // Quick on open
-      vscode.workspace.onDidCloseTextDocument(onDocumentClose),
+      vscode.workspace.onDidCloseTextDocument((doc) => {
+        onDocumentClose(doc);
+        const uri = doc.uri.toString();
+        // VS Code also closes and reopens a document when its language changes.
+        if (isSampleConfig(uri) && !vscode.window.tabGroups.all.some((group) =>
+          group.tabs.some((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === uri)
+        )) {
+          return closeSampleConfig(uri, documentVendorOverrides, logInfo);
+        }
+        return undefined;
+      }),
       vscode.window.onDidChangeActiveTextEditor(onActiveEditorChange),
       vscode.workspace.onDidChangeConfiguration(onConfigurationChange)
     );
@@ -813,14 +827,14 @@ export async function saveDocumentVendorOverrides(): Promise<void> {
   const state = getState();
   await state.context.workspaceState.update(
     VENDOR_OVERRIDES_STORAGE_KEY,
-    Object.fromEntries(state.documentVendorOverrides)
+    Object.fromEntries([...state.documentVendorOverrides].filter(([uri]) => !isSampleConfig(uri)))
   );
 }
 
 // ============================================================================
 // Deactivation
 // ============================================================================
-export function deactivate() {
+export async function deactivate(): Promise<void> {
   // Clear all pending timers
   for (const timer of debounceTimers.values()) {
     clearTimeout(timer);
@@ -832,6 +846,8 @@ export function deactivate() {
   incrementalParser.clearAll();
   engine.clearIndex();
 
+  const sampleCleanup = closeSampleConfigs(documentVendorOverrides, logInfo);
   // Dispose centralized state
   disposeState();
+  await sampleCleanup;
 }

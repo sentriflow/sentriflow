@@ -2,7 +2,7 @@
 
 Hover over an underline. The hover explains what the rule looks for and how to fix it, with its category and tags. For built-in rules it also lists the related controls in NIST Cybersecurity Framework 2.0 and PCI DSS v4.0.1, and the rule id links to the rule's page on the SentriFlow website.
 
-SentriFlow never edits your configuration. Change the line yourself, and the finding goes away on the next scan.
+SentriFlow never edits your configuration. After making a proposed edit in a saved copy, scan again and confirm whether the finding cleared.
 
 When a finding is expected, put the cursor on it and press `Ctrl+.` (`Cmd+.` on macOS) for the quick fixes:
 

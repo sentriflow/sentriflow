@@ -104,7 +104,8 @@ function makeState(): ExtensionState {
     outputChannel: { appendLine() {}, show() {} },
     diagnosticCollection: {
       set: (uri: FakeUri, list: unknown[]) => diagnostics.set(uri.toString(), list),
-      get: (uri: FakeUri) => diagnostics.get(uri.toString()),
+      get: (uri: FakeUri) => diagnostics.get(uri.toString()) ?? [],
+      has: (uri: FakeUri) => diagnostics.has(uri.toString()),
       delete: (uri: FakeUri) => diagnostics.delete(uri.toString()),
     },
     statusBarItem: { text: '', tooltip: '', backgroundColor: undefined },

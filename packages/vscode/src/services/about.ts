@@ -15,13 +15,14 @@ export const SUPPORT_EMAIL = 'support@sentriflow.com.au';
  * extension opens the URL from this list, so the webview never sends a URL.
  * Each one comes from the repository: package.json `homepage` and
  * `repository`, the README's documentation link, and the website's
- * support address.
+ * support address and configuration-sharing guide.
  */
 export const ABOUT_LINKS = {
   website: 'https://www.sentriflow.com.au',
   docs: 'https://docs.sentriflow.com.au',
   github: 'https://github.com/sentriflow/sentriflow',
   email: 'mailto:support@sentriflow.com.au',
+  shareConfig: 'https://www.sentriflow.com.au/community/share-config/',
 } as const;
 
 export type AboutLinkId = keyof typeof ABOUT_LINKS;
@@ -32,6 +33,7 @@ export const ABOUT_BUTTONS: readonly { readonly id: AboutLinkId; readonly label:
   { id: 'docs', label: 'Documentation' },
   { id: 'github', label: 'GitHub' },
   { id: 'email', label: 'Email' },
+  { id: 'shareConfig', label: 'Share a sanitised config' },
 ];
 
 /** True only for an id of ABOUT_LINKS itself (not `__proto__`, `toString` or a URL). */

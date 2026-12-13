@@ -7,8 +7,9 @@
 
 import * as vscode from 'vscode';
 import { getState } from '../state/context';
+import { SELECTION_DIAGNOSTIC_SOURCE } from '../services/scanFeedback';
 import { getDisabledRulesSet } from '../services/ruleManager';
-import { getVendorUndetectedReason, hasPartialScan } from '../services/vendorDetection';
+import { AUTOMATIC_SIZE_LIMIT_CODE, getVendorUndetectedReason, hasPartialScan, UNSUPPORTED_FORMAT_CODE, unsupportedDetection, VENDOR_UNDETECTED_CODE } from '../services/vendorDetection';
 
 // ============================================================================
 // Configuration Helpers
@@ -27,10 +28,29 @@ function shouldShowVendorInStatusBar(): boolean {
 // ============================================================================
 
 /** Rebuild status from the diagnostics actually visible for the active document. */
-export function updateStatusForDiagnostics(diagnostics: readonly vscode.Diagnostic[]): void {
-  const errors = diagnostics.filter((d) => d.severity === vscode.DiagnosticSeverity.Error).length;
-  const warnings = diagnostics.filter((d) => d.severity === vscode.DiagnosticSeverity.Warning).length;
-  updateStatusBar(hasPartialScan(diagnostics) ? 'partial' : 'ready', errors, warnings);
+export function updateStatusForDiagnostics(diagnostics: readonly vscode.Diagnostic[] | undefined): void {
+  const whole = diagnostics?.filter(({ source }) => source !== SELECTION_DIAGNOSTIC_SOURCE);
+  if (!whole || whole.some(({ code }) =>
+    code === UNSUPPORTED_FORMAT_CODE || code === AUTOMATIC_SIZE_LIMIT_CODE || code === VENDOR_UNDETECTED_CODE
+  )) {
+    updateStatusBar('notAnalyzed');
+    return;
+  }
+  if (hasPartialScan(whole) || (whole.length === 0 && hasPartialScan(diagnostics ?? []))) {
+    updateStatusBar('partial');
+    return;
+  }
+  if (whole.length === 0 && diagnostics?.length) {
+    updateStatusBar('notAnalyzed');
+    return;
+  }
+  const errors = whole.filter((d) => d.severity === vscode.DiagnosticSeverity.Error).length;
+  const warnings = whole.filter((d) => d.severity === vscode.DiagnosticSeverity.Warning).length;
+  if (errors === 0 && warnings === 0 && whole.length > 0) {
+    updateStatusBar('review');
+  } else {
+    updateStatusBar('ready', errors, warnings);
+  }
 }
 
 /**
@@ -41,7 +61,7 @@ export function updateStatusForDiagnostics(diagnostics: readonly vscode.Diagnost
  * @param warnings - Number of warning diagnostics (for ready state)
  */
 export function updateStatusBar(
-  statusState: 'ready' | 'partial' | 'scanning' | 'error',
+  statusState: 'ready' | 'partial' | 'scanning' | 'notAnalyzed' | 'review' | 'error',
   errors = 0,
   warnings = 0
 ): void {
@@ -64,6 +84,18 @@ export function updateStatusBar(
         'statusBarItem.errorBackground'
       );
       statusBarItem.tooltip = 'Scan error - click to retry';
+      break;
+
+    case 'notAnalyzed':
+      statusBarItem.text = '$(circle-slash) SentriFlow: Not analyzed';
+      statusBarItem.backgroundColor = undefined;
+      statusBarItem.tooltip = 'No full scan result. Click to scan, or check Problems for guidance.';
+      break;
+
+    case 'review':
+      statusBarItem.text = '$(info) SentriFlow: Review';
+      statusBarItem.backgroundColor = undefined;
+      statusBarItem.tooltip = 'Check Problems for informational findings, parser warnings or vendor notices.';
       break;
 
     case 'partial':
@@ -95,7 +127,7 @@ export function updateStatusBar(
       } else {
         statusBarItem.text = '$(check) SentriFlow';
         statusBarItem.backgroundColor = undefined;
-        tooltip.appendMarkdown('$(check) **No issues found**\n\n');
+        tooltip.appendMarkdown('$(check) **No error or warning findings**\n\n');
       }
 
       // Add disabled rules info if any
@@ -175,7 +207,9 @@ export function updateVendorStatusBar(): void {
     vendorStatusBarItem.text = '$(question) Vendor: undetected';
     tooltip.appendMarkdown('**Vendor:** not detected\n\n');
     tooltip.appendMarkdown(`$(warning) *${undetectedReason}*\n\n`);
-    tooltip.appendMarkdown('No rules are run on this file until you choose a vendor.\n\n');
+    tooltip.appendMarkdown(unsupportedDetection(undetectedReason)
+      ? 'This configuration was not analyzed.\n\n'
+      : 'No rules are run on this file until you choose a vendor.\n\n');
   } else if (hasOverride) {
     // Per-document override is active
     const vendorName = currentVendor?.name ?? 'Unknown';

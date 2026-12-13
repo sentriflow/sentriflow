@@ -31,8 +31,8 @@ describe('resolveVendorForScan', () => {
 
   test('unsupported platform (Cisco ASA) is reported with its name', () => {
     const r = resolveVendorForScan({ setting: 'auto', text: ': ASA Version 9.8(1)\nhostname fw\n' });
-    expect(r.kind).toBe('undetected');
-    if (r.kind === 'undetected') expect(r.reason).toContain('ASA');
+    expect(r.kind).toBe('unsupported');
+    if (r.kind === 'unsupported') expect(r.reason).toContain('ASA');
   });
 
   test('vendor-specific syntax is detected with high confidence', () => {

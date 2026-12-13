@@ -269,7 +269,7 @@ export const fake = {
   CompletionItemKind: stub('CompletionItemKind'),
   TextEditorRevealType: stub('TextEditorRevealType'),
   CodeActionKind: stub('CodeActionKind'),
-  CodeAction: stub('CodeAction'),
+  CodeAction: class { constructor(public title: string, public kind: unknown) {} },
   CompletionItem: stub('CompletionItem'),
   CompletionList: stub('CompletionList'),
   Diagnostic,

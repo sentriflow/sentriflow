@@ -22,7 +22,8 @@ import {
   resetFake,
 } from './fake-vscode';
 import { existsSync, readFileSync } from 'node:fs';
-import { join, normalize, relative } from 'node:path';
+import { basename, dirname, join, normalize, relative } from 'node:path';
+import { tmpdir } from 'node:os';
 import { FRAMEWORK_BANNED } from '../../site/src/lib/text';
 import { NOTE_BANNED } from '../../../scripts/site-data/frameworks';
 import {
@@ -103,6 +104,7 @@ function commandLinks(text: string): { id: string; args: unknown }[] {
 
 /** The completion events of each step: each step checks itself off when its own action runs. */
 const EXPECTED_EVENTS: Record<string, string[]> = {
+  sampleConfig: ['onCommand:sentriflow.openSampleConfig'],
   openConfig: [
     'onCommand:workbench.action.files.openFile',
     'onCommand:workbench.action.files.newUntitledFile',
@@ -138,7 +140,7 @@ const COMPLETION_EVENT_TYPES = new Set([
 describe('Get Started walkthrough', () => {
   test('steps in order', () => {
     expect(walkthrough.title).toBe('Get Started with SentriFlow');
-    expect(steps.map((s) => s.id)).toEqual(['openConfig', 'vendor', 'scan', 'readFinding', 'suppressPaths', 'rules', 'customise']);
+    expect(steps.map((s) => s.id)).toEqual(['sampleConfig', 'openConfig', 'vendor', 'scan', 'readFinding', 'suppressPaths', 'rules', 'customise']);
   });
 
   test('every step has a markdown page that exists and is packaged', () => {
@@ -297,6 +299,7 @@ const commandsTarget = fake.commands as unknown as Record<string, unknown>;
 const win = fake.window as unknown as Record<string, unknown>;
 const ws = fake.workspace as unknown as Record<string, unknown>;
 const langs = fake.languages as unknown as Record<string, unknown>;
+const uriApi = fake.Uri as unknown as Record<string, unknown>;
 
 /** What this file adds to the fake, put back after the tests. */
 const saved: { target: Record<string, unknown>; key: string; had: boolean; value: unknown }[] = [];
@@ -308,6 +311,8 @@ function patch(target: Record<string, unknown>, key: string, value: unknown): vo
 /** A model of one editor group: the file's tab, and whether it was pinned. */
 const group = { pinned: false };
 let activeEditorChanged: ((editor: unknown) => void) | undefined;
+let documentClosed: ((document: unknown) => Promise<void> | void) | undefined;
+const diagnosticsByUri = new Map<string, { message: string }[]>();
 /** The value of the first-run flag when the walkthrough opened. */
 let flagWhenOpened: unknown;
 /** The messages shown before the walkthrough opened (the default rules question must come after it). */
@@ -359,20 +364,26 @@ patch(win, 'showInputBox', async (options: unknown) => {
 });
 for (const name of [
   'onDidChangeTextDocument',
-  'onDidCloseTextDocument',
   'onDidOpenTextDocument',
   'onDidSaveTextDocument',
   'onDidChangeWorkspaceFolders',
 ]) {
   patch(ws, name, event);
 }
+patch(ws, 'onDidCloseTextDocument', (listener: typeof documentClosed) => {
+  documentClosed = listener;
+  return disposable;
+});
 patch(ws, 'createFileSystemWatcher', () => ({ onDidChange: event, onDidCreate: event, onDidDelete: event, dispose() {} }));
 patch(langs, 'createDiagnosticCollection', () => ({
-  set() {},
-  delete() {},
-  clear() {},
+  set(uri: { toString(): string }, diagnostics: { message: string }[]) {
+    diagnosticsByUri.set(uri.toString(), diagnostics);
+  },
+  delete(uri: { toString(): string }) { diagnosticsByUri.delete(uri.toString()); },
+  clear() { diagnosticsByUri.clear(); },
   dispose() {},
-  get: () => undefined,
+  get: (uri: { toString(): string }) => diagnosticsByUri.get(uri.toString()),
+  has: (uri: { toString(): string }) => diagnosticsByUri.has(uri.toString()),
   forEach() {},
 }));
 
@@ -417,6 +428,8 @@ function freshWindow(name?: string): void {
   messagesWhenOpened = undefined;
   inputBoxes.length = 0;
   activeEditorChanged = undefined;
+  documentClosed = undefined;
+  diagnosticsByUri.clear();
   if (name === undefined) return;
   const doc = document(name);
   const editor = { document: doc, selection: { isEmpty: true } };
@@ -458,9 +471,9 @@ function openSequence(): string[] {
   return executed.filter((id) => OPEN_SEQUENCE.includes(id));
 }
 
-afterAll(() => {
+afterAll(async () => {
   try {
-    extension.deactivate();
+    await extension.deactivate();
   } catch {
     // nothing to clean up
   }
@@ -573,5 +586,65 @@ describe('first run, on the extension', () => {
     expect(folderNeededText('edge-ios.cfg')).toBe(
       'SentriFlow: To suppress findings in edge-ios.cfg, open the folder that holds it (File > Open Folder...). Suppressions are saved in .sentriflow-suppressions.json at the root of that folder.',
     );
+  });
+});
+
+
+describe('SentriFlow: Open Sample Configuration', () => {
+  test('opens an editable Cisco IOS practice file and clears the finding after the edit', async () => {
+    state = new Map([[WALKTHROUGH_SHOWN_KEY, true], ['sentriflow.defaultRulesPrompted', true]]);
+    freshWindow();
+    type TestUri = { scheme: 'file'; fsPath: string; path: string; toString(): string };
+    const output: string[] = [];
+    patch(win, 'createOutputChannel', () => ({ appendLine: (line: string) => output.push(line), show() {}, clear() {}, dispose() {} }));
+    let opened: TestUri | undefined;
+    let contents = '';
+    const makeUri = (path: string): TestUri => ({ scheme: 'file', fsPath: path, path, toString: () => `file://${path}` });
+    patch(uriApi, 'file', makeUri);
+    const doc = {
+      get uri() { return opened; },
+      get fileName() { return opened?.fsPath; },
+      languageId: 'network-config',
+      isClosed: false,
+      version: 1,
+      getText: () => contents,
+      get lineCount() { return contents.split('\n').length; },
+      lineAt: (line: number) => ({ text: contents.split('\n')[line] ?? '', range: {} }),
+    };
+    patch(ws, 'openTextDocument', async (uri: TestUri) => {
+      opened = uri;
+      contents = await Bun.file(uri.fsPath).text();
+      return doc;
+    });
+    patch(win, 'showTextDocument', async (document: typeof doc, options: unknown) => {
+      expect(options).toEqual({ preview: false });
+      const editor = { document, selection: { isEmpty: true } };
+      editors.active = editor;
+      editors.documents = [document];
+      editors.visible = [editor];
+      editors.tabs = [document.uri];
+      activeEditorChanged?.(editor);
+      return editor;
+    });
+    await activate();
+
+    await run('sentriflow.openSampleConfig');
+    if (!opened || !existsSync(opened.fsPath)) throw new Error(`sample document did not open: ${output.join(' | ')}`);
+    expect(basename(opened.fsPath)).toBe('sample-edge-router.cfg');
+    expect(dirname(dirname(opened.fsPath))).toBe(tmpdir());
+    const finding = () => diagnosticsByUri.get(opened?.toString() ?? '')?.some((entry) => entry.message.includes('NET-MGMT-001'));
+    await run('sentriflow.scan');
+    expect(finding()).toBe(true);
+
+    contents = contents.replace('transport input telnet ssh', 'transport input ssh');
+    doc.version++;
+    await run('sentriflow.scan');
+    expect(finding() ?? false).toBe(false);
+
+    await documentClosed?.(doc);
+    expect(existsSync(opened.fsPath)).toBe(true);
+    editors.tabs = [];
+    await documentClosed?.(doc);
+    expect(existsSync(opened.fsPath)).toBe(false);
   });
 });

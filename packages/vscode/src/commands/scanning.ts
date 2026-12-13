@@ -16,8 +16,8 @@ import {
 import type { ParseWarning, VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { runScan, mapSeverity, noticeToDiagnostic, linkedDiagnosticCode } from '../services/scanner';
-import { hasPartialScan, isPartialScanNotice, parseWarningNotices, vendorNotice } from '../services/vendorDetection';
-import { NO_EDITOR_TEXT, bulkScanFeedback, scanFeedback } from '../services/scanFeedback';
+import { hasPartialScan, parseWarningNotices, unsupportedDetection, unsupportedFormatWarning, vendorNotice } from '../services/vendorDetection';
+import { NO_EDITOR_TEXT, SELECTION_DIAGNOSTIC_SOURCE, bulkScanFeedback, scanFeedback } from '../services/scanFeedback';
 import type { BulkScanCounts, ScanFeedback, ScanOutcome } from '../services/scanFeedback';
 import { editorForCommand } from '../services/recentEditor';
 import { getRuleById, ruleSource } from '../services/ruleManager';
@@ -197,9 +197,9 @@ function appendScanWarnings(
 }
 
 /**
- * Scan the selected text and merge its diagnostics with the rest of the
- * document's. The vendor is chosen as for a file scan: the vendor chosen for
- * this file, then the sentriflow.defaultVendor setting, then detection.
+ * Scan the selected text and show its additional findings without replacing
+ * results from a whole-file scan. Prefer the whole document for detection
+ * when no vendor has been chosen.
  */
 function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): ScanOutcome {
   const state = getState();
@@ -210,17 +210,20 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
 
   try {
     const text = editor.document.getText(selection);
-    const existingDiagnostics = state.diagnosticCollection.get(editor.document.uri) ?? [];
+    const collection = state.diagnosticCollection;
+    const uri = editor.document.uri;
+    const existingDiagnostics = collection.has(uri) ? collection.get(uri) : undefined;
+    const whole = existingDiagnostics?.filter((d) => d.source !== SELECTION_DIAGNOSTIC_SOURCE) ?? [];
 
     // Determine vendor for selection parsing: the vendor chosen for this file
     // (Select Vendor), then the setting, then detection
     const vendorOption = vendorForDocument(editor.document.uri);
-    const detection = vendorOption === 'auto' ? detectVendorWithConfidence(text) : null;
+    const detection = vendorOption === 'auto' ? detectVendorWithConfidence(editor.document.getText()) : undefined;
     const vendor = vendorOption === 'auto' ? detection?.vendor : vendorOption;
     if (!vendor) {
-      // The selection did not replace any of the document's diagnostics.
+      const reason = detection?.reason ?? 'unknown';
       updateStatusForDiagnostics(existingDiagnostics);
-      return { kind: 'undetected', reason: detection?.reason ?? 'unknown' };
+      return { kind: unsupportedDetection(reason) ? 'unsupported' : 'undetected', reason };
     }
 
     // A snippet starting at the selection's first line; no suppressions apply
@@ -232,6 +235,11 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
       startLine,
       suppressions: false,
     });
+    const unsupported = unsupportedFormatWarning(warnings);
+    if (unsupported) {
+      updateStatusForDiagnostics(existingDiagnostics);
+      return { kind: 'unsupported', reason: unsupported.message };
+    }
 
     const diagnostics: vscode.Diagnostic[] = [];
 
@@ -272,37 +280,20 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
 
     const findings = diagnostics.length;
     appendScanWarnings(editor.document, diagnostics, warnings);
-    let partial = hasPartialScan(warnings);
-
-    // VS Code excludes the end position. A selection ending at column zero
-    // leaves the entire last line and its diagnostics untouched.
-    const end = selection.end;
-    const lastLine = end.character === 0 ? end.line - 1 : end.line;
-
-    // A fragment cannot clear a full-line inheritance warning. Keep it unless
-    // the snippet already produced a replacement on the same line.
-    const fragments = new Set<number>();
-    if (selection.start.character > 0) fragments.add(startLine);
-    if (end.character > 0 && end.character < editor.document.lineAt(end.line).text.length) {
-      fragments.add(end.line);
+    const partial = hasPartialScan(warnings) || hasPartialScan(whole);
+    const key = (d: vscode.Diagnostic): string =>
+      `${d.range.start.line}:${typeof d.code === 'object' ? d.code.value : d.code}`;
+    const fullKeys = new Set(whole.map(key));
+    const additional = diagnostics.filter((d) => !fullKeys.has(key(d)));
+    for (const diagnostic of additional) diagnostic.source = SELECTION_DIAGNOSTIC_SOURCE;
+    const combined = whole.concat(additional);
+    if (combined.length > 0 || existingDiagnostics?.length === 0) {
+      collection.set(uri, combined);
+    } else {
+      collection.delete(uri);
     }
-    for (const diagnostic of diagnostics) {
-      if (isPartialScanNotice(diagnostic)) fragments.delete(diagnostic.range.start.line);
-    }
-    const preserved: vscode.Diagnostic[] = [];
-    for (const diagnostic of existingDiagnostics) {
-      const line = diagnostic.range.start.line;
-      if (diagnostic.range.end.line < startLine || line > lastLine) {
-        preserved.push(diagnostic);
-      } else if (fragments.has(line) && isPartialScanNotice(diagnostic)) {
-        preserved.push(diagnostic);
-        partial = true;
-      }
-    }
-    const combined = preserved.concat(diagnostics);
-    state.diagnosticCollection.set(editor.document.uri, combined);
     state.currentVendor = vendor;
-    updateStatusForDiagnostics(combined);
+    updateStatusForDiagnostics(collection.has(uri) ? combined : undefined);
     return { kind: 'scanned', findings, ...(partial && { partial }) };
   } catch (e) {
     updateStatusBar('error');
@@ -316,35 +307,24 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
 // ============================================================================
 
 /**
- * Check if a URI has a known network configuration file extension.
- */
-function isConfigFile(uri: vscode.Uri): boolean {
-  return isConfigFilePath(uri.path);
-}
-
-/**
- * Recursively collect files to scan from a list of URIs.
- * Files are filtered by extension; folders are expanded recursively.
+ * Scan files selected directly and discover known config files in selected folders.
+ * A selection can include both a folder and files already found under it.
  */
 async function collectFilesToScan(
   uris: vscode.Uri[],
   token: vscode.CancellationToken
-): Promise<vscode.Uri[]> {
-  const files: vscode.Uri[] = [];
+): Promise<{ files: vscode.Uri[]; discoveryFailures: string[] }> {
+  const files = new Map<string, vscode.Uri>();
+  const discoveryFailures: string[] = [];
 
-  for (const uri of uris) {
+  for (const [key, uri] of new Map(uris.map((uri) => [uri.toString(), uri]))) {
     if (token.isCancellationRequested) break;
 
     try {
       const stat = await vscode.workspace.fs.stat(uri);
-
-      if (stat.type === vscode.FileType.File) {
-        // Direct file - check extension
-        if (isConfigFile(uri)) {
-          files.push(uri);
-        }
-      } else if (stat.type === vscode.FileType.Directory) {
-        // Folder - use workspace.findFiles for recursive discovery
+      if ((stat.type & vscode.FileType.File) !== 0) {
+        files.set(key, uri);
+      } else if ((stat.type & vscode.FileType.Directory) !== 0) {
         const pattern = new vscode.RelativePattern(uri, '**/*');
         const foundFiles = await vscode.workspace.findFiles(
           pattern,
@@ -353,28 +333,24 @@ async function collectFilesToScan(
           token
         );
 
-        // Filter to config files only
         for (const file of foundFiles) {
-          if (isConfigFile(file)) {
-            files.push(file);
-          }
+          if (isConfigFilePath(file.path)) files.set(file.toString(), file);
         }
+      } else {
+        discoveryFailures.push(`SentriFlow could not scan ${uri.fsPath}: could not determine the file type`);
       }
     } catch (e) {
-      // File/folder inaccessible - log and skip
-      log(
-        `Cannot access: ${uri.fsPath}: ${e instanceof Error ? e.message : e}`
-      );
+      discoveryFailures.push(`SentriFlow could not access ${uri.fsPath}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
-  return files;
+  return { files: [...files.values()], discoveryFailures };
 }
 
 /** What an Explorer scan did with one file. */
 type BulkFileResult =
   | { kind: 'scanned'; findings: number; partial?: boolean }
-  | { kind: 'undetected'; reason: string }
+  | { kind: 'undetected' | 'unsupported'; reason: string }
   | { kind: 'tooLarge'; size: number };
 
 /**
@@ -394,8 +370,8 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
 
   // Skip empty files
   if (text.trim().length === 0) {
-    state.diagnosticCollection.set(uri, []);
-    if (vscode.window.activeTextEditor?.document.uri.toString() === uri.toString()) updateStatusBar('ready');
+    state.diagnosticCollection.delete(uri);
+    if (vscode.window.activeTextEditor?.document.uri.toString() === uri.toString()) updateStatusBar('notAnalyzed');
     return { kind: 'scanned', findings: 0 };
   }
 
@@ -411,10 +387,14 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
   if (!vendor) {
     // Do not guess Cisco IOS: show a hint instead of running rules
     const reason = detection?.reason ?? 'unknown';
-    const notice = vendorNotice({ kind: 'undetected', reason });
+    const kind = unsupportedDetection(reason) ? 'unsupported' : 'undetected';
+    const notice = vendorNotice({ kind, reason });
     const hint = notice ? noticeToDiagnostic(document, notice) : null;
     state.diagnosticCollection.set(uri, hint ? [hint] : []);
-    return { kind: 'undetected', reason };
+    if (vscode.window.activeTextEditor?.document.uri.toString() === uri.toString()) {
+      updateStatusForDiagnostics(hint ? [hint] : undefined);
+    }
+    return { kind, reason };
   }
 
   // Parse, run the rules, then drop findings suppressed by inline
@@ -425,6 +405,17 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
     engine: state.engine,
     suppressions: state.suppressionManager.scanOptions(uri),
   });
+
+  const unsupported = unsupportedFormatWarning(warnings);
+  if (unsupported) {
+    const notices: vscode.Diagnostic[] = [];
+    appendScanWarnings(document, notices, warnings);
+    state.diagnosticCollection.set(uri, notices);
+    if (vscode.window.activeTextEditor?.document.uri.toString() === uri.toString()) {
+      updateStatusForDiagnostics(notices);
+    }
+    return { kind: 'unsupported', reason: unsupported.message };
+  }
 
   // Build diagnostics
   const diagnostics: vscode.Diagnostic[] = [];
@@ -522,14 +513,14 @@ export async function cmdScanBulk(
     async (progress, token): Promise<{ counts: BulkScanCounts; notScanned: string[] } | undefined> => {
       // 1. Discover files
       progress.report({ message: 'Discovering files...' });
-      const files = await collectFilesToScan(urisToProcess, token);
+      const { files, discoveryFailures } = await collectFilesToScan(urisToProcess, token);
 
       if (token.isCancellationRequested) {
         vscode.window.showInformationMessage('SentriFlow: Scan cancelled');
         return;
       }
 
-      if (files.length === 0) {
+      if (files.length === 0 && discoveryFailures.length === 0) {
         vscode.window.showInformationMessage(
           'SentriFlow: No configuration files found'
         );
@@ -538,8 +529,8 @@ export async function cmdScanBulk(
 
       // 2. Scan each file
       let opened = 0;
-      const counts = { scanned: 0, partial: 0, findings: 0, undetected: 0, tooLarge: 0, failed: 0 };
-      const notScanned: string[] = [];
+      const counts = { scanned: 0, partial: 0, findings: 0, undetected: 0, unsupported: 0, tooLarge: 0, failed: discoveryFailures.length };
+      const notScanned = [...discoveryFailures];
 
       for (const fileUri of files) {
         if (token.isCancellationRequested) {
@@ -565,7 +556,10 @@ export async function cmdScanBulk(
           } else if (result.kind === 'undetected') {
             counts.undetected++;
             notScanned.push(`SentriFlow did not scan ${fileUri.fsPath}: vendor not detected (${result.reason})`);
-          } else {
+          } else if (result.kind === 'unsupported') {
+            counts.unsupported++;
+            notScanned.push(`SentriFlow did not scan ${fileUri.fsPath}: ${result.reason}`);
+          } else if (result.kind === 'tooLarge') {
             counts.tooLarge++;
             notScanned.push(
               `SentriFlow did not scan ${fileUri.fsPath}: ${result.size.toLocaleString('en-US')} characters, over the ${MAX_FILE_SIZE.toLocaleString('en-US')} limit`
