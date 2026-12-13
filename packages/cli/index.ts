@@ -646,6 +646,33 @@ program
         configMode: options.config === false ? 'disabled' : options.config ? 'explicit' : 'discovered',
       }, selected) : undefined;
 
+      const reportUndetectedScan = async (file: string, reason: string): Promise<never> => {
+        const provenance = provenanceFor([]);
+        if (!options.ast) {
+          if (options.format === 'sarif') {
+            await stdout().writeJson(buildMultiFileSarif(
+              [{ filePath: file, results: [], skipped: { reason } }],
+              [],
+              { relativePaths: options.relativePaths, baseDir: workingDir, provenance }
+            ));
+          } else if (options.format === 'human') {
+            if (provenance) {
+              await stdout().writeLine(withHumanProvenance(formatHuman([], file, { skipReason: reason }), provenance));
+            }
+          } else {
+            await stdout().writeJson({
+              file,
+              vendor: null,
+              skipped: true,
+              skipReason: reason,
+              ...(provenance && { provenance }),
+              results: [],
+            });
+          }
+        }
+        return exitAfterOutput(2);
+      };
+
       const reportUnsupportedScan = async (
         file: string,
         vendor: VendorSchema,
@@ -1001,28 +1028,7 @@ program
         let vendor: VendorSchema;
         if (options.vendor === 'auto') {
           const detected = autoDetectVendor(content, '<stdin>', !!options.quiet, !!options.explainVendor);
-          if (!detected.vendor) {
-            if (!options.ast) {
-              if (options.format === 'sarif') {
-                await stdout().writeJson(
-                  buildMultiFileSarif(
-                    [{ filePath: '<stdin>', results: [], skipped: { reason: detected.reason } }],
-                    [],
-                    { relativePaths: options.relativePaths, baseDir: process.cwd() }
-                  )
-                );
-              } else if (options.format !== 'human') {
-                await stdout().writeJson({
-                  file: '<stdin>',
-                  vendor: null,
-                  skipped: true,
-                  skipReason: detected.reason,
-                  results: [],
-                });
-              }
-            }
-            return exitAfterOutput(2);
-          }
+          if (!detected.vendor) return reportUndetectedScan('<stdin>', detected.reason);
           vendor = detected.vendor;
           if (!options.quiet && !options.ast) {
             console.error(`Detected vendor: ${vendor.name} (${vendor.id})`);
@@ -1258,28 +1264,7 @@ program
       let vendor: VendorSchema;
       if (options.vendor === 'auto') {
         const detected = autoDetectVendor(content, file, !!options.quiet, !!options.explainVendor);
-        if (!detected.vendor) {
-          if (!options.ast) {
-            if (options.format === 'sarif') {
-              await stdout().writeJson(
-                buildMultiFileSarif(
-                  [{ filePath, results: [], skipped: { reason: detected.reason } }],
-                  [],
-                  { relativePaths: options.relativePaths, baseDir: process.cwd() }
-                )
-              );
-            } else if (options.format !== 'human') {
-              await stdout().writeJson({
-                file: filePath,
-                vendor: null,
-                skipped: true,
-                skipReason: detected.reason,
-                results: [],
-              });
-            }
-          }
-          return exitAfterOutput(2);
-        }
+        if (!detected.vendor) return reportUndetectedScan(filePath, detected.reason);
         vendor = detected.vendor;
         // Show detected vendor in non-quiet mode
         if (!options.quiet && !options.ast) {
