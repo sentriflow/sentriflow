@@ -22,6 +22,7 @@ import { basename } from 'path';
 import { isMainThread, parentPort, workerData } from 'worker_threads';
 import { buildSarif, buildMultiFileSarif, maskedLinesOf } from './src/sarif';
 import { formatHuman, formatMultiFileHuman } from './src/human';
+import { compareScans, formatComparison } from './src/compareScans';
 import { formatParseWarnings, partialScanInfo, unsupportedFormatInfo } from './src/parseWarnings';
 import {
   resolveRules,
@@ -369,12 +370,20 @@ program
     '--changed-only [git-ref]',
     'With --directory: scan only files changed since the merge base with git-ref (default origin/HEAD, else HEAD), including uncommitted and untracked files'
   )
+  .option('--compare <baseline>', 'Compare findings for a candidate file against a baseline file (human or JSON output)')
   .option(
     '--filter-special-ips',
     'Filter out special IP ranges (loopback, multicast, reserved, broadcast) from IP summary'
   )
   .action(async (files: string[], options) => {
     try {
+      if (options.compare !== undefined &&
+        (files.length !== 1 || files[0] === '-' || options.compare === '-' || options.directory ||
+          options.changedOnly !== undefined || options.ast || options.listVendors || options.listRules ||
+          options.listCategories || options.format === 'sarif')) {
+        console.error('Error: --compare takes one baseline and one candidate file, with human or JSON output.');
+        return exitAfterOutput(2);
+      }
       // List vendors mode
       if (options.listVendors) {
         console.log('Supported vendors:\n');
@@ -587,6 +596,25 @@ program
       });
       if (suppressionNotice) console.error(suppressionNotice);
       for (const w of suppressionWarnings) console.error(`Warning: ${w}`);
+
+      if (options.compare !== undefined) {
+        const { report, candidateFailures } = await compareScans({
+          baseline: options.compare,
+          candidate: files[0]!,
+          vendor: options.vendor,
+          quiet: !!options.quiet,
+          explainVendor: !!options.explainVendor,
+          allowedBaseDirs,
+          suppressor,
+          rulesFor: (vendor) => resolveRules({ ...resolveOptions, vendorId: vendor.id }),
+        });
+        if (options.format === 'human') await stdout().writeLine(formatComparison(report));
+        else await stdout().writeJson(report);
+        printSuppressionSummary(suppressor);
+        if (!report.delta) return exitAfterOutput(2);
+        if (shouldFail(candidateFailures, options.failOn)) return exitAfterOutput(1);
+        return;
+      }
 
       // worker count for directory and multi-file scans
       const jobs = resolveJobs(options.jobs as JobsOption);
