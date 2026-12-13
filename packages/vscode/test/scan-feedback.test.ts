@@ -865,6 +865,84 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
   }
   const uriOf = (path: string): FakeUri => ({ scheme: 'file', fsPath: path, path, toString: () => `file:${path}` });
 
+  it('shows scope, analyzed files and the reason for partial and skipped files', async () => {
+    const edge = makeDoc('edge.cfg', EDGE_IOS);
+    const partial = makeDoc('partial.cfg', 'system {\n host-name edge;\n');
+    const notes = makeDoc('notes.cfg', NOT_A_CONFIG);
+    const readme = makeDoc('README.md', NOT_A_CONFIG);
+    const locked = uriOf('/work/locked.cfg');
+    explorer({
+      [edge.uri.path]: edge,
+      [partial.uri.path]: partial,
+      [notes.uri.path]: notes,
+      [readme.uri.path]: readme,
+      [locked.path]: new Error('permission denied'),
+    });
+    getState().documentVendorOverrides.set(partial.uri.toString(), 'juniper-junos');
+    const folder = uriOf('/work');
+    Object.assign(fake.workspace, {
+      fs: { stat: async () => ({ type: fake.FileType.Directory }) },
+      findFiles: async () => [edge.uri, partial.uri, notes.uri, readme.uri, locked],
+      asRelativePath: (uri: FakeUri) => uri.path,
+    });
+    notification.answer = () => 'View Coverage';
+    quickPick.answer = (items) => items.find((item) => item.description === 'Partial');
+    await scanning.cmdScanBulk(folder as never);
+    await settle();
+
+    expect(executed).toContain('vscode.open');
+    expect(executedArgs[executed.indexOf('vscode.open')]).toEqual([partial.uri]);
+    expect(quickPick.options?.title).toBe('SentriFlow: Scan Coverage');
+    expect(quickPick.shown).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: 'Retry Scan', detail: expect.stringContaining('node_modules') }),
+      expect.objectContaining({ label: '/work', description: 'Selected' }),
+      expect.objectContaining({ label: '/work/edge.cfg', description: 'Analyzed', detail: expect.stringContaining('Cisco') }),
+      expect.objectContaining({ label: '/work/partial.cfg', description: 'Partial', detail: expect.stringContaining('the hierarchy around them may be wrong') }),
+      expect.objectContaining({ label: '/work/notes.cfg', description: 'Skipped', detail: expect.stringContaining('vendor not detected') }),
+      expect.objectContaining({ label: '/work/README.md', description: 'Skipped', detail: expect.stringContaining('configuration filename') }),
+      expect.objectContaining({ label: '/work/locked.cfg', description: 'Skipped', detail: expect.stringContaining('permission denied') }),
+    ]));
+    getState().documentVendorOverrides.delete(partial.uri.toString());
+  });
+
+  it('opens the exact undetected file before offering vendor selection and rescan', async () => {
+    const notes = makeDoc('notes.cfg', NOT_A_CONFIG);
+    explorer({ [notes.uri.path]: notes });
+    notification.answer = () => 'View Coverage';
+    quickPick.answer = (items) => items.find((item) => item.description === 'Skipped');
+    Object.assign(fake.window, {
+      showTextDocument: async (uri: FakeUri) => {
+        expect(uri).toBe(notes.uri);
+        editors.documents.push(notes);
+      },
+    });
+
+    await scanning.cmdScanBulk(notes.uri as never);
+    await settle();
+    expect(executed).toEqual(['sentriflow.selectVendor']);
+    expect(executedArgs).toEqual([[notes.uri]]);
+  });
+
+  it('keeps the original folder and glob available to retry an empty matching scan', async () => {
+    const folder = uriOf('/work');
+    const searches: unknown[] = [];
+    explorer({});
+    Object.assign(fake.workspace, {
+      fs: { stat: async () => ({ type: fake.FileType.Directory }) },
+      findFiles: async (pattern: unknown) => (searches.push(pattern), []),
+    });
+    notification.answer = () => searches.length === 1 ? 'View Coverage' : undefined;
+    quickPick.answer = (items) => items.find((item) => item.label === 'Retry Scan');
+    await scanning.cmdScanBulk(folder as never, undefined, '**/*.backup');
+    await settle();
+    expect(messages[0]?.text).toContain('No files matched the pattern');
+    expect(quickPick.shown[0]?.detail).toContain('**/*.backup');
+    expect(searches).toEqual([
+      expect.objectContaining({ base: folder, pattern: '**/*.backup' }),
+      expect.objectContaining({ base: folder, pattern: '**/*.backup' }),
+    ]);
+  });
+
   it('includes PAN-OS XML when discovering files in a folder', async () => {
     const doc = makeDoc('panorama.XML', PANOS_XML, { languageId: 'xml' });
     const empty = makeDoc('empty.xml', '', { languageId: 'xml' });
@@ -907,7 +985,7 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
     await scanning.cmdScanBulk(undefined, [uriOf(a.uri.path), uriOf(b.uri.path)] as never);
     expect(executed).toEqual(['workbench.action.problems.focus']);
     expect(messages).toEqual([
-      { kind: 'info', text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in 2 files`, actions: ['Show'] },
+      { kind: 'info', text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in 2 files`, actions: ['Show', 'View Coverage'] },
     ]);
   });
 
@@ -918,7 +996,7 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
     await scanning.cmdScanBulk(undefined, [uriOf(b.uri.path), uriOf('/work/locked.cfg')] as never);
     await settle();
     expect(messages).toEqual([
-      { kind: 'warning', text: 'SentriFlow: No findings in 1 file. Not scanned: 1 file with an error.', actions: ['Show Log'] },
+      { kind: 'warning', text: 'SentriFlow: No findings in 1 file. Not scanned: 1 file with an error.', actions: ['Show Log', 'View Coverage'] },
     ]);
     expect(outputLines).toEqual(['SentriFlow could not scan /work/locked.cfg: permission denied']);
     expect(logShown).toEqual([true]);
@@ -933,7 +1011,7 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
     expect(messages).toEqual([{
       kind: 'warning',
       text: 'SentriFlow: No file was scanned. Not scanned: 1 file with no parsed configuration statements.',
-      actions: ['Show Log'],
+      actions: ['Show Log', 'View Coverage'],
     }]);
     expect(outputLines).toEqual(['SentriFlow did not scan /work/comments.cfg: No configuration statements were parsed.']);
   });
@@ -946,7 +1024,7 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
       {
         kind: 'warning',
         text: 'SentriFlow: No file was scanned. Not scanned: 1 file whose vendor could not be detected.',
-        actions: ['Show Log'],
+        actions: ['Show Log', 'View Coverage'],
       },
     ]);
     expect(outputLines).toEqual([
@@ -966,7 +1044,7 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
       {
         kind: 'warning',
         text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in 1 file. Not scanned: 1 file whose vendor could not be detected, 1 file over 500,000 characters.`,
-        actions: ['Show', 'Show Log'],
+        actions: ['Show', 'Show Log', 'View Coverage'],
       },
     ]);
     expect(outputLines).toEqual([
@@ -1022,8 +1100,14 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
           },
         }),
     });
+    notification.answer = () => 'View Coverage';
     await scanning.cmdScanBulk(undefined, [uriOf(notes.uri.path), uriOf(edge.uri.path)] as never);
-    expect(messages).toEqual([{ kind: 'info', text: 'SentriFlow: Scan cancelled (0/2 files scanned)' }]);
+    await settle();
+    expect(opened).toBe(1);
+    expect(quickPick.shown).toContainEqual(expect.objectContaining({
+      label: edge.uri.path, description: 'Not reached', detail: expect.stringContaining('cancelled'),
+    }));
+    expect(messages).toEqual([{ kind: 'info', text: 'SentriFlow: Scan cancelled (0/2 files scanned)', actions: ['View Coverage'] }]);
     expect(outputLines).toEqual([
       'SentriFlow did not scan /work/notes.cfg: vendor not detected (No vendor-specific syntax recognised)',
     ]);
@@ -1037,7 +1121,7 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
     await settle();
     expect(executed).toEqual([]);
     expect(messages).toEqual([
-      { kind: 'info', text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in 1 file`, actions: ['Show'] },
+      { kind: 'info', text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in 1 file`, actions: ['Show', 'View Coverage'] },
     ]);
   });
 });

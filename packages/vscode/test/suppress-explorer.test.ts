@@ -264,7 +264,7 @@ describe('Scan Network Configs from the Explorer', () => {
     expect(messages).toContainEqual({
       kind: 'warning',
       text: expect.stringContaining('No file was scanned'),
-      actions: ['Show Log'],
+      actions: ['Show Log', 'View Coverage'],
     });
     expect(outputLines).toContainEqual(expect.stringContaining(`SentriFlow could not access ${missing}:`));
   });

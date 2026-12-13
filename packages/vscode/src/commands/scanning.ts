@@ -16,9 +16,11 @@ import {
 import type { ParseWarning, VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { runScan, mapSeverity, noticeToDiagnostic, linkedDiagnosticCode } from '../services/scanner';
-import { hasParserRecovery, hasPartialScan, noStatementsNotice, parseWarningNotices, unsupportedDetection, unsupportedFormatWarning, vendorNotice } from '../services/vendorDetection';
+import { hasParserRecovery, hasPartialScan, isPartialScanNotice, noStatementsNotice, parseWarningNotices, unsupportedDetection, unsupportedFormatWarning, vendorNotice } from '../services/vendorDetection';
 import { NO_EDITOR_TEXT, SELECTION_DIAGNOSTIC_SOURCE, bulkScanFeedback, scanFeedback } from '../services/scanFeedback';
-import type { BulkScanCounts, ScanFeedback, ScanOutcome } from '../services/scanFeedback';
+import type { ScanFeedback, ScanOutcome } from '../services/scanFeedback';
+import { FOLDER_SCAN_EXCLUDE, showScanCoverage } from '../ui/scanCoverage';
+import type { ScanCoverageEntry } from '../ui/scanCoverage';
 import { editorForCommand } from '../services/recentEditor';
 import { getRuleById, ruleSource } from '../services/ruleManager';
 import {
@@ -107,17 +109,19 @@ async function revealProblems(keepEditorFocus: boolean): Promise<void> {
 async function announceScanResult(
   feedback: ScanFeedback,
   keepEditorFocus: boolean,
-  document?: vscode.TextDocument
+  document?: vscode.TextDocument,
+  showCoverage?: () => Promise<void>,
 ): Promise<void> {
   if (feedback.revealProblems) {
     await revealProblems(keepEditorFocus);
   }
   const message = feedback.message;
   if (!message) return;
+  const actions = showCoverage ? [...message.actions, 'View Coverage'] : message.actions;
   const shown =
     message.level === 'warning'
-      ? vscode.window.showWarningMessage(message.text, ...message.actions)
-      : vscode.window.showInformationMessage(message.text, ...message.actions);
+      ? vscode.window.showWarningMessage(message.text, ...actions)
+      : vscode.window.showInformationMessage(message.text, ...actions);
   void Promise.resolve(shown)
     .then(async (action) => {
       if (action === 'Show') {
@@ -127,6 +131,8 @@ async function announceScanResult(
         await vscode.commands.executeCommand('sentriflow.selectVendor', document?.uri);
       } else if (action === 'Show Log') {
         getState().outputChannel.show(true);
+      } else if (action === 'View Coverage') {
+        await showCoverage?.();
       }
     })
     .catch((e: unknown) => log(`Scan notification action failed: ${e instanceof Error ? e.message : String(e)}`));
@@ -318,43 +324,57 @@ async function collectFilesToScan(
   uris: vscode.Uri[],
   token: vscode.CancellationToken,
   folderPattern?: string
-): Promise<{ files: vscode.Uri[]; discoveryFailures: string[] }> {
+): Promise<{ files: vscode.Uri[]; entries: ScanCoverageEntry[]; failures: number }> {
   const files = new Map<string, vscode.Uri>();
-  const discoveryFailures: string[] = [];
+  const excluded = new Map<string, vscode.Uri>();
+  const entries: ScanCoverageEntry[] = [];
 
-  for (const [key, uri] of new Map(uris.map((uri) => [uri.toString(), uri]))) {
+  for (const uri of uris) {
     if (token.isCancellationRequested) break;
 
     try {
       const stat = await vscode.workspace.fs.stat(uri);
       if ((stat.type & vscode.FileType.File) !== 0) {
-        files.set(key, uri);
+        files.set(uri.toString(), uri);
       } else if ((stat.type & vscode.FileType.Directory) !== 0) {
         const pattern = new vscode.RelativePattern(uri, folderPattern ?? '**/*');
-        const foundFiles = await vscode.workspace.findFiles(
-          pattern,
-          '**/node_modules/**',
-          undefined,
-          token
-        );
+        const foundFiles = await vscode.workspace.findFiles(pattern, FOLDER_SCAN_EXCLUDE, undefined, token);
 
         for (const file of foundFiles) {
           if (folderPattern || isConfigFilePath(file.path)) files.set(file.toString(), file);
+          else excluded.set(file.toString(), file);
         }
       } else {
-        discoveryFailures.push(`SentriFlow could not scan ${uri.fsPath}: could not determine the file type`);
+        const detail = 'Could not determine the file type.';
+        entries.push({
+          uri, status: 'Discovery failed', detail,
+          logLine: `SentriFlow could not scan ${uri.fsPath}: could not determine the file type`,
+        });
       }
     } catch (e) {
-      discoveryFailures.push(`SentriFlow could not access ${uri.fsPath}: ${e instanceof Error ? e.message : String(e)}`);
+      const detail = e instanceof Error ? e.message : String(e);
+      entries.push({
+        uri, status: 'Discovery failed', detail,
+        logLine: `SentriFlow could not access ${uri.fsPath}: ${detail}`,
+      });
     }
   }
 
-  return { files: [...files.values()], discoveryFailures };
+  const failures = entries.length;
+  for (const [key, uri] of excluded) {
+    if (files.has(key)) continue;
+    entries.push({
+      uri,
+      status: 'Skipped',
+      detail: 'Not a recognized configuration filename. Select directly in the Explorer or use Scan Matching Files to scan it.',
+    });
+  }
+  return { files: [...files.values()], entries, failures };
 }
 
 /** What an Explorer scan did with one file. */
 type BulkFileResult =
-  | { kind: 'scanned'; findings: number; partial?: boolean; parserRecovery?: boolean }
+  | { kind: 'scanned'; findings: number; vendor: string; partialReasons: string[]; parserRecovery: boolean }
   | { kind: 'undetected' | 'unsupported' | 'noStatements'; reason: string }
   | { kind: 'tooLarge'; size: number };
 
@@ -476,32 +496,41 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
   return {
     kind: 'scanned',
     findings,
-    ...(partial && { partial, parserRecovery: hasParserRecovery(warnings) }),
+    vendor: vendor.name,
+    partialReasons: [...new Set(warnings.filter(isPartialScanNotice).map((warning) => warning.message))],
+    parserRecovery: hasParserRecovery(warnings),
   };
 }
 
-/**
- * Show the summary of an Explorer scan. Files that were not scanned are
- * always written to the output channel, by path and reason, so Show Log
- * lists them.
- */
-async function showBulkScanSummary(counts: BulkScanCounts, notScanned: readonly string[]): Promise<void> {
-  const state = getState();
-  for (const line of notScanned) {
-    state.outputChannel.appendLine(line);
+function describeBulkFile(
+  uri: vscode.Uri,
+  result: BulkFileResult,
+): ScanCoverageEntry {
+  if (result.kind === 'scanned') {
+    const findingLabel = result.findings === 1 ? 'finding' : 'findings';
+    return {
+      uri,
+      status: result.partialReasons.length ? 'Partial' : 'Analyzed',
+      detail: [`${result.vendor}, ${result.findings} ${findingLabel}.`, ...result.partialReasons].join(' '),
+    };
   }
-  log(
-    `Bulk scan complete: ${counts.scanned} files scanned, ${counts.findings} findings, ` +
-      `${counts.undetected} undetected, ${counts.tooLarge} too large, ${counts.failed} failed`
-  );
 
-  // Focus moves to the Problems view: the user started the scan from the Explorer
-  await announceScanResult(bulkScanFeedback(counts, MAX_FILE_SIZE, autoReveal()), false);
+  let detail: string;
+  if (result.kind === 'undetected') {
+    detail = `vendor not detected (${result.reason})`;
+  } else if (result.kind === 'tooLarge') {
+    detail = `${result.size.toLocaleString('en-US')} characters, over the ${MAX_FILE_SIZE.toLocaleString('en-US')} limit`;
+  } else {
+    detail = result.reason;
+  }
+  return {
+    uri,
+    status: 'Skipped',
+    detail,
+    selectVendor: result.kind === 'undetected',
+    logLine: `SentriFlow did not scan ${uri.fsPath}: ${detail}`,
+  };
 }
-
-// ============================================================================
-// Bulk Scan Commands
-// ============================================================================
 
 /**
  * Command: Scan multiple files/folders from explorer context menu.
@@ -513,94 +542,112 @@ export async function cmdScanBulk(
   selectedUris?: vscode.Uri[],
   folderPattern?: string
 ): Promise<void> {
-  // Resolve URIs to scan
-  const urisToProcess = selectedUris?.length ? selectedUris : uri ? [uri] : [];
-  if (urisToProcess.length === 0) {
+  const selection = selectedUris?.length ? selectedUris : uri ? [uri] : [];
+  const scope = [...new Map(selection.map((target) => [target.toString(), target])).values()];
+  if (scope.length === 0) {
     vscode.window.showWarningMessage('SentriFlow: No files or folders selected');
     return;
   }
 
-  // Run with progress; the summary is shown once the progress notification is gone
-  const summary = await vscode.window.withProgress(
+  const { feedback, entries } = await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
       title: 'SentriFlow: Scanning...',
       cancellable: true,
     },
-    async (progress, token): Promise<{ counts: BulkScanCounts; notScanned: string[] } | undefined> => {
-      // 1. Discover files
+    async (progress, token): Promise<{ feedback: ScanFeedback; entries: ScanCoverageEntry[] }> => {
       progress.report({ message: 'Discovering files...' });
-      const { files, discoveryFailures } = await collectFilesToScan(urisToProcess, token, folderPattern);
+      const { files, entries, failures } = await collectFilesToScan(scope, token, folderPattern);
+      const discoveryCancelled = token.isCancellationRequested;
+      const counts = {
+        scanned: 0, partial: 0, parserRecovery: false, findings: 0, undetected: 0,
+        unsupported: 0, noStatements: 0, tooLarge: 0, failed: failures,
+      };
 
-      if (token.isCancellationRequested) {
-        vscode.window.showInformationMessage('SentriFlow: Scan cancelled');
-        return;
-      }
-
-      if (files.length === 0 && discoveryFailures.length === 0) {
-        vscode.window.showInformationMessage(
-          folderPattern
-            ? 'SentriFlow: No files matched the pattern.'
-            : 'SentriFlow: No configuration files found. Use “SentriFlow: Scan Matching Files…” on the folder to check other filenames.'
-        );
-        return;
-      }
-
-      // 2. Scan each file
-      let opened = 0;
-      const counts = { scanned: 0, partial: 0, parserRecovery: false, findings: 0, undetected: 0, unsupported: 0, noStatements: 0, tooLarge: 0, failed: discoveryFailures.length };
-      const notScanned = [...discoveryFailures];
-
-      for (const fileUri of files) {
-        if (token.isCancellationRequested) {
-          // Count only the files scanned, and still log the ones that were not
-          for (const line of notScanned) getState().outputChannel.appendLine(line);
-          vscode.window.showInformationMessage(
-            `SentriFlow: Scan cancelled (${counts.scanned}/${files.length} files scanned)`
-          );
-          return;
-        }
+      let processed = 0;
+      for (const file of files) {
+        if (token.isCancellationRequested) break;
 
         progress.report({
-          message: `${opened + 1}/${files.length}: ${vscode.workspace.asRelativePath(fileUri)}`,
+          message: `${processed + 1}/${files.length}: ${vscode.workspace.asRelativePath(file)}`,
           increment: 100 / files.length,
         });
 
         try {
-          const result = await scanFileByUri(fileUri);
+          const result = await scanFileByUri(file);
+          entries.push(describeBulkFile(file, result));
           if (result.kind === 'scanned') {
             counts.scanned++;
-            if (result.partial) counts.partial++;
+            if (result.partialReasons.length) counts.partial++;
             if (result.parserRecovery) counts.parserRecovery = true;
             counts.findings += result.findings;
-          } else if (result.kind === 'undetected') {
-            counts.undetected++;
-            notScanned.push(`SentriFlow did not scan ${fileUri.fsPath}: vendor not detected (${result.reason})`);
-          } else if (result.kind === 'unsupported' || result.kind === 'noStatements') {
+          } else {
             counts[result.kind]++;
-            notScanned.push(`SentriFlow did not scan ${fileUri.fsPath}: ${result.reason}`);
-          } else if (result.kind === 'tooLarge') {
-            counts.tooLarge++;
-            notScanned.push(
-              `SentriFlow did not scan ${fileUri.fsPath}: ${result.size.toLocaleString('en-US')} characters, over the ${MAX_FILE_SIZE.toLocaleString('en-US')} limit`
-            );
           }
         } catch (e) {
+          const detail = e instanceof Error ? e.message : String(e);
+          entries.push({
+            uri: file, status: 'Skipped', detail,
+            logLine: `SentriFlow could not scan ${file.fsPath}: ${detail}`,
+          });
           counts.failed++;
-          notScanned.push(`SentriFlow could not scan ${fileUri.fsPath}: ${e instanceof Error ? e.message : String(e)}`);
         }
 
-        opened++;
+        processed++;
       }
 
-      return { counts, notScanned };
+      if (discoveryCancelled || processed < files.length) {
+        for (const file of files.slice(processed)) {
+          entries.push({ uri: file, status: 'Not reached', detail: 'Scan cancelled before this file was analyzed.' });
+        }
+        return {
+          entries,
+          feedback: {
+            revealProblems: false,
+            message: {
+              level: 'info',
+              text: discoveryCancelled
+                ? 'SentriFlow: Scan cancelled during file discovery'
+                : `SentriFlow: Scan cancelled (${counts.scanned}/${files.length} files scanned)`,
+              actions: [],
+            },
+          },
+        };
+      }
+
+      if (files.length === 0 && failures === 0) {
+        return {
+          entries,
+          feedback: {
+            revealProblems: false,
+            message: {
+              level: 'info',
+              text: folderPattern
+                ? 'SentriFlow: No files matched the pattern.'
+                : 'SentriFlow: No configuration files found. Use “SentriFlow: Scan Matching Files…” on the folder to check other filenames.',
+              actions: [],
+            },
+          },
+        };
+      }
+
+      log(
+        `Bulk scan complete: ${counts.scanned} files scanned, ${counts.findings} findings, ` +
+          `${counts.undetected} undetected, ${counts.tooLarge} too large, ${counts.failed} failed`
+      );
+      return { entries, feedback: bulkScanFeedback(counts, MAX_FILE_SIZE, autoReveal()) };
     }
   );
 
-  // 3. Show summary
-  if (summary) {
-    await showBulkScanSummary(summary.counts, summary.notScanned);
+  for (const entry of entries) {
+    if (entry.logLine) getState().outputChannel.appendLine(entry.logLine);
   }
+  // Focus moves to the Problems view when requested. Coverage opens only on demand.
+  await announceScanResult(feedback, false, undefined, () =>
+    showScanCoverage(scope, folderPattern, entries, (target) =>
+      cmdScanBulk(undefined, target ? [target] : scope, folderPattern)
+    )
+  );
 }
 
 export async function cmdScanMatchingFiles(folder?: vscode.Uri): Promise<void> {
