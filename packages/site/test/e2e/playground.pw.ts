@@ -182,7 +182,7 @@ test.describe('with the engine', () => {
   });
 });
 
-test('tab order matches design 3.2', async ({ page }) => {
+test('tab order reaches the guide and config controls before the editor', async ({ page }) => {
   await page.goto('/play/');
   await page.setViewportSize({ width: 1280, height: 900 });
   await engineReady(page);
@@ -194,6 +194,7 @@ test('tab order matches design 3.2', async ({ page }) => {
       if (el.matches('a.skip')) return 'skip';
       if (el.closest('header.site-head')) return 'header';
       if (el.matches('summary')) return `summary#${el.parentElement?.id ?? ''}`;
+      if (el.matches('a[href="/guides/first-config-check/"]')) return 'quickstart';
       if (el.id) return `#${el.id}`;
       if (el.matches('input[name="show"]')) return 'filter';
       if (el.matches('button.f-line')) return 'line-button';
@@ -217,6 +218,8 @@ test('tab order matches design 3.2', async ({ page }) => {
     'skip',
     'header',
     'summary#verify',
+    'quickstart',
+    '#use-own-config',
     '#sample',
     '#vendor',
     '#check',
