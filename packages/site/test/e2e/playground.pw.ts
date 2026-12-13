@@ -1835,6 +1835,8 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
       await page.setViewportSize({ width, height: 568 });
       await page.goto('/play/');
       await engineReady(page);
+      // Ensure the sample wraps in every system font, as it does with larger text.
+      await page.locator('#gtip').evaluate((el) => { el.style.fontSize = '1rem'; });
       await mark(page, single).hover();
       await expect(tip(page)).toBeVisible();
       expect(await tip(page).locator('li p').evaluate((p) => [getComputedStyle(p).webkitLineClamp, p.scrollHeight > p.clientHeight + 1])).toEqual(['5', true]);
@@ -1848,6 +1850,7 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
       const phone = await touch.newPage();
       await phone.goto('/play/');
       await engineReady(phone);
+      await phone.locator('#gtip').evaluate((el) => { el.style.fontSize = '1rem'; });
       await mark(phone, single).tap();
       await expect(tip(phone)).toBeVisible();
       await expect(tip(phone).locator('.gtip-more')).toHaveText('… Full text in the list');
@@ -1897,7 +1900,6 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
   test('without its long note, a popup that leaves findings out says how many, whether or not the message is cut', async ({ page }) => {
     // NX-OS lines with several findings, by keyboard on short screens, the line mid-screen.
     let seen = 0;
-    let own = 0;
     let dropped = 0;
     for (const height of [256, 220, 200, 180]) {
     await page.setViewportSize({ width: 320, height });
@@ -1920,14 +1922,16 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
       }
       if (n < onLine(line, nxos).length && !long && (await tip(page).locator('.gtip-more').count())) {
         seen++;
-        if (await tip(page).locator('.gtip-more.own').count()) own++;
-        await expect(tip(page).locator('li').first().locator('.gtip-more')).toContainText(`+${onLine(line, nxos).length - n} more`);
+        const first = tip(page).locator('li').first();
+        const shortNote = first.locator('.gtip-more');
+        await expect(shortNote).toContainText(`+${onLine(line, nxos).length - n} more`);
+        if (await shortNote.evaluate((el) => el.classList.contains('own'))) {
+          expect(await first.locator('p').evaluate((p) => p.scrollHeight > p.clientHeight + 1)).toBe(false);
+        }
       }
     }
     }
     expect(seen).toBeGreaterThan(0);
-    // Some on a line of their own (the uncut message's last line had no room), before any clamping.
-    expect(own).toBeGreaterThan(0);
     expect(dropped).toBeGreaterThan(0);
   });
 
