@@ -18,6 +18,12 @@ export function formatParseWarnings(
   return warnings.map((warning) => `Warning: ${source}: ${warning.message}`);
 }
 
+/** A known unsupported format was recognized, but no rules ran. */
+export function unsupportedFormatInfo(warnings: readonly ParseWarning[]) {
+  const unsupported = warnings.find((warning) => warning.code === 'UNSUPPORTED_FORMAT');
+  return unsupported ? { skipped: { reason: unsupported.message }, warnings: [unsupported] } : undefined;
+}
+
 /** Only unresolved Junos inheritance makes an otherwise completed scan partial. */
 export function partialScanInfo(warnings: readonly ParseWarning[]) {
   const unresolved = warnings.filter((warning) => warning.code === 'JUNOS_INHERITANCE_UNRESOLVED');

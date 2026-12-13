@@ -22,7 +22,7 @@ import { basename } from 'path';
 import { isMainThread, parentPort, workerData } from 'worker_threads';
 import { buildSarif, buildMultiFileSarif, maskedLinesOf } from './src/sarif';
 import { formatHuman, formatMultiFileHuman } from './src/human';
-import { formatParseWarnings, partialScanInfo } from './src/parseWarnings';
+import { formatParseWarnings, partialScanInfo, unsupportedFormatInfo } from './src/parseWarnings';
 import {
   resolveRules,
   resolveKnownRuleIds,
@@ -629,6 +629,32 @@ program
         };
       };
 
+      const reportUnsupportedScan = async (
+        file: string,
+        vendor: VendorSchema,
+        outcome: NonNullable<ReturnType<typeof unsupportedFormatInfo>>
+      ): Promise<never> => {
+        if (options.format === 'sarif') {
+          await stdout().writeJson(buildSarif([], file, [], {
+            relativePaths: options.relativePaths,
+            baseDir: workingDir,
+            warnings: outcome.warnings,
+          }));
+        } else if (options.format === 'human') {
+          await stdout().writeLine(formatHuman([], file, { skipReason: outcome.skipped.reason }));
+        } else {
+          await stdout().writeJson({
+            file,
+            vendor: { id: vendor.id, name: vendor.name },
+            skipped: true,
+            skipReason: outcome.skipped.reason,
+            warnings: outcome.warnings,
+            results: [],
+          });
+        }
+        return exitAfterOutput(2);
+      };
+
       // --changed-only selects files of a directory scan
       if (options.changedOnly !== undefined && !options.directory) {
         console.error(
@@ -844,6 +870,7 @@ program
         const totals = await scanFiles(scanResult.files, fileScanContext('directory'));
         const allFileResults = totals.fileResults;
         const partial = allFileResults.some((fr) => fr.partial);
+        const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
         const totalFailures = totals.failures;
         const totalPassed = totals.passed;
         const totalSuppressed = totals.suppressed;
@@ -862,13 +889,15 @@ program
           const humanFiles = allFileResults.map((fr) => ({
             file: fr.filePath,
             results: fr.results,
+            ...(fr.skipped && { skipReason: fr.skipped.reason }),
           }));
           await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }));
         } else {
           // Combined JSON output with summary (default)
           const output = {
             summary: {
-              filesScanned: allFileResults.length,
+              filesScanned: allFileResults.length - filesSkipped,
+              ...(filesSkipped > 0 && { filesSkipped }),
               ...(partial && { partial }),
               totalResults: totalFailures + totalPassed,
               failures: totalFailures,
@@ -878,8 +907,9 @@ program
             files: allFileResults.map((fr) => ({
               file: fr.filePath,
               vendor: fr.vendor ?? null,
-              ...(fr.partial && { partial: true, warnings: fr.warnings }),
-              ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason }),
+              ...(fr.partial && { partial: true }),
+              ...(fr.warnings && { warnings: fr.warnings }),
+              ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason, skipCode: fr.skipped.code }),
               results: enrichResultsWithRuleMetadata(fr.results, rules),
               ...(fr.suppressed && {
                 suppressed: suppressedToJson(fr.suppressed, (r) =>
@@ -895,14 +925,13 @@ program
         // Show summary in progress mode
         if (options.progress) {
           console.error(
-            `\n${partial ? 'Partial scan' : 'Scan complete'}: ${allFileResults.length} files, ${totalFailures} failures, ${totalPassed} passed`
+            `\n${filesSkipped ? 'Incomplete scan' : partial ? 'Partial scan' : 'Scan complete'}: ${allFileResults.length - filesSkipped} files, ${totalFailures} failures, ${totalPassed} passed`
           );
         }
 
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
-        await exitIfVendorUndetected();
-        if (partial) await exitAfterOutput(2);
+        if (partial || filesSkipped > 0) await exitAfterOutput(2);
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
           await exitAfterOutput(1);
         }
@@ -1021,6 +1050,8 @@ program
           new RuleSet(stdinRules),
           suppressor
         );
+        const unsupported = unsupportedFormatInfo(warnings);
+        if (unsupported) return reportUnsupportedScan('<stdin>', vendor, unsupported);
         const partial = partialScanInfo(warnings);
         let results = stdinKept;
 
@@ -1099,6 +1130,7 @@ program
         const totals = await scanFiles(files, fileScanContext('files'));
         const allFileResults = totals.fileResults;
         const partial = allFileResults.some((fr) => fr.partial);
+        const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
         const totalFailures = totals.failures;
         const totalPassed = totals.passed;
         const totalSuppressed = totals.suppressed;
@@ -1117,13 +1149,15 @@ program
           const humanFiles = allFileResults.map((fr) => ({
             file: fr.filePath,
             results: fr.results,
+            ...(fr.skipped && { skipReason: fr.skipped.reason }),
           }));
           await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }));
         } else {
           // JSON output (default)
           const output = {
             summary: {
-              filesScanned: allFileResults.length,
+              filesScanned: allFileResults.length - filesSkipped,
+              ...(filesSkipped > 0 && { filesSkipped }),
               ...(partial && { partial }),
               totalResults: totalFailures + totalPassed,
               failures: totalFailures,
@@ -1133,8 +1167,9 @@ program
             files: allFileResults.map((fr) => ({
               file: fr.filePath,
               vendor: fr.vendor ?? null,
-              ...(fr.partial && { partial: true, warnings: fr.warnings }),
-              ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason }),
+              ...(fr.partial && { partial: true }),
+              ...(fr.warnings && { warnings: fr.warnings }),
+              ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason, skipCode: fr.skipped.code }),
               results: enrichResultsWithRuleMetadata(fr.results, rules),
               ...(fr.suppressed && {
                 suppressed: suppressedToJson(fr.suppressed, (r) =>
@@ -1148,8 +1183,7 @@ program
         }
 
         printSuppressionSummary(suppressor);
-        await exitIfVendorUndetected();
-        if (partial) await exitAfterOutput(2);
+        if (partial || filesSkipped > 0) await exitAfterOutput(2);
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
           await exitAfterOutput(1);
         }
@@ -1275,6 +1309,8 @@ program
         suppressor,
         filePath
       );
+      const unsupported = unsupportedFormatInfo(warnings);
+      if (unsupported) return reportUnsupportedScan(filePath, vendor, unsupported);
       const partial = partialScanInfo(warnings);
       let results = kept;
 

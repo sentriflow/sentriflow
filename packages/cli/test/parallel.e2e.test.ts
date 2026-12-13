@@ -92,11 +92,11 @@ function expectSameRuns(cwd: string, args: string[], env: Record<string, string>
 
 /**
  * Files the run reports as scanned: JSON `summary.filesScanned`, the SARIF
- * artifacts, `Scan complete: <n> files` (with --progress), or else the file
- * headings of the human output (files with findings).
+ * artifacts, the progress summary, or the human output file headings
+ * (files with findings or a skip reason).
  */
 function scanned(r: Run): number {
-  const complete = r.stderr.match(/Scan complete: (\d+) files/);
+  const complete = r.stderr.match(/(?:Scan complete|Incomplete scan): (\d+) files/);
   if (complete?.[1]) return Number(complete[1]);
   if (r.stdout.trimStart().startsWith('{')) {
     const out = JSON.parse(r.stdout) as { summary?: { filesScanned?: number }; runs?: Array<{ artifacts?: unknown[] }> };
@@ -115,8 +115,8 @@ function fileCount(dir: string): number {
 // 5 s default was exceeded on a loaded machine. The number of files each run
 // reports as scanned is pinned, so that the budget cannot hide a shorter run.
 const PROJECT_FILES = 21;
-/** Human output without --progress names only the files with findings. */
-const HUMAN_FILES = 18;
+/** Human output names the files with findings and the skipped file. */
+const HUMAN_FILES = 19;
 
 describe('--jobs 4 output is byte-identical to --jobs 1', () => {
   const dir = makeProject('mixed');
@@ -124,7 +124,8 @@ describe('--jobs 4 output is byte-identical to --jobs 1', () => {
   test.each(['json', 'sarif', 'human'])('directory scan, -f %s', (format) => {
     expect(fileCount(join(dir, 'cfg'))).toBe(PROJECT_FILES);
     const r = expectSameRuns(dir, ['-D', 'cfg', '-R', '--no-config', '-f', format]);
-    expect(scanned(r)).toBe(format === 'human' ? HUMAN_FILES : PROJECT_FILES);
+    const reportedFiles = { human: HUMAN_FILES, json: PROJECT_FILES - 1, sarif: PROJECT_FILES };
+    expect(scanned(r)).toBe(reportedFiles[format]);
     // The scenario covers what it should
     expect(r.code).toBe(2); // zz-unknown.txt
     expect(r.stderr).toContain('could not auto-detect vendor');
@@ -141,7 +142,7 @@ describe('--jobs 4 output is byte-identical to --jobs 1', () => {
     const r = expectSameRuns(dir, [
       '-D', 'cfg', '-R', '--no-config', '-q', '--progress', '--fail-on', 'warning', '-f', 'json',
     ]);
-    expect(scanned(r)).toBe(PROJECT_FILES);
+    expect(scanned(r)).toBe(PROJECT_FILES - 1);
     expect(r.stderr).toContain('Scanning: zz-unknown.txt');
   }, 60_000);
 
@@ -150,8 +151,8 @@ describe('--jobs 4 output is byte-identical to --jobs 1', () => {
     let runs = 0;
     for (const format of ['human', 'sarif']) {
       const r = expectSameRuns(dir, ['-D', 'cfg', '-R', '--no-config', '--progress', '-f', format]);
-      expect(scanned(r)).toBe(PROJECT_FILES);
-      expect(r.stderr).toMatch(/Scan complete: \d+ files, \d+ failures, [1-9]\d* passed/);
+      expect(scanned(r)).toBe(PROJECT_FILES - 1);
+      expect(r.stderr).toMatch(/Incomplete scan: \d+ files, \d+ failures, [1-9]\d* passed/);
       runs++;
     }
     expect(runs).toBe(2);
@@ -180,10 +181,33 @@ describe('--jobs 4 output is byte-identical to --jobs 1', () => {
       .sort()
       .map((f) => `cfg/${f}`);
     expect(files.length).toBe(PROJECT_FILES - 2); // the two files of cfg/sub are not listed
-    const r = expectSameRuns(dir, [...files, 'cfg/missing.cfg', '--no-config', '-f', 'json']);
-    expect(r.stderr).toContain('Error processing cfg/missing.cfg');
-    expect(JSON.parse(r.stdout).summary.filesScanned).toBe(files.length + 1);
-    expect(scanned(r)).toBe(PROJECT_FILES - 1);
+    const args = [...files, 'cfg/missing.cfg', '--no-config', '--fail-on', 'never', '--relative-paths'];
+    for (const format of ['json', 'human', 'sarif']) {
+      const r = expectSameRuns(dir, [...args, '-f', format]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('Error processing cfg/missing.cfg');
+      if (format === 'json') {
+        const report = JSON.parse(r.stdout);
+        expect(report.summary).toMatchObject({ filesScanned: files.length - 1, filesSkipped: 2 });
+        expect(report.files).toContainEqual(expect.objectContaining({
+          file: 'cfg/missing.cfg', skipped: true, skipCode: 'INPUT_UNAVAILABLE', results: [],
+        }));
+      } else if (format === 'human') {
+        expect(r.stdout).toContain('cfg/missing.cfg');
+        expect(r.stdout).toContain('Not analyzed');
+        expect(r.stdout).not.toContain('No problems found');
+      } else {
+        const invocations = JSON.parse(r.stdout).runs[0].invocations;
+        expect(invocations).toMatchObject([{ executionSuccessful: false }]);
+        const notifications = invocations[0].toolExecutionNotifications;
+        expect(notifications).toContainEqual(expect.objectContaining({
+          descriptor: { id: 'INPUT_UNAVAILABLE' },
+          message: { text: expect.stringContaining('cfg/missing.cfg') },
+        }));
+        const unavailable = notifications.find((n: { descriptor?: { id?: string } }) => n.descriptor?.id === 'INPUT_UNAVAILABLE');
+        expect(unavailable.message.text).not.toContain('--vendor');
+      }
+    }
   }, 60_000);
 });
 
@@ -195,13 +219,16 @@ test('--explain-vendor preserves directory output and explanation order with fou
     ['b-low.cfg', 'hostname example\n'],
     ['c-vyos.cfg', 'set interfaces ethernet eth0 address dhcp\n'],
     ['d-junos.cfg', 'set system host-name example\nset version 23.4R1\n'],
+    ['e-ios.cfg', 'hostname example-e\n'],
+    ['f-ios.cfg', 'hostname example-f\n'],
+    ['g-ios.cfg', 'hostname example-g\n'],
     ['z-unknown.cfg', 'ordinary text\n'],
   ] as const;
   for (const [name, content] of inputs) writeFileSync(join(dir, 'cfg', name), content);
   const args = ['-D', 'cfg', '--no-config', '--quiet', '-f', 'json'];
   const ordinary = run(dir, [...args, '--jobs', '1']);
   expect(ordinary.code).toBe(2);
-  expect(scanned(ordinary)).toBe(inputs.length);
+  expect(scanned(ordinary)).toBe(inputs.length - 1);
 
   const explained = expectSameRuns(dir, [...args, '--explain-vendor']);
   expect(explained.code).toBe(ordinary.code);

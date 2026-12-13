@@ -136,6 +136,60 @@ describe('--explain-vendor', () => {
   }, 60_000);
 });
 
+describe('unsupported Cumulus exports', () => {
+  const yaml = '- set:\n    system:\n      hostname: sample-switch\n';
+  const recovery = 'nv config show -o commands';
+  const nested = join(dir, 'unsupported');
+  mkdirSync(nested);
+  writeFileSync(join(nested, 'startup.cfg'), yaml);
+  const file = 'unsupported/startup.cfg';
+  // Workers start only when there are at least eight inputs.
+  const valid = Array.from({ length: 7 }, (_, i) => {
+    const name = `valid-${i}.cfg`;
+    writeFileSync(join(nested, name), `nv set system hostname example-${i}\n`);
+    return `unsupported/${name}`;
+  });
+  const flags = ['-v', 'cumulus-linux', '--fail-on', 'never', '--relative-paths'];
+
+  for (const [mode, args] of [
+    ['stdin', ['-']], ['single', [file]], ['serial', [file, ...valid, '--jobs', '1']],
+    ['parallel', [file, ...valid, '--jobs', '2']], ['directory', ['-D', 'unsupported', '--progress']],
+  ] as const) {
+    test(mode + ' reports the export as skipped and exits 2', () => {
+      for (const format of ['json', 'human', 'sarif']) {
+        const { stdout, stderr, code } = run([...args, ...flags, '--include-passed'], mode === 'stdin' ? yaml : undefined, format);
+        expect(code).toBe(2);
+        expect(stderr).toContain(recovery);
+        if (format === 'human') {
+          expect(stdout).toContain('Not analyzed');
+          expect(stdout).toContain(recovery);
+          expect(stdout + stderr).not.toMatch(/No problems found|Scan complete/);
+        } else if (format === 'sarif') {
+          const report = JSON.parse(stdout).runs[0];
+          expect(report.invocations).toMatchObject([{ executionSuccessful: false,
+            toolExecutionNotifications: [{ descriptor: { id: 'UNSUPPORTED_FORMAT' },
+              locations: [{ physicalLocation: { artifactLocation: { uri: mode === 'stdin' ? '<stdin>' : file } } }],
+            }],
+          }]);
+          for (const result of report.results) {
+            expect(result.locations?.[0]?.physicalLocation?.artifactLocation?.uri).not.toBe(file);
+          }
+          if (mode === 'stdin' || mode === 'single') expect(report.results).toEqual([]);
+        } else {
+          const report = JSON.parse(stdout);
+          const affected = report.files?.find((f: { file: string }) => f.file.endsWith('startup.cfg')) ?? report;
+          expect(affected).toMatchObject({ skipped: true, results: [], warnings: [{ code: 'UNSUPPORTED_FORMAT' }] });
+          expect(affected.skipReason).toContain(recovery);
+          if (report.files) {
+            expect(report.summary).toMatchObject({ filesScanned: valid.length, filesSkipped: 1 });
+            expect(report.files).toHaveLength(valid.length + 1);
+          }
+        }
+      }
+    }, 60_000);
+  }
+});
+
 describe('partial Junos inheritance', () => {
   const partial = '# first line\nset apply-groups GROUP_CANARY\n';
   const flags = ['--vendor', 'juniper-junos', '--quiet', '--fail-on', 'never', '--relative-paths'];

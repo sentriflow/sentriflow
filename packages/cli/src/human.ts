@@ -27,6 +27,8 @@ export interface HumanFormatOptions {
   color?: boolean;
   /** The engine could not evaluate all applied Junos groups. */
   partial?: boolean;
+  /** Reason that no rules ran on this input. */
+  skipReason?: string;
 }
 
 /**
@@ -45,6 +47,7 @@ export interface SeverityCounts {
 export interface FileResults {
   file: string;
   results: RuleResult[];
+  skipReason?: string;
 }
 
 /**
@@ -133,6 +136,7 @@ export function formatHuman(
   filePath: string,
   options?: HumanFormatOptions
 ): string {
+  if (options?.skipReason) return `${filePath}\n  Not analyzed: ${options.skipReason}\n`;
   const color = options?.color ?? false;
   const failures = results.filter((r) => !r.passed);
 
@@ -169,7 +173,13 @@ export function formatMultiFileHuman(
   const lines: string[] = [];
   const totalCounts: SeverityCounts = { error: 0, warning: 0, info: 0, total: 0 };
 
-  for (const { file, results } of files) {
+  let skipped = 0;
+  for (const { file, results, skipReason } of files) {
+    if (skipReason !== undefined) {
+      lines.push(formatHuman(results, file, { skipReason }));
+      skipped++;
+      continue;
+    }
     const failures = results.filter((r) => !r.passed);
     if (failures.length === 0) continue;
 
@@ -193,7 +203,13 @@ export function formatMultiFileHuman(
   }
 
   // Summary (covers all files)
-  lines.push(formatSummary(totalCounts, color, options?.partial));
+  if (skipped > 0) {
+    const filesNotAnalyzed = skipped === 1 ? '1 file was' : `${skipped} files were`;
+    const partialNote = options?.partial ? ' Junos inheritance could not be fully resolved.' : '';
+    lines.push(`\nIncomplete scan. ${filesNotAnalyzed} not analyzed.${partialNote} ${totalCounts.total} findings reported.\n`);
+  } else {
+    lines.push(formatSummary(totalCounts, color, options?.partial));
+  }
 
   return lines.join('\n');
 }
