@@ -135,3 +135,51 @@ describe('sentriflow version', () => {
     expect(r.out).toMatch(/^\s+version\s+Print the CLI/m);
   });
 });
+
+test('scan provenance is opt-in and identifies the rule selection and policy', () => {
+  const args = ['-', '--no-config', '--vendor', 'cisco-ios', '--fail-on', 'never'];
+  const baseline = run(args, CONFIG, dir);
+  expect(JSON.parse(baseline.out)).not.toHaveProperty('provenance');
+
+  const reported = run([...args, '--provenance'], CONFIG, dir);
+  expect(reported.code).toBe(0);
+  const { provenance } = JSON.parse(reported.out);
+  const { ruleSelection, ...policy } = provenance;
+  const rulesPkg = JSON.parse(readFileSync(resolve(import.meta.dir, '../../rules-default/package.json'), 'utf-8'));
+  expect(policy).toEqual({
+    cliVersion: cliPkg.version,
+    coreVersion: corePkg.version,
+    bundledRulesVersion: rulesPkg.version,
+    vendor: 'cisco-ios',
+    failOn: 'never',
+    configMode: 'disabled',
+  });
+  expect(ruleSelection.count).toBeGreaterThan(0);
+  expect(ruleSelection.sha256).toMatch(/^[a-f\d]{64}$/);
+
+  const disabled = run([...args, '--provenance', '--disable', 'NET-SNMP-002'], CONFIG, dir);
+  expect(JSON.parse(disabled.out).provenance.ruleSelection.sha256).not.toBe(ruleSelection.sha256);
+
+  const sarif = run([...args, '--provenance', '--format', 'sarif'], CONFIG, dir);
+  expect(JSON.parse(sarif.out).runs[0].properties.provenance).toEqual(provenance);
+
+  const human = run([...args, '--provenance', '--format', 'human'], CONFIG, dir);
+  expect(human.out).toContain(`SentriFlow ${cliPkg.version} (core ${corePkg.version}, bundled rules ${rulesPkg.version})`);
+  expect(human.out).toContain(ruleSelection.sha256);
+});
+
+test('records the empty rule selection when vendor detection prevents the scan', () => {
+  const unknown = 'unrecognized input for a version test\n';
+  writeFileSync(join(dir, 'unknown.cfg'), unknown);
+  for (const file of ['-', 'unknown.cfg']) {
+    const args = [file, '--no-config', '--provenance'];
+    const json = run(args, unknown, dir);
+    expect(json.code).toBe(2);
+    const { skipped, provenance } = JSON.parse(json.out);
+    expect(skipped).toBe(true);
+    expect(provenance).toMatchObject({ vendor: 'auto', ruleSelection: { count: 0 } });
+    const sarif = run([...args, '--format', 'sarif'], unknown, dir);
+    expect(sarif.code).toBe(2);
+    expect(JSON.parse(sarif.out).runs[0].properties.provenance).toEqual(provenance);
+  }
+});

@@ -358,6 +358,7 @@ Rules are loaded with the following priority (higher number wins):
 |--------|-------------|---------|
 | `-c, --config <path>` | Path to config file | Auto-detect (current directory only) |
 | `--no-config` | Ignore config file | - |
+| `--provenance` | Include engine versions, rule selection and scan policy in results | Off |
 
 SentriFlow searches for configuration files in this order:
 
@@ -381,8 +382,37 @@ Only the current working directory is searched; parent directories and the scann
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) | `100` |
 | `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Also applies to multiple file arguments | `1` |
 | `--changed-only [git-ref]` | Scan only files changed relative to a git ref (see [Changed Files Only](#changed-files-only)) | - |
+| `--inventory <path>` | Report scan coverage against a local JSON device inventory | - |
+| `--inventory-max-age-hours <hours>` | Check collector timestamps against a maximum age in hours | - |
 
 Files are scanned and reported in order of their path, compared by character code (so `B.cfg` sorts before `a.cfg` and `a.cfg` before `a/x.cfg`). The order is the same on every operating system, filesystem and runtime, and for any `--jobs` value.
+
+### Device Inventory Coverage
+
+With a directory scan, pass a JSON inventory to see which expected backups the scan reached. The inventory file path is relative to the working directory. Each device path uses forward slashes and is relative to the directory passed to `-D`. Matching is case-sensitive.
+
+For example, save this as `inventory.json` alongside your `configs/` directory.
+
+```json
+{
+  "devices": [
+    { "deviceId": "edge", "path": "branch/edge.cfg", "capturedAt": "2026-12-12T08:00:00Z" },
+    { "deviceId": "lab", "path": "lab.cfg", "required": false }
+  ]
+}
+```
+
+```bash
+sentriflow -D configs -R --inventory inventory.json --inventory-max-age-hours 24 -f json
+```
+
+JSON adds a `coverage` object with a `devices` list and an `unexpected` list for scanned paths absent from the inventory. Use `-f human` to read the same information in the terminal. The report distinguishes completed scans, partial scans, unreadable inputs or scan errors, unsupported configurations, and files whose vendor could not be detected. A `missing` device had no observed file in this run. Filters, including `--changed-only`, can therefore make a device appear missing.
+
+An in-root symlink can match the inventory by the discovered alias or its canonical target. The inventory rejects multiple device entries that match the same scanned capture. If the scan follows a symlink to a target outside the inventory root, coverage lists that target as unexpected.
+
+The `required` field defaults to `true` and labels the report. Coverage does not affect the scan exit code. If the selected directory has no configuration files, the CLI still reports missing devices and exits with its usual code 2.
+
+Set `capturedAt` from your collector using a timestamp with a timezone. With `--inventory-max-age-hours`, observed captures are labelled fresh, stale, unknown when there is no timestamp, or future when the collector timestamp is later than the scan start. The CLI does not use file modification time to infer capture time.
 
 ### Default Extensions
 
@@ -531,6 +561,17 @@ export function registerCommands(program, context) {
 
 `context.cliVersion` holds the CLI version. `options` passed to `load` are the parsed CLI options, including any the plugin added. Packs a plugin loads get priority 300 plus their position in the `--pack` list unless the loader sets `basePriority`.
 
+## Scan provenance
+
+Use `--provenance` to record the CLI, core and bundled rules versions, vendor selection,
+failure threshold and how the CLI loaded its configuration. The report includes a
+count and SHA-256 digest of the resolved rule IDs and severities. This digest identifies
+the selection. Pin the CLI and any custom rule sources when you need to reproduce
+the rule implementations.
+
+The fields appear under `provenance` in JSON, in the SARIF run properties, and
+below the summary in human output.
+
 ## Exit Codes
 
 | Code | Meaning |
@@ -550,6 +591,8 @@ Exit code `2` means one of:
 - an invalid suppression file, a config file that cannot be loaded, or an invalid option value (such as an unknown `--vendor`, `--format`, `--list-format`, `--fail-on` or `--jobs` value);
 - `--changed-only` outside a git repository, with an unknown ref, without the history it needs, or without `-D`;
 - a scan worker that fails during a `--jobs` scan.
+
+Parser recovery can also cause a partial scan and exit code 2. Examples include malformed XML, unbalanced braces, unterminated blocks, truncated lines, and set or flat commands that could not be structured. Partial scans keep the findings they could produce. JSON and SARIF also report the parser warnings that made the scan partial. An ignored XML DOCTYPE declaration by itself is advisory.
 
 By default only `error`-level findings produce exit code `1`; `warning` and `info` findings are still reported but do not fail the run. Use `--fail-on` to change the threshold:
 

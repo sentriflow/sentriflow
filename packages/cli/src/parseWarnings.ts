@@ -2,6 +2,7 @@
 // Surfaces non-fatal parser warnings (e.g. set-format lines that could not be
 // structured) so a scan never silently evaluates less than the whole config.
 
+import { isPartialScanWarning } from '@sentriflow/core';
 import type { ParseWarning } from '@sentriflow/core';
 
 /**
@@ -24,8 +25,7 @@ export function unsupportedFormatInfo(warnings: readonly ParseWarning[]) {
   return unsupported ? { skipped: { reason: unsupported.message }, warnings: [unsupported] } : undefined;
 }
 
-/** Only unresolved Junos inheritance makes an otherwise completed scan partial. */
 export function partialScanInfo(warnings: readonly ParseWarning[]) {
-  const unresolved = warnings.filter((warning) => warning.code === 'JUNOS_INHERITANCE_UNRESOLVED');
-  return unresolved.length ? { partial: true as const, warnings: unresolved } : undefined;
+  const incomplete = warnings.filter((warning) => isPartialScanWarning(warning.code));
+  return incomplete.length ? { partial: true as const, warnings: incomplete } : undefined;
 }
