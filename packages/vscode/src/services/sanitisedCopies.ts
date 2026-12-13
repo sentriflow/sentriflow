@@ -9,6 +9,13 @@ const EXTRA_CONFIG_EXTENSIONS = new Set(['.rsc', '.set']);
 const IGNORED_FOLDERS = new Set(['.git', 'node_modules']);
 const UTF8_TEXT = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
+type FolderCandidate = { path: string; reason?: string };
+export type SanitisedFolderEntry =
+  | { source: string; output: string; needsReview: boolean }
+  | { source: string; reason: string };
+
+class CopyInputError extends Error {}
+
 export function sanitizedCopyExtension(filename: string): string {
   const suffix = extname(filename).toLowerCase();
   return CONFIG_EXTENSIONS.has(suffix) || EXTRA_CONFIG_EXTENSIONS.has(suffix) ? suffix : '.cfg';
@@ -17,12 +24,13 @@ export function sanitizedCopyExtension(filename: string): string {
 /** Uses the same sanitiser as the CLI, including free-text removal. */
 export function sanitizeEditorText(text: string, vendorId?: string): SanitizeResult {
   if (text.length > MAX_FILE_SIZE || Buffer.byteLength(text, 'utf8') > MAX_FILE_SIZE) {
-    throw new Error('The configuration exceeds the editor size limit.');
+    throw new CopyInputError('The configuration exceeds the 500,000-byte limit.');
   }
+  if (!text.trim()) throw new CopyInputError('The configuration is empty.');
   // Reject binary control bytes and unpaired surrogates while accepting tabs and line endings.
   // eslint-disable-next-line no-control-regex
-  if (!text.trim() || /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uD800-\uDFFF]/u.test(text)) {
-    throw new Error('The configuration must be non-empty UTF-8 text.');
+  if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uD800-\uDFFF]/u.test(text)) {
+    throw new CopyInputError('The configuration contains binary data or invalid text.');
   }
   return sanitizeConfig(text, { vendorId });
 }
@@ -52,8 +60,11 @@ async function readConfiguration(path: string): Promise<string> {
   const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.nlink !== 1 || info.size > MAX_FILE_SIZE || await realpath(path) !== path) {
-      throw new Error('The configuration file cannot be read.');
+    if (!info.isFile() || info.nlink !== 1 || await realpath(path) !== path) {
+      throw new CopyInputError('Links and special files are skipped.');
+    }
+    if (info.size > MAX_FILE_SIZE) {
+      throw new CopyInputError('The configuration exceeds the 500,000-byte limit.');
     }
     // One extra byte detects growth after fstat while keeping every read bounded.
     const buffer = Buffer.allocUnsafe(info.size + 1);
@@ -63,8 +74,12 @@ async function readConfiguration(path: string): Promise<string> {
       if (bytesRead === 0) break;
       length += bytesRead;
     }
-    if (length !== info.size) throw new Error('The configuration file changed while being read.');
-    return UTF8_TEXT.decode(buffer.subarray(0, length));
+    if (length !== info.size) throw new CopyInputError('The file changed while it was being read.');
+    try {
+      return UTF8_TEXT.decode(buffer.subarray(0, length));
+    } catch {
+      throw new CopyInputError('The file is not valid UTF-8 text.');
+    }
   } finally {
     await file.close();
   }
@@ -73,14 +88,14 @@ async function readConfiguration(path: string): Promise<string> {
 async function* findConfigurations(
   source: string,
   isCancelled: () => boolean,
-): AsyncGenerator<string | undefined> {
+): AsyncGenerator<FolderCandidate> {
   const pending = [source];
   while (pending.length > 0 && !isCancelled()) {
     const directory = pending.pop();
     if (!directory) break;
     try {
       if (await realpath(directory) !== directory) {
-        yield undefined;
+        yield { path: directory, reason: 'Links are skipped.' };
         continue;
       }
       for await (const entry of await opendir(directory)) {
@@ -91,14 +106,16 @@ async function* findConfigurations(
         } else if (entry.isFile() && (
           isConfigFile(entry.name) || EXTRA_CONFIG_EXTENSIONS.has(extname(entry.name).toLowerCase())
         )) {
-          yield path;
+          yield { path };
         } else {
-          yield undefined;
+          const reason = entry.isDirectory() ? 'Repository history and dependency folders are excluded.'
+            : entry.isFile() ? 'The filename does not match a configuration format.'
+            : 'Links and special files are skipped.';
+          yield { path, reason };
         }
       }
     } catch {
-      if (directory === source) throw new Error('Could not read the source folder.');
-      yield undefined;
+      yield { path: directory, reason: 'Could not read this folder.' };
     }
   }
 }
@@ -112,7 +129,14 @@ export async function sanitizeFolderCopies(
   source: string,
   destinationParent: string,
   isCancelled: () => boolean,
-): Promise<{ directory?: string; written: number; skipped: number; needsReview: number; cancelled: boolean }> {
+): Promise<{
+  directory?: string;
+  written: number;
+  skipped: number;
+  needsReview: number;
+  cancelled: boolean;
+  entries: SanitisedFolderEntry[];
+}> {
   let sourceDirectory: string;
   let outputParent: string;
   try {
@@ -128,40 +152,40 @@ export async function sanitizeFolderCopies(
 
   let directory: string | undefined;
   let written = 0;
-  let skipped = 0;
-  let needsReview = 0;
+  const entries: SanitisedFolderEntry[] = [];
   let copyNumber = 0;
   try {
-    for await (const path of findConfigurations(sourceDirectory, isCancelled)) {
+    for await (const candidate of findConfigurations(sourceDirectory, isCancelled)) {
       if (isCancelled()) break;
-      if (!path) {
-        skipped++;
+      const source = relative(sourceDirectory, candidate.path) || '.';
+      if (candidate.reason) {
+        entries.push({ source, reason: candidate.reason });
         continue;
       }
 
       let result: SanitizeResult;
       try {
-        result = sanitizeEditorText(await readConfiguration(path));
-      } catch {
-        skipped++;
+        result = sanitizeEditorText(await readConfiguration(candidate.path));
+      } catch (error) {
+        entries.push({ source, reason: error instanceof CopyInputError ? error.message : 'Could not read or sanitise the configuration.' });
         continue;
       }
       if (isCancelled()) break;
 
       directory ??= await mkdtemp(join(outputParent, 'sentriflow-sanitised-'));
       if (isCancelled()) break;
-      const extension = sanitizedCopyExtension(path);
+      const output = `config-${++copyNumber}${sanitizedCopyExtension(candidate.path)}`;
       try {
-        await writeSanitizedCopy(join(directory, `config-${++copyNumber}${extension}`), result.text);
+        await writeSanitizedCopy(join(directory, output), result.text);
         written++;
-        if (result.report.notices.length > 0) needsReview++;
+        entries.push({ source, output, needsReview: result.report.notices.length > 0 });
       } catch {
-        skipped++;
+        entries.push({ source, reason: 'Could not write the copy.' });
       }
     }
   } catch {
     if (written === 0) throw new Error('Could not create folder copies.');
-    skipped++;
+    entries.push({ source: '.', reason: 'The remaining folder copies could not be created.' });
   } finally {
     if (directory && written === 0) {
       await rmdir(directory).catch(() => {
@@ -170,5 +194,6 @@ export async function sanitizeFolderCopies(
       directory = undefined;
     }
   }
-  return { directory, written, skipped, needsReview, cancelled: isCancelled() };
+  const needsReview = entries.filter((entry) => 'output' in entry && entry.needsReview).length;
+  return { directory, written, skipped: entries.length - written, needsReview, cancelled: isCancelled(), entries };
 }

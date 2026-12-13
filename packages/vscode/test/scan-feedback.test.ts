@@ -894,6 +894,8 @@ describe('local sanitised copies', () => {
     const config = join(input, 'private-router.cfg');
     const originalText = 'hostname example-edge\nusername operator privilege 15 password 0 LocalExampleSecret42\n';
     writeFileSync(config, originalText);
+    writeFileSync(join(input, 'empty.cfg'), '');
+    writeFileSync(join(input, 'readme.md'), 'Synthetic workspace notes.');
 
     const window = fake.window as typeof fake.window & { showOpenDialog?: unknown; withProgress?: unknown };
     const original = { showOpenDialog: window.showOpenDialog, withProgress: window.withProgress };
@@ -903,7 +905,7 @@ describe('local sanitised copies', () => {
       withProgress: async (_options: unknown, task: (progress: unknown, token: { isCancellationRequested: boolean }) => Promise<unknown>) =>
         task({}, { isCancellationRequested: false }),
     });
-    notification.answer = (_text, actions) => actions.includes('Create Copies') ? 'Create Copies' : undefined;
+    notification.answer = (_text, actions) => actions.find((action) => action === 'Create Copies' || action === 'Review Copies');
     try {
       await cmdSanitiseFolder(uri(input) as never);
       expect(readFileSync(config, 'utf8')).toBe(originalText);
@@ -912,6 +914,9 @@ describe('local sanitised copies', () => {
       const folder = join(output, folders[0]!);
       expect(readdirSync(folder)).toEqual(['config-1.cfg']);
       expect(readFileSync(join(folder, 'config-1.cfg'), 'utf8')).not.toContain('LocalExampleSecret42');
+      expect(quickPick.shown).toContainEqual(expect.objectContaining({ label: 'private-router.cfg', description: 'config-1.cfg' }));
+      expect(quickPick.shown).toContainEqual(expect.objectContaining({ label: 'empty.cfg', description: 'Skipped', detail: 'The configuration is empty.' }));
+      expect(quickPick.shown).toContainEqual(expect.objectContaining({ label: 'readme.md', description: 'Skipped', detail: 'The filename does not match a configuration format.' }));
     } finally {
       Object.assign(window, original);
       rmSync(parent, { recursive: true, force: true });

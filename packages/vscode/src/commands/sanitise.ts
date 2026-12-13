@@ -95,6 +95,32 @@ export async function cmdSanitiseConfig(target?: vscode.Uri): Promise<void> {
   }
 }
 
+async function reviewFolderCopies(result: Awaited<ReturnType<typeof sanitizeFolderCopies>>): Promise<void> {
+  const items = result.entries.map((entry) => 'output' in entry
+    ? {
+        label: entry.source,
+        description: entry.output,
+        detail: entry.needsReview
+          ? 'Open the copy. Sanitisation reported a limitation.'
+          : 'Open the copy for review.',
+        output: entry.output,
+      }
+    : { label: entry.source, description: 'Skipped', detail: entry.reason, output: undefined });
+  const selected = await vscode.window.showQuickPick(items, {
+    title: 'SentriFlow: Sanitise Folder Results',
+    placeHolder: 'Filter by source, copy name or reason',
+    matchOnDescription: true,
+    matchOnDetail: true,
+  });
+  if (result.directory && selected?.output) {
+    try {
+      await vscode.window.showTextDocument(vscode.Uri.file(join(result.directory, selected.output)));
+    } catch {
+      void vscode.window.showWarningMessage('SentriFlow: Could not open this copy. Check the output folder.');
+    }
+  }
+}
+
 export async function cmdSanitiseFolder(target?: vscode.Uri): Promise<void> {
   const source = target ?? await pickFolder();
   if (!source) return;
@@ -122,16 +148,15 @@ export async function cmdSanitiseFolder(target?: vscode.Uri): Promise<void> {
   }
 
   const summary = `${result.cancelled ? 'Sanitisation cancelled. ' : ''}${result.written} copies saved, ${result.skipped} entries skipped.`;
-  if (!result.directory) {
-    void vscode.window.showWarningMessage(`SentriFlow: ${summary}`);
-    return;
-  }
   const review = result.needsReview ? ` Sanitisation reported a limitation on ${result.needsReview} copies.` : '';
-  const message = `SentriFlow: ${summary}${review} Review every copy before sharing.`;
-  const action = result.cancelled || result.skipped || result.needsReview
-    ? await vscode.window.showWarningMessage(message, 'Show Folder')
-    : await vscode.window.showInformationMessage(message, 'Show Folder');
-  if (action === 'Show Folder') {
+  const message = `SentriFlow: ${summary}${review}${result.written ? ' Review every copy before sharing.' : ''}`;
+  const actions = result.directory ? ['Review Copies', 'Show Folder'] : result.entries.length ? ['View Details'] : [];
+  const action = result.cancelled || result.skipped || result.needsReview || !result.written
+    ? await vscode.window.showWarningMessage(message, ...actions)
+    : await vscode.window.showInformationMessage(message, ...actions);
+  if (action === 'Review Copies' || action === 'View Details') {
+    await reviewFolderCopies(result);
+  } else if (action === 'Show Folder' && result.directory) {
     await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(result.directory));
   }
 }
