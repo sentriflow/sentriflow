@@ -15,7 +15,7 @@ import {
 } from '@sentriflow/core';
 import type { ParseWarning, VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
-import { runScan, mapSeverity, noticeToDiagnostic, linkedDiagnosticCode } from '../services/scanner';
+import { runScan, mapSeverity, noticeToDiagnostic, linkedDiagnosticCode, ruleDiagnosticMessage } from '../services/scanner';
 import { hasParserRecovery, hasPartialScan, isPartialScanNotice, noStatementsNotice, parseWarningNotices, unsupportedDetection, unsupportedFormatWarning, vendorNotice } from '../services/vendorDetection';
 import { NO_EDITOR_TEXT, SELECTION_DIAGNOSTIC_SOURCE, bulkScanFeedback, scanFeedback } from '../services/scanFeedback';
 import type { ScanFeedback, ScanOutcome } from '../services/scanFeedback';
@@ -274,7 +274,7 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
 
           const diagnostic = new vscode.Diagnostic(
             line.range,
-            `[${result.ruleId}] (${category}) ${result.message}`,
+            ruleDiagnosticMessage(result, category),
             severity
           );
           diagnostic.source = 'SentriFlow';
@@ -477,7 +477,7 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
 
         const diagnostic = new vscode.Diagnostic(
           line.range,
-          `[${result.ruleId}] (${category}) ${result.message}`,
+          ruleDiagnosticMessage(result, category),
           severity
         );
         diagnostic.source = 'SentriFlow';
