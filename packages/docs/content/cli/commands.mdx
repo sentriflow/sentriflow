@@ -358,6 +358,7 @@ Rules are loaded with the following priority (higher number wins):
 |--------|-------------|---------|
 | `-c, --config <path>` | Path to config file | Auto-detect (current directory only) |
 | `--no-config` | Ignore config file | - |
+| `--provenance` | Include engine versions, rule selection and scan policy in results | Off |
 
 SentriFlow searches for configuration files in this order:
 
@@ -530,6 +531,17 @@ export function registerCommands(program, context) {
 ```
 
 `context.cliVersion` holds the CLI version. `options` passed to `load` are the parsed CLI options, including any the plugin added. Packs a plugin loads get priority 300 plus their position in the `--pack` list unless the loader sets `basePriority`.
+
+## Scan provenance
+
+Use `--provenance` to record the CLI, core and bundled rules versions, vendor selection,
+failure threshold and how the CLI loaded its configuration. The report includes a
+count and SHA-256 digest of the resolved rule IDs and severities. This digest identifies
+the selection. Pin the CLI and any custom rule sources when you need to reproduce
+the rule implementations.
+
+The fields appear under `provenance` in JSON, in the SARIF run properties, and
+below the summary in human output.
 
 ## Exit Codes
 
