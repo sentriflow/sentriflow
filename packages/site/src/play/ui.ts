@@ -14,6 +14,7 @@
  * worker, not this script, imports the same-origin sanitiser module on a sanitise
  * request.) The button shows only when the engine has the sanitiser.
  */
+import { isPartialScanWarning } from '../../../core/src/parser/partialScanWarning';
 import type { PlayData, ScanOutcome } from '../lib/types';
 import {
   bannersFor,
@@ -527,10 +528,11 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
   const n = lineCount(ta.value);
   paintGutter(n, findings);
   const warnings = ran && c ? outcomeDefaults(c.o).parserWarnings : [];
-  const partial = warnings.some((warning) => warning.code === 'JUNOS_INHERITANCE_UNRESOLVED');
-  const warningSummary = partial
+  const partial = warnings.some(({ code }) => isPartialScanWarning(code));
+  const inheritance = warnings.some(({ code }) => code === 'JUNOS_INHERITANCE_UNRESOLVED');
+  const warningSummary = inheritance
     ? 'Junos inheritance and parser warnings'
-    : `The parser skipped or could not place ${lines(skippedLines(warnings))}`;
+    : `Parser warnings on ${lines(skippedLines(warnings))}`;
   warnBox.hidden = warnings.length === 0;
   warnBox.innerHTML = warnings.length
     ? `<summary>${warningSummary}</summary><ul>${warnings
@@ -558,9 +560,10 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
   if (ready || engineDown()) status.textContent = statusText;
 
   // Findings panel: banners (Experimental, uncertain, partial), then the state message or the list.
-  const notice = partial
-    ? msg('warning', 'partial', '<p>Some Junos group settings could not be resolved. Run <code>show configuration | display inheritance</code> on the device and check the expanded configuration.</p>')
-    : message(s);
+  const recovery = inheritance
+    ? '<p>Some Junos group settings could not be resolved. Run <code>show configuration | display inheritance</code> on the device and check the expanded configuration.</p>'
+    : '<p>The parser recovered from configuration problems. Review the parser warnings and check a complete export.</p>';
+  const notice = partial ? msg('warning', 'partial', recovery) : message(s);
   msgs.innerHTML = (ran && c ? bannersFor(c.o, c.tier, c.text).map((b) => banner(b, c)).join('') : '') + notice;
   list.innerHTML = findings.map(item).join('');
   filterGroup.hidden = s.kind !== 'results';

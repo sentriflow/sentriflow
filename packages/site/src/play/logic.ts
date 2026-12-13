@@ -1,4 +1,5 @@
 /** Pure playground logic (plan 1b Task 5): no DOM, no engine imports. */
+import { isPartialScanWarning } from '../../../core/src/parser/partialScanWarning';
 import { findingMessage } from '../lib/finding-message';
 import type { DirectiveWarning, Level, ParserWarning, ScanOutcome } from '../lib/types';
 
@@ -177,7 +178,7 @@ export function parserWarningText(w: ParserWarning): string {
   return `${w.lines.length === 1 ? 'line' : 'lines'} ${w.lines.join(', ')}`;
 }
 
-/** How many distinct lines the parser warnings name ("The parser skipped or could not place N lines"). */
+/** How many distinct lines the parser warnings name. */
 export function skippedLines(warnings: readonly ParserWarning[]): number {
   return new Set(warnings.flatMap((w) => w.lines)).size;
 }
@@ -214,7 +215,7 @@ export function stateFor(outcome: ScanOutcome, platformName: string): CheckState
   const unsupported = parserWarnings.find((w) => w.code === 'UNSUPPORTED_FORMAT');
   if (unsupported) return { kind: 'unsupported-format', reason: unsupported.message ?? '' };
   if (outcome.hasConfigurationStatements === false &&
-      !parserWarnings.some((w) => w.code === 'JUNOS_INHERITANCE_UNRESOLVED')) {
+      !parserWarnings.some(({ code }) => isPartialScanWarning(code))) {
     return { kind: 'no-statements' };
   }
   const findings = toUiFindings(outcome);

@@ -6,7 +6,7 @@
  * of the vscode API so it can be unit tested.
  */
 
-import { detectVendorWithConfidence, getVendor, isValidVendor } from '@sentriflow/core';
+import { detectVendorWithConfidence, getVendor, isPartialScanWarning, isValidVendor } from '@sentriflow/core';
 import type { DetectionConfidence, ParseWarning, VendorDetectionExplanation, VendorSchema } from '@sentriflow/core';
 
 /** Diagnostic source for vendor-detection notices. */
@@ -38,11 +38,16 @@ export function unsupportedFormatWarning(warnings: readonly ParseWarning[]): Par
 
 /** Both scan warnings and their cached editor diagnostics carry this code. */
 export function isPartialScanNotice(item: { readonly code?: unknown }): boolean {
-  return item.code === 'JUNOS_INHERITANCE_UNRESOLVED';
+  return typeof item.code === 'string' && isPartialScanWarning(item.code);
 }
 
 export function hasPartialScan(items: readonly { readonly code?: unknown }[]): boolean {
   return items.some(isPartialScanNotice);
+}
+
+/** Did parsing lose scope independently of Junos group inheritance? */
+export function hasParserRecovery(items: readonly { readonly code?: unknown }[]): boolean {
+  return items.some((item) => item.code !== 'JUNOS_INHERITANCE_UNRESOLVED' && isPartialScanNotice(item));
 }
 
 /** At most this many lines are marked per parser warning. */

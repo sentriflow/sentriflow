@@ -101,7 +101,7 @@ export function updateStatusBar(
     case 'partial':
       statusBarItem.text = '$(warning) SentriFlow: Partial';
       statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
-      statusBarItem.tooltip = 'Partial scan. Check Problems for unresolved Junos inheritance.';
+      statusBarItem.tooltip = 'Partial scan. Check Problems for parser and inheritance warnings.';
       break;
 
     case 'ready': {

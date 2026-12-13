@@ -16,7 +16,7 @@ import {
 import type { ParseWarning, VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { runScan, mapSeverity, noticeToDiagnostic, linkedDiagnosticCode } from '../services/scanner';
-import { hasPartialScan, noStatementsNotice, parseWarningNotices, unsupportedDetection, unsupportedFormatWarning, vendorNotice } from '../services/vendorDetection';
+import { hasParserRecovery, hasPartialScan, noStatementsNotice, parseWarningNotices, unsupportedDetection, unsupportedFormatWarning, vendorNotice } from '../services/vendorDetection';
 import { NO_EDITOR_TEXT, SELECTION_DIAGNOSTIC_SOURCE, bulkScanFeedback, scanFeedback } from '../services/scanFeedback';
 import type { BulkScanCounts, ScanFeedback, ScanOutcome } from '../services/scanFeedback';
 import { editorForCommand } from '../services/recentEditor';
@@ -294,7 +294,11 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
     }
     state.currentVendor = vendor;
     updateStatusForDiagnostics(collection.has(uri) ? combined : undefined);
-    return { kind: 'scanned', findings, ...(partial && { partial }) };
+    return {
+      kind: 'scanned',
+      findings,
+      ...(partial && { partial, parserRecovery: hasParserRecovery(warnings) || hasParserRecovery(whole) }),
+    };
   } catch (e) {
     updateStatusBar('error');
     log(`Selection scan error: ${e instanceof Error ? e.message : e}`);
@@ -349,7 +353,7 @@ async function collectFilesToScan(
 
 /** What an Explorer scan did with one file. */
 type BulkFileResult =
-  | { kind: 'scanned'; findings: number; partial?: boolean }
+  | { kind: 'scanned'; findings: number; partial?: boolean; parserRecovery?: boolean }
   | { kind: 'undetected' | 'unsupported' | 'noStatements'; reason: string }
   | { kind: 'tooLarge'; size: number };
 
@@ -468,7 +472,11 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
   if (vscode.window.activeTextEditor?.document.uri.toString() === uri.toString()) {
     updateStatusForDiagnostics(diagnostics);
   }
-  return { kind: 'scanned', findings, ...(partial && { partial }) };
+  return {
+    kind: 'scanned',
+    findings,
+    ...(partial && { partial, parserRecovery: hasParserRecovery(warnings) }),
+  };
 }
 
 /**
@@ -536,7 +544,7 @@ export async function cmdScanBulk(
 
       // 2. Scan each file
       let opened = 0;
-      const counts = { scanned: 0, partial: 0, findings: 0, undetected: 0, unsupported: 0, noStatements: 0, tooLarge: 0, failed: discoveryFailures.length };
+      const counts = { scanned: 0, partial: 0, parserRecovery: false, findings: 0, undetected: 0, unsupported: 0, noStatements: 0, tooLarge: 0, failed: discoveryFailures.length };
       const notScanned = [...discoveryFailures];
 
       for (const fileUri of files) {
@@ -559,6 +567,7 @@ export async function cmdScanBulk(
           if (result.kind === 'scanned') {
             counts.scanned++;
             if (result.partial) counts.partial++;
+            if (result.parserRecovery) counts.parserRecovery = true;
             counts.findings += result.findings;
           } else if (result.kind === 'undetected') {
             counts.undetected++;

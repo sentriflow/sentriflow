@@ -430,6 +430,31 @@ describe('explicit scans: Scan Configuration (editor menu, Command Palette, stat
     expect(getState().statusBarItem.text).toContain('Not analyzed');
   });
 
+  it.each([
+    ['juniper-junos', 'system {\n host-name edge;\n', 'UNBALANCED_BRACES'],
+    ['paloalto-panos', '<config><devices><entry name="local"></devices></config>', 'XML_MALFORMED'],
+  ])('unexpected recovery on %s is a partial scan', async (vendor, input, code) => {
+    const doc = makeDoc('partial.cfg', input);
+    open(doc);
+    getState().documentVendorOverrides.set(doc.uri.toString(), vendor);
+    await scanning.cmdScanFile();
+    expect(messages[0]?.kind).toBe('warning');
+    expect(messages[0]?.text).toContain('Partial scan of partial.cfg. The parser recovered from configuration problems.');
+    expect(diagnostics.get(doc.uri.toString())?.map((d) => (d as { code: string }).code)).toContain(code);
+    onActiveEditorChange(editors.active as never);
+    expect(getState().statusBarItem.text).toContain('Partial');
+  });
+
+  it('an ignored XML DOCTYPE remains an advisory notice', async () => {
+    const doc = makeDoc('export.xml', '<!DOCTYPE config><config><devices><entry name="local" /></devices></config>');
+    open(doc);
+    getState().documentVendorOverrides.set(doc.uri.toString(), 'paloalto-panos');
+    await scanning.cmdScanFile();
+    expect(messages[0]?.text).not.toContain('Partial');
+    expect(diagnostics.get(doc.uri.toString())?.map((d) => (d as { code: string }).code)).toContain('XML_DTD_IGNORED');
+    expect(getState().statusBarItem.text).not.toContain('Partial');
+  });
+
   it('a document without a scan result never gets the clean indicator', () => {
     const doc = makeDoc('new.md', EDGE_IOS, { languageId: 'markdown' });
     open(doc);

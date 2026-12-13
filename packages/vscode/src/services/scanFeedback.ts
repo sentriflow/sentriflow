@@ -13,7 +13,7 @@ export type ScanTrigger = 'explicit' | 'automatic';
 
 /** What a scan of one document did. */
 export type ScanOutcome =
-  | { readonly kind: 'scanned'; readonly findings: number; readonly partial?: boolean }
+  | { readonly kind: 'scanned'; readonly findings: number; readonly partial?: boolean; readonly parserRecovery?: boolean }
   | { readonly kind: 'undetected'; readonly reason: string }
   | { readonly kind: 'unsupported' | 'noStatements'; readonly reason: string }
   | { readonly kind: 'empty' }
@@ -70,10 +70,13 @@ export function scanFeedback(
   switch (outcome.kind) {
     case 'scanned':
       if (outcome.partial) {
+        const reason = outcome.parserRecovery
+          ? 'The parser recovered from configuration problems.'
+          : 'Junos inheritance is unresolved.';
         return {
           message: {
             level: 'warning',
-            text: `SentriFlow: Partial scan of ${target}. Junos inheritance is unresolved. ${plural(outcome.findings, 'finding')} reported.`,
+            text: `SentriFlow: Partial scan of ${target}. ${reason} ${plural(outcome.findings, 'finding')} reported.`,
             actions: ['Show'],
           },
           revealProblems: autoReveal,
@@ -146,8 +149,9 @@ export function scanFeedback(
 export interface BulkScanCounts {
   /** Files scanned (rules ran on them; an empty file counts, with no findings). */
   readonly scanned: number;
-  /** Scanned files with unresolved Junos inheritance. */
+  /** Scanned files whose rule analysis was partial. */
   readonly partial?: number;
+  readonly parserRecovery?: boolean;
   /** Findings across the scanned files. */
   readonly findings: number;
   /** Files not scanned because their vendor could not be detected. */
@@ -166,7 +170,7 @@ export interface BulkScanCounts {
  * the output channel (Show Log) lists them by path.
  */
 export function bulkScanFeedback(counts: BulkScanCounts, sizeLimit: number, autoReveal: boolean): ScanFeedback {
-  const { scanned, findings, undetected, tooLarge, failed, partial = 0, unsupported = 0, noStatements = 0 } = counts;
+  const { scanned, findings, undetected, tooLarge, failed, partial = 0, parserRecovery = false, unsupported = 0, noStatements = 0 } = counts;
   const notScanned: string[] = [];
   if (undetected > 0) notScanned.push(`${plural(undetected, 'file')} whose vendor could not be detected`);
   if (unsupported > 0) notScanned.push(`${plural(unsupported, 'file')} with an unsupported format`);
@@ -174,8 +178,9 @@ export function bulkScanFeedback(counts: BulkScanCounts, sizeLimit: number, auto
   if (tooLarge > 0) notScanned.push(`${plural(tooLarge, 'file')} over ${sizeLimit.toLocaleString('en-US')} characters`);
   if (failed > 0) notScanned.push(`${plural(failed, 'file')} with an error`);
 
+  const partialReason = parserRecovery ? 'Configuration scope is uncertain' : 'Junos inheritance is unresolved';
   const result = partial > 0
-    ? `Partial scan. Junos inheritance is unresolved in ${plural(partial, 'file')}. ${plural(findings, 'finding')} across ${plural(scanned, 'file')}`
+    ? `Partial scan. ${partialReason} in ${plural(partial, 'file')}. ${plural(findings, 'finding')} across ${plural(scanned, 'file')}`
     : findings === 0 ? `No findings in ${plural(scanned, 'file')}` : `${plural(findings, 'finding')} in ${plural(scanned, 'file')}`;
   let text: string;
   if (notScanned.length === 0) text = `SentriFlow: ${result}`;
