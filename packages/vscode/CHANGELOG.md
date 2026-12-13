@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0]
+
+### Added
+
+- Create local sanitised configuration and folder copies from About, the Command Palette and context menus. Review the copies before sharing.
+
+### Fixed
+
+- Preserve tag types when grouping Rules view tags and explain filters with no matches.
+- Explain why VS Code attaches a missing-setting finding to an existing line in the editor and the Cisco IOS walkthrough.
+
 ## [0.16.0]
 
 ### Added
