@@ -1,5 +1,6 @@
 declare const __VERSION__: string;
 declare const __CORE_VERSION__: string;
+declare const __RULES_VERSION__: string;
 
 import { Command } from 'commander';
 import {
@@ -21,6 +22,7 @@ import { statSync } from 'fs';
 import { basename } from 'path';
 import { isMainThread, parentPort, workerData } from 'worker_threads';
 import { buildSarif, buildMultiFileSarif, maskedLinesOf } from './src/sarif';
+import { scanProvenance, withHumanProvenance } from './src/provenance';
 import { formatHuman, formatMultiFileHuman } from './src/human';
 import { compareScans, formatComparison } from './src/compareScans';
 import { formatParseWarnings, partialScanInfo, unsupportedFormatInfo } from './src/parseWarnings';
@@ -42,6 +44,7 @@ import {
   parseListFormat,
   shouldFail,
   CORE_PACKAGE_JSON,
+  RULES_PACKAGE_JSON,
   OUTPUT_FORMATS,
   LIST_FORMATS,
 } from './src/cliOptions';
@@ -81,6 +84,8 @@ import { SCAN_WORKER_MARKER, isScanWorkerInit, ruleFingerprint } from './src/par
 import type { ScanWorkerInit } from './src/parallel/protocol';
 import { runScanWorker } from './src/parallel/worker';
 import { ChangedFilesError, filterToChanged, getChangedFiles } from './src/changedFiles';
+import { InventoryError, buildInventoryCoverage, formatInventoryCoverage, loadInventory } from './src/scanInventory';
+import type { InventoryDevice, InventoryFreshnessPolicy } from './src/scanInventory';
 import { exitAfterOutput, stdout } from './src/output';
 
 /**
@@ -221,6 +226,10 @@ const coreVersion = resolveVersion(
   typeof __CORE_VERSION__ !== 'undefined' ? __CORE_VERSION__ : undefined,
   CORE_PACKAGE_JSON
 );
+const bundledRulesVersion = resolveVersion(
+  typeof __RULES_VERSION__ !== 'undefined' ? __RULES_VERSION__ : undefined,
+  RULES_PACKAGE_JSON
+);
 
 /** Pack loaders registered by plugins (filled in before the command line is parsed). */
 let pluginPackLoaders: PackLoaderPlugin[] = [];
@@ -235,6 +244,7 @@ program
   .configureOutput({ outputError: (str, write) => write(withVendorHint(str)) })
   .argument('[files...]', 'Path(s) to configuration file(s) (supports multiple files)')
   .option('--ast', 'Output the AST instead of rule results')
+  .option('--provenance', 'Include scan versions, selected rules and policy in reports')
   .option(
     '-f, --format <format>',
     `Output format (${OUTPUT_FORMATS.join(', ')})`,
@@ -260,6 +270,12 @@ program
       }
     },
     'error' as FailOnLevel
+  )
+  .option(
+    '--gate-rule <id>',
+    'Apply the exit-code 1 threshold to this rule only (repeatable, requires an explicit --vendor)',
+    (id: string, ids: string[]) => [...ids, id.trim().toUpperCase()],
+    [] as string[]
   )
   .option('-q, --quiet', 'Only output failures (suppress passed results)')
   .option(
@@ -321,6 +337,8 @@ program
   .option('--explain-vendor', 'Show vendor auto-detection evidence on stderr')
   .option('--list-vendors', 'List all supported vendors and exit')
   .option('-D, --directory <path>', 'Scan all config files in a directory')
+  .option('--inventory <path>', 'Report directory scan coverage against a JSON device inventory (JSON or human output)')
+  .option('--inventory-max-age-hours <hours>', 'Report captures older than this many hours (with --inventory)')
   .option(
     '-R, --recursive',
     'Scan directories recursively (use with --directory)'
@@ -384,6 +402,22 @@ program
         console.error('Error: --compare takes one baseline and one candidate file, with human or JSON output.');
         return exitAfterOutput(2);
       }
+      const gateRuleIds = new Set<string>(options.gateRule);
+      if (gateRuleIds.size && (options.ast || options.listVendors || options.listRules || options.listCategories)) {
+        console.error('Error: --gate-rule requires a rule scan.');
+        return exitAfterOutput(2);
+      }
+      if (options.inventoryMaxAgeHours !== undefined && options.inventory === undefined) {
+        throw new InventoryError('--inventory-max-age-hours requires --inventory');
+      }
+      if (options.inventory !== undefined && (!options.directory || files.length > 0 ||
+          options.listVendors || options.listRules || options.listCategories)) {
+        throw new InventoryError('--inventory requires a directory scan (-D) without positional files');
+      }
+      if (options.inventory !== undefined && (options.ast || options.format === 'sarif')) {
+        throw new InventoryError('--inventory requires a rule scan with JSON or human output');
+      }
+
       // List vendors mode
       if (options.listVendors) {
         console.log('Supported vendors:\n');
@@ -417,9 +451,30 @@ program
         }
       }
 
+      if (gateRuleIds.size && !vendorId) {
+        console.error('Error: --gate-rule requires an explicit supported --vendor.');
+        return exitAfterOutput(2);
+      }
+
       // SEC-011: Enforce CWD boundary by default (use --allow-external to bypass)
       const workingDir = process.cwd();
       const allowedBaseDirs = options.allowExternal ? undefined : [workingDir];
+      let inventory: InventoryDevice[] | undefined;
+      let inventoryFreshness: InventoryFreshnessPolicy | undefined;
+      if (options.inventory !== undefined) {
+        if (options.inventoryMaxAgeHours !== undefined) {
+          const maxAgeMs = Number(options.inventoryMaxAgeHours) * 3_600_000;
+          if (!options.inventoryMaxAgeHours.trim() || !Number.isFinite(maxAgeMs) || maxAgeMs < 0) {
+            throw new InventoryError('--inventory-max-age-hours must be a finite, non-negative number of hours');
+          }
+          inventoryFreshness = { now: new Date(), maxAgeMs };
+        }
+        const validation = validateInputFilePath(options.inventory, MAX_CONFIG_SIZE, allowedBaseDirs);
+        if (!validation.valid || !validation.canonicalPath) {
+          throw new InventoryError(`--inventory: ${redactPaths(validation.error ?? 'invalid inventory path')}`);
+        }
+        inventory = loadInventory(validation.canonicalPath);
+      }
 
       // FR-003: Validate and compile regex exclusion patterns at startup
       const excludePatterns: RegExp[] = [];
@@ -459,6 +514,14 @@ program
         pluginOptions: options,
       };
       const rules = await resolveRules(resolveOptions);
+      if (gateRuleIds.size) {
+        const activeIds = new Set(rules.map((rule) => rule.id.toUpperCase()));
+        const inactiveIds = [...gateRuleIds].filter((id) => !activeIds.has(id));
+        if (inactiveIds.length) {
+          console.error(`Error: --gate-rule requires active rule IDs for ${vendorId}. Unknown or inactive: ${inactiveIds.join(', ')}.`);
+          return exitAfterOutput(2);
+        }
+      }
 
       // Load config file for additional options (filterSpecialIps)
       // CLI option takes precedence over config file
@@ -597,8 +660,18 @@ program
       if (suppressionNotice) console.error(suppressionNotice);
       for (const w of suppressionWarnings) console.error(`Warning: ${w}`);
 
+      const provenanceFor = (selected: readonly IRule[]) => options.provenance ? scanProvenance({
+        cliVersion,
+        coreVersion,
+        bundledRulesVersion,
+        vendor: options.vendor,
+        failOn: options.failOn,
+        ...(gateRuleIds.size && { gateRuleIds: [...gateRuleIds].sort() }),
+        configMode: options.config === false ? 'disabled' : options.config ? 'explicit' : 'discovered',
+      }, selected) : undefined;
+
       if (options.compare !== undefined) {
-        const { report, candidateFailures } = await compareScans({
+        const { report, candidateFailures, selectedRules } = await compareScans({
           baseline: options.compare,
           candidate: files[0]!,
           vendor: options.vendor,
@@ -606,13 +679,14 @@ program
           explainVendor: !!options.explainVendor,
           allowedBaseDirs,
           suppressor,
-          rulesFor: (vendor) => resolveRules({ ...resolveOptions, vendorId: vendor.id }),
+          rulesFor: (vendor) => gateRuleIds.size ? Promise.resolve(rules) : resolveRules({ ...resolveOptions, vendorId: vendor.id }),
         });
-        if (options.format === 'human') await stdout().writeLine(formatComparison(report));
-        else await stdout().writeJson(report);
+        const provenance = provenanceFor(selectedRules);
+        if (options.format === 'human') await stdout().writeLine(withHumanProvenance(formatComparison(report), provenance));
+        else await stdout().writeJson({ ...report, ...(provenance && { provenance }) });
         printSuppressionSummary(suppressor);
         if (!report.delta) return exitAfterOutput(2);
-        if (shouldFail(candidateFailures, options.failOn)) return exitAfterOutput(1);
+        if (shouldFail(candidateFailures, options.failOn, gateRuleIds)) return exitAfterOutput(1);
         return;
       }
 
@@ -660,16 +734,19 @@ program
       const reportUnsupportedScan = async (
         file: string,
         vendor: VendorSchema,
-        outcome: NonNullable<ReturnType<typeof unsupportedFormatInfo>>
+        outcome: NonNullable<ReturnType<typeof unsupportedFormatInfo>>,
+        selected: readonly IRule[]
       ): Promise<never> => {
+        const provenance = provenanceFor(selected);
         if (options.format === 'sarif') {
           await stdout().writeJson(buildSarif([], file, [], {
             relativePaths: options.relativePaths,
             baseDir: workingDir,
             warnings: outcome.warnings,
+            provenance,
           }));
         } else if (options.format === 'human') {
-          await stdout().writeLine(formatHuman([], file, { skipReason: outcome.skipped.reason }));
+          await stdout().writeLine(withHumanProvenance(formatHuman([], file, { skipReason: outcome.skipped.reason }), provenance));
         } else {
           await stdout().writeJson({
             file,
@@ -677,6 +754,7 @@ program
             skipped: true,
             skipReason: outcome.skipped.reason,
             warnings: outcome.warnings,
+            ...(provenance && { provenance }),
             results: [],
           });
         }
@@ -769,7 +847,8 @@ program
           }
         }
 
-        if (scanResult.files.length === 0) {
+        const noConfigurationFiles = scanResult.files.length === 0;
+        if (noConfigurationFiles) {
           console.error(
             'No configuration files found in the specified directory.'
           );
@@ -778,11 +857,11 @@ program
           } else {
             console.error(`Searched extensions: ${(mergedOptions.extensions ?? DEFAULT_CONFIG_EXTENSIONS).join(', ')}`);
           }
-          process.exit(2);
+          if (inventory === undefined) process.exit(2);
         }
 
-        // keep only the files changed relative to the git ref
-        if (options.changedOnly !== undefined) {
+        // Keep only the files changed relative to the git ref.
+        if (!noConfigurationFiles && options.changedOnly !== undefined) {
           let changed: ReturnType<typeof getChangedFiles>;
           try {
             changed = getChangedFiles(
@@ -897,8 +976,12 @@ program
         // Process each file and collect results
         const totals = await scanFiles(scanResult.files, fileScanContext('directory'));
         const allFileResults = totals.fileResults;
+        const coverage = inventory === undefined
+          ? undefined
+          : buildInventoryCoverage(inventory, canonicalDir, allFileResults, scanResult.errors, inventoryFreshness);
         const partial = allFileResults.some((fr) => fr.partial);
         const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
+        const provenance = provenanceFor(rules);
         const totalFailures = totals.failures;
         const totalPassed = totals.passed;
         const totalSuppressed = totals.suppressed;
@@ -909,6 +992,7 @@ program
             relativePaths: options.relativePaths,
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
+            provenance,
           };
           await stdout().writeJson(buildMultiFileSarif(allFileResults, rules, sarifOptions));
         } else if (options.format === 'human') {
@@ -919,10 +1003,19 @@ program
             results: fr.results,
             ...(fr.skipped && { skipReason: fr.skipped.reason }),
           }));
-          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }));
+          if (!noConfigurationFiles) {
+            const findings = formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial });
+            await stdout().writeLine(withHumanProvenance(findings, provenance));
+          }
+          if (coverage) {
+            const coverageReport = formatInventoryCoverage(coverage);
+            await stdout().writeLine(withHumanProvenance(coverageReport, noConfigurationFiles ? provenance : undefined));
+          }
         } else {
           // Combined JSON output with summary (default)
           const output = {
+            ...(coverage && { coverage }),
+            ...(provenance && { provenance }),
             summary: {
               filesScanned: allFileResults.length - filesSkipped,
               ...(filesSkipped > 0 && { filesSkipped }),
@@ -951,7 +1044,7 @@ program
         }
 
         // Show summary in progress mode
-        if (options.progress) {
+        if (options.progress && !noConfigurationFiles) {
           console.error(
             `\n${filesSkipped ? 'Incomplete scan' : partial ? 'Partial scan' : 'Scan complete'}: ${allFileResults.length - filesSkipped} files, ${totalFailures} failures, ${totalPassed} passed`
           );
@@ -959,8 +1052,8 @@ program
 
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
-        if (partial || filesSkipped > 0) await exitAfterOutput(2);
-        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
+        if (noConfigurationFiles || partial || filesSkipped > 0) await exitAfterOutput(2);
+        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn, gateRuleIds))) {
           await exitAfterOutput(1);
         }
         return;
@@ -1042,8 +1135,8 @@ program
           }
         }
 
-        // Resolve rules with detected vendor
-        const stdinRules = await resolveRules({
+        // A gated scan uses the exact rule set its gate was validated against.
+        const stdinRules = gateRuleIds.size ? rules : await resolveRules({
           configPath: options.config,
           noConfig: options.config === false,
           rulesPath: options.rules,
@@ -1079,8 +1172,9 @@ program
           suppressor
         );
         const unsupported = unsupportedFormatInfo(warnings);
-        if (unsupported) return reportUnsupportedScan('<stdin>', vendor, unsupported);
+        if (unsupported) return reportUnsupportedScan('<stdin>', vendor, unsupported, stdinRules);
         const partial = partialScanInfo(warnings);
+        const provenance = provenanceFor(stdinRules);
         let results = stdinKept;
 
         if (options.quiet) {
@@ -1124,18 +1218,20 @@ program
             maskedLines: maskedLinesOf(stdinDocument, results, stdinSuppressed, !!options.includePassed),
             suppressed: stdinSuppressed,
             warnings: partial?.warnings,
+            provenance,
           };
           await stdout().writeJson(buildSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
         } else if (options.format === 'human') {
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
-          await stdout().writeLine(formatHuman(results, '<stdin>', { color: isColorEnabled, partial: !!partial }));
+          await stdout().writeLine(withHumanProvenance(formatHuman(results, '<stdin>', { color: isColorEnabled, partial: !!partial }), provenance));
         } else {
           // JSON output (default)
           const output = {
             file: '<stdin>',
             vendor: { id: vendor.id, name: vendor.name },
             ...partial,
+            ...(provenance && { provenance }),
             results: enrichResultsWithRuleMetadata(results, stdinRules),
             suppressed: suppressedToJson(stdinSuppressed, (r) =>
               enrichResultsWithRuleMetadata(r, stdinRules)
@@ -1147,7 +1243,7 @@ program
 
         printSuppressionSummary(suppressor);
         if (partial) await exitAfterOutput(2);
-        if (shouldFail(results, options.failOn)) {
+        if (shouldFail(results, options.failOn, gateRuleIds)) {
           await exitAfterOutput(1);
         }
         return;
@@ -1159,6 +1255,7 @@ program
         const allFileResults = totals.fileResults;
         const partial = allFileResults.some((fr) => fr.partial);
         const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
+        const provenance = provenanceFor(rules);
         const totalFailures = totals.failures;
         const totalPassed = totals.passed;
         const totalSuppressed = totals.suppressed;
@@ -1169,6 +1266,7 @@ program
             relativePaths: options.relativePaths,
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
+            provenance,
           };
           await stdout().writeJson(buildMultiFileSarif(allFileResults, rules, sarifOptions));
         } else if (options.format === 'human') {
@@ -1179,10 +1277,11 @@ program
             results: fr.results,
             ...(fr.skipped && { skipReason: fr.skipped.reason }),
           }));
-          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }));
+          await stdout().writeLine(withHumanProvenance(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }), provenance));
         } else {
           // JSON output (default)
           const output = {
+            ...(provenance && { provenance }),
             summary: {
               filesScanned: allFileResults.length - filesSkipped,
               ...(filesSkipped > 0 && { filesSkipped }),
@@ -1212,7 +1311,7 @@ program
 
         printSuppressionSummary(suppressor);
         if (partial || filesSkipped > 0) await exitAfterOutput(2);
-        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
+        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn, gateRuleIds))) {
           await exitAfterOutput(1);
         }
         return;
@@ -1296,8 +1395,8 @@ program
         }
       }
 
-      // Now resolve rules with the detected vendor for proper filtering
-      const singleFileRules = await resolveRules({
+      // A gated scan uses the exact rule set its gate was validated against.
+      const singleFileRules = gateRuleIds.size ? rules : await resolveRules({
         configPath: options.config,
         noConfig: options.config === false,
         rulesPath: options.rules,
@@ -1338,8 +1437,9 @@ program
         filePath
       );
       const unsupported = unsupportedFormatInfo(warnings);
-      if (unsupported) return reportUnsupportedScan(filePath, vendor, unsupported);
+      if (unsupported) return reportUnsupportedScan(filePath, vendor, unsupported, singleFileRules);
       const partial = partialScanInfo(warnings);
+      const provenance = provenanceFor(singleFileRules);
       let results = kept;
 
       // Filter to failures only if quiet mode
@@ -1375,6 +1475,7 @@ program
           maskedLines: maskedLinesOf(document, results, suppressed, !!options.includePassed),
           warnings: partial?.warnings,
           suppressed,
+          provenance,
         };
         await stdout().writeJson(
           buildSarif(results, filePath, singleFileRules, sarifOptions, ipSummary)
@@ -1382,7 +1483,7 @@ program
       } else if (options.format === 'human') {
         // Human-readable output with TTY color detection
         const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
-        await stdout().writeLine(formatHuman(results, filePath, { color: isColorEnabled, partial: !!partial }));
+        await stdout().writeLine(withHumanProvenance(formatHuman(results, filePath, { color: isColorEnabled, partial: !!partial }), provenance));
       } else {
         // Include vendor info and IP summary in JSON output (default)
         const output = {
@@ -1391,6 +1492,7 @@ program
             name: vendor.name,
           },
           ...partial,
+          ...(provenance && { provenance }),
           results: enrichResultsWithRuleMetadata(results, singleFileRules),
           suppressed: suppressedToJson(suppressed, (r) =>
             enrichResultsWithRuleMetadata(r, singleFileRules)
@@ -1403,13 +1505,15 @@ program
       // Exit with error code if there are failures
       printSuppressionSummary(suppressor);
       if (partial) await exitAfterOutput(2);
-      if (shouldFail(results, options.failOn)) {
+      if (shouldFail(results, options.failOn, gateRuleIds)) {
         await exitAfterOutput(1);
       }
     } catch (error) {
       // Structured error handling (L-1 fix)
       if (error instanceof SentriflowError) {
         console.error(`Error: ${error.toUserMessage()}`);
+      } else if (error instanceof InventoryError) {
+        console.error(`Error: ${error.message}`);
       } else if (error instanceof InputValidationError) {
         // T013/T014: Handle size limit and format validation errors
         console.error(`Input validation error: ${error.message}`);

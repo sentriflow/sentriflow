@@ -46,6 +46,17 @@ describe('--compare', () => {
     expect(runResult.stdout).not.toContain('nodeId');
   });
 
+  test('combines provenance with a selective gate while retaining advisory findings', () => {
+    for (const [rule, code] of [['CISCO-REF-001', 1], ['NET-AAA-003', 0]] as const) {
+      const result = run('--compare', baseline, candidate, '-v', 'cisco-ios', '--gate-rule', rule, '--provenance');
+      expect(result.code).toBe(code);
+      const report = JSON.parse(result.stdout);
+      expect(report.delta.introduced).toContainEqual(expect.objectContaining({ ruleId: 'CISCO-REF-001' }));
+      expect(report.provenance).toMatchObject({ vendor: 'cisco-ios', gateRuleIds: [rule] });
+      expect(report.provenance.ruleSelection.sha256).toMatch(/^[a-f0-9]{64}$/);
+    }
+  });
+
   test('the human report shows both inputs and the delta', () => {
     const runResult = run('--compare', baseline, candidate, '-f', 'human', '--fail-on', 'never');
     expect(runResult.code).toBe(0);

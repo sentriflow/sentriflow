@@ -114,6 +114,7 @@ function view(result: RuleResult): Finding {
 export async function compareScans(options: ComparisonOptions): Promise<{
   report: ComparisonReport;
   candidateFailures: RuleResult[];
+  selectedRules: IRule[];
 }> {
   const baseline = await loadInput(options.baseline, options);
   const candidate = await loadInput(options.candidate, options);
@@ -125,10 +126,11 @@ export async function compareScans(options: ComparisonOptions): Promise<{
       baseline: unavailable(baseline.file, reason, baselineVendor.id),
       candidate: unavailable(candidate.file, reason, candidateVendor.id),
       delta: null,
-    }, candidateFailures: [] };
+    }, candidateFailures: [], selectedRules: [] };
   }
   const vendor = candidateVendor ?? baselineVendor;
-  const rules = new RuleSet(vendor ? await options.rulesFor(vendor) : []);
+  const selectedRules = vendor ? await options.rulesFor(vendor) : [];
+  const rules = new RuleSet(selectedRules);
   // Both exports represent the same logical device. File-based suppressions
   // apply to the candidate path on both sides; inline directives stay local.
   const policyPath = 'path' in candidate ? candidate.path : options.candidate;
@@ -136,7 +138,7 @@ export async function compareScans(options: ComparisonOptions): Promise<{
   const after = scanInput(candidate, rules, options.suppressor, policyPath);
   const report: ComparisonReport = { baseline: before.status, candidate: after.status, delta: null };
   if (before.status.status !== 'complete' || after.status.status !== 'complete' || !before.document || !after.document) {
-    return { report, candidateFailures: [] };
+    return { report, candidateFailures: [], selectedRules };
   }
 
   const left = scopeFindings(before.document, before.results, 'config');
@@ -152,7 +154,7 @@ export async function compareScans(options: ComparisonOptions): Promise<{
     })),
     unmatched: { baseline: left.unmatched.map(view), candidate: right.unmatched.map(view) },
   };
-  return { report, candidateFailures: [...introduced, ...right.unmatched] };
+  return { report, candidateFailures: [...introduced, ...right.unmatched], selectedRules };
 }
 
 export function formatComparison(report: ComparisonReport): string {

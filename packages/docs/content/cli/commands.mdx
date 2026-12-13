@@ -34,6 +34,7 @@ These options are available for all commands and modes.
 | `-q, --quiet` | Only output failures (suppress passed results) | `false` |
 | `--include-passed` | Include passed checks in SARIF output. SARIF omits passed results by default, with or without `-q` | `false` |
 | `--fail-on <level>` | Exit with code 1 only when a failed rule is at or above this severity: `error`, `warning`, `info`, or `never` | `error` |
+| `--gate-rule <id>` | Apply the exit-code 1 threshold only to the specified rule IDs. Repeat the option for more IDs. Requires an explicit `--vendor`. | All active rules |
 | `--suppressions <path>` | Suppression file to use (see [Suppressions](/cli/suppressions)) | `.sentriflow-suppressions.json` in the current directory |
 | `--no-suppressions` | Ignore inline `sentriflow-disable` comments and the suppression file | |
 | `--ast` | Output the parsed AST instead of rule results | `false` |
@@ -358,6 +359,7 @@ Rules are loaded with the following priority (higher number wins):
 |--------|-------------|---------|
 | `-c, --config <path>` | Path to config file | Auto-detect (current directory only) |
 | `--no-config` | Ignore config file | - |
+| `--provenance` | Include engine versions, rule selection and scan policy in results | Off |
 
 SentriFlow searches for configuration files in this order:
 
@@ -381,8 +383,35 @@ Only the current working directory is searched; parent directories and the scann
 | `--max-depth <number>` | Maximum recursion depth (use with `-R`) | `100` |
 | `--jobs <n>` | Scan files in `n` worker threads (1 to 64), or `auto` for one per CPU core (at most 8). Also applies to multiple file arguments | `1` |
 | `--changed-only [git-ref]` | Scan only files changed relative to a git ref (see [Changed Files Only](#changed-files-only)) | - |
+| `--inventory <path>` | Report scan coverage against a local JSON device inventory | - |
+| `--inventory-max-age-hours <hours>` | Check collector timestamps against a maximum age in hours | - |
 
 Files are scanned and reported in order of their path, compared by character code (so `B.cfg` sorts before `a.cfg` and `a.cfg` before `a/x.cfg`). The order is the same on every operating system, filesystem and runtime, and for any `--jobs` value.
+
+### Device Inventory Coverage
+
+With a directory scan, pass a JSON inventory to see which expected backups the scan reached. The inventory file path is relative to the working directory. Each device path uses forward slashes and is relative to the directory passed to `-D`. Matching is case-sensitive. For a symlink, list its target path within the scan directory.
+
+For example, save this as `inventory.json` alongside your `configs/` directory.
+
+```json
+{
+  "devices": [
+    { "deviceId": "edge", "path": "branch/edge.cfg", "capturedAt": "2026-12-12T08:00:00Z" },
+    { "deviceId": "lab", "path": "lab.cfg", "required": false }
+  ]
+}
+```
+
+```bash
+sentriflow -D configs -R --inventory inventory.json --inventory-max-age-hours 24 -f json
+```
+
+JSON adds a `coverage` object with a `devices` list and an `unexpected` list for scanned paths absent from the inventory. Use `-f human` to read the same information in the terminal. The report distinguishes completed scans, partial scans, unreadable inputs or scan errors, unsupported configurations, and files whose vendor could not be detected. A `missing` device had no observed file in this run. Filters, including `--changed-only`, can therefore make a device appear missing.
+
+The `required` field defaults to `true` and labels the report. Coverage does not affect the scan exit code. If the selected directory has no configuration files, the CLI still reports missing devices and exits with its usual code 2.
+
+Set `capturedAt` from your collector using a timestamp with a timezone. With `--inventory-max-age-hours`, observed captures are labelled fresh, stale, unknown when there is no timestamp, or future when the collector timestamp is later than the scan start. The CLI does not use file modification time to infer capture time.
 
 ### Default Extensions
 
@@ -480,7 +509,9 @@ one only when both inputs are known to come from the same platform.
 
 A finding without a reliable object identity appears under unmatched findings.
 The `--fail-on` threshold applies to introduced findings and unmatched
-candidate findings. An unavailable, unsupported or partially parsed input
+candidate findings. Use `--gate-rule` with an explicit vendor to enforce only
+selected rules, and `--provenance` to record the policy used. An unavailable,
+unsupported or partially parsed input
 exits with code `2` and its reason appears in the report. Use JSON or human
 output for this comparison.
 
@@ -552,12 +583,23 @@ export function registerCommands(program, context) {
 
 `context.cliVersion` holds the CLI version. `options` passed to `load` are the parsed CLI options, including any the plugin added. Packs a plugin loads get priority 300 plus their position in the `--pack` list unless the loader sets `basePriority`.
 
+## Scan provenance
+
+Use `--provenance` to record the CLI, core and bundled rules versions, vendor selection,
+failure threshold and how the CLI loaded its configuration. The report includes a
+count and SHA-256 digest of the resolved rule IDs and severities. This digest identifies
+the selection. Pin the CLI and any custom rule sources when you need to reproduce
+the rule implementations.
+
+The fields appear under `provenance` in JSON, in the SARIF run properties, and
+below the summary in human output.
+
 ## Exit Codes
 
 | Code | Meaning |
 |------|---------|
-| `0` | Success - No failed rules at or above the `--fail-on` severity |
-| `1` | Violations found - At least one failed rule at or above the `--fail-on` severity (default `error`) |
+| `0` | Success - No finding meets the configured rule gate and severity threshold |
+| `1` | Violations found - A finding meets the configured rule gate and `--fail-on` severity (default `error`) |
 | `2` | Error - the run could not complete as asked (see below) |
 
 Exit code `2` means one of:
@@ -569,6 +611,7 @@ Exit code `2` means one of:
 - a rule source that fails to load: `--rules`, `--pack`, `--json-rules`, or the `rules`, `rulePacks` and `jsonRules` entries of a config file;
 - a plugin that fails to load (see [Plugins](#plugins));
 - an invalid suppression file, a config file that cannot be loaded, or an invalid option value (such as an unknown `--vendor`, `--format`, `--list-format`, `--fail-on` or `--jobs` value);
+- `--gate-rule` without an explicit supported vendor, outside a rule scan, or with a rule ID inactive for that vendor;
 - `--changed-only` outside a git repository, with an unknown ref, without the history it needs, or without `-D`;
 - a scan worker that fails during a `--jobs` scan.
 
@@ -580,6 +623,18 @@ By default only `error`-level findings produce exit code `1`; `warning` and `inf
 | `warning` | `warning` or `error` |
 | `info` | any severity |
 | `never` | never (always exit 0 unless an error occurs) |
+
+### Gate on selected rules
+
+Use `--gate-rule` to keep advisory findings in the report while making selected rules affect the exit code. Each ID must be active in the resolved rule set for the explicit vendor. A disabled rule, a rule from another vendor, or an unknown ID exits with code `2`. The severity threshold still applies to the selected rules. An incomplete scan still exits with code `2`.
+
+For a pilot on complete Cisco IOS or IOS XE snapshots, gate on undefined ACL references:
+
+```bash
+sentriflow --no-config --no-suppressions --vendor cisco-ios --gate-rule CISCO-REF-001 --fail-on error router.cfg
+```
+
+Pin a CLI build that includes this option in CI. Run with trusted configuration, rule sources and plugin settings because higher-priority rule packs can override a rule ID. The example ignores local config and suppressions so the device export cannot suppress a gated finding with an inline directive.
 
 ### Examples
 

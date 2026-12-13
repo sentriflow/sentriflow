@@ -55,11 +55,18 @@ export function parseListFormat(value: string): ListFormat {
   return match;
 }
 
-/** True when any failed result is at or above the threshold. */
-export function shouldFail(results: readonly RuleResult[], threshold: FailOnLevel): boolean {
+/** True when a failed result meets the severity threshold and optional rule gate. */
+export function shouldFail(
+  results: readonly RuleResult[],
+  threshold: FailOnLevel,
+  gateRuleIds?: ReadonlySet<string>,
+): boolean {
   if (threshold === 'never') return false;
   const min = SEVERITY_RANK[threshold];
-  return results.some((r) => !r.passed && SEVERITY_RANK[r.level] >= min);
+  return results.some((r) =>
+    !r.passed && SEVERITY_RANK[r.level] >= min &&
+    (!gateRuleIds?.size || gateRuleIds.has(r.ruleId.toUpperCase()))
+  );
 }
 
 /** Parse comma-separated extensions; accepts leading dots and any case. */
@@ -72,6 +79,7 @@ export function normalizeExtensions(value: string): string[] {
 
 /** The core package's package.json, for source runs (the bundle gets __CORE_VERSION__ instead). */
 export const CORE_PACKAGE_JSON = new URL('../../core/package.json', import.meta.url);
+export const RULES_PACKAGE_JSON = new URL('../../rules-default/package.json', import.meta.url);
 
 /** Use the build-injected version, else read it from package.json (source runs). */
 export function resolveVersion(
