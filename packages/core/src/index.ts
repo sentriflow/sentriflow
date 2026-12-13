@@ -12,6 +12,7 @@ export * from './engine/RuleExecutor';
 export { ancestorsOf } from './engine/ancestors';
 export { ConfigDocument, defineFact, documentOf, type Fact, type ConfigDocumentInit, type Hierarchy } from './engine/document';
 export { scan, scanDocument, RuleSet, type RuleSource, type ScanOptions, type ScanResult, type ScanSuppressions } from './scan';
+export { compareFindings, type ScopedFinding, type FindingsDelta } from './compareFindings';
 export { SECRET_MASK, maskSecretText, maskSecretWords, maskSecretParams, secretValueOffset } from './engine/secrets/project';
 export type { SecretLineContext, SecretSpan, SecretSpanKind } from './engine/secrets/spans';
 export { SecretIndex, secretsOf } from './engine/secrets/secretIndex';
