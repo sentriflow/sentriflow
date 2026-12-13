@@ -107,13 +107,14 @@ export function scanText(
   rules: RuleSource,
   suppressor: CliSuppressor,
   filePath?: string,
-  engine?: RuleEngine
+  engine?: RuleEngine,
+  suppressionPath = filePath
 ): ScanResult & { skippedScan?: SkippedRuleScan } {
   const result = scan(content, {
     vendor,
     rules,
     engine,
-    suppressions: suppressor.scanOptions(filePath),
+    suppressions: suppressor.scanOptions(suppressionPath),
   });
   for (const warning of formatParseWarnings(result.warnings, filePath ?? '<stdin>')) {
     console.error(warning);

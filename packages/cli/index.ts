@@ -24,6 +24,7 @@ import { isMainThread, parentPort, workerData } from 'worker_threads';
 import { buildSarif, buildMultiFileSarif, maskedLinesOf } from './src/sarif';
 import { scanProvenance, withHumanProvenance } from './src/provenance';
 import { formatHuman, formatMultiFileHuman } from './src/human';
+import { compareScans, formatComparison } from './src/compareScans';
 import { formatParseWarnings, partialScanInfo } from './src/parseWarnings';
 import {
   resolveRules,
@@ -387,12 +388,20 @@ program
     '--changed-only [git-ref]',
     'With --directory: scan only files changed since the merge base with git-ref (default origin/HEAD, else HEAD), including uncommitted and untracked files'
   )
+  .option('--compare <baseline>', 'Compare findings for a candidate file against a baseline file (human or JSON output)')
   .option(
     '--filter-special-ips',
     'Filter out special IP ranges (loopback, multicast, reserved, broadcast) from IP summary'
   )
   .action(async (files: string[], options) => {
     try {
+      if (options.compare !== undefined &&
+        (files.length !== 1 || files[0] === '-' || options.compare === '-' || options.directory ||
+          options.changedOnly !== undefined || options.ast || options.listVendors || options.listRules ||
+          options.listCategories || options.format === 'sarif')) {
+        console.error('Error: --compare takes one baseline and one candidate file, with human or JSON output.');
+        return exitAfterOutput(2);
+      }
       const gateRuleIds = new Set<string>(options.gateRule);
       if (gateRuleIds.size && (options.ast || options.listVendors || options.listRules || options.listCategories)) {
         console.error('Error: --gate-rule requires a rule scan.');
@@ -651,6 +660,36 @@ program
       if (suppressionNotice) console.error(suppressionNotice);
       for (const w of suppressionWarnings) console.error(`Warning: ${w}`);
 
+      const provenanceFor = (selected: readonly IRule[]) => options.provenance ? scanProvenance({
+        cliVersion,
+        coreVersion,
+        bundledRulesVersion,
+        vendor: options.vendor,
+        failOn: options.failOn,
+        ...(gateRuleIds.size && { gateRuleIds: [...gateRuleIds].sort() }),
+        configMode: options.config === false ? 'disabled' : options.config ? 'explicit' : 'discovered',
+      }, selected) : undefined;
+
+      if (options.compare !== undefined) {
+        const { report, candidateFailures, selectedRules } = await compareScans({
+          baseline: options.compare,
+          candidate: files[0]!,
+          vendor: options.vendor,
+          quiet: !!options.quiet,
+          explainVendor: !!options.explainVendor,
+          allowedBaseDirs,
+          suppressor,
+          rulesFor: (vendor) => gateRuleIds.size ? Promise.resolve(rules) : resolveRules({ ...resolveOptions, vendorId: vendor.id }),
+        });
+        const provenance = provenanceFor(selectedRules);
+        if (options.format === 'human') await stdout().writeLine(withHumanProvenance(formatComparison(report), provenance));
+        else await stdout().writeJson({ ...report, ...(provenance && { provenance }) });
+        printSuppressionSummary(suppressor);
+        if (!report.delta) return exitAfterOutput(2);
+        if (shouldFail(candidateFailures, options.failOn, gateRuleIds)) return exitAfterOutput(1);
+        return;
+      }
+
       // worker count for directory and multi-file scans
       const jobs = resolveJobs(options.jobs as JobsOption);
       const fileScanContext = (mode: ScanSettings['mode']): FileScanContext => {
@@ -691,16 +730,6 @@ program
           }),
         };
       };
-
-      const provenanceFor = (selected: readonly IRule[]) => options.provenance ? scanProvenance({
-        cliVersion,
-        coreVersion,
-        bundledRulesVersion,
-        vendor: options.vendor,
-        failOn: options.failOn,
-        ...(gateRuleIds.size && { gateRuleIds: [...gateRuleIds].sort() }),
-        configMode: options.config === false ? 'disabled' : options.config ? 'explicit' : 'discovered',
-      }, selected) : undefined;
 
       const reportUndetectedScan = async (file: string, reason: string): Promise<never> => {
         const provenance = provenanceFor([]);

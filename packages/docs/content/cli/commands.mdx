@@ -494,6 +494,29 @@ sentriflow -D . -R --changed-only
 - It needs `git` on `PATH` and works only with `-D`/`--directory`. The Docker image has no `git`: run `--changed-only` with the npm package or a binary.
 - The CLI exits with code 2 outside a git repository, for an unknown ref, or when the history between the ref and `HEAD` is missing (a shallow clone: fetch it, for example with `fetch-depth: 0`). See [GitHub Actions](/integrations/github-actions#pull-requests-scan-changed-files-only).
 
+### Compare Findings Between Two Configs
+
+Use two complete exports of the same device, such as an approved Git baseline
+and a candidate configuration:
+
+```bash
+sentriflow --compare approved.cfg candidate.cfg -v cisco-ios -f human
+```
+
+The comparison reports findings that are introduced, resolved or unchanged.
+It uses the same vendor and rule set on both files. File-based suppressions
+apply to the candidate's logical path on both files. Inline suppressions are
+read from each file. If auto-detection selects different vendors, specify
+one only when both inputs are known to come from the same platform.
+
+A finding without a reliable object identity appears under unmatched findings.
+The `--fail-on` threshold applies to introduced findings and unmatched
+candidate findings. Use `--gate-rule` with an explicit vendor to enforce only
+selected rules, and `--provenance` to record the policy used. An unavailable,
+unsupported or partially parsed input
+exits with code `2` and its reason appears in the report. Use JSON or human
+output for this comparison.
+
 ## Security Options
 
 | Option | Description | Default |
