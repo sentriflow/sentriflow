@@ -6,16 +6,15 @@ file under `tests/fixtures/community/`, released under CC0 1.0, which the corpus
 `community` source. Decision 0024 says a maintainer re-checks every submission, with an automated
 scan, before accepting it. This page is that re-check.
 
-**The intake is off until the owner turns it on.** Nothing public leads to the form yet: the form
-file is held outside the issue chooser, the site shows no link to it, and `CONTRIBUTING.md` and the
-docs point to the site page only. The checklist below turns it on.
+**The intake is open.** [PR #42](https://github.com/sentriflow/sentriflow/pull/42) published the
+[issue form](https://github.com/sentriflow/sentriflow/issues/new?template=share-config.yml) on
+4 December 2026. The owner still needs to verify the live GitHub workflow with a test issue
+(step 7 below).
 
-## Turning intake on
+## Rollout history and live verification
 
-Do this once, in this order, after a release whose CLI has `sentriflow sanitize` is published: the
-form and the site page tell people to run that command, and the site's playground uses the engine
-of the latest final release once one carries the sanitiser (until then it is built from `main`), so
-contributors need a released CLI before the form opens.
+Steps 1–6 record the rollout. Intake opened after a CLI release added `sentriflow sanitize`.
+The form and site page point contributors to the CLI and the playground.
 
 1. **Create the four labels.** The form adds `share-config`; the workflow adds one of the other
    three, and its label step fails for a label that does not exist, which would leave a public issue
@@ -54,8 +53,10 @@ contributors need a released CLI before the form opens.
 6. **Run the tests.** `bun test ./tests/` and `(cd packages/site && bun run build && bun test)`.
    `tests/github/share-config-form.test.ts` and `tests/github/intake-hold.test.ts` fail while the
    flag, the place of the form and the links disagree, so steps 3 to 5 go in one change.
-7. **Open a test issue** through the form once the change is merged, see the comment and the label
-   arrive, then delete the issue.
+7. **Owner smoke test (pending).** Sign in to GitHub and submit a synthetic config through the
+   live form. Use the playground or CLI to sanitise it before pasting. Confirm that the form adds
+   `share-config`, then wait for one automated scan comment and the `scan-clean` label. Once
+   verified, delete the test issue.
 
 The workflow file (`.github/workflows/share-config-intake.yml`) is already in place. It runs only
 for an issue that carries the `share-config` label, which the form adds and a contributor cannot.
