@@ -15,7 +15,7 @@ export type ScanTrigger = 'explicit' | 'automatic';
 export type ScanOutcome =
   | { readonly kind: 'scanned'; readonly findings: number; readonly partial?: boolean }
   | { readonly kind: 'undetected'; readonly reason: string }
-  | { readonly kind: 'unsupported'; readonly reason: string }
+  | { readonly kind: 'unsupported' | 'noStatements'; readonly reason: string }
   | { readonly kind: 'empty' }
   /** An untitled document: never scanned until it is saved. */
   | { readonly kind: 'unsaved' }
@@ -95,6 +95,7 @@ export function scanFeedback(
         revealProblems: false,
       };
     case 'unsupported':
+    case 'noStatements':
       return {
         message: { level: 'warning', text: `SentriFlow: Did not analyze ${target}. ${outcome.reason}`, actions: [] },
         revealProblems: false,
@@ -152,6 +153,7 @@ export interface BulkScanCounts {
   /** Files not scanned because their vendor could not be detected. */
   readonly undetected: number;
   readonly unsupported?: number;
+  readonly noStatements?: number;
   /** Files not scanned because they are larger than `sizeLimit` characters. */
   readonly tooLarge: number;
   /** Files whose scan failed with an error (unreadable, for example). */
@@ -164,10 +166,11 @@ export interface BulkScanCounts {
  * the output channel (Show Log) lists them by path.
  */
 export function bulkScanFeedback(counts: BulkScanCounts, sizeLimit: number, autoReveal: boolean): ScanFeedback {
-  const { scanned, findings, undetected, tooLarge, failed, partial = 0, unsupported = 0 } = counts;
+  const { scanned, findings, undetected, tooLarge, failed, partial = 0, unsupported = 0, noStatements = 0 } = counts;
   const notScanned: string[] = [];
   if (undetected > 0) notScanned.push(`${plural(undetected, 'file')} whose vendor could not be detected`);
   if (unsupported > 0) notScanned.push(`${plural(unsupported, 'file')} with an unsupported format`);
+  if (noStatements > 0) notScanned.push(`${plural(noStatements, 'file')} with no parsed configuration statements`);
   if (tooLarge > 0) notScanned.push(`${plural(tooLarge, 'file')} over ${sizeLimit.toLocaleString('en-US')} characters`);
   if (failed > 0) notScanned.push(`${plural(failed, 'file')} with an error`);
 

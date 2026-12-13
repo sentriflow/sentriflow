@@ -19,7 +19,8 @@
  * request, under the playground CSP (`script-src 'self'`).
  */
 import { scanConfig } from '@engine/browser-entry';
-import type { SanitizeOutcome, WorkerMessage, WorkerRequest } from '../lib/types';
+import { getVendor, SchemaAwareParser, type ParsedNode } from '@engine/parser';
+import type { SanitizeOutcome, ScanOutcome, WorkerMessage, WorkerRequest } from '../lib/types';
 
 interface WorkerScope {
   location: { href: string };
@@ -107,6 +108,23 @@ function sanitize(req: WorkerRequest): void {
   );
 }
 
+function isStatement(node: ParsedNode): boolean {
+  if (node.type === 'virtual_root') return node.children.some(isStatement);
+  return node.type !== 'comment';
+}
+
+function scanWithStatementStatus(content: string, vendorId?: string): ScanOutcome {
+  const outcome = scanConfig(content, vendorId);
+  if (!outcome.vendor || outcome.hasConfigurationStatements !== undefined || outcome.findings.length > 0 ||
+      outcome.parserWarnings?.some(({ code }) => code === 'UNSUPPORTED_FORMAT' || code === 'JUNOS_INHERITANCE_UNRESOLVED')) {
+    return outcome;
+  }
+  // The worker may be built against an older released engine. Only reparse
+  // when that engine did not supply statement status and returned no findings.
+  const parser = new SchemaAwareParser({ vendor: getVendor(outcome.vendor.id) });
+  return { ...outcome, hasConfigurationStatements: parser.parse(content).some(isStatement) };
+}
+
 scope.addEventListener('message', (event) => {
   const data = event.data;
   if (!isRequest(data)) {
@@ -116,7 +134,7 @@ scope.addEventListener('message', (event) => {
   }
   if (data.kind === 'sanitize') return sanitize(data);
   try {
-    scope.postMessage({ id: data.id, outcome: scanConfig(data.content, data.vendorId) });
+    scope.postMessage({ id: data.id, outcome: scanWithStatementStatus(data.content, data.vendorId) });
   } catch (e) {
     scope.postMessage({ id: data.id, error: errorText(e) });
   }

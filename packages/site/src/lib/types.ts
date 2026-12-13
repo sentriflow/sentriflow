@@ -261,6 +261,8 @@ export type ScanOutcome =
       /** Warnings for malformed inline `sentriflow-disable*` comments; absent in older engines. */
       directiveWarnings?: DirectiveWarning[];
       findings: PlayFinding[];
+      /** Whether the parser found statements. Older engines omit this field. */
+      hasConfigurationStatements?: boolean;
       /** Findings hidden by inline `sentriflow-disable*` comments; absent in older engines. */
       suppressed?: number;
     }

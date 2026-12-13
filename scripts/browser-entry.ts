@@ -17,7 +17,7 @@
  *   type ScanOutcome =
  *     | { vendor: { id: string; name: string }; confidence: 'high' | 'low';
  *         parserWarnings: ParserWarning[]; directiveWarnings: DirectiveWarning[];
- *         findings: BrowserFinding[]; suppressed?: number }
+ *         findings: BrowserFinding[]; hasConfigurationStatements: boolean; suppressed?: number }
  *     | { vendor: null; confidence: 'none'; parserWarnings: []; directiveWarnings: [];
  *         findings: []; reason: string };   // vendor not detected
  *
@@ -79,6 +79,7 @@ export type ScanOutcome =
       parserWarnings: ParserWarning[];
       directiveWarnings: DirectiveWarning[];
       findings: BrowserFinding[];
+      hasConfigurationStatements: boolean;
       /** Findings hidden by inline `sentriflow-disable*` comments. */
       suppressed?: number;
     }
@@ -134,6 +135,7 @@ export function scanConfig(content: string, vendorId?: string): ScanOutcome {
     parserWarnings,
     directiveWarnings,
     findings,
+    hasConfigurationStatements: scanned.document?.firstStatement() !== undefined,
     suppressed: scanned.suppressed.length,
   };
 }

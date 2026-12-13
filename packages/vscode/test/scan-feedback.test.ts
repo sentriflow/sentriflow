@@ -437,6 +437,20 @@ describe('explicit scans: Scan Configuration (editor menu, Command Palette, stat
     expect(getState().statusBarItem.text).toContain('Not analyzed');
   });
 
+  it('a comment-only file with an explicit platform is not analyzed', async () => {
+    const doc = makeDoc('comments.cfg', '! Export notes\n! No device configuration\n');
+    open(doc);
+    getState().documentVendorOverrides.set(doc.uri.toString(), 'cisco-ios');
+    await scanning.cmdScanFile();
+    expect(messages).toEqual([{
+      kind: 'warning', text: 'SentriFlow: Did not analyze comments.cfg. No configuration statements were parsed.',
+    }]);
+    expect(diagnostics.get(doc.uri.toString())?.map((d) => (d as { code: string }).code))
+      .toEqual(['NO_CONFIGURATION_STATEMENTS']);
+    onActiveEditorChange(editors.active as never);
+    expect(getState().statusBarItem.text).toContain('Not analyzed');
+  });
+
   it('a clean file says No findings and opens nothing', async () => {
     const doc = makeDoc('clean.cfg', 'hostname example\n');
     editors.active = editorOf(doc);
@@ -848,6 +862,19 @@ describe('explicit scans: Explorer "Scan with SentriFlow"', () => {
     expect(outputLines).toEqual(['SentriFlow could not scan /work/locked.cfg: permission denied']);
     expect(logShown).toEqual([true]);
     expect(executed).toEqual([]);
+  });
+
+  it('a comment-only export is counted separately from analyzed files', async () => {
+    const notes = makeDoc('comments.cfg', '! Export notes\n');
+    explorer({ [notes.uri.path]: notes });
+    getState().documentVendorOverrides.set(notes.uri.toString(), 'cisco-ios');
+    await scanning.cmdScanBulk(uriOf(notes.uri.path) as never);
+    expect(messages).toEqual([{
+      kind: 'warning',
+      text: 'SentriFlow: No file was scanned. Not scanned: 1 file with no parsed configuration statements.',
+      actions: ['Show Log'],
+    }]);
+    expect(outputLines).toEqual(['SentriFlow did not scan /work/comments.cfg: No configuration statements were parsed.']);
   });
 
   it('a file whose vendor is not detected is not called clean', async () => {
