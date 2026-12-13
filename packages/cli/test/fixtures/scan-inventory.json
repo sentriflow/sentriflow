@@ -1,0 +1,6 @@
+{
+  "devices": [
+    { "deviceId": "edge", "path": "./configs//edge.cfg" },
+    { "deviceId": "lab", "path": "configs/lab.cfg", "required": false, "capturedAt": "2026-12-12T08:00:00+02:00" }
+  ]
+}
