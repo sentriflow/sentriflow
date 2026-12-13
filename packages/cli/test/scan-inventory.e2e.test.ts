@@ -72,6 +72,20 @@ test('reports missing devices in an empty directory and preserves its exit code'
   expect(human.stdout).toContain('"missing" ("missing.cfg", optional): missing');
 });
 
+test('keeps coverage and provenance in both reports when discovery is empty', () => {
+  const args = ['-D', 'empty', '--inventory', 'inventory.json', '--provenance'];
+  const json = run(args);
+  expect(json.code).toBe(2);
+  expect(JSON.parse(json.stdout)).toMatchObject({
+    coverage: { devices: expect.any(Array) },
+    provenance: { vendor: 'auto', cliVersion: expect.any(String) },
+  });
+  const human = run([...args, '-f', 'human']);
+  expect(human.code).toBe(2);
+  expect(human.stdout).toContain('Inventory coverage');
+  expect(human.stdout).toContain('Rule selection:');
+});
+
 test('missing devices alone do not fail an otherwise successful scan', () => {
   const result = run(['-D', 'configs', '--glob', 'edge.cfg', '--fail-on', 'never', '--inventory', 'inventory.json']);
   expect(result.code).toBe(0);

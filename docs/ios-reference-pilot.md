@@ -30,3 +30,9 @@ Cisco documents the named-ACL forwarding behavior in its IOS 15S guide: traffic 
 - Check named and numbered attachment syntax on the target releases. Include IPv6 `traffic-filter` and VTY variants before relying on those cases in the pilot.
 - Render proposed change commands into a candidate configuration before checking references across the whole device.
 - In a lab, confirm the effective filter against the device's operational state and intended traffic. A resolved name establishes existence in the supplied configuration. ACL entries, ordering and effective traffic policy need their own checks.
+
+## Run the pilot
+
+Use a pinned build that supports the [selected-rule gate](../packages/docs/content/cli/commands.mdx#gate-on-selected-rules). Start with `--gate-rule CISCO-REF-001 --fail-on never` and explicit `--vendor cisco-ios`. Keep the report from each candidate. Review both reported findings and ACL references that the linter missed on the target device versions. Exit 2 calls for a new export or manual review.
+
+After the device evidence is reviewed, change the threshold to `--fail-on error`. Exit 1 then blocks a change with a finding from the pilot rule. Keep all other findings visible for review.
