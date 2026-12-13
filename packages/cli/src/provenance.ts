@@ -8,6 +8,7 @@ interface ScanPolicy {
   bundledRulesVersion: string;
   vendor: string;
   failOn: string;
+  gateRuleIds?: string[];
   configMode: 'disabled' | 'explicit' | 'discovered';
 }
 
@@ -33,6 +34,7 @@ export function withHumanProvenance(report: string, provenance: ScanProvenance |
   return report + '\n' + [
     `SentriFlow ${cliVersion} (core ${coreVersion}, bundled rules ${bundledRulesVersion})`,
     `Vendor selection: ${vendor} · Fail on: ${failOn} · Config: ${configMode}`,
+    ...(provenance.gateRuleIds ? [`Enforced rule IDs: ${provenance.gateRuleIds.join(', ')}`] : []),
     `Rule selection: ${ruleSelection.count} · SHA-256: ${ruleSelection.sha256}`,
   ].join('\n');
 }

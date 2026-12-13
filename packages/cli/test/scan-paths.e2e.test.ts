@@ -81,6 +81,72 @@ describe('scan paths', () => {
   }, 60_000);
 });
 
+describe('--gate-rule', () => {
+  const unresolved = 'hostname pilot\ninterface GigabitEthernet0/1\n ip access-group EDGE-IN in\n';
+  const resolved =
+    'enable password example\nip access-list extended EDGE-IN\n permit tcp any any eq 443\n!\n' + unresolved;
+  const gate = ['--vendor', 'cisco-ios', '--gate-rule', 'cisco-ref-001'];
+
+  test('preserves advisory findings and gates only the selected rule', () => {
+    const ordinary = run(['-', '--vendor', 'cisco-ios'], resolved);
+    const restricted = run(['-', ...gate], resolved);
+    expect(ordinary.code).toBe(1);
+    expect(JSON.parse(ordinary.stdout).results).toContainEqual(
+      expect.objectContaining({ ruleId: 'NET-AAA-003', passed: false })
+    );
+    expect(restricted.stdout).toBe(ordinary.stdout);
+    expect(restricted.code).toBe(0);
+  });
+
+  test('combines repeated IDs and honors the severity setting', () => {
+    writeFileSync(join(dir, 'pilot.cfg'), unresolved);
+    const args = ['pilot.cfg', ...gate, '--gate-rule', 'NET-MGMT-001'];
+    const blocked = run(args);
+    const reportOnly = run([...args, '--fail-on', 'never']);
+    expect(blocked.code).toBe(1);
+    expect(reportOnly.code).toBe(0);
+    expect(reportOnly.stdout).toBe(blocked.stdout);
+  });
+
+  test('applies the same gate in multi-file and directory scans', () => {
+    const batch = join(dir, 'gate-batch');
+    mkdirSync(batch);
+    writeFileSync(join(batch, 'router.cfg'), resolved);
+    writeFileSync(join(batch, 'other.cfg'), 'hostname test-router\n');
+    for (const inputs of [['gate-batch/router.cfg', 'gate-batch/other.cfg'], ['-D', 'gate-batch']]) {
+      const result = run([...inputs, ...gate]);
+      expect(result.code).toBe(0);
+      const report = JSON.parse(result.stdout);
+      expect(report.summary.filesScanned).toBe(2);
+      expect(report.summary.failures).toBeGreaterThan(0);
+    }
+  });
+
+  test('rejects an absent explicit vendor and every inactive ID', () => {
+    for (const [args, reason] of [
+      [['--gate-rule', 'CISCO-REF-001'], 'explicit supported --vendor'],
+      [[...gate, '--gate-rule', 'MISSING-TEST-001'], 'MISSING-TEST-001'],
+      [[...gate, '--disable', 'CISCO-REF-001'], 'CISCO-REF-001'],
+      [['--vendor', 'juniper-junos', '--gate-rule', 'CISCO-REF-001'], 'CISCO-REF-001'],
+    ] as const) {
+      const result = run(['-', ...args], unresolved);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain('--gate-rule');
+      expect(result.stderr).toContain(reason);
+      expect(result.stdout).toBe('');
+    }
+  });
+
+  test('incomplete input still exits 2 in report-only mode', () => {
+    const result = run(
+      ['-', '--vendor', 'cumulus-linux', '--gate-rule', 'CUM-SEC-001', '--fail-on', 'never'],
+      '- set:\n    system:\n      hostname: example-switch\n'
+    );
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout)).toMatchObject({ skipped: true, results: [] });
+  });
+});
+
 describe('--explain-vendor', () => {
   test.each(['json', 'sarif'])('keeps %s and the exit code exact for stdin and a single file', (format) => {
     for (const { args, input, label } of [
