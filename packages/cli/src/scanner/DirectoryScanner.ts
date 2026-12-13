@@ -37,6 +37,8 @@ export interface DirectoryScanResult {
      * order of the path so every runtime and filesystem lists them alike.
      */
     files: string[];
+    /** Discovered symlink paths relative to the scan root, keyed by canonical file. */
+    aliases: Map<string, string[]>;
     /** Errors encountered during scanning */
     errors: ScanError[];
     /** Directories that were scanned */
@@ -203,6 +205,7 @@ export async function scanDirectory(
 
     const result: DirectoryScanResult = {
         files: [],
+        aliases: new Map(),
         errors: [],
         scannedDirs: [],
     };
@@ -301,6 +304,11 @@ export async function scanDirectory(
                         const canonicalFile = realpathSync(fullPath);
                         if (isWithinBounds(canonicalFile, allowedBaseDirs)) {
                             result.files.push(canonicalFile);
+                            if (canonicalFile !== fullPath) {
+                                const aliases = result.aliases.get(canonicalFile);
+                                if (aliases) aliases.push(relativePath);
+                                else result.aliases.set(canonicalFile, [relativePath]);
+                            }
                         } else {
                             result.errors.push({
                                 path: fullPath,

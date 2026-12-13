@@ -143,6 +143,11 @@
         "icon": "$(selection)"
       },
       {
+        "command": "sentriflow.compareConfiguration",
+        "title": "Compare Configuration with Baseline",
+        "category": "SentriFlow"
+      },
+      {
         "command": "sentriflow.setLanguage",
         "title": "Set as Network Config",
         "category": "SentriFlow"

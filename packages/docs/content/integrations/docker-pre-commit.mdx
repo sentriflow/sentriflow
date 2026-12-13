@@ -9,13 +9,13 @@ import { Callout } from 'nextra/components'
 
 ## Docker
 
-The CLI is published as a container image at `ghcr.io/sentriflow/cli` on every version tag. The image holds the single-file CLI binary, runs as a non-root user and uses `/work` as its working directory.
+The CLI is available as a container image at `ghcr.io/sentriflow/cli`. The examples use the published `0.23.1` image tag. The image holds the single-file CLI binary, runs as a non-root user and uses `/work` as its working directory.
 
 Mount the directory you want to validate at `/work`:
 
 {/* site-snippet:docker */}
 ```bash
-docker run --rm -v "${PWD}:/work" ghcr.io/sentriflow/cli -D configs/ -R -f human
+docker run --rm -v "${PWD}:/work" ghcr.io/sentriflow/cli:0.23.1 -D configs/ -R -f human
 ```
 
 Pass file and directory arguments relative to the mount, such as `configs/edge.cfg`, or use an absolute container path such as `/work/configs/edge.cfg`. For a directory containing other XML files, use `--glob` to select the configuration exports you want to scan.
@@ -23,7 +23,7 @@ Pass file and directory arguments relative to the mount, such as `configs/edge.c
 Write SARIF to a file:
 
 ```bash
-docker run --rm -v "${PWD}:/work" ghcr.io/sentriflow/cli \
+docker run --rm -v "${PWD}:/work" ghcr.io/sentriflow/cli:0.23.1 \
   -D configs/ -R -f sarif --fail-on warning > results.sarif
 ```
 
@@ -34,7 +34,7 @@ Suppressions are data, not code, so they stay on by default: a `.sentriflow-supp
 Exit codes: `0` ok, `1` findings at or above `--fail-on`, `2` error (see [Exit Codes](/cli/commands#exit-codes)).
 
 <Callout type="info">
-  The container runs as UID 10001. Mounted files only need to be readable. Pin a tag such as `ghcr.io/sentriflow/cli:0.12.0` in CI for reproducible builds.
+  The container runs as UID 10001. Mounted files only need to be readable. Keep a fixed image tag in CI to choose when to upgrade.
 </Callout>
 
 Use it as a job image in GitLab CI:
@@ -42,7 +42,7 @@ Use it as a job image in GitLab CI:
 ```yaml filename=".gitlab-ci.yml"
 sentriflow:
   image:
-    name: ghcr.io/sentriflow/cli:latest
+    name: ghcr.io/sentriflow/cli:0.23.1
     entrypoint: [""]
   script:
     - sentriflow --no-config -D configs/ -R -f sarif > results.sarif
@@ -56,12 +56,13 @@ Add the hook to `.pre-commit-config.yaml`:
 ```yaml filename=".pre-commit-config.yaml"
 repos:
   - repo: https://github.com/sentriflow/sentriflow
-    rev: cli-v0.12.0  # use the latest release tag
+    rev: cli-v0.23.1
     hooks:
       - id: sentriflow
+        entry: npx -y @sentriflow/cli@0.23.1
 ```
 
-The hook runs `npx -y @sentriflow/cli --fail-on error <changed files>` on files matching `.cfg`, `.conf`, `.config`, `.ios`, `.rsc`, `.set`, `.junos` and `.txt`. Node.js 22 or later must be installed. Override the defaults per repository:
+The `rev` pins the hook definition and `entry` pins the CLI it runs. Update both when you upgrade. Run `pre-commit install` to enable the hook. It runs `npx -y @sentriflow/cli@0.23.1 --fail-on error <changed files>` on files matching `.cfg`, `.conf`, `.config`, `.ios`, `.rsc`, `.set`, `.junos` and `.txt`. Node.js 22 or later must be installed. Override the defaults per repository:
 
 ```yaml filename="Custom arguments"
     hooks:
