@@ -2328,7 +2328,8 @@ describe('CI page (Task 9)', () => {
   });
 
   test('the homepage and automation guide show the same SentriFlow Action as the CI page', () => {
-    const step = `uses: sentriflow/sentriflow@${release ? DATA.build.tag : 'v0'}`;
+    const step = /^\s*- (uses: sentriflow\/sentriflow@\S+)$/m.exec(readCiSnippet('github-actions', DATA.build).text)?.[1];
+    if (!step) throw new Error('SentriFlow Action step missing from the CI example');
     expect(text).toContain(step);
     expect(decode(read('index.html'))).toContain(step);
     expect(decode(read('guides/automating-network-compliance/index.html'))).toContain(step);
