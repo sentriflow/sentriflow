@@ -79,6 +79,7 @@ interface ExplicitVendorResolution {
   kind: 'vendor';
   option: VendorSchema;
   confidence: 'explicit';
+  source: 'file' | 'setting';
   reason: string;
 }
 
@@ -92,6 +93,7 @@ export function resolveExplicitVendor(
       kind: 'vendor',
       option: getVendor(override),
       confidence: 'explicit',
+      source: 'file',
       reason: `Vendor chosen for this file: ${override}`,
     };
   }
@@ -100,6 +102,7 @@ export function resolveExplicitVendor(
       kind: 'vendor',
       option: getVendor(setting),
       confidence: 'explicit',
+      source: 'setting',
       reason: `Vendor set in settings: ${setting}`,
     };
   }

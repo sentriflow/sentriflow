@@ -8,6 +8,8 @@
 import * as vscode from 'vscode';
 import { detectVendorWithConfidence, scan } from '@sentriflow/core';
 import type { VendorSchema } from '@sentriflow/core';
+import { defaultVendorSetting } from './documentVendor';
+import { documentForCommand } from './recentEditor';
 import { getState } from '../state/context';
 import { diagnosticCode } from './diagnosticCode';
 
@@ -39,7 +41,7 @@ import {
 } from './vendorDetection';
 import type { ScanNotice } from './vendorDetection';
 import type { ScanOutcome } from './scanFeedback';
-import { updateStatusBar, updateStatusForDiagnostics, updateVendorStatusBar } from '../ui/statusBar';
+import { updateStatusBar, updateStatusForDiagnostics } from '../ui/statusBar';
 
 // ============================================================================
 // Severity Mapping
@@ -151,8 +153,8 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
 
   // A delayed scan may run after the user switches tabs. Always publish
   // diagnostics for that file, but keep the active editor's status and vendor.
-  const active = vscode.window.activeTextEditor;
-  const showStatus = !active || active.document.uri.toString() === uri;
+  const target = documentForCommand();
+  const showStatus = target ? target.uri.toString() === uri : force;
   try {
     const text = document.getText();
     const override = state.documentVendorOverrides.get(uri);
@@ -160,6 +162,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     // PAN-OS export automatically unless the user chose a vendor for this file.
     if (!force && document.languageId === 'xml' && (!override || override === 'auto') &&
         detectVendorWithConfidence(text).vendor?.id !== 'paloalto-panos') {
+      clearVendorUndetected(uri);
       if (state.incrementalParser.getCachedVendor(uri)) {
         state.incrementalParser.invalidate(uri);
         state.diagnosticCollection.delete(document.uri);
@@ -167,11 +170,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
       }
       return { kind: 'skipped' };
     }
-    if (showStatus) {
-      state.statusBarItem.text = '$(sync~spin) SentriFlow';
-      state.statusBarItem.backgroundColor = undefined;
-      state.statusBarItem.tooltip = 'Scanning configuration...';
-    }
+    if (showStatus) updateStatusBar('scanning');
     if (!force && text.length > MAX_FILE_SIZE) {
       const diagnostic = noticeToDiagnostic(document, {
         line: 0,
@@ -186,14 +185,15 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
 
     // Quick exit for empty documents
     if (text.trim().length === 0) {
+      state.incrementalParser.invalidate(uri);
+      clearVendorUndetected(uri);
       state.diagnosticCollection.delete(document.uri);
       if (showStatus) updateStatusBar('notAnalyzed');
       return { kind: 'empty' };
     }
 
-    // Per-document override first, then the global setting, then detection
-    const config = vscode.workspace.getConfiguration('sentriflow');
-    const vendorSetting = config.get<string>('defaultVendor', 'auto');
+    // Per-document override first, then the effective default, then detection
+    const vendorSetting = defaultVendorSetting(document.uri);
     const resolution = resolveVendorForScan({ override, setting: vendorSetting, text });
 
     if (state.debugMode && override) {
@@ -210,8 +210,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
       state.diagnosticCollection.set(document.uri, hintDiagnostic ? [hintDiagnostic] : []);
       if (showStatus) {
         if (resolution.kind === 'unsupported') updateStatusBar('notAnalyzed');
-        else updateStatusBarUndetected(state, resolution.reason);
-        updateVendorStatusBar();
+        else updateStatusBar('undetected');
       }
       if (state.debugMode) {
         state.outputChannel.appendLine(
@@ -351,9 +350,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     };
   } catch (e) {
     if (showStatus) {
-      state.statusBarItem.text = '$(error) SentriFlow';
-      state.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
-      state.statusBarItem.tooltip = 'Scan error - click to retry';
+      updateStatusBar('error');
     }
 
     if (state.debugMode) {
@@ -362,23 +359,6 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     state.diagnosticCollection.delete(document.uri);
     return { kind: 'failed' };
   }
-}
-
-/**
- * Status bar state for a document whose vendor could not be detected.
- */
-function updateStatusBarUndetected(state: ReturnType<typeof getState>, reason: string): void {
-  state.statusBarItem.text = '$(question) SentriFlow: no vendor';
-  state.statusBarItem.backgroundColor = undefined;
-
-  const tooltip = new vscode.MarkdownString();
-  tooltip.isTrusted = true;
-  tooltip.supportThemeIcons = true;
-  tooltip.appendMarkdown('**SentriFlow**\n\n');
-  tooltip.appendMarkdown(`$(question) **Vendor not detected:** ${reason}\n\n`);
-  tooltip.appendMarkdown('No rules were run on this file.\n\n');
-  tooltip.appendMarkdown('[$(server) Choose Vendor](command:sentriflow.selectVendor)');
-  state.statusBarItem.tooltip = tooltip;
 }
 
 // ============================================================================

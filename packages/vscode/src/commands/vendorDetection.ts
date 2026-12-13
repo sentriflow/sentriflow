@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { explainVendorDetection } from '@sentriflow/core';
+import { defaultVendorSetting } from '../services/documentVendor';
 import { documentForCommand } from '../services/recentEditor';
 import { NO_EDITOR_TEXT } from '../services/scanFeedback';
 import { formatVendorDetectionExplanation, resolveExplicitVendor } from '../services/vendorDetection';
@@ -19,7 +20,7 @@ export function cmdExplainVendorDetection(): void {
 
   const { outputChannel, documentVendorOverrides, incrementalParser } = getState();
   const uri = document.uri.toString();
-  const setting = vscode.workspace.getConfiguration('sentriflow').get<string>('defaultVendor', 'auto');
+  const setting = defaultVendorSetting(document.uri);
   const explicit = resolveExplicitVendor(documentVendorOverrides.get(uri), setting);
   const lines = explicit
     ? [`Selected vendor is ${explicit.option.name}.`, explicit.reason]

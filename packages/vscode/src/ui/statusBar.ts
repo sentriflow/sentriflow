@@ -6,10 +6,12 @@
  */
 
 import * as vscode from 'vscode';
+import { documentVendorSelection } from '../services/documentVendor';
+import { documentForCommand } from '../services/recentEditor';
 import { getState } from '../state/context';
 import { SELECTION_DIAGNOSTIC_SOURCE } from '../services/scanFeedback';
 import { getDisabledRulesSet } from '../services/ruleManager';
-import { AUTOMATIC_SIZE_LIMIT_CODE, getVendorUndetectedReason, hasPartialScan, NO_CONFIGURATION_STATEMENTS_CODE, UNSUPPORTED_FORMAT_CODE, unsupportedDetection, VENDOR_UNDETECTED_CODE } from '../services/vendorDetection';
+import { AUTOMATIC_SIZE_LIMIT_CODE, hasPartialScan, NO_CONFIGURATION_STATEMENTS_CODE, UNSUPPORTED_FORMAT_CODE, unsupportedDetection, VENDOR_UNDETECTED_CODE } from '../services/vendorDetection';
 
 // ============================================================================
 // Configuration Helpers
@@ -30,8 +32,12 @@ function shouldShowVendorInStatusBar(): boolean {
 /** Rebuild status from the diagnostics actually visible for the active document. */
 export function updateStatusForDiagnostics(diagnostics: readonly vscode.Diagnostic[] | undefined): void {
   const whole = diagnostics?.filter(({ source }) => source !== SELECTION_DIAGNOSTIC_SOURCE);
+  if (whole?.some(({ code }) => code === VENDOR_UNDETECTED_CODE)) {
+    updateStatusBar('undetected');
+    return;
+  }
   if (!whole || whole.some(({ code }) =>
-    code === UNSUPPORTED_FORMAT_CODE || code === NO_CONFIGURATION_STATEMENTS_CODE || code === AUTOMATIC_SIZE_LIMIT_CODE || code === VENDOR_UNDETECTED_CODE
+    code === UNSUPPORTED_FORMAT_CODE || code === NO_CONFIGURATION_STATEMENTS_CODE || code === AUTOMATIC_SIZE_LIMIT_CODE
   )) {
     updateStatusBar('notAnalyzed');
     return;
@@ -61,15 +67,14 @@ export function updateStatusForDiagnostics(diagnostics: readonly vscode.Diagnost
  * @param warnings - Number of warning diagnostics (for ready state)
  */
 export function updateStatusBar(
-  statusState: 'ready' | 'partial' | 'scanning' | 'notAnalyzed' | 'review' | 'error',
+  statusState: 'ready' | 'partial' | 'scanning' | 'notAnalyzed' | 'undetected' | 'review' | 'error',
   errors = 0,
   warnings = 0
 ): void {
   const state = getState();
-  const { statusBarItem, currentVendor } = state;
-
-  // Count disabled items for tooltip
-  const disabledRulesCount = getDisabledRulesSet().size;
+  const { statusBarItem } = state;
+  const document = documentForCommand();
+  statusBarItem.command = 'sentriflow.scan';
 
   switch (statusState) {
     case 'scanning':
@@ -84,6 +89,13 @@ export function updateStatusBar(
         'statusBarItem.errorBackground'
       );
       statusBarItem.tooltip = 'Scan error - click to retry';
+      break;
+
+    case 'undetected':
+      statusBarItem.text = '$(question) SentriFlow: no vendor';
+      statusBarItem.backgroundColor = undefined;
+      statusBarItem.tooltip = 'Vendor not detected. Click to choose a vendor and scan this file.';
+      if (document) statusBarItem.command = selectVendorCommand(document);
       break;
 
     case 'notAnalyzed':
@@ -130,7 +142,7 @@ export function updateStatusBar(
         tooltip.appendMarkdown('$(check) **No error or warning findings**\n\n');
       }
 
-      // Add disabled rules info if any
+      const disabledRulesCount = getDisabledRulesSet().size;
       if (disabledRulesCount > 0) {
         tooltip.appendMarkdown(
           `$(circle-slash) **Disabled Rules:** ${disabledRulesCount}\n\n`
@@ -145,11 +157,9 @@ export function updateStatusBar(
         );
       }
 
-      // Add vendor info
-      if (currentVendor) {
-        tooltip.appendMarkdown(
-          `$(server) **Vendor:** ${currentVendor.name}\n\n`
-        );
+      const selection = document ? documentVendorSelection(document) : undefined;
+      if (selection?.vendor) {
+        tooltip.appendMarkdown(`$(server) **Vendor:** ${selection.vendor.name} (${selection.origin})\n\n`);
       }
 
       tooltip.appendMarkdown('---\n\n');
@@ -178,76 +188,54 @@ export function updateStatusBar(
  * Shows current vendor and detection mode.
  */
 export function updateVendorStatusBar(): void {
-  const state = getState();
-  const { vendorStatusBarItem, currentVendor, documentVendorOverrides } = state;
-
+  const { vendorStatusBarItem } = getState();
   if (!shouldShowVendorInStatusBar()) {
     vendorStatusBarItem.hide();
     return;
   }
 
-  vendorStatusBarItem.show();
-
-  // Check for per-document override on active editor
-  const activeEditor = vscode.window.activeTextEditor;
-  const uri = activeEditor?.document.uri.toString();
-  const hasOverride = uri ? documentVendorOverrides.has(uri) : false;
-
-  // Build rich markdown tooltip
+  const document = documentForCommand();
+  const selection = document ? documentVendorSelection(document) : undefined;
   const tooltip = new vscode.MarkdownString();
-  tooltip.isTrusted = {
-    enabledCommands: ['sentriflow.selectVendor', 'sentriflow.explainVendorDetection'],
-  };
+  tooltip.isTrusted = { enabledCommands: ['sentriflow.selectVendor', 'sentriflow.explainVendorDetection'] };
   tooltip.supportThemeIcons = true;
+  vendorStatusBarItem.command = document ? selectVendorCommand(document) : 'sentriflow.selectVendor';
 
-  const undetectedReason = uri && !hasOverride ? getVendorUndetectedReason(uri) : undefined;
-
-  if (undetectedReason !== undefined) {
-    // Auto-detection failed: no rules run until the user picks a vendor
-    vendorStatusBarItem.text = '$(question) Vendor: undetected';
-    tooltip.appendMarkdown('**Vendor:** not detected\n\n');
-    tooltip.appendMarkdown(`$(warning) *${undetectedReason}*\n\n`);
-    tooltip.appendMarkdown(unsupportedDetection(undetectedReason)
-      ? 'This configuration was not analyzed.\n\n'
-      : 'No rules are run on this file until you choose a vendor.\n\n');
-  } else if (hasOverride) {
-    // Per-document override is active
-    const vendorName = currentVendor?.name ?? 'Unknown';
-    vendorStatusBarItem.text = `$(server) ${vendorName} (override)`;
-    tooltip.appendMarkdown(`**Vendor:** ${vendorName}\n\n`);
-    tooltip.appendMarkdown('$(pin) *Override set for this file*\n\n');
+  if (selection?.vendor) {
+    const label = `${selection.vendor.name} (${selection.origin})`;
+    vendorStatusBarItem.text = `$(server) ${label}`;
+    tooltip.appendMarkdown(`**Vendor:** ${label}\n\n`);
+  } else if (selection?.reason) {
+    const unsupported = unsupportedDetection(selection.reason);
+    vendorStatusBarItem.text = unsupported ? '$(warning) Vendor: unsupported' : '$(question) Choose Vendor';
+    tooltip.appendMarkdown(unsupported ? '**Vendor:** unsupported\n\n' : '**Vendor:** undetected\n\n');
+    tooltip.appendText(selection.reason);
+    tooltip.appendMarkdown(unsupported
+      ? '\n\nThis configuration was not analyzed.\n\n'
+      : '\n\nChoose a vendor for this file to run a scan.\n\n');
   } else {
-    const config = vscode.workspace.getConfiguration('sentriflow');
-    const vendorSetting = config.get<string>('defaultVendor', 'auto');
-
-    if (vendorSetting === 'auto') {
-      if (currentVendor) {
-        // Auto mode with detected vendor
-        vendorStatusBarItem.text = `$(server) ${currentVendor.name}`;
-        tooltip.appendMarkdown(`**Vendor:** ${currentVendor.name}\n\n`);
-        tooltip.appendMarkdown('$(info) *Auto-detected from configuration*\n\n');
-      } else {
-        // Auto mode, no detection yet
-        vendorStatusBarItem.text = '$(server) Auto';
-        tooltip.appendMarkdown('**Vendor:** Auto-detect\n\n');
-        tooltip.appendMarkdown(
-          '$(info) *Open a config file to detect vendor*\n\n'
-        );
-      }
-    } else {
-      // Global manual vendor selection
-      const vendorName = currentVendor?.name ?? vendorSetting;
-      vendorStatusBarItem.text = `$(server) ${vendorName}`;
-      tooltip.appendMarkdown(`**Vendor:** ${vendorName}\n\n`);
-      tooltip.appendMarkdown('$(gear) *Globally configured*\n\n');
-    }
+    vendorStatusBarItem.text = '$(server) Vendor: Auto';
+    tooltip.appendMarkdown(document
+      ? '**Vendor:** Auto-detect\n\nRun Scan Configuration to identify the vendor from this file.\n\n'
+      : '**Vendor:** Auto-detect\n\nOpen a configuration file to detect its vendor.\n\n');
   }
 
+  const chooseLink = document
+    ? `command:sentriflow.selectVendor?${encodeURIComponent(JSON.stringify([document.uri]))}`
+    : 'command:sentriflow.selectVendor';
   tooltip.appendMarkdown('---\n\n');
-  tooltip.appendMarkdown('[$(server) Change Vendor](command:sentriflow.selectVendor) · ');
+  tooltip.appendMarkdown(`[Select Vendor for This File](<${chooseLink}>) · `);
   tooltip.appendMarkdown('[Explain Vendor Detection](command:sentriflow.explainVendorDetection)');
 
   vendorStatusBarItem.tooltip = tooltip;
+}
+
+function selectVendorCommand(document: vscode.TextDocument): vscode.Command {
+  return {
+    command: 'sentriflow.selectVendor',
+    title: 'SentriFlow: Select Vendor for This File',
+    arguments: [document.uri],
+  };
 }
 
 // ============================================================================

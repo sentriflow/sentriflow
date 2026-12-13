@@ -6,14 +6,14 @@
  */
 
 import * as vscode from 'vscode';
-import { detectVendorWithConfidence, getVendor, isValidVendor } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { scheduleScan, rescanActiveEditor } from '../services/scanner';
 import { DEBOUNCE_MS } from '../utils/helpers';
 import { updateStatusForDiagnostics, updateVendorStatusBar } from '../ui/statusBar';
 import { unknownFilterWarning } from '../frameworks/frameworkText';
-import { clearVendorUndetected } from '../services/vendorDetection';
-import { rememberEditor } from '../services/recentEditor';
+import { defaultVendorSetting } from '../services/documentVendor';
+import { resolveExplicitVendor, clearVendorUndetected } from '../services/vendorDetection';
+import { documentForCommand, rememberEditor } from '../services/recentEditor';
 
 // ============================================================================
 // Logging Helpers
@@ -93,40 +93,19 @@ export function onActiveEditorChange(
   // Update IP Addresses TreeView
   state.ipAddressesTreeProvider?.updateFromDocument(editor?.document);
 
-  if (editor) {
-    const uri = editor.document.uri.toString();
-
-    // 1. Check for per-document override FIRST
-    const override = state.documentVendorOverrides.get(uri);
-    if (override && isValidVendor(override)) {
-      state.currentVendor = getVendor(override);
-    } else {
-      // 2. Check parser cache
-      const cachedVendor = state.incrementalParser.getCachedVendor(uri);
-      if (cachedVendor) {
-        state.currentVendor = cachedVendor;
-      } else {
-        // 3. Auto-detect for new files (if global setting is 'auto')
-        const config = vscode.workspace.getConfiguration('sentriflow');
-        const vendorSetting = config.get<string>('defaultVendor', 'auto');
-        if (vendorSetting === 'auto') {
-          const text = editor.document.getText();
-          if (text.length > 0) {
-            state.currentVendor = detectVendorWithConfidence(text).vendor;
-          }
-        } else if (isValidVendor(vendorSetting)) {
-          state.currentVendor = getVendor(vendorSetting);
-        }
-      }
-    }
-
-    // Update vendor status bar immediately
-    updateVendorStatusBar();
-
-    // Update status bar for current document
-    const collection = state.diagnosticCollection;
-    updateStatusForDiagnostics(collection.has(editor.document.uri) ? collection.get(editor.document.uri) : undefined);
+  const document = editor && editor.document.uri.scheme !== 'output' ? editor.document : documentForCommand();
+  const collection = state.diagnosticCollection;
+  if (!document) {
+    state.currentVendor = null;
+    updateStatusForDiagnostics(undefined);
+    return;
   }
+
+  const uri = document.uri.toString();
+  const setting = defaultVendorSetting(document.uri);
+  const explicit = resolveExplicitVendor(state.documentVendorOverrides.get(uri), setting);
+  state.currentVendor = explicit?.option ?? state.incrementalParser.getCachedVendor(uri) ?? null;
+  updateStatusForDiagnostics(collection.has(document.uri) ? collection.get(document.uri) : undefined);
 }
 
 // ============================================================================
@@ -146,18 +125,13 @@ export function onConfigurationChange(
     log('Vendor configuration changed');
     // Clear all caches to force re-detection with new settings
     state.incrementalParser.clearAll();
+    updateVendorStatusBar();
     // Re-scan active editor
     rescanActiveEditor();
   }
 
   if (event.affectsConfiguration('sentriflow.showVendorInStatusBar')) {
-    // Update status bar display
-    if (vscode.window.activeTextEditor) {
-      const diagnostics = state.diagnosticCollection.get(
-        vscode.window.activeTextEditor.document.uri
-      );
-      if (diagnostics) updateStatusForDiagnostics(diagnostics);
-    }
+    updateVendorStatusBar();
   }
 
   if (

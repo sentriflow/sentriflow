@@ -206,6 +206,10 @@ class MarkdownString {
   constructor(value = '') {
     this.value = value;
   }
+  appendText(text: string): MarkdownString {
+    this.value += text;
+    return this;
+  }
   appendMarkdown(text: string): MarkdownString {
     this.value += text;
     return this;

@@ -7,7 +7,7 @@
 
 import * as vscode from 'vscode';
 import * as path from 'path';
-import { getAvailableVendorInfo, getVendor, detectVendorWithConfidence } from '@sentriflow/core';
+import { getAvailableVendorInfo } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { RuleTreeItem } from '../providers/RulesTreeProvider';
 import { getState } from '../state/context';
@@ -30,7 +30,7 @@ import { scheduleScan } from '../services/scanner';
 import { documentForCommand, isUri } from '../services/recentEditor';
 import { scanAndAnnounce } from './scanning';
 import { NO_EDITOR_TEXT } from '../services/scanFeedback';
-import { updateVendorStatusBar } from '../ui/statusBar';
+import { documentVendorSelection } from '../services/documentVendor';
 import { saveDocumentVendorOverrides } from '../extension';
 import { formatSelectors, getUniqueCategoriesFromRules } from '../utils/helpers';
 import { DEFAULT_PACK_NAME } from './packs';
@@ -634,7 +634,7 @@ export async function cmdFilterByCategory(): Promise<void> {
  */
 export async function cmdSelectVendor(target?: unknown): Promise<void> {
   const document = documentForCommand(target);
-  if (!document) {
+  if (!document || document.isClosed) {
     if (isUri(target)) {
       // A notification or quick fix named a file that has been closed since:
       // say so rather than act on another file
@@ -648,8 +648,15 @@ export async function cmdSelectVendor(target?: unknown): Promise<void> {
   const state = getState();
   const uri = document.uri.toString();
 
-  // Get current override for this document (if any)
-  const currentOverride = state.documentVendorOverrides.get(uri);
+  const { override, configured, defaultOrigin, vendor, origin, reason } = documentVendorSelection(document);
+  const fileOverride = origin === 'file override' ? vendor?.id : undefined;
+  const inheritIsCurrent = !override || (!fileOverride && !configured);
+  const defaultLabel = configured ? 'Use Default Vendor' : 'Auto-detect';
+  const defaultDescription = configured
+    ? `${configured.name} (${defaultOrigin})`
+    : inheritIsCurrent && vendor
+      ? `${vendor.name} (detected)`
+      : inheritIsCurrent && reason ? 'Could not identify the vendor' : '';
 
   interface VendorPickItem extends vscode.QuickPickItem {
     vendorId: string;
@@ -657,19 +664,20 @@ export async function cmdSelectVendor(target?: unknown): Promise<void> {
 
   const items: VendorPickItem[] = [
     {
-      label: !currentOverride ? '$(check) $(search) Auto-detect' : '$(search) Auto-detect',
-      description: 'Automatically detect vendor from configuration content',
+      label: inheritIsCurrent ? `$(check) ${defaultLabel}` : defaultLabel,
+      description: inheritIsCurrent ? ['Current', defaultDescription].filter(Boolean).join(' · ') : defaultDescription,
+      detail: configured
+        ? 'Use the default vendor setting for this file.'
+        : 'Detect the vendor from the configuration content.',
       vendorId: 'auto',
     },
   ];
 
-  // Add all available vendors
-  const vendors = getAvailableVendorInfo();
-  for (const vendor of vendors) {
-    const isSelected = currentOverride === vendor.id;
+  for (const vendor of getAvailableVendorInfo()) {
+    const isSelected = fileOverride === vendor.id;
     items.push({
       label: isSelected ? `$(check) ${vendor.name}` : vendor.name,
-      description: vendor.id,
+      description: isSelected ? `Current file override · ${vendor.id}` : vendor.id,
       vendorId: vendor.id,
     });
   }
@@ -678,38 +686,27 @@ export async function cmdSelectVendor(target?: unknown): Promise<void> {
   const fileName = path.basename(document.fileName);
   const selected = await vscode.window.showQuickPick(items, {
     placeHolder: `Select vendor for ${fileName}`,
-    title: 'SentriFlow: Select Vendor for This File',
+    title: `SentriFlow: Select Vendor for ${fileName}`,
+    matchOnDescription: true,
   });
 
-  if (selected) {
-    if (selected.vendorId === 'auto') {
-      // Remove override - use auto-detect
-      state.documentVendorOverrides.delete(uri);
-      log(`Vendor override removed for ${fileName} - using auto-detect`);
-    } else {
-      // Set per-document override
-      state.documentVendorOverrides.set(uri, selected.vendorId);
-      log(`Vendor override set for ${fileName}: ${selected.vendorId}`);
-    }
-
-    // Persist to workspace state
-    await saveDocumentVendorOverrides();
-
-    // Clear parser cache for this document to force re-parse with new vendor
-    state.incrementalParser.invalidate(uri);
-
-    // Update current vendor immediately for status bar
-    if (selected.vendorId === 'auto') {
-      const text = document.getText();
-      state.currentVendor = detectVendorWithConfidence(text).vendor;
-    } else {
-      state.currentVendor = getVendor(selected.vendorId);
-    }
-
-    // Update status bar immediately
-    updateVendorStatusBar();
-
-    // Re-scan document with forced re-parse, and say what it found
-    await scanAndAnnounce(document);
+  if (!selected) return;
+  if (document.isClosed) {
+    void vscode.window.showWarningMessage(`SentriFlow: ${fileName} is no longer open.`);
+    return;
   }
+
+  if (selected.vendorId === 'auto') {
+    state.documentVendorOverrides.delete(uri);
+    log(`Vendor override removed for ${fileName}`);
+  } else {
+    state.documentVendorOverrides.set(uri, selected.vendorId);
+    log(`Vendor override set for ${fileName}: ${selected.vendorId}`);
+  }
+
+  await saveDocumentVendorOverrides();
+
+  // Only the scan of the represented document can change the active status.
+  state.incrementalParser.invalidate(uri);
+  await scanAndAnnounce(document);
 }
