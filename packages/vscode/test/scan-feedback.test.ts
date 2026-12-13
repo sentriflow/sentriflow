@@ -1063,3 +1063,61 @@ describe('the Settings view', () => {
     expect(sent().settings.revealResultsOnScan).toBe(false);
   });
 });
+
+describe('Compare Configuration with Baseline', () => {
+  const window = fake.window as typeof fake.window & { showOpenDialog?: unknown };
+  const workspace = fake.workspace as typeof fake.workspace & { fs?: unknown };
+
+  it('shows newly introduced findings while preserving editor diagnostics', async () => {
+    const { cmdCompareConfiguration } = await import('../src/commands/compareConfiguration');
+    const attachment = 'version 15.2\nhostname example\ninterface GigabitEthernet0/0\n ip access-group EDGE-IN in\n!\n';
+    const baseline = attachment + 'ip access-list extended EDGE-IN\n permit ip 192.0.2.0 0.0.0.255 any\n!\n';
+    const doc = makeDoc('edge-compare.cfg', attachment);
+    open(doc);
+    const marker = { source: 'SentriFlow', message: 'Existing diagnostic' };
+    diagnostics.set(doc.uri.toString(), [marker]);
+    const originalWindow = window.showOpenDialog;
+    const originalFs = workspace.fs;
+    Object.assign(fake.window, { showOpenDialog: async () => [{ scheme: 'file', fsPath: '/work/baseline.cfg' }] });
+    Object.assign(fake.workspace, {
+      fs: {
+        stat: async () => ({ type: fake.FileType.File, size: baseline.length }),
+        readFile: async () => new TextEncoder().encode(baseline),
+      },
+    });
+    try {
+      await cmdCompareConfiguration();
+      expect(outputLines.join('\n')).toMatch(/Introduced[\s\S]*CISCO-REF-001/);
+      expect(logShown).toEqual([true]);
+      expect(diagnostics.get(doc.uri.toString())).toEqual([marker]);
+    } finally {
+      Object.assign(fake.window, { showOpenDialog: originalWindow });
+      Object.assign(fake.workspace, { fs: originalFs });
+    }
+  });
+
+  it('stops when the baseline has an unsupported format', async () => {
+    const { cmdCompareConfiguration } = await import('../src/commands/compareConfiguration');
+    const doc = makeDoc('nv-compare.cfg', 'nv set system hostname candidate\n');
+    open(doc);
+    getState().documentVendorOverrides.set(doc.uri.toString(), 'cumulus-linux');
+    const originalWindow = window.showOpenDialog;
+    const originalFs = workspace.fs;
+    Object.assign(fake.window, { showOpenDialog: async () => [{ scheme: 'file', fsPath: '/work/startup.yaml' }] });
+    Object.assign(fake.workspace, {
+      fs: {
+        stat: async () => ({ type: fake.FileType.File, size: 70 }),
+        readFile: async () => new TextEncoder().encode('- set:\n    system:\n      hostname: example\n'),
+      },
+    });
+    try {
+      await cmdCompareConfiguration();
+      expect(messages[0]?.text).toContain('nv config show -o commands');
+      expect(outputLines).toEqual([]);
+    } finally {
+      getState().documentVendorOverrides.delete(doc.uri.toString());
+      Object.assign(fake.window, { showOpenDialog: originalWindow });
+      Object.assign(fake.workspace, { fs: originalFs });
+    }
+  });
+});
