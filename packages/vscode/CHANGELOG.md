@@ -7,12 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0]
+
 ### Added
 
+- Open an editable Cisco IOS sample from the Getting Started walkthrough and follow a finding from detection through remediation.
+- Open the official rule guidance from Quick Fix and read remediation first in the hover.
 - Show a partial-scan warning when Junos configuration group evaluation is incomplete, including scans with zero findings.
 
 ### Fixed
 
+- Keep whole-file findings visible when checking a selection and identify selection findings separately.
+- Explain unsupported configuration formats, including how to export Cumulus NVUE as commands.
+- Include `running-config` and `startup-config` in recursive Explorer scans and accept explicitly selected files with other names.
 - Show and run `NET-IP-001` on AOS-CX, AOS-Switch and Aruba WLC.
 
 ## [0.12.0] - 2026-12-11
