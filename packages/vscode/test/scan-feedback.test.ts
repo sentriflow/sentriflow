@@ -1068,11 +1068,12 @@ describe('Compare Configuration with Baseline', () => {
   const window = fake.window as typeof fake.window & { showOpenDialog?: unknown };
   const workspace = fake.workspace as typeof fake.workspace & { fs?: unknown };
 
-  it('shows newly introduced findings while preserving editor diagnostics', async () => {
+  it('distinguishes findings across the same IOS interface pair as CLI comparison and preserves diagnostics', async () => {
     const { cmdCompareConfiguration } = await import('../src/commands/compareConfiguration');
-    const attachment = 'version 15.2\nhostname example\ninterface GigabitEthernet0/0\n ip access-group EDGE-IN in\n!\n';
-    const baseline = attachment + 'ip access-list extended EDGE-IN\n permit ip 192.0.2.0 0.0.0.255 any\n!\n';
-    const doc = makeDoc('edge-compare.cfg', attachment);
+    const ios = (interfaces: number[]) => 'version 15.2\nhostname example\n!\n' + interfaces.map((port) =>
+      `interface GigabitEthernet0/${port}\n ip access-group MISSING in\n!\n`).join('');
+    const baseline = ios([1, 2]);
+    const doc = makeDoc('edge-compare.cfg', '\n! inserted layout\n' + ios([1, 3]));
     open(doc);
     const marker = { source: 'SentriFlow', message: 'Existing diagnostic' };
     diagnostics.set(doc.uri.toString(), [marker]);
@@ -1087,10 +1088,39 @@ describe('Compare Configuration with Baseline', () => {
     });
     try {
       await cmdCompareConfiguration();
-      expect(outputLines.join('\n')).toMatch(/Introduced[\s\S]*CISCO-REF-001/);
+      const report = outputLines.join('\n');
+      const [introduced, resolved] = report.split(/\nResolved since baseline[^\n]*\n|\nBaseline findings requiring manual comparison/);
+      expect(introduced).toMatch(/Introduced in current configuration[\s\S]*line 10 \[CISCO-REF-001\]/);
+      expect(resolved).toMatch(/line 8 \[CISCO-REF-001\]/);
+      expect(report.match(/\[CISCO-REF-001\]/g)).toHaveLength(2);
       expect(logShown).toEqual([true]);
       expect(diagnostics.get(doc.uri.toString())).toEqual([marker]);
     } finally {
+      Object.assign(fake.window, { showOpenDialog: originalWindow });
+      Object.assign(fake.workspace, { fs: originalFs });
+    }
+  });
+
+  it('stops when a nonblank baseline contains only comments', async () => {
+    const { cmdCompareConfiguration } = await import('../src/commands/compareConfiguration');
+    const doc = makeDoc('edge-compare.cfg', 'version 15.2\nhostname example\n');
+    open(doc);
+    getState().documentVendorOverrides.set(doc.uri.toString(), 'cisco-ios');
+    const originalWindow = window.showOpenDialog;
+    const originalFs = workspace.fs;
+    Object.assign(fake.window, { showOpenDialog: async () => [{ scheme: 'file', fsPath: '/work/baseline.cfg' }] });
+    Object.assign(fake.workspace, {
+      fs: {
+        stat: async () => ({ type: fake.FileType.File, size: 16 }),
+        readFile: async () => new TextEncoder().encode('! comments only\n'),
+      },
+    });
+    try {
+      await cmdCompareConfiguration();
+      expect(messages[0]?.text).toContain('Baseline contains no parsed configuration statements');
+      expect(outputLines).toEqual([]);
+    } finally {
+      getState().documentVendorOverrides.delete(doc.uri.toString());
       Object.assign(fake.window, { showOpenDialog: originalWindow });
       Object.assign(fake.workspace, { fs: originalFs });
     }

@@ -1,16 +1,12 @@
 import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import { compareFindings, detectVendorWithConfidence, scan, scopeFindings } from '@sentriflow/core';
-import type { ParseWarning, RuleResult } from '@sentriflow/core';
+import type { RuleResult } from '@sentriflow/core';
 import { editorForCommand } from '../services/recentEditor';
 import { ruleSource } from '../services/ruleManager';
 import { resolveExplicitVendor } from '../services/vendorDetection';
 import { getState } from '../state/context';
 import { MAX_FILE_SIZE } from '../utils/helpers';
-
-function incompleteReason(warnings: readonly ParseWarning[]): string | undefined {
-  return warnings.find(({ code }) => code !== 'XML_DTD_IGNORED')?.message;
-}
 
 function findingLines(label: string, findings: readonly (RuleResult | undefined)[]): string[] {
   return [
@@ -70,11 +66,18 @@ export async function cmdCompareConfiguration(): Promise<void> {
     const options = { vendor, rules: ruleSource(), suppressions: state.suppressionManager.scanOptions(candidate.uri) };
     const before = scan(baselineText, options);
     const after = scan(candidateText, options);
-    const beforeReason = incompleteReason(before.warnings);
-    const afterReason = incompleteReason(after.warnings);
+    const beforeReason = before.warnings[0]?.message;
+    const afterReason = after.warnings[0]?.message;
     if (beforeReason || afterReason || !before.document || !after.document) {
       const reason = beforeReason ? `Baseline: ${beforeReason}` : afterReason ? `Current configuration: ${afterReason}` : '';
       void vscode.window.showWarningMessage(`SentriFlow: Comparison requires two complete scans.${reason ? ' ' + reason : ''}`);
+      return;
+    }
+
+    const baselineHasStatements = before.document.firstStatement();
+    if (!baselineHasStatements || !after.document.firstStatement()) {
+      const input = baselineHasStatements ? 'Current configuration' : 'Baseline';
+      void vscode.window.showWarningMessage(`SentriFlow: ${input} contains no parsed configuration statements.`);
       return;
     }
 
