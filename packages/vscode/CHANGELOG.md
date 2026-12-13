@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Open an editable Cisco IOS sample from the Getting Started walkthrough and follow a finding from detection through remediation.
 - Open the official rule guidance from Quick Fix and read remediation first in the hover.
+- Find the sanitised-configuration contribution guide under About in SentriFlow Settings.
 - Show a partial-scan warning when Junos configuration group evaluation is incomplete, including scans with zero findings.
 
 ### Fixed

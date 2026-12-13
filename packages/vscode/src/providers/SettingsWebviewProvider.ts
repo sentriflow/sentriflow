@@ -550,6 +550,7 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
 
   <h3>About</h3>
   ${aboutRowsHtml}
+  <p>Have a device configuration to contribute? Sanitise the configuration locally and review the copy for sensitive or identifying details. GitHub issues are public, so share only configurations you have permission to publish.</p>
   <div class="about-buttons">
     ${aboutButtonsHtml}
     <button class="about-button" id="aboutGetStarted">Get Started</button>

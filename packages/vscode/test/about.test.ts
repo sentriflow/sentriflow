@@ -69,11 +69,12 @@ describe('About', () => {
     const site = readFileSync(join(REPO_ROOT, 'packages', 'site', 'src', 'lib', 'site.ts'), 'utf8');
     expect(site).toContain(`export const SUPPORT_EMAIL = '${SUPPORT_EMAIL}';`);
     expect(ABOUT_LINKS.email).toBe(`mailto:${SUPPORT_EMAIL}`);
+    expect(ABOUT_LINKS.shareConfig).toBe('https://www.sentriflow.com.au/community/share-config/');
     for (const url of Object.values(ABOUT_LINKS)) expect(url).toMatch(/^(https:\/\/|mailto:)/);
   });
 
   test('isAboutLinkId accepts only the fixed ids', () => {
-    for (const id of ['website', 'docs', 'github', 'email']) expect(isAboutLinkId(id)).toBe(true);
+    for (const id of ['website', 'docs', 'github', 'email', 'shareConfig']) expect(isAboutLinkId(id)).toBe(true);
     for (const value of ['https://evil.example', undefined, null, 1, '__proto__', 'toString', 'constructor', 'hasOwnProperty', '', 'Website', ABOUT_LINKS.website]) {
       expect({ value, ok: isAboutLinkId(value) }).toEqual({ value, ok: false });
     }
@@ -85,6 +86,7 @@ describe('About', () => {
       ['docs', 'Documentation'],
       ['github', 'GitHub'],
       ['email', 'Email'],
+      ['shareConfig', 'Share a sanitised config'],
     ]);
   });
 
@@ -206,12 +208,15 @@ describe('About section in the Settings view', () => {
       ['Contact', 'support@sentriflow.com.au'],
     ]);
     expect(builtInRuleIds.size).toBeGreaterThan(500);
+    expect(about).toContain('Sanitise the configuration locally');
+    expect(about).toContain('GitHub issues are public');
     const buttons = Array.from(about.matchAll(/<button ([^>]*)>([^<]*)<\/button>/g), (m) => [m[1], m[2]]);
     expect(buttons).toEqual([
       ['class="about-button" data-link="website" title="https://www.sentriflow.com.au"', 'Website'],
       ['class="about-button" data-link="docs" title="https://docs.sentriflow.com.au"', 'Documentation'],
       ['class="about-button" data-link="github" title="https://github.com/sentriflow/sentriflow"', 'GitHub'],
       ['class="about-button" data-link="email" title="support@sentriflow.com.au"', 'Email'],
+      ['class="about-button" data-link="shareConfig" title="https://www.sentriflow.com.au/community/share-config/"', 'Share a sanitised config'],
       ['class="about-button" id="aboutGetStarted"', 'Get Started'],
     ]);
   });
@@ -236,7 +241,7 @@ describe('About section in the Settings view', () => {
   test('openLink opens the fixed link for a known id, and nothing else', async () => {
     resetFake();
     const { send } = settingsView();
-    for (const id of ['website', 'docs', 'github', 'email'] as const) {
+    for (const id of ['website', 'docs', 'github', 'email', 'shareConfig'] as const) {
       openedExternal.length = 0;
       await send({ command: 'openLink', id });
       expect(openedExternal).toEqual([ABOUT_LINKS[id]]);
