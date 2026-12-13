@@ -81,6 +81,17 @@ describe('--compare', () => {
     }
   });
 
+  test('an explicitly selected comment-only input cannot resolve baseline findings', () => {
+    const candidate = fixture('comment-only.cfg', '! export comment\n');
+    const result = run('--compare', baseline, candidate, '-v', 'cisco-ios', '--fail-on', 'never');
+    expect(result.code).toBe(2);
+    const report = JSON.parse(result.stdout);
+    expect(report.baseline.status).toBe('complete');
+    expect(report.candidate.status).toBe('not-analyzed');
+    expect(report.candidate.reason).toContain('configuration statements');
+    expect(report.delta).toBeNull();
+  });
+
   test('an unreadable input is reported separately from the valid input', () => {
     const runResult = run('--compare', 'missing.cfg', candidate);
     expect(runResult.code).toBe(2);

@@ -3,7 +3,6 @@ import { MAX_CONFIG_SIZE, RuleSet, compareFindings, getVendor, scopeFindings } f
 import type { ConfigDocument, IRule, RuleResult, VendorSchema } from '@sentriflow/core';
 import type { CliSuppressor } from './suppressions';
 import { detectVendorForFile, scanText } from './scanFile';
-import { unsupportedFormatInfo } from './parseWarnings';
 import { validateInputFilePath } from './security/pathValidator';
 
 interface ComparisonOptions {
@@ -86,9 +85,8 @@ function scanInput(
   const { file, path, text, vendor } = input;
   try {
     const scan = scanText(text, vendor, rules, suppressor, path, undefined, policyPath);
-    const unsupported = unsupportedFormatInfo(scan.warnings);
-    if (unsupported) {
-      return { status: unavailable(file, unsupported.skipped.reason, vendor.id), results: [], document: null };
+    if (scan.skippedScan) {
+      return { status: unavailable(file, scan.skippedScan.skipped.reason, vendor.id), results: [], document: null };
     }
     if (scan.warnings.length > 0) {
       return {
@@ -97,8 +95,8 @@ function scanInput(
         document: null,
       };
     }
-    if (!scan.document?.firstStatement()) {
-      return { status: unavailable(file, 'The file contains no parsed configuration statements.', vendor.id), results: [], document: null };
+    if (!scan.document) {
+      return { status: unavailable(file, 'The file produced no configuration document.', vendor.id), results: [], document: null };
     }
     return { status: { file, vendor: vendor.id, status: 'complete' }, results: scan.results, document: scan.document };
   } catch {
