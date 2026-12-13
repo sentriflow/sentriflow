@@ -1,5 +1,6 @@
 declare const __VERSION__: string;
 declare const __CORE_VERSION__: string;
+declare const __RULES_VERSION__: string;
 
 import { Command } from 'commander';
 import {
@@ -21,6 +22,7 @@ import { statSync } from 'fs';
 import { basename } from 'path';
 import { isMainThread, parentPort, workerData } from 'worker_threads';
 import { buildSarif, buildMultiFileSarif, maskedLinesOf } from './src/sarif';
+import { scanProvenance, withHumanProvenance } from './src/provenance';
 import { formatHuman, formatMultiFileHuman } from './src/human';
 import { formatParseWarnings, partialScanInfo, unsupportedFormatInfo } from './src/parseWarnings';
 import {
@@ -41,6 +43,7 @@ import {
   parseListFormat,
   shouldFail,
   CORE_PACKAGE_JSON,
+  RULES_PACKAGE_JSON,
   OUTPUT_FORMATS,
   LIST_FORMATS,
 } from './src/cliOptions';
@@ -220,6 +223,10 @@ const coreVersion = resolveVersion(
   typeof __CORE_VERSION__ !== 'undefined' ? __CORE_VERSION__ : undefined,
   CORE_PACKAGE_JSON
 );
+const bundledRulesVersion = resolveVersion(
+  typeof __RULES_VERSION__ !== 'undefined' ? __RULES_VERSION__ : undefined,
+  RULES_PACKAGE_JSON
+);
 
 /** Pack loaders registered by plugins (filled in before the command line is parsed). */
 let pluginPackLoaders: PackLoaderPlugin[] = [];
@@ -234,6 +241,7 @@ program
   .configureOutput({ outputError: (str, write) => write(withVendorHint(str)) })
   .argument('[files...]', 'Path(s) to configuration file(s) (supports multiple files)')
   .option('--ast', 'Output the AST instead of rule results')
+  .option('--provenance', 'Include scan versions, selected rules and policy in reports')
   .option(
     '-f, --format <format>',
     `Output format (${OUTPUT_FORMATS.join(', ')})`,
@@ -629,19 +637,58 @@ program
         };
       };
 
+      const provenanceFor = (selected: readonly IRule[]) => options.provenance ? scanProvenance({
+        cliVersion,
+        coreVersion,
+        bundledRulesVersion,
+        vendor: options.vendor,
+        failOn: options.failOn,
+        configMode: options.config === false ? 'disabled' : options.config ? 'explicit' : 'discovered',
+      }, selected) : undefined;
+
+      const reportUndetectedScan = async (file: string, reason: string): Promise<never> => {
+        const provenance = provenanceFor([]);
+        if (!options.ast) {
+          if (options.format === 'sarif') {
+            await stdout().writeJson(buildMultiFileSarif(
+              [{ filePath: file, results: [], skipped: { reason } }],
+              [],
+              { relativePaths: options.relativePaths, baseDir: workingDir, provenance }
+            ));
+          } else if (options.format === 'human') {
+            if (provenance) {
+              await stdout().writeLine(withHumanProvenance(formatHuman([], file, { skipReason: reason }), provenance));
+            }
+          } else {
+            await stdout().writeJson({
+              file,
+              vendor: null,
+              skipped: true,
+              skipReason: reason,
+              ...(provenance && { provenance }),
+              results: [],
+            });
+          }
+        }
+        return exitAfterOutput(2);
+      };
+
       const reportUnsupportedScan = async (
         file: string,
         vendor: VendorSchema,
-        outcome: NonNullable<ReturnType<typeof unsupportedFormatInfo>>
+        outcome: NonNullable<ReturnType<typeof unsupportedFormatInfo>>,
+        selected: readonly IRule[]
       ): Promise<never> => {
+        const provenance = provenanceFor(selected);
         if (options.format === 'sarif') {
           await stdout().writeJson(buildSarif([], file, [], {
             relativePaths: options.relativePaths,
             baseDir: workingDir,
             warnings: outcome.warnings,
+            provenance,
           }));
         } else if (options.format === 'human') {
-          await stdout().writeLine(formatHuman([], file, { skipReason: outcome.skipped.reason }));
+          await stdout().writeLine(withHumanProvenance(formatHuman([], file, { skipReason: outcome.skipped.reason }), provenance));
         } else {
           await stdout().writeJson({
             file,
@@ -649,6 +696,7 @@ program
             skipped: true,
             skipReason: outcome.skipped.reason,
             warnings: outcome.warnings,
+            ...(provenance && { provenance }),
             results: [],
           });
         }
@@ -871,6 +919,7 @@ program
         const allFileResults = totals.fileResults;
         const partial = allFileResults.some((fr) => fr.partial);
         const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
+        const provenance = provenanceFor(rules);
         const totalFailures = totals.failures;
         const totalPassed = totals.passed;
         const totalSuppressed = totals.suppressed;
@@ -881,6 +930,7 @@ program
             relativePaths: options.relativePaths,
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
+            provenance,
           };
           await stdout().writeJson(buildMultiFileSarif(allFileResults, rules, sarifOptions));
         } else if (options.format === 'human') {
@@ -891,10 +941,11 @@ program
             results: fr.results,
             ...(fr.skipped && { skipReason: fr.skipped.reason }),
           }));
-          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }));
+          await stdout().writeLine(withHumanProvenance(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }), provenance));
         } else {
           // Combined JSON output with summary (default)
           const output = {
+            ...(provenance && { provenance }),
             summary: {
               filesScanned: allFileResults.length - filesSkipped,
               ...(filesSkipped > 0 && { filesSkipped }),
@@ -977,28 +1028,7 @@ program
         let vendor: VendorSchema;
         if (options.vendor === 'auto') {
           const detected = autoDetectVendor(content, '<stdin>', !!options.quiet, !!options.explainVendor);
-          if (!detected.vendor) {
-            if (!options.ast) {
-              if (options.format === 'sarif') {
-                await stdout().writeJson(
-                  buildMultiFileSarif(
-                    [{ filePath: '<stdin>', results: [], skipped: { reason: detected.reason } }],
-                    [],
-                    { relativePaths: options.relativePaths, baseDir: process.cwd() }
-                  )
-                );
-              } else if (options.format !== 'human') {
-                await stdout().writeJson({
-                  file: '<stdin>',
-                  vendor: null,
-                  skipped: true,
-                  skipReason: detected.reason,
-                  results: [],
-                });
-              }
-            }
-            return exitAfterOutput(2);
-          }
+          if (!detected.vendor) return reportUndetectedScan('<stdin>', detected.reason);
           vendor = detected.vendor;
           if (!options.quiet && !options.ast) {
             console.error(`Detected vendor: ${vendor.name} (${vendor.id})`);
@@ -1051,8 +1081,9 @@ program
           suppressor
         );
         const unsupported = unsupportedFormatInfo(warnings);
-        if (unsupported) return reportUnsupportedScan('<stdin>', vendor, unsupported);
+        if (unsupported) return reportUnsupportedScan('<stdin>', vendor, unsupported, stdinRules);
         const partial = partialScanInfo(warnings);
+        const provenance = provenanceFor(stdinRules);
         let results = stdinKept;
 
         if (options.quiet) {
@@ -1096,18 +1127,20 @@ program
             maskedLines: maskedLinesOf(stdinDocument, results, stdinSuppressed, !!options.includePassed),
             suppressed: stdinSuppressed,
             warnings: partial?.warnings,
+            provenance,
           };
           await stdout().writeJson(buildSarif(results, '<stdin>', stdinRules, sarifOptions, stdinIpSummary));
         } else if (options.format === 'human') {
           // Human-readable output with TTY color detection
           const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
-          await stdout().writeLine(formatHuman(results, '<stdin>', { color: isColorEnabled, partial: !!partial }));
+          await stdout().writeLine(withHumanProvenance(formatHuman(results, '<stdin>', { color: isColorEnabled, partial: !!partial }), provenance));
         } else {
           // JSON output (default)
           const output = {
             file: '<stdin>',
             vendor: { id: vendor.id, name: vendor.name },
             ...partial,
+            ...(provenance && { provenance }),
             results: enrichResultsWithRuleMetadata(results, stdinRules),
             suppressed: suppressedToJson(stdinSuppressed, (r) =>
               enrichResultsWithRuleMetadata(r, stdinRules)
@@ -1131,6 +1164,7 @@ program
         const allFileResults = totals.fileResults;
         const partial = allFileResults.some((fr) => fr.partial);
         const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
+        const provenance = provenanceFor(rules);
         const totalFailures = totals.failures;
         const totalPassed = totals.passed;
         const totalSuppressed = totals.suppressed;
@@ -1141,6 +1175,7 @@ program
             relativePaths: options.relativePaths,
             baseDir: process.cwd(),
             includePassed: !!options.includePassed,
+            provenance,
           };
           await stdout().writeJson(buildMultiFileSarif(allFileResults, rules, sarifOptions));
         } else if (options.format === 'human') {
@@ -1151,10 +1186,11 @@ program
             results: fr.results,
             ...(fr.skipped && { skipReason: fr.skipped.reason }),
           }));
-          await stdout().writeLine(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }));
+          await stdout().writeLine(withHumanProvenance(formatMultiFileHuman(humanFiles, { color: isColorEnabled, partial }), provenance));
         } else {
           // JSON output (default)
           const output = {
+            ...(provenance && { provenance }),
             summary: {
               filesScanned: allFileResults.length - filesSkipped,
               ...(filesSkipped > 0 && { filesSkipped }),
@@ -1228,28 +1264,7 @@ program
       let vendor: VendorSchema;
       if (options.vendor === 'auto') {
         const detected = autoDetectVendor(content, file, !!options.quiet, !!options.explainVendor);
-        if (!detected.vendor) {
-          if (!options.ast) {
-            if (options.format === 'sarif') {
-              await stdout().writeJson(
-                buildMultiFileSarif(
-                  [{ filePath, results: [], skipped: { reason: detected.reason } }],
-                  [],
-                  { relativePaths: options.relativePaths, baseDir: process.cwd() }
-                )
-              );
-            } else if (options.format !== 'human') {
-              await stdout().writeJson({
-                file: filePath,
-                vendor: null,
-                skipped: true,
-                skipReason: detected.reason,
-                results: [],
-              });
-            }
-          }
-          return exitAfterOutput(2);
-        }
+        if (!detected.vendor) return reportUndetectedScan(filePath, detected.reason);
         vendor = detected.vendor;
         // Show detected vendor in non-quiet mode
         if (!options.quiet && !options.ast) {
@@ -1310,8 +1325,9 @@ program
         filePath
       );
       const unsupported = unsupportedFormatInfo(warnings);
-      if (unsupported) return reportUnsupportedScan(filePath, vendor, unsupported);
+      if (unsupported) return reportUnsupportedScan(filePath, vendor, unsupported, singleFileRules);
       const partial = partialScanInfo(warnings);
+      const provenance = provenanceFor(singleFileRules);
       let results = kept;
 
       // Filter to failures only if quiet mode
@@ -1347,6 +1363,7 @@ program
           maskedLines: maskedLinesOf(document, results, suppressed, !!options.includePassed),
           warnings: partial?.warnings,
           suppressed,
+          provenance,
         };
         await stdout().writeJson(
           buildSarif(results, filePath, singleFileRules, sarifOptions, ipSummary)
@@ -1354,7 +1371,7 @@ program
       } else if (options.format === 'human') {
         // Human-readable output with TTY color detection
         const isColorEnabled = process.stdout.isTTY && !process.env.NO_COLOR;
-        await stdout().writeLine(formatHuman(results, filePath, { color: isColorEnabled, partial: !!partial }));
+        await stdout().writeLine(withHumanProvenance(formatHuman(results, filePath, { color: isColorEnabled, partial: !!partial }), provenance));
       } else {
         // Include vendor info and IP summary in JSON output (default)
         const output = {
@@ -1363,6 +1380,7 @@ program
             name: vendor.name,
           },
           ...partial,
+          ...(provenance && { provenance }),
           results: enrichResultsWithRuleMetadata(results, singleFileRules),
           suppressed: suppressedToJson(suppressed, (r) =>
             enrichResultsWithRuleMetadata(r, singleFileRules)
