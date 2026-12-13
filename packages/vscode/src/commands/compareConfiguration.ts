@@ -19,6 +19,58 @@ function findingLines(label: string, findings: readonly (RuleResult | undefined)
   ];
 }
 
+type ComparisonSide = 'Candidate' | 'Baseline';
+
+interface ComparisonRevision {
+  uri: vscode.Uri;
+  text: string;
+}
+
+interface ComparisonPick extends vscode.QuickPickItem {
+  target?: { side: ComparisonSide; line?: number };
+  showOutput?: true;
+}
+
+function findingPicks(
+  label: string,
+  findings: readonly (RuleResult | undefined)[],
+  side: ComparisonSide,
+): ComparisonPick[] {
+  const items = findings.flatMap((finding): ComparisonPick[] => {
+    if (!finding) return [];
+    // An absence can have an anchor unrelated to the missing configuration.
+    const line = finding.absent ? undefined : finding.loc?.startLine;
+    return [{
+      label: `[${finding.ruleId}]`,
+      detail: finding.message,
+      description: `${side} · ${line === undefined ? 'file' : `line ${line + 1}`} · ${finding.level}`,
+      target: { side, line },
+    }];
+  });
+  return items.length > 0
+    ? [{ label: `${label} (${items.length})`, kind: vscode.QuickPickItemKind.Separator }, ...items]
+    : [];
+}
+
+async function openFinding(
+  { side, line }: NonNullable<ComparisonPick['target']>,
+  revision: ComparisonRevision,
+): Promise<void> {
+  try {
+    const document = await vscode.workspace.openTextDocument(revision.uri);
+    if (document.getText().replace(/\r\n/g, '\n') !== revision.text.replace(/\r\n/g, '\n')) {
+      void vscode.window.showWarningMessage(
+        `SentriFlow: The open ${side.toLowerCase()} differs from the revision analyzed. Check the file and run the comparison again.`,
+      );
+      return;
+    }
+    const selection = line === undefined ? undefined : document.lineAt(line).range;
+    await vscode.window.showTextDocument(document, { selection });
+  } catch {
+    void vscode.window.showWarningMessage('SentriFlow: Could not open the configuration for this finding.');
+  }
+}
+
 /** Compares complete file revisions without replacing the editor's diagnostics. */
 export async function cmdCompareConfiguration(): Promise<void> {
   const candidate = editorForCommand()?.document;
@@ -54,7 +106,7 @@ export async function cmdCompareConfiguration(): Promise<void> {
     }
 
     const state = getState();
-    const setting = vscode.workspace.getConfiguration('sentriflow').get<string>('defaultVendor', 'auto');
+    const setting = vscode.workspace.getConfiguration('sentriflow', candidate.uri).get<string>('defaultVendor', 'auto');
     const override = resolveExplicitVendor(state.documentVendorOverrides.get(candidate.uri.toString()), setting);
     const vendor = override?.option ?? detectVendorWithConfidence(candidateText).vendor;
     const baselineVendor = override?.option ?? detectVendorWithConfidence(baselineText).vendor;
@@ -84,16 +136,53 @@ export async function cmdCompareConfiguration(): Promise<void> {
     const left = scopeFindings(before.document, before.results, 'device');
     const right = scopeFindings(after.document, after.results, 'device');
     const delta = compareFindings(left.scoped, right.scoped);
+    const introduced = delta.introduced.map((index) => right.findings[index]);
+    const resolved = delta.resolved.map((index) => left.findings[index]);
+    const summary = `${introduced.length} introduced, ${resolved.length} resolved, ${delta.unchanged.length} unchanged, ${left.unmatched.length + right.unmatched.length} manual review`;
+    const files = `${basename(candidate.fileName)} against ${basename(baseline.fsPath)}`;
+    const ruleCount = options.rules.forVendor(vendor.id).length;
     const lines = [
-      `\nComparison: ${basename(candidate.fileName)} against ${basename(baseline.fsPath)} (${vendor.name})`,
-      `${delta.introduced.length} introduced, ${delta.resolved.length} resolved, ${delta.unchanged.length} unchanged`,
-      ...findingLines('Introduced in current configuration', delta.introduced.map((index) => right.findings[index])),
-      ...findingLines('Resolved since baseline', delta.resolved.map((index) => left.findings[index])),
+      `\nComparison: ${files} (${vendor.name})`,
+      summary,
+      override?.reason ?? 'Platform auto-detected independently in both revisions.',
+      `Both revisions use the same ${ruleCount} active rules.`,
+      'Inline directives are evaluated in each revision.',
+      options.suppressions.filePath === undefined
+        ? 'No workspace suppression file applies to the current configuration.'
+        : "Both revisions use workspace suppression entries for the current configuration's path.",
+      `Suppressed findings: ${after.suppressed.length} candidate, ${before.suppressed.length} baseline.`,
+      ...findingLines('Introduced in current configuration', introduced),
+      ...findingLines('Resolved since baseline', resolved),
       ...findingLines('Baseline findings requiring manual comparison', left.unmatched),
       ...findingLines('Current findings requiring manual comparison', right.unmatched),
     ];
     state.outputChannel.appendLine(lines.join('\n'));
     state.outputChannel.show(true);
+
+    const revisions: Record<ComparisonSide, ComparisonRevision> = {
+      Candidate: { uri: candidate.uri, text: candidateText },
+      Baseline: { uri: baseline, text: baselineText },
+    };
+    const items: ComparisonPick[] = [
+      ...findingPicks('Introduced in current configuration', introduced, 'Candidate'),
+      ...findingPicks('Resolved since baseline', resolved, 'Baseline'),
+      ...findingPicks('Candidate findings for manual review', right.unmatched, 'Candidate'),
+      ...findingPicks('Baseline findings for manual review', left.unmatched, 'Baseline'),
+      {
+        label: 'Show Comparison Output',
+        description: `${vendor.name} · ${ruleCount} active rules`,
+        detail: 'Full report and suppression policy',
+        showOutput: true,
+      },
+    ];
+    const picked = await vscode.window.showQuickPick(items, {
+      title: `SentriFlow: ${summary}`,
+      placeHolder: `Review ${files}`,
+      matchOnDescription: true,
+      matchOnDetail: true,
+    });
+    if (picked?.target) await openFinding(picked.target, revisions[picked.target.side]);
+    else if (picked?.showOutput) state.outputChannel.show(false);
   } catch {
     void vscode.window.showWarningMessage('SentriFlow: Could not read or compare the baseline configuration.');
   }
