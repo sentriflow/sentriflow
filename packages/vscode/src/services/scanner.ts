@@ -23,18 +23,21 @@ import {
   MAX_FILE_SIZE,
   formatCategory,
 } from '../utils/helpers';
-import { getDisabledRulesSet, ruleSource } from './ruleManager';
+import { ruleSource } from './ruleManager';
 import {
+  AUTOMATIC_SIZE_LIMIT_CODE,
   clearVendorUndetected,
   hasPartialScan,
   markVendorUndetected,
   parseWarningNotices,
   resolveVendorForScan,
+  PARSER_NOTICE_SOURCE,
+  unsupportedFormatWarning,
   vendorNotice,
 } from './vendorDetection';
 import type { ScanNotice } from './vendorDetection';
 import type { ScanOutcome } from './scanFeedback';
-import { updateStatusBar, updateVendorStatusBar } from '../ui/statusBar';
+import { updateStatusBar, updateStatusForDiagnostics, updateVendorStatusBar } from '../ui/statusBar';
 
 // ============================================================================
 // Severity Mapping
@@ -92,14 +95,6 @@ export function scheduleScan(document: vscode.TextDocument, delay: number): void
 
   // Skip unsupported languages
   if (!SUPPORTED_LANGUAGES.includes(document.languageId)) {
-    return;
-  }
-
-  // Skip large files
-  if (document.getText().length > MAX_FILE_SIZE) {
-    if (state.debugMode) {
-      state.outputChannel.appendLine(`[DEBUG] Skipping large file: ${document.fileName}`);
-    }
     return;
   }
 
@@ -164,11 +159,22 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
 
   try {
     const text = document.getText();
+    if (!force && text.length > MAX_FILE_SIZE) {
+      const diagnostic = noticeToDiagnostic(document, {
+        line: 0,
+        source: PARSER_NOTICE_SOURCE,
+        code: AUTOMATIC_SIZE_LIMIT_CODE,
+        message: 'This file exceeds the automatic scan limit. Run Scan Configuration to check it explicitly.',
+      });
+      state.diagnosticCollection.set(document.uri, diagnostic ? [diagnostic] : []);
+      if (showStatus) updateStatusBar('notAnalyzed');
+      return { kind: 'skipped' };
+    }
 
     // Quick exit for empty documents
     if (text.trim().length === 0) {
-      state.diagnosticCollection.set(document.uri, []);
-      if (showStatus) updateStatusBarReady(state, 0, 0);
+      state.diagnosticCollection.delete(document.uri);
+      if (showStatus) updateStatusBar('notAnalyzed');
       return { kind: 'empty' };
     }
 
@@ -184,14 +190,15 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
 
     // Vendor could not be detected: do not guess Cisco IOS. Show one hint and
     // let the user choose a vendor.
-    if (resolution.kind === 'undetected') {
+    if (resolution.kind !== 'vendor') {
       state.incrementalParser.invalidate(uri);
       markVendorUndetected(uri, resolution.reason);
       const hint = vendorNotice(resolution);
       const hintDiagnostic = hint ? noticeToDiagnostic(document, hint) : null;
       state.diagnosticCollection.set(document.uri, hintDiagnostic ? [hintDiagnostic] : []);
       if (showStatus) {
-        updateStatusBarUndetected(state, resolution.reason);
+        if (resolution.kind === 'unsupported') updateStatusBar('notAnalyzed');
+        else updateStatusBarUndetected(state, resolution.reason);
         updateVendorStatusBar();
       }
       if (state.debugMode) {
@@ -199,7 +206,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
           `[DEBUG] Vendor not detected for ${document.fileName}: ${resolution.reason}`
         );
       }
-      return { kind: 'undetected', reason: resolution.reason };
+      return resolution;
     }
     clearVendorUndetected(uri);
     const vendorOption: VendorSchema | 'auto' = resolution.option;
@@ -247,8 +254,6 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     }
 
     const diagnostics: vscode.Diagnostic[] = [];
-    let errorCount = 0;
-    let warningCount = 0;
 
     // Vendor hint (low confidence) and parser warnings, Information severity.
     // Added after suppression filtering: they are not rule findings.
@@ -258,6 +263,15 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     // The scan includes this version's incremental parser notices and any
     // inheritance diagnostics. Reading the parser again would duplicate notices.
     notices.push(...parseWarningNotices(warnings, document.lineCount));
+    const unsupported = unsupportedFormatWarning(warnings);
+    if (unsupported) {
+      state.diagnosticCollection.set(document.uri, notices.flatMap((notice) => {
+        const diagnostic = noticeToDiagnostic(document, notice);
+        return diagnostic ? [diagnostic] : [];
+      }));
+      if (showStatus) updateStatusBar('notAnalyzed');
+      return { kind: 'unsupported', reason: unsupported.message };
+    }
     const partial = hasPartialScan(warnings);
 
     for (const result of results) {
@@ -291,8 +305,6 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
           diagnostic.code = linkedDiagnosticCode(result.ruleId);
           diagnostics.push(diagnostic);
 
-          if (result.level === 'error') errorCount++;
-          if (result.level === 'warning') warningCount++;
         }
       }
     }
@@ -309,14 +321,11 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     }
 
     state.diagnosticCollection.set(document.uri, diagnostics);
-    if (showStatus) {
-      if (partial) updateStatusBar('partial');
-      else updateStatusBarReady(state, errorCount, warningCount);
-    }
+    if (showStatus) updateStatusForDiagnostics(diagnostics);
 
     if (state.debugMode) {
       state.outputChannel.appendLine(
-        `[DEBUG] Scanned ${document.fileName}: ${errorCount} errors, ${warningCount} warnings`
+        `[DEBUG] Scanned ${document.fileName}: ${findings} rule findings`
       );
     }
     return { kind: 'scanned', findings, ...(partial && { partial }) };
@@ -330,6 +339,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     if (state.debugMode) {
       state.outputChannel.appendLine(`[DEBUG] Scan error: ${e instanceof Error ? e.message : e}`);
     }
+    state.diagnosticCollection.delete(document.uri);
     return { kind: 'failed' };
   }
 }
@@ -348,52 +358,6 @@ function updateStatusBarUndetected(state: ReturnType<typeof getState>, reason: s
   tooltip.appendMarkdown(`$(question) **Vendor not detected:** ${reason}\n\n`);
   tooltip.appendMarkdown('No rules were run on this file.\n\n');
   tooltip.appendMarkdown('[$(server) Choose Vendor](command:sentriflow.selectVendor)');
-  state.statusBarItem.tooltip = tooltip;
-}
-
-/**
- * Helper to update status bar to ready state with counts.
- */
-function updateStatusBarReady(
-  state: ReturnType<typeof getState>,
-  errors: number,
-  warnings: number
-): void {
-  const disabledRulesCount = getDisabledRulesSet().size;
-
-  const tooltip = new vscode.MarkdownString();
-  tooltip.isTrusted = true;
-  tooltip.supportThemeIcons = true;
-  tooltip.appendMarkdown('**SentriFlow**\n\n');
-
-  if (errors > 0) {
-    state.statusBarItem.text = `$(error) SentriFlow: ${errors}`;
-    state.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
-    tooltip.appendMarkdown(`$(error) **Errors:** ${errors}\n\n`);
-    tooltip.appendMarkdown(`$(warning) **Warnings:** ${warnings}\n\n`);
-  } else if (warnings > 0) {
-    state.statusBarItem.text = `$(warning) SentriFlow: ${warnings}`;
-    state.statusBarItem.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
-    tooltip.appendMarkdown(`$(warning) **Warnings:** ${warnings}\n\n`);
-  } else {
-    state.statusBarItem.text = '$(check) SentriFlow';
-    state.statusBarItem.backgroundColor = undefined;
-    tooltip.appendMarkdown('$(check) **No issues found**\n\n');
-  }
-
-  if (disabledRulesCount > 0) {
-    tooltip.appendMarkdown(`$(circle-slash) **Disabled Rules:** ${disabledRulesCount}\n\n`);
-  }
-
-  if (state.currentVendor) {
-    tooltip.appendMarkdown(`$(server) **Vendor:** ${state.currentVendor.name}\n\n`);
-  }
-
-  tooltip.appendMarkdown('---\n\n');
-  tooltip.appendMarkdown('[$(search) Scan](command:sentriflow.scan) · ');
-  tooltip.appendMarkdown('[$(list-tree) Rules](command:sentriflow.focusRulesView) · ');
-  tooltip.appendMarkdown('[$(circle-slash) Disabled](command:sentriflow.showDisabled)');
-
   state.statusBarItem.tooltip = tooltip;
 }
 

@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { IRule } from '@sentriflow/core';
+import { SELECTION_DIAGNOSTIC_SOURCE } from '../services/scanFeedback';
 import { ruleIdOf } from '../services/diagnosticCode';
 import { frameworkIndex, isBuiltInRule } from '../frameworks/bundled';
 import type { FrameworkIndex } from '../frameworks/frameworkIndex';
@@ -31,10 +32,8 @@ export class SentriFlowHoverProvider implements vscode.HoverProvider {
     }
 
     // Build markdown content for all diagnostics
-    // SEC-001: Enable isTrusted for command links (suppression commands)
-    // Rule metadata is trusted internal content
     const markdown = new vscode.MarkdownString();
-    markdown.isTrusted = true;
+    markdown.isTrusted = { enabledCommands: ['sentriflow.suppressOccurrence', 'sentriflow.suppressRuleInFile'] };
     markdown.supportThemeIcons = true;
 
     // Track the union range of all diagnostics
@@ -67,6 +66,10 @@ export class SentriFlowHoverProvider implements vscode.HoverProvider {
       const severityIcon = this.getSeverityIcon(diagnostic.severity);
       markdown.appendMarkdown(`## ${severityIcon} ${rule.id}\n\n`);
 
+      if (rule.metadata.remediation) {
+        markdown.appendMarkdown(`**Remediation:** ${rule.metadata.remediation}\n\n`);
+      }
+
       // Category
       const category = this.formatCategory(rule);
       markdown.appendMarkdown(`**Category:** \`${category}\`\n\n`);
@@ -95,11 +98,6 @@ export class SentriFlowHoverProvider implements vscode.HoverProvider {
         markdown.appendMarkdown(`${rule.metadata.description}\n\n`);
       }
 
-      // Remediation
-      if (rule.metadata.remediation) {
-        markdown.appendMarkdown(`**Remediation:** ${rule.metadata.remediation}\n`);
-      }
-
       // Owner info
       if (rule.metadata.obu || rule.metadata.owner) {
         markdown.appendMarkdown(`\n*OBU: ${rule.metadata.obu}*`);
@@ -107,6 +105,8 @@ export class SentriFlowHoverProvider implements vscode.HoverProvider {
           markdown.appendMarkdown(` | *Owner: ${rule.metadata.owner}*`);
         }
       }
+
+      if (diagnostic.source === SELECTION_DIAGNOSTIC_SOURCE) continue;
 
       // Suppression actions
       const lineNumber = diagnostic.range.start.line;

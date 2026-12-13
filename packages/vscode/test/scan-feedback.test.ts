@@ -13,7 +13,7 @@ import { editors, env, executed, executedArgs, fake, messages, notification, qui
 import type { ExtensionState } from '../src/state/context';
 import type { ScanOutcome } from '../src/services/scanFeedback';
 
-const { bulkScanFeedback, findingsText, scanFeedback, NO_EDITOR_TEXT } = await import('../src/services/scanFeedback');
+const { bulkScanFeedback, findingsText, scanFeedback, NO_EDITOR_TEXT, SELECTION_DIAGNOSTIC_SOURCE } = await import('../src/services/scanFeedback');
 const { initState, disposeState, getState, isStateInitialized } = await import('../src/state/context');
 const scanning = await import('../src/commands/scanning');
 const { cmdSelectVendor } = await import('../src/commands/rules');
@@ -239,6 +239,7 @@ end
 `;
 /** The rule findings in EDGE_IOS: 2 errors, 6 warnings, 1 info. */
 const EDGE_IOS_FINDINGS = 9;
+const NVUE_YAML = '- set:\n    system:\n      hostname: switch01\n';
 const NOT_A_CONFIG = 'Shopping list\nmilk\neggs\n';
 
 interface FakeUri {
@@ -315,7 +316,8 @@ function makeState(): ExtensionState {
     },
     diagnosticCollection: {
       set: (uri: FakeUri, list: unknown[]) => diagnostics.set(uri.toString(), list),
-      get: (uri: FakeUri) => diagnostics.get(uri.toString()),
+      get: (uri: FakeUri) => diagnostics.get(uri.toString()) ?? [],
+      has: (uri: FakeUri) => diagnostics.has(uri.toString()),
       delete: (uri: FakeUri) => diagnostics.delete(uri.toString()),
     },
     statusBarItem: { text: '', tooltip: '', backgroundColor: undefined },
@@ -338,7 +340,7 @@ function makeState(): ExtensionState {
 const settle = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const REVEAL_KEEP_FOCUS = ['workbench.action.problems.focus', 'workbench.action.focusActiveEditorGroup'];
 const findingsIn = (doc: FakeDoc): number =>
-  (diagnostics.get(doc.uri.toString()) ?? []).filter((d) => (d as { source?: string }).source === 'SentriFlow').length;
+  (diagnostics.get(doc.uri.toString()) ?? []).filter((d) => ['SentriFlow', SELECTION_DIAGNOSTIC_SOURCE].includes((d as { source?: string }).source ?? '')).length;
 
 // Another test file may have set the extension state up: put it back afterwards
 let previous: ExtensionState | null = null;
@@ -412,6 +414,27 @@ describe('explicit scans: Scan Configuration (editor menu, Command Palette, stat
     await settle();
     expect(executed).toEqual([]);
     expect(messages.length).toBe(1);
+  });
+
+  it('unknown formats explain why the file was not analyzed before and after choosing a vendor', async () => {
+    const doc = makeDoc('startup.yaml', NVUE_YAML);
+    open(doc);
+    await scanning.cmdScanFile();
+    expect(messages[0]?.text).toContain('nv config show -o commands');
+    expect(messages[0]?.text).toContain('Did not analyze');
+    expect(getState().statusBarItem.text).toContain('Not analyzed');
+    getState().documentVendorOverrides.set(doc.uri.toString(), 'cumulus-linux');
+    await scanning.cmdScanFile();
+    expect(messages[1]?.text).toContain('nv config show -o commands');
+    expect(messages[1]?.text).toContain('Did not analyze');
+    expect(getState().statusBarItem.text).toContain('Not analyzed');
+  });
+
+  it('a document without a scan result never gets the clean indicator', () => {
+    const doc = makeDoc('new.md', EDGE_IOS, { languageId: 'markdown' });
+    open(doc);
+    onActiveEditorChange(editors.active as never);
+    expect(getState().statusBarItem.text).toContain('Not analyzed');
   });
 
   it('a clean file says No findings and opens nothing', async () => {
@@ -751,6 +774,18 @@ describe('explicit scans: Scan Selected Text', () => {
       'SentriFlow: 2 findings in the selection',
     ]);
     expect(findingsIn(doc)).toBe(EDGE_IOS_FINDINGS);
+  });
+
+  it('a selection scan preserves an unresolved ACL finding from the whole file', async () => {
+    const doc = makeDoc('undefined-acl.cfg', EDGE_IOS.replace(' no shutdown', ' ip access-group EDGE-IN in\n no shutdown'));
+    open(doc);
+    await scanning.cmdScanFile();
+    const before = diagnostics.get(doc.uri.toString()) ?? [];
+    const acl = before.find((d) => (d as { message: string }).message.startsWith('[CISCO-REF-001]'));
+    expect(acl).toBeDefined();
+    editors.active = editorOf(doc, { isEmpty: false, start: { line: 7 }, end: { line: 10 } });
+    await scanning.cmdScanSelection();
+    expect(diagnostics.get(doc.uri.toString())).toContain(acl);
   });
 
   it('a selection scan that throws says it failed', async () => {

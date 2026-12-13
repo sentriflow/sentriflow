@@ -23,6 +23,8 @@ const { allRules, getRulesByVendor } = await import('@sentriflow/rules-default')
 const { bundledFrameworks } = await import('../scripts/framework-data');
 const { buildFrameworkIndex } = await import('../src/frameworks/frameworkIndex');
 const { SentriFlowHoverProvider } = await import('../src/providers/HoverProvider');
+const { SentriFlowCodeActionProvider } = await import('../src/providers/CodeActionProvider');
+const { SELECTION_DIAGNOSTIC_SOURCE } = await import('../src/services/scanFeedback');
 const { RuleEngine, SchemaAwareParser, getVendor, compileJsonRule } = await import('@sentriflow/core');
 const { onConfigurationChange } = await import('../src/handlers/events');
 const { FILTERED_SCOPE_NOTE, FILTERED_TAG_NOTE } = await import('../src/frameworks/frameworkText');
@@ -630,9 +632,9 @@ describe('framework and control nodes', () => {
   const ruleById = (id: string): IRule => find(allRules, (r) => r.id === id, id);
 
   /** The hover on a finding of `rule`, with the bundled framework data. */
-  function hoverText(rule: IRule): string {
+  function hoverText(rule: IRule, source = 'SentriFlow'): string {
     const range = { start: { line: 0 }, contains: () => true, union: () => range };
-    const diagnostics = { get: () => [{ range, code: rule.id, severity: 1 }] };
+    const diagnostics = { get: () => [{ range, code: rule.id, source, severity: 1 }] };
     const hover = new SentriFlowHoverProvider(diagnostics as never, (id) => (id === rule.id ? rule : undefined), FRAMEWORKS);
     const result = hover.provideHover({ uri: {} } as never, {} as never, {} as never) as { contents?: { value?: string } } | undefined;
     return result?.contents?.value ?? '';
@@ -793,6 +795,7 @@ describe('framework and control nodes', () => {
     // the hover on a finding of the custom rule, which the scan runs in place of the built-in one
     const custom = find(scan('cisco-ios'), (r) => r.id === IOS_RULE, 'the custom rule in the scan');
     expect(allRules.includes(custom)).toBe(false);
+    expect(findingActions(IOS_RULE).map((action) => action.command?.command)).not.toContain('vscode.open');
     expect(hoverText(custom)).not.toContain('Related controls');
     expect(hoverText(compileJsonRule(customRules[0] as JsonRule))).not.toContain('Related controls');
   });
@@ -849,13 +852,34 @@ describe('framework and control nodes', () => {
     expect(plain).not.toContain('Related controls');
   });
 
-  it('the hover lists related controls after the tags and before the description', () => {
-    const rule = find(allRules, (r) => FRAMEWORKS.controlsForRule(r.id).length > 1 && (r.metadata.tags?.length ?? 0) > 0 && !!r.metadata.description, 'a tagged, described rule under two controls');
+  function findingActions(ruleId: string, source = 'SentriFlow') {
+    const diagnostic = { code: ruleId, source, range: { start: { line: 1 } } };
+    return new SentriFlowCodeActionProvider().provideCodeActions(
+      { uri: {} } as never, {} as never, { diagnostics: [diagnostic] } as never,
+    );
+  }
+
+  it('offers the rule remediation page before suppressions and limits selection actions to review', () => {
+    scan('cisco-ios');
+    const actions = findingActions(IOS_RULE);
+    const commands = actions.map((action) => action.command?.command);
+    expect(commands).toEqual(['vscode.open', 'sentriflow.suppressOccurrence', 'sentriflow.suppressRuleInFile', 'sentriflow.disableRuleById']);
+    expect(actions[0]?.title).toContain(IOS_RULE);
+    expect(String(actions[0]?.command?.arguments?.[0])).toBe(`https://www.sentriflow.com.au/rules/${IOS_RULE}/#fix`);
+    expect(findingActions(IOS_RULE, SELECTION_DIAGNOSTIC_SOURCE).map((action) => action.command?.command)).toEqual(['vscode.open']);
+    expect(hoverText(ruleById(IOS_RULE), SELECTION_DIAGNOSTIC_SOURCE)).not.toContain('command:sentriflow.suppress');
+    expect(findingActions(IOS_RULE, 'other')).toHaveLength(0);
+  });
+
+  it('the hover puts remediation before the tags and related controls', () => {
+    const rule = find(allRules, (r) => FRAMEWORKS.controlsForRule(r.id).length > 1 && (r.metadata.tags?.length ?? 0) > 0 && !!r.metadata.description && !!r.metadata.remediation, 'a rule with guidance, tags and two controls');
     const text = hoverText(rule);
     const tags = text.indexOf('**Tags:**');
     const related = text.indexOf('**Related controls**');
     const description = text.indexOf(rule.metadata.description ?? 'missing');
-    expect(tags).toBeGreaterThanOrEqual(0);
+    const remediation = text.indexOf('**Remediation:**');
+    expect(remediation).toBeGreaterThanOrEqual(0);
+    expect(tags).toBeGreaterThan(remediation);
     expect(related).toBeGreaterThan(tags);
     expect(description).toBeGreaterThan(related);
     expect(text).toContain('*This rule checks a setting related to these controls. Passing it is not evidence of compliance.*');

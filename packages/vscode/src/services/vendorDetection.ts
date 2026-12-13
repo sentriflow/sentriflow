@@ -17,6 +17,16 @@ export const PARSER_NOTICE_SOURCE = 'sentriflow-parser';
 export const VENDOR_UNDETECTED_CODE = 'vendor-undetected';
 /** Diagnostic code of the "vendor detected with low confidence" notice. */
 export const VENDOR_LOW_CONFIDENCE_CODE = 'vendor-low-confidence';
+export const UNSUPPORTED_FORMAT_CODE = 'UNSUPPORTED_FORMAT';
+export const AUTOMATIC_SIZE_LIMIT_CODE = 'automatic-size-limit';
+
+export function unsupportedDetection(reason: string): boolean {
+  return reason.endsWith('which is not yet supported') || reason.startsWith('XML configuration not recognised');
+}
+
+export function unsupportedFormatWarning(warnings: readonly ParseWarning[]): ParseWarning | undefined {
+  return warnings.find((warning) => warning.code === UNSUPPORTED_FORMAT_CODE);
+}
 
 /** Both scan warnings and their cached editor diagnostics carry this code. */
 export function isPartialScanNotice(item: { readonly code?: unknown }): boolean {
@@ -40,7 +50,8 @@ export type VendorResolution =
       confidence: DetectionConfidence | 'explicit';
       reason: string;
     }
-  | { kind: 'undetected'; reason: string };
+  | { kind: 'undetected'; reason: string }
+  | { kind: 'unsupported'; reason: string };
 
 export interface VendorResolutionInput {
   /** Per-document override (vendor ID), if any. */
@@ -96,7 +107,7 @@ export function resolveVendorForScan(input: VendorResolutionInput): VendorResolu
 
   const detection = detectVendorWithConfidence(text);
   if (!detection.vendor) {
-    return { kind: 'undetected', reason: detection.reason };
+    return { kind: unsupportedDetection(detection.reason) ? 'unsupported' : 'undetected', reason: detection.reason };
   }
   return {
     kind: 'vendor',
@@ -156,6 +167,9 @@ export interface ScanNotice {
  * guess. Null when there is nothing to tell the user.
  */
 export function vendorNotice(resolution: VendorResolution): ScanNotice | null {
+  if (resolution.kind === 'unsupported') {
+    return { line: 0, message: resolution.reason, source: VENDOR_NOTICE_SOURCE, code: UNSUPPORTED_FORMAT_CODE };
+  }
   if (resolution.kind === 'undetected') {
     return {
       line: 0,

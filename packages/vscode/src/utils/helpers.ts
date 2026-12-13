@@ -278,18 +278,12 @@ export function resolvePath(path: string): string {
   return path;
 }
 
-/**
- * Check if a file path has a known network configuration file extension.
- *
- * @param path The file path to check (should be lowercase)
- * @returns True if the file has a configuration extension
- */
-export function isConfigFile(path: string): boolean {
-  const lowerPath = path.toLowerCase();
-  const lastDot = lowerPath.lastIndexOf('.');
-  if (lastDot === -1) return false;
-  const ext = lowerPath.substring(lastDot);
-  return CONFIG_EXTENSIONS.has(ext);
+/** Check a VS Code URI path for a known network configuration filename or extension. */
+export function isConfigFile(uriPath: string): boolean {
+  const fileName = uriPath.slice(uriPath.lastIndexOf('/') + 1).toLowerCase();
+  if (fileName === 'running-config' || fileName === 'startup-config') return true;
+  const lastDot = fileName.lastIndexOf('.');
+  return lastDot !== -1 && CONFIG_EXTENSIONS.has(fileName.slice(lastDot));
 }
 
 // ============================================================================

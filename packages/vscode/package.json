@@ -218,6 +218,11 @@
         "icon": "$(list-tree)"
       },
       {
+        "command": "sentriflow.openSampleConfig",
+        "title": "Open Sample Configuration",
+        "category": "SentriFlow"
+      },
+      {
         "command": "sentriflow.getStarted",
         "title": "Get Started",
         "category": "SentriFlow",
@@ -371,12 +376,7 @@
         {
           "command": "sentriflow.scanBulk",
           "group": "navigation",
-          "when": "explorerResourceIsFolder"
-        },
-        {
-          "command": "sentriflow.scanBulk",
-          "group": "navigation",
-          "when": "resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|sros|vrp|exos|voss)$/"
+          "when": "explorerResourceIsFolder || resourceScheme == file || resourceScheme == vscode-remote"
         },
         {
           "command": "sentriflow.suppressInExplorer",
@@ -792,8 +792,19 @@
       {
         "id": "sentriflow.welcome",
         "title": "Get Started with SentriFlow",
-        "description": "Check network device configurations for security and operational issues, step by step.",
+        "description": "Try a Cisco IOS sample, then check your own network device configuration.",
         "steps": [
+          {
+            "id": "sampleConfig",
+            "title": "Try the Cisco IOS sample",
+            "description": "Open a temporary practice file. In Problems, find NET-MGMT-001 under the VTY lines. Change `transport input telnet ssh` to `transport input ssh` and let SentriFlow rescan. Check that NET-MGMT-001 clears.\n[Open Sample Configuration](command:sentriflow.openSampleConfig)",
+            "media": {
+              "markdown": "walkthrough/sample-config.md"
+            },
+            "completionEvents": [
+              "onCommand:sentriflow.openSampleConfig"
+            ]
+          },
           {
             "id": "openConfig",
             "title": "Open or paste a configuration",
@@ -835,7 +846,7 @@
           {
             "id": "readFinding",
             "title": "Read and handle a finding",
-            "description": "Hover over a finding to see what it means and how to fix it. Press `Ctrl+.` (`Cmd+.` on macOS) to suppress a finding you accept, with a reason.\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
+            "description": "Hover over a finding, review the rule and verify the result after editing. For an accepted exception, press `Ctrl+.` (`Cmd+.` on macOS) to suppress the finding with a reason.\n[Show Suppressions](command:sentriflow.focusSuppressionsView)",
             "media": {
               "markdown": "walkthrough/read-finding.md"
             },

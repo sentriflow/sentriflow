@@ -227,11 +227,10 @@ describe('SentriFlow: Suppress... in the Explorer', () => {
     expect(entries).toEqual([
       { command: 'sentriflow.suppressInExplorer', group: 'navigation@9', when: `explorerResourceIsFolder || ${CONFIG_EXTS}` },
     ]);
-    // the same file extensions as "Scan with SentriFlow"
     const scanWhens = (pkg.contributes.menus['explorer/context'] ?? [])
       .filter((m) => m.command === 'sentriflow.scanBulk')
       .map((m) => m.when);
-    expect(scanWhens).toContain(CONFIG_EXTS);
+    expect(scanWhens).toEqual(['explorerResourceIsFolder || resourceScheme == file || resourceScheme == vscode-remote']);
     const palette = (pkg.contributes.menus['commandPalette'] ?? []).filter((m) => m.command === 'sentriflow.suppressInExplorer');
     expect(palette).toEqual([{ command: 'sentriflow.suppressInExplorer', when: 'false' }]);
   });

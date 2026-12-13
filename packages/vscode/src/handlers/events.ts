@@ -12,6 +12,7 @@ import { scheduleScan, rescanActiveEditor } from '../services/scanner';
 import { DEBOUNCE_MS } from '../utils/helpers';
 import { updateStatusForDiagnostics, updateVendorStatusBar } from '../ui/statusBar';
 import { unknownFilterWarning } from '../frameworks/frameworkText';
+import { clearVendorUndetected } from '../services/vendorDetection';
 import { rememberEditor } from '../services/recentEditor';
 
 // ============================================================================
@@ -71,6 +72,7 @@ export function onDocumentClose(document: vscode.TextDocument): void {
 
   // Clear incremental parser cache for this document
   state.incrementalParser.invalidate(uri);
+  clearVendorUndetected(uri);
 
   // Clear diagnostics
   state.diagnosticCollection.delete(document.uri);
@@ -122,8 +124,8 @@ export function onActiveEditorChange(
     updateVendorStatusBar();
 
     // Update status bar for current document
-    const diagnostics = state.diagnosticCollection.get(editor.document.uri);
-    updateStatusForDiagnostics(diagnostics ?? []);
+    const collection = state.diagnosticCollection;
+    updateStatusForDiagnostics(collection.has(editor.document.uri) ? collection.get(editor.document.uri) : undefined);
   }
 }
 

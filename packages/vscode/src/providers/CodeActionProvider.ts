@@ -6,12 +6,16 @@
  */
 
 import * as vscode from 'vscode';
+import { builtInRuleDocsUrl } from '@sentriflow/rules-default';
+import { isBuiltInRule } from '../frameworks/bundled';
+import { getRuleById } from '../services/ruleManager';
+import { SELECTION_DIAGNOSTIC_SOURCE } from '../services/scanFeedback';
 import { VENDOR_NOTICE_SOURCE } from '../services/vendorDetection';
 import { ruleIdOf } from '../services/diagnosticCode';
 
 /**
  * Code action provider for SentriFlow diagnostics.
- * Offers suppression options in the quick fix menu.
+ * Offers rule guidance and suppression options in the quick fix menu.
  */
 export class SentriFlowCodeActionProvider implements vscode.CodeActionProvider {
   /**
@@ -50,7 +54,8 @@ export class SentriFlowCodeActionProvider implements vscode.CodeActionProvider {
       }
 
       // Only process SentriFlow diagnostics
-      if (diagnostic.source !== 'SentriFlow') {
+      const selection = diagnostic.source === SELECTION_DIAGNOSTIC_SOURCE;
+      if (diagnostic.source !== 'SentriFlow' && !selection) {
         continue;
       }
 
@@ -59,7 +64,21 @@ export class SentriFlowCodeActionProvider implements vscode.CodeActionProvider {
         continue;
       }
 
-      // Action 1: Suppress this occurrence (line-level)
+      const rule = getRuleById(ruleId);
+      const docsUrl = rule && isBuiltInRule(rule) ? builtInRuleDocsUrl(ruleId) : undefined;
+      if (docsUrl) {
+        const review = new vscode.CodeAction(`Review remediation for ${ruleId} (website)`, vscode.CodeActionKind.QuickFix);
+        review.command = {
+          command: 'vscode.open',
+          title: review.title,
+          arguments: [vscode.Uri.parse(`${docsUrl}#fix`)],
+        };
+        review.diagnostics = [diagnostic];
+        actions.push(review);
+      }
+      if (selection) continue;
+
+      // Suppress this occurrence (line-level)
       const suppressLine = new vscode.CodeAction(
         `Suppress ${ruleId} on this line`,
         vscode.CodeActionKind.QuickFix
@@ -78,7 +97,7 @@ export class SentriFlowCodeActionProvider implements vscode.CodeActionProvider {
       suppressLine.diagnostics = [diagnostic];
       actions.push(suppressLine);
 
-      // Action 2: Suppress in this file (file-level)
+      // Suppress in this file (file-level)
       const suppressFile = new vscode.CodeAction(
         `Suppress ${ruleId} in this file`,
         vscode.CodeActionKind.QuickFix
@@ -91,7 +110,7 @@ export class SentriFlowCodeActionProvider implements vscode.CodeActionProvider {
       suppressFile.diagnostics = [diagnostic];
       actions.push(suppressFile);
 
-      // Action 3: Disable rule globally (links to existing feature)
+      // Disable rule globally (links to existing feature)
       const disableGlobally = new vscode.CodeAction(
         `Disable ${ruleId} globally`,
         vscode.CodeActionKind.QuickFix
