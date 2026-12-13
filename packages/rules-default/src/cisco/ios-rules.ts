@@ -3102,9 +3102,10 @@ interface ExternalInterfaceCheck {
   command: string;
   present: (node: ConfigNode) => boolean;
   ok: string;
+  failureMessage?: (label: string) => string;
 }
 
-/** Shared check of CISCO-DATA-002..004: an interface described as external must disable a feature. */
+/** Shared check of CISCO-DATA-002..004: inspect how an interface described as external handles a feature. */
 const checkExternalInterface = (node: ConfigNode, opts: ExternalInterfaceCheck): RuleResult => {
   if (isShutdown(node) || isLoopbackInterface(node.id)) {
     return passResult(opts.ruleId, node, 'Not applicable.');
@@ -3113,9 +3114,10 @@ const checkExternalInterface = (node: ConfigNode, opts: ExternalInterfaceCheck):
     return passResult(opts.ruleId, node, notJudgedMessage(EXTERNAL_INTERFACE_WORDS));
   }
   if (!opts.present(node)) {
+    const label = interfaceLabel(node);
     return {
       passed: false,
-      message: `External interface "${interfaceLabel(node)}" should have "${opts.command}" configured.`,
+      message: opts.failureMessage?.(label) ?? `External interface "${label}" should have "${opts.command}" configured.`,
       ruleId: opts.ruleId,
       nodeId: node.id,
       level: 'warning',
@@ -3156,7 +3158,7 @@ export const CiscoWanNoIpRedirects: IRule = {
 };
 
 /**
- * CISCO-DATA-003: Interfaces described as WAN or external should have IP unreachables disabled
+ * CISCO-DATA-003: Review ICMP unreachables on interfaces described as WAN or external
  */
 export const CiscoWanNoIpUnreachables: IRule = {
   id: 'CISCO-DATA-003',
@@ -3167,7 +3169,8 @@ export const CiscoWanNoIpUnreachables: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure "no ip unreachables" on WAN interfaces.',
+    remediation:
+      'Review the interface policy and keep ICMP unreachables enabled by default. On Cisco IOS, "no ip unreachables" suppresses the fragmentation-needed messages used by IPv4 Path MTU Discovery and can cause traffic to stall on paths with a smaller MTU.',
     security: {
       cwe: ['CWE-200'],
     },
@@ -3183,6 +3186,8 @@ export const CiscoWanNoIpUnreachables: IRule = {
       command: 'no ip unreachables',
       present: hasNoIpUnreachables,
       ok: 'IP unreachables disabled.',
+      failureMessage: (label) =>
+        `External interface "${label}" does not explicitly disable ICMP unreachables. Review the interface policy and keep the default unless the impact on IPv4 Path MTU Discovery has been assessed.`,
     }),
 };
 

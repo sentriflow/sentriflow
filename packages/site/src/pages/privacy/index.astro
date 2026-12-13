@@ -17,7 +17,7 @@ import { SUPPORT_EMAIL, links } from '../../lib/site';
     <dt>Do you use cookies?</dt>
     <dd>No. The site sets no cookies and stores nothing in your browser.</dd>
     <dt>Do you run analytics or tracking scripts?</dt>
-    <dd>No. The only script on the site is the optional Copy button next to the install command, which copies the command to your clipboard and sends nothing anywhere.</dd>
+    <dd>No. The site loads scripts for features such as copying commands and running the playground. The playground loads its engine when you open it and the sanitiser when you ask for a sanitised copy. These files come from SentriFlow’s website.</dd>
     <dt>Are there accounts or forms?</dt>
     <dd>No. There is nothing to sign up for and nothing to fill in.</dd>
     <dt>Who serves the pages?</dt>
@@ -29,9 +29,9 @@ import { SUPPORT_EMAIL, links } from '../../lib/site';
   <h2>The tool</h2>
   <dl class="qa">
     <dt>Does SentriFlow upload my configs?</dt>
-    <dd>No. The CLI and the VS Code extension read the files on your machine and report findings there. The GitHub Action runs on your own CI runner and reports to code scanning in your own repository. Nothing is sent to the SentriFlow project.</dd>
+    <dd>No. The playground checks text in your browser tab. The CLI and VS Code extension check files on your machine. In CI, the action can write findings to job logs or upload them to your repository’s code scanning. Access to those results follows your repository permissions.</dd>
     <dt>What should I remove before I share a config in an issue?</dt>
-    <dd>Issues on GitHub are public. Redact passwords, hashes, keys, SNMP communities, public IP addresses and hostnames first.</dd>
+    <dd>Issues on GitHub are public. The playground can help mask sensitive values locally. Review any copy for passwords, hashes, keys, SNMP communities, public IP addresses and hostnames before you choose to post it.</dd>
   </dl>
 
   <h2>Contact</h2>

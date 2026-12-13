@@ -83,14 +83,41 @@ test.describe('with the engine', () => {
     await checkOtherSample(page, () => page.locator('#cfg').press(CTRL_ENTER));
   });
 
-  test('an ASA snippet gives "Could not tell which platform this is" and marks the platform select invalid', async ({ page }) => {
+  test('an ASA snippet shows that the platform is unsupported', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);
     await page.locator('#sample').selectOption('');
     await page.locator('#cfg').fill('ASA Version 9.16(4)\nhostname fw1\n');
     await page.locator('#check').click();
-    await expect(page.getByText('Could not tell which platform this is')).toBeVisible();
-    await expect(page.locator('#vendor')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#play-msgs')).toContainText('not yet supported');
+    await expect(page.locator('#res-h')).toHaveText('Not analyzed');
+  });
+
+  test('a browser rescan keeps the ICMP MTU guidance in the finding and its accessible gutter', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#check').click();
+    await expect(page.locator('#play-status')).toContainText('Checked');
+    const finding = page.locator('#findings [data-rule="CISCO-DATA-003"]');
+    await expect(finding).toContainText('IPv4 Path MTU Discovery');
+    const line = await finding.getAttribute('data-line');
+    await expect(page.locator(`#gd${line}`)).toContainText('IPv4 Path MTU Discovery');
+  });
+
+  test('an unsupported Cumulus export shows how to recover in Auto and manual modes', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.getByRole('button', { name: 'Use my config' }).click();
+    await page.locator('#cfg').fill('- set:\n    system:\n      hostname: switch01');
+    await page.locator('#check').click();
+    await expect(page.locator('#play-msgs')).toContainText('nv config show -o commands');
+    await expect(page.locator('#res-h')).toHaveText('Not analyzed');
+
+    await page.locator('#vendor').selectOption('cumulus-linux');
+    await expect(page.locator('#play-status')).toHaveText('Not analyzed');
+    await expect(page.locator('#play-msgs')).toContainText('nv config show -o commands');
+    await expect(page.locator('#res-h')).toHaveText('Not analyzed');
+    await expect(page.getByText('No findings', { exact: true })).toHaveCount(0);
   });
 
   test('a 5,000,001-character paste is refused and nothing runs', async ({ page }) => {
@@ -224,7 +251,7 @@ test.describe('interface details (plan 1b Task 7)', () => {
     await expect(check).toBeVisible();
     await expect(check).toHaveText('Loading engine…');
     await expect(check).toHaveAttribute('aria-disabled', 'true');
-    await expect(page.locator('#play-status')).toHaveText('Loading the engine (about 180 KB, once)');
+    await expect(page.locator('#play-status')).toHaveText('Loading the local engine…');
     await page.locator('#sample').selectOption('');
     await page.locator('#cfg').fill(otherSample.text);
     await check.click({ force: true }); // Playwright will not click an aria-disabled button; a person can
@@ -320,7 +347,7 @@ test.describe('interface details (plan 1b Task 7)', () => {
     await page.goto('/play/');
     await expect(page.getByText('The engine did not load.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
-    await expect(page.locator('#check')).toHaveText('Check config Ctrl+Enter');
+    await expect(page.locator('#check')).toHaveText('Check config Ctrl/⌘+Enter');
   });
 
   test('?rule= with an unknown id gives the empty state', async ({ page }) => {
@@ -331,6 +358,31 @@ test.describe('interface details (plan 1b Task 7)', () => {
 });
 
 test.describe('edits and the sample list', () => {
+  test('editing clears old findings and switching samples protects the pasted config', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    const editor = page.locator('#cfg');
+    const list = page.locator('#findings > li');
+    await expect(list).toHaveCount(defaultSample.findings.length);
+    await editor.fill('hostname my-own-router');
+    await expect(list).toHaveCount(0);
+    await expect(page.locator('#res-h')).toHaveText('Config not checked');
+    await expect(page.locator('#play-status')).toHaveText('Ready to check');
+
+    await page.getByRole('button', { name: 'Use my config' }).click();
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue('hostname my-own-router');
+    const samples = page.locator('#sample');
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await samples.selectOption(otherSample.name);
+    await expect(samples).toHaveValue('');
+    await expect(editor).toHaveValue('hostname my-own-router');
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await samples.selectOption(otherSample.name);
+    await expect.poll(() => listedFindings(page)).toEqual(otherKeys);
+  });
+
   test('pasting over a sample and then choosing "None" keeps the paste', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);

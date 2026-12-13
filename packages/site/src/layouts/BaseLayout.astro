@@ -10,6 +10,7 @@ import Footer from '../components/Footer.astro';
 import Breadcrumbs from '../components/Breadcrumbs.astro';
 import type { Crumb } from '../lib/text';
 import { links, ORIGIN } from '../lib/site';
+import { guides } from '../lib/guides';
 import { jsonLdString } from '../lib/html';
 import { cardFor, cardText, ogPath } from '../lib/og-cards';
 
@@ -40,7 +41,7 @@ const { title, description, path, robots, jsonLd, breadcrumbs, csp, copyScript =
 const ogImage = Astro.props.ogImage ?? ogPath(path);
 const ogImageAlt = Astro.props.ogImageAlt ?? (Astro.props.ogImage === undefined ? cardText(cardFor(path)) : undefined);
 // The header marks the section the path is in: the catalogue and every rule page are "Rules".
-const SECTIONS: Array<[string, NavKey]> = [['/play/', 'playground'], ['/rules/', 'rules'], ['/vendors/', 'vendors'], ['/community/', 'community']];
+const SECTIONS: Array<[string, NavKey]> = [[guides.firstCheck.path, 'quickstart'], ['/play/', 'playground'], ['/rules/', 'rules'], ['/vendors/', 'vendors'], ['/community/', 'community']];
 const sectionOf = (p: string | undefined): NavKey | undefined => SECTIONS.find(([prefix]) => p?.startsWith(prefix))?.[1];
 const current = Astro.props.current ?? sectionOf(path);
 const canonical = path === undefined ? undefined : `${ORIGIN}${path}`;

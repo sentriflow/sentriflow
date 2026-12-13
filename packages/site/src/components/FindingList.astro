@@ -12,6 +12,7 @@
  * id never throws away the visitor's paste.
  */
 import SeverityMark from './SeverityMark.astro';
+import { findingMessage } from '../lib/finding-message';
 import { ruleHref } from '../lib/data';
 
 type Level = 'error' | 'warning' | 'info';
@@ -35,7 +36,7 @@ const { findings, label, lineIdPrefix = 'L', showRuleId = true, lineButtons = fa
         : lineButtons
           ? <button type="button" class="f-line" data-goto={f.line} aria-label={`Go to line ${f.line} in the editor`}>line {f.line}</button>
           : <a class="f-line" href={`#${lineIdPrefix}${f.line}`}>line {f.line}</a>}
-      <p class="f-msg">{f.message}</p>
+      <p class="f-msg">{findingMessage(f.ruleId, f.message)}</p>
       {showRuleId && (newTab
         ? <a class="f-rule" href={ruleHref(f.ruleId)} target="_blank">{f.ruleId}<span aria-hidden="true"> ↗</span><span class="sr"> (opens in a new tab)</span></a>
         : <a class="f-rule" href={ruleHref(f.ruleId)}>{f.ruleId}</a>)}

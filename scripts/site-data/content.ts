@@ -19,6 +19,7 @@ export interface RuleContent {
     topic?: string;
     /** Plain text shown as a warning near the top of the rule page, e.g. a rule that never fires. */
     knownIssue?: string;
+    remediation?: string;
 }
 
 export interface VendorContent {
@@ -139,7 +140,7 @@ function readRule(raw: unknown, file: string, problems: string[]): RuleContent {
         problems.push(`${file}: must be a mapping`);
         return rule;
     }
-    unknownKeys(data, ['title', 'checks', 'why', 'sources', 'checked', 'topic', 'knownIssue'], file, '', problems);
+    unknownKeys(data, ['title', 'checks', 'why', 'sources', 'checked', 'topic', 'knownIssue', 'remediation'], file, '', problems);
 
     const title = str(data, 'title', file, '', problems, false);
     if (title !== undefined) {
@@ -154,6 +155,9 @@ function readRule(raw: unknown, file: string, problems: string[]): RuleContent {
     if (why !== undefined && rule.sources.length === 0) {
         problems.push(`${file}: "why" needs at least one entry in "sources"`);
     }
+
+    const remediation = str(data, 'remediation', file, '', problems, false);
+    if (remediation !== undefined) rule.remediation = remediation;
 
     const knownIssue = str(data, 'knownIssue', file, '', problems, false);
     if (knownIssue !== undefined) rule.knownIssue = knownIssue.trim();

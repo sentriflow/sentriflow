@@ -1,15 +1,16 @@
 ---
 import GuideLayout from '../../../layouts/GuideLayout.astro';
 import AnnotatedConfig from '../../../components/AnnotatedConfig.astro';
+import { getSiteData } from '../../../lib/data';
 import { links } from '../../../lib/site';
-import { readSnippet } from '../../../lib/snippets';
+import { readCiSnippet } from '../../../lib/snippets';
 
-const workflow = readSnippet('github-actions');
+const workflow = readCiSnippet('github-actions', getSiteData().build);
 const sections = [
   { id: 'why-automate-network-compliance', aliases: ['the-problem-with-manual-reviews', 'what-automation-gives-you'], title: 'Choose a review question', text: 'Start with a change reviewers can recognise. For example, a new VTY range should accept SSH only. A repeatable check can catch Telnet on that range while the change is still under review.', link: '/rules/NET-MGMT-001/', label: 'See the VTY transport check' },
   { id: 'getting-started-with-sentriflow', aliases: ['install-the-cli', 'npm', 'yarn', 'pnpm', 'bun', 'validate-a-single-configuration', 'scan-an-entire-directory'], title: 'Scan one saved configuration', text: 'Install the CLI on a trusted machine. Save a test configuration as router.conf and run the command below. Open one finding and check the reported line against the original file.', command: 'sentriflow -f human router.conf', link: links.docsInstall, label: 'Install the CLI' },
   { id: 'storing-configurations-in-git', title: 'Protect the configuration history', text: 'Keep real backups in access-controlled storage. Start the pipeline with synthetic files in a configs directory. Review files for credentials before committing them, since removing a line later leaves earlier revisions intact.' },
-  { id: 'cicd-integration', aliases: ['github-actions', 'gitlab-ci', 'jenkins'], title: 'Check proposed changes in CI', text: 'The workflow below runs the project action. Match its paths and branch settings to your repository. Use a trusted revision of the action and limit access to reports and logs. Test the job with a change that you expect to fail.', link: '/ci/#gitlab-ci', label: 'See GitLab CI, pre-commit and Docker alternatives' },
+  { id: 'cicd-integration', aliases: ['github-actions', 'gitlab-ci', 'jenkins'], title: 'Check proposed changes in CI', text: 'The workflow below uploads results to GitHub Code Scanning. Match its paths and branch settings to your repository and limit access to reports and logs. Test the job with a change that you expect to fail.', link: '/ci/#github-actions', label: 'See Code Scanning requirements and other CI options' },
   { id: 'multi-vendor-compliance', title: 'Scan more than one platform', text: 'Scan the directory recursively. Check which platform the CLI detected for each device. For an ambiguous export, select the platform explicitly for that file.', command: 'sentriflow -D ./configs -R\nsentriflow -v juniper-junos edge-router.conf', link: '/vendors/', label: 'Check platform support and known gaps' },
   { id: 'understanding-configuration-drift', aliases: ['detecting-drift-with-sentriflow', 'preventing-drift'], title: 'Investigate drift', text: 'Run the same tool version and rule selection on the approved and proposed snapshots. Compare findings by file and rule ID, then review the configuration diff. A change outside the rule set can leave both reports identical.' },
   { id: 'custom-compliance-rules', aliases: ['json-rules-no-code-required', 'typescript-rules-full-control'], title: 'Add a local policy', text: 'Write down a local requirement and create two synthetic configurations that differ only in that setting. Check that one triggers the rule and the other clears it. Review third-party rule code before running it.', link: links.docsAuthoring, label: 'Write and test a TypeScript rule' },

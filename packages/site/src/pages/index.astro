@@ -10,6 +10,7 @@ import { CI_PAGE, VSCODE_RULE_LINKS } from '../lib/flags.mjs';
 import { claim2 } from '../lib/home';
 import { ORIGIN, build, links } from '../lib/site';
 import { getSiteData } from '../lib/data';
+import { readCiSnippet } from '../lib/snippets';
 import { TIER1_BAR } from '../lib/text';
 import { transcriptHtml } from '../lib/transcript';
 
@@ -17,7 +18,7 @@ const transcript = await getCliTranscript();
 // The CLI's human output, coloured the way a terminal shows it.
 const transcriptBlock = transcriptHtml(transcript);
 
-const { vendors, corpus } = getSiteData();
+const { build: engine, vendors, corpus } = getSiteData();
 // Tier 1 rows, then the Experimental rows with at least this many public configs.
 const TABLE_MIN_FILES = 5;
 const tier1 = vendors.filter((v) => v.tier === 'tier1');
@@ -39,7 +40,7 @@ const claims = [
   },
   {
     title: 'Your config stays on your machine',
-    text: 'The CLI reads files and prints results. The playground runs in your browser under a policy that blocks every network request, which you can confirm in the Network tab.',
+    text: 'The CLI reads files locally. The playground loads its engine, then checks your configuration in this browser tab without uploading it.',
     link: { href: '/play/#verify', label: 'How to verify it' },
   },
   {
@@ -51,7 +52,9 @@ const claims = [
 const ciHref = CI_PAGE ? '/ci/' : links.docsCi;
 const otherNames = otherExperimental.map((v) => v.name);
 const otherList = otherNames.length > 1 ? `${otherNames.slice(0, -1).join(', ')} and ${otherNames.at(-1)}` : (otherNames[0] ?? '');
-const ciLines = ['steps:', '  - uses: actions/checkout@v4', '  - uses: sentriflow/sentriflow@v0', '    with:', '      path: configs/'];
+const ciWorkflow = readCiSnippet('github-actions', engine);
+const workflowLines = ciWorkflow.text.split('\n');
+const ciLines = workflowLines.slice(workflowLines.indexOf('    steps:')).map((line) => line.slice(4));
 
 const jsonLd = [
   {
@@ -91,7 +94,7 @@ const jsonLd = [
 
 <section class="section band" id="install" aria-labelledby="install-h"><div class="wrap">
   <div class="section-head"><h2 id="install-h">Run it where you already work</h2>
-  <p class="lede">Same engine and same rules in all three. No account, no sign-up.</p></div>
+  <p class="lede">Check configurations from your terminal, editor or CI pipeline.</p></div>
   <div class="cols-3">
     <article class="way">
       <h3>In a terminal</h3>
@@ -101,7 +104,7 @@ const jsonLd = [
     </article>
     <article class="way">
       <h3>On every pull request</h3>
-      <AnnotatedConfig name=".github/workflows/sentriflow.yml" lines={ciLines} lineNumbers={false} ariaLabel="Workflow file .github/workflows/sentriflow.yml, 5 lines" />
+      <AnnotatedConfig name={ciWorkflow.file} lines={ciLines} lineNumbers={false} ariaLabel={`Workflow file ${ciWorkflow.file}, ${ciLines.length} lines`} />
       <p>Findings show up as code scanning alerts on the changed lines. GitLab CI, Jenkins, Azure DevOps and pre-commit work too.</p>
       <a class={CI_PAGE ? 'more' : 'more ext'} href={ciHref}>Set up CI</a>
     </article>
