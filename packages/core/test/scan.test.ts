@@ -64,6 +64,17 @@ function iosWithDirective(): string {
 }
 
 describe('scan', () => {
+  test('unsupported export reports the format warning without running rules', () => {
+    const result = scan('- set:\n    system:\n      hostname: sample-switch\n', {
+      vendor: getVendor('cumulus-linux'),
+      rules: { forVendor: () => { throw new Error('Unsupported export reached rule evaluation'); } },
+    });
+    expect(result.document).not.toBeNull();
+    expect(result.warnings).toMatchObject([{ code: 'UNSUPPORTED_FORMAT', lines: [0] }]);
+    expect(result.results).toEqual([]);
+    expect(result.suppressed).toEqual([]);
+  });
+
   test('scan equals the hand-built pipeline', () => {
     const all = fixtures();
     expect(all.length).toBeGreaterThan(50);

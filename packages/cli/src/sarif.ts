@@ -516,7 +516,7 @@ function incompleteInvocations(
   for (const file of files) {
     if (!file.skipped && !file.warnings?.length) continue;
     const uri = toUri(file.filePath, options);
-    if (file.skipped) {
+    if (file.skipped && !file.warnings?.length) {
       notifications.push({
         level: 'error',
         message: { text: `Skipped ${uri}: ${file.skipped.reason}. Re-run with --vendor <vendor>.` },

@@ -153,6 +153,9 @@ function scanDocumentWithSuppressions(
 ): Omit<ScanResult, 'detection'> {
   const { vendor, text } = doc;
   if (!vendor) throw new SentriflowError('SCAN_NO_VENDOR', 'the document has no vendor');
+  if (doc.warnings.some((warning) => warning.code === 'UNSUPPORTED_FORMAT')) {
+    return { document: doc, results: [], suppressed: [], warnings: doc.warnings, directiveWarnings: [] };
+  }
   const engine = options.engine ?? new RuleEngine();
   const all = engine.run(doc, options.rules.forVendor(vendor.id));
   // false: no inline directives and no file entries, so every result is kept

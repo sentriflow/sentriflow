@@ -26,7 +26,7 @@ import type {
 } from '@sentriflow/core';
 import { maskedLinesOf, type FileResults } from './sarif';
 import type { CliSuppressor } from './suppressions';
-import { formatParseWarnings, partialScanInfo } from './parseWarnings';
+import { formatParseWarnings, partialScanInfo, unsupportedFormatInfo } from './parseWarnings';
 import { validateInputFilePath } from './security/pathValidator';
 
 function formatVendorExplanation(label: string, { selection, matches, runnerUp }: VendorDetectionExplanation): string {
@@ -214,6 +214,11 @@ export async function scanOneFile(
 
     // The rule source gives one rule list per vendor, so the engine indexes each vendor once
     const { results: kept, suppressed, document, warnings } = scanText(content, vendor, rules, suppressor, filePath, engine);
+    const unsupported = unsupportedFormatInfo(warnings);
+    const platform = { id: vendor.id, name: vendor.name };
+    if (unsupported) {
+      return { fileResult: { filePath, results: [], vendor: platform, ...unsupported }, undetected: false };
+    }
     let results = kept;
 
     // Filter to failures only if quiet mode
@@ -233,7 +238,7 @@ export async function scanOneFile(
       fileResult: {
         filePath,
         results,
-        vendor: { id: vendor.id, name: vendor.name },
+        vendor: platform,
         ipSummary: fileIpSummary,
         ...partialScanInfo(warnings),
         suppressed,
