@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'));
 const corePkg = JSON.parse(readFileSync('../core/package.json', 'utf-8'));
+const rulesPkg = JSON.parse(readFileSync('../rules-default/package.json', 'utf-8'));
 
 await esbuild.build({
   entryPoints: ['./index.ts'],
@@ -22,6 +23,7 @@ await esbuild.build({
   define: {
     __VERSION__: JSON.stringify(pkg.version),
     __CORE_VERSION__: JSON.stringify(corePkg.version),
+    __RULES_VERSION__: JSON.stringify(rulesPkg.version),
   },
 });
 

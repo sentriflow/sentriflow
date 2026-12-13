@@ -212,18 +212,22 @@ describe('inputs with no configuration statements', () => {
   });
 
   test('an empty file has a skipped result in all three formats', () => {
-    const args = ['no-statements/empty.cfg', ...flags];
+    const args = ['no-statements/empty.cfg', ...flags, '--provenance'];
     const json = run(args);
     expect(json.code).toBe(2);
-    expect(JSON.parse(json.stdout)).toMatchObject({ skipped: true, skipCode: 'NO_STATEMENTS', results: [] });
+    const report = JSON.parse(json.stdout);
+    expect(report).toMatchObject({ skipped: true, skipCode: 'NO_STATEMENTS', results: [], provenance: { vendor: 'cisco-ios' } });
+    expect(report.provenance.ruleSelection.count).toBeGreaterThan(0);
     const human = run(args, undefined, 'human');
     expect(human.code).toBe(2);
     expect(human.stdout).toContain('Not analyzed');
+    expect(human.stdout).toContain(report.provenance.ruleSelection.sha256);
     expect(human.stdout).not.toContain('No problems found');
     const sarif = run(args, undefined, 'sarif');
     expect(sarif.code).toBe(2);
     expect(JSON.parse(sarif.stdout).runs[0]).toMatchObject({
       results: [], invocations: [{ executionSuccessful: false, toolExecutionNotifications: [{ descriptor: { id: 'NO_STATEMENTS' } }] }],
+      properties: { provenance: report.provenance },
     });
   });
 

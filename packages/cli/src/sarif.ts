@@ -2,6 +2,7 @@
 
 declare const __VERSION__: string;
 
+import type { ScanProvenance } from './provenance';
 import type {
   ConfigDocument,
   ConfigNode,
@@ -53,6 +54,7 @@ interface SarifRule {
  * Options for SARIF generation.
  */
 export interface SarifOptions {
+  provenance?: ScanProvenance | undefined;
   /** Use relative paths instead of absolute paths (L-3 fix) */
   relativePaths?: boolean;
   /** Base directory for relative path calculation */
@@ -605,9 +607,10 @@ export function buildSarif(
         results: sarifResults,
         ...incompleteInvocations([{ filePath, skipped: options.skipped, warnings: options.warnings }], options),
         // Include IP summary in properties if available
-        ...(ipSummary && {
+        ...((ipSummary || options.provenance) && {
           properties: {
-            ipSummary,
+            ...(ipSummary && { ipSummary }),
+            ...(options.provenance && { provenance: options.provenance }),
           },
         }),
       },
@@ -740,9 +743,10 @@ export function buildMultiFileSarif(
         results: allSarifResults,
         ...incompleteInvocations(fileResults, options),
         // Include aggregated IP summary in properties if available
-        ...(aggregatedIpSummary && {
+        ...((aggregatedIpSummary || options.provenance) && {
           properties: {
-            ipSummary: aggregatedIpSummary,
+            ...(aggregatedIpSummary && { ipSummary: aggregatedIpSummary }),
+            ...(options.provenance && { provenance: options.provenance }),
           },
         }),
       },
