@@ -99,7 +99,7 @@ export function formatFinding(result: RuleResult, color: boolean): string {
 export function formatSummary(counts: SeverityCounts, color: boolean, partial = false): string {
   if (partial) {
     const count = counts.total === 1 ? '1 problem' : counts.total + ' problems';
-    return '\nPartial scan. Junos inheritance could not be fully resolved. ' + count + ' reported.\n';
+    return '\nPartial scan. Some configuration could not be fully analyzed. ' + count + ' reported.\n';
   }
   if (counts.total === 0) {
     const check = color ? `${COLORS.bold}✔${COLORS.reset}` : '✔';
