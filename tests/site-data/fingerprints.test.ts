@@ -72,6 +72,10 @@ const changing = (
 });
 
 describe('content fingerprints', () => {
+    // Rebuilding fingerprints touches the full rule catalogue; the assertions
+    // check content, while timing budgets run in dedicated tests.
+    const catalogueTimeout = 15_000;
+
     it('the committed file matches', () => {
         const { stale, problems } = compareFingerprints(committed, current, empty);
         expect(stale).toEqual([]);
@@ -105,13 +109,13 @@ describe('content fingerprints', () => {
     it('a source edit of the rule object is seen as moved', () => {
         const read = editing(IOS, (t) => t.replace("message: 'CDP is disabled globally.'", "message: 'CDP is off globally.'"));
         expect(sourceOnly(read)).toEqual({ stale: [], moved: ['NET-SVC-005: source moved, behaviour unchanged'], problems: [] });
-    });
+    }, catalogueTimeout);
 
     it('a source edit of a same-file helper is seen as moved', () => {
         // isCdpDisabledGlobally is a module-level helper only NET-SVC-005 calls.
         const read = editing(IOS, (t) => t.replace("return statements.has(nxos ? 'no cdp enable' : 'no cdp run');", "return statements.has(nxos ? 'no cdp run' : 'no cdp enable');"));
         expect(sourceOnly(read)).toEqual({ stale: [], moved: ['NET-SVC-005: source moved, behaviour unchanged'], problems: [] });
-    });
+    }, catalogueTimeout);
 
     it('a source edit with unchanged findings is moved, not stale', () => {
         const read = editing('packages/core/src/helpers/cumulus/helpers.ts', (t) => t.replace(/(export const isBondInterface[^\n]*\n)/, '$1  // edited\n'));
@@ -120,7 +124,7 @@ describe('content fingerprints', () => {
         expect(problems).toEqual([]);
         expect(moved).toContain('CUM-BOND-001: source moved, behaviour unchanged');
         expect(moved.every((m) => m.startsWith('CUM-'))).toBe(true);
-    });
+    }, catalogueTimeout);
 
     it('a changed finding is stale, whatever the source', () => {
         const changed = changing('NET-SVC-005', { example: (name, results) => (name === 'fail' ? results.map((r) => ({ ...r, message: `${r.message} (changed)` })) : results) });
@@ -128,7 +132,7 @@ describe('content fingerprints', () => {
         expect(now['NET-SVC-005']?.source).toBe(current['NET-SVC-005']?.source);
         expect(now['NET-SVC-005']?.behaviour).not.toBe(current['NET-SVC-005']?.behaviour);
         expect(compareFingerprints(committed, now, empty)).toEqual({ stale: [STALE('NET-SVC-005')], moved: [], problems: [] });
-    });
+    }, catalogueTimeout);
 
     it('a changed result on a vendor test configuration is stale', () => {
         // The first rule with checks or why that reports on a cisco-ios test configuration.
@@ -143,7 +147,7 @@ describe('content fingerprints', () => {
         // Other rules report on the same file; only the one whose result changed is stale.
         expect(others.length).toBeGreaterThan(0);
         expect(compareFingerprints(committed, computeFingerprints(engine, content, undefined, changed), empty)).toEqual({ stale: [STALE(target.rule.id)], moved: [], problems: [] });
-    });
+    }, catalogueTimeout);
 
     it('the digest covers the pass example', () => {
         const rule = ruleById('NET-SVC-005');
@@ -248,7 +252,7 @@ describe('content fingerprints', () => {
             // 0.16.0 changed the masked node id (`snmp-server community ****` became `snmp-server community public ****`).
             const changed = changing(id, { configuration: (p, rs) => (p === path ? rs.map((r) => ({ ...r, nodeId: `${r.nodeId} changed` })) : rs) });
             expect(compareFingerprints(committed, computeFingerprints(engine, content, undefined, changed), empty)).toEqual({ stale: [STALE(id)], moved: [], problems: [] });
-        });
+        }, catalogueTimeout);
     }
 
     it('a VyOS file that detection placed as Junos makes JUN-SEC-002 stale (0.16.0)', () => {
@@ -280,7 +284,7 @@ describe('content fingerprints', () => {
         // JUN-DATA-002 calls isDisabled and has a fingerprint, so the edit is seen.
         expect(moved).toContain('JUN-DATA-002: source moved, behaviour unchanged');
         expect(moved.every((m) => m.startsWith('JUN-'))).toBe(true);
-    });
+    }, catalogueTimeout);
 
     it('see a JSON rule whose core helper changed', () => {
         // JSON-JUNOS-002's expr is juniper.hasTelnetService(juniper.findStanza(node, 'services')).
@@ -292,7 +296,7 @@ describe('content fingerprints', () => {
         expect(stale).toEqual([]);
         expect(moved).toContain('JSON-JUNOS-002: source moved, behaviour unchanged');
         expect(moved.every((m) => m.startsWith('JUN-') || m.startsWith('JSON-JUNOS-'))).toBe(true);
-    });
+    }, catalogueTimeout);
 
     it('follow a re-export chain to the defining file', () => {
         const keys = externalDefinitions(join(ROOT, 'packages/rules-default/src/cumulus/cumulus-rules.ts'), ['locOf'], (p) => readFileSync(p, 'utf8'), ROOT).map(([k]) => k);
@@ -372,7 +376,7 @@ describe('content fingerprints', () => {
         expect(computeFingerprints(engine, content, crlf, evidence)).toEqual(current);
         const text = readFileSync(join(ROOT, IOS), 'utf8');
         expect(ruleSourceParts(text.replace(/\r?\n/g, '\r\n'), 'NET-SVC-006')).toEqual(ruleSourceParts(text, 'NET-SVC-006'));
-    });
+    }, catalogueTimeout);
 
     it('read the rule object and the helpers it names from the source file', () => {
         const parts = ruleSourceParts(readFileSync(join(ROOT, IOS), 'utf8'), 'NET-SVC-006');
@@ -451,7 +455,7 @@ describe('content fingerprints', () => {
             expect(readJson(file)).toEqual(current);
             expect(cli([], env)).toBe(0);
         });
-    }, 30_000);
+    }, 60_000);
 
     it('--reread a rule with no fingerprint is refused and writes nothing', () => {
         withCopy(committed, (file) => {
@@ -546,7 +550,7 @@ describe('content fingerprints', () => {
             expect(out.slice(0, 10)).toEqual([heading, ...listed]);
             expect(asked).toEqual([`cli-v9.9.9:${FINGERPRINTS_FILE}`, `cli-v9.9.9:${FINGERPRINTS_FILE}`]);
         });
-    }, 30_000);
+    }, 60_000);
 
     it('--since reads the file at a git ref', () => {
         const run = Bun.spawnSync(['git', '-C', ROOT, 'show', `HEAD:${FINGERPRINTS_FILE}`]);

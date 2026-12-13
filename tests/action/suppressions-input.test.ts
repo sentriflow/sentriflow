@@ -76,6 +76,7 @@ describe('action.yml suppressions input', () => {
         GITHUB_STEP_SUMMARY: ghSummary,
         STUB_ARGS: args,
         STUB_SUMMARY: summaryLine,
+        TMPDIR: dir,
       },
       stdout: 'pipe',
       stderr: 'pipe',
