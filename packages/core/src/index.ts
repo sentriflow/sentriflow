@@ -4,6 +4,7 @@ export * from './types/ConfigNode';
 export * from './types/IRule';
 export { SchemaAwareParser, detectInputFormat } from './parser/SchemaAwareParser';
 export type { ParserOptions, ParseInputFormat, ParseWarning } from './parser/SchemaAwareParser';
+export { isPartialScanWarning } from './parser/partialScanWarning';
 export * from './parser/IncrementalParser';
 export * from './parser/VendorSchema';
 export * from './parser/vendors';
