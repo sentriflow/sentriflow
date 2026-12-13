@@ -674,7 +674,7 @@ describe('partial Junos inheritance', () => {
   });
 
   it('publishes background partial diagnostics without changing the active clean status', () => {
-    const doc = junos('# no settings');
+    const doc = fixtureDoc({ name: 'active-clean', vendorId: 'cisco-ios', text: 'hostname clean' });
     editors.active = { document: doc };
     expect(runScan(doc as never, true).kind).toBe('scanned');
     const status = getState().statusBarItem;
