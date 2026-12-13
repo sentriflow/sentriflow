@@ -150,6 +150,16 @@ test('an empty parse never renders as a successful check', () => {
   }, 'Junos')).toEqual({ kind: 'no-findings', platformName: 'Junos' });
 });
 
+test('partial parser recovery takes precedence over zero parsed statements', () => {
+  const empty = { vendor: { id: 'paloalto-panos', name: 'PAN-OS' }, findings: [], hasConfigurationStatements: false };
+  for (const code of ['UNBALANCED_BRACES', 'XML_MALFORMED']) {
+    expect(stateFor({ ...empty, parserWarnings: [{ code, lines: [1] }] }, 'PAN-OS'))
+      .toEqual({ kind: 'no-findings', platformName: 'PAN-OS' });
+  }
+  expect(stateFor({ ...empty, parserWarnings: [{ code: 'XML_DTD_IGNORED', lines: [1] }] }, 'PAN-OS'))
+    .toEqual({ kind: 'no-statements' });
+});
+
 test('stateFor', () => {
   expect(stateFor({ vendor: null, findings: [], reason: 'nope' }, '')).toEqual({ kind: 'unknown-vendor', reason: 'nope' });
   const none: ScanOutcome = { vendor: { id: 'v', name: 'V' }, findings: [] };

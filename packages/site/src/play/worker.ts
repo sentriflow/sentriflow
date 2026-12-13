@@ -18,6 +18,7 @@
  * limit gets it again. It is loaded with `import()` on the first sanitise
  * request, under the playground CSP (`script-src 'self'`).
  */
+import { isPartialScanWarning } from '../../../core/src/parser/partialScanWarning';
 import { scanConfig } from '@engine/browser-entry';
 import { getVendor, SchemaAwareParser, type ParsedNode } from '@engine/parser';
 import type { SanitizeOutcome, ScanOutcome, WorkerMessage, WorkerRequest } from '../lib/types';
@@ -116,7 +117,7 @@ function isStatement(node: ParsedNode): boolean {
 function scanWithStatementStatus(content: string, vendorId?: string): ScanOutcome {
   const outcome = scanConfig(content, vendorId);
   if (!outcome.vendor || outcome.hasConfigurationStatements !== undefined || outcome.findings.length > 0 ||
-      outcome.parserWarnings?.some(({ code }) => code === 'UNSUPPORTED_FORMAT' || code === 'JUNOS_INHERITANCE_UNRESOLVED')) {
+      outcome.parserWarnings?.some(({ code }) => code === 'UNSUPPORTED_FORMAT' || isPartialScanWarning(code))) {
     return outcome;
   }
   // The worker may be built against an older released engine. Only reparse

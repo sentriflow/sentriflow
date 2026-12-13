@@ -121,6 +121,33 @@ test.describe('with the engine', () => {
     await expect(page.locator('#res-h')).toHaveText('No findings');
   });
 
+  test('recovered hierarchy is partial while an ignored XML DOCTYPE is advisory', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.getByRole('button', { name: 'Use my config' }).click();
+
+    for (const [vendor, config, warning] of [
+      ['juniper-junos', 'system {\n host-name edge;\n', 'UNBALANCED_BRACES'],
+      ['paloalto-panos', '<config><devices><entry name="local"></devices></config>', 'XML_MALFORMED'],
+    ] as const) {
+      await page.locator('#vendor').selectOption(vendor);
+      await page.locator('#cfg').fill(config);
+      await page.locator('#check').click();
+      await expect(page.locator('#res-h')).toContainText('Partial analysis');
+      await expect(page.locator('#play-status')).toContainText('Partial analysis');
+      await expect(page.locator('#play-live')).toContainText('Partial analysis');
+      await expect(page.locator('#play-msgs')).toContainText('The parser recovered from configuration problems.');
+      await expect(page.locator('#play-warn li')).toContainText(warning);
+      await expect(page.locator('.play-msg-pass')).toHaveCount(0);
+    }
+
+    await page.locator('#cfg').fill('<!DOCTYPE config><config><devices><entry name="local" /></devices></config>');
+    await page.locator('#check').click();
+    await expect(page.locator('#play-status')).toContainText('Checked');
+    await expect(page.locator('#play-warn li')).toContainText('XML_DTD_IGNORED');
+    await expect(page.locator('#res-h')).not.toContainText('Partial analysis');
+  });
+
   test('an unsupported Cumulus export shows how to recover in Auto and manual modes', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);

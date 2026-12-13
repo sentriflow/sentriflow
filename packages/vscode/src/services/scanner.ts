@@ -27,6 +27,7 @@ import { ruleSource } from './ruleManager';
 import {
   AUTOMATIC_SIZE_LIMIT_CODE,
   clearVendorUndetected,
+  hasParserRecovery,
   hasPartialScan,
   markVendorUndetected,
   noStatementsNotice,
@@ -333,7 +334,11 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
         `[DEBUG] Scanned ${document.fileName}: ${findings} rule findings`
       );
     }
-    return { kind: 'scanned', findings, ...(partial && { partial }) };
+    return {
+      kind: 'scanned',
+      findings,
+      ...(partial && { partial, parserRecovery: hasParserRecovery(warnings) }),
+    };
   } catch (e) {
     if (showStatus) {
       state.statusBarItem.text = '$(error) SentriFlow';
