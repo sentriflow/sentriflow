@@ -11,9 +11,9 @@ scan, before accepting it. This page is that re-check.
 4 December 2026. The owner still needs to verify the live GitHub workflow with a test issue
 (step 7 below).
 
-## Rollout history and live verification
+## Turning intake on
 
-Steps 1–6 record the rollout. Intake opened after a CLI release added `sentriflow sanitize`.
+Steps 1–6 record the rollout. This checklist calls for opening the form after a release whose CLI has `sentriflow sanitize` is published.
 The form and site page point contributors to the CLI and the playground.
 
 1. **Create the four labels.** The form adds `share-config`; the workflow adds one of the other
