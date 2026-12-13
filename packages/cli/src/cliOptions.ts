@@ -72,6 +72,7 @@ export function normalizeExtensions(value: string): string[] {
 
 /** The core package's package.json, for source runs (the bundle gets __CORE_VERSION__ instead). */
 export const CORE_PACKAGE_JSON = new URL('../../core/package.json', import.meta.url);
+export const RULES_PACKAGE_JSON = new URL('../../rules-default/package.json', import.meta.url);
 
 /** Use the build-injected version, else read it from package.json (source runs). */
 export function resolveVersion(
