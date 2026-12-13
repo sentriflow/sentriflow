@@ -29,6 +29,12 @@ A diagnostic reads like this, with the rule id linked to its page in the rule ca
 [NET-MGMT-001] (Session-Management) VTY allows Telnet. Configure "transport input ssh" only.
 ```
 
+## Share a sanitised configuration
+
+Use **SentriFlow: Sanitise Configuration Copy…** in the editor, Explorer, Command Palette, or Settings **About**. Confirm the warning, choose a new filename, then review the copy opened in the editor. The original stays intact.
+
+Use **SentriFlow: Sanitise Folder Copies…** in Explorer, the Command Palette, or About to create a new set of copies outside the source folder. The extension scans for known configuration files, gives copies neutral names, and reports anything skipped. Both actions run locally and replace values in the copies. Inspect each copy for sensitive or identifying details before sharing it publicly.
+
 ## Features
 
 - **Checks as you type**: files are rescanned shortly after each edit and immediately on save.

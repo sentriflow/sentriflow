@@ -3,11 +3,16 @@ import { lstat, mkdtemp, open, opendir, realpath, rmdir, stat, unlink } from 'no
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { sanitizeConfig } from '@sentriflow/core';
 import type { SanitizeResult } from '@sentriflow/core';
-import { isConfigFile, MAX_FILE_SIZE } from '../utils/helpers';
+import { CONFIG_EXTENSIONS, isConfigFile, MAX_FILE_SIZE } from '../utils/helpers';
 
 const EXTRA_CONFIG_EXTENSIONS = new Set(['.rsc', '.set']);
 const IGNORED_FOLDERS = new Set(['.git', 'node_modules']);
 const UTF8_TEXT = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+export function sanitizedCopyExtension(filename: string): string {
+  const suffix = extname(filename).toLowerCase();
+  return CONFIG_EXTENSIONS.has(suffix) || EXTRA_CONFIG_EXTENSIONS.has(suffix) ? suffix : '.cfg';
+}
 
 /** Uses the same sanitiser as the CLI, including free-text removal. */
 export function sanitizeEditorText(text: string, vendorId?: string): SanitizeResult {
@@ -145,7 +150,7 @@ export async function sanitizeFolderCopies(
 
       directory ??= await mkdtemp(join(outputParent, 'sentriflow-sanitised-'));
       if (isCancelled()) break;
-      const extension = extname(path).toLowerCase() || '.cfg';
+      const extension = sanitizedCopyExtension(path);
       try {
         await writeSanitizedCopy(join(directory, `config-${++copyNumber}${extension}`), result.text);
         written++;

@@ -217,6 +217,8 @@ describe('About section in the Settings view', () => {
       ['class="about-button" data-link="github" title="https://github.com/sentriflow/sentriflow"', 'GitHub'],
       ['class="about-button" data-link="email" title="support@sentriflow.com.au"', 'Email'],
       ['class="about-button" data-link="shareConfig" title="https://www.sentriflow.com.au/community/share-config/"', 'Share a sanitised config'],
+      ['class="about-button" id="aboutSanitiseConfig"', 'Sanitise Configuration Copy…'],
+      ['class="about-button" id="aboutSanitiseFolder"', 'Sanitise Folder Copies…'],
       ['class="about-button" id="aboutGetStarted"', 'Get Started'],
     ]);
   });
@@ -269,6 +271,16 @@ describe('About section in the Settings view', () => {
         globals[name] = before[i];
       });
     }
+  });
+
+  test('About offers the local file and folder commands', async () => {
+    resetFake();
+    const { html, send } = settingsView();
+    expect(html).toContain('Sanitise Configuration Copy…');
+    expect(html).toContain('Sanitise Folder Copies…');
+    await send({ command: 'sanitiseConfig' });
+    await send({ command: 'sanitiseFolder' });
+    expect(executed).toEqual(['sentriflow.sanitiseConfig', 'sentriflow.sanitiseFolder']);
   });
 
   test('Get Started runs the walkthrough command', async () => {

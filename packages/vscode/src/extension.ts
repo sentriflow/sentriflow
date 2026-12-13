@@ -1,6 +1,7 @@
 declare const __VERSION__: string;
 
 import * as vscode from 'vscode';
+import { cmdSanitiseConfig, cmdSanitiseFolder } from './commands/sanitise';
 import {
   IncrementalParser,
   SchemaAwareParser,
@@ -569,6 +570,8 @@ export function activate(context: vscode.ExtensionContext): void {
       ),
       vscode.commands.registerCommand('sentriflow.scanBulk', cmdScanBulk),
       vscode.commands.registerCommand('sentriflow.scanMatchingFiles', cmdScanMatchingFiles),
+      vscode.commands.registerCommand('sentriflow.sanitiseConfig', cmdSanitiseConfig),
+      vscode.commands.registerCommand('sentriflow.sanitiseFolder', cmdSanitiseFolder),
       vscode.commands.registerCommand('sentriflow.setLanguage', cmdSetLanguage),
       vscode.commands.registerCommand('sentriflow.toggleDebug', cmdToggleDebug),
       vscode.commands.registerCommand(
