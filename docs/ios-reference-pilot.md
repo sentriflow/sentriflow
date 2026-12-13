@@ -33,6 +33,17 @@ Cisco documents the named-ACL forwarding behavior in its IOS 15S guide: traffic 
 
 ## Run the pilot
 
-Use a pinned build that supports the [selected-rule gate](../packages/docs/content/cli/commands.mdx#gate-on-selected-rules). Start with `--gate-rule CISCO-REF-001 --fail-on never` and explicit `--vendor cisco-ios`. Keep the report from each candidate. Review both reported findings and ACL references that the linter missed on the target device versions. Exit 2 calls for a new export or manual review.
+Start in advisory mode with CLI 0.24.0 and Node.js 22 or later. Run this from the approved workspace with a complete IOS or IOS XE candidate saved as `candidate.cfg`. The [selected-rule gate](../packages/docs/content/cli/commands.mdx#gate-on-selected-rules) keeps other findings visible. The command ignores local configuration and suppressions and records the CLI, engine, ruleset and scan policy in the JSON report.
 
-After the device evidence is reviewed, change the threshold to `--fail-on error`. Exit 1 then blocks a change with a finding from the pilot rule. Keep all other findings visible for review.
+```bash
+npx --yes --package @sentriflow/cli@0.24.0 sentriflow \
+  --no-config --no-suppressions --vendor cisco-ios \
+  --gate-rule CISCO-REF-001 --fail-on never --format json --provenance \
+  candidate.cfg > candidate-report.json
+```
+
+- **Exit 0** in advisory mode means the scan completed. Review the report even when the command succeeds. Record both reported findings and missed ACL references on the target device versions.
+- **Exit 2** means the scan was incomplete or could not run. Check the command diagnostics and inspect the report if one was produced. Correct the command or obtain a fresh complete export as appropriate. Send unresolved cases for manual review before relying on the scan.
+- **Exit 1** after you review the device evidence and switch to `--fail-on error` means an error from `CISCO-REF-001` blocks the change. Other findings stay advisory.
+
+Use a distinct report filename for each candidate and keep the reports in the approved workspace. Confirm that the export is complete on the device side. A truncated export can still contain valid configuration statements.
