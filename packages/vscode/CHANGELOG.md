@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Compare the current configuration with a saved baseline and review introduced, resolved, and unchanged findings.
+
 ## [0.13.0]
 
 ### Added

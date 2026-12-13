@@ -187,6 +187,7 @@ All commands are in the Command Palette under the **SentriFlow** category. When 
 |---|---|
 | SentriFlow: Scan Configuration | Scan the active file now, say how many findings it has and open the Problems panel when there are any |
 | SentriFlow: Scan Selected Text | Scan only the selected text, with the same notification; it uses the vendor chosen for the file |
+| SentriFlow: Compare Configuration with Baseline | Choose a saved baseline export and compare it with the current editor text. The SentriFlow output channel shows introduced, resolved, and unchanged findings, plus findings requiring manual comparison. |
 | SentriFlow: Select Vendor | Choose the vendor for the active file, or return it to auto-detection, then scan the file and say what it found |
 | SentriFlow: Explain Vendor Detection | Show the active override or fresh automatic evidence and line numbers in the SentriFlow Linter Output channel. Also available from the vendor status tooltip. |
 | SentriFlow: Set as Network Config | Switch the active file to the Network Config language, then scan it and say what it found |
