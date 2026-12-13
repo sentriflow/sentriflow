@@ -106,7 +106,7 @@ export async function cmdCompareConfiguration(): Promise<void> {
     }
 
     const state = getState();
-    const setting = vscode.workspace.getConfiguration('sentriflow').get<string>('defaultVendor', 'auto');
+    const setting = vscode.workspace.getConfiguration('sentriflow', candidate.uri).get<string>('defaultVendor', 'auto');
     const override = resolveExplicitVendor(state.documentVendorOverrides.get(candidate.uri.toString()), setting);
     const vendor = override?.option ?? detectVendorWithConfidence(candidateText).vendor;
     const baselineVendor = override?.option ?? detectVendorWithConfidence(baselineText).vendor;
