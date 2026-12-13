@@ -181,9 +181,33 @@ describe('--jobs 4 output is byte-identical to --jobs 1', () => {
       .sort()
       .map((f) => `cfg/${f}`);
     expect(files.length).toBe(PROJECT_FILES - 2); // the two files of cfg/sub are not listed
-    const r = expectSameRuns(dir, [...files, 'cfg/missing.cfg', '--no-config', '-f', 'json']);
-    expect(r.stderr).toContain('Error processing cfg/missing.cfg');
-    expect(JSON.parse(r.stdout).summary).toMatchObject({ filesScanned: files.length, filesSkipped: 1 });
+    const args = [...files, 'cfg/missing.cfg', '--no-config', '--fail-on', 'never', '--relative-paths'];
+    for (const format of ['json', 'human', 'sarif']) {
+      const r = expectSameRuns(dir, [...args, '-f', format]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('Error processing cfg/missing.cfg');
+      if (format === 'json') {
+        const report = JSON.parse(r.stdout);
+        expect(report.summary).toMatchObject({ filesScanned: files.length - 1, filesSkipped: 2 });
+        expect(report.files).toContainEqual(expect.objectContaining({
+          file: 'cfg/missing.cfg', skipped: true, skipCode: 'INPUT_UNAVAILABLE', results: [],
+        }));
+      } else if (format === 'human') {
+        expect(r.stdout).toContain('cfg/missing.cfg');
+        expect(r.stdout).toContain('Not analyzed');
+        expect(r.stdout).not.toContain('No problems found');
+      } else {
+        const invocations = JSON.parse(r.stdout).runs[0].invocations;
+        expect(invocations).toMatchObject([{ executionSuccessful: false }]);
+        const notifications = invocations[0].toolExecutionNotifications;
+        expect(notifications).toContainEqual(expect.objectContaining({
+          descriptor: { id: 'INPUT_UNAVAILABLE' },
+          message: { text: expect.stringContaining('cfg/missing.cfg') },
+        }));
+        const unavailable = notifications.find((n: { descriptor?: { id?: string } }) => n.descriptor?.id === 'INPUT_UNAVAILABLE');
+        expect(unavailable.message.text).not.toContain('--vendor');
+      }
+    }
   }, 60_000);
 });
 

@@ -196,7 +196,8 @@ explicitly. For a Cumulus NVUE `startup.yaml`, export with
 `nv config show -o commands` and scan that output. The CLI exits with code `2`
 and reports why the file was skipped. In directory and multi-file JSON output,
 `summary.filesSkipped` counts skipped inputs and `summary.filesScanned` counts
-the other files.
+the other files. Unreadable inputs and files whose scan failed are also counted
+as skipped. The CLI still reports the files it analyzed and exits with code `2`.
 
 A Dell OS9 file is recognised by a `boot system stack-unit`, `stack-unit <n> provision` or `interface fortyGigE <slot>/<port>`
 line; other OS9 text is still read as Cisco IOS. Pass `-v cisco-ios` to check an OS9 file

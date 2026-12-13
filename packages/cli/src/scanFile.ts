@@ -164,7 +164,12 @@ export function omitPassedResults(outcome: FileScanOutcome): FileScanOutcome {
   };
 }
 
-/** Scans one file. Errors are reported on stderr and recorded as an empty result. */
+/** Records a failed scan without putting exception details into the report. */
+function failedFile(filePath: string, code: 'INPUT_UNAVAILABLE' | 'SCAN_FAILED', reason: string): FileScanOutcome {
+  return { fileResult: { filePath, results: [], skipped: { code, reason } }, undetected: false };
+}
+
+/** Scans one file and records read or analysis errors as skipped inputs. */
 export async function scanOneFile(
   input: string,
   settings: ScanSettings,
@@ -179,7 +184,7 @@ export async function scanOneFile(
     if (!fileValidation.valid) {
       // FR-016: Continue processing remaining files on error
       console.error(`Error processing ${input}: ${fileValidation.error}`);
-      return { fileResult: { filePath: input, results: [] }, undetected: false };
+      return failedFile(input, 'INPUT_UNAVAILABLE', 'The file could not be read. See stderr for details.');
     }
     filePath = fileValidation.canonicalPath!;
   }
@@ -189,7 +194,7 @@ export async function scanOneFile(
       const stats = statSync(filePath);
       if (stats.size > MAX_CONFIG_SIZE) {
         console.error(`Error: ${input} exceeds maximum size`);
-        return { fileResult: { filePath: input, results: [] }, undetected: false };
+        return failedFile(input, 'INPUT_UNAVAILABLE', 'The file exceeds the maximum size.');
       }
     }
 
@@ -254,11 +259,11 @@ export async function scanOneFile(
     const errMsg = err instanceof Error ? err.message : 'Unknown error';
     if (settings.mode === 'directory') {
       console.error(`  Error processing ${basename(filePath)}: ${errMsg}`);
-      return { fileResult: { filePath, results: [] }, undetected: false };
+    } else {
+      console.error(`Error processing ${basename(input)}: ${errMsg}`);
     }
-    // FR-016: Continue processing remaining files
-    console.error(`Error processing ${basename(input)}: ${errMsg}`);
-    return { fileResult: { filePath: input, results: [] }, undetected: false };
+    // FR-016: Continue processing remaining files.
+    return failedFile(input, 'SCAN_FAILED', 'The file could not be read or analyzed. See stderr for details.');
   }
 }
 

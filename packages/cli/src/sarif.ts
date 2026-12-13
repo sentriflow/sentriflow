@@ -90,7 +90,7 @@ export interface FileResults {
   /** IP/subnet summary extracted from the file */
   ipSummary?: IPSummary;
   /** Set when the file was not scanned (e.g. vendor could not be auto-detected) */
-  skipped?: { reason: string };
+  skipped?: { reason: string; code?: 'INPUT_UNAVAILABLE' | 'SCAN_FAILED' };
   /** The file's reported lines, masked by the scan (see {@link SarifOptions.maskedLines}) */
   maskedLines?: Readonly<Record<number, string>>;
   /** Findings suppressed by inline directives or the suppression file */
@@ -517,9 +517,12 @@ function incompleteInvocations(
     if (!file.skipped && !file.warnings?.length) continue;
     const uri = toUri(file.filePath, options);
     if (file.skipped && !file.warnings?.length) {
+      const code = file.skipped.code;
+      const hint = code ? '' : '. Re-run with --vendor <vendor>.';
       notifications.push({
         level: 'error',
-        message: { text: `Skipped ${uri}: ${file.skipped.reason}. Re-run with --vendor <vendor>.` },
+        ...(code && { descriptor: { id: code } }),
+        message: { text: `Skipped ${uri}: ${file.skipped.reason}${hint}` },
       });
     }
     for (const warning of file.warnings ?? []) {

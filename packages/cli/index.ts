@@ -909,7 +909,7 @@ program
               vendor: fr.vendor ?? null,
               ...(fr.partial && { partial: true }),
               ...(fr.warnings && { warnings: fr.warnings }),
-              ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason }),
+              ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason, skipCode: fr.skipped.code }),
               results: enrichResultsWithRuleMetadata(fr.results, rules),
               ...(fr.suppressed && {
                 suppressed: suppressedToJson(fr.suppressed, (r) =>
@@ -1169,7 +1169,7 @@ program
               vendor: fr.vendor ?? null,
               ...(fr.partial && { partial: true }),
               ...(fr.warnings && { warnings: fr.warnings }),
-              ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason }),
+              ...(fr.skipped && { skipped: true, skipReason: fr.skipped.reason, skipCode: fr.skipped.code }),
               results: enrichResultsWithRuleMetadata(fr.results, rules),
               ...(fr.suppressed && {
                 suppressed: suppressedToJson(fr.suppressed, (r) =>
