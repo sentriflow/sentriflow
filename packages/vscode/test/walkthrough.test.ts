@@ -609,7 +609,7 @@ describe('SentriFlow: Open Sample Configuration', () => {
       version: 1,
       getText: () => contents,
       get lineCount() { return contents.split('\n').length; },
-      lineAt: (line: number) => ({ text: contents.split('\n')[line] ?? '', range: {} }),
+      lineAt: (line: number) => ({ text: contents.split('\n')[line] ?? '', range: { start: { line } } }),
     };
     patch(ws, 'openTextDocument', async (uri: TestUri) => {
       opened = uri;
@@ -634,6 +634,19 @@ describe('SentriFlow: Open Sample Configuration', () => {
     expect(dirname(dirname(opened.fsPath))).toBe(tmpdir());
     const finding = () => diagnosticsByUri.get(opened?.toString() ?? '')?.some((entry) => entry.message.includes('NET-MGMT-001'));
     await run('sentriflow.scan');
+    expect(finding()).toBe(true);
+
+    const missingSettings = () => (diagnosticsByUri.get(opened?.toString() ?? '') ?? [])
+      .filter(({ message }) => message.startsWith('[NET-SVC-002]') || message.startsWith('[CISCO-MGMT-004]'));
+    expect(missingSettings()).toHaveLength(2);
+    for (const finding of missingSettings()) {
+      expect(finding).toMatchObject({ range: { start: { line: 1 } } });
+      expect(finding.message).toContain('The highlighted line is a reference point for the missing setting.');
+    }
+    contents = contents.replace('version 15.2', 'version 15.2\nno ip source-route\nip ssh version 2');
+    doc.version++;
+    await run('sentriflow.scan');
+    expect(missingSettings()).toEqual([]);
     expect(finding()).toBe(true);
 
     contents = contents.replace('transport input telnet ssh', 'transport input ssh');

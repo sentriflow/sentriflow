@@ -7,7 +7,7 @@
 
 import * as vscode from 'vscode';
 import { detectVendorWithConfidence, scan } from '@sentriflow/core';
-import type { VendorSchema } from '@sentriflow/core';
+import type { RuleResult, VendorSchema } from '@sentriflow/core';
 import { defaultVendorSetting } from './documentVendor';
 import { documentForCommand } from './recentEditor';
 import { getState } from '../state/context';
@@ -20,6 +20,14 @@ export function linkedDiagnosticCode(ruleId: string): string | { value: string; 
     ? code
     : { value: code.value, target: vscode.Uri.parse(code.target) };
 }
+/** Explain why a missing setting can be shown on an existing statement. */
+export function ruleDiagnosticMessage(result: RuleResult, category: string): string {
+  const message = `[${result.ruleId}] (${category}) ${result.message}`;
+  return result.absent
+    ? message + '\n\nThe highlighted line is a reference point for the missing setting.'
+    : message;
+}
+
 import {
   SUPPORTED_LANGUAGES,
   MAX_FILE_SIZE,
@@ -313,7 +321,7 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
 
           const diagnostic = new vscode.Diagnostic(
             line.range,
-            `[${result.ruleId}] (${category}) ${result.message}`,
+            ruleDiagnosticMessage(result, category),
             severity
           );
           diagnostic.source = 'SentriFlow';
