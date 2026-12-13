@@ -31,6 +31,56 @@ const failures = (rule: IRule, config: string): RuleResult[] => run([rule], conf
 
 const summary = (results: RuleResult[]) => results.map((r) => `${r.ruleId} ${r.level} L${r.loc?.startLine}`);
 
+describe('CISCO-REF-001 pilot evidence', () => {
+    const fixtures = [
+        {
+            label: 'matching named interface ACL',
+            lines: [
+                'ip access-list extended EDGE-IN',
+                ' permit tcp 192.0.2.0 0.0.0.255 any eq 443',
+                '!',
+                'interface GigabitEthernet0/1',
+                ' ip access-group EDGE-IN in',
+            ],
+            findingLines: [],
+        },
+        {
+            label: 'missing named interface ACL',
+            lines: ['interface GigabitEthernet0/1', ' ip access-group EDGE-IN in'],
+            findingLines: [3],
+        },
+        {
+            label: 'explicitly removed interface ACL attachment',
+            lines: ['interface GigabitEthernet0/1', ' no ip access-group EDGE-IN in'],
+            findingLines: [],
+        },
+        {
+            label: 'matching numbered VTY ACL',
+            lines: ['access-list 10 permit 192.0.2.0 0.0.0.255', '!', 'line vty 0 4', ' access-class 10 in'],
+            findingLines: [],
+        },
+        {
+            label: 'missing numbered VTY ACL',
+            lines: ['line vty 0 4', ' access-class 10 in'],
+            findingLines: [3],
+        },
+    ];
+
+    for (const { label, lines, findingLines } of fixtures) {
+        test(label, () => {
+            const config = ['hostname pilot-router', ...lines].join('\n') + '\n';
+            const results = run([CiscoUndefinedFilterAcl], config);
+            expect(results).toHaveLength(1);
+            const findings = results.filter((result) => !result.passed);
+            expect(findings.map((finding) => ({
+                ruleId: finding.ruleId,
+                level: finding.level,
+                line: (finding.loc?.startLine ?? -1) + 1,
+            }))).toEqual(findingLines.map((line) => ({ ruleId: 'CISCO-REF-001', level: 'error', line })));
+        });
+    }
+});
+
 const CONFIG = `hostname edge-1
 !
 access-list 10 permit 192.0.2.0 0.0.0.255

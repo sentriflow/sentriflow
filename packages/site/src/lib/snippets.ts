@@ -56,12 +56,8 @@ export function releasedCiVersion({ tag, version }: EngineBuild): string | undef
 export function readCiSnippet(name: SnippetName, engine: EngineBuild): Snippet {
   const snippet = readSnippet(name);
   const version = releasedCiVersion(engine);
+  if (!version) return snippet;
   let { text } = snippet;
-  if (name === 'github-actions') {
-    // Required by the SARIF upload action on private repositories.
-    text = text.replace(/^( +)security-events: write$/m, '$1actions: read\n$&');
-  }
-  if (!version) return { ...snippet, text };
 
   switch (name) {
     case 'github-actions':
@@ -73,10 +69,9 @@ export function readCiSnippet(name: SnippetName, engine: EngineBuild): Snippet {
       text = text.replace(/@sentriflow\/cli@\S+/, `@sentriflow/cli@${version}`);
       break;
     case 'pre-commit':
-      // The manifest's entry invokes unversioned npx. Override the command and keep its args and file filter.
       text = text
         .replace(/^( +)rev: .+$/m, `$1rev: cli-v${version}`)
-        .replace(/^( +)- id: sentriflow$/m, `$&\n$1  entry: npx -y @sentriflow/cli@${version}`);
+        .replace(/@sentriflow\/cli@\S+/, `@sentriflow/cli@${version}`);
       break;
     case 'docker':
       text = text.replace(/ghcr\.io\/sentriflow\/cli\S*/, `ghcr.io/sentriflow/cli:${version}`);

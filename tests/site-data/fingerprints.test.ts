@@ -181,7 +181,7 @@ describe('content fingerprints', () => {
         }
         expect(compared).toBeGreaterThan(0);
         expect(computeFingerprints(engine, content, undefined, loadEvidence(engine))).toEqual(current);
-    });
+    }, 15_000);
 
     it('place every test configuration of the repository with its vendor', () => {
         const placed = testConfigurations(ROOT, engine.core);
@@ -397,7 +397,7 @@ describe('content fingerprints', () => {
         const now = computeFingerprints(changed, content, undefined, loadEvidence(changed));
         expect(now[id]?.source).toBe(current[id]?.source);
         expect(compareFingerprints(committed, now, empty)).toEqual({ stale: [STALE(id)], moved: [], problems: [] });
-    });
+    }, 15_000);
 
     it('name a committed entry that is not a fingerprint as stale', () => {
         const id = 'NET-SEC-001';

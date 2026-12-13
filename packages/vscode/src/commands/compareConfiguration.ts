@@ -1,0 +1,97 @@
+import { basename } from 'node:path';
+import * as vscode from 'vscode';
+import { compareFindings, detectVendorWithConfidence, scan, scopeFindings } from '@sentriflow/core';
+import type { ParseWarning, RuleResult } from '@sentriflow/core';
+import { editorForCommand } from '../services/recentEditor';
+import { ruleSource } from '../services/ruleManager';
+import { resolveExplicitVendor } from '../services/vendorDetection';
+import { getState } from '../state/context';
+import { MAX_FILE_SIZE } from '../utils/helpers';
+
+function incompleteReason(warnings: readonly ParseWarning[]): string | undefined {
+  return warnings.find(({ code }) => code !== 'XML_DTD_IGNORED')?.message;
+}
+
+function findingLines(label: string, findings: readonly (RuleResult | undefined)[]): string[] {
+  return [
+    `\n${label} (${findings.length})`,
+    ...findings.flatMap((finding) => {
+      if (!finding) return [];
+      const location = finding.loc ? `line ${finding.loc.startLine + 1}` : 'file';
+      return [`  ${location} [${finding.ruleId}] ${finding.level}: ${finding.message}`];
+    }),
+  ];
+}
+
+/** Compares complete file revisions without replacing the editor's diagnostics. */
+export async function cmdCompareConfiguration(): Promise<void> {
+  const candidate = editorForCommand()?.document;
+  if (candidate?.uri.scheme !== 'file') {
+    void vscode.window.showWarningMessage('SentriFlow: Open a saved configuration file to compare it with a baseline.');
+    return;
+  }
+  const candidateText = candidate.getText();
+  if (!candidateText.trim() || candidateText.length > MAX_FILE_SIZE) {
+    void vscode.window.showWarningMessage('SentriFlow: The current configuration is empty or exceeds the editor scan limit.');
+    return;
+  }
+
+  const [baseline] = await vscode.window.showOpenDialog({
+    canSelectFiles: true,
+    canSelectFolders: false,
+    canSelectMany: false,
+    openLabel: 'Compare with Baseline',
+    title: 'SentriFlow: Select the baseline configuration',
+  }) ?? [];
+  if (!baseline) return;
+
+  try {
+    const stat = await vscode.workspace.fs.stat(baseline);
+    if (!(stat.type & vscode.FileType.File) || stat.size > MAX_FILE_SIZE * 4) {
+      void vscode.window.showWarningMessage('SentriFlow: The baseline must be a file within the editor scan limit.');
+      return;
+    }
+    const baselineText = new TextDecoder().decode(await vscode.workspace.fs.readFile(baseline));
+    if (!baselineText.trim() || baselineText.length > MAX_FILE_SIZE) {
+      void vscode.window.showWarningMessage('SentriFlow: The baseline is empty or exceeds the editor scan limit.');
+      return;
+    }
+
+    const state = getState();
+    const setting = vscode.workspace.getConfiguration('sentriflow').get<string>('defaultVendor', 'auto');
+    const override = resolveExplicitVendor(state.documentVendorOverrides.get(candidate.uri.toString()), setting);
+    const vendor = override?.option ?? detectVendorWithConfidence(candidateText).vendor;
+    const baselineVendor = override?.option ?? detectVendorWithConfidence(baselineText).vendor;
+    if (!vendor || vendor.id !== baselineVendor?.id) {
+      void vscode.window.showWarningMessage('SentriFlow: Choose the same platform for both configurations. Use Select Vendor on the current file and try again.');
+      return;
+    }
+
+    const options = { vendor, rules: ruleSource(), suppressions: state.suppressionManager.scanOptions(candidate.uri) };
+    const before = scan(baselineText, options);
+    const after = scan(candidateText, options);
+    const beforeReason = incompleteReason(before.warnings);
+    const afterReason = incompleteReason(after.warnings);
+    if (beforeReason || afterReason || !before.document || !after.document) {
+      const reason = beforeReason ? `Baseline: ${beforeReason}` : afterReason ? `Current configuration: ${afterReason}` : '';
+      void vscode.window.showWarningMessage(`SentriFlow: Comparison requires two complete scans.${reason ? ' ' + reason : ''}`);
+      return;
+    }
+
+    const left = scopeFindings(before.document, before.results, 'device');
+    const right = scopeFindings(after.document, after.results, 'device');
+    const delta = compareFindings(left.scoped, right.scoped);
+    const lines = [
+      `\nComparison: ${basename(candidate.fileName)} against ${basename(baseline.fsPath)} (${vendor.name})`,
+      `${delta.introduced.length} introduced, ${delta.resolved.length} resolved, ${delta.unchanged.length} unchanged`,
+      ...findingLines('Introduced in current configuration', delta.introduced.map((index) => right.findings[index])),
+      ...findingLines('Resolved since baseline', delta.resolved.map((index) => left.findings[index])),
+      ...findingLines('Baseline findings requiring manual comparison', left.unmatched),
+      ...findingLines('Current findings requiring manual comparison', right.unmatched),
+    ];
+    state.outputChannel.appendLine(lines.join('\n'));
+    state.outputChannel.show(true);
+  } catch {
+    void vscode.window.showWarningMessage('SentriFlow: Could not read or compare the baseline configuration.');
+  }
+}

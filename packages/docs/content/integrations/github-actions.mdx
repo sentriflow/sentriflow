@@ -10,7 +10,7 @@ import { Callout, Steps, Tabs } from 'nextra/components'
 Integrate SentriFlow into your GitHub Actions workflow to automatically validate network configurations on every pull request. Results appear directly in the Security tab and as PR annotations.
 
 <Callout type="info">
-  GitHub Actions with SARIF integration requires GitHub Advanced Security for private repositories, but works with all public repositories.
+  SARIF uploads to GitHub Code Scanning work on public repositories. Private and internal repositories need GitHub Code Security enabled. For a job-log workflow, use `format: human` and `upload-sarif: false`.
 </Callout>
 
 ## Quick Start: the SentriFlow Action
@@ -33,18 +33,19 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       security-events: write
 
     steps:
       - uses: actions/checkout@v4
 
-      - uses: sentriflow/sentriflow@v0
+      - uses: sentriflow/sentriflow@cli-v0.23.1
         with:
           path: configs/
 ```
 
 <Callout type="info">
-  `@v0` is a moving tag that follows the latest 0.x release; it stays `v0` until the CLI reaches 1.0. For a fixed version use an immutable `@vX.Y.Z` tag, and for security-sensitive pipelines pin to a full commit SHA.
+  The examples pin the Action to the published `cli-v0.23.1` tag. For a newer release, choose its `cli-vX.Y.Z` tag from [CLI releases](https://github.com/sentriflow/sentriflow/releases). To pin the Action to an exact commit, use the full commit SHA for that release.
 </Callout>
 
 The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to GitHub Code Scanning (even when findings fail the job), and then exits with the CLI exit code. When the CLI exits with code 2 (an error such as an undetectable vendor or a rule source or plugin that fails to load), no SARIF is uploaded and the job fails.
@@ -59,7 +60,7 @@ The action runs `@sentriflow/cli` through `npx`, writes SARIF, uploads it to Git
 | `fail-on` | `error` | Fail the job at this severity: `error`, `warning`, `info` or `never`. |
 | `config` | | Path to a SentriFlow config file, passed as `--config`. By default no config file is loaded (`--no-config`), because a config file is trusted code. |
 | `suppressions` | `auto` | `auto`: honour inline `sentriflow-disable` comments and `.sentriflow-suppressions.json` in the working directory. `none`: ignore all suppressions (`--no-suppressions`). Any other value: a suppression file path, passed as `--suppressions`. See [Suppressions](/cli/suppressions). |
-| `version` | CLI version of the action release (`0.12.0` for `v0.12.0`) | `@sentriflow/cli` version to run (npm version or dist-tag such as `latest`). Each release pins this default to its own CLI version, so `@v0` runs the CLI of the latest 0.x release. |
+| `version` | CLI version of the Action release (`0.23.1` for `cli-v0.23.1`) | `@sentriflow/cli` version to run (npm version or dist-tag such as `latest`). Each versioned Action release pins this default to its own CLI version. |
 | `jobs` | `1` | Worker threads for scanning: a number or `auto` (one per CPU core, at most 8), passed as `--jobs`. Output is the same for any value. Needs CLI 0.10.0 or later. |
 | `changed-only` | | A git ref such as `origin/main`: scan only the files changed since the branch left it, passed as `--changed-only`. Needs a directory `path`, the ref's history (see [Pull Requests](#pull-requests-scan-changed-files-only)) and CLI 0.10.0 or later. |
 | `upload-sarif` | `true` | Upload SARIF to Code Scanning (only when `format` is `sarif`). |
@@ -76,16 +77,16 @@ Suppressions decide what fails the job, so treat them like code:
 </Callout>
 
 ```yaml filename="Pinned version, warnings fail the build"
-- uses: sentriflow/sentriflow@v0
+- uses: sentriflow/sentriflow@cli-v0.23.1
   with:
     path: configs/routers
-    version: 0.12.0
+    version: '0.23.1'
     fail-on: warning
     args: -v cisco-ios --extensions cfg,conf
 ```
 
 <Callout type="warning">
-**Upgrading to 0.8.0:** `@v0` moves to each new release, so review new findings before they fail your pull requests. 0.8.0 adds FortiGate, Juniper and PAN-OS rules (some at `error` level), reports some rules once per offending entry, and judges more absent settings by their vendor defaults. Its SARIF fingerprints also include the finding message, so Code Scanning closes the existing SentriFlow alerts and opens them again as new alerts once (see [SARIF Output](/cli/sarif)). To upgrade on your own schedule, pin an `@vX.Y.Z` tag.
+**Upgrading to 0.8.0 from an earlier release:** Review new findings before they fail your pull requests. 0.8.0 adds FortiGate, Juniper and PAN-OS rules (some at `error` level), reports some rules once per offending entry, and judges more absent settings by their vendor defaults. Its SARIF fingerprints also include the finding message, so Code Scanning closes the existing SentriFlow alerts and opens them again as new alerts once (see [SARIF Output](/cli/sarif)).
 </Callout>
 
 ## Pull Requests: Scan Changed Files Only
@@ -102,13 +103,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       security-events: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # history for the merge base with the target branch
 
-      - uses: sentriflow/sentriflow@v0
+      - uses: sentriflow/sentriflow@cli-v0.23.1
         with:
           path: configs/
           changed-only: origin/${{ github.base_ref }}
@@ -142,6 +144,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       security-events: write
 
     steps:
@@ -239,7 +242,7 @@ on:
 
 env:
   NODE_VERSION: '22'
-  SENTRIFLOW_VERSION: 'latest'
+  SENTRIFLOW_VERSION: '0.23.1'
 
 jobs:
   detect-changes:
@@ -269,6 +272,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       security-events: write
     steps:
       - uses: actions/checkout@v4
@@ -299,6 +303,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       security-events: write
     steps:
       - uses: actions/checkout@v4
@@ -324,6 +329,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       security-events: write
     steps:
       - uses: actions/checkout@v4
@@ -408,12 +414,13 @@ To report findings without failing on them, use `--fail-on never`. Errors (exit 
 ### SARIF Upload Fails
 
 <Callout type="warning">
-  Ensure you have `security-events: write` permission on the job.
+  Ensure the job has `security-events: write` and, for private repositories, `actions: read`.
 </Callout>
 
 ```yaml
 permissions:
   contents: read
+  actions: read           # Required on private repositories
   security-events: write  # Required for SARIF upload
 ```
 
@@ -426,7 +433,7 @@ permissions:
 
 2. Check file paths in SARIF match repository paths (relative to repo root)
 
-3. Ensure GitHub Advanced Security is enabled (private repos only)
+3. Enable GitHub Code Security for a private or internal repository
 
 ### Rate Limiting
 

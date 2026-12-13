@@ -167,3 +167,19 @@ test('scan provenance is opt-in and identifies the rule selection and policy', (
   expect(human.out).toContain(`SentriFlow ${cliPkg.version} (core ${corePkg.version}, bundled rules ${rulesPkg.version})`);
   expect(human.out).toContain(ruleSelection.sha256);
 });
+
+test('records the empty rule selection when vendor detection prevents the scan', () => {
+  const unknown = 'unrecognized input for a version test\n';
+  writeFileSync(join(dir, 'unknown.cfg'), unknown);
+  for (const file of ['-', 'unknown.cfg']) {
+    const args = [file, '--no-config', '--provenance'];
+    const json = run(args, unknown, dir);
+    expect(json.code).toBe(2);
+    const { skipped, provenance } = JSON.parse(json.out);
+    expect(skipped).toBe(true);
+    expect(provenance).toMatchObject({ vendor: 'auto', ruleSelection: { count: 0 } });
+    const sarif = run([...args, '--format', 'sarif'], unknown, dir);
+    expect(sarif.code).toBe(2);
+    expect(JSON.parse(sarif.out).runs[0].properties.provenance).toEqual(provenance);
+  }
+});
