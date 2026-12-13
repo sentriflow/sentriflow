@@ -12,6 +12,7 @@ export {
   cmdScanFile,
   cmdScanSelection,
   cmdScanBulk,
+  cmdScanMatchingFiles,
   cmdSetLanguage,
   cmdToggleDebug,
 } from './scanning';

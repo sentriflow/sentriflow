@@ -13,11 +13,11 @@ It does not check command syntax and does not connect to devices. Everything run
 1. Install the extension: search for "SentriFlow" in the Extensions view (`Ctrl+Shift+X`), or run `code --install-extension sentriflow.sentriflow-vscode`. It is also published on [Open VSX](https://open-vsx.org/extension/sentriflow/sentriflow-vscode) for VSCodium and other compatible editors. The **Get Started with SentriFlow** walkthrough opens the first time the extension starts.
 2. In the walkthrough, choose **Open Sample Configuration** to open a temporary Cisco IOS practice file. In **Problems**, find **NET-MGMT-001** and change `transport input telnet ssh` to `transport input ssh`. Confirm the finding clears on the next scan. The exercise uses the built-in rules and writes its copy outside the workspace.
 3. Open a configuration file, for example `router1.cfg` or a saved `running-config`. To check text you copied from a device, paste it into a new file and save it as `.cfg` or `.conf`: SentriFlow scans files on disk, not unsaved tabs.
-4. SentriFlow detects the vendor and scans the file as you open, edit and save it. Findings appear as underlines in the editor and in the Problems panel (`Ctrl+Shift+M`); the status bar shows the error and warning counts and the detected vendor. Those scans stay quiet. When you start a scan yourself (right-click in the editor and choose **Scan Configuration**, use the Command Palette, click the status bar item, or **Scan with SentriFlow** in the Explorer), a notification says how many findings there are, for example "SentriFlow: 9 findings in edge.cfg", and the Problems panel opens when there are any. Turn that off with `sentriflow.revealResultsOnScan`; the notification and its **Show** button stay.
+4. SentriFlow detects the vendor and scans the file as you open, edit and save it. Findings appear as underlines in the editor and in the Problems panel (`Ctrl+Shift+M`); the status bar shows the error and warning counts and the detected vendor. Those scans stay quiet. When you start a scan yourself (right-click in the editor and choose **SentriFlow: Scan Configuration**, use the Command Palette, click the status bar item, or **SentriFlow: Scan Files or Folders** in the Explorer), a notification says how many findings there are, for example "SentriFlow: 9 findings in edge.cfg", and the Problems panel opens when there are any. Turn that off with `sentriflow.revealResultsOnScan`; the notification and its **Show** button stay.
 5. Hover a finding to read the remediation, or open Quick Fix (`Ctrl+.`) and choose **Review remediation** to open the built-in rule’s page. You can also suppress an accepted finding with a reason. To suppress findings for a whole file, folder or workspace, right-click it in the Explorer and choose **SentriFlow: Suppress...**.
 6. Turn rules on and off in the **Rules** view of the SentriFlow side bar.
 
-If the status bar shows **Not analyzed**, check Problems or run **Scan Configuration** for details. For a Cumulus NVUE YAML export, use `nv config show -o commands` and scan that output.
+If the status bar shows **Not analyzed**, check Problems or run **SentriFlow: Scan Configuration** for details. For a Cumulus NVUE YAML export, use `nv config show -o commands` and scan that output.
 
 If SentriFlow cannot resolve all Junos configuration groups, the status bar shows **Partial**. The Problems panel identifies the affected lines, even when no rule produced a finding. For a complete view of inherited settings, export `show configuration | display inheritance` from the device and scan the output.
 
@@ -39,7 +39,7 @@ A diagnostic reads like this, with the rule id linked to its page in the rule ca
 - **Suppressions shared with the CLI**: suppressions are written to `.sentriflow-suppressions.json`, which the [SentriFlow CLI](https://www.npmjs.com/package/@sentriflow/cli) also reads, so CI honours them.
 - **Custom rules in JSON**: write your own checks in `~/.sentriflow/rules/*.json` with schema validation and completion; no TypeScript needed.
 - **IP address inventory**: lists every IPv4 and IPv6 address and subnet in the current file, ready to copy.
-- **Folder scans**: right-click a folder or file in the Explorer and choose **Scan with SentriFlow**.
+- **Folder scans**: right-click a folder or file in the Explorer and choose **SentriFlow: Scan Files or Folders**. Choose **SentriFlow: Scan Matching Files…** on a folder for custom filenames.
 - **Parser warnings**: unbalanced braces, unterminated banners and mixed `set`/brace formats are reported as Information diagnostics (source `sentriflow-parser`).
 
 ## Supported platforms
@@ -73,9 +73,9 @@ Rule coverage differs by platform; the [rule catalogue](https://www.sentriflow.c
 - Files ending in `.conf`, `.cfg`, `.ios` or `.junos`, and files named `startup-config` or `running-config`, open as the **Network Config** language and are scanned.
 - Plain Text files are scanned too, which covers `.txt` exports and extensions VS Code does not recognise.
 - For a file open in any other language, run **SentriFlow: Set as Network Config**. **SentriFlow: Scan Configuration** scans a file in any language once.
-- An untitled document is not scanned as you type, and **Scan Configuration** asks you to save it as a file first, for example with a `.cfg` extension. **Scan Selected Text** works in an untitled document. Select the pasted text and run the command to check it without saving. Selection findings are labeled separately. Run a full-file scan for rules that need the rest of the configuration.
+- An untitled document is not scanned as you type, and **SentriFlow: Scan Configuration** asks you to save it as a file first, for example with a `.cfg` extension. **SentriFlow: Scan Selected Text** works in an untitled document. Select the pasted text and run the command to check it without saving. Selection findings are labeled separately. Run a full-file scan for rules that need the rest of the configuration.
 - A document that is not a file on disk (the older side of a git diff, a virtual workspace) is not scanned.
-- **Scan with SentriFlow** in the Explorer checks explicitly selected files with any name. Folder scans recurse and include files named `running-config` or `startup-config` and files ending in `.txt`, `.cfg`, `.conf`, `.config`, `.ios`, `.junos`, `.eos`, `.nxos`, `.routeros`, `.vyos`, `.panos`, `.sros`, `.vrp`, `.exos` and `.voss` files.
+- **SentriFlow: Scan Files or Folders** in the Explorer checks explicitly selected files with any name. Folder scans recurse and include files named `running-config` or `startup-config` and files ending in `.txt`, `.cfg`, `.conf`, `.config`, `.ios`, `.junos`, `.eos`, `.nxos`, `.routeros`, `.vyos`, `.panos`, `.sros`, `.vrp`, `.exos`, `.xml` and `.voss`. PAN-OS XML exports also scan automatically when opened in XML language mode. If an export uses another filename, select it directly or right-click its folder and choose **SentriFlow: Scan Matching Files…**. Enter a pattern such as `**/*.backup`. Patterns change which files are considered, and SentriFlow still detects each file’s platform separately.
 - Files larger than 500,000 characters are not scanned while editing.
 
 The extension activates when a Network Config or Plain Text file is opened, or when the SentriFlow Rules view is shown.
@@ -229,7 +229,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 
 | Command | Where |
 |---|---|
-| Scan with SentriFlow | Scan explicitly selected files or folders from the Explorer. The notification summarises findings and skipped files. Use **Show Log** for the skipped paths and reasons. The Problems panel opens when there are findings |
+| SentriFlow: Scan Files or Folders | Scan explicitly selected files or folders from the Explorer. The notification summarises findings and skipped files. Use **Show Log** for the skipped paths and reasons. The Problems panel opens when there are findings |
 | Suppress This Occurrence, Suppress Rule in This File | Hover and quick fix menu on a finding |
 | SentriFlow: Suppress... | Explorer context menu, on configuration files, folders and workspace folders, one or several: suppress chosen rules, or all rules, for them |
 | Enable, Disable | Inline toggle and context menu in the Rules view |

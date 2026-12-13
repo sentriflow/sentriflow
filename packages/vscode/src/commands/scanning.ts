@@ -316,7 +316,8 @@ function scanSelection(editor: vscode.TextEditor, selection: vscode.Selection): 
  */
 async function collectFilesToScan(
   uris: vscode.Uri[],
-  token: vscode.CancellationToken
+  token: vscode.CancellationToken,
+  folderPattern?: string
 ): Promise<{ files: vscode.Uri[]; discoveryFailures: string[] }> {
   const files = new Map<string, vscode.Uri>();
   const discoveryFailures: string[] = [];
@@ -329,7 +330,7 @@ async function collectFilesToScan(
       if ((stat.type & vscode.FileType.File) !== 0) {
         files.set(key, uri);
       } else if ((stat.type & vscode.FileType.Directory) !== 0) {
-        const pattern = new vscode.RelativePattern(uri, '**/*');
+        const pattern = new vscode.RelativePattern(uri, folderPattern ?? '**/*');
         const foundFiles = await vscode.workspace.findFiles(
           pattern,
           '**/node_modules/**',
@@ -338,7 +339,7 @@ async function collectFilesToScan(
         );
 
         for (const file of foundFiles) {
-          if (isConfigFilePath(file.path)) files.set(file.toString(), file);
+          if (folderPattern || isConfigFilePath(file.path)) files.set(file.toString(), file);
         }
       } else {
         discoveryFailures.push(`SentriFlow could not scan ${uri.fsPath}: could not determine the file type`);
@@ -376,7 +377,7 @@ async function scanFileByUri(uri: vscode.Uri): Promise<BulkFileResult> {
   if (text.trim().length === 0) {
     state.diagnosticCollection.delete(uri);
     if (vscode.window.activeTextEditor?.document.uri.toString() === uri.toString()) updateStatusBar('notAnalyzed');
-    return { kind: 'scanned', findings: 0 };
+    return { kind: 'noStatements', reason: 'The file is empty.' };
   }
 
   // Skip oversized files
@@ -509,7 +510,8 @@ async function showBulkScanSummary(counts: BulkScanCounts, notScanned: readonly 
  */
 export async function cmdScanBulk(
   uri?: vscode.Uri,
-  selectedUris?: vscode.Uri[]
+  selectedUris?: vscode.Uri[],
+  folderPattern?: string
 ): Promise<void> {
   // Resolve URIs to scan
   const urisToProcess = selectedUris?.length ? selectedUris : uri ? [uri] : [];
@@ -528,7 +530,7 @@ export async function cmdScanBulk(
     async (progress, token): Promise<{ counts: BulkScanCounts; notScanned: string[] } | undefined> => {
       // 1. Discover files
       progress.report({ message: 'Discovering files...' });
-      const { files, discoveryFailures } = await collectFilesToScan(urisToProcess, token);
+      const { files, discoveryFailures } = await collectFilesToScan(urisToProcess, token, folderPattern);
 
       if (token.isCancellationRequested) {
         vscode.window.showInformationMessage('SentriFlow: Scan cancelled');
@@ -537,7 +539,9 @@ export async function cmdScanBulk(
 
       if (files.length === 0 && discoveryFailures.length === 0) {
         vscode.window.showInformationMessage(
-          'SentriFlow: No configuration files found'
+          folderPattern
+            ? 'SentriFlow: No files matched the pattern.'
+            : 'SentriFlow: No configuration files found. Use “SentriFlow: Scan Matching Files…” on the folder to check other filenames.'
         );
         return;
       }
@@ -597,6 +601,17 @@ export async function cmdScanBulk(
   if (summary) {
     await showBulkScanSummary(summary.counts, summary.notScanned);
   }
+}
+
+export async function cmdScanMatchingFiles(folder?: vscode.Uri): Promise<void> {
+  if (!folder) return;
+  const pattern = await vscode.window.showInputBox({
+    title: 'SentriFlow: Scan Matching Files',
+    prompt: 'Enter a filename pattern relative to the selected folder.',
+    placeHolder: '**/*.backup',
+    validateInput: (value) => value.trim() ? undefined : 'Enter a filename pattern.',
+  });
+  if (pattern?.trim()) await cmdScanBulk(folder, undefined, pattern.trim());
 }
 
 // ============================================================================
