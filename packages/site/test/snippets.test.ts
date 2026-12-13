@@ -37,40 +37,44 @@ describe('readSnippet', () => {
     if (name !== 'docker') expect(raw.info).toContain(`filename="${fileName}"`);
   });
 
-  test('the github-actions workflow uses the action at v0', () => {
-    expect(readSnippet('github-actions').text).toContain('uses: sentriflow/sentriflow@v0');
+  test('the github-actions workflow uses the published CLI release tag', () => {
+    expect(readSnippet('github-actions').text).toContain('uses: sentriflow/sentriflow@cli-v0.23.1');
+  });
+
+  test('the GitLab workflow installs the same published CLI version', () => {
+    expect(readSnippet('gitlab-ci').text).toContain('npm install -g @sentriflow/cli@0.23.1\n');
   });
 
   test('the pre-commit rev is a tag that exists (cli-vX.Y.Z)', () => {
     const rev = /^\s*rev:\s*(\S+)/m.exec(readSnippet('pre-commit').text)?.[1];
-    expect(rev).toMatch(/^cli-v\d+\.\d+\.\d+$/);
+    expect(rev).toBe('cli-v0.23.1');
+    expect(readSnippet('pre-commit').text).toContain('entry: npx -y @sentriflow/cli@0.23.1');
   });
 
   test('the docker snippet is the one-line run command', () => {
-    expect(readSnippet('docker').text).toBe('docker run --rm -v "${PWD}:/work" ghcr.io/sentriflow/cli -D configs/ -R -f human');
+    expect(readSnippet('docker').text).toBe('docker run --rm -v "${PWD}:/work" ghcr.io/sentriflow/cli:0.23.1 -D configs/ -R -f human');
   });
 });
 
 describe('readCiSnippet', () => {
   test('uses published engine versions for each distribution', () => {
-    const engine = { version: '0.23.1', tag: 'cli-v0.23.1' };
+    const engine = { version: '0.24.0', tag: 'cli-v0.24.0' };
     const github = readCiSnippet('github-actions', engine).text;
-    expect(github).toContain('uses: sentriflow/sentriflow@cli-v0.23.1');
-    expect(github).toContain("version: '0.23.1'");
-    expect(github).toContain('actions: read');
+    expect(github).toContain('uses: sentriflow/sentriflow@cli-v0.24.0');
+    expect(github).toContain("version: '0.24.0'");
+    expect(github.match(/actions: read/g)).toHaveLength(1);
     expect(github).toContain('security-events: write');
-    expect(readCiSnippet('gitlab-ci', engine).text).toContain('npm install -g @sentriflow/cli@0.23.1\n');
+    expect(readCiSnippet('gitlab-ci', engine).text).toContain('npm install -g @sentriflow/cli@0.24.0\n');
     const hook = readCiSnippet('pre-commit', engine).text;
-    expect(hook).toContain('rev: cli-v0.23.1\n');
-    expect(hook).toContain('entry: npx -y @sentriflow/cli@0.23.1');
-    expect(readCiSnippet('docker', engine).text).toContain('ghcr.io/sentriflow/cli:0.23.1 -D configs/ -R -f human');
+    expect(hook).toContain('rev: cli-v0.24.0\n');
+    expect(hook).toContain('entry: npx -y @sentriflow/cli@0.24.0');
+    expect(hook.match(/entry:/g)).toHaveLength(1);
+    expect(readCiSnippet('docker', engine).text).toContain('ghcr.io/sentriflow/cli:0.24.0 -D configs/ -R -f human');
   });
 
   test('uses the published docs examples when the engine is an untagged checkout', () => {
     const engine = { version: '0.23.1' };
-    expect(readCiSnippet('github-actions', engine).text).toContain('uses: sentriflow/sentriflow@v0\n');
-    expect(readCiSnippet('github-actions', engine).text).toContain('actions: read');
-    for (const name of ['gitlab-ci', 'pre-commit', 'docker'] as const) {
+    for (const name of ['github-actions', 'gitlab-ci', 'pre-commit', 'docker'] as const) {
       expect(readCiSnippet(name, engine)).toEqual(readSnippet(name));
     }
   });

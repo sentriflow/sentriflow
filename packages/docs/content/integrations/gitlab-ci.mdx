@@ -20,7 +20,7 @@ sentriflow:
   stage: validate
   image: node:22-alpine
   before_script:
-    - npm install -g @sentriflow/cli@0.20.0
+    - npm install -g @sentriflow/cli@0.23.1
   script:
     - sentriflow -D configs/ -R -f human
   rules:
@@ -56,7 +56,7 @@ stages:
   stage: validate
   image: node:22-alpine
   before_script:
-    - npm install -g @sentriflow/cli@0.20.0
+    - npm install -g @sentriflow/cli@0.23.1
 
 validate:cisco:
   extends: .sentriflow-base
