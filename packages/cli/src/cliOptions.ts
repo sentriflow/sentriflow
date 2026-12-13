@@ -55,11 +55,18 @@ export function parseListFormat(value: string): ListFormat {
   return match;
 }
 
-/** True when any failed result is at or above the threshold. */
-export function shouldFail(results: readonly RuleResult[], threshold: FailOnLevel): boolean {
+/** True when a failed result meets the severity threshold and optional rule gate. */
+export function shouldFail(
+  results: readonly RuleResult[],
+  threshold: FailOnLevel,
+  gateRuleIds?: ReadonlySet<string>,
+): boolean {
   if (threshold === 'never') return false;
   const min = SEVERITY_RANK[threshold];
-  return results.some((r) => !r.passed && SEVERITY_RANK[r.level] >= min);
+  return results.some((r) =>
+    !r.passed && SEVERITY_RANK[r.level] >= min &&
+    (!gateRuleIds?.size || gateRuleIds.has(r.ruleId.toUpperCase()))
+  );
 }
 
 /** Parse comma-separated extensions; accepts leading dots and any case. */

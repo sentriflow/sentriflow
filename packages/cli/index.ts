@@ -260,6 +260,12 @@ program
     },
     'error' as FailOnLevel
   )
+  .option(
+    '--gate-rule <id>',
+    'Apply the exit-code 1 threshold to this rule only (repeatable, requires an explicit --vendor)',
+    (id: string, ids: string[]) => [...ids, id.trim().toUpperCase()],
+    [] as string[]
+  )
   .option('-q, --quiet', 'Only output failures (suppress passed results)')
   .option(
     '--include-passed',
@@ -375,6 +381,12 @@ program
   )
   .action(async (files: string[], options) => {
     try {
+      const gateRuleIds = new Set<string>(options.gateRule);
+      if (gateRuleIds.size && (options.ast || options.listVendors || options.listRules || options.listCategories)) {
+        console.error('Error: --gate-rule requires a rule scan.');
+        return exitAfterOutput(2);
+      }
+
       // List vendors mode
       if (options.listVendors) {
         console.log('Supported vendors:\n');
@@ -406,6 +418,11 @@ program
         } catch {
           // Invalid vendor will be caught later during scanning
         }
+      }
+
+      if (gateRuleIds.size && !vendorId) {
+        console.error('Error: --gate-rule requires an explicit supported --vendor.');
+        return exitAfterOutput(2);
       }
 
       // SEC-011: Enforce CWD boundary by default (use --allow-external to bypass)
@@ -450,6 +467,14 @@ program
         pluginOptions: options,
       };
       const rules = await resolveRules(resolveOptions);
+      if (gateRuleIds.size) {
+        const activeIds = new Set(rules.map((rule) => rule.id.toUpperCase()));
+        const inactiveIds = [...gateRuleIds].filter((id) => !activeIds.has(id));
+        if (inactiveIds.length) {
+          console.error(`Error: --gate-rule requires active rule IDs for ${vendorId}. Unknown or inactive: ${inactiveIds.join(', ')}.`);
+          return exitAfterOutput(2);
+        }
+      }
 
       // Load config file for additional options (filterSpecialIps)
       // CLI option takes precedence over config file
@@ -932,7 +957,7 @@ program
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
         if (partial || filesSkipped > 0) await exitAfterOutput(2);
-        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
+        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn, gateRuleIds))) {
           await exitAfterOutput(1);
         }
         return;
@@ -1014,8 +1039,8 @@ program
           }
         }
 
-        // Resolve rules with detected vendor
-        const stdinRules = await resolveRules({
+        // A gated scan uses the exact rule set its gate was validated against.
+        const stdinRules = gateRuleIds.size ? rules : await resolveRules({
           configPath: options.config,
           noConfig: options.config === false,
           rulesPath: options.rules,
@@ -1119,7 +1144,7 @@ program
 
         printSuppressionSummary(suppressor);
         if (partial) await exitAfterOutput(2);
-        if (shouldFail(results, options.failOn)) {
+        if (shouldFail(results, options.failOn, gateRuleIds)) {
           await exitAfterOutput(1);
         }
         return;
@@ -1184,7 +1209,7 @@ program
 
         printSuppressionSummary(suppressor);
         if (partial || filesSkipped > 0) await exitAfterOutput(2);
-        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
+        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn, gateRuleIds))) {
           await exitAfterOutput(1);
         }
         return;
@@ -1268,8 +1293,8 @@ program
         }
       }
 
-      // Now resolve rules with the detected vendor for proper filtering
-      const singleFileRules = await resolveRules({
+      // A gated scan uses the exact rule set its gate was validated against.
+      const singleFileRules = gateRuleIds.size ? rules : await resolveRules({
         configPath: options.config,
         noConfig: options.config === false,
         rulesPath: options.rules,
@@ -1375,7 +1400,7 @@ program
       // Exit with error code if there are failures
       printSuppressionSummary(suppressor);
       if (partial) await exitAfterOutput(2);
-      if (shouldFail(results, options.failOn)) {
+      if (shouldFail(results, options.failOn, gateRuleIds)) {
         await exitAfterOutput(1);
       }
     } catch (error) {
