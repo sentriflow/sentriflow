@@ -81,6 +81,72 @@ describe('scan paths', () => {
   }, 60_000);
 });
 
+describe('--gate-rule', () => {
+  const unresolved = 'hostname pilot\ninterface GigabitEthernet0/1\n ip access-group EDGE-IN in\n';
+  const resolved =
+    'enable password example\nip access-list extended EDGE-IN\n permit tcp any any eq 443\n!\n' + unresolved;
+  const gate = ['--vendor', 'cisco-ios', '--gate-rule', 'cisco-ref-001'];
+
+  test('preserves advisory findings and gates only the selected rule', () => {
+    const ordinary = run(['-', '--vendor', 'cisco-ios'], resolved);
+    const restricted = run(['-', ...gate], resolved);
+    expect(ordinary.code).toBe(1);
+    expect(JSON.parse(ordinary.stdout).results).toContainEqual(
+      expect.objectContaining({ ruleId: 'NET-AAA-003', passed: false })
+    );
+    expect(restricted.stdout).toBe(ordinary.stdout);
+    expect(restricted.code).toBe(0);
+  });
+
+  test('combines repeated IDs and honors the severity setting', () => {
+    writeFileSync(join(dir, 'pilot.cfg'), unresolved);
+    const args = ['pilot.cfg', ...gate, '--gate-rule', 'NET-MGMT-001'];
+    const blocked = run(args);
+    const reportOnly = run([...args, '--fail-on', 'never']);
+    expect(blocked.code).toBe(1);
+    expect(reportOnly.code).toBe(0);
+    expect(reportOnly.stdout).toBe(blocked.stdout);
+  });
+
+  test('applies the same gate in multi-file and directory scans', () => {
+    const batch = join(dir, 'gate-batch');
+    mkdirSync(batch);
+    writeFileSync(join(batch, 'router.cfg'), resolved);
+    writeFileSync(join(batch, 'other.cfg'), 'hostname test-router\n');
+    for (const inputs of [['gate-batch/router.cfg', 'gate-batch/other.cfg'], ['-D', 'gate-batch']]) {
+      const result = run([...inputs, ...gate]);
+      expect(result.code).toBe(0);
+      const report = JSON.parse(result.stdout);
+      expect(report.summary.filesScanned).toBe(2);
+      expect(report.summary.failures).toBeGreaterThan(0);
+    }
+  });
+
+  test('rejects an absent explicit vendor and every inactive ID', () => {
+    for (const [args, reason] of [
+      [['--gate-rule', 'CISCO-REF-001'], 'explicit supported --vendor'],
+      [[...gate, '--gate-rule', 'MISSING-TEST-001'], 'MISSING-TEST-001'],
+      [[...gate, '--disable', 'CISCO-REF-001'], 'CISCO-REF-001'],
+      [['--vendor', 'juniper-junos', '--gate-rule', 'CISCO-REF-001'], 'CISCO-REF-001'],
+    ] as const) {
+      const result = run(['-', ...args], unresolved);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain('--gate-rule');
+      expect(result.stderr).toContain(reason);
+      expect(result.stdout).toBe('');
+    }
+  });
+
+  test('incomplete input still exits 2 in report-only mode', () => {
+    const result = run(
+      ['-', '--vendor', 'cumulus-linux', '--gate-rule', 'CUM-SEC-001', '--fail-on', 'never'],
+      '- set:\n    system:\n      hostname: example-switch\n'
+    );
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout)).toMatchObject({ skipped: true, results: [] });
+  });
+});
+
 describe('--explain-vendor', () => {
   test.each(['json', 'sarif'])('keeps %s and the exit code exact for stdin and a single file', (format) => {
     for (const { args, input, label } of [
@@ -190,6 +256,65 @@ describe('unsupported Cumulus exports', () => {
   }
 });
 
+describe('inputs with no configuration statements', () => {
+  const flags = ['-v', 'cisco-ios', '--fail-on', 'never', '-q'];
+  const nested = join(dir, 'no-statements');
+  mkdirSync(nested);
+  writeFileSync(join(nested, 'empty.cfg'), '');
+  writeFileSync(join(nested, 'comments.cfg'), '! export header\n! exported from a lab\n');
+  const names = Array.from({ length: 6 }, (_, i) => {
+    const name = `valid-${i}.cfg`;
+    writeFileSync(join(nested, name), `hostname example-${i}\n`);
+    return `no-statements/${name}`;
+  });
+
+  test('stdin with whitespace or comments exits 2, even with an explicit vendor', () => {
+    for (const input of [' \n\t\n', '! export header\n!\n']) {
+      const result = run(['-', ...flags], input);
+      expect(result.code).toBe(2);
+      expect(JSON.parse(result.stdout)).toMatchObject({ skipped: true, skipCode: 'NO_STATEMENTS', results: [] });
+      expect(result.stderr).toContain('No configuration statements were parsed');
+    }
+  });
+
+  test('an empty file has a skipped result in all three formats', () => {
+    const args = ['no-statements/empty.cfg', ...flags, '--provenance'];
+    const json = run(args);
+    expect(json.code).toBe(2);
+    const report = JSON.parse(json.stdout);
+    expect(report).toMatchObject({ skipped: true, skipCode: 'NO_STATEMENTS', results: [], provenance: { vendor: 'cisco-ios' } });
+    expect(report.provenance.ruleSelection.count).toBeGreaterThan(0);
+    const human = run(args, undefined, 'human');
+    expect(human.code).toBe(2);
+    expect(human.stdout).toContain('Not analyzed');
+    expect(human.stdout).toContain(report.provenance.ruleSelection.sha256);
+    expect(human.stdout).not.toContain('No problems found');
+    const sarif = run(args, undefined, 'sarif');
+    expect(sarif.code).toBe(2);
+    expect(JSON.parse(sarif.stdout).runs[0]).toMatchObject({
+      results: [], invocations: [{ executionSuccessful: false, toolExecutionNotifications: [{ descriptor: { id: 'NO_STATEMENTS' } }] }],
+      properties: { provenance: report.provenance },
+    });
+  });
+
+  test('serial and worker scans keep counts for valid files and distinguish skipped inputs', () => {
+    const batch = ['no-statements/comments.cfg', 'no-statements/empty.cfg', ...names, ...flags];
+    const serial = run([...batch, '--jobs', '1']);
+    const parallel = run([...batch, '--jobs', '2']);
+    expect(parallel).toEqual(serial);
+    for (const result of [serial, run(['-D', 'no-statements', '--jobs', '2', ...flags])]) {
+      expect(result.code).toBe(2);
+      const report = JSON.parse(result.stdout);
+      expect(report.summary).toMatchObject({ filesScanned: 6, filesSkipped: 2, failures: 0 });
+      expect(report.files.filter((file: { skipped?: boolean }) => file.skipped).map((file: { skipCode: string }) => file.skipCode))
+        .toEqual(['NO_STATEMENTS', 'NO_STATEMENTS']);
+    }
+    const clean = run(['-', ...flags], 'hostname clean\n');
+    expect(clean.code).toBe(0);
+    expect(JSON.parse(clean.stdout)).toMatchObject({ results: [] });
+  }, 60_000);
+});
+
 describe('partial Junos inheritance', () => {
   const partial = '# first line\nset apply-groups GROUP_CANARY\n';
   const flags = ['--vendor', 'juniper-junos', '--quiet', '--fail-on', 'never', '--relative-paths'];
@@ -197,7 +322,7 @@ describe('partial Junos inheritance', () => {
   const nested = join(dir, 'partial');
   mkdirSync(nested);
   writeFileSync(join(nested, 'partial.cfg'), partial);
-  writeFileSync(join(nested, 'clean.cfg'), '# No applicable commands\n');
+  writeFileSync(join(nested, 'clean.cfg'), 'set protocols lldp interface all\n');
   const file = 'partial/partial.cfg';
   const clean = 'partial/clean.cfg';
 

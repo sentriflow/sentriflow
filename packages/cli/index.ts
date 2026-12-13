@@ -24,7 +24,7 @@ import { isMainThread, parentPort, workerData } from 'worker_threads';
 import { buildSarif, buildMultiFileSarif, maskedLinesOf } from './src/sarif';
 import { scanProvenance, withHumanProvenance } from './src/provenance';
 import { formatHuman, formatMultiFileHuman } from './src/human';
-import { formatParseWarnings, partialScanInfo, unsupportedFormatInfo } from './src/parseWarnings';
+import { formatParseWarnings, partialScanInfo } from './src/parseWarnings';
 import {
   resolveRules,
   resolveKnownRuleIds,
@@ -74,7 +74,7 @@ import {
   scanOneFile,
   scanText,
 } from './src/scanFile';
-import type { ScanSettings, ScanTotals } from './src/scanFile';
+import type { ScanSettings, ScanTotals, SkippedRuleScan } from './src/scanFile';
 import { parseJobs, resolveJobs, workersForScan } from './src/parallel/jobs';
 import type { JobsOption } from './src/parallel/jobs';
 import { captureOutput, printCaptured } from './src/parallel/capture';
@@ -270,6 +270,12 @@ program
     },
     'error' as FailOnLevel
   )
+  .option(
+    '--gate-rule <id>',
+    'Apply the exit-code 1 threshold to this rule only (repeatable, requires an explicit --vendor)',
+    (id: string, ids: string[]) => [...ids, id.trim().toUpperCase()],
+    [] as string[]
+  )
   .option('-q, --quiet', 'Only output failures (suppress passed results)')
   .option(
     '--include-passed',
@@ -387,6 +393,11 @@ program
   )
   .action(async (files: string[], options) => {
     try {
+      const gateRuleIds = new Set<string>(options.gateRule);
+      if (gateRuleIds.size && (options.ast || options.listVendors || options.listRules || options.listCategories)) {
+        console.error('Error: --gate-rule requires a rule scan.');
+        return exitAfterOutput(2);
+      }
       if (options.inventoryMaxAgeHours !== undefined && options.inventory === undefined) {
         throw new InventoryError('--inventory-max-age-hours requires --inventory');
       }
@@ -429,6 +440,11 @@ program
         } catch {
           // Invalid vendor will be caught later during scanning
         }
+      }
+
+      if (gateRuleIds.size && !vendorId) {
+        console.error('Error: --gate-rule requires an explicit supported --vendor.');
+        return exitAfterOutput(2);
       }
 
       // SEC-011: Enforce CWD boundary by default (use --allow-external to bypass)
@@ -489,6 +505,14 @@ program
         pluginOptions: options,
       };
       const rules = await resolveRules(resolveOptions);
+      if (gateRuleIds.size) {
+        const activeIds = new Set(rules.map((rule) => rule.id.toUpperCase()));
+        const inactiveIds = [...gateRuleIds].filter((id) => !activeIds.has(id));
+        if (inactiveIds.length) {
+          console.error(`Error: --gate-rule requires active rule IDs for ${vendorId}. Unknown or inactive: ${inactiveIds.join(', ')}.`);
+          return exitAfterOutput(2);
+        }
+      }
 
       // Load config file for additional options (filterSpecialIps)
       // CLI option takes precedence over config file
@@ -674,6 +698,7 @@ program
         bundledRulesVersion,
         vendor: options.vendor,
         failOn: options.failOn,
+        ...(gateRuleIds.size && { gateRuleIds: [...gateRuleIds].sort() }),
         configMode: options.config === false ? 'disabled' : options.config ? 'explicit' : 'discovered',
       }, selected) : undefined;
 
@@ -704,10 +729,10 @@ program
         return exitAfterOutput(2);
       };
 
-      const reportUnsupportedScan = async (
+      const reportSkippedScan = async (
         file: string,
         vendor: VendorSchema,
-        outcome: NonNullable<ReturnType<typeof unsupportedFormatInfo>>,
+        outcome: SkippedRuleScan,
         selected: readonly IRule[]
       ): Promise<never> => {
         const provenance = provenanceFor(selected);
@@ -715,6 +740,7 @@ program
           await stdout().writeJson(buildSarif([], file, [], {
             relativePaths: options.relativePaths,
             baseDir: workingDir,
+            skipped: outcome.skipped,
             warnings: outcome.warnings,
             provenance,
           }));
@@ -726,6 +752,7 @@ program
             vendor: { id: vendor.id, name: vendor.name },
             skipped: true,
             skipReason: outcome.skipped.reason,
+            skipCode: outcome.skipped.code,
             warnings: outcome.warnings,
             ...(provenance && { provenance }),
             results: [],
@@ -1026,7 +1053,7 @@ program
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
         if (noConfigurationFiles || partial || filesSkipped > 0) await exitAfterOutput(2);
-        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
+        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn, gateRuleIds))) {
           await exitAfterOutput(1);
         }
         return;
@@ -1087,8 +1114,8 @@ program
           }
         }
 
-        // Resolve rules with detected vendor
-        const stdinRules = await resolveRules({
+        // A gated scan uses the exact rule set its gate was validated against.
+        const stdinRules = gateRuleIds.size ? rules : await resolveRules({
           configPath: options.config,
           noConfig: options.config === false,
           rulesPath: options.rules,
@@ -1117,14 +1144,13 @@ program
           return;
         }
 
-        const { results: stdinKept, suppressed: stdinSuppressed, document: stdinDocument, warnings } = scanText(
+        const { results: stdinKept, suppressed: stdinSuppressed, document: stdinDocument, warnings, skippedScan } = scanText(
           content,
           vendor,
           new RuleSet(stdinRules),
           suppressor
         );
-        const unsupported = unsupportedFormatInfo(warnings);
-        if (unsupported) return reportUnsupportedScan('<stdin>', vendor, unsupported, stdinRules);
+        if (skippedScan) return reportSkippedScan('<stdin>', vendor, skippedScan, stdinRules);
         const partial = partialScanInfo(warnings);
         const provenance = provenanceFor(stdinRules);
         let results = stdinKept;
@@ -1195,7 +1221,7 @@ program
 
         printSuppressionSummary(suppressor);
         if (partial) await exitAfterOutput(2);
-        if (shouldFail(results, options.failOn)) {
+        if (shouldFail(results, options.failOn, gateRuleIds)) {
           await exitAfterOutput(1);
         }
         return;
@@ -1263,7 +1289,7 @@ program
 
         printSuppressionSummary(suppressor);
         if (partial || filesSkipped > 0) await exitAfterOutput(2);
-        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn))) {
+        if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn, gateRuleIds))) {
           await exitAfterOutput(1);
         }
         return;
@@ -1326,8 +1352,8 @@ program
         }
       }
 
-      // Now resolve rules with the detected vendor for proper filtering
-      const singleFileRules = await resolveRules({
+      // A gated scan uses the exact rule set its gate was validated against.
+      const singleFileRules = gateRuleIds.size ? rules : await resolveRules({
         configPath: options.config,
         noConfig: options.config === false,
         rulesPath: options.rules,
@@ -1360,15 +1386,14 @@ program
         return;
       }
 
-      const { results: kept, suppressed, document, warnings } = scanText(
+      const { results: kept, suppressed, document, warnings, skippedScan } = scanText(
         content,
         vendor,
         new RuleSet(singleFileRules),
         suppressor,
         filePath
       );
-      const unsupported = unsupportedFormatInfo(warnings);
-      if (unsupported) return reportUnsupportedScan(filePath, vendor, unsupported, singleFileRules);
+      if (skippedScan) return reportSkippedScan(filePath, vendor, skippedScan, singleFileRules);
       const partial = partialScanInfo(warnings);
       const provenance = provenanceFor(singleFileRules);
       let results = kept;
@@ -1436,7 +1461,7 @@ program
       // Exit with error code if there are failures
       printSuppressionSummary(suppressor);
       if (partial) await exitAfterOutput(2);
-      if (shouldFail(results, options.failOn)) {
+      if (shouldFail(results, options.failOn, gateRuleIds)) {
         await exitAfterOutput(1);
       }
     } catch (error) {

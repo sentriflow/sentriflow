@@ -34,6 +34,7 @@ These options are available for all commands and modes.
 | `-q, --quiet` | Only output failures (suppress passed results) | `false` |
 | `--include-passed` | Include passed checks in SARIF output. SARIF omits passed results by default, with or without `-q` | `false` |
 | `--fail-on <level>` | Exit with code 1 only when a failed rule is at or above this severity: `error`, `warning`, `info`, or `never` | `error` |
+| `--gate-rule <id>` | Apply the exit-code 1 threshold only to the specified rule IDs. Repeat the option for more IDs. Requires an explicit `--vendor`. | All active rules |
 | `--suppressions <path>` | Suppression file to use (see [Suppressions](/cli/suppressions)) | `.sentriflow-suppressions.json` in the current directory |
 | `--no-suppressions` | Ignore inline `sentriflow-disable` comments and the suppression file | |
 | `--ast` | Output the parsed AST instead of rule results | `false` |
@@ -576,8 +577,8 @@ below the summary in human output.
 
 | Code | Meaning |
 |------|---------|
-| `0` | Success - No failed rules at or above the `--fail-on` severity |
-| `1` | Violations found - At least one failed rule at or above the `--fail-on` severity (default `error`) |
+| `0` | Success - No finding meets the configured rule gate and severity threshold |
+| `1` | Violations found - A finding meets the configured rule gate and `--fail-on` severity (default `error`) |
 | `2` | Error - the run could not complete as asked (see below) |
 
 Exit code `2` means one of:
@@ -585,10 +586,12 @@ Exit code `2` means one of:
 - a file that cannot be read (not found, outside the working directory without `--allow-external`, too large);
 - a file whose vendor cannot be auto-detected (specify the vendor for a supported export);
 - a recognised unsupported export format, including Cumulus NVUE `startup.yaml` with an explicit Cumulus vendor;
+- an input that produces no parsed configuration statements, such as a blank or comment-only file.
 - unresolved Junos inheritance, which leaves the scan partial;
 - a rule source that fails to load: `--rules`, `--pack`, `--json-rules`, or the `rules`, `rulePacks` and `jsonRules` entries of a config file;
 - a plugin that fails to load (see [Plugins](#plugins));
 - an invalid suppression file, a config file that cannot be loaded, or an invalid option value (such as an unknown `--vendor`, `--format`, `--list-format`, `--fail-on` or `--jobs` value);
+- `--gate-rule` without an explicit supported vendor, outside a rule scan, or with a rule ID inactive for that vendor;
 - `--changed-only` outside a git repository, with an unknown ref, without the history it needs, or without `-D`;
 - a scan worker that fails during a `--jobs` scan.
 
@@ -602,6 +605,18 @@ By default only `error`-level findings produce exit code `1`; `warning` and `inf
 | `warning` | `warning` or `error` |
 | `info` | any severity |
 | `never` | never (always exit 0 unless an error occurs) |
+
+### Gate on selected rules
+
+Use `--gate-rule` to keep advisory findings in the report while making selected rules affect the exit code. Each ID must be active in the resolved rule set for the explicit vendor. A disabled rule, a rule from another vendor, or an unknown ID exits with code `2`. The severity threshold still applies to the selected rules. An incomplete scan still exits with code `2`.
+
+For a pilot on complete Cisco IOS or IOS XE snapshots, gate on undefined ACL references:
+
+```bash
+sentriflow --no-config --no-suppressions --vendor cisco-ios --gate-rule CISCO-REF-001 --fail-on error router.cfg
+```
+
+Pin a CLI build that includes this option in CI. Run with trusted configuration, rule sources and plugin settings because higher-priority rule packs can override a rule ID. The example ignores local config and suppressions so the device export cannot suppress a gated finding with an inline directive.
 
 ### Examples
 

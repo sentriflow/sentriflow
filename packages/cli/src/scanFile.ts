@@ -91,6 +91,11 @@ export function filterSpecialIpSummary(
   });
 }
 
+export interface SkippedRuleScan {
+  skipped: NonNullable<FileResults['skipped']>;
+  warnings?: FileResults['warnings'];
+}
+
 /**
  * Scans one text with the run's rules and suppressions (see scan()), prints
  * its parse warnings and inline-directive warnings on stderr, labelled with
@@ -103,7 +108,7 @@ export function scanText(
   suppressor: CliSuppressor,
   filePath?: string,
   engine?: RuleEngine
-): ScanResult {
+): ScanResult & { skippedScan?: SkippedRuleScan } {
   const result = scan(content, {
     vendor,
     rules,
@@ -114,6 +119,14 @@ export function scanText(
     console.error(warning);
   }
   suppressor.warnDirectives(result.directiveWarnings, filePath);
+  const unsupported = unsupportedFormatInfo(result.warnings);
+  if (unsupported) return { ...result, skippedScan: unsupported };
+  // A Junos scan with unresolved inheritance retains its partial outcome.
+  if (result.document && !result.document.firstStatement() && !partialScanInfo(result.warnings)) {
+    const reason = 'No configuration statements were parsed.';
+    console.error(`Warning: ${filePath ?? '<stdin>'}: ${reason}`);
+    return { ...result, skippedScan: { skipped: { code: 'NO_STATEMENTS', reason } } };
+  }
   suppressor.count(result.suppressed);
   return result;
 }
@@ -218,11 +231,10 @@ export async function scanOneFile(
     }
 
     // The rule source gives one rule list per vendor, so the engine indexes each vendor once
-    const { results: kept, suppressed, document, warnings } = scanText(content, vendor, rules, suppressor, filePath, engine);
-    const unsupported = unsupportedFormatInfo(warnings);
+    const { results: kept, suppressed, document, warnings, skippedScan } = scanText(content, vendor, rules, suppressor, filePath, engine);
     const platform = { id: vendor.id, name: vendor.name };
-    if (unsupported) {
-      return { fileResult: { filePath, results: [], vendor: platform, ...unsupported }, undetected: false };
+    if (skippedScan) {
+      return { fileResult: { filePath, results: [], vendor: platform, ...skippedScan }, undetected: false };
     }
     let results = kept;
 
