@@ -79,14 +79,70 @@ test('missing devices alone do not fail an otherwise successful scan', () => {
   expect(coverage.devices.find(({ deviceId }) => deviceId === 'missing')?.state).toBe('missing');
 });
 
+test.skipIf(process.platform === 'win32')('credits the logical inventory path when a glob scans only its symlink', () => {
+  const captures = join(root, 'linked-captures');
+  mkdirSync(captures);
+  writeFileSync(join(captures, 'capture.cfg'), edge);
+  symlinkSync('capture.cfg', join(captures, 'edge.cfg'));
+
+  for (const path of ['edge.cfg', 'capture.cfg']) {
+    writeFileSync(join(root, 'link-inventory.json'), JSON.stringify({ devices: [{ deviceId: 'edge', path }] }));
+    const result = run(['-D', 'linked-captures', '--glob', 'edge.cfg', '--fail-on', 'never', '--inventory', 'link-inventory.json']);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      summary: { filesScanned: 1 },
+      coverage: { devices: [{ deviceId: 'edge', path, state: 'scanned' }], unexpected: [] },
+    });
+  }
+});
+
+test.skipIf(process.platform === 'win32')('reconciles overlapping in-root aliases without reporting an extra device', () => {
+  const captures = join(root, 'in-root-aliases');
+  mkdirSync(captures);
+  writeFileSync(join(captures, 'capture.cfg'), edge);
+  symlinkSync('capture.cfg', join(captures, 'first.cfg'));
+  symlinkSync('capture.cfg', join(captures, 'second.cfg'));
+  const devices = [{ deviceId: 'first', path: 'first.cfg' }, { deviceId: 'second', path: 'second.cfg' }];
+  writeFileSync(join(root, 'aliases-inventory.json'), JSON.stringify({ devices }));
+  const result = run(['-D', 'in-root-aliases', '--fail-on', 'never', '--inventory', 'aliases-inventory.json']);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).coverage).toEqual({
+    devices: devices.map((device) => ({ ...device, required: true, state: 'scanned' })),
+    unexpected: [],
+  });
+});
+
 test.skipIf(process.platform === 'win32')('reports one unexpected target for overlapping symlinks outside the scan root', () => {
   mkdirSync(join(root, 'aliases'));
   symlinkSync('../configs/edge.cfg', join(root, 'aliases/first.cfg'));
   symlinkSync('../configs/edge.cfg', join(root, 'aliases/second.cfg'));
-  const result = run(['-D', 'aliases', '--fail-on', 'never', '--inventory', 'inventory.json']);
+  writeFileSync(join(root, 'outside-root-inventory.json'), JSON.stringify({
+    devices: [{ deviceId: 'first', path: 'first.cfg' }],
+  }));
+  const result = run(['-D', 'aliases', '--fail-on', 'never', '--inventory', 'outside-root-inventory.json']);
   expect(result.code).toBe(0);
   const { coverage } = JSON.parse(result.stdout) as { coverage: InventoryCoverage };
+  expect(coverage.devices).toEqual([{ deviceId: 'first', path: 'first.cfg', required: true, state: 'missing' }]);
   expect(coverage.unexpected).toEqual([{ path: '../configs/edge.cfg', state: 'scanned' }]);
+});
+
+test.skipIf(process.platform === 'win32')('keeps symlinks outside the allowed directory boundary out of coverage', () => {
+  mkdirSync(join(root, 'blocked-aliases'));
+  writeFileSync(join(dir, 'outside.cfg'), edge);
+  symlinkSync('../../outside.cfg', join(root, 'blocked-aliases/edge.cfg'));
+  writeFileSync(join(root, 'blocked-inventory.json'), JSON.stringify({
+    devices: [{ deviceId: 'edge', path: 'edge.cfg' }],
+  }));
+  const result = run(['-D', 'blocked-aliases', '--progress', '--fail-on', 'never', '--inventory', 'blocked-inventory.json']);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain('File symlink points outside allowed directories');
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    summary: { filesScanned: 0 },
+    coverage: {
+      devices: [{ deviceId: 'edge', path: 'edge.cfg', state: 'error' }],
+      unexpected: [],
+    },
+  });
 });
 
 test.each([

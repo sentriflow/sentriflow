@@ -408,6 +408,8 @@ sentriflow -D configs -R --inventory inventory.json --inventory-max-age-hours 24
 
 JSON adds a `coverage` object with a `devices` list and an `unexpected` list for scanned paths absent from the inventory. Use `-f human` to read the same information in the terminal. The report distinguishes completed scans, partial scans, unreadable inputs or scan errors, unsupported configurations, and files whose vendor could not be detected. A `missing` device had no observed file in this run. Filters, including `--changed-only`, can therefore make a device appear missing.
 
+An in-root symlink can match the inventory by the discovered alias or its canonical target. Aliases share the target’s scan state. If the scan follows a symlink to a target outside the inventory root, coverage lists that target as unexpected.
+
 The `required` field defaults to `true` and labels the report. Coverage does not affect the scan exit code. If the selected directory has no configuration files, the CLI still reports missing devices and exits with its usual code 2.
 
 Set `capturedAt` from your collector using a timestamp with a timezone. With `--inventory-max-age-hours`, observed captures are labelled fresh, stale, unknown when there is no timestamp, or future when the collector timestamp is later than the scan start. The CLI does not use file modification time to infer capture time.

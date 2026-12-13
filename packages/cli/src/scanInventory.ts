@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { posix, relative, sep } from 'node:path';
+import { isAbsolute, posix, relative, sep } from 'node:path';
 import { describeLoadError } from './errorText';
 import type { FileResults } from './sarif';
-import type { ScanError } from './scanner/DirectoryScanner';
+import type { DirectoryScanResult } from './scanner/DirectoryScanner';
 
 export class InventoryError extends Error {
   override name = 'InventoryError';
@@ -168,20 +168,30 @@ export function buildInventoryCoverage(
   devices: readonly InventoryDevice[],
   root: string,
   files: readonly FileResults[],
-  errors: readonly ScanError[],
+  discovery: Pick<DirectoryScanResult, 'aliases' | 'errors'>,
   policy?: InventoryFreshnessPolicy,
 ): InventoryCoverage {
-  const observed = new Map<string, InventoryScanState>();
-  const fromRoot = (file: string): string => relative(root, file).split(sep).join('/');
+  const byCanonicalFile = new Map<string, InventoryScanState>();
   for (const file of files) {
-    const path = fromRoot(file.filePath);
     const state = scanState(file);
-    const prior = observed.get(path);
+    const prior = byCanonicalFile.get(file.filePath);
     // Multiple symlink names may have discovered the same canonical file.
-    if (prior === undefined || STATE_ORDER[state] > STATE_ORDER[prior]) observed.set(path, state);
+    if (prior === undefined || STATE_ORDER[state] > STATE_ORDER[prior]) byCanonicalFile.set(file.filePath, state);
   }
+
+  const toInventoryPath = (path: string): string => path.split(sep).join('/');
+  const fromRoot = (file: string): string => toInventoryPath(relative(root, file));
   const expectedPaths = new Set(devices.map(({ path }) => path));
-  for (const error of errors) {
+  const observed = new Map<string, InventoryScanState>();
+  for (const [file, state] of byCanonicalFile) {
+    const path = fromRoot(file);
+    const insideRoot = path !== '..' && !path.startsWith('../') && !isAbsolute(path);
+    const aliases = insideRoot ? discovery.aliases.get(file) ?? [] : [];
+    const matches = [path, ...aliases.map(toInventoryPath)].filter((candidate) => expectedPaths.has(candidate));
+    // Report one unexpected canonical target when the inventory names none of its discovered paths.
+    for (const match of matches.length ? matches : [path]) observed.set(match, state);
+  }
+  for (const error of discovery.errors) {
     const path = fromRoot(error.path);
     if (expectedPaths.has(path) && !observed.has(path)) observed.set(path, 'error');
   }

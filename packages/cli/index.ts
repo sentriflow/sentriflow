@@ -924,7 +924,7 @@ program
         const allFileResults = totals.fileResults;
         const coverage = inventory === undefined
           ? undefined
-          : buildInventoryCoverage(inventory, canonicalDir, allFileResults, scanResult.errors, inventoryFreshness);
+          : buildInventoryCoverage(inventory, canonicalDir, allFileResults, scanResult, inventoryFreshness);
         const partial = allFileResults.some((fr) => fr.partial);
         const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
         const provenance = provenanceFor(rules);
