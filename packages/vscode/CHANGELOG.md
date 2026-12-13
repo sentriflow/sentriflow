@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.1]
+
+### Fixed
+
+- Review sanitised folder copies one file at a time. See which source produced each copy, open it, and check why other entries were skipped. The review list stays in VS Code.
+
 ## [0.17.0]
 
 ### Added
