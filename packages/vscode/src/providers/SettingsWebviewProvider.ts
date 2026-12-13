@@ -113,6 +113,12 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
         case 'openLink':
           await this._openLink(message.id);
           break;
+        case 'sanitiseConfig':
+          await vscode.commands.executeCommand('sentriflow.sanitiseConfig');
+          break;
+        case 'sanitiseFolder':
+          await vscode.commands.executeCommand('sentriflow.sanitiseFolder');
+          break;
         case 'getStarted':
           await vscode.commands.executeCommand('sentriflow.getStarted');
           break;
@@ -550,9 +556,11 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
 
   <h3>About</h3>
   ${aboutRowsHtml}
-  <p>Have a device configuration to contribute? Sanitise the configuration locally and review the copy for sensitive or identifying details. GitHub issues are public, so share only configurations you have permission to publish.</p>
+  <p>Have a device configuration to contribute? Sanitise the configuration locally to create a separate copy with replacement values. Review the entire copy for sensitive or identifying details before sharing. GitHub issues are public, so share only configurations you have permission to publish.</p>
   <div class="about-buttons">
     ${aboutButtonsHtml}
+    <button class="about-button" id="aboutSanitiseConfig">Sanitise Configuration Copy…</button>
+    <button class="about-button" id="aboutSanitiseFolder">Sanitise Folder Copies…</button>
     <button class="about-button" id="aboutGetStarted">Get Started</button>
   </div>
 
@@ -655,6 +663,12 @@ export class SettingsWebviewProvider implements vscode.WebviewViewProvider {
       button.addEventListener('click', () => {
         vscode.postMessage({ command: 'openLink', id: button.getAttribute('data-link') });
       });
+    });
+    document.getElementById('aboutSanitiseConfig').addEventListener('click', () => {
+      vscode.postMessage({ command: 'sanitiseConfig' });
+    });
+    document.getElementById('aboutSanitiseFolder').addEventListener('click', () => {
+      vscode.postMessage({ command: 'sanitiseFolder' });
     });
     document.getElementById('aboutGetStarted').addEventListener('click', () => {
       vscode.postMessage({ command: 'getStarted' });

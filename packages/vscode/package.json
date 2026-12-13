@@ -142,6 +142,14 @@
         "icon": "$(selection)"
       },
       {
+        "command": "sentriflow.sanitiseConfig",
+        "title": "SentriFlow: Sanitise Configuration Copy…"
+      },
+      {
+        "command": "sentriflow.sanitiseFolder",
+        "title": "SentriFlow: Sanitise Folder Copies…"
+      },
+      {
         "command": "sentriflow.compareConfiguration",
         "title": "Compare Configuration with Baseline",
         "category": "SentriFlow"
@@ -381,6 +389,11 @@
           "command": "sentriflow.selectVendor",
           "group": "1_sentriflow@3",
           "when": "editorTextFocus"
+        },
+        {
+          "command": "sentriflow.sanitiseConfig",
+          "group": "1_sentriflow@4",
+          "when": "editorTextFocus"
         }
       ],
       "explorer/context": [
@@ -398,6 +411,16 @@
           "command": "sentriflow.suppressInExplorer",
           "group": "navigation@9",
           "when": "explorerResourceIsFolder || resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|xml|sros|vrp|exos|voss)$/"
+        },
+        {
+          "command": "sentriflow.sanitiseConfig",
+          "group": "navigation@3",
+          "when": "!explorerResourceIsFolder && resourceScheme == file"
+        },
+        {
+          "command": "sentriflow.sanitiseFolder",
+          "group": "navigation@3",
+          "when": "explorerResourceIsFolder && resourceScheme == file"
         }
       ],
       "commandPalette": [

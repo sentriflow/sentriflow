@@ -55,6 +55,16 @@ describe('scan entry points', () => {
     }
   });
 
+  test('local sanitise commands are discoverable in the editor, Explorer and palette', () => {
+    for (const id of ['sanitiseConfig', 'sanitiseFolder']) {
+      const command = `sentriflow.${id}`;
+      expect(pkg.contributes.commands.find((entry) => entry.command === command)?.title).toMatch(/^SentriFlow: Sanitise/);
+      expect(pkg.contributes.menus['explorer/context']?.some((entry) => entry.command === command)).toBe(true);
+      expect(pkg.contributes.menus.commandPalette?.some((entry) => entry.command === command && entry.when === 'false')).toBe(false);
+    }
+    expect(pkg.contributes.menus['editor/context']?.find((entry) => entry.command === 'sentriflow.sanitiseConfig')).toBeDefined();
+  });
+
   test('a folder can be scanned by pattern from the Explorer', () => {
     expect(pkg.contributes.menus['explorer/context']?.find((entry) => entry.command === 'sentriflow.scanMatchingFiles')?.when)
       .toBe('explorerResourceIsFolder');

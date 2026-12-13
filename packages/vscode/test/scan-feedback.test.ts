@@ -7,7 +7,8 @@
  * rule engine, built-in rules and suppression handling.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { editors, env, executed, executedArgs, fake, messages, notification, quickPick, resetFake, scopes } from './fake-vscode';
 import type { ExtensionState } from '../src/state/context';
@@ -843,6 +844,78 @@ describe('explicit scans: Scan Selected Text', () => {
 
   it('no old "Selection scanned" message', () => {
     expect(source('commands', 'scanning.ts')).not.toContain('Selection scanned');
+  });
+});
+
+describe('local sanitised copies', () => {
+  it('requires confirmation and opens a separate masked copy for review', async () => {
+    const { cmdSanitiseConfig } = await import('../src/commands/sanitise');
+    const text = 'hostname example-edge\nusername operator privilege 15 password 0 LocalExampleSecret42\n';
+    const doc = makeDoc('private-running.cfg', text);
+    open(doc);
+
+    const folder = mkdtempSync(join(tmpdir(), 'sentriflow-sanitise-ui-'));
+    const destination = join(folder, 'sanitised-config.cfg');
+    const uri = { scheme: 'file', fsPath: destination, toString: () => 'file:' + destination };
+    const window = fake.window as typeof fake.window & { showSaveDialog?: unknown; showTextDocument?: unknown };
+    const original = { showSaveDialog: window.showSaveDialog, showTextDocument: window.showTextDocument };
+    const opened: unknown[] = [];
+    let saves = 0;
+    Object.assign(window, {
+      showSaveDialog: async () => { saves++; return uri; },
+      showTextDocument: async (target: unknown) => { opened.push(target); },
+    });
+    try {
+      await cmdSanitiseConfig();
+      expect(saves).toBe(0);
+      expect(messages[0]?.text).toContain('Create a sanitised configuration copy?');
+
+      notification.answer = () => 'Create Copy';
+      await cmdSanitiseConfig();
+      expect(saves).toBe(1);
+      expect(doc.getText()).toBe(text);
+      const copy = readFileSync(destination, 'utf8');
+      expect(copy).toContain('username');
+      expect(copy).not.toContain('LocalExampleSecret42');
+      expect(opened).toEqual([uri]);
+    } finally {
+      Object.assign(window, original);
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('creates folder copies in a separate location selected in the prompt', async () => {
+    const { cmdSanitiseFolder } = await import('../src/commands/sanitise');
+    const parent = mkdtempSync(join(tmpdir(), 'sentriflow-sanitise-folder-ui-'));
+    const input = join(parent, 'devices');
+    const output = join(parent, 'review');
+    mkdirSync(input);
+    mkdirSync(output);
+    const config = join(input, 'private-router.cfg');
+    const originalText = 'hostname example-edge\nusername operator privilege 15 password 0 LocalExampleSecret42\n';
+    writeFileSync(config, originalText);
+
+    const window = fake.window as typeof fake.window & { showOpenDialog?: unknown; withProgress?: unknown };
+    const original = { showOpenDialog: window.showOpenDialog, withProgress: window.withProgress };
+    const uri = (path: string) => ({ scheme: 'file', fsPath: path, toString: () => 'file:' + path });
+    Object.assign(window, {
+      showOpenDialog: async () => [uri(output)],
+      withProgress: async (_options: unknown, task: (progress: unknown, token: { isCancellationRequested: boolean }) => Promise<unknown>) =>
+        task({}, { isCancellationRequested: false }),
+    });
+    notification.answer = (_text, actions) => actions.includes('Create Copies') ? 'Create Copies' : undefined;
+    try {
+      await cmdSanitiseFolder(uri(input) as never);
+      expect(readFileSync(config, 'utf8')).toBe(originalText);
+      const folders = readdirSync(output);
+      expect(folders).toHaveLength(1);
+      const folder = join(output, folders[0]!);
+      expect(readdirSync(folder)).toEqual(['config-1.cfg']);
+      expect(readFileSync(join(folder, 'config-1.cfg'), 'utf8')).not.toContain('LocalExampleSecret42');
+    } finally {
+      Object.assign(window, original);
+      rmSync(parent, { recursive: true, force: true });
+    }
   });
 });
 
