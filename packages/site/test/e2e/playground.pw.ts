@@ -1016,7 +1016,8 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
     await expect(page.locator('.gutter')).not.toHaveAttribute('role', 'group');
     await expect(tip(page)).toBeHidden();
     await expect(page.locator('#linef')).toBeHidden();
-    await expect(shown(page)).toHaveCount(defaultSample.findings.length);
+    await expect(shown(page)).toHaveCount(0);
+    await expect(page.locator('#res-h')).toHaveText('Config not checked');
   });
 
   test('with room for more, the popup of a line with 10 findings lists three, and the note speaks of the mouse', async ({ page }) => {
