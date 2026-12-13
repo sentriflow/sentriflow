@@ -1343,33 +1343,58 @@ describe('the framework filter', () => {
     }
   });
 
-  it('the tag-type filter applies on top: tags of that type with a related rule', () => {
+  it('lists every built-in security tag even when a general tag shares its label', () => {
     const section = (): Item => find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag');
-    // a tag's type is that of its first occurrence among all built-in rules, with or without the filter
-    const typeOf = new Map<string, string>();
-    for (const r of allRules) for (const t of r.metadata.tags ?? []) if (!typeOf.has(t.label)) typeOf.set(t.label, t.type);
-    const tagsOfType = (rules: readonly IRule[], type: string): Set<string> =>
-      new Set(rules.flatMap((r) => (r.metadata.tags ?? []).map((t) => t.label)).filter((label) => type === 'all' || typeOf.get(label) === type));
-    for (const type of ['all', 'general', 'security', 'operational']) {
-      scopes.workspace['tagTypeFilter'] = type;
-      filter(PCI);
-      const listed = tree.getChildren(section()).map((n) => n.tagId);
-      expect({ type, tags: new Set(listed) }).toEqual({ type, tags: tagsOfType(pciRules, type) });
-      for (const tagItem of tree.getChildren(section())) {
-        for (const r of tree.getChildren(tagItem)) expect(pciIds.has(r.rule?.id ?? '')).toBe(true);
-      }
-      // neither filter resets the other
-      expect(scopes.workspace['tagTypeFilter']).toBe(type);
-      expect(scopes.workspace['frameworkFilter']).toBe(PCI);
-      // without the framework filter, the tag-type filter alone lists the tags of every rule
-      filter('all');
-      expect({ type, tags: new Set(tree.getChildren(section()).map((n) => n.tagId)) }).toEqual({ type, tags: tagsOfType(allRules, type) });
+    // Prime the cache with All Types, then change the type without refreshing.
+    const allTags = tree.getChildren(section());
+    const ssh = find(allTags, (n) => n.tagId === 'ssh', 'ssh');
+    expect(tree.getChildren(ssh).length).toBeGreaterThan(1);
+
+    scopes.workspace['tagTypeFilter'] = 'security';
+    const tags = tree.getChildren(section());
+    expect(tags.map((n) => n.tagId)).toEqual(expect.arrayContaining([
+      'access-control', 'cleartext', 'encryption', 'network-security',
+      'remote-access', 'ssh', 'telnet', 'vlan-hopping',
+    ]));
+    expect(section().label).toBe(`By Tag (${tags.length} tags)`);
+    expect(tags.every((n) => n.tagMeta?.type === 'security')).toBe(true);
+    expect(tree.getChildren(find(tags, (n) => n.tagId === 'ssh', 'security ssh')).map((n) => n.rule?.id))
+      .toEqual(['JSON-JUNOS-001']);
+
+    delete scopes.workspace['tagTypeFilter'];
+    expect(tree.getChildren(section()).map((n) => n.tagId)).toEqual(allTags.map((n) => n.tagId));
+    expect(tree.getChildren(ssh).length).toBeGreaterThan(1);
+  });
+
+  it('lists only general tags and rules that also match the framework filter', () => {
+    const section = (): Item => find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag');
+    scopes.workspace['tagTypeFilter'] = 'general';
+    filter(PCI);
+    const tags = tree.getChildren(section());
+    const pciGeneralLabels = new Set(
+      pciRules.flatMap((r) => (r.metadata.tags ?? []).filter((t) => t.type === 'general').map((t) => t.label)),
+    );
+    expect(tags.length).toBeGreaterThan(0);
+    expect(new Set(tags.map((n) => n.tagId))).toEqual(pciGeneralLabels);
+    for (const tag of tags) {
+      for (const r of tree.getChildren(tag)) expect(pciIds.has(r.rule?.id ?? '')).toBe(true);
     }
-    // each filter alone lists tags; together, the built-in data leaves no security tag with a PCI DSS related rule
-    expect(tagsOfType(allRules, 'security').size).toBeGreaterThan(0);
-    expect(tagsOfType(pciRules, 'all').size).toBeGreaterThan(0);
-    expect(tagsOfType(pciRules, 'security').size).toBe(0);
-    expect(tagsOfType(allRules, 'general').size).toBeGreaterThan(tagsOfType(pciRules, 'general').size);
+    expect(scopes.workspace['tagTypeFilter']).toBe('general');
+    expect(scopes.workspace['frameworkFilter']).toBe(PCI);
+  });
+
+  it.each([
+    ['operational', 'all'],
+    ['compliance', 'all'],
+    ['security', PCI],
+    ['security', NIST],
+  ])('explains why the By Tag section is empty for %s with framework %s', (type, framework) => {
+    scopes.workspace['tagTypeFilter'] = type;
+    filter(framework);
+    const section = find(tree.getChildren(undefined), (n) => n.itemType === 'tags-section', 'By Tag');
+    expect(tree.getChildren(section)).toMatchObject([
+      { itemType: 'note', label: 'No tags match the current filters' },
+    ]);
   });
 
   it('the Settings view offers the framework filter and writes it like the tag-type filter', async () => {

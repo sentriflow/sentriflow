@@ -259,7 +259,6 @@ export class RuleTreeItem extends vscode.TreeItem {
         break;
 
       case 'note':
-        // The PCI DSS title note, first under its framework, where the titles show
         this.iconPath = new vscode.ThemeIcon('info');
         this.tooltip = String(this.label);
         break;
@@ -335,7 +334,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
 
   /** PERF-001: Cache for getAllTags() results to avoid recalculation */
   private _tagsCache: Map<string, TagGroup> | null = null;
-  /** The framework filter the tags cache was built for ('' for every rule). */
+  /** The tag type and framework filters the cache was built for. */
   private _tagsCacheFilter = '';
 
   constructor() {}
@@ -441,9 +440,12 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
       // Root level: show packs + optional tags section
       const items = this.getPackNodes(filter);
 
-      // Only show tags section if enabled AND has tagged rules
-      if (this.getTagsSectionEnabled() && this.getAllTags(filter).size > 0) {
-        items.push(this.getTagsSectionItem(filter));
+      if (this.getTagsSectionEnabled()) {
+        const typeFilter = this.getTagTypeFilter();
+        const tagCount = this.getAllTags(filter, typeFilter).size;
+        if (tagCount > 0 || typeFilter !== 'all') {
+          items.push(this.getTagsSectionItem(filter, tagCount));
+        }
       }
 
       return items;
@@ -462,10 +464,10 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
         return this.getNodesUnderCategory(element.packName!, element.categoryId!, element.vendorId, grouping, filter);
       case 'tags-section':
         // Return individual tag items
-        return this.getTagItems(filter);
+        return this.getTagItems(filter, this.getTagTypeFilter());
       case 'tag':
         // Return rules for this specific tag
-        return this.getRulesForTag(element.tagId!, filter);
+        return this.getRulesForTag(element.tagId!, filter, this.getTagTypeFilter());
       case 'framework':
         return element.packName !== undefined && element.frameworkSlug !== undefined
           ? [...this.titleNoteNodes(element), ...this.controlNodes(element.packName, element.frameworkSlug)]
@@ -904,17 +906,14 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   }
 
   /**
-   * Get all tags across all rules, mapped to the rules that have them, each
-   * with the pack it comes from (the built-in pack). Rules of a pack that is turned off show as disabled. Under a framework
-   * filter, `shown` holds the related rules only and a tag without one is
-   * left out; `entries` always holds every rule with the tag.
-   * Returns both the rules and the first Tag object found for metadata display
-   * PERF-001: Results are cached and invalidated on refresh(), which every
-   * change to the framework filter calls
+   * Group built-in tags by label after selecting their type. A label can
+   * be used by more than one type. `entries` holds all rules with a matching
+   * tag, and `shown` holds those the framework filter shows. Tags without a
+   * visible rule are omitted.
    */
-  private getAllTags(filter: FrameworkFilter): Map<string, TagGroup> {
-    // A cache built for another framework filter does not apply
-    const filterKey = filter.kind === 'framework' ? filter.framework.slug : '';
+  private getAllTags(filter: FrameworkFilter, typeFilter: TagType | 'all'): Map<string, TagGroup> {
+    const frameworkKey = filter.kind === 'framework' ? filter.framework.slug : '';
+    const filterKey = `${typeFilter}/${frameworkKey}`;
     if (this._tagsCacheFilter !== filterKey) this._tagsCache = null;
     // Return cached result if available
     if (this._tagsCache) {
@@ -931,6 +930,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
       for (const rule of rules) {
         const entry: PackedRule = { rule, pack: packName };
         for (const tag of rule.metadata.tags ?? []) {
+          if (typeFilter !== 'all' && tag.type !== typeFilter) continue;
           let group = tagMap.get(tag.label);
           if (!group) {
             group = { entries: [], shown: [], tagMeta: { type: tag.type, label: tag.label, score: tag.score } };
@@ -954,8 +954,7 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   /**
    * Create the "By Tag" section header item
    */
-  private getTagsSectionItem(filter: FrameworkFilter): RuleTreeItem {
-    const tagCount = this.getAllTags(filter).size;
+  private getTagsSectionItem(filter: FrameworkFilter, tagCount: number): RuleTreeItem {
     const item = new RuleTreeItem(
       RulesTreeProvider.filtering(filter) ? 'By Tag' : `By Tag (${tagCount} tags)`,
       vscode.TreeItemCollapsibleState.Collapsed,
@@ -967,16 +966,17 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
   /**
    * Get individual tag items (children of tags-section): the tag-type filter
    * picks the tags, the framework filter the rules under them (a tag with no
-   * related rule is left out). A tag's state is that of every rule with it.
+   * related rule is left out). A tag's state includes rules the framework filter hides.
    */
-  private getTagItems(filter: FrameworkFilter): RuleTreeItem[] {
-    const tagMap = this.getAllTags(filter);
+  private getTagItems(filter: FrameworkFilter, typeFilter: TagType | 'all'): RuleTreeItem[] {
+    const tagMap = this.getAllTags(filter, typeFilter);
+    if (tagMap.size === 0) {
+      return [new RuleTreeItem('No tags match the current filters', vscode.TreeItemCollapsibleState.None, 'note')];
+    }
     const sources = this.currentSources();
     const defaultPackName = this.defaultPackName();
-    const typeFilter = this.getTagTypeFilter();
 
     return Array.from(tagMap.entries())
-      .filter(([, { tagMeta }]) => typeFilter === 'all' || tagMeta.type === typeFilter)
       .sort((a, b) => a[0].localeCompare(b[0]))  // Sort alphabetically
       .map(([tagLabel, { entries, tagMeta }]) => {
         const item = new RuleTreeItem(
@@ -996,8 +996,8 @@ export class RulesTreeProvider implements vscode.TreeDataProvider<RuleTreeItem> 
    * Get rule items for a specific tag; each carries its pack, so its state
    * and its enable and disable actions are the pack's.
    */
-  private getRulesForTag(tagId: string, filter: FrameworkFilter): RuleTreeItem[] {
-    const entries = this.getAllTags(filter).get(tagId)?.shown ?? [];
+  private getRulesForTag(tagId: string, filter: FrameworkFilter, typeFilter: TagType | 'all'): RuleTreeItem[] {
+    const entries = this.getAllTags(filter, typeFilter).get(tagId)?.shown ?? [];
     const sources = this.currentSources();
 
     // Sort by level (errors first), then by ID, then by pack
