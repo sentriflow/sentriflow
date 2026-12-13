@@ -13,6 +13,7 @@ import { editors, env, executed, executedArgs, fake, messages, notification, qui
 import type { ExtensionState } from '../src/state/context';
 import type { ScanOutcome } from '../src/services/scanFeedback';
 
+const PANOS_XML = readFileSync(join(import.meta.dir, '../../core/test/fixtures/paloalto-panos/basic-config.xml'), 'utf8');
 const { bulkScanFeedback, findingsText, scanFeedback, NO_EDITOR_TEXT, SELECTION_DIAGNOSTIC_SOURCE } = await import('../src/services/scanFeedback');
 const { initState, disposeState, getState, isStateInitialized } = await import('../src/state/context');
 const scanning = await import('../src/commands/scanning');
@@ -845,7 +846,7 @@ describe('explicit scans: Scan Selected Text', () => {
   });
 });
 
-describe('explicit scans: Explorer "Scan with SentriFlow"', () => {
+describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
   function explorer(files: Record<string, FakeDoc | Error>): void {
     Object.assign(fake.workspace, {
       fs: { stat: async () => ({ type: fake.FileType.File }) },
@@ -863,6 +864,41 @@ describe('explicit scans: Explorer "Scan with SentriFlow"', () => {
     });
   }
   const uriOf = (path: string): FakeUri => ({ scheme: 'file', fsPath: path, path, toString: () => `file:${path}` });
+
+  it('includes PAN-OS XML when discovering files in a folder', async () => {
+    const doc = makeDoc('panorama.XML', PANOS_XML, { languageId: 'xml' });
+    const empty = makeDoc('empty.xml', '', { languageId: 'xml' });
+    const unrelated = makeDoc('project.xml', '<project><name>demo</name></project>', { languageId: 'xml' });
+    explorer({ [doc.uri.path]: doc, [empty.uri.path]: empty, [unrelated.uri.path]: unrelated });
+    const folder = uriOf('/work');
+    Object.assign(fake.workspace, {
+      fs: { stat: async () => ({ type: fake.FileType.Directory }) },
+      findFiles: async () => [doc.uri, empty.uri, unrelated.uri],
+    });
+    await scanning.cmdScanBulk(folder as never);
+    expect(findingsIn(doc)).toBeGreaterThan(0);
+    expect(messages[0]?.text).toContain('in 1 file');
+    expect(outputLines).toContain('SentriFlow did not scan /work/empty.xml: The file is empty.');
+    expect(outputLines.join('\n')).toContain('only PAN-OS XML is supported');
+  });
+
+  it('scans files with unusual names when the user supplies a folder pattern', async () => {
+    const doc = makeDoc('edge.backup', EDGE_IOS);
+    explorer({ [doc.uri.path]: doc });
+    const folder = uriOf('/work');
+    const patterns: string[] = [];
+    Object.assign(fake.workspace, {
+      fs: { stat: async () => ({ type: fake.FileType.Directory }) },
+      findFiles: async ({ pattern }: { pattern: string }) => (patterns.push(pattern), [doc.uri]),
+    });
+    Object.assign(fake.window, { showInputBox: async () => '**/*.backup' });
+    await scanning.cmdScanMatchingFiles(folder as never);
+    expect(patterns).toEqual(['**/*.backup']);
+    expect(findingsIn(doc)).toBe(EDGE_IOS_FINDINGS);
+    Object.assign(fake.window, { showInputBox: async () => undefined });
+    await scanning.cmdScanMatchingFiles(folder as never);
+    expect(patterns).toHaveLength(1);
+  });
 
   it('findings across files focus Problems and leave focus there', async () => {
     const a = makeDoc('edge-ios.cfg', EDGE_IOS);
@@ -1007,6 +1043,19 @@ describe('explicit scans: Explorer "Scan with SentriFlow"', () => {
 });
 
 describe('automatic scans (open, edit, save, settings) never pop anything', () => {
+  it('automatically scans PAN-OS XML and leaves unrelated XML alone', async () => {
+    const config = makeDoc('panorama.xml', PANOS_XML, { languageId: 'xml' });
+    const unrelated = makeDoc('project.xml', '<project><name>demo</name></project>', { languageId: 'xml' });
+    open(config);
+    scheduleScan(config as never, 0);
+    scheduleScan(unrelated as never, 0);
+    await settle();
+    expect(findingsIn(config)).toBeGreaterThan(0);
+    expect(config.languageId).toBe('xml');
+    expect(diagnostics.has(unrelated.uri.toString())).toBe(false);
+    expect(messages).toEqual([]);
+  });
+
   it('an edit scans after the debounce and stays silent', async () => {
     const doc = makeDoc('edge-ios.cfg', EDGE_IOS);
     editors.active = editorOf(doc);

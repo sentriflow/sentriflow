@@ -80,6 +80,7 @@ import {
   cmdExplainVendorDetection,
   cmdScanSelection,
   cmdScanBulk,
+  cmdScanMatchingFiles,
   cmdSetLanguage,
   cmdToggleDebug,
   // Rules commands
@@ -567,6 +568,7 @@ export function activate(context: vscode.ExtensionContext): void {
         cmdScanSelection
       ),
       vscode.commands.registerCommand('sentriflow.scanBulk', cmdScanBulk),
+      vscode.commands.registerCommand('sentriflow.scanMatchingFiles', cmdScanMatchingFiles),
       vscode.commands.registerCommand('sentriflow.setLanguage', cmdSetLanguage),
       vscode.commands.registerCommand('sentriflow.toggleDebug', cmdToggleDebug),
       vscode.commands.registerCommand(

@@ -17,7 +17,7 @@ import type { IRule, RulePack } from '@sentriflow/core';
 export const DEFAULT_RULES_DIRECTORY = join(homedir(), '.sentriflow', 'rules');
 
 /** Supported language IDs for network config scanning */
-export const SUPPORTED_LANGUAGES = ['network-config', 'plaintext'];
+export const SUPPORTED_LANGUAGES = ['network-config', 'plaintext', 'xml'];
 
 /** Debounce delay for document scanning in milliseconds */
 export const DEBOUNCE_MS = 300;
@@ -38,6 +38,7 @@ export const CONFIG_EXTENSIONS = new Set([
   '.routeros',
   '.vyos',
   '.panos',
+  '.xml',
   '.sros',
   '.vrp',
   '.exos',

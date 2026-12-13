@@ -6,7 +6,7 @@
  */
 
 import * as vscode from 'vscode';
-import { scan } from '@sentriflow/core';
+import { detectVendorWithConfidence, scan } from '@sentriflow/core';
 import type { VendorSchema } from '@sentriflow/core';
 import { getState } from '../state/context';
 import { diagnosticCode } from './diagnosticCode';
@@ -153,14 +153,25 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
   // diagnostics for that file, but keep the active editor's status and vendor.
   const active = vscode.window.activeTextEditor;
   const showStatus = !active || active.document.uri.toString() === uri;
-  if (showStatus) {
-    state.statusBarItem.text = '$(sync~spin) SentriFlow';
-    state.statusBarItem.backgroundColor = undefined;
-    state.statusBarItem.tooltip = 'Scanning configuration...';
-  }
-
   try {
     const text = document.getText();
+    const override = state.documentVendorOverrides.get(uri);
+    // The XML language covers many non-device files. Only scan a recognizable
+    // PAN-OS export automatically unless the user chose a vendor for this file.
+    if (!force && document.languageId === 'xml' && (!override || override === 'auto') &&
+        detectVendorWithConfidence(text).vendor?.id !== 'paloalto-panos') {
+      if (state.incrementalParser.getCachedVendor(uri)) {
+        state.incrementalParser.invalidate(uri);
+        state.diagnosticCollection.delete(document.uri);
+        if (showStatus) updateStatusForDiagnostics(undefined);
+      }
+      return { kind: 'skipped' };
+    }
+    if (showStatus) {
+      state.statusBarItem.text = '$(sync~spin) SentriFlow';
+      state.statusBarItem.backgroundColor = undefined;
+      state.statusBarItem.tooltip = 'Scanning configuration...';
+    }
     if (!force && text.length > MAX_FILE_SIZE) {
       const diagnostic = noticeToDiagnostic(document, {
         line: 0,
@@ -181,7 +192,6 @@ export function runScan(document: vscode.TextDocument, force: boolean): ScanOutc
     }
 
     // Per-document override first, then the global setting, then detection
-    const override = state.documentVendorOverrides.get(uri);
     const config = vscode.workspace.getConfiguration('sentriflow');
     const vendorSetting = config.get<string>('defaultVendor', 'auto');
     const resolution = resolveVendorForScan({ override, setting: vendorSetting, text });

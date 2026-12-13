@@ -278,7 +278,7 @@ export const fake = {
   Hover,
   Position: stub('Position'),
   Range: stub('Range'),
-  RelativePattern: stub('RelativePattern'),
+  RelativePattern: class { constructor(readonly base: unknown, readonly pattern: string) {} },
   Selection: stub('Selection'),
   SnippetString: stub('SnippetString'),
   // Uri.parse keeps the text, so tests can read what was opened; the rest is a stub

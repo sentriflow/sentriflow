@@ -70,6 +70,7 @@
   "activationEvents": [
     "onLanguage:network-config",
     "onLanguage:plaintext",
+    "onLanguage:xml",
     "onView:sentriflowRules"
   ],
   "contributes": {
@@ -132,14 +133,12 @@
     "commands": [
       {
         "command": "sentriflow.scan",
-        "title": "Scan Configuration",
-        "category": "SentriFlow",
+        "title": "SentriFlow: Scan Configuration",
         "icon": "$(search)"
       },
       {
         "command": "sentriflow.scanSelection",
-        "title": "Scan Selected Text",
-        "category": "SentriFlow",
+        "title": "SentriFlow: Scan Selected Text",
         "icon": "$(selection)"
       },
       {
@@ -159,8 +158,7 @@
       },
       {
         "command": "sentriflow.selectVendor",
-        "title": "Select Vendor",
-        "category": "SentriFlow",
+        "title": "SentriFlow: Select Vendor",
         "icon": "$(server)"
       },
       {
@@ -294,9 +292,12 @@
         "icon": "$(filter)"
       },
       {
+        "command": "sentriflow.scanMatchingFiles",
+        "title": "SentriFlow: Scan Matching Files…"
+      },
+      {
         "command": "sentriflow.scanBulk",
-        "title": "Scan with SentriFlow",
-        "category": "SentriFlow",
+        "title": "SentriFlow: Scan Files or Folders",
         "icon": "$(search)"
       },
       {
@@ -375,6 +376,11 @@
           "command": "sentriflow.scanSelection",
           "group": "1_sentriflow@2",
           "when": "editorHasSelection"
+        },
+        {
+          "command": "sentriflow.selectVendor",
+          "group": "1_sentriflow@3",
+          "when": "editorTextFocus"
         }
       ],
       "explorer/context": [
@@ -384,12 +390,21 @@
           "when": "explorerResourceIsFolder || resourceScheme == file || resourceScheme == vscode-remote"
         },
         {
+          "command": "sentriflow.scanMatchingFiles",
+          "group": "navigation@2",
+          "when": "explorerResourceIsFolder"
+        },
+        {
           "command": "sentriflow.suppressInExplorer",
           "group": "navigation@9",
-          "when": "explorerResourceIsFolder || resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|sros|vrp|exos|voss)$/"
+          "when": "explorerResourceIsFolder || resourceExtname =~ /^\\.(conf|config|cfg|ios|junos|txt|eos|nxos|routeros|vyos|panos|xml|sros|vrp|exos|voss)$/"
         }
       ],
       "commandPalette": [
+        {
+          "command": "sentriflow.scanMatchingFiles",
+          "when": "false"
+        },
         {
           "command": "sentriflow.scanSelection",
           "when": "editorHasSelection"
