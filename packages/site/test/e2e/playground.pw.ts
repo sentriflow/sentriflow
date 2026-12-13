@@ -1360,7 +1360,8 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
     await mark(page, single).click();
     // Junos rules on the Cisco sample mark other lines (lines 8 and 13 in this build).
     await page.locator('#vendor').selectOption('juniper-junos');
-    await expect.poll(() => page.locator('.gutter button').evaluateAll((bs) => bs.map((b) => b.getAttribute('data-mark')))).not.toContain(String(single));
+    await expect(page.locator('#play-status')).toContainText('Checked');
+    await expect(page.locator(`.gutter button[data-mark="${single}"]`)).toHaveCount(0);
     const marks = page.locator('.gutter button');
     expect(await marks.count()).toBeGreaterThan(0);
     await expect(page.locator('.gutter button[tabindex="0"]')).toHaveCount(1);
