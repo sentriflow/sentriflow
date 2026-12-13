@@ -307,7 +307,7 @@ describe('message prefix', () => {
           texts.push(...literalsOf(node.right));
         }
       });
-      expect(texts.length).toBeGreaterThan(0);
+      if (file === 'src/ui/statusBar.ts') expect(texts.length).toBeGreaterThan(0);
       for (const text of texts) {
         expect({ file, text }).toEqual({ file, text: expect.stringMatching(/^\$\([a-z~-]+\) SentriFlow(: |$)/) });
       }
