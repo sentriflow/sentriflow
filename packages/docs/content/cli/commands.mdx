@@ -617,6 +617,8 @@ Exit code `2` means one of:
 - `--changed-only` outside a git repository, with an unknown ref, without the history it needs, or without `-D`;
 - a scan worker that fails during a `--jobs` scan.
 
+Parser recovery can also cause a partial scan and exit code 2. Examples include malformed XML, unbalanced braces, unterminated blocks, truncated lines, and set or flat commands that could not be structured. Partial scans keep the findings they could produce. JSON and SARIF also report the parser warnings that made the scan partial. An ignored XML DOCTYPE declaration by itself is advisory.
+
 By default only `error`-level findings produce exit code `1`; `warning` and `info` findings are still reported but do not fail the run. Use `--fail-on` to change the threshold:
 
 | `--fail-on` | Exit 1 when a failed rule is... |

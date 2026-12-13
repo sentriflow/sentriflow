@@ -365,3 +365,36 @@ test.skipIf(process.platform === 'win32')('POSIX scan paths accept relative Wind
     findings(JSON.parse(run(['junos.txt']).stdout)),
   );
 }, 30_000);
+
+describe('partial parser recovery', () => {
+  test('unbalanced Junos braces keep findings but make stdin analysis partial', () => {
+    const input = 'system {\n  services { telnet; }\n';
+    const result = run(['-', '-v', 'juniper-junos', '--fail-on', 'never', '-q'], input);
+    expect(result.code).toBe(2);
+    const report = JSON.parse(result.stdout);
+    expect(report).toMatchObject({ partial: true, warnings: [{ code: 'UNBALANCED_BRACES', lines: [0] }] });
+    expect(report.results.length).toBeGreaterThan(0);
+    const human = run(['-', '-v', 'juniper-junos', '--fail-on', 'never'], input, 'human');
+    expect(human.code).toBe(2);
+    expect(human.stdout).toContain('Partial scan');
+    expect(human.stdout).not.toContain('inheritance');
+  });
+
+  test('malformed PAN-OS XML produces an unsuccessful SARIF invocation', () => {
+    writeFileSync(join(dir, 'malformed.xml'), '<config><devices></config>');
+    const result = run(['malformed.xml', '-v', 'paloalto-panos', '--fail-on', 'never'], undefined, 'sarif');
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout).runs[0]).toMatchObject({
+      invocations: [{ executionSuccessful: false, toolExecutionNotifications: [{ descriptor: { id: 'XML_MALFORMED' } }] }],
+    });
+  });
+
+  test('an ignored DOCTYPE declaration is advisory on otherwise well-formed XML', () => {
+    const input = '<!DOCTYPE config><config><devices><entry name="localhost.localdomain"><deviceconfig><system>' +
+      '<hostname>lab</hostname></system></deviceconfig></entry></devices></config>\n';
+    const result = run(['-', '-v', 'paloalto-panos', '--fail-on', 'never'], input);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toContain('DOCTYPE declaration ignored');
+    expect(JSON.parse(result.stdout)).not.toHaveProperty('partial');
+  });
+});
