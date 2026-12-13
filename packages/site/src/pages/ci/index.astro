@@ -11,7 +11,7 @@ import { getCliTranscript } from '../../lib/demo';
 import { ruleLinksShipped } from '../../lib/home';
 import { links } from '../../lib/site';
 import { readCiSnippet, readGithubLogSnippet, releasedCiVersion } from '../../lib/snippets';
-import { transcriptHtml } from '../../lib/transcript';
+import { hasLegacyIcmpAdvice, transcriptHtml } from '../../lib/transcript';
 
 const { build } = getSiteData();
 const release = releasedCiVersion(build);
@@ -20,7 +20,8 @@ const githubLog = readGithubLogSnippet(build);
 const gitlab = readCiSnippet('gitlab-ci', build);
 const preCommit = readCiSnippet('pre-commit', build);
 const docker = readCiSnippet('docker', build);
-const output = transcriptHtml(await getCliTranscript());
+const transcript = await getCliTranscript();
+const output = transcriptHtml(transcript);
 
 const panel = (s: { file: string; text: string }) => ({
   name: s.file,
@@ -76,6 +77,7 @@ const suppressExample = ['! sentriflow-disable-next-line NET-AAA-003 -- lab rout
 
   <h2 id="output">What the output looks like</h2>
   <p>This is what the site's engine prints for the sample router on the home page. With SARIF upload enabled, GitHub Actions sends findings to Code Scanning.</p>
+  {hasLegacyIcmpAdvice(transcript) && <p>The ICMP unreachables warning in this CLI output calls for a policy review. Check the <a href="/rules/CISCO-DATA-003/#fix">IPv4 Path MTU Discovery impact</a> before changing the default.</p>}
   <div class="term"><div class="term-head">Terminal</div><pre tabindex="0" aria-label="Terminal output" set:html={output} /></div>
 
   <h2 id="accepting">Accepting a finding</h2>

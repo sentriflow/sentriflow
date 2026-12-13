@@ -12,7 +12,7 @@ import { ORIGIN, build, links } from '../lib/site';
 import { getSiteData } from '../lib/data';
 import { readCiSnippet } from '../lib/snippets';
 import { TIER1_BAR } from '../lib/text';
-import { transcriptHtml } from '../lib/transcript';
+import { hasLegacyIcmpAdvice, transcriptHtml } from '../lib/transcript';
 
 const transcript = await getCliTranscript();
 // The CLI's human output, coloured the way a terminal shows it.
@@ -88,6 +88,7 @@ const jsonLd = [
 <div class="wrap">
   <details class="disclose raw">
     <summary>See the default example in the CLI</summary>
+    {hasLegacyIcmpAdvice(transcript) && <p>The ICMP unreachables warning in this CLI output calls for a policy review. Check the <a href="/rules/CISCO-DATA-003/#fix">IPv4 Path MTU Discovery impact</a> before changing the default.</p>}
     <div class="term"><div class="term-head">Terminal</div><pre id="cli-output" tabindex="0" aria-label="Terminal output" set:html={transcriptBlock} /></div>
   </details>
 </div>
