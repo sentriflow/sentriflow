@@ -72,6 +72,7 @@ describe('action.yml jobs and changed-only inputs', () => {
       stderr: 'pipe',
     });
     expect(p.exitCode).toBe(0);
+    expect(p.stderr.toString()).toBe('');
     return readFileSync(args, 'utf-8').trim().split('\n');
   }
 

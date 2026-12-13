@@ -11,8 +11,9 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { ABOUT_PLACEHOLDER, CI_PAGE, FRAMEWORKS_PUBLISHED, PLAYGROUND, REVIEWED_FRAMEWORKS, SHARE_CONFIG, VENDOR_PAGES, VSCODE_RULE_LINKS } from '../src/lib/flags.mjs';
+import { findingMessage } from '../src/lib/finding-message';
 import { claim2, ruleLinksShipped, versionAtLeast } from '../src/lib/home';
-import { readSnippet, type SnippetName } from '../src/lib/snippets';
+import { readCiSnippet, readGithubLogSnippet, releasedCiVersion, type SnippetName } from '../src/lib/snippets';
 import { isShallowRepository } from '../src/lib/page-dates.mjs';
 import { expectCoverageLinks } from './rule-coverage';
 import { PRERELEASE_404, prereleaseProblems } from './prerelease-pages';
@@ -33,7 +34,7 @@ const FIXTURE = join(REPO, 'tests', 'fixtures', 'site', 'edge-rtr-01.cfg');
 const ORIGIN = 'https://www.sentriflow.com.au';
 
 const TOPICS = ['telnet', 'ssh-service', 'http-management'];
-const PAGES = ['/', '/guides/', '/guides/cisco-ios-hardening-checklist/', '/guides/automating-network-compliance/', '/topics/', ...TOPICS.map((slug) => `/topics/${slug}/`), '/compare/', '/corpus/', '/changelog/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
+const PAGES = ['/', '/guides/', '/guides/first-config-check/', '/guides/cisco-ios-hardening-checklist/', '/guides/automating-network-compliance/', '/topics/', ...TOPICS.map((slug) => `/topics/${slug}/`), '/compare/', '/corpus/', '/changelog/', '/play/', '/ci/', '/about/', '/privacy/', '/legal/', '/community/', '/community/share-config/'];
 /** Pages in the sitemap: About stays out while it is noindex (ABOUT_PLACEHOLDER), Share a config while SHARE_CONFIG is off. */
 const INDEXED = PAGES.filter((p) => !(ABOUT_PLACEHOLDER && p === '/about/') && !(!SHARE_CONFIG && p === '/community/share-config/'));
 
@@ -125,7 +126,8 @@ describe('site source', () => {
 /** Nothing a visitor pastes leaves the page (plan 1b Global Constraints): no network or storage APIs in the playground scripts. */
 const PLAY_NETWORK = /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|importScripts|localStorage|sessionStorage|indexedDB|serviceWorker/;
 /** Raised from 8192 for the gutter marks: their popup, the line filter and the roving tab stop (about 1.7 KB gzip). */
-const PLAY_UI_GZIP_BUDGET = 9216;
+// First-run controls and unsupported-format recovery measured under 10 KiB gzip.
+const PLAY_UI_GZIP_BUDGET = 10 * 1024;
 /** The "Sanitise to share" panel's module, loaded on the first click. */
 const PLAY_SHARE_GZIP_BUDGET = 4096;
 /** The sanitiser module the engine worker imports on the first sanitise request (ruling A14; tests/browser-bundle.test.ts has the same). */
@@ -359,13 +361,13 @@ describe('playground page (plan 1b Task 4)', () => {
     const privacy = between(page, /<div class="proof" id="privacy">/, '</details>');
     expect(privacy).toMatch(/<svg[^>]*aria-hidden="true"/);
     expect(decode(privacy).replace(/\s+/g, ' ')).toContain(
-      "Nothing you paste leaves this page. The page is served with a policy (connect-src 'none') that makes the browser refuse every network request it could send.",
+      "Nothing you paste leaves this page. The playground loads its engine from this site and checks your config locally. Browser policy (connect-src 'none') blocks it from sending requests with your config.",
     );
     const verify = between(page, /<details id="verify">/, '</details>');
     expect(decode(verify.match(/<summary>([\s\S]*?)<\/summary>/)?.[1] ?? '')).toBe('How to verify that');
     expect([...verify.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => decode(m[1] ?? ''))).toEqual([
       "Open your browser's developer tools and go to the Network tab.",
-      'Paste a config and press Check config. No request appears.',
+      'Wait for the engine to load. Paste a config and press Check config. The check makes no network requests.',
       'In the Network tab, select the page itself and read the content-security-policy response header.',
       'Or turn off your network connection after the page has loaded. It keeps working.',
     ]);
@@ -397,7 +399,7 @@ describe('playground page (plan 1b Task 4)', () => {
 
   test('Check button with its shortcut (hidden until the page script runs), and the <noscript> note', () => {
     const page = html();
-    expect(page).toMatch(/<button class="btn btn-primary" id="check" type="button" hidden>Check config <kbd>Ctrl\+Enter<\/kbd><\/button>/);
+    expect(page).toMatch(/<button class="btn btn-primary" id="check" type="button" hidden>Check config <kbd>Ctrl\/⌘\+Enter<\/kbd><\/button>/);
     const note = page.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] ?? '';
     expect(decode(note).trim()).toBe(
       'The playground needs JavaScript to check your own config. The CLI gives the same results: npm install -g @sentriflow/cli.',
@@ -441,7 +443,7 @@ describe('playground page (plan 1b Task 4)', () => {
     const expected = sample.findings
       .map((f, i) => ({ f, i }))
       .sort((a, b) => (SEV_RANK[a.f.level] ?? 9) - (SEV_RANK[b.f.level] ?? 9) || a.f.line - b.f.line || a.i - b.i)
-      .map(({ f }) => ({ ruleId: f.ruleId, level: f.level, line: f.line, message: f.message }));
+      .map(({ f }) => ({ ruleId: f.ruleId, level: f.level, line: f.line, message: findingMessage(f.ruleId, f.message) }));
     expect(shown).toEqual(expected);
     expect(sample.findings.length).toBeGreaterThan(0);
   });
@@ -512,7 +514,7 @@ describe('playground page (plan 1b Task 4)', () => {
   test('the hidden "Sanitise to share" button next to Check, and the empty hidden share panel after the editor', () => {
     const page = html();
     expect(page).toMatch(
-      /<button class="btn btn-primary" id="check" type="button" hidden>Check config <kbd>Ctrl\+Enter<\/kbd><\/button>\s*<button class="btn btn-quiet" id="sanitise" type="button" hidden>Sanitise to share<\/button>/,
+      /<button class="btn btn-primary" id="check" type="button" hidden>Check config <kbd>Ctrl\/⌘\+Enter<\/kbd><\/button>\s*<button class="btn btn-quiet" id="sanitise" type="button" hidden>Sanitise to share<\/button>/,
     );
     expect(page).toMatch(/<details class="play-warn" id="play-dir-warn" hidden><\/details>\s*<section class="share" id="share" aria-labelledby="share-h" hidden><\/section>/);
     // aria-labelledby points at the heading the panel module writes; there is none in the static page.
@@ -1913,10 +1915,19 @@ function navHrefs(html: string): string[] {
 }
 
 
+test('CISCO-DATA-003 surfaces the MTU trade-off in findings and remediation', () => {
+  const rule = rulePage('CISCO-DATA-003');
+  expect(decode(rule)).toContain('IPv4 Path MTU Discovery');
+  expect(decode(rule)).toContain('keep ICMP unreachables enabled by default');
+  for (const file of ['index.html', 'play/index.html']) {
+    expect(decode(read(file))).toMatch(/(?:assess IPv4 Path MTU Discovery|impact on IPv4 Path MTU Discovery has been assessed)/);
+  }
+});
+
 describe('navigation and rule links (Task 13)', () => {
-  test('the header has Playground, Rules, Vendors, CI and Community, internal and in that order; About is not in it', () => {
+  test('the header has Quickstart, Playground, Rules, Vendors, CI and Community, internal and in that order; About is not in it', () => {
     const html = read('index.html');
-    expect(navHrefs(html)).toEqual(['/play/', '/rules/', '/vendors/', '/ci/', '/community/']);
+    expect(navHrefs(html)).toEqual(['/guides/first-config-check/', '/play/', '/rules/', '/vendors/', '/ci/', '/community/']);
     // The live editor is already open on home. Other pages retain the mobile shortcut.
     expect(html).not.toContain('class="head-quick"');
     expect(read('rules/index.html')).toContain('<a class="head-quick" href="/play/">Playground</a>');
@@ -1934,6 +1945,7 @@ describe('navigation and rule links (Task 13)', () => {
     expect(navCurrent(read('play/index.html'))).toEqual(['/play/']);
     expect(navCurrent(read('ci/index.html'))).toEqual(['/ci/']);
     expect(navCurrent(read('index.html'))).toEqual(['/play/']);
+    expect(navCurrent(read('guides/first-config-check/index.html'))).toEqual(['/guides/first-config-check/']);
     expect(navCurrent(read('privacy/index.html'))).toEqual([]);
   });
 
@@ -2285,13 +2297,14 @@ describe('share images (Task 14, site design 6.5)', () => {
 describe('CI page (Task 9)', () => {
   const html = read('ci/index.html');
   const text = decode(html);
+  const release = releasedCiVersion(DATA.build);
   const SNIPPETS: SnippetName[] = ['github-actions', 'gitlab-ci', 'pre-commit', 'docker'];
 
-  test.each(SNIPPETS)('the %s snippet is on the page verbatim, as the docs have it', (name) => {
-    const snippet = readSnippet(name);
+  test.each([...SNIPPETS, 'github-job-log'] as const)('the %s snippet is displayed and copied with the same release pins', (name) => {
+    const snippet = name === 'github-job-log' ? readGithubLogSnippet(DATA.build) : readCiSnippet(name, DATA.build);
     expect(snippet.text.length).toBeGreaterThan(0);
     const unescape = (v: string): string => v.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-    // The Copy button carries the fence verbatim (an attribute value may hold ">", so it is read by its quotes).
+    // An attribute value may contain ">", so match its closing quote.
     const copies = [...html.matchAll(/data-copy="([^"]*)"/g)].map((m) => unescape(m[1] ?? ''));
     expect(copies).toContain(snippet.text);
     // The block shows it: one span per line in a file panel, the text itself in the terminal block.
@@ -2305,11 +2318,20 @@ describe('CI page (Task 9)', () => {
     expect(ruleLinksShipped('0.11.0-rc.1')).toBe(false);
     expect(ruleLinksShipped('0.10.0')).toBe(false);
     expect(ruleLinksShipped('0.11.0')).toBe(true);
-    expect(text.includes("Each alert links to the rule's page on this site.")).toBe(ruleLinksShipped(DATA.build.version));
+    expect(text.includes("Each alert links to the rule's page on this site.")).toBe(release !== undefined && ruleLinksShipped(release));
   });
 
-  test('the github-actions snippet uses the action at v0', () => {
-    expect(text).toContain('uses: sentriflow/sentriflow@v0');
+  test('the CI page distinguishes a release engine from a development checkout', () => {
+    expect(text).toContain(release
+      ? `The examples use SentriFlow v${release}, the engine release used by this site.`
+      : 'This site shows results from a development engine. The setup examples use published versions and may produce different results.');
+  });
+
+  test('the homepage and automation guide show the same SentriFlow Action as the CI page', () => {
+    const step = `uses: sentriflow/sentriflow@${release ? DATA.build.tag : 'v0'}`;
+    expect(text).toContain(step);
+    expect(decode(read('index.html'))).toContain(step);
+    expect(decode(read('guides/automating-network-compliance/index.html'))).toContain(step);
   });
 
   test('one H1, four method H2s each reached by a jump link, in the designed order', () => {
@@ -2341,8 +2363,8 @@ describe('CI page (Task 9)', () => {
   });
 
   test('the notes and the exit codes line are present; the docs links use the docs host', () => {
-    expect(text).toContain('SARIF upload needs GitHub Advanced Security on private repositories');
-    expect(text).toContain('@v0 follows the latest 0.x release: pin a version or a commit SHA if you prefer.');
+    expect(text).toContain('Private and internal repositories need GitHub Code Security enabled.');
+    expect(text).toContain('add fail-on: never under with. Scan errors still fail the check.');
     expect(text).toContain('Exit codes: 0 no finding at or above --fail-on');
     const article = between(html, /<article class="prose">/, '</article>');
     const docs = [...article.matchAll(/href="(https:\/\/docs\.sentriflow\.com\.au[^"]*)"/g)].map((m) => m[1]);

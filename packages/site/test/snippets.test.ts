@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { readSnippet, type SnippetName } from '../src/lib/snippets';
+import { readCiSnippet, readGithubLogSnippet, readSnippet, type SnippetName } from '../src/lib/snippets';
 
 const REPO = resolve(import.meta.dir, '..', '..', '..');
 const INTEGRATIONS = join(REPO, 'packages', 'docs', 'content', 'integrations');
@@ -49,4 +49,39 @@ describe('readSnippet', () => {
   test('the docker snippet is the one-line run command', () => {
     expect(readSnippet('docker').text).toBe('docker run --rm -v "${PWD}:/work" ghcr.io/sentriflow/cli -D configs/ -R -f human');
   });
+});
+
+describe('readCiSnippet', () => {
+  test('uses published engine versions for each distribution', () => {
+    const engine = { version: '0.23.1', tag: 'cli-v0.23.1' };
+    const github = readCiSnippet('github-actions', engine).text;
+    expect(github).toContain('uses: sentriflow/sentriflow@cli-v0.23.1');
+    expect(github).toContain("version: '0.23.1'");
+    expect(github).toContain('actions: read');
+    expect(github).toContain('security-events: write');
+    expect(readCiSnippet('gitlab-ci', engine).text).toContain('npm install -g @sentriflow/cli@0.23.1\n');
+    const hook = readCiSnippet('pre-commit', engine).text;
+    expect(hook).toContain('rev: cli-v0.23.1\n');
+    expect(hook).toContain('entry: npx -y @sentriflow/cli@0.23.1');
+    expect(readCiSnippet('docker', engine).text).toContain('ghcr.io/sentriflow/cli:0.23.1 -D configs/ -R -f human');
+  });
+
+  test('uses the published docs examples when the engine is an untagged checkout', () => {
+    const engine = { version: '0.23.1' };
+    expect(readCiSnippet('github-actions', engine).text).toContain('uses: sentriflow/sentriflow@v0\n');
+    expect(readCiSnippet('github-actions', engine).text).toContain('actions: read');
+    for (const name of ['gitlab-ci', 'pre-commit', 'docker'] as const) {
+      expect(readCiSnippet(name, engine)).toEqual(readSnippet(name));
+    }
+  });
+});
+
+test('the GitHub log workflow pins the CLI and runs without SARIF upload permissions', () => {
+  const { text } = readGithubLogSnippet({ version: '0.23.1', tag: 'cli-v0.23.1' });
+  expect(text).toContain('contents: read');
+  expect(text).not.toContain('actions: read');
+  expect(text).not.toContain('security-events: write');
+  expect(text).toContain("version: '0.23.1'");
+  expect(text).toContain('format: human');
+  expect(text).toContain("upload-sarif: 'false'");
 });

@@ -146,7 +146,7 @@ export function buildRules(
             levels,
             category: categoryOf(rule),
             cwe: rule.metadata.security?.cwe ?? [],
-            remediation: rule.metadata.remediation ?? '',
+            remediation: c?.remediation ?? rule.metadata.remediation ?? '',
             sources,
             messages,
             masksSecrets: ran.masks,

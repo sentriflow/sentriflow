@@ -17,6 +17,7 @@
 import FindingList from './FindingList.astro';
 import InstallCommand from './InstallCommand.astro';
 import { CI_PAGE } from '../lib/flags.mjs';
+import { guides } from '../lib/guides';
 import { getSiteData } from '../lib/data';
 import { countLevels } from '../lib/demo';
 import { jsonLdString } from '../lib/html';
@@ -63,11 +64,11 @@ const command = 'npm install -g @sentriflow/cli';
 
 <div class="proof" id="privacy">
   <svg class="i" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.2 7V5a2.8 2.8 0 015.6 0v2"/></svg>
-  <div><strong>Nothing you paste leaves this page.</strong> The page is served with a policy (<code>connect-src 'none'</code>) that makes the browser refuse every network request it could send.
+  <div><strong>Nothing you paste leaves this page.</strong> The playground loads its engine from this site and checks your config locally. Browser policy (<code>connect-src 'none'</code>) blocks it from sending requests with your config.
     <details id="verify"><summary>How to verify that</summary>
       <ol>
         <li>Open your browser's developer tools and go to the Network tab.</li>
-        <li>Paste a config and press Check config. No request appears.</li>
+        <li>Wait for the engine to load. Paste a config and press Check config. The check makes no network requests.</li>
         <li>In the Network tab, select the page itself and read the <code>content-security-policy</code> response header.</li>
         <li>Or turn off your network connection after the page has loaded. It keeps working.</li>
       </ol>
@@ -75,7 +76,10 @@ const command = 'npm install -g @sentriflow/cli';
   </div>
 </div>
 
+<p class="muted">New to SentriFlow? <a href={guides.firstCheck.path}>Follow the first-check guide</a>.</p>
+
 <div class="toolbar">
+  <button class="btn btn-quiet" id="use-own-config" type="button" hidden>Use my config</button>
   <div class="field"><label for="sample">Sample</label>
     <select id="sample">
       {data.playground.samples.map((s) => <option value={s.name} selected={s.name === sample.name}>{s.label}</option>)}
@@ -89,7 +93,7 @@ const command = 'npm install -g @sentriflow/cli';
     </select>
     <p class="field-err" id="vendor-err" hidden>Choose the platform: it could not be detected from the config.</p></div>
   {/* Hidden until the page script runs; without JavaScript the note below takes its place (site design 3.2, states). */}
-  <button class="btn btn-primary" id="check" type="button" hidden>Check config <kbd>Ctrl+Enter</kbd></button>
+  <button class="btn btn-primary" id="check" type="button" hidden>Check config <kbd>Ctrl/⌘+Enter</kbd></button>
   <button class="btn btn-quiet" id="sanitise" type="button" hidden>Sanitise to share</button>
   <noscript><p class="play-nojs">The playground needs JavaScript to check your own config. The CLI gives the same results: <code>{command}</code>.</p></noscript>
 </div>

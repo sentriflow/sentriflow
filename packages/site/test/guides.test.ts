@@ -12,12 +12,17 @@ const slugs = Object.keys(JSON.parse(readFileSync(join(source, '_meta.json'), 'u
 const page = (path: string) => readFileSync(join(dist, path, 'index.html'), 'utf8');
 const data = getSiteData();
 
-test('the guide index and both migrated guides are indexable and in the sitemap', () => {
+test('the guide index, quickstart and both migrated guides are indexable and in the sitemap', () => {
   expect(slugs.sort()).toEqual(['automating-network-compliance', 'cisco-ios-hardening-checklist']);
-  const guideUrls = ['/guides/', ...slugs.map((slug) => '/guides/' + slug + '/')].map((path) => ORIGIN + path);
+  const guideUrls = ['/guides/', '/guides/first-config-check/', ...slugs.map((slug) => '/guides/' + slug + '/')].map((path) => ORIGIN + path);
   expect(sitemapEntries(dist).map((entry) => entry.loc).filter((loc) => loc.startsWith(ORIGIN + '/guides/')).sort())
     .toEqual(guideUrls.sort());
   expect(page('/')).toContain('href="/guides/"');
+  const quickstart = '/guides/first-config-check/';
+  for (const path of ['/', '/play/', '/guides/']) {
+    expect(page(path)).toContain('href="' + quickstart + '"');
+  }
+  expect(page(quickstart)).toContain('href="/rules/NET-MGMT-001/"');
   expect(page('/guides/')).not.toContain('content="noindex, follow"');
   for (const slug of slugs) {
     const path = '/guides/' + slug + '/';

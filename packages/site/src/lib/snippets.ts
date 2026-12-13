@@ -1,11 +1,12 @@
 /**
- * The CI snippets of the /ci/ page, read from the docs so the site and the docs
- * cannot drift apart. A docs MDX file marks the fence it shares with a line
+ * The CI snippets use the docs examples as their templates. A docs MDX file
+ * marks the fence it shares with a line
  * `{/* site-snippet:<name> *\/}` directly above it; this module returns the text
  * of that fence. The docs files are CRLF: the text comes back with LF.
  */
 import { readFileSync } from 'node:fs';
 import { repoPath } from './repo';
+import type { SiteData } from './types';
 
 export type SnippetName = 'github-actions' | 'gitlab-ci' | 'pre-commit' | 'docker';
 
@@ -43,4 +44,52 @@ export function readSnippet(name: SnippetName): Snippet {
   const file = source.file ?? filename;
   if (!file) throw new Error(`The fence after ${marker} in ${source.path} has no filename="…" and no fixed file entry`);
   return { file, lang: open[1] || 'text', text: lines.slice(at + 2, end).join('\n') };
+}
+
+type EngineBuild = Pick<SiteData['build'], 'tag' | 'version'>;
+
+/** Only a matching final tag identifies a published version of the site's engine. */
+export function releasedCiVersion({ tag, version }: EngineBuild): string | undefined {
+  return tag === `cli-v${version}` && /^\d+\.\d+\.\d+$/.test(version) ? version : undefined;
+}
+
+export function readCiSnippet(name: SnippetName, engine: EngineBuild): Snippet {
+  const snippet = readSnippet(name);
+  const version = releasedCiVersion(engine);
+  let { text } = snippet;
+  if (name === 'github-actions') {
+    // Required by the SARIF upload action on private repositories.
+    text = text.replace(/^( +)security-events: write$/m, '$1actions: read\n$&');
+  }
+  if (!version) return { ...snippet, text };
+
+  switch (name) {
+    case 'github-actions':
+      text = text
+        .replace(/sentriflow\/sentriflow@\S+/, `sentriflow/sentriflow@cli-v${version}`)
+        .replace(/^( +)path: configs\/$/m, `$&\n$1version: '${version}'`);
+      break;
+    case 'gitlab-ci':
+      text = text.replace(/@sentriflow\/cli@\S+/, `@sentriflow/cli@${version}`);
+      break;
+    case 'pre-commit':
+      // The manifest's entry invokes unversioned npx. Override the command and keep its args and file filter.
+      text = text
+        .replace(/^( +)rev: .+$/m, `$1rev: cli-v${version}`)
+        .replace(/^( +)- id: sentriflow$/m, `$&\n$1  entry: npx -y @sentriflow/cli@${version}`);
+      break;
+    case 'docker':
+      text = text.replace(/ghcr\.io\/sentriflow\/cli\S*/, `ghcr.io/sentriflow/cli:${version}`);
+      break;
+  }
+  return { ...snippet, text };
+}
+
+/** The same workflow with findings in the job log and no Code Scanning upload. */
+export function readGithubLogSnippet(engine: EngineBuild): Snippet {
+  const snippet = readCiSnippet('github-actions', engine);
+  const text = snippet.text
+    .replace(/^ +(?:actions: read|security-events: write)\n/gm, '')
+    .replace(/^( +)path: configs\/$/m, "$&\n$1format: human\n$1upload-sarif: 'false'");
+  return { ...snippet, text };
 }

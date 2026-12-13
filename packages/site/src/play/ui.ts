@@ -36,6 +36,7 @@ import {
   type Level,
   type UiFinding,
 } from './logic';
+import { findingMessage } from '../lib/finding-message';
 import { EngineRunner, type CheckResult, type SanitizeCheck } from './runner';
 import type openShare from './share';
 import { TOO_LARGE, failedHtml } from './share-logic';
@@ -55,6 +56,8 @@ const vendorSel = $<HTMLSelectElement>('#vendor');
 const vendorErr = $('#vendor-err');
 const btn = $<HTMLButtonElement>('#check');
 const ta = $<HTMLTextAreaElement>('#cfg');
+const useOwn = $<HTMLButtonElement>('#use-own-config');
+let loadedText = ta.value;
 const editor = $('.editor');
 const gutter = $('.gutter');
 const tip = $('#gtip');
@@ -107,7 +110,7 @@ const engineDown = (): boolean => down || runner?.failed === true;
 
 function paintButton(): void {
   const failed = engineDown();
-  btn.innerHTML = busy ? 'Checking…' : ready || failed ? 'Check config <kbd>Ctrl+Enter</kbd>' : 'Loading engine…';
+  btn.innerHTML = busy ? 'Checking…' : ready || failed ? 'Check config <kbd>Ctrl/⌘+Enter</kbd>' : 'Loading engine…';
   const off = (!ready && !failed) || busy || ta.value.trim() === '';
   if (off) btn.setAttribute('aria-disabled', 'true');
   else btn.removeAttribute('aria-disabled');
@@ -371,10 +374,7 @@ function lineCounts(): [number, number] {
 /** After any change to the text: line numbers, size, the "N lines" note and a plain "Auto-detect" (the old guess no longer applies). */
 function edited(): void {
   const n = lineCount(ta.value);
-  paintGutter(n);
-  ta.rows = n + 1;
-  meta.textContent = lines(n);
-  if (auto) auto.text = 'Auto-detect';
+  ta.rows = Math.max(8, n + 1);
   share.hidden = true; // the sanitised copy no longer matches the editor
   shareGen++;
   // A check still running (or waiting for the engine) answers for text that is gone: drop it.
@@ -382,12 +382,13 @@ function edited(): void {
   gen++;
   queued = undefined;
   results.removeAttribute('aria-busy');
-  if (ta.value.trim() === '') show({ kind: 'empty' }, 'quiet');
+  show({ kind: ta.value.trim() === '' ? 'empty' : 'unscanned' }, 'quiet');
   paintButton();
 }
 
 function setText(text: string): void {
   ta.value = text;
+  loadedText = ta.value;
   edited();
 }
 
@@ -465,7 +466,7 @@ function banner(b: Banner, c: Checked): string {
   if (b === 'uncertain') {
     return `<div class="banner">${glyph('warning')}<p><strong>Not sure this is ${esc(c.name)}.</strong> The config is short or has few platform-specific lines. If it is something else, choose the platform: <a href="#vendor" data-pick>Choose platform</a></p></div>`;
   }
-  return `<div class="banner">${glyph('warning')}<p><strong>This looks like part of a config.</strong> Rules that check for something missing (no NTP server, an ACL that is not defined) will fire on a fragment. Findings about lines that are present still hold.</p></div>`;
+  return `<div class="banner">${glyph('warning')}<p><strong>This looks like part of a config.</strong> Rules that check for something missing (no NTP server, an ACL that is not defined) will fire on a fragment. Use a complete export to confirm findings that depend on other sections.</p></div>`;
 }
 
 function item(f: UiFinding): string {
@@ -482,10 +483,14 @@ function message(s: CheckState): string {
   switch (s.kind) {
     case 'empty':
       return '<p>Nothing checked yet. Paste a config and press Check config, or pick a sample.</p>';
+    case 'unscanned':
+      return '<p>Run Check config to see findings for the current text.</p>';
     case 'no-findings':
       return msg('pass', 'pass', `<p>No findings. 0 errors, 0 warnings, 0 info from the rules for ${esc(s.platformName)}.</p><p>That means none of these rules matched. It is not a statement that the config is secure.</p>`);
     case 'unknown-vendor':
-      return msg('error', 'err', '<p><strong>Could not tell which platform this is.</strong> Choose it in the Platform list above. Cisco ASA and IOS-XR are not supported yet.</p>', true);
+      return msg('error', 'err', `<p><strong>Could not tell which platform this is.</strong> ${esc(s.reason)}. Choose a supported platform above, or check the <a href="/vendors/">platform and export guide</a>.</p>`, true);
+    case 'unsupported-format':
+      return msg('error', 'err', `<p><strong>This configuration format could not be analyzed.</strong> ${esc(s.reason)}</p><p>See <a href="/vendors/">supported platforms and configuration formats</a>.</p>`, true);
     case 'engine-failed':
       return msg('error', 'err', `<p><strong>The engine did not load.</strong> Check your connection and reload the page. The CLI works offline: ${CLI}.</p><p><button type="button" class="btn btn-quiet" data-reload>Reload</button></p>`, true);
     case 'timed-out':
@@ -502,7 +507,7 @@ function message(s: CheckState): string {
 function show(s: CheckState, mode: Mode, c?: Checked): void {
   results.removeAttribute('aria-busy');
   const findings = s.kind === 'results' ? s.findings : [];
-  const ran = c !== undefined && c.o.vendor !== null;
+  const ran = c !== undefined && c.o.vendor !== null && s.kind !== 'unsupported-format';
 
   // Platform select: invalid only when the platform could not be detected.
   const unknown = s.kind === 'unknown-vendor';
@@ -543,7 +548,9 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
     const action = partial ? 'Partial analysis of' : 'Checked';
     statusText = `${action} ${lines(lineCount(c.text))}${note ? ` · ${note}` : ''}`;
   } else if (s.kind !== 'engine-failed') {
-    statusText = '';
+    meta.textContent = lines(ta.value === '' ? 0 : n);
+    if (auto) auto.text = 'Auto-detect';
+    statusText = s.kind === 'unscanned' ? 'Ready to check' : s.kind === 'unsupported-format' ? 'Not analyzed' : '';
   }
   if (ready || engineDown()) status.textContent = statusText;
 
@@ -560,11 +567,12 @@ function show(s: CheckState, mode: Mode, c?: Checked): void {
     if (label) label.textContent = `${level} (${findings.filter((f) => f.level === level).length})`;
   }
   applyFilters();
-  const title = s.kind === 'results' ? summary(findings) : s.kind === 'no-findings' ? 'No findings' : 'Findings';
+  const titles = { 'no-findings': 'No findings', unscanned: 'Config not checked', 'unsupported-format': 'Not analyzed' };
+  const title = s.kind === 'results' ? summary(findings) : s.kind in titles ? titles[s.kind as keyof typeof titles] : 'Findings';
   heading.textContent = partial ? `Partial analysis · ${title}` : title;
   live.textContent = s.kind === 'no-findings' && !partial
     ? (msgs.querySelector('.play-msg p')?.textContent ?? '')
-    : ran ? heading.textContent : '';
+    : ran || s.kind === 'unscanned' ? heading.textContent : '';
 
   if (mode === 'quiet') return;
   const narrow = matchMedia('(max-width: 61.99rem)').matches;
@@ -705,15 +713,27 @@ showAll.addEventListener('click', () => {
   focusItem(first);
 });
 
+useOwn.addEventListener('click', () => {
+  if (loadedText !== '' && ta.value === loadedText) {
+    sampleSel.value = '';
+    vendorSel.value = '';
+    setText('');
+  }
+  ta.focus();
+});
+
 sampleSel.addEventListener('change', () => {
+  if (ta.value.trim() !== '' && ta.value !== loadedText && !window.confirm('Replace your current configuration?')) {
+    sampleSel.value = '';
+    return;
+  }
   const sample = data.samples.find((s) => s.name === sampleSel.value);
   vendorSel.value = '';
   setText(sample ? sample.text.replace(/\r?\n$/, '') : '');
   if (sample) request('select');
 });
 vendorSel.addEventListener('change', () => {
-  share.hidden = true;
-  shareGen++;
+  edited();
   if (ta.value.trim() !== '') request('select');
 });
 
@@ -793,11 +813,15 @@ ta.setAttribute('aria-describedby', 'privacy cfg-keys');
 // The prerendered gutter is aria-hidden as a whole; from here each line number is, and each mark is a button.
 gutter.removeAttribute('aria-hidden');
 const prerendered = data.samples.find((s) => s.name === data.defaultSample);
-paintGutter(lineCount(ta.value), prerendered && ta.value === prerendered.text.replace(/\r?\n$/, '') ? prerendered.findings : []);
+const sampleFindings = prerendered && ta.value === prerendered.text.replace(/\r?\n$/, '')
+  ? prerendered.findings.map((f) => ({ ...f, message: findingMessage(f.ruleId, f.message) }))
+  : [];
+paintGutter(lineCount(ta.value), sampleFindings);
 
 paintButton();
 btn.hidden = false;
-status.textContent = 'Loading the engine (about 180 KB, once)';
+useOwn.hidden = false;
+status.textContent = 'Loading the local engine…';
 
 /** Share links (site design 3.2): `?rule=<ID>` loads that rule's failing example, `?sample=<name>` a sample, `?vendor=<id>` (ruling C3) its sample or, for an Experimental platform, the platform with an empty editor. */
 function fromUrl(): void {
@@ -806,15 +830,18 @@ function fromUrl(): void {
   if (rule !== null) {
     sampleSel.value = '';
     if (!/^[A-Z0-9][A-Z0-9_-]*$/.test(rule)) return setText('');
+    setText('');
+    const mine = gen;
     const url = `/play/examples/${rule}.js`;
     import(url).then(
       (m: { default: { vendor: string; text: string } }) => {
+        if (mine !== gen) return;
         vendorSel.value = m.default.vendor;
         if (vendorSel.value !== m.default.vendor) vendorSel.value = '';
         setText(m.default.text);
         request('quiet');
       },
-      () => setText(''),
+      () => { if (mine === gen) setText(''); },
     );
     return;
   }

@@ -1,4 +1,9 @@
 export const guides = {
+  firstCheck: {
+    path: '/guides/first-config-check/',
+    title: 'Run your first configuration check',
+    description: 'Try a sample, check a config from your own device, and work through a finding before running the same checks locally or in CI.',
+  },
   cisco: {
     path: '/guides/cisco-ios-hardening-checklist/',
     title: 'Cisco IOS hardening checklist',

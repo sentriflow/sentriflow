@@ -1,14 +1,20 @@
-title: "Interfaces described as WAN or external should not send ICMP unreachables"
+title: "Review ICMP unreachables on interfaces described as WAN or external"
 checks: |
   Reads each `interface` on Cisco IOS that is not `shutdown` or a Loopback. Only an interface described as WAN or external is judged: a whole word of its `description` is `wan`, `internet`, `isp`, `external`, `outside`, `border`, `edge`, `dmz` or `perimeter`. Such an interface without `no ip unreachables` is a `warning`.
 
   Interfaces without such a description are not judged, whatever their address; the result is a pass whose message says "Not judged" and lists these words. ICMP redirects are checked by CISCO-DATA-002 and proxy ARP by CISCO-DATA-004.
 why: |
   When an interface access list drops a packet, IOS sends an ICMP unreachable message back to the packet's source. Cisco's IOS hardening guide says generating these messages can increase CPU use. IOS limits them to one every 500 milliseconds by default, and `no ip unreachables` turns them off on the interface.
+
+  IPv4 Path MTU Discovery relies on ICMP fragmentation-needed messages. A router sends one when an oversized packet has the Don't Fragment bit set, so the sender can reduce the packet size. Suppressing these messages can cause traffic to stall on paths with a smaller MTU.
+remediation: |
+  Review the interface policy and keep ICMP unreachables enabled by default. On Cisco IOS, `no ip unreachables` suppresses the fragmentation-needed messages used by IPv4 Path MTU Discovery and can cause traffic to stall on paths with a smaller MTU.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  - title: "Cisco IOS IP Application Services Configuration Guide: Configuring IP Services"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipapp/configuration/15-mt/iap-15-mt-book/iap-ipserv.html
 checked:
-  against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
-  date: 2026-12-05
+  against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipapp/configuration/15-mt/iap-15-mt-book/iap-ipserv.html
+  date: 2026-12-13
 topic: icmp-unreachables

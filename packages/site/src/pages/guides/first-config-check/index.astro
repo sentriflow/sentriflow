@@ -1,0 +1,71 @@
+---
+import InstallCommand from '../../../components/InstallCommand.astro';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { getSiteData } from '../../../lib/data';
+import { guides } from '../../../lib/guides';
+import { fileCommitDate } from '../../../lib/page-dates.mjs';
+import { repoRoot } from '../../../lib/repo';
+import { links, ORIGIN } from '../../../lib/site';
+
+const { title, path, description } = guides.firstCheck;
+const source = 'packages/site/src/pages' + path + 'index.astro';
+const modified = fileCommitDate(repoRoot(), source) ?? getSiteData().build.releaseDate;
+const jsonLd = {
+  '@context': 'https://schema.org', '@type': 'TechArticle', headline: title,
+  description, url: ORIGIN + path, dateModified: modified,
+};
+const sections = {
+  'try-the-sample': 'Try the sample router',
+  'read-a-finding': 'Read and resolve one finding',
+  'check-your-config': 'Check your own configuration',
+  'run-locally': 'Run checks from the CLI or VS Code',
+  'add-it-to-ci': 'Check proposed changes in CI',
+};
+const command = 'sentriflow -f human -v cisco-ios router.cfg';
+---
+<BaseLayout title={title + ' | SentriFlow'} path={path} description={description}
+  breadcrumbs={[{ label: 'Guides', href: '/guides/' }, { label: title }]} jsonLd={jsonLd}>
+<div class="wrap page"><article class="prose guide">
+  <h1>{title}</h1>
+  <p class="lede">{description}</p>
+  <p class="small muted">Last updated <time datetime={modified}>{modified}</time></p>
+  <details class="disclose" open>
+    <summary>On this page</summary>
+    <nav aria-label="On this page">
+      <ul>{Object.entries(sections).map(([id, label]) => <li><a href={'#' + id}>{label}</a></li>)}</ul>
+    </nav>
+  </details>
+
+  <h2 id="try-the-sample">{sections['try-the-sample']}</h2>
+  <p>Open <a href="/play/?sample=cisco-ios-edge">the synthetic Cisco IOS router in the playground</a>. Its findings are already visible. Select <strong>Check config</strong> to run the check in your browser.</p>
+
+  <h2 id="read-a-finding">{sections['read-a-finding']}</h2>
+  <ol>
+    <li>Find the <a href="/rules/NET-MGMT-001/">NET-MGMT-001</a> error. Select its line number to jump to <code>transport input telnet ssh</code> under <code>line vty 0 4</code>. The statement permits Telnet, which sends management traffic in cleartext.</li>
+    <li>In the sample editor, change that line to <code>transport input ssh</code> and select <strong>Check config</strong> again. Confirm the error disappears and leave the other findings for separate review.</li>
+  </ol>
+  <p>For real equipment, review the suggested change in a saved copy and confirm SSH access before changing management settings through your normal change process. Scans read the supplied configuration and never apply changes to a device.</p>
+
+  <h2 id="check-your-config">{sections['check-your-config']}</h2>
+  <ol>
+    <li>Find the device's operating system in <a href="/vendors/">supported platforms</a>. Open its page to see the support status, rules, known gaps and export commands.</li>
+    <li>Use the platform page's export instructions to save the complete configuration, including any inherited settings the instructions call for. A snippet can omit context that a rule needs.</li>
+    <li>In the playground, select <strong>Use my config</strong> and replace the editor contents with the export. Select <strong>Check config</strong> and verify the reported platform. If detection is uncertain or wrong, select the correct <strong>Platform</strong> and run the check again. Use the local CLI on a trusted machine if your policy restricts browser use for device configs.</li>
+  </ol>
+  <p>The playground runs in your browser and does not upload the configuration. Keep real exports in access-controlled storage and use synthetic configs in public repositories, issues and examples.</p>
+  <p>Review any parser warnings or partial-scan notices before interpreting the result. Zero findings means the rules that ran found no issues in the supplied text. Coverage varies by platform, and checking operational state and compliance still requires separate evidence.</p>
+
+  <h2 id="run-locally">{sections['run-locally']}</h2>
+  <p>With Node.js 22 or later, install the CLI with <InstallCommand command="npm install -g @sentriflow/cli" />. Run it against your saved file. Replace <code>cisco-ios</code> with the platform ID from your device's page and <code>router.cfg</code> with your file path.</p>
+  <div class="term">
+    <div class="term-head has-copy"><span>Terminal</span><button type="button" class="copy-btn" data-copy={command} aria-live="polite" hidden>Copy</button></div>
+    <pre tabindex="0" aria-label="Check a saved Cisco IOS configuration"><code>{command}</code></pre>
+  </div>
+  <p><a class="ext" href={links.docsInstall}>Other CLI installation options</a></p>
+  <p>To review findings as you edit, <a class="ext" href={links.docsVscode}>install the VS Code extension</a>, open the saved export and look in the <strong>Problems</strong> panel.</p>
+
+  <h2 id="add-it-to-ci">{sections['add-it-to-ci']}</h2>
+  <p><a href="/ci/">Set up a CI check</a> on a synthetic configuration first. Verify that a change you expect to fail reaches the configured severity threshold and fails the job. Keep real configurations, CI logs and reports in access-controlled systems, since paths and finding details can expose configuration information.</p>
+  <p><a href={guides.automation.path}>Automate checks on proposed configuration changes</a></p>
+</article></div>
+</BaseLayout>

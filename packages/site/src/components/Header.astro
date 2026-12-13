@@ -6,13 +6,15 @@
  * reached from the footer.
  */
 import { links } from '../lib/site';
+import { guides } from '../lib/guides';
 
-export type NavKey = 'playground' | 'rules' | 'vendors' | 'ci' | 'community';
+export type NavKey = 'quickstart' | 'playground' | 'rules' | 'vendors' | 'ci' | 'community';
 interface Props {
   current?: NavKey | undefined;
 }
 const { current } = Astro.props;
 const items: Array<{ key: NavKey; href: string; label: string }> = [
+  { key: 'quickstart', href: guides.firstCheck.path, label: 'Quickstart' },
   { key: 'playground', href: '/play/', label: 'Playground' },
   { key: 'rules', href: '/rules/', label: 'Rules' },
   { key: 'vendors', href: '/vendors/', label: 'Vendors' },

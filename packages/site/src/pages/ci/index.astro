@@ -1,23 +1,27 @@
 ---
 /**
  * CI (site design 3.7): get the linter into a pipeline in one copy-paste and
- * show what the result looks like. The four snippets are read from the docs
- * (src/lib/snippets.ts), so the page and the docs cannot drift apart; the
- * output is the home page's transcript. No tabs: every method has its own H2.
+ * show what the result looks like. The snippets use the docs examples with
+ * the site's engine release, when available. The output is the home page's transcript.
  */
 import AnnotatedConfig from '../../components/AnnotatedConfig.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { getSiteData } from '../../lib/data';
 import { getCliTranscript } from '../../lib/demo';
 import { ruleLinksShipped } from '../../lib/home';
-import { build, links } from '../../lib/site';
-import { readSnippet } from '../../lib/snippets';
-import { transcriptHtml } from '../../lib/transcript';
+import { links } from '../../lib/site';
+import { readCiSnippet, readGithubLogSnippet, releasedCiVersion } from '../../lib/snippets';
+import { hasLegacyIcmpAdvice, transcriptHtml } from '../../lib/transcript';
 
-const github = readSnippet('github-actions');
-const gitlab = readSnippet('gitlab-ci');
-const preCommit = readSnippet('pre-commit');
-const docker = readSnippet('docker');
-const output = transcriptHtml(await getCliTranscript());
+const { build } = getSiteData();
+const release = releasedCiVersion(build);
+const github = readCiSnippet('github-actions', build);
+const githubLog = readGithubLogSnippet(build);
+const gitlab = readCiSnippet('gitlab-ci', build);
+const preCommit = readCiSnippet('pre-commit', build);
+const docker = readCiSnippet('docker', build);
+const transcript = await getCliTranscript();
+const output = transcriptHtml(transcript);
 
 const panel = (s: { file: string; text: string }) => ({
   name: s.file,
@@ -36,17 +40,24 @@ const suppressExample = ['! sentriflow-disable-next-line NET-AAA-003 -- lab rout
 <div class="wrap page ci"><article class="prose">
   <h1>Run SentriFlow in CI</h1>
   <p class="lede">Lint every config change before it merges. The job fails when a finding reaches the severity you choose.</p>
+  {release
+    ? <p>The examples use SentriFlow <code>v{release}</code>, the engine release used by this site.</p>
+    : <p>This site shows results from a development engine. The setup examples use published versions and may produce different results.</p>}
   <p class="jump">Jump to: <a href="#github-actions">GitHub Actions</a> <span aria-hidden="true">&middot;</span> <a href="#gitlab-ci">GitLab CI</a> <span aria-hidden="true">&middot;</span> <a href="#pre-commit">pre-commit</a> <span aria-hidden="true">&middot;</span> <a href="#docker">Docker, or any other CI</a></p>
 
   <h2 id="github-actions">GitHub Actions</h2>
+  <p>This workflow uploads SARIF to GitHub Code Scanning. Uploads work on public repositories. Private and internal repositories need GitHub Code Security enabled.</p>
   <AnnotatedConfig {...panel(github)} lineNumbers={false} />
   <h3>What you get</h3>
   <ul>
     <li>Findings as code scanning alerts on the pull request, on the changed lines.</li>
     <li>A failed check when a finding is an error. Change this with <code>fail-on</code>.</li>
-    {ruleLinksShipped(build.version) && <li>Each alert links to the rule's page on this site.</li>}
+    {release && ruleLinksShipped(release) && <li>Each alert links to the rule's page on this site.</li>}
   </ul>
-  <p>SARIF upload needs GitHub Advanced Security on private repositories; public repositories do not. <code>@v0</code> follows the latest 0.x release: pin a version or a commit SHA if you prefer.</p>
+  <h3>Use the job log</h3>
+  <p>This workflow puts findings in the job log and works without Code Scanning. Findings can include network identifiers visible to anyone with access to the log or alerts.</p>
+  <AnnotatedConfig {...panel(githubLog)} lineNumbers={false} />
+  <p>To report findings and still pass the check, add <code>fail-on: never</code> under <code>with</code>. Scan errors still fail the check.</p>
   <p class="more-link"><a class="more ext" href={links.docsCi}>All inputs, in the docs</a></p>
 
   <h2 id="gitlab-ci">GitLab CI</h2>
@@ -55,7 +66,7 @@ const suppressExample = ['! sentriflow-disable-next-line NET-AAA-003 -- lab rout
 
   <h2 id="pre-commit">pre-commit</h2>
   <AnnotatedConfig {...panel(preCommit)} lineNumbers={false} />
-  <p>Needs Node.js 22 or later.</p>
+  <p>With pre-commit and Node.js 22 or later installed, run <code>pre-commit install</code> to enable the hook.</p>
   <p class="more-link"><a class="more ext" href={links.docsPreCommit}>More in the docs</a></p>
 
   <h2 id="docker">Docker, or any other CI</h2>
@@ -65,7 +76,8 @@ const suppressExample = ['! sentriflow-disable-next-line NET-AAA-003 -- lab rout
   <p class="more-link"><a class="more ext" href={links.docsPreCommit}>Docker and the other options, in the docs</a></p>
 
   <h2 id="output">What the output looks like</h2>
-  <p>This is what the CLI prints for the sample router on the home page. In GitHub Actions the same findings appear as code scanning alerts instead.</p>
+  <p>This is what the site's engine prints for the sample router on the home page. With SARIF upload enabled, GitHub Actions sends findings to Code Scanning.</p>
+  {hasLegacyIcmpAdvice(transcript) && <p>The ICMP unreachables warning in this CLI output calls for a policy review. Check the <a href="/rules/CISCO-DATA-003/#fix">IPv4 Path MTU Discovery impact</a> before changing the default.</p>}
   <div class="term"><div class="term-head">Terminal</div><pre tabindex="0" aria-label="Terminal output" set:html={output} /></div>
 
   <h2 id="accepting">Accepting a finding</h2>

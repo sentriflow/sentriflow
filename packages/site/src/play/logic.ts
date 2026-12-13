@@ -1,4 +1,5 @@
 /** Pure playground logic (plan 1b Task 5): no DOM, no engine imports. */
+import { findingMessage } from '../lib/finding-message';
 import type { DirectiveWarning, Level, ParserWarning, ScanOutcome } from '../lib/types';
 
 export const MAX_BYTES = 5_000_000;
@@ -21,7 +22,7 @@ const RANK: Record<Level, number> = { error: 0, warning: 1, info: 2 };
 /** Engine lines are 0-based; the UI's are 1-based. Sorted by level, then line. */
 export function toUiFindings(outcome: ScanOutcome): UiFinding[] {
   return outcome.findings
-    .map((x) => ({ ruleId: x.ruleId, level: x.level, message: x.message, line: x.loc ? x.loc.startLine + 1 : 0 }))
+    .map((x) => ({ ruleId: x.ruleId, level: x.level, message: findingMessage(x.ruleId, x.message), line: x.loc ? x.loc.startLine + 1 : 0 }))
     .sort((a, b) => RANK[a.level] - RANK[b.level] || a.line - b.line);
 }
 
@@ -183,8 +184,10 @@ export function skippedLines(warnings: readonly ParserWarning[]): number {
 
 export type CheckState =
   | { kind: 'empty' }
+  | { kind: 'unscanned' }
   | { kind: 'too-large' }
   | { kind: 'unknown-vendor'; reason: string }
+  | { kind: 'unsupported-format'; reason: string }
   | { kind: 'results'; findings: UiFinding[] }
   | { kind: 'no-findings'; platformName: string }
   | { kind: 'timed-out' }
@@ -200,7 +203,14 @@ export function precheck(text: string): CheckState | null {
 }
 
 export function stateFor(outcome: ScanOutcome, platformName: string): CheckState {
-  if (outcome.vendor === null) return { kind: 'unknown-vendor', reason: outcome.reason };
+  if (outcome.vendor === null) {
+    const reason = outcome.reason;
+    // Released engines report recognized but unsupported input through the detection reason.
+    const unsupported = reason.includes('not yet supported') || reason.startsWith('XML configuration not recognised');
+    return { kind: unsupported ? 'unsupported-format' : 'unknown-vendor', reason };
+  }
+  const unsupported = outcomeDefaults(outcome).parserWarnings.find((w) => w.code === 'UNSUPPORTED_FORMAT');
+  if (unsupported) return { kind: 'unsupported-format', reason: unsupported.message ?? '' };
   const findings = toUiFindings(outcome);
   return findings.length === 0 ? { kind: 'no-findings', platformName } : { kind: 'results', findings };
 }

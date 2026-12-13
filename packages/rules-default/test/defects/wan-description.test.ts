@@ -101,18 +101,21 @@ describe('CISCO-DATA-001 judges only interfaces described as WAN', () => {
 });
 
 describe('CISCO-DATA-002, -003 and -004 judge only interfaces described as WAN or external', () => {
-    const cases: Array<[string, string, string]> = [
+    const cases: Array<[id: string, command: string, ok: string, missingMessage?: string]> = [
         ['CISCO-DATA-002', 'no ip redirects', 'IP redirects disabled.'],
-        ['CISCO-DATA-003', 'no ip unreachables', 'IP unreachables disabled.'],
+        [
+            'CISCO-DATA-003', 'no ip unreachables', 'IP unreachables disabled.',
+            'External interface "GigabitEthernet0/0" does not explicitly disable ICMP unreachables. Review the interface policy and keep the default unless the impact on IPv4 Path MTU Discovery has been assessed.',
+        ],
         ['CISCO-DATA-004', 'no ip proxy-arp', 'Proxy ARP disabled.'],
     ];
-    for (const [id, command, ok] of cases) {
+    for (const [id, command, ok, missingMessage] of cases) {
         test(`${id} reproduction config: undescribed public interface is not judged`, () => {
             expect(outcomes(id, 'cisco', ios(undefined))).toEqual([pass(0, notJudged(EXTERNAL_WORDS))]);
         });
         test(`${id} described interface without the command fails`, () => {
             expect(outcomes(id, 'cisco', ios('Internet edge'))).toEqual([
-                warn(0, `External interface "GigabitEthernet0/0" should have "${command}" configured.`),
+                warn(0, missingMessage ?? `External interface "GigabitEthernet0/0" should have "${command}" configured.`),
             ]);
         });
         test(`${id} described interface with the command passes`, () => {

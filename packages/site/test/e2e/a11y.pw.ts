@@ -74,7 +74,7 @@ for (const scheme of SCHEMES) {
       });
     }
 
-    for (const path of ['/guides/', '/guides/cisco-ios-hardening-checklist/', '/guides/automating-network-compliance/']) {
+    for (const path of ['/guides/', '/guides/first-config-check/', '/guides/cisco-ios-hardening-checklist/', '/guides/automating-network-compliance/']) {
       test(path + ' supports keyboard navigation and a narrow viewport', async ({ page }) => {
         await page.goto(path);
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

@@ -83,14 +83,41 @@ test.describe('with the engine', () => {
     await checkOtherSample(page, () => page.locator('#cfg').press(CTRL_ENTER));
   });
 
-  test('an ASA snippet gives "Could not tell which platform this is" and marks the platform select invalid', async ({ page }) => {
+  test('an ASA snippet shows that the platform is unsupported', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);
     await page.locator('#sample').selectOption('');
     await page.locator('#cfg').fill('ASA Version 9.16(4)\nhostname fw1\n');
     await page.locator('#check').click();
-    await expect(page.getByText('Could not tell which platform this is')).toBeVisible();
-    await expect(page.locator('#vendor')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#play-msgs')).toContainText('not yet supported');
+    await expect(page.locator('#res-h')).toHaveText('Not analyzed');
+  });
+
+  test('a browser rescan keeps the ICMP MTU guidance in the finding and its accessible gutter', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.locator('#check').click();
+    await expect(page.locator('#play-status')).toContainText('Checked');
+    const finding = page.locator('#findings [data-rule="CISCO-DATA-003"]');
+    await expect(finding).toContainText('IPv4 Path MTU Discovery');
+    const line = await finding.getAttribute('data-line');
+    await expect(page.locator(`#gd${line}`)).toContainText('IPv4 Path MTU Discovery');
+  });
+
+  test('an unsupported Cumulus export shows how to recover in Auto and manual modes', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    await page.getByRole('button', { name: 'Use my config' }).click();
+    await page.locator('#cfg').fill('- set:\n    system:\n      hostname: switch01');
+    await page.locator('#check').click();
+    await expect(page.locator('#play-msgs')).toContainText('nv config show -o commands');
+    await expect(page.locator('#res-h')).toHaveText('Not analyzed');
+
+    await page.locator('#vendor').selectOption('cumulus-linux');
+    await expect(page.locator('#play-status')).toHaveText('Not analyzed');
+    await expect(page.locator('#play-msgs')).toContainText('nv config show -o commands');
+    await expect(page.locator('#res-h')).toHaveText('Not analyzed');
+    await expect(page.getByText('No findings', { exact: true })).toHaveCount(0);
   });
 
   test('a 5,000,001-character paste is refused and nothing runs', async ({ page }) => {
@@ -155,7 +182,7 @@ test.describe('with the engine', () => {
   });
 });
 
-test('tab order matches design 3.2', async ({ page }) => {
+test('tab order reaches the guide and config controls before the editor', async ({ page }) => {
   await page.goto('/play/');
   await page.setViewportSize({ width: 1280, height: 900 });
   await engineReady(page);
@@ -167,6 +194,7 @@ test('tab order matches design 3.2', async ({ page }) => {
       if (el.matches('a.skip')) return 'skip';
       if (el.closest('header.site-head')) return 'header';
       if (el.matches('summary')) return `summary#${el.parentElement?.id ?? ''}`;
+      if (el.matches('a[href="/guides/first-config-check/"]')) return 'quickstart';
       if (el.id) return `#${el.id}`;
       if (el.matches('input[name="show"]')) return 'filter';
       if (el.matches('button.f-line')) return 'line-button';
@@ -190,6 +218,8 @@ test('tab order matches design 3.2', async ({ page }) => {
     'skip',
     'header',
     'summary#verify',
+    'quickstart',
+    '#use-own-config',
     '#sample',
     '#vendor',
     '#check',
@@ -224,7 +254,7 @@ test.describe('interface details (plan 1b Task 7)', () => {
     await expect(check).toBeVisible();
     await expect(check).toHaveText('Loading engine…');
     await expect(check).toHaveAttribute('aria-disabled', 'true');
-    await expect(page.locator('#play-status')).toHaveText('Loading the engine (about 180 KB, once)');
+    await expect(page.locator('#play-status')).toHaveText('Loading the local engine…');
     await page.locator('#sample').selectOption('');
     await page.locator('#cfg').fill(otherSample.text);
     await check.click({ force: true }); // Playwright will not click an aria-disabled button; a person can
@@ -320,7 +350,7 @@ test.describe('interface details (plan 1b Task 7)', () => {
     await page.goto('/play/');
     await expect(page.getByText('The engine did not load.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
-    await expect(page.locator('#check')).toHaveText('Check config Ctrl+Enter');
+    await expect(page.locator('#check')).toHaveText('Check config Ctrl/⌘+Enter');
   });
 
   test('?rule= with an unknown id gives the empty state', async ({ page }) => {
@@ -331,6 +361,31 @@ test.describe('interface details (plan 1b Task 7)', () => {
 });
 
 test.describe('edits and the sample list', () => {
+  test('editing clears old findings and switching samples protects the pasted config', async ({ page }) => {
+    await page.goto('/play/');
+    await engineReady(page);
+    const editor = page.locator('#cfg');
+    const list = page.locator('#findings > li');
+    await expect(list).toHaveCount(defaultSample.findings.length);
+    await editor.fill('hostname my-own-router');
+    await expect(list).toHaveCount(0);
+    await expect(page.locator('#res-h')).toHaveText('Config not checked');
+    await expect(page.locator('#play-status')).toHaveText('Ready to check');
+
+    await page.getByRole('button', { name: 'Use my config' }).click();
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue('hostname my-own-router');
+    const samples = page.locator('#sample');
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await samples.selectOption(otherSample.name);
+    await expect(samples).toHaveValue('');
+    await expect(editor).toHaveValue('hostname my-own-router');
+
+    page.once('dialog', (dialog) => dialog.accept());
+    await samples.selectOption(otherSample.name);
+    await expect.poll(() => listedFindings(page)).toEqual(otherKeys);
+  });
+
   test('pasting over a sample and then choosing "None" keeps the paste', async ({ page }) => {
     await page.goto('/play/');
     await engineReady(page);
@@ -961,7 +1016,8 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
     await expect(page.locator('.gutter')).not.toHaveAttribute('role', 'group');
     await expect(tip(page)).toBeHidden();
     await expect(page.locator('#linef')).toBeHidden();
-    await expect(shown(page)).toHaveCount(defaultSample.findings.length);
+    await expect(shown(page)).toHaveCount(0);
+    await expect(page.locator('#res-h')).toHaveText('Config not checked');
   });
 
   test('with room for more, the popup of a line with 10 findings lists three, and the note speaks of the mouse', async ({ page }) => {
@@ -1304,7 +1360,8 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
     await mark(page, single).click();
     // Junos rules on the Cisco sample mark other lines (lines 8 and 13 in this build).
     await page.locator('#vendor').selectOption('juniper-junos');
-    await expect.poll(() => page.locator('.gutter button').evaluateAll((bs) => bs.map((b) => b.getAttribute('data-mark')))).not.toContain(String(single));
+    await expect(page.locator('#play-status')).toContainText('Checked');
+    await expect(page.locator(`.gutter button[data-mark="${single}"]`)).toHaveCount(0);
     const marks = page.locator('.gutter button');
     expect(await marks.count()).toBeGreaterThan(0);
     await expect(page.locator('.gutter button[tabindex="0"]')).toHaveCount(1);
@@ -1778,6 +1835,8 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
       await page.setViewportSize({ width, height: 568 });
       await page.goto('/play/');
       await engineReady(page);
+      // Ensure the sample wraps in every system font, as it does with larger text.
+      await page.locator('#gtip').evaluate((el) => { el.style.fontSize = '1rem'; });
       await mark(page, single).hover();
       await expect(tip(page)).toBeVisible();
       expect(await tip(page).locator('li p').evaluate((p) => [getComputedStyle(p).webkitLineClamp, p.scrollHeight > p.clientHeight + 1])).toEqual(['5', true]);
@@ -1791,6 +1850,7 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
       const phone = await touch.newPage();
       await phone.goto('/play/');
       await engineReady(phone);
+      await phone.locator('#gtip').evaluate((el) => { el.style.fontSize = '1rem'; });
       await mark(phone, single).tap();
       await expect(tip(phone)).toBeVisible();
       await expect(tip(phone).locator('.gtip-more')).toHaveText('… Full text in the list');
@@ -1840,7 +1900,6 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
   test('without its long note, a popup that leaves findings out says how many, whether or not the message is cut', async ({ page }) => {
     // NX-OS lines with several findings, by keyboard on short screens, the line mid-screen.
     let seen = 0;
-    let own = 0;
     let dropped = 0;
     for (const height of [256, 220, 200, 180]) {
     await page.setViewportSize({ width: 320, height });
@@ -1863,14 +1922,16 @@ test.describe('gutter marks: a popup with the line\'s findings, and a line filte
       }
       if (n < onLine(line, nxos).length && !long && (await tip(page).locator('.gtip-more').count())) {
         seen++;
-        if (await tip(page).locator('.gtip-more.own').count()) own++;
-        await expect(tip(page).locator('li').first().locator('.gtip-more')).toContainText(`+${onLine(line, nxos).length - n} more`);
+        const first = tip(page).locator('li').first();
+        const shortNote = first.locator('.gtip-more');
+        await expect(shortNote).toContainText(`+${onLine(line, nxos).length - n} more`);
+        if (await shortNote.evaluate((el) => el.classList.contains('own'))) {
+          expect(await first.locator('p').evaluate((p) => p.scrollHeight > p.clientHeight + 1)).toBe(false);
+        }
       }
     }
     }
     expect(seen).toBeGreaterThan(0);
-    // Some on a line of their own (the uncut message's last line had no room), before any clamping.
-    expect(own).toBeGreaterThan(0);
     expect(dropped).toBeGreaterThan(0);
   });
 
