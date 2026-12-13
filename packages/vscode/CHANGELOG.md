@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0]
+
 - Scan PAN-OS XML exports on open and from the Explorer. Scan a folder by filename pattern to include exports with custom suffixes.
 - Identify SentriFlow actions in the editor context menu and offer vendor selection alongside scanning.
 
