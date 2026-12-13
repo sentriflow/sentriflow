@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-13
+
+### Added
+
+- `--compare <baseline>` compares findings from two complete exports in human or JSON output.
+- `--gate-rule <id>` makes selected rules affect the severity gate while retaining advisory findings.
+- `--provenance` reports CLI, core and bundled rules versions, rule selection and scan policy.
+- `--inventory <path>` reports directory scan coverage and capture freshness.
+
+### Fixed
+
+- Return exit code 2 for unsupported exports, missing batch inputs, exports without parsed statements and parser recovery that leaves analysis incomplete.
+
 ## [0.23.1] - 2026-12-12
 
 ### Fixed

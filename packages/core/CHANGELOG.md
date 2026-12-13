@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-13
+
+### Added
+
+- Shared masked, placement-aware finding comparison for configuration baselines.
+- A shared classifier for parser warnings that make analysis partial.
+
+### Fixed
+
+- Skip rule evaluation for recognized unsupported exports.
+
 ## [0.23.1] - 2026-12-12
 
 ### Fixed

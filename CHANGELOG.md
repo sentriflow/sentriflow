@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-13
+
+### Added
+
+- Compare an approved configuration with a candidate and report introduced, resolved, unchanged and unmatched findings.
+- Gate CI on selected rules, record scan provenance and reconcile directory scans against an expected device inventory.
+
+### Fixed
+
+- Return exit code 2 for incomplete CLI scans. Report unsupported and empty exports as skipped, and preserve findings from partial parser recovery.
+
 ## [0.23.1] - 2026-12-12
 
 ### Fixed

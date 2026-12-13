@@ -7,9 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0]
+
 ### Added
 
 - Compare the current configuration with a saved baseline and review introduced, resolved, and unchanged findings.
+
+### Fixed
+
+- Mark exports with no parsed statements as not analyzed, and explain when parser recovery leaves an analysis partial.
+- Require two complete exports for baseline comparison and preserve existing editor diagnostics.
 
 ## [0.13.0]
 
