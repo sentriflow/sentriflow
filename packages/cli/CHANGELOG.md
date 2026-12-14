@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-14
+
+### Fixed
+
+- NET-SVC-002 recognises the disabled source-routing default on IOS XE 26.1 and 26.2 and on Catalyst 9300 switches identified by a C9300- provision line running 17.12 or 17.18. Other 17.x and 26.x configurations with an omitted setting receive an informational check. Explicit enablement remains an error.
+- NET-DOC-001 skips numbered AppGigabitEthernet ports used for Cisco application hosting. Ordinary switch ports still require descriptions.
+
 ## [0.24.0] - 2026-12-13
 
 ### Added

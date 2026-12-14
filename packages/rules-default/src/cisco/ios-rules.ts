@@ -1731,13 +1731,9 @@ const IOS_NOT_JUDGED =
 /**
  * NET-SVC-002: IP source routing must be disabled
  *
- * IOS enables IP source routing by default and does not print the default,
- * so the rule judges the whole configuration once. The last `ip source-route`
- * or `no ip source-route` line wins, as on NX-OS (NXOS-DATA-001): a final
- * `ip source-route` is an error at that line, a final `no ip source-route`
- * passes. With neither line, `ip options drop` passes, and otherwise the
- * missing line is an absent warning at the first statement, reported only
- * when the configuration carries an IOS marker (see IOS_MARKER).
+ * The last explicit command wins. For an omitted setting, check IP options
+ * filtering and the release-specific defaults documented in docs/vendor-defaults.md.
+ * IOS XE 17.x does not declare a universal default in its native IP model.
  */
 export const NoIpSourceRoute: IRule = {
   id: 'NET-SVC-002',
@@ -1776,6 +1772,23 @@ export const NoIpSourceRoute: IRule = {
       const optionsDrop = statementsMatching(statements, /^ip\s+options\s+drop$/i)[0];
       if (optionsDrop) {
         return passResult('NET-SVC-002', optionsDrop, 'Packets with IP options, source routes included, are dropped ("ip options drop").');
+      }
+      const version = statements.find(s => /^version\s+(?:17|26)\.\d{1,2}$/i.test(s.id.trim()));
+      if (version) {
+        const release = version.id.trim();
+        const knownOff = /^version\s+26\.[12]$/i.test(release) ||
+          (/^version\s+17\.(?:12|18)$/i.test(release) &&
+            statements.some(s => /^switch\s+\d+\s+provision\s+c9300-/i.test(s.id.trim())));
+        if (knownOff) {
+          return passResult('NET-SVC-002', version, 'IP source routing is disabled by default on this IOS XE platform and release.');
+        }
+        return absentFinding(
+          'NET-SVC-002',
+          anchor,
+          'info',
+          'The IOS XE default is uncertain. Verify with "show running-config all | include ip source-route" and configure "no ip source-route" if enabled.',
+          context
+        );
       }
       return absentFinding(
         'NET-SVC-002',

@@ -21,6 +21,18 @@ const flagged = (vendor: VendorSchema, config: string): string[] =>
     .map((r) => r.nodeId);
 
 describe('NET-DOC-001 judges interface definitions only', () => {
+  test('only the front-panel port needs a description alongside app-hosting ports', () => {
+    const config = [
+      'interface AppGigabitEthernet1/0/1',
+      ' no shutdown',
+      'interface appgigabitethernet2/0/1',
+      ' no shutdown',
+      'interface GigabitEthernet1/0/1',
+      ' no shutdown',
+    ].join('\n');
+    expect(flagged(CiscoIOSSchema, config)).toEqual(['interface GigabitEthernet1/0/1']);
+  });
+
   test('VyOS: interface references in VRRP and OSPF are not definitions', () => {
     const config = `interfaces {
     ethernet eth0 {

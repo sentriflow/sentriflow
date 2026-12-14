@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-14
+
+### Changed
+
+- Align the package version with CLI 0.24.1. This release leaves the core API unchanged.
+
 ## [0.24.0] - 2026-12-13
 
 ### Added
