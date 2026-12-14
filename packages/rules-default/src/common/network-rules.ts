@@ -453,6 +453,18 @@ export const InterfaceDescriptionRequired: IRule = {
       };
     }
 
+    // IOS XE AppGigabitEthernet ports connect the switch to its internal app-hosting environment.
+    if (/^interface\s+AppGigabitEthernet\s*\d+(?:\/\d+)*$/i.test(interfaceName)) {
+      return {
+        passed: true,
+        message: 'Internal app-hosting interface - description optional.',
+        ruleId: 'NET-DOC-001',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
+    }
+
     // Skip Null and Loopback interfaces - descriptions often optional
     if (includesIgnoreCase(interfaceName, 'null') || includesIgnoreCase(interfaceName, 'loopback')) {
       return {

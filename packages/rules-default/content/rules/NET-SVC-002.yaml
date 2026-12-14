@@ -1,15 +1,21 @@
 title: "IP source routing must be disabled"
 checks: |
-  Judges the whole configuration once on Cisco IOS. The last `ip source-route` or `no ip source-route` line decides: a final `ip source-route` is an `error` at that line, and a final `no ip source-route` passes. With neither line, `ip options drop` passes, because it drops every packet with IP options, source-routed ones included; `ip options ignore` does not count. Otherwise the configuration is a `warning` at its first line, marked as a missing setting, because IOS turns source routing on by default and does not print it.
+  Judges the whole configuration once on Cisco IOS. The last `ip source-route` or `no ip source-route` line decides: a final `ip source-route` is an `error` at that line, and a final `no ip source-route` passes. With neither line, `ip options drop` passes, because it drops every packet with IP options, source-routed ones included; `ip options ignore` does not count. On classic IOS the missing command raises a warning. On IOS XE 26.1 and 26.2, or 17.12 and 17.18 with a `switch <number> provision c9300-...` line, the default is treated as disabled. Other 17.x and 26.x configurations get an informational request to verify the effective setting with `show running-config all`.
 
   The missing line is reported only when the file shows that it is a whole IOS or IOS XE configuration: a top-level `version <major>.<minor>` line, `boot-start-marker` or `service timestamps`. A fragment, or a file detected as IOS only by its generic commands (an ASA or IOS XR export, for example), passes with a message saying it was not judged.
 why: |
   IP source routing uses the Loose Source Route or Strict Source Route option, with the Record Route option, so that the sender of an IP datagram can choose the path the packet takes through the network. Cisco's IOS hardening guide says this can be used to route traffic around security controls, and that disabling source routing is important unless the IP Options Selective Drop feature already disables IP options completely.
 
-  The guide says every Cisco IOS release turns IP source routing on by default; `no ip source-route` turns it off.
+  The classic IOS hardening guide assumes source routing is enabled. The IOS XE 26.1 and 26.2 native models declare a disabled default. Device tests on Catalyst 9300 switches also show a disabled default on 17.12.4 and 17.18.04.
 sources:
   - title: "Cisco Guide to Harden Cisco IOS Devices"
     url: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
+  - title: "Catalyst 9300 device tests"
+    url: https://github.com/ansible-collections/cisco.ios/pull/1411
+  - title: "Cisco IOS XE 26.1 native IP model"
+    url: https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/2611/Cisco-IOS-XE-ip.yang
+  - title: "Cisco IOS XE 26.2 native IP model"
+    url: https://github.com/YangModels/yang/blob/main/vendor/cisco/xe/2621/Cisco-IOS-XE-ip.yang
 checked:
   against: https://www.cisco.com/c/en/us/support/docs/ip/access-lists/13608-21.html
   date: 2026-12-05
