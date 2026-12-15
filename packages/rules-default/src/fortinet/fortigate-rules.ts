@@ -322,28 +322,72 @@ export const DnsRequired: IRule = {
 };
 
 /**
+ * FortiOS defaults of an access profile's idle timeout settings: the
+ * override is off and the profile timeout is 10 minutes, and 0 means the
+ * session never times out (CLI Reference 6.4.0-8.0.0, config system
+ * accprofile; docs/vendor-defaults.md).
+ */
+const ACCPROFILE_TIMEOUT_DEFAULTS = { 'admintimeout-override': 'disable', admintimeout: '10' } as const;
+
+/**
+ * FGT-SYS-004 for `config system accprofile`: each profile whose last direct
+ * `admintimeout-override` is enabled replaces the global idle timeout with its
+ * own `admintimeout` (last direct set or unset, default 10). One warning per
+ * profile whose value is above 15 minutes, 0 (never times out) or not a
+ * number; profiles without the override are not judged.
+ */
+const judgeProfileTimeouts = (node: ConfigNode): RuleCheckResult => {
+  const findings: RuleResult[] = [];
+  for (const profile of getEditEntries(node)) {
+    const override = readScalarSetting(profile, 'admintimeout-override') ?? ACCPROFILE_TIMEOUT_DEFAULTS['admintimeout-override'];
+    if (!isFeatureEnabled(override)) continue;
+    const value = readScalarSetting(profile, 'admintimeout');
+    const minutes = parseInteger(value ?? ACCPROFILE_TIMEOUT_DEFAULTS.admintimeout);
+    if (minutes !== null && minutes >= 1 && minutes <= 15) continue;
+    const name = getEditEntryName(profile);
+    const timeout = minutes === null
+      ? `"${value ?? ''}", which is not a number of minutes`
+      : minutes === 0 ? '0, which FortiOS treats as never timing out' : `${minutes} minutes`;
+    findings.push(offenderResult(
+      'FGT-SYS-004',
+      profile,
+      `Access profile "${name}" overrides the global admin idle timeout (admintimeout-override enable) with admintimeout ${timeout}. Reduce it to 15 minutes or less.`,
+      'warning'
+    ));
+  }
+  if (findings.length > 0) return findings;
+  return fgtResult('FGT-SYS-004', node, true, 'No access profile overrides the admin idle timeout with more than 15 minutes.', 'info');
+};
+
+/**
  * FGT-SYS-004: Admin idle timeout should be at most 15 minutes
  *
  * FortiOS default admintimeout is 5 minutes. The last direct `set` or `unset`
  * of admintimeout wins and an unset returns to the default, so an absent
  * setting passes; a value above 15 minutes, or one that is not an integer,
- * fails.
+ * fails. Access profiles that override the global timeout are judged at
+ * their `edit` lines (judgeProfileTimeouts).
  */
 export const AdminTimeoutRequired: IRule = {
   id: 'FGT-SYS-004',
   selector: 'config system global',
+  selectors: ['config system accprofile'],
   vendor: 'fortinet-fortigate',
   category: 'Session-Management',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Set the admin idle timeout to 15 minutes or less under "config system global" using "set admintimeout <minutes>".',
+    remediation: 'Set the admin idle timeout to 15 minutes or less under "config system global" using "set admintimeout <minutes>", and in each access profile with "set admintimeout-override enable" set "admintimeout" to between 1 and 15 minutes.',
     security: {
       cwe: ['CWE-613'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
+  check: (node: ConfigNode): RuleCheckResult => {
+    const id = normaliseId(node);
+    if (id.startsWith('config system accprofile')) {
+      return id === 'config system accprofile' ? judgeProfileTimeouts(node) : [];
+    }
     const setting = readOrderedSetting(node, 'admintimeout', 'system global');
     const timeoutMinutes = setting.value === undefined ? null : parseInteger(setting.value);
     if (timeoutMinutes === null || timeoutMinutes > 15) {

@@ -363,6 +363,67 @@ end`;
       expect(results).toMatchObject([{ passed: true, level: 'info' }]);
       expect(results[0]?.message).toContain('5 minutes (FortiOS default)');
     });
+
+    describe('access profiles that override the global timeout', () => {
+      const profiles = (...entries: string[][]) => `config system accprofile
+${entries.map((lines, i) => `    edit "prof${i + 1}"\n${lines.map((l) => `        ${l}\n`).join('')}    next\n`).join('')}end
+`;
+      const failuresIn = (config: string) => runRule(AdminTimeoutRequired, config).filter((r) => !r.passed);
+
+      test('an override of 30 minutes warns at the profile edit line, naming the profile', () => {
+        const config = `config system global\n    set admintimeout 5\nend\n${profiles(['set admintimeout-override enable', 'set admintimeout 30'])}`;
+        const failures = failuresIn(config);
+        expect(failures).toMatchObject([{ ruleId: 'FGT-SYS-004', level: 'warning', nodeId: 'edit "prof1"', loc: { startLine: 4 } }]);
+        expect(failures[0]?.message).toContain('Access profile "prof1"');
+        expect(failures[0]?.message).toContain('admintimeout 30 minutes');
+      });
+
+      test('an override of 10 minutes passes', () => {
+        const results = runRule(AdminTimeoutRequired, profiles(['set admintimeout-override enable', 'set admintimeout 10']));
+        expect(results).toMatchObject([{ passed: true, level: 'info', nodeId: 'config system accprofile' }]);
+      });
+
+      test('an override without admintimeout takes the profile default of 10 minutes and passes', () => {
+        expect(failuresIn(profiles(['set admintimeout-override enable']))).toEqual([]);
+        expect(failuresIn(profiles(['set admintimeout-override enable', 'set admintimeout 60', 'unset admintimeout']))).toEqual([]);
+      });
+
+      test.each([
+        ['the override disabled', ['set admintimeout-override disable', 'set admintimeout 480']],
+        ['no override line', ['set admintimeout 480']],
+        ['the override unset', ['set admintimeout-override enable', 'set admintimeout 480', 'unset admintimeout-override']],
+      ])('a profile with %s is not judged', (_case, lines) => {
+        expect(failuresIn(profiles(lines))).toEqual([]);
+      });
+
+      test.each([
+        [['set admintimeout-override enable', 'set admintimeout 10', 'set admintimeout 60'], '60 minutes'],
+        [['set admintimeout-override enable', 'set admintimeout 60', 'set admintimeout 10'], undefined],
+        [['set admintimeout-override disable', 'set admintimeout 60', 'set admintimeout-override enable'], '60 minutes'],
+        [['set admintimeout-override enable', 'set admintimeout 0'], '0, which FortiOS treats as never timing out'],
+        [['set admintimeout-override enable', 'set admintimeout never'], '"never", which is not a number of minutes'],
+      ])('the last direct setting wins: %j', (lines, failure) => {
+        const failures = failuresIn(profiles(lines));
+        expect(failures).toHaveLength(failure === undefined ? 0 : 1);
+        if (failure) expect(failures[0]?.message).toContain(failure);
+      });
+
+      test('one warning per overriding profile; the global block is judged on its own', () => {
+        const config = `config system global\n    set admintimeout 60\nend\n${profiles(
+          ['set admintimeout-override enable', 'set admintimeout 20'],
+          ['set admintimeout-override enable', 'set admintimeout 5'],
+          ['set admintimeout-override enable', 'set admintimeout 240'],
+        )}`;
+        expect(failuresIn(config).map((f) => f.nodeId)).toEqual(['config system global', 'edit "prof1"', 'edit "prof3"']);
+      });
+
+      test('finds config system accprofile under config global (VDOM layout)', () => {
+        const vdom = `config global\nconfig system global\n    set admintimeout 10\nend\n${profiles(['set admintimeout-override enable', 'set admintimeout 30'])}end\nconfig vdom\nedit root\nnext\nend\n`;
+        const failures = failuresIn(vdom);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit "prof1"' }]);
+        expect(failures[0]?.message).toContain('"prof1"');
+      });
+    });
   });
 
   describe('FGT-SYS-005: Password Policy Required', () => {

@@ -2706,10 +2706,23 @@ end
         fail: `config system global
     set admintimeout 30
 end
+config system accprofile
+    edit "noc_ops"
+        set admintimeout-override enable
+        set admintimeout 60
+    next
+end
 `,
-        // default admintimeout is 5 minutes
+        failCount: 2,
+        // default admintimeout is 5 minutes; an overriding profile without
+        // admintimeout takes the profile default of 10 minutes
         pass: `config system global
     set hostname "fw01"
+end
+config system accprofile
+    edit "noc_ops"
+        set admintimeout-override enable
+    next
 end
 `,
     },
