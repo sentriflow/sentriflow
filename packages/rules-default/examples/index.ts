@@ -2631,11 +2631,28 @@ end
     },
     'FGT-LOG-003': {
         vendor: 'fortinet',
-        fail: `config log eventfilter
+        // user events off, and no log device on: memory and disk off, no remote destination
+        fail: `config system global
+    set hostname "branch-fw"
+end
+config log memory setting
+    set status disable
+end
+config log disk setting
+    set status disable
+end
+config log eventfilter
     set user disable
 end
 `,
-        pass: `config log eventfilter
+        failCount: 2,
+        pass: `config system global
+    set hostname "branch-fw"
+end
+config log memory setting
+    set status enable
+end
+config log eventfilter
     set event enable
     set system enable
     set user enable

@@ -396,7 +396,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-VPN-002` | fortinet-fortigate | warning | High-Availability | - |
 | `FGT-LOG-001` | fortinet-fortigate | warning | Logging | - |
 | `FGT-LOG-002` | fortinet-fortigate | warning | Logging | Logs sent to syslog servers and FortiAnalyzer should travel over an encrypted connection. |
-| `FGT-LOG-003` | fortinet-fortigate | warning | Logging | Event, system and user authentication event logging should stay enabled. |
+| `FGT-LOG-003` | fortinet-fortigate | warning | Logging | Event, system and user authentication event logging should stay enabled, and at least one log device should keep the records. |
 | `FGT-PROF-001` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-002` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-004` | fortinet-fortigate | warning | Security-Profiles | - |

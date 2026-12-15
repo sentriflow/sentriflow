@@ -1642,12 +1642,140 @@ const REQUIRED_EVENT_LOGS: ReadonlyArray<readonly [string, string]> = [
   ['user', 'user authentication event logging'],
 ];
 
+/** FGT-LOG-003: one `config log eventfilter` block, or an empty one at `config system global` when none is present. */
+const eventFilterCheck = judgedByDefaults(['config log eventfilter'], (node: ConfigNode): RuleResult => {
+  const off = REQUIRED_EVENT_LOGS.filter(([key]) => isFeatureDisabled(readScalarSetting(node, key)));
+  if (off.length > 0) {
+    const list = off.map(([key, label]) => `${label} (${key})`).join(', ');
+    return fgtResult('FGT-LOG-003', node, false, `Event logging is turned off: ${list}.`, 'warning');
+  }
+  const defaulted = REQUIRED_EVENT_LOGS.every(([key]) => readScalarSetting(node, key) === undefined);
+  return fgtResult(
+    'FGT-LOG-003',
+    node,
+    true,
+    `Event, system and user authentication event logging are enabled${defaulted ? ' (FortiOS defaults)' : ''}.`,
+    'info'
+  );
+});
+
 /**
- * FGT-LOG-003: Event logging should be enabled
+ * Log devices that keep records. `memory` and `disk` are local and their
+ * `status` defaults (enable and disable) are marked "Values may differ between
+ * models" in the FortiOS 6.4.16, 7.6.0 and 8.0.0 CLI references; every remote
+ * destination defaults to disable. The null device is not a log device: its
+ * statistics are not saved.
+ */
+type LogDeviceKind = 'memory' | 'disk' | 'remote';
+
+const LOG_DEVICE_BLOCKS: ReadonlyArray<readonly [RegExp, LogDeviceKind]> = [
+  [/^config log memory setting$/, 'memory'],
+  [/^config log disk setting$/, 'disk'],
+  [/^config log (?:fortianalyzer[23]?|fortianalyzer-cloud|syslogd[234]?|fortiguard) (?:setting|override-setting)$/, 'remote'],
+  [/^config log webtrends setting$/, 'remote'],
+];
+
+interface LogDevice {
+  kind: LogDeviceKind;
+  node: ConfigNode;
+  /** The VDOM whose `edit` under `config vdom` holds the block; undefined elsewhere. */
+  vdom: string | undefined;
+  /** The last direct `set status` value; undefined when unset (the default applies). */
+  status: string | undefined;
+}
+
+interface LogDeviceIndex {
+  devices: LogDevice[];
+  /** The VDOM names under `config vdom`; empty in a configuration without VDOMs. */
+  vdoms: string[];
+}
+
+const logDevicesFact = defineFact('fortinet-fortigate/log-devices', (doc): LogDeviceIndex => {
+  const devices: LogDevice[] = [];
+  const vdoms = new Set<string>();
+  const visit = (node: ConfigNode, vdom: string | undefined): void => {
+    const id = normaliseId(node);
+    if (id === 'config vdom') {
+      for (const entry of getEditEntries(node)) {
+        const name = getEditEntryName(entry);
+        vdoms.add(name);
+        for (const child of entry.children) visit(child, name);
+      }
+      return;
+    }
+    const kind = LOG_DEVICE_BLOCKS.find(([pattern]) => pattern.test(id))?.[1];
+    if (kind) {
+      devices.push({ kind, node, vdom, status: readScalarSetting(node, 'status') });
+      return;
+    }
+    for (const child of node.children) visit(child, vdom);
+  };
+  for (const root of doc.roots) visit(root, undefined);
+  return { devices, vdoms: [...vdoms] };
+});
+
+const LOCAL_LOG_DEVICES: ReadonlyArray<readonly [LogDeviceKind, string]> = [
+  ['memory', 'config log memory setting'],
+  ['disk', 'config log disk setting'],
+];
+
+const NO_REMOTE_LOGGING =
+  'no remote log destination (FortiAnalyzer, FortiAnalyzer Cloud, syslog, FortiCloud or WebTrends) has status enable (each defaults to disable)';
+
+/**
+ * FGT-LOG-003: whether a log device keeps records, judged once per VDOM (once
+ * for a configuration without VDOMs). A VDOM sees the blocks outside
+ * `config vdom` and its own. Any device with `status enable` keeps records;
+ * otherwise memory and disk logging must both be explicitly off for a
+ * `warning`, and an `info` says the rule could not confirm a device when either
+ * is left at its model-dependent default. Returns the findings and the blocks
+ * found on.
+ */
+const judgeLogDevices = (anchor: ConfigNode, index: LogDeviceIndex): { findings: RuleResult[]; on: string[] } => {
+  const id = 'FGT-LOG-003';
+  const findings: RuleResult[] = [];
+  const on = new Set<string>();
+  const scopes: (string | undefined)[] = index.vdoms.length > 0 ? index.vdoms : [undefined];
+  for (const scope of scopes) {
+    const seen = index.devices.filter((d) => d.vdom === undefined || d.vdom === scope);
+    const enabled = seen.filter((d) => isFeatureEnabled(d.status));
+    if (enabled.length > 0) {
+      for (const device of enabled) on.add(normaliseId(device.node));
+      continue;
+    }
+    const subject = scope === undefined ? 'no log device' : `in VDOM "${scope}", no log device`;
+    const unconfirmed: string[] = [];
+    let unsetBlock: ConfigNode | undefined;
+    for (const [kind, block] of LOCAL_LOG_DEVICES) {
+      const blocks = seen.filter((d) => d.kind === kind);
+      const unset = blocks.find((d) => !isFeatureDisabled(d.status));
+      if (blocks.length === 0) unconfirmed.push(`${block} is not in the configuration`);
+      else if (unset) {
+        unconfirmed.push(`${block} does not set status`);
+        unsetBlock ??= unset.node;
+      }
+    }
+    if (unconfirmed.length > 0) {
+      const message = `Could not confirm that a log device keeps records${scope === undefined ? '' : ` in VDOM "${scope}"`}: ${unconfirmed.join(' and ')}, and the FortiOS CLI reference says the default status of memory and disk logging differs between FortiGate models, and ${NO_REMOTE_LOGGING}. Set "status enable" on the log device that should keep the records.`;
+      findings.push(unsetBlock ? offenderResult(id, unsetBlock, message, 'info') : { ...offenderResult(id, anchor, message, 'info'), absent: true });
+      continue;
+    }
+    const off = seen.filter((d) => d.kind !== 'remote' && isFeatureDisabled(d.status));
+    const at = off.find((d) => d.vdom === scope) ?? off[0];
+    const text = `${subject} keeps records: memory and disk logging are off (status disable), and ${NO_REMOTE_LOGGING}; the null device keeps no records. Enable memory or disk logging, or a remote destination such as FortiAnalyzer or syslog.`;
+    findings.push(offenderResult(id, at?.node ?? anchor, `${text.charAt(0).toUpperCase()}${text.slice(1)}`, 'warning'));
+  }
+  return { findings, on: [...on] };
+};
+
+/**
+ * FGT-LOG-003: Event logging should be enabled, and a log device should keep the records
  *
  * `config log eventfilter` `event`, `system` and `user` default to enable
  * (FortiOS 6.4-8.0 CLI reference), so an absent block passes at
- * `config system global`; an explicit disable fails at the block.
+ * `config system global`; an explicit disable fails at the block. In a full
+ * configuration (one with `config system global`), the first
+ * `config system global` also judges the log devices (judgeLogDevices).
  */
 export const EventLoggingEnabled: IRule = {
   id: 'FGT-LOG-003',
@@ -1659,8 +1787,8 @@ export const EventLoggingEnabled: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'Event, system and user authentication event logging should stay enabled.',
-    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults).',
+    description: 'Event, system and user authentication event logging should stay enabled, and at least one log device should keep the records.',
+    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults). Set "status enable" on at least one log device: "config log memory setting", "config log disk setting", or a remote destination such as "config log fortianalyzer setting" or "config log syslogd setting".',
     security: {
       cwe: ['CWE-778'],
     },
@@ -1669,21 +1797,19 @@ export const EventLoggingEnabled: IRule = {
       { type: 'general', label: 'audit' },
     ],
   },
-  check: judgedByDefaults(['config log eventfilter'], (node: ConfigNode): RuleResult => {
-    const off = REQUIRED_EVENT_LOGS.filter(([key]) => isFeatureDisabled(readScalarSetting(node, key)));
-    if (off.length > 0) {
-      const list = off.map(([key, label]) => `${label} (${key})`).join(', ');
-      return fgtResult('FGT-LOG-003', node, false, `Event logging is turned off: ${list}.`, 'warning');
-    }
-    const defaulted = REQUIRED_EVENT_LOGS.every(([key]) => readScalarSetting(node, key) === undefined);
-    return fgtResult(
-      'FGT-LOG-003',
-      node,
-      true,
-      `Event, system and user authentication event logging are enabled${defaulted ? ' (FortiOS defaults)' : ''}.`,
-      'info'
-    );
-  }),
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
+    const events = toRuleResults(eventFilterCheck(node, context));
+    const index = blockIndexOf(context);
+    const devices = documentOf(context)?.memo(logDevicesFact);
+    if (!devices || !index?.anchor || index.anchor !== node) return events;
+    const { findings, on } = judgeLogDevices(node, devices);
+    if (findings.length > 0) return findings;
+    const kept = `${on.join(', ')} ${on.length === 1 ? 'has' : 'have'} status enable`;
+    const message = events.some((r) => r.passed)
+      ? `Event, system and user authentication event logging are enabled (FortiOS defaults), and a log device keeps records: ${kept}.`
+      : `A log device keeps records: ${kept}.`;
+    return fgtResult('FGT-LOG-003', node, true, message, 'info');
+  },
 };
 
 // ============================================================================

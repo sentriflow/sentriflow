@@ -1692,14 +1692,19 @@ end`;
   });
 
   describe('FGT-LOG-003: event logging is enabled', () => {
-    test('an absent eventfilter passes at config system global (defaults enable)', () => {
-      const results = runRule(EventLoggingEnabled, global);
+    const memoryOn = `config log memory setting\n    set status enable\nend\n`;
+    const localOff = `config log memory setting\n    set status disable\nend\nconfig log disk setting\n    set status disable\nend\n`;
+
+    test('an absent eventfilter passes at config system global (defaults enable), naming the log device found on', () => {
+      const results = runRule(EventLoggingEnabled, `${global}${memoryOn}`);
       expect(results).toMatchObject([{ passed: true, nodeId: 'config system global' }]);
       expect(results[0]?.message).toContain('FortiOS defaults');
+      expect(results[0]?.message).toContain('config log memory setting has status enable');
     });
 
-    test('a fragment without config system global gives no result', () => {
+    test('a fragment without config system global gives no result, log devices included', () => {
       expect(runRule(EventLoggingEnabled, `config log syslogd setting\n    set status enable\nend\n`)).toEqual([]);
+      expect(runRule(EventLoggingEnabled, localOff)).toEqual([]);
     });
 
     test.each([
@@ -1707,7 +1712,7 @@ end`;
       ['set system disable', 'system event logging (system)'],
       ['set user DISABLE', 'user authentication event logging (user)'],
     ])('%s is a warning at the block', (line, label) => {
-      const failures = failuresOf(EventLoggingEnabled, `${global}config log eventfilter\n    ${line}\nend\n`);
+      const failures = failuresOf(EventLoggingEnabled, `${global}${memoryOn}config log eventfilter\n    ${line}\nend\n`);
       expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log eventfilter' }]);
       expect(failures[0]?.message).toContain(label);
     });
@@ -1725,9 +1730,114 @@ end`;
       expect(results).toMatchObject([{ passed: true }]);
     });
 
-    test('in a VDOM layout the VDOM block is judged and global gets no result', () => {
-      const results = runRule(EventLoggingEnabled, inVdom(`config log eventfilter\n    set event disable\nend\n`));
-      expect(results).toMatchObject([{ passed: false, nodeId: 'config log eventfilter' }]);
+    test('in a VDOM layout the VDOM eventfilter is judged, and global judges the log devices', () => {
+      const results = runRule(EventLoggingEnabled, inVdom(`config log eventfilter\n    set event disable\nend\n${memoryOn}`));
+      expect(results.filter((r) => !r.passed)).toMatchObject([{ nodeId: 'config log eventfilter' }]);
+      expect(results.filter((r) => r.passed)).toMatchObject([{ nodeId: 'config system global' }]);
+      expect(results.find((r) => r.passed)?.message).toMatch(/^A log device keeps records/);
+    });
+
+    describe('log devices', () => {
+      // Trimmed from a published FortiOS 6.2 sample configuration: every log device off.
+      const allOff = `config system global
+    set admintimeout 30
+    set hostname "fortigate-01"
+end
+config log memory setting
+    set status disable
+end
+config log disk setting
+    set status disable
+end
+config log null-device setting
+    set status disable
+end
+config log setting
+    set fwpolicy-implicit-log enable
+    set local-in-allow enable
+end
+`;
+
+      test('memory, disk and null device off with no remote destination is one warning at the memory block', () => {
+        const failures = failuresOf(EventLoggingEnabled, allOff);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting', loc: { startLine: 4 } }]);
+        expect(failures[0]?.message).toMatch(/^No log device keeps records/);
+        expect(failures[0]?.absent).toBeUndefined();
+      });
+
+      test('the null device does not count as a log device', () => {
+        const config = allOff.replace(/(config log null-device setting\r?\n {4}set status) disable/, '$1 enable');
+        expect(config).not.toBe(allOff);
+        expect(failuresOf(EventLoggingEnabled, config)).toMatchObject([{ level: 'warning' }]);
+      });
+
+      test.each([
+        ['config log disk setting', 'config log disk setting\n    set status enable\nend\n'],
+        ['config log syslogd setting', 'config log syslogd setting\n    set status enable\nend\n'],
+        ['config log syslogd3 override-setting', 'config log syslogd3 override-setting\n    set status enable\nend\n'],
+        ['config log fortianalyzer2 setting', 'config log fortianalyzer2 setting\n    set status enable\nend\n'],
+        ['config log fortianalyzer-cloud setting', 'config log fortianalyzer-cloud setting\n    set status enable\nend\n'],
+        ['config log fortiguard setting', 'config log fortiguard setting\n    set status enable\nend\n'],
+        ['config log webtrends setting', 'config log webtrends setting\n    set status enable\nend\n'],
+      ])('%s with status enable keeps records', (block, text) => {
+        const results = runRule(EventLoggingEnabled, `${allOff}${text}`);
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+        expect(results.find((r) => r.passed)?.message).toContain(`${block} has status enable`);
+      });
+
+      test('a remote destination with status disable keeps nothing', () => {
+        const failures = failuresOf(EventLoggingEnabled, `${allOff}config log syslogd setting\n    set status disable\nend\n`);
+        expect(failures).toMatchObject([{ level: 'warning' }]);
+      });
+
+      test('an absent disk block (model-dependent default) is an info at config system global', () => {
+        const config = `${global}config log memory setting\n    set status disable\nend\n`;
+        const failures = failuresOf(EventLoggingEnabled, config);
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'config system global', absent: true }]);
+        expect(failures[0]?.message).toMatch(/^Could not confirm that a log device keeps records/);
+        expect(failures[0]?.message).toContain('config log disk setting is not in the configuration');
+        expect(failures[0]?.message).toContain('differs between FortiGate models');
+      });
+
+      test('a memory block whose status is unset is an info at that block', () => {
+        const config = `${global}config log memory setting\n    set status enable\n    unset status\nend\nconfig log disk setting\n    set status disable\nend\n`;
+        const failures = failuresOf(EventLoggingEnabled, config);
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'config log memory setting', loc: { startLine: 3 } }]);
+        expect(failures[0]?.absent).toBeUndefined();
+        expect(failures[0]?.message).toContain('config log memory setting does not set status');
+      });
+
+      test('with neither block, one info names both', () => {
+        const failures = failuresOf(EventLoggingEnabled, global);
+        expect(failures).toMatchObject([{ level: 'info', absent: true }]);
+        expect(failures[0]?.message).toContain('config log memory setting is not in the configuration and config log disk setting is not in the configuration');
+      });
+
+      test('judges each VDOM: a VDOM with its own destination passes, one without is reported by name', () => {
+        const config = `config global
+${global}${localOff}end
+config vdom
+edit root
+config log syslogd override-setting
+    set status enable
+end
+next
+edit dmz
+config log eventfilter
+    set event enable
+end
+next
+end
+`;
+        const failures = failuresOf(EventLoggingEnabled, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
+        expect(failures[0]?.message).toMatch(/^In VDOM "dmz", no log device keeps records/);
+      });
+
+      test('a VDOM sees a device turned on in the global section', () => {
+        const config = `config global\n${global}${localOff}config log syslogd setting\n    set status enable\nend\nend\nconfig vdom\nedit root\nnext\nedit dmz\nnext\nend\n`;
+        expect(failuresOf(EventLoggingEnabled, config)).toEqual([]);
+      });
     });
   });
 

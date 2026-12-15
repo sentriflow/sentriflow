@@ -231,7 +231,7 @@ export const publicRuleTitles: ReadonlyMap<string, string> = new Map([
     ["FGT-IF-003", "Interfaces should have descriptions"],
     ["FGT-LOG-001", "Syslog should be configured for centralized logging"],
     ["FGT-LOG-002", "Remote log destinations should encrypt logs in transit"],
-    ["FGT-LOG-003", "Event logging, including system and user authentication events, should stay on"],
+    ["FGT-LOG-003", "Event logging should stay on, and a log device should keep the records"],
     ["FGT-MGMT-004", "An administrator password policy must be enabled"],
     ["FGT-MGMT-005", "Admin lockout duration must be at least 60 seconds"],
     ["FGT-MGMT-006", "Admin accounts should use two-factor authentication"],
