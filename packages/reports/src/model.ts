@@ -50,8 +50,8 @@ export class ReportInputError extends Error {
 
 export interface BuildOptions {
     /**
-     * Keys the order of anonymised evidence and private rules. Each build draws a new
-     * random salt when omitted, so aliases cannot be mapped back through sorted names.
+     * Keys the order of evidence and rules in executive and anonymised reports. Each build
+     * draws a new random salt when omitted, so aliases cannot be mapped back through sorted names.
      */
     salt?: string;
 }
@@ -228,7 +228,7 @@ function lineOf(result: Result): number | undefined {
     return line !== undefined && Number.isSafeInteger(line) && line >= 0 ? line + 1 : undefined;
 }
 
-/** Orders identifying values by name, or for anonymised output by a salted hash. */
+/** Orders identifying values by name, or for restricted audiences by a salted hash. */
 function orderBy(salt: string | undefined): (a: string, b: string) => number {
     if (salt === undefined) return compare;
     const keys = new Map<string, string>();
@@ -315,8 +315,8 @@ export function buildAssessment(input: ReportInput, options: BuildOptions = {}):
     const devices: Device[] = [];
     const pendingFindings: PendingFinding[] = [];
     const groups = new Map<string, Group>();
-    // Anonymised aliases (D1…, R1…) must not follow the alphabetical order of real names.
-    const order = orderBy(audience === 'anonymised' ? options.salt ?? randomBytes(32).toString('hex') : undefined);
+    // Restricted aliases (D1…, R1…) and their positions must not follow the alphabetical order of real names.
+    const order = orderBy(internal ? undefined : options.salt ?? randomBytes(32).toString('hex'));
     const byFinding = sortFindings(order);
     const sortedFiles = input.files.slice().sort((a, b) =>
         order(a.name, b.name) || order(a.path ?? '', b.path ?? ''));

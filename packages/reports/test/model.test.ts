@@ -4,7 +4,7 @@ import { allRules } from '@sentriflow/rules-default';
 import { readFileSync } from 'node:fs';
 import { generateRuleTitles } from '../scripts/generate-rule-titles';
 import { isFailedEvaluation } from '../src/evaluation';
-import { buildAssessment, safeActionGuidance, type InputFile, type ReportInput } from '../src/model';
+import { buildAssessment, safeActionGuidance, type Audience, type InputFile, type ReportInput } from '../src/model';
 import { publicRuleTitles } from '../src/public-rule-titles';
 
 const generatedAt = '2026-12-15T03:00:00.000Z';
@@ -170,11 +170,27 @@ describe('buildAssessment', () => {
         expect(aliases(anonymised, 'second salt').toSorted()).not.toEqual(first.toSorted());
         // Without a salt each build draws its own.
         expect(new Set(Array.from({ length: 5 }, () => aliases(anonymised).toSorted().join())).size).toBeGreaterThan(1);
-        // Internal and executive reports keep their alphabetical order.
+        // Internal reports keep their alphabetical order.
         expect(aliases({ ...anonymised, audience: 'internal' }, 'first salt'))
             .toEqual(names.map((name, index) => `D${index + 1}:Z-PRIVATE-${name}:${index + 1}`));
-        expect(buildAssessment({ ...anonymised, audience: 'executive' }, { salt: 'first salt' }).actions.map(({ ruleId }) => ruleId))
-            .toEqual(names.map((_, index) => `R${index + 1}`));
+    });
+
+    test('places a tied private rule among public rules by a salted key in every restricted audience', () => {
+        // Its position among tied public rules would otherwise bound the private ID alphabetically.
+        const publicIds = [...publicRuleTitles.keys()].slice(0, 9);
+        const ids = [...publicIds, 'Z-PRIVATE-RULE'];
+        const input: ReportInput = {
+            ...base, trustedRuleIds: new Set(publicIds),
+            files: [file('device', { results: ids.map((id) => result(id)) })],
+        };
+        const position = (audience: Audience, salt: string): number =>
+            buildAssessment({ ...input, audience }, { salt }).actions.findIndex(({ ruleId }) => ruleId === 'R1');
+        const salts = Array.from({ length: 8 }, (_, index) => `salt ${index}`);
+        for (const audience of ['executive', 'anonymised'] as const) {
+            expect(position(audience, 'salt 0')).toBe(position(audience, 'salt 0'));
+            expect(new Set(salts.map((salt) => position(audience, salt))).size).toBeGreaterThan(1);
+        }
+        expect(buildAssessment(input, { salt: 'salt 0' }).actions.map(({ ruleId }) => ruleId)).toEqual(ids);
     });
 
     test('rejects invalid runtime status and severity without displaying their contents', () => {
