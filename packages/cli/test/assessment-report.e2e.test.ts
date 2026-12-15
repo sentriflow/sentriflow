@@ -189,6 +189,26 @@ writeFileSync(join(root, 'malformed-pack.mjs'), `
   };
 `);
 
+writeFileSync(join(root, 'critical-pack.mjs'), `
+  export default {
+    name: 'critical-report-test', version: '1.0.0', publisher: 'tests', priority: 500,
+    rules: [${customFinding.replace("nodeId: node.id, level: 'error'", "nodeId: node.id, level: 'critical'")}],
+  };
+`);
+
+test('explains a rule result with an unknown severity instead of blaming the report directory', () => {
+  const args = ['captures/edge.cfg', '--pack', 'critical-pack.mjs', '--fail-on', 'never'];
+  const plain = run(args);
+  expect(plain.stdout).toContain('"critical"');
+  const result = run([...args, '--report', 'critical-level']);
+  expect(result.code).toBe(2);
+  expect(result.stdout).toBe(plain.stdout);
+  expect(result.stderr).toContain('Cannot build the assessment report');
+  expect(result.stderr).toContain('a level of error, warning or info');
+  expect(result.stderr).not.toContain('Could not write');
+  expect(existsSync(join(root, 'critical-level'))).toBe(false);
+});
+
 const capturePaths = ['captures/edge.cfg', 'captures/branch.cfg'];
 test.each([
   ['single file', [capturePaths[0]!]],

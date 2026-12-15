@@ -5,7 +5,9 @@ import { RuleSet, type IRule } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { isFailedEvaluation } from '../../reports/src/evaluation';
 import { renderHtml } from '../../reports/src/html';
-import { buildAssessment, type Assessment, type Audience, type InputFile } from '../../reports/src/model';
+import {
+  buildAssessment, ReportInputError, type Assessment, type Audience, type InputFile, type ReportInput,
+} from '../../reports/src/model';
 import { renderXlsx } from '../../reports/src/xlsx';
 import { redactPaths } from './errorText';
 import { ruleSelectionIdentity } from './provenance';
@@ -188,6 +190,18 @@ function uniqueFileNames(files: readonly InputFile[]): InputFile[] {
   });
 }
 
+/** Reports evidence the model rejects, such as a custom rule's unknown severity, as its own error. */
+function validAssessment(input: ReportInput): Assessment {
+  try {
+    return buildAssessment(input);
+  } catch (error) {
+    if (error instanceof ReportInputError) {
+      throw new AssessmentReportError(`Cannot build the assessment report. ${error.message}`);
+    }
+    throw error;
+  }
+}
+
 function assessmentForScan(request: ReportRequest, scan: ReportScan): Assessment {
   if (scan.files.some((file) => file.invalidPassedValue ?? hasInvalidPassedValue(file.results, file.suppressed))) {
     throw new AssessmentReportError('The scan returned a rule result with an invalid passed value');
@@ -200,7 +214,7 @@ function assessmentForScan(request: ReportRequest, scan: ReportScan): Assessment
     : [...outcomes.values()].map(({ file }) => scanFileInput(file, scan.root, rules));
   const byId = new Map(scan.rules.map((rule) => [rule.id, rule]));
   const selection = ruleSelectionIdentity(scan.rules);
-  return buildAssessment({
+  return validAssessment({
     files: uniqueFileNames(files),
     audience: request.audience,
     title: request.title === undefined ? undefined : reportText(request.title),

@@ -43,6 +43,11 @@ export interface ReportInput {
     discoveryWarnings?: number;
 }
 
+/** Malformed report input. Messages never repeat the rejected values. */
+export class ReportInputError extends Error {
+    override name = 'ReportInputError';
+}
+
 export interface BuildOptions {
     /**
      * Keys the order of anonymised evidence and private rules. Each build draws a new
@@ -294,7 +299,7 @@ function isCount(value: number | undefined): value is number {
 export function buildAssessment(input: ReportInput, options: BuildOptions = {}): Assessment {
     const audience = input.audience ?? 'internal';
     if (audience !== 'internal' && audience !== 'anonymised' && audience !== 'executive') {
-        throw new Error('Invalid report audience.');
+        throw new ReportInputError('Invalid report audience.');
     }
     const internal = audience === 'internal';
     const details = audience !== 'executive';
@@ -303,7 +308,7 @@ export function buildAssessment(input: ReportInput, options: BuildOptions = {}):
     if ((maxAgeHours !== undefined && (!Number.isFinite(maxAgeHours) || maxAgeHours < 0))
         || (input.ruleCount !== undefined && !isCount(input.ruleCount))
         || (input.discoveryWarnings !== undefined && !isCount(input.discoveryWarnings))) {
-        throw new Error('Invalid report metadata.');
+        throw new ReportInputError('Invalid report metadata.');
     }
 
     const summary = makeSummary(input.files.length, input.discoveryWarnings);
@@ -321,7 +326,7 @@ export function buildAssessment(input: ReportInput, options: BuildOptions = {}):
             || (file.scope !== undefined && !scopes.includes(file.scope))
             || (file.freshness !== undefined && !freshnessValues.includes(file.freshness))
             || (file.suppressed !== undefined && !isCount(file.suppressed))) {
-            throw new Error('Invalid report evidence.');
+            throw new ReportInputError('Invalid report evidence.');
         }
 
         let state = file.state;
@@ -332,7 +337,8 @@ export function buildAssessment(input: ReportInput, options: BuildOptions = {}):
                 || !Object.hasOwn(levelOrder, result.level)
                 || typeof result.ruleId !== 'string'
                 || typeof result.message !== 'string') {
-                throw new Error('Invalid report result.');
+                throw new ReportInputError('Invalid report result. Each rule result needs a true or false passed value, '
+                    + 'a rule ID, a message and a level of error, warning or info.');
             }
             if (isFailedEvaluation(result)) {
                 if (state === 'scanned') state = 'partial';
