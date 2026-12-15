@@ -395,8 +395,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-VPN-001` | fortinet-fortigate | error | VPN | - |
 | `FGT-VPN-002` | fortinet-fortigate | warning | High-Availability | - |
 | `FGT-LOG-001` | fortinet-fortigate | warning | Logging | - |
-| `FGT-LOG-002` | fortinet-fortigate | warning | Logging | - |
-| `FGT-LOG-003` | fortinet-fortigate | warning | Logging | - |
+| `FGT-LOG-002` | fortinet-fortigate | warning | Logging | Logs sent to syslog servers and FortiAnalyzer should travel over an encrypted connection. |
+| `FGT-LOG-003` | fortinet-fortigate | warning | Logging | Event, system and user authentication event logging should stay enabled. |
 | `FGT-PROF-001` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-002` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-004` | fortinet-fortigate | warning | Security-Profiles | - |
@@ -410,8 +410,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-MGMT-009B` | fortinet-fortigate | warning | Authentication | - |
 | `FGT-MGMT-010` | fortinet-fortigate | info | Service-Hardening | HTTPS and SSH administrative access should listen on non-default ports. |
 | `FGT-MGMT-012` | fortinet-fortigate | warning | Protocol-Security | HTTPS administrative access should not allow TLS versions older than 1.2. |
-| `FGT-MGMT-011` | fortinet-fortigate | warning | Protocol-Security | - |
-| `FGT-AUTH-001` | fortinet-fortigate | warning | Authentication | - |
+| `FGT-MGMT-011` | fortinet-fortigate | warning | Protocol-Security | SNMP communities should not use SNMPv1 or SNMPv2c for queries or traps. |
+| `FGT-AUTH-001` | fortinet-fortigate | warning | Authentication | LDAP servers should be reached over LDAPS or STARTTLS with the server identity check on. |
 | `FGT-SSL-002` | fortinet-fortigate | error | Security-Profiles | - |
 | `FGT-DOS-001` | fortinet-fortigate | warning | Service-Hardening | - |
 | `FGT-SDW-002` | fortinet-fortigate | warning | High-Availability | - |
@@ -420,10 +420,10 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-VPN-005` | fortinet-fortigate | warning | VPN | - |
 | `FGT-VPN-006` | fortinet-fortigate | error | VPN | - |
 | `FGT-NET-003` | fortinet-fortigate | error | Service-Hardening | - |
-| `FGT-NET-004` | fortinet-fortigate | warning | Network-Segmentation | - |
+| `FGT-NET-004` | fortinet-fortigate | warning | Network-Segmentation | Zones should block traffic between their member interfaces unless a policy allows it. |
 | `FGT-POL-006` | fortinet-fortigate | warning | Security-Profiles | - |
-| `FGT-SYS-009` | fortinet-fortigate | warning | Time-Synchronization | - |
-| `FGT-ROUTE-001` | fortinet-fortigate | warning | Routing | - |
+| `FGT-SYS-009` | fortinet-fortigate | warning | Time-Synchronization | Custom NTP servers should be authenticated with a shared key. |
+| `FGT-ROUTE-001` | fortinet-fortigate | warning | Routing | OSPF interfaces should authenticate their neighbors with message-digest keys. |
 | `EXOS-SYS-001` | extreme-exos | warning | Documentation | - |
 | `EXOS-SYS-002` | extreme-exos | warning | Time-Synchronization | - |
 | `EXOS-SYS-003` | extreme-exos | warning | Time-Synchronization | - |

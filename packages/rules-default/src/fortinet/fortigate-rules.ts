@@ -1583,6 +1583,7 @@ export const LogTransportEncrypted: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
+    description: 'Logs sent to syslog servers and FortiAnalyzer should travel over an encrypted connection.',
     remediation: 'For syslog, use "set mode reliable" with "set enc-algorithm high" (or high-medium) and import the CA that signed the server certificate. For FortiAnalyzer, keep "enc-algorithm high" (the default) or high-medium.',
     security: {
       cwe: ['CWE-319', 'CWE-326'],
@@ -1648,6 +1649,7 @@ export const EventLoggingEnabled: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
+    description: 'Event, system and user authentication event logging should stay enabled.',
     remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults).',
     security: {
       cwe: ['CWE-778'],
@@ -2304,6 +2306,7 @@ export const SnmpV1V2cDisabled: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
+    description: 'SNMP communities should not use SNMPv1 or SNMPv2c for queries or traps.',
     remediation: 'Monitor through SNMPv3 users ("config system snmp user" with "set security-level auth-priv"), then delete the community or set query-v1-status, query-v2c-status, trap-v1-status and trap-v2c-status to disable.',
     security: {
       cwe: ['CWE-319'],
@@ -2365,6 +2368,7 @@ export const LdapSecureConnection: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
+    description: 'LDAP servers should be reached over LDAPS or STARTTLS with the server identity check on.',
     remediation: 'Under "config user ldap", set "secure ldaps" (port 636) or "secure starttls" on each server, select the issuing CA with "set ca-cert", and keep "server-identity-check enable".',
     security: {
       cwe: ['CWE-319', 'CWE-297'],
@@ -2982,6 +2986,7 @@ export const ZoneIntrazoneDeny: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
+    description: 'Zones should block traffic between their member interfaces unless a policy allows it.',
     remediation: 'Set "intrazone deny" on the zone and add firewall policies with the zone as both source and destination for the traffic that must pass between its interfaces.',
     security: {
       cwe: ['CWE-284'],
@@ -3101,6 +3106,7 @@ export const NtpServerAuthentication: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
+    description: 'Custom NTP servers should be authenticated with a shared key.',
     remediation:
       'Under "config system ntp" > "config ntpserver", set "authentication enable", "key" and "key-id" (and "key-type" where the release offers it) on each server entry, matching the key configured on the NTP server.',
     security: {
@@ -3265,6 +3271,7 @@ export const OspfAuthentication: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
+    description: 'OSPF interfaces should authenticate their neighbors with message-digest keys.',
     remediation:
       'Under "config router ospf", set "authentication message-digest" (FortiOS 7.0.0 and earlier: "md5") on each area or "config ospf-interface" entry, with keys in "config md5-keys" or a "keychain" that the neighbors share.',
     security: {
