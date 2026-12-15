@@ -3344,6 +3344,128 @@ end
 end
 `,
     },
+    'FGT-SYS-009': {
+        vendor: 'fortinet',
+        // per-server authentication defaults to disable
+        fail: `config system ntp
+    set ntpsync enable
+    set type custom
+    config ntpserver
+        edit 1
+            set server "192.0.2.123"
+        next
+        edit 2
+            set server "198.51.100.123"
+            set authentication enable
+            set key ENC example-key-placeholder
+            set key-id 1
+        next
+    end
+end
+`,
+        failCount: 1,
+        pass: `config system ntp
+    set ntpsync enable
+    set type custom
+    config ntpserver
+        edit 1
+            set server "192.0.2.123"
+            set authentication enable
+            set key ENC example-key-placeholder
+            set key-id 1
+        next
+        edit 2
+            set server "198.51.100.123"
+            set authentication enable
+            set key ENC example-key-placeholder
+            set key-id 1
+        next
+    end
+end
+`,
+    },
+    'FGT-ROUTE-001': {
+        vendor: 'fortinet',
+        // area and interface authentication default to none; port2 has no
+        // ospf-interface entry, so it takes the area's setting
+        fail: `config system interface
+    edit "port1"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port2"
+        set ip 10.11.102.1 255.255.255.0
+    next
+end
+config router ospf
+    set router-id 10.11.101.1
+    config area
+        edit 0.0.0.0
+        next
+    end
+    config ospf-interface
+        edit "port1-ospf"
+            set interface "port1"
+            set authentication text
+            set authentication-key ENC example-key-placeholder
+        next
+    end
+    config network
+        edit 1
+            set prefix 10.11.101.0 255.255.255.0
+        next
+        edit 2
+            set prefix 10.11.102.0 255.255.255.0
+        next
+    end
+end
+`,
+        failCount: 2,
+        pass: `config system interface
+    edit "port1"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port2"
+        set ip 10.11.102.1 255.255.255.0
+    next
+end
+config router ospf
+    set router-id 10.11.101.1
+    config area
+        edit 0.0.0.0
+            set authentication message-digest
+        next
+    end
+    config ospf-interface
+        edit "port1-ospf"
+            set interface "port1"
+            set authentication message-digest
+            config md5-keys
+                edit 1
+                    set key-string ENC example-key-placeholder
+                next
+            end
+        next
+        edit "port2-ospf"
+            set interface "port2"
+            set authentication message-digest
+            config md5-keys
+                edit 1
+                    set key-string ENC example-key-placeholder
+                next
+            end
+        next
+    end
+    config network
+        edit 1
+            set prefix 10.11.101.0 255.255.255.0
+        next
+        edit 2
+            set prefix 10.11.102.0 255.255.255.0
+        next
+    end
+end
+`,
+    },
     // ---- TS: MikroTik RouterOS (ported rules) -------------------
     // Compact `/export` omits default values, so a missing property means the
     // RouterOS default. Some pass fixtures use `/export terse` or wrapped lines.

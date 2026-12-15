@@ -420,6 +420,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-NET-003` | fortinet-fortigate | error | Service-Hardening | - |
 | `FGT-NET-004` | fortinet-fortigate | warning | Network-Segmentation | - |
 | `FGT-POL-006` | fortinet-fortigate | warning | Security-Profiles | - |
+| `FGT-SYS-009` | fortinet-fortigate | warning | Time-Synchronization | - |
+| `FGT-ROUTE-001` | fortinet-fortigate | warning | Routing | - |
 | `EXOS-SYS-001` | extreme-exos | warning | Documentation | - |
 | `EXOS-SYS-002` | extreme-exos | warning | Time-Synchronization | - |
 | `EXOS-SYS-003` | extreme-exos | warning | Time-Synchronization | - |
