@@ -37,6 +37,7 @@ import {
     TacacsKeyConfigured,
     TelnetDisabled,
     WlcCpsecEnabled,
+    WlcRadiusHost,
     WlcRadiusKey,
     WlcSsidLimit,
     WlcUserRoleFirewall,
@@ -436,6 +437,44 @@ state-sync
         // the unindented layout
         expect(judged('aaa authentication-server radius "rs1"\nhost 192.0.2.30\nenable-radsec\nradsec-trusted-cacert-name CA1\n!\n')).toEqual([]);
         expect(judged('aaa authentication-server radius "rs1"\nhost 192.0.2.30\nenable-radsec\nkey ********\n!\n')).toHaveLength(1);
+    });
+});
+
+describe('ArubaOS WLC: ARUWLC-AAA-001 RADIUS server host', () => {
+    const judged = (config: string) =>
+        failures(WlcRadiusHost, config, ArubaWLCSchema).map((r) => ({ level: r.level, line: r.loc?.startLine, message: r.message }));
+    const NO_HOST = (name: string) => `RADIUS server "${name}" has no host configured.`;
+    // The layout of the oxidized ArubaOS 8.10.0.7 sample (Aruba7210), as in the ARUWLC-AAA-002 tests.
+    const flat = (radius: string) => `version 8.10
+hostname "wlc-01"
+!
+aaa authentication-server tacacs "tacacs1"
+host "192.0.2.12"
+key "********"
+!
+${radius}!
+preemption
+state-sync
+!
+`;
+
+    test('a profile whose lines are not indented is read up to its "!" (device-written layout)', () => {
+        // reported as "undefined" with no host before
+        expect(judged(flat('aaa authentication-server radius "radius1"\nhost "192.0.2.14"\nkey "********"\nnas-identifier "wlc-01"\nnas-ip 192.0.2.5\n'))).toEqual([]);
+        expect(judged(flat('aaa authentication-server radius "radius1"\nkey "********"\nnas-ip 192.0.2.5\n'))).toEqual([
+            { level: 'error', line: 7, message: NO_HOST('radius1') },
+        ]);
+        // a host line after the closing "!" is not the profile's
+        expect(judged('aaa authentication-server radius "r1"\nkey "********"\n!\nhost "192.0.2.14"\n')).toEqual([{ level: 'error', line: 0, message: NO_HOST('r1') }]);
+    });
+
+    test('indented profiles, the message names the server', () => {
+        expect(judged('aaa authentication-server radius "rad1"\n   host 192.0.2.20\n   key ********\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "rad1"\n   key ********\n!\n')).toEqual([{ level: 'error', line: 0, message: NO_HOST('rad1') }]);
+        expect(judged('aaa authentication-server radius "rad1"\n   host\n!\n')).toEqual([{ level: 'error', line: 0, message: NO_HOST('rad1') }]);
+        expect(judged('aaa authentication-server radius "rad1"\n   host radius.example.com\n   no host\n!\n')).toEqual([{ level: 'error', line: 0, message: NO_HOST('rad1') }]);
+        const passed = run(WlcRadiusHost, 'aaa authentication-server radius "rad1"\n   host Radius.Example.com\n!\n', ArubaWLCSchema);
+        expect(passed.map((r) => [r.passed, r.message])).toEqual([[true, 'RADIUS server "rad1" has host "Radius.Example.com".']]);
     });
 });
 

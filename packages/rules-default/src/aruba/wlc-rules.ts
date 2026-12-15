@@ -13,7 +13,6 @@ import {
   getVapAaaProfile,
   getVapSsidProfile,
   getApGroupVirtualAps,
-  getRadiusHost,
   extractProfileName,
   findStanzas,
 } from '@sentriflow/core/helpers/aruba';
@@ -261,46 +260,6 @@ export const WlcVapVlan: IRule = {
 // AAA Rules
 // =============================================================================
 
-/**
- * ARUWLC-AAA-001: AAA RADIUS server must have host configured.
- */
-export const WlcRadiusHost: IRule = {
-  id: 'ARUWLC-AAA-001',
-  selector: 'aaa authentication-server radius',
-  vendor: 'aruba-wlc',
-  category: 'Wireless',
-  metadata: {
-    level: 'error',
-    obu: 'Security',
-    owner: 'SecOps',
-    remediation: 'Configure "host <ip-address>" for the RADIUS server.',
-  },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-    const host = getRadiusHost(node);
-
-    if (!host) {
-      return {
-        passed: false,
-        message: `RADIUS server "${profileName}" has no host configured.`,
-        ruleId: 'ARUWLC-AAA-001',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
-    }
-
-    return {
-      passed: true,
-      message: `RADIUS server has host "${host}".`,
-      ruleId: 'ARUWLC-AAA-001',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
-  },
-};
-
 /** An AOS 8 RADIUS server profile header, `aaa authentication-server radius <name>`, from its `textOf`. */
 const RADIUS_PROFILE = /^aaa authentication-server radius \S/;
 
@@ -347,6 +306,39 @@ const radiusProfileLinesFact = defineFact('aruba-wlc/radius-profile-lines', (doc
   return profiles;
 });
 
+/** The lines of a RADIUS server profile (see `radiusProfileLinesFact`); its child lines when there is no document. */
+const radiusProfileLines = (node: ConfigNode, context: Context): ConfigNode[] =>
+  documentOf(context)?.memo(radiusProfileLinesFact).get(node) ?? node.children;
+
+/**
+ * ARUWLC-AAA-001: AAA RADIUS server must have host configured.
+ */
+export const WlcRadiusHost: IRule = {
+  id: 'ARUWLC-AAA-001',
+  selector: 'aaa authentication-server radius',
+  vendor: 'aruba-wlc',
+  category: 'Wireless',
+  metadata: {
+    level: 'error',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Configure "host <ip-address>" for the RADIUS server.',
+  },
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const name = node.params[3] ?? '';
+    // The last host line wins; "no host" removes it.
+    let host: string | undefined;
+    for (const line of radiusProfileLines(node, context)) {
+      const words = wordsOf(line);
+      if (words[0] === 'host') host = line.params[1] === '' ? undefined : line.params[1];
+      else if (words[0] === 'no' && words[1] === 'host') host = undefined;
+    }
+
+    if (!host) return failAt('ARUWLC-AAA-001', node, `RADIUS server "${name}" has no host configured.`, 'error');
+    return passAt('ARUWLC-AAA-001', node, `RADIUS server "${name}" has host "${host}".`, context);
+  },
+};
+
 /** The RadSec trust settings of a RADIUS server profile: a trusted CA certificate, or a trusted server certificate. */
 const RADSEC_TRUST = new Set(['radsec-trusted-cacert-name', 'radsec-trusted-servercert-name']);
 
@@ -378,7 +370,7 @@ export const WlcRadiusKey: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleResult => {
     const name = node.params[3] ?? '';
-    const lines = documentOf(context)?.memo(radiusProfileLinesFact).get(node) ?? node.children;
+    const lines = radiusProfileLines(node, context);
     // The last line of each setting wins; a `no` form turns it off.
     let radsec = false;
     let key = false;
