@@ -134,6 +134,17 @@ describe('mapping files in the repository', () => {
         expect(frameworks.map((f) => f.slug)).toEqual(ALL_SLUGS);
     });
 
+    it('list each control\'s rules in built-in rule order, the order the extension writes disabled rules in', () => {
+        const position = new Map(allRules.map((r, i) => [r.id, i]));
+        for (const f of frameworks) {
+            for (const c of f.controls) {
+                const ids = c.rules.map((m) => m.id);
+                const ordered = [...ids].sort((a, b) => (position.get(a) ?? 0) - (position.get(b) ?? 0));
+                expect({ control: `${f.slug} ${c.benchmark ?? ''} ${c.id}`, ids }).toEqual({ control: `${f.slug} ${c.benchmark ?? ''} ${c.id}`, ids: ordered });
+            }
+        }
+    });
+
     it('hold the name, display version and source the pages print', () => {
         const [n, p, cis] = frameworks;
         expect(n).toMatchObject({ name: 'NIST Cybersecurity Framework', version: '2.0', source: { title: 'NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0', url: NIST_URL } });
