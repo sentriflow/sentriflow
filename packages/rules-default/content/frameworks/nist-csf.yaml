@@ -149,9 +149,6 @@ controls:
   - id: PR.PS-04
     title: "Log records are generated and made available for continuous monitoring"
     rules:
-      - id: CISCO-BGP-005
-        note: "Generating log records for these events gives monitoring a record to work from. The rule checks that the device generates the records, not that it sends them to a log server."
-        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
       - id: FGT-LOG-001
         note: "Generating log records and sending them to a log server makes the device's events available for monitoring."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }

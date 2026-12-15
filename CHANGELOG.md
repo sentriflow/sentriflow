@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FortiGate checks for custom NTP servers without authentication (`FGT-SYS-009`) and OSPF interfaces without message-digest authentication or without a key for it (`FGT-ROUTE-001`), following the FortiOS 8.0.0 hardening guidance. Findings point to the server, OSPF interface or network entry and never repeat a key.
 - **Related controls for FortiGate rules:** 20 CIS FortiGate Benchmark mappings (7.4.x v1.0.1 and 7.0.x v1.4.0), five PCI DSS v4.0.1 mappings, among them the new requirement 8.3.6 for `FGT-MGMT-004`, and eight NIST CSF 2.0 mappings, among them the new subcategory PR.AA-05 for `FGT-ADMIN-001`. Each mapping was drafted from its source, checked against it by a separate automated pass and confirmed by an independent automated review. Mappings that a rule cannot yet decide stay out, such as `FGT-POL-005` under PCI DSS 1.2.5, because a security policy with no service and no application passes it.
 
+### Changed
+
+- **Related controls:** `CISCO-BGP-005` is no longer listed under NIST CSF 2.0 PR.PS-04. Cisco documents logging to the buffer as off by default on most platforms, and IOS sends to no log host by default, so the rule passes devices that keep no log records; the mapping is left out.
+
 ### Fixed
 
 - FGT-SYS-004 reports an administrator idle timeout above 15 minutes, down from 30, and follows the last `set admintimeout` or `unset admintimeout` line; an unset returns to the five-minute default. It also reports each access profile that overrides the global timeout (`set admintimeout-override enable`) with an `admintimeout` above 15 minutes or 0 (never times out).

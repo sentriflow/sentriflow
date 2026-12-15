@@ -485,6 +485,9 @@ describe('frameworkRefsByRule', () => {
         // Mappings arrive with their checks (decision 0022 §6): NIST CSF 2.0 first.
         const nist = [...frameworkRefsByRule(loadFrameworks(FRAMEWORKS_DIR, RULE_IDS)).values()].flat().filter((r) => r.framework === 'nist-csf');
         expect(nist.length).toBeGreaterThan(0);
+        // Left out (2026-12-15): on most IOS platforms no log destination keeps records by default.
+        const bgp005 = frameworkRefsByRule(loadFrameworks(FRAMEWORKS_DIR, RULE_IDS)).get('CISCO-BGP-005') ?? [];
+        expect(bgp005.some((r) => r.framework === 'nist-csf' && r.controlId === 'PR.PS-04')).toBe(false);
         for (const ref of nist) {
             expect(CSF2_IDS.has(ref.controlId)).toBe(true);
             expect(ref.checkedAgainst).toEqual({ title: 'NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0', url: NIST_URL });
