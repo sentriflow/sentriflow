@@ -1202,6 +1202,112 @@ ${entries.map((lines, i) => `    edit ${i + 1}\n${lines.map((l) => `        ${l}
         expect(results[0]?.message).toContain('Security policy 1');
       });
     });
+
+    describe('service groups and custom services', () => {
+      const services = (table: 'group' | 'custom', entries: Record<string, string[]>) => `config firewall service ${table}
+${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.map((l) => `        ${l}\n`).join('')}    next\n`).join('')}end
+`;
+      const usingService = (name: string) => policyTable('policy', [['set action accept', `set service "${name}"`]]);
+
+      test('a group that holds ALL is reported like ALL and named', () => {
+        const config = `${services('group', { 'any-svc': ['set member "HTTPS" "ALL"'] })}${usingService('any-svc')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain('uses service group "any-svc", which holds the "ALL" (any protocol) service.');
+      });
+
+      test('nested groups are opened and the path is named', () => {
+        const config = `${services('group', { outer: ['set member "HTTPS" "inner"'], inner: ['set member "ALL_TCP"'] })}${usingService('OUTER')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toHaveLength(1);
+        expect(failures[0]?.message).toContain('service group "outer", which holds service group "inner", which holds the "ALL_TCP" (every TCP port) service');
+      });
+
+      test('groups that contain each other are not followed again', () => {
+        const config = `${services('group', { a: ['set member "b" "HTTPS"'], b: ['set member "a" "DNS"'] })}${usingService('a')}`;
+        expect(runRule(NoAnyServicePolicy, config)).toMatchObject([{ passed: true }]);
+      });
+
+      test('a group with narrow members only passes', () => {
+        const config = `${services('group', { web: ['set member "HTTP" "HTTPS"'] })}${usingService('web')}`;
+        expect(runRule(NoAnyServicePolicy, config)).toMatchObject([{ passed: true }]);
+      });
+
+      test('a predefined broad service and a broad group in one list give one finding naming both', () => {
+        const config = `${services('group', { g: ['set member "ALL_UDP"'] })}${policyTable('policy', [['set action accept', 'set service "ALL" "g"']])}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toHaveLength(1);
+        expect(failures[0]?.message).toContain('uses the "ALL" (any protocol) service; it also uses service group "g", which holds the "ALL_UDP" (every UDP port) service.');
+      });
+
+      test.each([
+        ['tcp-portrange 1-65535', 'every TCP destination port (tcp-portrange 1-65535)'],
+        ['tcp-portrange 0-65535', 'every TCP destination port (tcp-portrange 0-65535)'],
+        ['tcp-portrange 1-65535:1-65535', 'every TCP destination port (tcp-portrange 1-65535:1-65535)'],
+        ['tcp-portrange 1-32767 32768-65535', 'every TCP destination port (tcp-portrange 1-32767 32768-65535)'],
+        ['udp-portrange 1-65535', 'every UDP destination port (udp-portrange 1-65535)'],
+        ['tcp-portrange 0-65535\n        set udp-portrange 0-65535', 'every TCP and UDP destination port (tcp-portrange 0-65535, udp-portrange 0-65535)'],
+      ])('a custom service with %s is reported like ALL_TCP or ALL_UDP', (range, covers) => {
+        const config = `${services('custom', { wide: [`set ${range}`] })}${usingService('wide')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain(`uses custom service "wide", which covers ${covers}.`);
+      });
+
+      test.each([
+        ['a range that leaves ports out', ['set tcp-portrange 1-1024 1025-65534']],
+        ['a range that starts at 2', ['set tcp-portrange 2-65535']],
+        ['a single port', ['set tcp-portrange 443']],
+        ['protocol IP', ['set protocol IP', 'set protocol-number 0']],
+        ['protocol ICMP', ['set protocol ICMP']],
+        ['a destination address range', ['set tcp-portrange 1-65535', 'set iprange 192.0.2.1-192.0.2.9']],
+        ['a destination FQDN', ['set tcp-portrange 1-65535', 'set fqdn "updates.example.com"']],
+        ['a web proxy service', ['set proxy enable', 'set protocol ALL', 'set tcp-portrange 0-65535:0-65535']],
+      ])('a custom service with %s is not reported', (_case, lines) => {
+        const config = `${services('custom', { svc: lines })}${usingService('svc')}`;
+        expect(runRule(NoAnyServicePolicy, config)).toMatchObject([{ passed: true }]);
+      });
+
+      test('a group that holds a wide custom service names both', () => {
+        const config = `${services('custom', { 'tcp-any': ['set tcp-portrange 1-65535'] })}${services('group', { out: ['set member "tcp-any"'] })}${usingService('out')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures[0]?.message).toContain('service group "out", which holds custom service "tcp-any", which covers every TCP destination port');
+      });
+
+      test('objects are looked up in the policy VDOM only', () => {
+        const vdom = (name: string, body: string) => `edit ${name}\n${body}next\n`;
+        const config = `config vdom\n${vdom('a', services('group', { g: ['set member "ALL"'] }))}${vdom('b', `${usingService('g')}\n`)}${vdom('c', `${services('group', { g: ['set member "ALL"'] })}${usingService('g')}\n`)}end\n`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toHaveLength(1);
+        expect(failures[0]?.message).toContain('service group "g", which holds the "ALL" (any protocol) service');
+        expect(failures[0]?.loc?.startLine).toBeGreaterThan(config.split('\n').indexOf('edit c'));
+      });
+    });
+
+    describe('NGFW security policies without a service', () => {
+      test('an accept policy with no service and no application is an info that names the gap', () => {
+        const failures = failuresOf(NoAnyServicePolicy, policyTable('security-policy', [['set name "open"', 'set action accept', 'set srcaddr "all"']]));
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'edit 1', loc: { startLine: 1 } }]);
+        expect(failures[0]?.message).toContain('names no service and no application');
+      });
+
+      test.each([
+        ['an application', 'set application 15832'],
+        ['an application category', 'set app-category 2 6'],
+        ['an application group', 'set app-group "social"'],
+        ['a URL category', 'set url-category 23'],
+        ['Internet Service', 'set internet-service enable'],
+        ['IPv6 Internet Service', 'set internet-service6 enable'],
+      ])('passes an accept policy with %s and no service', (_case, line) => {
+        expect(runRule(NoAnyServicePolicy, policyTable('security-policy', [['set action accept', line]]))).toMatchObject([{ passed: true }]);
+      });
+
+      test('deny or disabled security policies, and firewall policies, without a service are not reported', () => {
+        expect(runRule(NoAnyServicePolicy, policyTable('security-policy', [['set name "deny"'], ['set action accept', 'set status disable']])))
+          .toMatchObject([{ passed: true }]);
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept']]))).toMatchObject([{ passed: true }]);
+      });
+    });
   });
 });
 

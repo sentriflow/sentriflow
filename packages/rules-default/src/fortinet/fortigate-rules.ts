@@ -1228,6 +1228,112 @@ const BROAD_SERVICES: ReadonlyMap<string, string> = new Map([
   ['all_udp', '"ALL_UDP" (every UDP port)'],
 ]);
 
+/** Service groups and custom services of one VDOM (undefined: outside `config vdom`), by lower-case name. */
+interface ServiceTables {
+  groups: Map<string, ConfigNode>;
+  customs: Map<string, ConfigNode>;
+}
+
+const serviceTablesFact = defineFact('fortinet-fortigate/service-tables', (doc): Map<string | undefined, ServiceTables> => {
+  const scopes = new Map<string | undefined, ServiceTables>();
+  const tablesOf = (vdom: string | undefined): ServiceTables => {
+    const known = scopes.get(vdom);
+    if (known) return known;
+    const created: ServiceTables = { groups: new Map(), customs: new Map() };
+    scopes.set(vdom, created);
+    return created;
+  };
+  const visit = (node: ConfigNode, vdom: string | undefined): void => {
+    const id = normaliseId(node);
+    if (id === 'config vdom') {
+      for (const entry of getEditEntries(node)) {
+        for (const child of entry.children) visit(child, getEditEntryName(entry));
+      }
+      return;
+    }
+    if (id === 'config firewall service group' || id === 'config firewall service custom') {
+      const table = id.endsWith('group') ? tablesOf(vdom).groups : tablesOf(vdom).customs;
+      for (const entry of getEditEntries(node)) table.set(getEditEntryName(entry).toLowerCase(), entry);
+      return;
+    }
+    for (const child of node.children) visit(child, vdom);
+  };
+  for (const root of doc.roots) visit(root, undefined);
+  return scopes;
+});
+
+/**
+ * Whether the destination ranges of a `tcp-portrange` or `udp-portrange` list
+ * (`<low>[-<high>][:<source range>]` each, FortiOS 6.0 CLI reference) together
+ * cover ports 1 to 65535. The source range is not read.
+ */
+const coversEveryPort = (ranges: readonly string[]): boolean => {
+  const spans = ranges
+    .flatMap((range): Array<readonly [number, number]> => {
+      const match = /^(\d{1,5})(?:-(\d{1,5}))?(?::.*)?$/.exec(range);
+      if (!match?.[1]) return [];
+      const low = Number(match[1]);
+      const high = match[2] === undefined ? low : Number(match[2]);
+      return low <= high && high <= 65535 ? [[low, high]] : [];
+    })
+    .sort((a, b) => a[0] - b[0]);
+  let next = 1;
+  for (const [low, high] of spans) {
+    if (low > next) return false;
+    next = Math.max(next, high + 1);
+  }
+  return next > 65535;
+};
+
+/**
+ * How a `config firewall service custom` entry is as wide as ALL_TCP or
+ * ALL_UDP: its `tcp-portrange` or `udp-portrange` covers every destination
+ * port, with `protocol` TCP/UDP/SCTP (the default; TCP/UDP/UDP-Lite/SCTP in
+ * 7.6 and later), no `iprange` or `fqdn`, and not a web proxy service.
+ */
+const customServiceBreadth = (entry: ConfigNode): string | undefined => {
+  if (['proxy', 'explicit-proxy'].some((key) => isFeatureEnabled(readScalarSetting(entry, key)))) return undefined;
+  const protocol = (readScalarSetting(entry, 'protocol') ?? 'TCP/UDP/SCTP').toLowerCase();
+  if (!protocol.startsWith('tcp/udp/')) return undefined;
+  const iprange = readScalarSetting(entry, 'iprange');
+  if ((iprange && iprange !== '0.0.0.0') || readScalarSetting(entry, 'fqdn')) return undefined;
+  const wide = (['tcp', 'udp'] as const).filter((proto) => coversEveryPort(readListSetting(entry, `${proto}-portrange`) ?? []));
+  if (wide.length === 0) return undefined;
+  const ranges = wide.map((proto) => `${proto}-portrange ${(readListSetting(entry, `${proto}-portrange`) ?? []).join(' ')}`).join(', ');
+  return `every ${wide.map((proto) => proto.toUpperCase()).join(' and ')} destination port (${ranges})`;
+};
+
+type ServiceLookup = (table: keyof ServiceTables, name: string) => ConfigNode | undefined;
+
+/**
+ * Why a service name matches as much as ALL, ALL_TCP or ALL_UDP: the
+ * predefined name itself, a custom service as wide as one, or a service group
+ * that holds either, nested groups included. `path` holds the groups being
+ * opened, so a group that contains itself is not followed again.
+ */
+const broadService = (name: string, lookup: ServiceLookup, path: Set<string>): string | undefined => {
+  const predefined = BROAD_SERVICES.get(name);
+  if (predefined) return `the ${predefined} service`;
+  const group = lookup('groups', name);
+  if (group) {
+    if (path.has(name)) return undefined;
+    path.add(name);
+    let inner: string | undefined;
+    for (const member of readListSetting(group, 'member') ?? []) {
+      inner = broadService(member, lookup, path);
+      if (inner) break;
+    }
+    path.delete(name);
+    return inner && `service group "${getEditEntryName(group)}", which holds ${inner}`;
+  }
+  const custom = lookup('customs', name);
+  const breadth = custom ? customServiceBreadth(custom) : undefined;
+  return custom && breadth ? `custom service "${getEditEntryName(custom)}", which covers ${breadth}` : undefined;
+};
+
+/** Security-policy settings that name what the policy matches besides `service`. */
+const APPLICATION_MATCH_KEYS = ['application', 'app-category', 'app-group', 'url-category'] as const;
+
 /**
  * FGT-POL-005: Policies using the ALL, ALL_TCP or ALL_UDP service should be reviewed
  *
@@ -1237,6 +1343,11 @@ const BROAD_SERVICES: ReadonlyMap<string, string> = new Map([
  * the service list is read in order, with quoted names kept whole. With
  * service-negate enabled the policy matches every service not listed, so it
  * is broad unless the list holds ALL (CLI Reference 7.4-7.6, both tables).
+ * Service groups and custom services of the policy's VDOM are opened
+ * (broadService). A security policy with neither a service nor an
+ * application, application category, application group or URL category, and
+ * no Internet Service, gets an `info`: no Fortinet page read says what it
+ * matches.
  */
 export const NoAnyServicePolicy: IRule = {
   id: 'FGT-POL-005',
@@ -1248,10 +1359,11 @@ export const NoAnyServicePolicy: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Replace the "ALL", "ALL_TCP" and "ALL_UDP" services with specific services or service groups for better control, and list the allowed services directly instead of negating the service list.',
+    remediation: 'Replace the "ALL", "ALL_TCP" and "ALL_UDP" services, and service groups or custom services that cover as much, with specific services or service groups for better control; list the allowed services directly instead of negating the service list; and give each NGFW security policy the services or applications it should allow.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
-    const kind = normaliseId(node).startsWith('config firewall security-policy') ? 'Security policy' : 'Policy';
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
+    const security = normaliseId(node).startsWith('config firewall security-policy');
+    const kind = security ? 'Security policy' : 'Policy';
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return {
@@ -1263,6 +1375,11 @@ export const NoAnyServicePolicy: IRule = {
         loc: node.loc,
       };
     }
+
+    const vdom = vdomOf(node, context);
+    const scopes = documentOf(context)?.memo(serviceTablesFact);
+    const lookup: ServiceLookup = (table, name) =>
+      scopes?.get(vdom)?.[table].get(name) ?? (vdom === undefined ? undefined : scopes?.get(undefined)?.[table].get(name));
 
     const findings: RuleResult[] = [];
     for (const policy of policies) {
@@ -1279,10 +1396,23 @@ export const NoAnyServicePolicy: IRule = {
         }
         continue;
       }
+      if (security && services.length === 0) {
+        const named = APPLICATION_MATCH_KEYS.some((key) => (readListSetting(policy, key) ?? []).length > 0);
+        const internet = ['internet-service', 'internet-service6'].some((key) => isFeatureEnabled(readScalarSetting(policy, key)));
+        if (!named && !internet) {
+          findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) names no service and no application, application category, application group or URL category. No Fortinet document read says what such a policy matches; with Service at App Default and no application there are no default ports to enforce, so it may allow every service. Name the services or applications it should allow.`, 'info'));
+        }
+        continue;
+      }
       const broad = services.flatMap((service) => BROAD_SERVICES.get(service) ?? []);
-      if (broad.length > 0) {
-        const names = broad.length === 1 ? `${broad.join('')} service` : `${broad.slice(0, -1).join(', ')} and ${broad.slice(-1).join('')} services`;
-        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses the ${names}. Consider specifying exact services.`, 'warning'));
+      const clauses = broad.length === 0 ? [] : [`the ${broad.length === 1 ? `${broad.join('')} service` : `${broad.slice(0, -1).join(', ')} and ${broad.slice(-1).join('')} services`}`];
+      for (const service of services) {
+        if (BROAD_SERVICES.has(service)) continue;
+        const resolved = broadService(service, lookup, new Set());
+        if (resolved) clauses.push(resolved);
+      }
+      if (clauses.length > 0) {
+        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses ${clauses.join('; it also uses ')}. Consider specifying exact services.`, 'warning'));
       }
     }
 
@@ -1290,7 +1420,7 @@ export const NoAnyServicePolicy: IRule = {
 
     return {
       passed: true,
-      message: 'No policies use the "ALL", "ALL_TCP" or "ALL_UDP" service, or negate a service list that lacks "ALL".',
+      message: 'No policy uses the "ALL", "ALL_TCP" or "ALL_UDP" service or a service group or custom service as wide as one, negates a service list that lacks "ALL", or (security policies) names neither a service nor an application.',
       ruleId: 'FGT-POL-005',
       nodeId: node.id,
       level: 'info',

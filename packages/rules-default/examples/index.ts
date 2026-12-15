@@ -4352,7 +4352,18 @@ end
     },
     'FGT-POL-005': {
         vendor: 'fortinet',
-        fail: `config firewall policy
+        // policy 6 uses a group that holds a custom service covering every TCP port
+        fail: `config firewall service custom
+    edit "tcp-any"
+        set tcp-portrange 1-65535
+    next
+end
+config firewall service group
+    edit "outbound"
+        set member "HTTPS" "tcp-any"
+    next
+end
+config firewall policy
     edit 1
         set name "web"
         set srcaddr "LAN"
@@ -4390,9 +4401,16 @@ end
         set service "SMB"
         set service-negate enable
     next
+    edit 6
+        set name "branch-out"
+        set srcaddr "BRANCH"
+        set dstaddr "WAN"
+        set action accept
+        set service "outbound"
+    next
 end
 `,
-        failCount: 4,
+        failCount: 5,
         pass: `config firewall policy
     edit 1
         set name "web"
