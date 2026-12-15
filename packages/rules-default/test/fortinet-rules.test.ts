@@ -313,7 +313,7 @@ end`;
       const results = runRule(AdminTimeoutRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('30 minutes');
+      expect(failures[0]?.message).toContain('15 minutes');
     });
 
     test('should pass when admin timeout is appropriate', () => {
@@ -324,6 +324,31 @@ end`;
       const results = runRule(AdminTimeoutRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    test.each(['16', '20', '30'])('should warn when admin timeout is %s minutes (above 15)', (minutes) => {
+      const failures = runRule(AdminTimeoutRequired, `config system global\n    set admintimeout ${minutes}\nend`)
+        .filter((r) => !r.passed);
+      expect(failures).toMatchObject([{ ruleId: 'FGT-SYS-004', level: 'warning', loc: { startLine: 0 } }]);
+      expect(failures[0]?.message).toContain(`${minutes} minutes`);
+    });
+
+    test.each([
+      ['set admintimeout 5\n    set admintimeout 60', '60 minutes'],
+      ['set admintimeout 60\n    set admintimeout 10', undefined],
+      ['set admintimeout 60\n    unset admintimeout', undefined],
+      ['set admintimeout 10\n    set admintimeout invalid', '"invalid", which is not a number of minutes'],
+    ])('uses the last direct admintimeout setting from %s', (commands, failure) => {
+      const results = runRule(AdminTimeoutRequired, `config system global\n    ${commands}\nend`);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(failure === undefined);
+      if (failure) expect(results[0]?.message).toContain(failure);
+    });
+
+    test('an unset admintimeout returns to the FortiOS default of 5 minutes', () => {
+      const results = runRule(AdminTimeoutRequired, `config system global\n    set admintimeout 60\n    unset admintimeout\nend`);
+      expect(results).toMatchObject([{ passed: true, level: 'info' }]);
+      expect(results[0]?.message).toContain('5 minutes (FortiOS default)');
     });
   });
 

@@ -2664,7 +2664,7 @@ end
     'FGT-SYS-004': {
         vendor: 'fortinet',
         fail: `config system global
-    set admintimeout 480
+    set admintimeout 30
 end
 `,
         // default admintimeout is 5 minutes

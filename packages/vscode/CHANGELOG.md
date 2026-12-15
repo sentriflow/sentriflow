@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- FGT-SYS-004 reports an administrator idle timeout above 15 minutes, down from 30, and follows the last `set admintimeout` or `unset admintimeout` line; an unset returns to the five-minute default.
+
 ## [0.17.2]
 
 ### Fixed

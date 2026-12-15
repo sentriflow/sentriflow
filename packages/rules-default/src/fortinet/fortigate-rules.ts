@@ -301,10 +301,12 @@ export const DnsRequired: IRule = {
 };
 
 /**
- * FGT-SYS-004: Admin timeout should be configured
+ * FGT-SYS-004: Admin idle timeout should be at most 15 minutes
  *
- * FortiOS default admintimeout is 5 minutes, so an absent setting passes;
- * only an explicit value above 30 minutes fails.
+ * FortiOS default admintimeout is 5 minutes. The last direct `set` or `unset`
+ * of admintimeout wins and an unset returns to the default, so an absent
+ * setting passes; a value above 15 minutes, or one that is not an integer,
+ * fails.
  */
 export const AdminTimeoutRequired: IRule = {
   id: 'FGT-SYS-004',
@@ -315,18 +317,19 @@ export const AdminTimeoutRequired: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure admin session timeout under "config system global" using "set admintimeout <minutes>".',
+    remediation: 'Set the admin idle timeout to 15 minutes or less under "config system global" using "set admintimeout <minutes>".',
     security: {
       cwe: ['CWE-613'],
     },
   },
   check: (node: ConfigNode): RuleResult => {
-    const setting = getEffectiveSetting(node, 'admintimeout', undefined, 'system global');
+    const setting = readOrderedSetting(node, 'admintimeout', 'system global');
     const timeoutMinutes = setting.value === undefined ? null : parseInteger(setting.value);
-    if (timeoutMinutes === null || timeoutMinutes > 30) {
+    if (timeoutMinutes === null || timeoutMinutes > 15) {
+      const value = timeoutMinutes === null ? `"${setting.value ?? ''}", which is not a number of` : String(timeoutMinutes);
       return {
         passed: false,
-        message: `Admin timeout is set to ${setting.value ?? 'an invalid value'} minutes. Consider reducing to 30 minutes or less.`,
+        message: `Admin timeout is set to ${value} minutes. Reduce it to 15 minutes or less.`,
         ruleId: 'FGT-SYS-004',
         nodeId: node.id,
         level: 'warning',
