@@ -2604,7 +2604,7 @@ end
     },
     'FGT-LOG-002': {
         vendor: 'fortinet',
-        // syslog enc-algorithm defaults to disable; FortiAnalyzer low allows weak ciphers
+        // syslog enc-algorithm defaults to disable; FortiAnalyzer reliable defaults to disable, and low allows weak ciphers
         fail: `config log syslogd setting
     set status enable
     set server "192.0.2.10"
@@ -2626,6 +2626,7 @@ end
 config log fortianalyzer setting
     set status enable
     set server "192.0.2.50"
+    set reliable enable
 end
 `,
     },

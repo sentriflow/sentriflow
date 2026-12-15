@@ -1570,18 +1570,27 @@ export const SyslogRequired: IRule = {
   }),
 };
 
-/** Syslog destinations: `enc-algorithm` defaults to disable (no TLS). */
+/** Syslog destinations: `enc-algorithm` defaults to disable (no TLS) and applies to reliable (TCP) syslog only. */
 const SYSLOG_DESTINATION = /^config log syslogd[234]? (?:setting|override-setting)$/;
-/** FortiAnalyzer destinations: `enc-algorithm` defaults to high and has no disable. */
-const FORTIANALYZER_DESTINATION = /^config log (?:fortianalyzer[23]? (?:setting|override-setting)|fortianalyzer-cloud setting)$/;
+/** FortiAnalyzer destinations: `enc-algorithm` defaults to high and has no disable; `reliable` defaults to disable. */
+const FORTIANALYZER_DESTINATION = /^config log fortianalyzer[23]? (?:setting|override-setting)$/;
+/** FortiAnalyzer Cloud: `enc-algorithm` as for FortiAnalyzer, and no `reliable` setting (CLI reference 6.4.16, 7.6.0, 8.0.0). */
+const FORTIANALYZER_CLOUD_DESTINATION = 'config log fortianalyzer-cloud setting';
 
 /**
  * FGT-LOG-002: Remote log transmission should be encrypted
  *
  * FortiOS 6.4-8.0 CLI reference: every destination's `status` defaults to
- * disable; syslog `enc-algorithm` defaults to disable (no TLS), FortiAnalyzer
- * `enc-algorithm` to high (options high-medium, high, low). An enabled
- * destination fails with `disable` or `low`. `mode` is not read.
+ * disable. Syslog `enc-algorithm` ("reliable syslogging with TLS encryption")
+ * defaults to disable and `mode` to udp, so an enabled syslog destination
+ * passes only with `mode reliable` and high or high-medium. FortiAnalyzer
+ * `enc-algorithm` defaults to high (options high-medium, high, low) and
+ * `reliable` to disable; the FortiAnalyzer administration guide says logs go
+ * over UDP 514 unencrypted in the default configuration and that
+ * `set reliable enable` secures them, so an enabled FortiAnalyzer passes only
+ * with reliable on and an algorithm other than low. FortiAnalyzer Cloud has no
+ * `reliable` setting: low fails, any other value gets an `info` that
+ * encryption could not be confirmed.
  */
 export const LogTransportEncrypted: IRule = {
   id: 'FGT-LOG-002',
@@ -1594,7 +1603,7 @@ export const LogTransportEncrypted: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'Logs sent to syslog servers and FortiAnalyzer should travel over an encrypted connection.',
-    remediation: 'For syslog, use "set mode reliable" with "set enc-algorithm high" (or high-medium) and import the CA that signed the server certificate. For FortiAnalyzer, keep "enc-algorithm high" (the default) or high-medium.',
+    remediation: 'For syslog, use "set mode reliable" with "set enc-algorithm high" (or high-medium) and import the CA that signed the server certificate. For FortiAnalyzer, use "set reliable enable" and keep "enc-algorithm high" (the default) or high-medium.',
     security: {
       cwe: ['CWE-319', 'CWE-326'],
     },
@@ -1604,34 +1613,60 @@ export const LogTransportEncrypted: IRule = {
     ],
   },
   check: (node: ConfigNode): RuleResult | RuleResult[] => {
+    const id = 'FGT-LOG-002';
     const block = normaliseId(node);
     const syslog = SYSLOG_DESTINATION.test(block);
-    if (!syslog && !FORTIANALYZER_DESTINATION.test(block)) return [];
+    const cloud = block === FORTIANALYZER_CLOUD_DESTINATION;
+    if (!syslog && !cloud && !FORTIANALYZER_DESTINATION.test(block)) return [];
     if (!isFeatureEnabled(readScalarSetting(node, 'status'))) {
-      return fgtResult('FGT-LOG-002', node, true, `Log destination "${block}" is not enabled (status defaults to disable).`, 'info');
+      return fgtResult(id, node, true, `Log destination "${block}" is not enabled (status defaults to disable).`, 'info');
     }
     const explicit = readScalarSetting(node, 'enc-algorithm');
     const algorithm = explicit ?? (syslog ? 'disable' : 'high');
     const note = explicit === undefined ? ', the FortiOS default' : '';
-    if (equalsIgnoreCase(algorithm, 'disable')) {
+    const weak = equalsIgnoreCase(algorithm, 'low');
+    const lowStrength = `Log destination "${block}" accepts low-strength ciphers (enc-algorithm ${algorithm}). Use high or high-medium.`;
+
+    if (syslog) {
+      if (equalsIgnoreCase(algorithm, 'disable')) {
+        return fgtResult(id, node, false, `Log destination "${block}" sends logs without TLS (enc-algorithm ${algorithm}${note}). Use reliable (TCP) syslog with enc-algorithm high or high-medium.`, 'warning');
+      }
+      const modeSet = readScalarSetting(node, 'mode');
+      const mode = modeSet ?? 'udp';
+      if (!equalsIgnoreCase(mode, 'reliable')) {
+        return fgtResult(
+          id,
+          node,
+          false,
+          `Log destination "${block}" sends logs without TLS: enc-algorithm ${algorithm} is set, but mode is ${mode}${modeSet === undefined ? ' (the FortiOS default)' : ''}, and FortiOS describes enc-algorithm as TLS for reliable syslog over TCP. Set mode reliable with enc-algorithm high or high-medium.`,
+          'warning'
+        );
+      }
+      if (weak) return fgtResult(id, node, false, lowStrength, 'warning');
+      return fgtResult(id, node, true, `Log destination "${block}" sends logs over TLS (mode reliable, enc-algorithm ${algorithm}).`, 'info');
+    }
+
+    if (cloud) {
+      if (weak) return fgtResult(id, node, false, lowStrength, 'warning');
       return fgtResult(
-        'FGT-LOG-002',
+        id,
         node,
         false,
-        `Log destination "${block}" sends logs without TLS (enc-algorithm ${algorithm}${note}). Use reliable (TCP) syslog with enc-algorithm high or high-medium.`,
-        'warning'
+        `Log destination "${block}" uses enc-algorithm ${algorithm}${note}, but the rule could not confirm that its logs are encrypted in transit: FortiAnalyzer Cloud has no reliable setting in the FortiOS CLI reference, and Fortinet's documents disagree on whether FortiAnalyzer log traffic is encrypted without it.`,
+        'info'
       );
     }
-    if (equalsIgnoreCase(algorithm, 'low')) {
-      return fgtResult(
-        'FGT-LOG-002',
-        node,
-        false,
-        `Log destination "${block}" accepts low-strength ciphers (enc-algorithm ${algorithm}). Use high or high-medium.`,
-        'warning'
-      );
+
+    const reliable = readScalarSetting(node, 'reliable');
+    const missing: string[] = [];
+    if (!isFeatureEnabled(reliable)) {
+      missing.push(`does not use reliable logging (reliable ${reliable ?? 'disable'}${reliable === undefined ? ', the FortiOS default' : ''}), and Fortinet's FortiAnalyzer administration guide says logs then go over UDP 514 without encryption`);
     }
-    return fgtResult('FGT-LOG-002', node, true, `Log destination "${block}" encrypts logs (enc-algorithm ${algorithm}${note}).`, 'info');
+    if (weak) missing.push(`accepts low-strength ciphers (enc-algorithm ${algorithm})`);
+    if (missing.length > 0) {
+      return fgtResult(id, node, false, `Log destination "${block}" ${missing.join('; it also ')}. Set reliable enable and keep enc-algorithm high or high-medium.`, 'warning');
+    }
+    return fgtResult(id, node, true, `Log destination "${block}" uses reliable logging with enc-algorithm ${algorithm}${note}.`, 'info');
   },
 };
 

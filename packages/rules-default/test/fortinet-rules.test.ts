@@ -1652,6 +1652,24 @@ end`;
       expect(failuresOf(LogTransportEncrypted, config)).toHaveLength(count);
     });
 
+    test.each([
+      ['no mode line', '', 'mode is udp (the FortiOS default)'],
+      ['set mode udp', '\n    set mode udp', 'mode is udp,'],
+      ['set mode legacy-reliable', '\n    set mode legacy-reliable', 'mode is legacy-reliable,'],
+      ['set mode reliable then unset mode', '\n    set mode reliable\n    unset mode', 'mode is udp (the FortiOS default)'],
+    ])('syslog with enc-algorithm high and %s sends logs without TLS', (_name, mode, text) => {
+      const failures = failuresOf(LogTransportEncrypted, `config log syslogd setting\n    set status enable${mode}\n    set enc-algorithm high\nend\n`);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log syslogd setting' }]);
+      expect(failures[0]?.message).toContain('without TLS');
+      expect(failures[0]?.message).toContain(text);
+    });
+
+    test('syslog passes with mode reliable and a strong algorithm, and says so', () => {
+      const results = runRule(LogTransportEncrypted, `config log syslogd setting\n    set status enable\n    set mode reliable\n    set enc-algorithm high-medium\nend\n`);
+      expect(results).toMatchObject([{ passed: true, level: 'info' }]);
+      expect(results[0]?.message).toContain('mode reliable, enc-algorithm high-medium');
+    });
+
     test.each(['config log syslogd2 setting', 'config log syslogd4 setting', 'config log syslogd override-setting', 'config log syslogd3 override-setting'])(
       '%s is judged like the primary server',
       (block) => {
@@ -1666,14 +1684,52 @@ end`;
       }
     });
 
-    test('FortiAnalyzer defaults to high; low fails, high-medium passes', () => {
-      const faz = (block: string, line: string) => `${block}\n    set status enable${line}\nend\n`;
-      expect(failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', ''))).toEqual([]);
-      expect(failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', '\n    set enc-algorithm high-medium'))).toEqual([]);
-      for (const block of ['config log fortianalyzer setting', 'config log fortianalyzer3 setting', 'config log fortianalyzer2 override-setting', 'config log fortianalyzer-cloud setting']) {
-        const failures = failuresOf(LogTransportEncrypted, faz(block, '\n    set enc-algorithm low'));
-        expect(failures).toHaveLength(1);
+    const faz = (block: string, line: string) => `${block}\n    set status enable${line}\nend\n`;
+
+    test('FortiAnalyzer at its defaults (reliable disable) is a warning that names reliable', () => {
+      const failures = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', ''));
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log fortianalyzer setting', loc: { startLine: 0 } }]);
+      expect(failures[0]?.message).toContain('reliable disable, the FortiOS default');
+      expect(failures[0]?.message).toContain('UDP 514');
+      expect(failures[0]?.message).not.toContain('low-strength');
+    });
+
+    test.each([
+      ['set reliable enable', 0],
+      ['set reliable enable\n    set enc-algorithm high-medium', 0],
+      ['set reliable enable\n    set enc-algorithm high', 0],
+      ['set reliable disable', 1],
+      ['set reliable enable\n    unset reliable', 1],
+      ['set enc-algorithm high', 1],
+    ])('FortiAnalyzer with %s gives %i finding(s)', (line, count) => {
+      expect(failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', `\n    ${line}`))).toHaveLength(count);
+    });
+
+    test('FortiAnalyzer with low ciphers and no reliable logging names both in one finding', () => {
+      const failures = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', '\n    set enc-algorithm low'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('does not use reliable logging');
+      expect(failures[0]?.message).toContain('low-strength ciphers (enc-algorithm low)');
+    });
+
+    test.each(['config log fortianalyzer setting', 'config log fortianalyzer3 setting', 'config log fortianalyzer2 override-setting'])(
+      '%s with reliable enable and enc-algorithm low is a low-strength warning',
+      (block) => {
+        const failures = failuresOf(LogTransportEncrypted, faz(block, '\n    set reliable enable\n    set enc-algorithm low'));
+        expect(failures).toMatchObject([{ level: 'warning' }]);
         expect(failures[0]?.message).toContain('low-strength');
+        expect(failures[0]?.message).not.toContain('reliable disable');
+      },
+    );
+
+    test('FortiAnalyzer Cloud: low is a warning; otherwise an info that encryption could not be confirmed', () => {
+      const low = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer-cloud setting', '\n    set enc-algorithm low'));
+      expect(low).toMatchObject([{ level: 'warning' }]);
+      expect(low[0]?.message).toContain('low-strength');
+      for (const line of ['', '\n    set enc-algorithm high-medium', '\n    set reliable enable']) {
+        const failures = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer-cloud setting', line));
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'config log fortianalyzer-cloud setting' }]);
+        expect(failures[0]?.message).toContain('could not confirm');
       }
     });
 
@@ -1684,7 +1740,7 @@ end`;
     });
 
     test('judges override blocks inside a VDOM, each at its own line', () => {
-      const body = `config log syslogd override-setting\n    set status enable\nend\nconfig log fortianalyzer override-setting\n    set status enable\n    set enc-algorithm low\nend\n`;
+      const body = `config log syslogd override-setting\n    set status enable\nend\nconfig log fortianalyzer override-setting\n    set status enable\n    set reliable enable\n    set enc-algorithm low\nend\n`;
       const failures = failuresOf(LogTransportEncrypted, inVdom(body));
       expect(failures.map((f) => f.nodeId)).toEqual(['config log syslogd override-setting', 'config log fortianalyzer override-setting']);
       expect(new Set(failures.map((f) => f.loc?.startLine)).size).toBe(2);
