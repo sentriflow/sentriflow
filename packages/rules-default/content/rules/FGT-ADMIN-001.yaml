@@ -2,7 +2,7 @@ title: "Admin users should have trusted host restrictions"
 checks: |
   Checks each direct `edit` entry in a `config system admin` block. It reads the IPv4 settings `trusthost1` through `trusthost10` and the IPv6 settings `ip6-trusthost1` through `ip6-trusthost10`. For each one, the last direct `set` or `unset` line decides the value.
 
-  A value that admits every address counts as no restriction: an IPv4 mask of `0.0.0.0` or `/0`, with or without quotes (`0.0.0.0 0.0.0.0`, `0.0.0.0/0`), or an IPv6 prefix length of `/0` (`::/0`). These are the FortiOS defaults, so an `unset` or a missing line counts the same way. Any other value, in either family, passes the entry. Fortinet states that an account limited to IPv4 trusted hosts cannot log in over IPv6, so an IPv4 list alone is not reported for IPv6. The rule does not check that addresses or masks are valid, or which slots hold them.
+  A value that admits every address counts as no restriction: an IPv4 mask of `0.0.0.0` or `/0`, with or without quotes (`0.0.0.0 0.0.0.0`, `0.0.0.0/0`), or an IPv6 prefix length of `/0` (`::/0`). These are the FortiOS defaults, so an `unset` or a missing line counts the same way. Any other value, in either family, passes the entry. Fortinet states that an account limited to IPv4 trusted hosts cannot log in over IPv6, so an IPv4 list alone is not reported for IPv6. An account limited only by IPv6 trusted hosts is treated as restricted too: Fortinet documents the IPv4-only case, and the rule assumes the reverse, that such an account cannot log in over IPv4. The rule does not check that addresses or masks are valid, or which slots hold them.
 
   Each entry with no restricting value gets an error at its `edit` line saying the account can log in from any IPv4 or IPv6 address. The message calls out accounts whose last `accprofile` value is `super_admin`, ignoring case. The block passes if every entry is restricted or there are no entries. An absent block produces no result.
 why: |
@@ -14,6 +14,3 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/390485493/config-system-admin
   - title: "Fortinet technical tip on IPv6 trusted hosts"
     url: https://community.fortinet.com/t5/FortiGate/Technical-Tip-Configure-IPv6-trusted-hosts-to-access-FortiGate/ta-p/403789
-checked:
-  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/14906/administrator-account-options
-  date: 2026-12-15
