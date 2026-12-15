@@ -2994,6 +2994,25 @@ const iosSeverity = (word: string | undefined): number | undefined =>
 /** The severity of the BGP neighbour-change message, %BGP-5-ADJCHANGE (notifications). */
 const BGP_ADJCHANGE_SEVERITY = 5;
 
+/** The second words of the top-level `logging` commands in the ESM command reference (A to Z list). */
+const IOS_LOGGING_KEYWORDS: ReadonlySet<string> = new Set([
+  'alarm', 'buffered', 'cns-events', 'console', 'count', 'discriminator', 'facility', 'filter', 'history', 'host',
+  'linecard', 'message-counter', 'monitor', 'on', 'origin-id', 'persistent', 'queue-limit', 'rate-limit',
+  'source-interface', 'synchronous', 'trap', 'userinfo',
+]);
+
+/**
+ * The host of the older `logging <host>` form: an IPv4 or IPv6 address, or a
+ * dotted host name with a letter in it, and never a `logging` keyword. A
+ * single-label word is not read as a host, since IOS releases add keywords.
+ */
+const olderLoggingHost = (word: string): string | undefined => {
+  if (IOS_LOGGING_KEYWORDS.has(word)) return undefined;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(word)) return word;
+  if (/^[\da-f:.]+$/.test(word) && word.split(':').length >= 3) return word;
+  return /[a-z]/.test(word) && /^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)+\.?$/.test(word) ? word : undefined;
+};
+
 /**
  * Where IOS keeps system messages, from the top-level `logging` lines, the
  * last line of each setting winning. Defaults (ESM command reference):
@@ -3009,7 +3028,7 @@ interface IosLogDestinations {
   buffered: number | undefined;
   /** Whether the buffer is off because of `no logging buffered`. */
   bufferedOff: boolean;
-  /** Remote hosts: `logging host <address>` and the older `logging <IPv4 address>`. */
+  /** Remote hosts: `logging host <host>` and the older `logging <host>` (olderLoggingHost). */
   hosts: Set<string>;
   /** The level sent to the hosts (`logging trap`). */
   trap: number;
@@ -3037,7 +3056,7 @@ const iosLogDestinationsFact = defineFact('cisco-ios/log-destinations', (doc): I
     } else if (setting === 'trap') {
       out.trap = (off ? undefined : iosSeverity(rest[0])) ?? 6;
     } else {
-      const host = setting === 'host' ? (rest[0] === 'ipv6' ? rest[1] : rest[0]) : /^\d{1,3}(?:\.\d{1,3}){3}$/.test(setting) ? setting : undefined;
+      const host = setting === 'host' ? (rest[0] === 'ipv6' ? rest[1] : rest[0]) : olderLoggingHost(setting);
       if (host === undefined) continue;
       if (off) out.hosts.delete(host);
       else out.hosts.add(host);
@@ -3062,7 +3081,7 @@ const iosAdjchangeKept = (d: IosLogDestinations): { kept: true; by: string } | {
       ? `"logging buffered" keeps messages up to level ${d.buffered} only`
       : d.bufferedOff
         ? '"no logging buffered" turns the buffer off'
-        : 'there is no "logging buffered" line, and the buffer is off by default on most platforms',
+        : 'there is no "logging buffered" line, and whether the buffer is on by default varies by platform (off on most)',
     d.hosts.size === 0 ? 'no "logging host" is configured' : `"logging trap" sends messages up to level ${d.trap} only`,
   ];
   return { kept: false, why: why.join(', and ') };
@@ -3130,7 +3149,7 @@ export const CiscoBgpLogNeighborChanges: IRule = {
       if (!destination.kept) {
         return {
           passed: false,
-          message: `BGP neighbor changes are logged ("bgp log-neighbor-changes"), but no destination keeps the messages (%BGP-5-ADJCHANGE, level ${BGP_ADJCHANGE_SEVERITY}): ${destination.why}. Configure "logging buffered" or "logging host <address>" with a level of at least ${BGP_ADJCHANGE_SEVERITY} (notifications).`,
+          message: `BGP neighbor changes are logged ("bgp log-neighbor-changes"), but the configuration has no logging buffer or syslog host line that keeps the messages (%BGP-5-ADJCHANGE, level ${BGP_ADJCHANGE_SEVERITY}): ${destination.why}. Configure "logging buffered" or "logging host <address>" with a level of at least ${BGP_ADJCHANGE_SEVERITY} (notifications).`,
           ruleId: 'CISCO-BGP-005',
           nodeId: node.id,
           level: 'info',

@@ -1495,8 +1495,8 @@ line vty 0 4
 !
 `;
     const LOST = (why: string) =>
-        `BGP neighbor changes are logged ("bgp log-neighbor-changes"), but no destination keeps the messages (%BGP-5-ADJCHANGE, level 5): ${why}. Configure "logging buffered" or "logging host <address>" with a level of at least 5 (notifications).`;
-    const DEFAULT_BUFFER = 'there is no "logging buffered" line, and the buffer is off by default on most platforms';
+        `BGP neighbor changes are logged ("bgp log-neighbor-changes"), but the configuration has no logging buffer or syslog host line that keeps the messages (%BGP-5-ADJCHANGE, level 5): ${why}. Configure "logging buffered" or "logging host <address>" with a level of at least 5 (notifications).`;
+    const DEFAULT_BUFFER = 'there is no "logging buffered" line, and whether the buffer is on by default varies by platform (off on most)';
 
     test('no logging destination line: reported (the device-written batfish border routers passed before)', () => {
         expect(run(bgp).map((r) => [r.level, r.message])).toEqual([['info', LOST(`${DEFAULT_BUFFER}, and no "logging host" is configured`)]]);
@@ -1539,6 +1539,21 @@ line vty 0 4
         expect(run(`${bgp}logging host ipv6 2001:db8::10\n`)).toEqual([]);
         // the older "logging <address>" form
         expect(run(`${bgp}logging 192.0.2.10\n`)).toEqual([]);
+    });
+
+    test('the older "logging <host>" form counts a dotted host name or an IPv6 address, never a keyword', () => {
+        // a false info before: only an IPv4 address was read
+        expect(run(`${bgp}logging syslog.example.com\n`)).toEqual([]);
+        expect(run(`${bgp}logging Syslog.Example.com\nlogging trap notifications\n`)).toEqual([]);
+        expect(run(`${bgp}logging 2001:db8::10\n`)).toEqual([]);
+        expect(run(`${bgp}logging syslog.example.com\nno logging syslog.example.com\n`)).toHaveLength(1);
+        // keywords and single words are not hosts
+        for (const line of ['logging synchronous', 'logging origin-id hostname', 'logging source-interface Loopback0', 'logging userinfo', 'logging syslogsrv', 'logging 10.1.1']) {
+            expect(run(`${bgp}${line}\n`)).toHaveLength(1);
+        }
+    });
+
+    test('a syslog host keeps the messages unless "logging trap" is below 5', () => {
         expect(run(`${bgp}logging host 192.0.2.10\nlogging trap warnings\n`).map((r) => r.message)).toEqual([
             LOST(`${DEFAULT_BUFFER}, and "logging trap" sends messages up to level 4 only`),
         ]);

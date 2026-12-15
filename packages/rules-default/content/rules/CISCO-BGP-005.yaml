@@ -1,6 +1,6 @@
 title: "BGP should log neighbour changes where the messages are kept"
 checks: |
-  The rule reads each `router bgp` section on Cisco IOS and NX-OS. It returns an `info` finding if the section lacks an enabled router-level neighbour logging command and, on IOS, if no logging destination keeps the messages.
+  The rule reads each `router bgp` section on Cisco IOS and NX-OS. It returns an `info` finding if the section lacks an enabled router-level neighbour logging command and, on IOS, if the configuration shows no logging destination that keeps the messages.
 
   ### Cisco IOS
 
@@ -9,9 +9,9 @@ checks: |
   With that line present, the rule also reads the top-level `logging` lines to see whether the messages are kept. A neighbour change is logged as `%BGP-5-ADJCHANGE` (IOS XE 17 BGP guide), and the digit in that name is the message's level, 5 (notifications), in Cisco's system message format. The later line of a setting wins, and levels are read as a number from 0 to 7 or as its name. One of these must keep level 5:
 
   - The logging buffer, `logging buffered`, set without a level or with a level of 5 to 7. Cisco's Embedded Syslog Manager (ESM) command reference says buffer logging is off by default on most platforms and that its default level is generally 7, so a configuration without `logging buffered` is read as having no buffer. The BGP command reference says that without syslog the messages stay in the router's internal buffer; the rule follows the ESM default and asks for the buffer to be set.
-  - A syslog server, `logging host <address>`, `logging host ipv6 <address>` or the older `logging <IPv4 address>` form, with a `logging trap` level of 5 to 7. Without `logging trap`, or after `no logging trap`, the level is 6 (informational), per the ESM reference.
+  - A syslog server, `logging host <address>`, `logging host ipv6 <address>` or the older `logging <host>` form, with a `logging trap` level of 5 to 7. In the older form the word after `logging` counts as a host when it is an IPv4 or IPv6 address, or a name with a dot and a letter in it such as `syslog.example.com`, and is not one of the `logging` keywords listed in the ESM reference. A single word such as `logging syslogsrv` is not read as a host, because it may be a keyword of another release. Without `logging trap`, or after `no logging trap`, the level is 6 (informational), per the ESM reference.
 
-  `no logging on` overrides both: the ESM reference says only the console then receives messages. The console (`logging console`) and terminal lines (`logging monitor`) display messages and keep none, so they do not count. `logging persistent` writes only what the buffer lets through, so it is not read on its own. Discriminators, `logging buffered xml`, `logging buffered filtered` and `logging file` are not read. When no destination keeps level 5, the finding says why.
+  `no logging on` overrides both: the ESM reference says only the console then receives messages. The console (`logging console`) and terminal lines (`logging monitor`) display messages and keep none, so they do not count. `logging persistent` writes only what the buffer lets through, so it is not read on its own. Discriminators, `logging buffered xml`, `logging buffered filtered` and `logging file` are not read. When no line keeps level 5, the finding says that the configuration has no logging buffer or syslog host line that keeps the messages, and why. Because the buffer's default varies by platform, it does not claim that the messages are lost.
 
   ### Cisco NX-OS
 
@@ -46,7 +46,4 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
   - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): BGP, Default Settings"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
-checked:
-  against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
-  date: 2026-12-15
 topic: bgp-neighbor-logging
