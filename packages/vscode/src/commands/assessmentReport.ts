@@ -184,10 +184,10 @@ function scanDocumentForReport(document: vscode.TextDocument): ReportInput {
     trustedRuleIds: new Set(activeRules.filter((rule) => builtinRules.has(rule)).map((rule) => rule.id)),
     guidance: (id) => {
       const rule = metadata.get(id);
-      return rule && {
-        title: rule.description && maskSecretText(rule.description),
-        remediation: rule.remediation && maskSecretText(rule.remediation),
-      };
+      if (!rule) return undefined;
+      const title = rule.description && maskSecretText(rule.description);
+      const remediation = rule.remediation && maskSecretText(rule.remediation);
+      return { title, remediation };
     },
     files: [{
       name: basename(document.uri.fsPath),
