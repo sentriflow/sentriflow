@@ -364,6 +364,22 @@ end`;
       expect(results[0]?.message).toContain('5 minutes (FortiOS default)');
     });
 
+    test.each([
+      ['10abc', '"10abc", which is not a number of minutes'],
+      ['"1 0"', '"1 0", which is not a number of minutes'],
+      ['-5', '"-5", which is not a number of minutes'],
+      ['0', '0, which is outside the FortiOS range of 1 to 480 minutes'],
+      ['"0"', '0, which is outside the FortiOS range of 1 to 480 minutes'],
+    ])('reads the global admintimeout %s strictly and reports it', (value, message) => {
+      const results = runRule(AdminTimeoutRequired, `config system global\n    set admintimeout ${value}\nend`);
+      expect(results).toMatchObject([{ passed: false, level: 'warning', nodeId: 'config system global' }]);
+      expect(results[0]?.message).toContain(message);
+    });
+
+    test.each(['1', '10', '"15"', '015'])('passes a global admintimeout of %s written in decimal digits', (value) => {
+      expect(runRule(AdminTimeoutRequired, `config system global\n    set admintimeout ${value}\nend`)).toMatchObject([{ passed: true }]);
+    });
+
     describe('access profiles that override the global timeout', () => {
       const profiles = (...entries: string[][]) => `config system accprofile
 ${entries.map((lines, i) => `    edit "prof${i + 1}"\n${lines.map((l) => `        ${l}\n`).join('')}    next\n`).join('')}end
@@ -402,6 +418,8 @@ ${entries.map((lines, i) => `    edit "prof${i + 1}"\n${lines.map((l) => `      
         [['set admintimeout-override disable', 'set admintimeout 60', 'set admintimeout-override enable'], '60 minutes'],
         [['set admintimeout-override enable', 'set admintimeout 0'], '0, which FortiOS treats as never timing out'],
         [['set admintimeout-override enable', 'set admintimeout never'], '"never", which is not a number of minutes'],
+        [['set admintimeout-override enable', 'set admintimeout 10abc'], '"10abc", which is not a number of minutes'],
+        [['set admintimeout-override enable', 'set admintimeout "15"'], undefined],
       ])('the last direct setting wins: %j', (lines, failure) => {
         const failures = failuresIn(profiles(lines));
         expect(failures).toHaveLength(failure === undefined ? 0 : 1);
