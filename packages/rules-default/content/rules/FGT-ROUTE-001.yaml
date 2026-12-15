@@ -8,7 +8,7 @@ checks: |
 
   ### Which authentication applies
 
-  An area's type is the `authentication` setting of its `config area` entry; no entry or no setting means `none`, the FortiOS default. Area ids are dotted quads, and a plain number such as `0` is read as one. An interface takes the type of its own `config ospf-interface` entry (the entry whose `interface` names it), unless that type is `none`, the default; then it takes its area's type. Fortinet's troubleshooting article shows an interface without its own setting sending digest hellos once its area uses message-digest. Plain `show` prints neither the default nor an explicit `none`, so the rule reads both the same way. `md5` (FortiOS 7.0.0 and earlier) and `message-digest` (7.0.1 and later) pass, case ignored; `text` and any other value fail.
+  An area's type is the `authentication` setting of its `config area` entry; no entry or no setting means `none`, the FortiOS default. Area ids are dotted quads, and a plain number such as `0` is read as one. An interface takes the type of its own `config ospf-interface` entry (the entry whose `interface` names it), unless that type is `none`, the default; then it takes its area's type. Fortinet's troubleshooting article shows an interface without its own setting sending digest hellos once its area uses message-digest. Plain `show` prints neither the default nor an explicit `none`, so the rule reads both the same way. `md5` (FortiOS 7.0.0 and earlier) and `message-digest` (7.0.1 and later) count as digest authentication, case ignored, and `text` fails. Any other value is read as `none`: on an entry it takes the area's type, and on an area it fails.
 
   ### What is reported
 
@@ -60,7 +60,4 @@ sources:
     url: https://community.fortinet.com/fortigate-3/simple-ospf-configuration-with-2-fortigates-in-the-same-area-93573
   - title: "RFC 2328: OSPF Version 2"
     url: https://www.rfc-editor.org/rfc/rfc2328
-checked:
-  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
-  date: 2026-12-15
 topic: ospf-authentication
