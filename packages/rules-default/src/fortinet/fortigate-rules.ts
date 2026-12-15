@@ -11,6 +11,10 @@ import {
   lexLine,
   parseInteger,
   locOf,
+  maskToPrefix,
+  numToIp,
+  parseIp,
+  prefixToMask,
   toRuleResults,
 } from '@sentriflow/core';
 import {
@@ -2292,6 +2296,297 @@ export const PolicySslInspectionRequired: IRule = {
 };
 
 // ============================================================================
+// Authenticated time and routing sources
+// ============================================================================
+
+/**
+ * True when the last direct `set <key> <value...>` or `unset <key>` leaves a
+ * value. Secrets print as `ENC <cipher>`, so the value may span several words.
+ */
+const hasSecretSetting = (node: ConfigNode, key: string): boolean => {
+  const children = node.children ?? [];
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index];
+    if (!child) continue;
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, ...values] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && values.length === 0) return false;
+    if (operation === 'set') return values.some((value) => value.text.trim() !== '');
+  }
+  return false;
+};
+
+/**
+ * FGT-SYS-009: NTP servers should be authenticated
+ *
+ * Per-server `authentication` (default disable), `key` and `key-id` sit in
+ * each `config ntpserver` entry (CLI Reference 6.0-8.0; the 7.4.8 admin guide
+ * and the 7.6.0 reference add `key-type`). They serve custom servers only:
+ * with `type fortiguard` (the default) nothing is judged.
+ */
+export const NtpServerAuthentication: IRule = {
+  id: 'FGT-SYS-009',
+  selector: 'config system ntp',
+  vendor: 'fortinet-fortigate',
+  category: 'Time-Synchronization',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Under "config system ntp" > "config ntpserver", set "authentication enable", "key" and "key-id" (and "key-type" where the release offers it) on each server entry, matching the key configured on the NTP server.',
+    security: {
+      cwe: ['CWE-345'],
+    },
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (normaliseId(node) !== 'config system ntp') return [];
+    const id = 'FGT-SYS-009';
+    if (!isFeatureEnabled(readScalarDefault(node, 'ntpsync', 'system ntp'))) {
+      return fgtResult(id, node, true, 'NTP synchronization is not enabled (FGT-SYS-002 reports this), so server authentication is not judged.', 'info');
+    }
+    const type = readScalarDefault(node, 'type', 'system ntp') ?? 'fortiguard';
+    if (equalsIgnoreCase(type, 'fortiguard')) {
+      return fgtResult(id, node, true, 'NTP uses the FortiGuard servers; FortiOS offers per-server authentication settings only for custom servers under "config ntpserver".', 'info');
+    }
+
+    const serverSection = findConfigSection(node, 'ntpserver');
+    const entries = [...getEditEntries(node), ...(serverSection ? getEditEntries(serverSection) : [])];
+    const findings: RuleResult[] = [];
+    let servers = 0;
+    for (const entry of entries) {
+      const server = readScalarSetting(entry, 'server');
+      if (!server) continue;
+      servers++;
+      const label = `NTP server ${server} (entry ${getEditEntryName(entry)})`;
+      const authentication = readScalarSetting(entry, 'authentication');
+      if (!isFeatureEnabled(authentication)) {
+        const note = authentication === undefined ? ' (authentication is not set; the FortiOS default is disable)' : '';
+        findings.push(offenderResult(id, entry, `${label} is not authenticated${note}. Set "authentication enable" with a key and key-id that the server shares.`, 'warning'));
+      } else if (!hasSecretSetting(entry, 'key')) {
+        findings.push(offenderResult(id, entry, `${label} has authentication enabled but no key is set.`, 'warning'));
+      }
+    }
+
+    if (findings.length > 0) return findings;
+    if (servers === 0) {
+      return fgtResult(id, node, true, 'No custom NTP server is configured (FGT-SYS-002 reports this), so server authentication is not judged.', 'info');
+    }
+    return fgtResult(id, node, true, 'Every custom NTP server has authentication enabled with a key (key values are not checked).', 'info');
+  },
+};
+
+/** An IPv4 address and mask as unsigned 32-bit numbers. */
+interface Ipv4Prefix {
+  address: number;
+  mask: number;
+}
+
+/**
+ * The last direct `set <key> <a.b.c.d> <mask>` (or `<a.b.c.d>/<len>`, or a
+ * bare address as a host) of a node; an `unset <key>` clears it.
+ */
+const readIpv4Setting = (node: ConfigNode, key: string): Ipv4Prefix | undefined => {
+  const children = node.children ?? [];
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index];
+    if (!child) continue;
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, ...values] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && values.length === 0) return undefined;
+    if (operation !== 'set') continue;
+    const [first, second] = values.map((value) => value.text.trim());
+    if (!first || values.length > 2) return undefined;
+    const [host, length] = second === undefined ? first.split('/') : [first];
+    const address = parseIp(host ?? '');
+    if (address === null) return undefined;
+    if (second !== undefined) {
+      const mask = parseIp(second);
+      return mask === null ? undefined : { address, mask };
+    }
+    if (length === undefined) return { address, mask: 0xffffffff };
+    const bits = /^\d{1,2}$/.test(length) ? Number(length) : NaN;
+    return bits >= 0 && bits <= 32 ? { address, mask: prefixToMask(bits) } : undefined;
+  }
+  return undefined;
+};
+
+const prefixContains = (prefix: Ipv4Prefix, address: number): boolean =>
+  ((prefix.address ^ address) & prefix.mask) >>> 0 === 0;
+
+interface FgtInterface {
+  /** The name as written after `edit`. */
+  name: string;
+  /** The VDOM named by `set vdom`, when there is one. */
+  vdom: string | undefined;
+  /** Static IPv4 addresses: `set ip` and each `config secondaryip` entry. */
+  addresses: number[];
+}
+
+interface InterfaceTable {
+  /** Whether the configuration has a `config system interface` block. */
+  present: boolean;
+  /** Interfaces by lower-case name. */
+  byName: Map<string, FgtInterface>;
+}
+
+const interfacesFact = defineFact('fortinet-fortigate/interfaces', (doc): InterfaceTable => {
+  const byName = new Map<string, FgtInterface>();
+  let present = false;
+  const addressOf = (entry: ConfigNode): number[] => {
+    const own = readIpv4Setting(entry, 'ip');
+    return own && own.address !== 0 ? [own.address] : [];
+  };
+  const visit = (node: ConfigNode): void => {
+    if (normaliseId(node) === 'config system interface') {
+      present = true;
+      for (const entry of getEditEntries(node)) {
+        const secondary = findConfigSection(entry, 'secondaryip');
+        const addresses = [...addressOf(entry), ...(secondary ? getEditEntries(secondary).flatMap(addressOf) : [])];
+        const name = getEditEntryName(entry);
+        byName.set(name.toLowerCase(), { name, vdom: readScalarSetting(entry, 'vdom'), addresses });
+      }
+      return;
+    }
+    for (const child of node.children) visit(child);
+  };
+  for (const node of doc.roots) visit(node);
+  return { present, byName };
+});
+
+/** The VDOM a block belongs to: the `edit <name>` under `config vdom` that holds it, if any. */
+const vdomOf = (node: ConfigNode, context: Context | undefined): string | undefined => {
+  const path = documentOf(context)?.ancestors(node) ?? [];
+  for (let index = 0; index + 1 < path.length; index++) {
+    const block = path[index];
+    const entry = path[index + 1];
+    if (block && entry && normaliseId(block) === 'config vdom' && /^edit\s/i.test(entry.id.trim())) {
+      return getEditEntryName(entry);
+    }
+  }
+  return undefined;
+};
+
+/** OSPF area ids are dotted quads; a plain number is read as one. */
+const normaliseArea = (area: string): string =>
+  /^\d+$/.test(area) ? numToIp(Number(area) >>> 0) : area.trim().toLowerCase();
+
+/** OSPF authentication types that use a cryptographic digest (`md5` before 7.0.1, `message-digest` after). */
+const OSPF_DIGEST_AUTH: ReadonlySet<string> = new Set(['md5', 'message-digest']);
+
+/** Plain words for a non-digest OSPF authentication type. */
+const ospfWeakness = (type: string): string => (type === 'text' ? 'plain-text authentication' : 'no authentication');
+
+/**
+ * FGT-ROUTE-001: OSPF should use message-digest authentication
+ *
+ * OSPF runs on the interfaces whose addresses fall in a `config network`
+ * prefix, in that entry's area. An interface takes the authentication of its
+ * `config ospf-interface` entry, or its area's when the entry has none (the
+ * default) or there is no entry. Both settings default to none (CLI Reference
+ * 6.4-8.0). Passive interfaces send no hellos and are not judged.
+ */
+export const OspfAuthentication: IRule = {
+  id: 'FGT-ROUTE-001',
+  selector: 'config router ospf',
+  vendor: 'fortinet-fortigate',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation:
+      'Under "config router ospf", set "authentication message-digest" (FortiOS 7.0.0 and earlier: "md5") on each area or "config ospf-interface" entry, with keys in "config md5-keys" or a "keychain" that the neighbors share.',
+    security: {
+      cwe: ['CWE-306', 'CWE-319'],
+    },
+  },
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
+    if (normaliseId(node) !== 'config router ospf') return [];
+    const id = 'FGT-ROUTE-001';
+    const sectionEntries = (name: string): ConfigNode[] => {
+      const section = findConfigSection(node, name);
+      return section ? getEditEntries(section) : [];
+    };
+
+    const areaTypes = new Map<string, string>();
+    for (const area of sectionEntries('area')) {
+      areaTypes.set(normaliseArea(getEditEntryName(area)), (readScalarSetting(area, 'authentication') ?? 'none').toLowerCase());
+    }
+    const areaType = (area: string): string => areaTypes.get(area) ?? 'none';
+    const isDigest = (type: string): boolean => OSPF_DIGEST_AUTH.has(type);
+
+    const networks = sectionEntries('network').flatMap((entry) => {
+      const prefix = readIpv4Setting(entry, 'prefix');
+      if (!prefix || prefix.mask === 0) return [];
+      return [{ entry, prefix, area: normaliseArea(readScalarSetting(entry, 'area') ?? '0.0.0.0') }];
+    });
+    if (networks.length === 0) {
+      return fgtResult(id, node, true, 'OSPF is not in use: no "config network" entry names a prefix, so authentication is not judged.', 'info');
+    }
+
+    const passive = new Set(readListSetting(node, 'passive-interface') ?? []);
+    const table = documentOf(context)?.memo(interfacesFact);
+    const vdom = vdomOf(node, context);
+    const inVdom = (iface: FgtInterface): boolean => vdom === undefined || iface.vdom === undefined || iface.vdom === vdom;
+    const areasOf = (addresses: readonly number[]): string[] =>
+      [...new Set(networks.filter((n) => addresses.some((a) => prefixContains(n.prefix, a))).map((n) => n.area))];
+    const anyDigestArea = networks.some((n) => isDigest(areaType(n.area)));
+
+    const findings: RuleResult[] = [];
+    const withEntry = new Set<string>();
+    for (const entry of sectionEntries('ospf-interface')) {
+      const interfaceName = readScalarSetting(entry, 'interface');
+      if (!interfaceName) continue;
+      const ifName = interfaceName.toLowerCase();
+      withEntry.add(ifName);
+      const own = (readScalarSetting(entry, 'authentication') ?? 'none').toLowerCase();
+      if (isDigest(own) || passive.has(ifName)) continue;
+      const label = `OSPF interface "${getEditEntryName(entry)}" (${interfaceName})`;
+      if (own === 'text') {
+        findings.push(offenderResult(id, entry, `${label} uses plain-text authentication ("authentication text"), which sends the password in clear. Use message-digest authentication.`, 'warning'));
+        continue;
+      }
+      const ip = readIpv4Setting(entry, 'ip');
+      const iface = table?.byName.get(ifName);
+      const addresses = ip && ip.address !== 0 ? [ip.address] : iface && inVdom(iface) ? iface.addresses : [];
+      if (addresses.length > 0) {
+        const weak = areasOf(addresses).filter((area) => !isDigest(areaType(area)));
+        if (weak.length > 0) {
+          const areas = weak.map((area) => `area ${area} (${ospfWeakness(areaType(area))})`).join(', ');
+          findings.push(offenderResult(id, entry, `${label} sets no authentication of its own, so it takes the authentication of ${areas}. Use message-digest authentication on the entry or the area.`, 'warning'));
+        }
+      } else if (!anyDigestArea) {
+        findings.push(offenderResult(id, entry, `${label} sets no authentication of its own, and no area of this OSPF instance uses message-digest authentication (the interface's address is not in the configuration, so its area is not known).`, 'warning'));
+      }
+    }
+
+    for (const network of networks) {
+      const type = areaType(network.area);
+      if (isDigest(type)) continue;
+      const where = `OSPF network ${numToIp(network.prefix.address)}/${maskToPrefix(network.prefix.mask)} (entry ${getEditEntryName(network.entry)}) in area ${network.area}, which uses ${ospfWeakness(type)},`;
+      if (table?.present) {
+        const members = [...table.byName.entries()]
+          .filter(([name, iface]) => !withEntry.has(name) && !passive.has(name) && inVdom(iface) && iface.addresses.some((a) => prefixContains(network.prefix, a)))
+          .map(([, iface]) => iface.name);
+        if (members.length > 0) {
+          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry to set authentication.`, 'warning'));
+        }
+      } else if (withEntry.size === 0) {
+        findings.push(offenderResult(id, network.entry, `${where} and no "config ospf-interface" entry sets authentication.`, 'warning'));
+      }
+    }
+
+    if (findings.length > 0) return findings;
+    return fgtResult(id, node, true, 'Every OSPF interface found uses message-digest authentication, from its own entry or its area (keys are not checked).', 'info');
+  },
+};
+
+// ============================================================================
 // Export all FortiGate rules
 // ============================================================================
 
@@ -2337,4 +2632,6 @@ export const allFortinetRules: IRule[] = [
   SslVpnStrongSettings,
   NoWanManagementAccess,
   PolicySslInspectionRequired,
+  NtpServerAuthentication,
+  OspfAuthentication,
 ];

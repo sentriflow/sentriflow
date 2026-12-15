@@ -45,6 +45,8 @@ import {
   SslVpnStrongSettings,
   NoWanManagementAccess,
   PolicySslInspectionRequired,
+  NtpServerAuthentication,
+  OspfAuthentication,
 } from '../src/fortinet/fortigate-rules';
 
 const parseFortigate = (config: string) => {
@@ -1765,5 +1767,256 @@ end`;
     const results = runRule(HARecommended, `${global}config system ha-monitor\n    set monitor-vlan enable\nend\n`);
     expect(results).toHaveLength(1);
     expect(results[0]?.nodeId).toBe('config system global');
+  });
+});
+
+describe('FGT-SYS-009: NTP server authentication', () => {
+  const ntp = (settings: string, servers: string) => `config system ntp
+    set ntpsync enable
+${settings}    config ntpserver
+${servers}    end
+end
+`;
+  const server = (id: number, address: string, extra = '') => `        edit ${id}
+            set server "${address}"${extra}
+        next
+`;
+  const keyed = '\n            set authentication enable\n            set key ENC placeholder-not-a-key\n            set key-id 1';
+
+  test('judges nothing while synchronization is off (the default) or the block is absent', () => {
+    const off = `config system ntp\n    set type custom\n${'    config ntpserver\n'}${server(1, '192.0.2.123')}    end\nend\n`;
+    expect(runRule(NtpServerAuthentication, off)).toMatchObject([{ passed: true, nodeId: 'config system ntp' }]);
+    expect(runRule(NtpServerAuthentication, `config system global\n    set hostname "fw"\nend\n`)).toEqual([]);
+  });
+
+  test('passes FortiGuard NTP (the default type) without judging servers', () => {
+    const results = runRule(NtpServerAuthentication, ntp('', server(1, '192.0.2.123')));
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ passed: true, nodeId: 'config system ntp' });
+    expect(results[0]?.message).toContain('FortiGuard');
+  });
+
+  test('reports each custom server without authentication at its entry', () => {
+    const config = ntp('    set type custom\n', `${server(1, '192.0.2.123')}${server(2, '198.51.100.7', keyed)}${server(3, '203.0.113.9', '\n            set authentication disable')}`);
+    const failures = failuresOf(NtpServerAuthentication, config);
+    expect(failures).toHaveLength(2);
+    expect(failures.map((f) => [f.nodeId, f.level, f.loc?.startLine])).toEqual([
+      ['edit 1', 'warning', 4],
+      ['edit 3', 'warning', 13],
+    ]);
+    expect(failures[0]?.message).toContain('the FortiOS default is disable');
+    expect(failures[1]?.message).not.toContain('default');
+    expect(failures.every((f) => !f.message.includes('placeholder-not-a-key'))).toBe(true);
+  });
+
+  test('passes custom servers that authenticate with a key', () => {
+    const results = runRule(NtpServerAuthentication, ntp('    set type custom\n', `${server(1, '192.0.2.123', keyed)}${server(2, 'ntp.example.test', keyed)}`));
+    expect(results).toMatchObject([{ passed: true, nodeId: 'config system ntp' }]);
+  });
+
+  test('reports authentication enabled without a key', () => {
+    const failures = failuresOf(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key-id 1')));
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('no key');
+  });
+
+  test.each([
+    ['set authentication enable\n            unset authentication\n            set key ENC placeholder', 'not authenticated'],
+    ['set authentication enable\n            set key ENC placeholder\n            unset key', 'no key'],
+    ['set authentication disable\n            set authentication enable\n            set key ENC placeholder', undefined],
+  ])('applies the last direct setting of %s', (lines, message) => {
+    const failures = failuresOf(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', `\n            ${lines}`)));
+    if (message === undefined) expect(failures).toEqual([]);
+    else expect(failures[0]?.message).toContain(message);
+  });
+
+  test('reads values case-insensitively and quoted', () => {
+    const config = ntp('    set type CUSTOM\n', server(1, '192.0.2.123', '\n            set authentication "ENABLE"\n            set key ENC placeholder'));
+    expect(failuresOf(NtpServerAuthentication, config)).toEqual([]);
+    const disabled = ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication DISABLE'));
+    expect(failuresOf(NtpServerAuthentication, disabled)).toHaveLength(1);
+  });
+
+  test('skips entries without a server and passes when no custom server is left', () => {
+    const results = runRule(NtpServerAuthentication, ntp('    set type custom\n', '        edit 1\n        next\n'));
+    expect(results).toMatchObject([{ passed: true }]);
+    expect(results[0]?.message).toContain('No custom NTP server');
+  });
+
+  test('finds config system ntp under config global (VDOM layout)', () => {
+    const config = `config global\n${ntp('    set type custom\n', server(1, '192.0.2.123'))}end\nconfig vdom\nedit root\nnext\nend\n`;
+    const failures = failuresOf(NtpServerAuthentication, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.nodeId).toBe('edit 1');
+  });
+});
+
+describe('FGT-ROUTE-001: OSPF authentication', () => {
+  const interfaces = `config system interface
+    edit "port1"
+        set vdom "root"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port2"
+        set vdom "root"
+        set ip 10.11.102.1/24
+    next
+    edit "port3"
+        set vdom "root"
+        set ip 192.168.102.1 255.255.255.0
+    next
+end
+`;
+  const ospf = (area: string, ospfInterfaces: string, extra = '') => `config router ospf
+    set router-id 10.11.101.1${extra}
+    config area
+        edit 0.0.0.0${area}
+        next
+    end
+    config ospf-interface
+${ospfInterfaces}    end
+    config network
+        edit 1
+            set prefix 10.11.0.0 255.255.0.0
+        next
+        edit 2
+            set prefix 192.168.102.0 255.255.255.0
+        next
+    end
+end
+`;
+  const entry = (name: string, iface: string, extra = '') => `        edit "${name}"
+            set interface "${iface}"${extra}
+        next
+`;
+  const digest = '\n            set authentication message-digest\n            set keychain "ospf-keys"';
+  const allDigest = `${entry('p1', 'port1', digest)}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`;
+
+  test.each([
+    ['only a router id', 'config router ospf\n    set router-id 10.11.101.1\nend\n'],
+    ['areas and interfaces but no network', 'config router ospf\n    config area\n        edit 0.0.0.0\n        next\n    end\n    config ospf-interface\n        edit "p1"\n            set interface "port1"\n        next\n    end\nend\n'],
+    ['a network without a prefix (the default 0.0.0.0 0.0.0.0)', 'config router ospf\n    config network\n        edit 1\n            set area 0.0.0.0\n        next\n    end\nend\n'],
+  ])('does not judge OSPF that is not in use: %s', (_name, config) => {
+    const results = runRule(OspfAuthentication, `${interfaces}${config}`);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ passed: true, nodeId: 'config router ospf' });
+    expect(results[0]?.message).toContain('not in use');
+  });
+
+  test('ignores config router ospf6', () => {
+    expect(runRule(OspfAuthentication, 'config router ospf6\n    set router-id 10.11.101.1\nend\n')).toEqual([]);
+  });
+
+  test('defaults: no area or interface setting means no authentication on every OSPF interface', () => {
+    const failures = failuresOf(OspfAuthentication, `${interfaces}${ospf('', entry('p1', 'port1'))}`);
+    expect(failures.map((f) => [f.nodeId, f.level])).toEqual([
+      ['edit "p1"', 'warning'],
+      ['edit 1', 'warning'],
+      ['edit 2', 'warning'],
+    ]);
+    expect(failures[0]?.message).toContain('area 0.0.0.0 (no authentication)');
+    expect(failures[1]?.message).toContain('port2');
+    expect(failures[2]?.message).toContain('port3');
+  });
+
+  test('passes when the area uses message-digest (7.0.1 and later) or md5 (earlier releases)', () => {
+    for (const type of ['message-digest', 'md5', 'MESSAGE-DIGEST']) {
+      const results = runRule(OspfAuthentication, `${interfaces}${ospf(`\n            set authentication ${type}`, entry('p1', 'port1'))}`);
+      expect(results).toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
+    }
+  });
+
+  test('passes when every OSPF interface sets message-digest itself, whatever the area', () => {
+    expect(failuresOf(OspfAuthentication, `${interfaces}${ospf('', allDigest)}`)).toEqual([]);
+  });
+
+  test('reports plain-text authentication on an interface entry, over a digest area', () => {
+    const config = `${interfaces}${ospf('\n            set authentication message-digest', entry('p1', 'port1', '\n            set authentication text\n            set authentication-key ENC placeholder'))}`;
+    const failures = failuresOf(OspfAuthentication, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.nodeId).toBe('edit "p1"');
+    expect(failures[0]?.message).toContain('plain-text');
+    expect(failures[0]?.message).not.toContain('placeholder');
+  });
+
+  test('reports a plain-text area for interfaces that do not set their own', () => {
+    const failures = failuresOf(OspfAuthentication, `${interfaces}${ospf('\n            set authentication text', `${entry('p1', 'port1')}${entry('p2', 'port2', digest)}`)}`);
+    expect(failures.map((f) => f.nodeId)).toEqual(['edit "p1"', 'edit 2']);
+    expect(failures[0]?.message).toContain('area 0.0.0.0 (plain-text authentication)');
+  });
+
+  test('an unset interface authentication falls back to the area', () => {
+    const unset = entry('p1', 'port1', '\n            set authentication message-digest\n            unset authentication');
+    const failures = failuresOf(OspfAuthentication, `${interfaces}${ospf('', `${unset}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`)}`);
+    expect(failures.map((f) => f.nodeId)).toEqual(['edit "p1"']);
+  });
+
+  test('passive interfaces are not judged', () => {
+    const config = `${interfaces}${ospf('', `${entry('p1', 'port1', digest)}${entry('p2', 'port2', digest)}`, '\n    set passive-interface "port3"')}`;
+    expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+  });
+
+  test('an interface outside every OSPF network is not judged', () => {
+    const outside = interfaces.replace('end\n', '    edit "port9"\n        set vdom "root"\n        set ip 172.16.9.1 255.255.255.0\n    next\nend\n');
+    const config = `${outside}${ospf('', `${allDigest}${entry('p9', 'port9')}`)}`;
+    expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+  });
+
+  test('area ids compare as numbers and the entry address is read from set ip', () => {
+    const config = `${interfaces}${ospf('', allDigest)}`
+      .replace('edit 0.0.0.0', 'edit 0.0.0.0\n        next\n        edit 1\n            set authentication message-digest')
+      .replace('set prefix 192.168.102.0 255.255.255.0', 'set prefix 192.168.102.0 255.255.255.0\n            set area 0.0.0.1')
+      .replace(entry('p3', 'port3', digest), entry('p3', 'port3', '\n            set ip 192.168.102.1'));
+    expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+  });
+
+  test('a fragment without config system interface is judged from the OSPF block alone', () => {
+    expect(failuresOf(OspfAuthentication, ospf('', '')).map((f) => f.nodeId)).toEqual(['edit 1', 'edit 2']);
+    expect(failuresOf(OspfAuthentication, ospf('', entry('p1', 'port1', digest)))).toEqual([]);
+    const unknown = failuresOf(OspfAuthentication, ospf('', entry('p1', 'port1')));
+    expect(unknown.map((f) => f.nodeId)).toEqual(['edit "p1"']);
+    expect(unknown[0]?.message).toContain('its area is not known');
+  });
+
+  test('VDOM layout: only interfaces of the OSPF VDOM are judged', () => {
+    const config = `config global
+config system interface
+    edit "port1"
+        set vdom "root"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port5"
+        set vdom "vd2"
+        set ip 10.11.101.5 255.255.255.0
+    next
+end
+end
+config vdom
+edit root
+${ospf('', '')}next
+end
+`;
+    const failures = failuresOf(OspfAuthentication, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.nodeId).toBe('edit 1');
+    expect(failures[0]?.message).toContain('port1');
+    expect(failures[0]?.message).not.toContain('port5');
+  });
+
+  test('secondary addresses place an interface in a network', () => {
+    const secondary = `config system interface
+    edit "port4"
+        set ip 172.16.4.1 255.255.255.0
+        config secondaryip
+            edit 1
+                set ip 10.11.104.1 255.255.255.0
+            next
+        end
+    next
+end
+`;
+    const failures = failuresOf(OspfAuthentication, `${secondary}${ospf('', '')}`);
+    expect(failures.map((f) => f.nodeId)).toEqual(['edit 1']);
+    expect(failures[0]?.message).toContain('port4');
   });
 });

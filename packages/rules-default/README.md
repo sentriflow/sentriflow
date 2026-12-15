@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->600<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->602<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -411,6 +411,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-VPN-006` | fortinet-fortigate | error | VPN | - |
 | `FGT-NET-003` | fortinet-fortigate | error | Service-Hardening | - |
 | `FGT-POL-006` | fortinet-fortigate | warning | Security-Profiles | - |
+| `FGT-SYS-009` | fortinet-fortigate | warning | Time-Synchronization | - |
+| `FGT-ROUTE-001` | fortinet-fortigate | warning | Routing | - |
 | `EXOS-SYS-001` | extreme-exos | warning | Documentation | - |
 | `EXOS-SYS-002` | extreme-exos | warning | Time-Synchronization | - |
 | `EXOS-SYS-003` | extreme-exos | warning | Time-Synchronization | - |

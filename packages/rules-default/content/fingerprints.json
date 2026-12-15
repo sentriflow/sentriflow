@@ -971,6 +971,10 @@
     "source": "12ef37d0b6eaa05966fefdd65dbd5badc90edceeb696efaa6bfac8371c081cb6",
     "behaviour": "4d06980c7575d71aa4dc3a2aca3b5a53ddd4e08da659f9b12ccc82f61690d920"
   },
+  "FGT-ROUTE-001": {
+    "source": "a028d9b47e084fe3f21ded5d1a5813d88720b25beff11cff884c5677d72c099e",
+    "behaviour": "9ea15fdc269a27ba4816df72ca9851cd4cd166b038c0b2df58028d4f6c6f365a"
+  },
   "FGT-SDW-002": {
     "source": "8980af15774cb31e45c3e1047b27462961a887ebc5abfec4376158cd0f209cd3",
     "behaviour": "95cbddc4eae5973fb2b3a7516e6214529babf87c922f1f451a8b296e9263a8d3"
@@ -1002,6 +1006,10 @@
   "FGT-SYS-006": {
     "source": "bd93c61c421222000c5c362d9d8a5b5063c80ae691d91cfdb5c86535b11c563a",
     "behaviour": "5d988536c7b4861126eb932fa9f343aa0d1ca93b4ee229717a53564f274a6855"
+  },
+  "FGT-SYS-009": {
+    "source": "db472c4d797106cf557fc4261874e89000108f38d1f9e4237b5928c83100f8b7",
+    "behaviour": "2301c6efff4868a57d4ca4ff6d9429d42b781d9c9d62527ae1ebdc7ef045bb53"
   },
   "FGT-VPN-001": {
     "source": "e5b4e59470a08e5b674e7ac4c2d8ff621a461452e8e14d5902ef5bc660b4a0bb",
