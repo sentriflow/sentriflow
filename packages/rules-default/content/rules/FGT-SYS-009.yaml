@@ -34,4 +34,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc5905
   - title: "NTP reference implementation documentation (4.2.8 series): Authentication Support"
     url: https://www.ntp.org/documentation/4.2.8-series/authentic/
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  date: 2026-12-15
 topic: ntp-authentication
