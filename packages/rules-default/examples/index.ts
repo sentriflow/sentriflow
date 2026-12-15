@@ -3400,7 +3400,8 @@ end
     'FGT-ROUTE-001': {
         vendor: 'fortinet',
         // area and interface authentication default to none; port2 has no
-        // ospf-interface entry, so it takes the area's setting
+        // ospf-interface entry, so it takes the area's setting. Network 2
+        // (prefix 0.0.0.0 0.0.0.0) enables OSPF on every interface.
         fail: `config system interface
     edit "port1"
         set ip 10.11.101.1 255.255.255.0
@@ -3427,7 +3428,7 @@ config router ospf
             set prefix 10.11.101.0 255.255.255.0
         next
         edit 2
-            set prefix 10.11.102.0 255.255.255.0
+            set prefix 0.0.0.0 0.0.0.0
         next
     end
 end

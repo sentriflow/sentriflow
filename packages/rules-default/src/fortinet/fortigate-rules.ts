@@ -3157,8 +3157,9 @@ interface Ipv4Prefix {
 }
 
 /**
- * The last direct `set <key> <a.b.c.d> <mask>` (or `<a.b.c.d>/<len>`, or a
- * bare address as a host) of a node; an `unset <key>` clears it.
+ * The last direct `set <key> <a.b.c.d> <mask>` (or `<a.b.c.d>/<len>`,
+ * `<a.b.c.d>/<mask>`, or a bare address as a host) of a node; an
+ * `unset <key>` clears it.
  */
 const readIpv4Setting = (node: ConfigNode, key: string): Ipv4Prefix | undefined => {
   const children = node.children ?? [];
@@ -3181,6 +3182,10 @@ const readIpv4Setting = (node: ConfigNode, key: string): Ipv4Prefix | undefined 
       return mask === null ? undefined : { address, mask };
     }
     if (length === undefined) return { address, mask: 0xffffffff };
+    if (length.includes('.')) {
+      const mask = parseIp(length);
+      return mask === null ? undefined : { address, mask };
+    }
     const bits = /^\d{1,2}$/.test(length) ? Number(length) : NaN;
     return bits >= 0 && bits <= 32 ? { address, mask: prefixToMask(bits) } : undefined;
   }
@@ -3253,11 +3258,16 @@ const OSPF_DIGEST_AUTH: ReadonlySet<string> = new Set(['md5', 'message-digest'])
 /** Plain words for a non-digest OSPF authentication type. */
 const ospfWeakness = (type: string): string => (type === 'text' ? 'plain-text authentication' : 'no authentication');
 
+/** The FortiOS default `prefix` of a `config network` entry, 0.0.0.0 0.0.0.0 (CLI Reference 6.4-8.0). */
+const DEFAULT_OSPF_NETWORK: Ipv4Prefix = { address: 0, mask: 0 };
+
 /**
  * FGT-ROUTE-001: OSPF should use message-digest authentication
  *
  * OSPF runs on the interfaces whose addresses fall in a `config network`
- * prefix, in that entry's area. An interface takes the authentication of its
+ * prefix, in that entry's area. A prefix with mask 0.0.0.0, including the
+ * default prefix of an entry without one, holds every address: Fortinet's
+ * technical tips use it to enable OSPF on all interfaces. An interface takes the authentication of its
  * `config ospf-interface` entry, or its area's when the entry has none (the
  * default) or there is no entry. Both settings default to none (CLI Reference
  * 6.4-8.0). Passive interfaces send no hellos and are not judged.
@@ -3271,7 +3281,7 @@ export const OspfAuthentication: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'OSPF interfaces should authenticate their neighbors with message-digest keys.',
+    description: 'OSPF interfaces should use message-digest authentication.',
     remediation:
       'Under "config router ospf", set "authentication message-digest" (FortiOS 7.0.0 and earlier: "md5") on each area or "config ospf-interface" entry, with keys in "config md5-keys" or a "keychain" that the neighbors share.',
     security: {
@@ -3294,12 +3304,14 @@ export const OspfAuthentication: IRule = {
     const isDigest = (type: string): boolean => OSPF_DIGEST_AUTH.has(type);
 
     const networks = sectionEntries('network').flatMap((entry) => {
-      const prefix = readIpv4Setting(entry, 'prefix');
-      if (!prefix || prefix.mask === 0) return [];
-      return [{ entry, prefix, area: normaliseArea(readScalarSetting(entry, 'area') ?? '0.0.0.0') }];
+      // No prefix line, or a last `unset prefix`: the default 0.0.0.0 0.0.0.0.
+      const defaulted = readSettingWords(entry, 'prefix') === undefined;
+      const prefix = defaulted ? DEFAULT_OSPF_NETWORK : readIpv4Setting(entry, 'prefix');
+      if (!prefix) return [];
+      return [{ entry, prefix, defaulted, area: normaliseArea(readScalarSetting(entry, 'area') ?? '0.0.0.0') }];
     });
     if (networks.length === 0) {
-      return fgtResult(id, node, true, 'OSPF is not in use: no "config network" entry names a prefix, so authentication is not judged.', 'info');
+      return fgtResult(id, node, true, 'OSPF is not in use: no "config network" entry enables it on any interface, so authentication is not judged.', 'info');
     }
 
     const passive = new Set(readListSetting(node, 'passive-interface') ?? []);
@@ -3341,7 +3353,8 @@ export const OspfAuthentication: IRule = {
     for (const network of networks) {
       const type = areaType(network.area);
       if (isDigest(type)) continue;
-      const where = `OSPF network ${numToIp(network.prefix.address)}/${maskToPrefix(network.prefix.mask)} (entry ${getEditEntryName(network.entry)}) in area ${network.area}, which uses ${ospfWeakness(type)},`;
+      const scope = network.prefix.mask !== 0 ? '' : `, all interfaces${network.defaulted ? '; prefix not set, FortiOS default 0.0.0.0 0.0.0.0' : ''}`;
+      const where = `OSPF network ${numToIp(network.prefix.address)}/${maskToPrefix(network.prefix.mask)} (entry ${getEditEntryName(network.entry)}${scope}) in area ${network.area}, which uses ${ospfWeakness(type)},`;
       if (table?.present) {
         const members = [...table.byName.entries()]
           .filter(([name, iface]) => !withEntry.has(name) && !passive.has(name) && inVdom(iface) && iface.addresses.some((a) => prefixContains(network.prefix, a)))

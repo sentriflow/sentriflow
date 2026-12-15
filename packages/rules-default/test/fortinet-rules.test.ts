@@ -2735,7 +2735,7 @@ end
   test.each([
     ['only a router id', 'config router ospf\n    set router-id 10.11.101.1\nend\n'],
     ['areas and interfaces but no network', 'config router ospf\n    config area\n        edit 0.0.0.0\n        next\n    end\n    config ospf-interface\n        edit "p1"\n            set interface "port1"\n        next\n    end\nend\n'],
-    ['a network without a prefix (the default 0.0.0.0 0.0.0.0)', 'config router ospf\n    config network\n        edit 1\n            set area 0.0.0.0\n        next\n    end\nend\n'],
+    ['an empty network block', 'config router ospf\n    config network\n    end\nend\n'],
   ])('does not judge OSPF that is not in use: %s', (_name, config) => {
     const results = runRule(OspfAuthentication, `${interfaces}${config}`);
     expect(results).toHaveLength(1);
@@ -2858,5 +2858,96 @@ end
     const failures = failuresOf(OspfAuthentication, `${secondary}${ospf('', '')}`);
     expect(failures.map((f) => f.nodeId)).toEqual(['edit 1']);
     expect(failures[0]?.message).toContain('port4');
+  });
+
+  describe('a network that covers every interface (mask 0.0.0.0, or no prefix)', () => {
+    const anyNetwork = (prefixLine: string, area = '', ospfInterfaces = '', extra = '') => `config router ospf
+    set router-id 10.11.101.1${extra}
+    config area
+        edit 0.0.0.0${area}
+        next
+    end
+    config ospf-interface
+${ospfInterfaces}    end
+    config network
+        edit 1${prefixLine}
+        next
+    end
+end
+`;
+    const withLoopback = interfaces.replace('end\n', '    edit "lo0"\n        set vdom "root"\n        set ip 10.255.0.1 255.255.255.255\n        set type loopback\n    next\n    edit "port7"\n        set vdom "root"\n        set mode dhcp\n    next\nend\n');
+
+    test.each([
+      ['set prefix 0.0.0.0 0.0.0.0', '\n            set prefix 0.0.0.0 0.0.0.0'],
+      ['set prefix 0.0.0.0/0', '\n            set prefix 0.0.0.0/0'],
+      ['set prefix 0.0.0.0/0.0.0.0', '\n            set prefix 0.0.0.0/0.0.0.0'],
+      ['set prefix "0.0.0.0" "0.0.0.0"', '\n            set prefix "0.0.0.0" "0.0.0.0"'],
+      ['no prefix line', ''],
+      ['a prefix that is unset', '\n            set prefix 10.11.0.0 255.255.0.0\n            unset prefix'],
+    ])('%s covers every addressed interface, loopbacks included', (_name, prefixLine) => {
+      const failures = failuresOf(OspfAuthentication, `${withLoopback}${anyNetwork(prefixLine)}`);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatchObject({ nodeId: 'edit 1', level: 'warning' });
+      expect(failures[0]?.message).toContain('OSPF network 0.0.0.0/0 (entry 1, all interfaces');
+      expect(failures[0]?.message).toContain('interface(s) port1, port2, port3, lo0,');
+      expect(failures[0]?.message).not.toContain('port7');
+      if (prefixLine === '' || prefixLine.includes('unset')) expect(failures[0]?.message).toContain('prefix not set, FortiOS default 0.0.0.0 0.0.0.0');
+    });
+
+    test('passes when the area uses message-digest, or every interface sets it', () => {
+      expect(runRule(OspfAuthentication, `${interfaces}${anyNetwork('', '\n            set authentication message-digest')}`))
+        .toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
+      expect(failuresOf(OspfAuthentication, `${interfaces}${anyNetwork('\n            set prefix 0.0.0.0 0.0.0.0', '', allDigest)}`)).toEqual([]);
+    });
+
+    test('an interface entry without its own type takes the area of the all-interfaces network', () => {
+      const failures = failuresOf(OspfAuthentication, `${interfaces}${anyNetwork('\n            set prefix 0.0.0.0/0', '\n            set authentication text', `${entry('p1', 'port1')}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`)}`);
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit "p1"']);
+      expect(failures[0]?.message).toContain('area 0.0.0.0 (plain-text authentication)');
+    });
+
+    test('passive interfaces are skipped', () => {
+      const config = `${interfaces}${anyNetwork('', '', `${entry('p1', 'port1', digest)}`, '\n    set passive-interface "port2" "port3"')}`;
+      expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+    });
+
+    test('VDOM layout: only interfaces of the OSPF VDOM are covered', () => {
+      const config = `config global
+config system interface
+    edit "port1"
+        set vdom "root"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port5"
+        set vdom "vd2"
+        set ip 172.16.5.1 255.255.255.0
+    next
+end
+end
+config vdom
+edit root
+${anyNetwork('\n            set prefix 0.0.0.0 0.0.0.0')}next
+end
+`;
+      const failures = failuresOf(OspfAuthentication, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('port1');
+      expect(failures[0]?.message).not.toContain('port5');
+    });
+
+    test('a secondary address alone places an interface in the network', () => {
+      const secondary = `config system interface
+    edit "port4"
+        config secondaryip
+            edit 1
+                set ip 10.11.104.1 255.255.255.0
+            next
+        end
+    next
+end
+`;
+      const failures = failuresOf(OspfAuthentication, `${secondary}${anyNetwork('')}`);
+      expect(failures[0]?.message).toContain('port4');
+    });
   });
 });
