@@ -907,6 +907,92 @@ end`);
       expect(results[0]?.passed).toBe(passed);
       if (!passed) expect(results[0]?.message).toContain('("allowaccess")');
     });
+
+    describe('admin-https-redirect in config system global', () => {
+      // The CLI and the VS Code extension give the engine the file's text; parse alone does not.
+      const scanned = (config: string) =>
+        new RuleEngine()
+          .run(ConfigDocument.from({ roots: parseFortigate(config), text: config, vendor: FortinetFortiGateSchema }), [NoHttpManagement])
+          .filter((r) => r.ruleId === NoHttpManagement.id);
+      const header = (release: string) => `#config-version=FGT60F-${release}-FW-build1234-240101:opmode=0:vdom=0:user=admin\n`;
+      const globalBlock = (lines: string[]) => `config system global\n${lines.map((l) => `    ${l}\n`).join('')}end\n`;
+      const ifaces = `config system interface
+    edit "port1"
+        set ip 192.0.2.1 255.255.255.0
+        set allowaccess ping https ssh http
+        config secondaryip
+            edit 1
+                set ip 198.51.100.1 255.255.255.0
+                set allowaccess http
+            next
+        end
+    next
+    edit "port2"
+        set ip 203.0.113.1 255.255.255.0
+        set allowaccess ping https
+    next
+end
+`;
+
+      test.each([
+        ['enable', ['set admin-https-redirect enable'], '(admin-https-redirect enable)'],
+        ['ENABLE after disable', ['set admin-https-redirect disable', 'set admin-https-redirect ENABLE'], '(admin-https-redirect ENABLE)'],
+      ])('an explicit redirect (%s) turns the finding into info', (_case, lines, reason) => {
+        const results = runRule(NoHttpManagement, `${globalBlock(lines)}${ifaces}`);
+        expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'edit "port1"' }]);
+        expect(results[0]?.message).toContain(`allows HTTP access ("allowaccess", "secondaryip allowaccess"), but HTTP administration only redirects to HTTPS ${reason}`);
+      });
+
+      test.each([
+        ['disabled', ['set admin-https-redirect disable'], 'admin-https-redirect is disable, so HTTP administration is not redirected to HTTPS'],
+        ['unset, release unknown', ['set admin-https-redirect enable', 'unset admin-https-redirect'], 'the configuration does not show its FortiOS release'],
+        ['absent, release unknown', ['set hostname "fw"'], 'the default is enable from 6.4 but disable in the 6.0 reference'],
+      ])('keeps the warning when the redirect is %s', (_case, lines, reason) => {
+        const results = runRule(NoHttpManagement, `${globalBlock(lines)}${ifaces}`);
+        expect(results).toMatchObject([{ passed: false, level: 'warning', nodeId: 'edit "port1"' }]);
+        expect(results[0]?.message).toContain(reason);
+      });
+
+      test('a fragment without config system global keeps the warning', () => {
+        const results = runRule(NoHttpManagement, ifaces);
+        expect(results).toMatchObject([{ level: 'warning' }]);
+        expect(results[0]?.message).toContain('admin-https-redirect is not known because config system global is not in the configuration');
+      });
+
+      test.each([['6.4.4'], ['7.4.7'], ['8.0.0']])('an absent setting is the default enable on FortiOS %s: info', (release) => {
+        const results = scanned(`${header(release)}${globalBlock(['set hostname "fw"'])}${ifaces}`);
+        expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'edit "port1"' }]);
+        expect(results[0]?.message).toContain(`(admin-https-redirect is not set; the FortiOS ${release} default is enable)`);
+      });
+
+      test('an absent setting before FortiOS 6.4 keeps the warning', () => {
+        const head = '#config-version=FortiGate-VM64 v6.2.3,build1066,191218 (GA):opmode=1:vdom=0:user=demo\n';
+        const results = scanned(`${head}${globalBlock(['set hostname "fw"'])}${ifaces}`);
+        expect(results).toMatchObject([{ level: 'warning' }]);
+        expect(results[0]?.message).toContain('on FortiOS 6.2.3 its default is not shown to be enable');
+      });
+
+      test('an explicit disable wins over the release default', () => {
+        const results = scanned(`${header('7.4.7')}${globalBlock(['set admin-https-redirect disable'])}${ifaces}`);
+        expect(results).toMatchObject([{ level: 'warning' }]);
+      });
+
+      test('reads config system global under config global (VDOM layout)', () => {
+        const vdomLayout = `config global\n${globalBlock(['set admin-https-redirect enable'])}${ifaces}end\nconfig vdom\nedit root\nnext\nend\n`;
+        expect(runRule(NoHttpManagement, vdomLayout)).toMatchObject([{ level: 'info', nodeId: 'edit "port1"' }]);
+      });
+
+      test('an IPv6 list with HTTP is judged the same way', () => {
+        const results = runRule(NoHttpManagement, `${globalBlock(['set admin-https-redirect enable'])}${ipv6Config(['set ip6-allowaccess http'])}`);
+        expect(results).toMatchObject([{ level: 'info', nodeId: 'edit "example-mgmt"' }]);
+        expect(results[0]?.message).toContain('("ip6-allowaccess")');
+      });
+
+      test('interfaces without HTTP still pass', () => {
+        const config = `${globalBlock(['set admin-https-redirect enable'])}config system interface\n    edit "port2"\n        set allowaccess https\n    next\nend\n`;
+        expect(runRule(NoHttpManagement, config)).toMatchObject([{ passed: true, nodeId: 'config system interface' }]);
+      });
+    });
   });
 
   describe('FGT-IF-003: Interface Description Required', () => {

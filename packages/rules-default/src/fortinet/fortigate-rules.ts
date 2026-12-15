@@ -990,7 +990,45 @@ const httpAccessSettings = (iface: ConfigNode): string[] => {
 };
 
 /**
+ * Whether HTTP administration only redirects to HTTPS: `admin-https-redirect`
+ * in `config system global`, found at any depth (also under `config global`
+ * in a VDOM export), last direct set or unset. Its default is enable in the
+ * 6.4.16 to 8.0.0 CLI references and disable in the 6.0 reference, and the
+ * 6.2 references give none, so an unset value counts as enable only when the
+ * header shows FortiOS 6.4 or later (releaseOf). `reason` completes the message.
+ */
+const httpRedirect = (context: Context | undefined): { on: boolean; reason: string } => {
+  const global = blockIndexOf(context)?.anchor;
+  if (!global) {
+    return { on: false, reason: 'admin-https-redirect is not known because config system global is not in the configuration' };
+  }
+  const value = readScalarSetting(global, 'admin-https-redirect');
+  if (value !== undefined) {
+    return isFeatureEnabled(value)
+      ? { on: true, reason: `admin-https-redirect ${value}` }
+      : { on: false, reason: `admin-https-redirect is ${value}, so HTTP administration is not redirected to HTTPS` };
+  }
+  const release = releaseOf(context);
+  if (release === undefined) {
+    return {
+      on: false,
+      reason: 'admin-https-redirect is not set and the configuration does not show its FortiOS release: the default is enable from 6.4 but disable in the 6.0 reference',
+    };
+  }
+  if (release.major > 6 || (release.major === 6 && release.minor >= 4)) {
+    return { on: true, reason: `admin-https-redirect is not set; the ${releaseName(release)} default is enable` };
+  }
+  return {
+    on: false,
+    reason: `admin-https-redirect is not set, and on ${releaseName(release)} its default is not shown to be enable (enable from 6.4; the 6.0 reference gives disable)`,
+  };
+};
+
+/**
  * FGT-IF-002: HTTP management should be avoided (use HTTPS)
+ *
+ * One finding per interface that allows HTTP (httpAccessSettings): info when
+ * HTTP administration only redirects to HTTPS (httpRedirect), else a warning.
  */
 export const NoHttpManagement: IRule = {
   id: 'FGT-IF-002',
@@ -1006,16 +1044,21 @@ export const NoHttpManagement: IRule = {
       cwe: ['CWE-319'],
     },
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
     const interfaces = getEditEntries(node);
     const findings: RuleResult[] = [];
+    let redirect: { on: boolean; reason: string } | undefined;
 
     for (const iface of interfaces) {
       const settings = httpAccessSettings(iface);
-      if (settings.length > 0) {
-        const ifName = getEditEntryName(iface);
-        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access ("${settings.join('", "')}"). Use HTTPS instead for secure management.`, 'warning'));
-      }
+      if (settings.length === 0) continue;
+      redirect ??= httpRedirect(context);
+      const access = `Interface "${getEditEntryName(iface)}" allows HTTP access ("${settings.join('", "')}")`;
+      findings.push(
+        redirect.on
+          ? offenderResult('FGT-IF-002', iface, `${access}, but HTTP administration only redirects to HTTPS (${redirect.reason}). Remove "http" unless the redirect is wanted.`, 'info')
+          : offenderResult('FGT-IF-002', iface, `${access}; ${redirect.reason}. Use HTTPS instead for secure management.`, 'warning')
+      );
     }
 
     if (findings.length > 0) return findings;
