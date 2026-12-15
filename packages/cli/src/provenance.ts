@@ -17,15 +17,16 @@ export interface ScanProvenance extends ScanPolicy {
   ruleSelection: { count: number; sha256: string };
 }
 
-export function scanProvenance(policy: ScanPolicy, rules: readonly IRule[]): ScanProvenance {
+export function ruleSelectionIdentity(rules: readonly IRule[]): ScanProvenance['ruleSelection'] {
   const selection = ruleFingerprint(rules).sort();
   return {
-    ...policy,
-    ruleSelection: {
-      count: selection.length,
-      sha256: createHash('sha256').update(JSON.stringify(selection)).digest('hex'),
-    },
+    count: selection.length,
+    sha256: createHash('sha256').update(JSON.stringify(selection)).digest('hex'),
   };
+}
+
+export function scanProvenance(policy: ScanPolicy, rules: readonly IRule[]): ScanProvenance {
+  return { ...policy, ruleSelection: ruleSelectionIdentity(rules) };
 }
 
 export function withHumanProvenance(report: string, provenance: ScanProvenance | undefined): string {

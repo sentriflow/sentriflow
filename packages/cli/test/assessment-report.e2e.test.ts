@@ -1,0 +1,251 @@
+import { afterAll, expect, test } from 'bun:test';
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync,
+  realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { MAX_CONFIG_SIZE } from '@sentriflow/core';
+
+const entry = resolve(import.meta.dir, '../index.ts');
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'sf-assessment-')));
+const config = 'version 15.2\nhostname private-edge\nenable password private-password\nno ip source-route\n';
+const captures = join(root, 'captures');
+mkdirSync(captures);
+writeFileSync(join(captures, 'edge.cfg'), config);
+writeFileSync(join(captures, 'branch.cfg'), config.replace('private-edge', 'private-branch'));
+
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+function run(args: string[], stdin?: string) {
+  const result = Bun.spawnSync([process.execPath, entry, '--no-config', ...args], {
+    cwd: root,
+    env: { ...process.env, SENTRIFLOW_PLUGINS: '', NO_COLOR: '1' },
+    stdout: 'pipe',
+    stderr: 'pipe',
+    ...(stdin !== undefined && { stdin: new TextEncoder().encode(stdin) }),
+  });
+  return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+}
+
+function html(destination: string): string {
+  return readFileSync(join(root, destination, 'assessment.html'), 'utf8');
+}
+
+test('writes both artifacts and preserves JSON stdout and the finding exit code', () => {
+  const args = ['captures/edge.cfg', '-q', '--gate-rule', 'NET-AAA-003', '-v', 'cisco-ios'];
+  const plain = run(args);
+  expect(plain.code).toBe(1);
+  const reported = run([
+    ...args, '--report', 'both', '--report-format=html,xlsx', '--report-title', 'Access & operations',
+  ]);
+  expect(reported).toEqual(plain);
+  const output = html('both');
+  expect(output).toContain('Access &amp; operations');
+  expect(output).toContain('captures/edge.cfg');
+  expect(output).toContain('NET-AAA-003');
+  expect(output).not.toContain('private-password');
+  expect(output).not.toContain(root);
+  const withProvenance = run([...args, '--provenance']);
+  expect(output).toContain(JSON.parse(withProvenance.stdout).provenance.ruleSelection.sha256);
+  const xlsx = readFileSync(join(root, 'both', 'assessment.xlsx'));
+  expect(xlsx.subarray(0, 4).toString('hex')).toBe('504b0304');
+});
+
+test.each([['human', 'html'], ['sarif', 'xlsx']] as const)(
+  'preserves %s stdout on a multi-file worker scan and writes only %s',
+  (format, fileFormat) => {
+    const args = ['captures/edge.cfg', 'captures/branch.cfg', '--jobs', '2', '--format', format];
+    const output = run([...args, '--report', format, '--report-format', fileFormat]);
+    expect(output).toEqual(run(args));
+    expect(output.code).toBe(1);
+    expect(readdirSync(join(root, format))).toEqual([`assessment.${fileFormat}`]);
+  },
+);
+
+test('reports standard input using the same scan as stdout', () => {
+  const args = ['-', '--vendor=cisco-ios', '--fail-on=never'];
+  expect(run([...args, '--report=stdin'], config)).toEqual(run(args, config));
+  const output = html('stdin');
+  expect(output).toContain('Standard input');
+  expect(output).toContain('NET-AAA-003');
+  expect(readdirSync(join(root, 'stdin'))).toEqual(['assessment.html']);
+});
+
+test('uses distinct relative labels for captures with the same basename', () => {
+  mkdirSync(join(root, 'other-captures'));
+  writeFileSync(join(root, 'other-captures', 'edge.cfg'), config);
+  const result = run([
+    'captures/edge.cfg', 'other-captures/edge.cfg', '--report', 'same-basename', '--fail-on', 'never',
+  ]);
+  expect(result.code).toBe(0);
+  const output = html('same-basename');
+  expect(output).toContain('>captures/edge.cfg</');
+  expect(output).toContain('>other-captures/edge.cfg</');
+});
+
+test('writes a report for an undetected vendor and preserves exit 2', () => {
+  const args = ['-'];
+  const input = 'This is not a configuration.\n';
+  const plain = run(args, input);
+  expect(plain.code).toBe(2);
+  expect(run([...args, '--report', 'undetected'], input)).toEqual(plain);
+  expect(html('undetected')).toMatch(/undetected|vendor undetected/i);
+});
+
+test.skipIf(process.platform === 'win32')('assigns findings to the inventory alias and counts discovery warnings', () => {
+  const dir = join(root, 'inventory-captures');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'physical.cfg'), config);
+  symlinkSync('physical.cfg', join(dir, 'alias.cfg'));
+  writeFileSync(join(dir, 'oversized.cfg'), '');
+  truncateSync(join(dir, 'oversized.cfg'), MAX_CONFIG_SIZE + 1);
+  writeFileSync(join(root, 'devices.json'), JSON.stringify({ devices: [
+    { deviceId: 'expected-edge', path: 'alias.cfg', capturedAt: '2999-01-01T00:00:00Z' },
+    { deviceId: 'missing-edge', path: 'missing.cfg' },
+  ] }));
+  const args = ['-D', 'inventory-captures', '--inventory', 'devices.json', '--inventory-max-age-hours', '24', '--fail-on', 'never'];
+  expect(run([...args, '--report', 'inventory'])).toEqual(run(args));
+  const output = html('inventory');
+  for (const text of ['alias.cfg', 'expected-edge', 'missing-edge', 'NET-AAA-003']) {
+    expect(output).toContain(text);
+  }
+  expect(output).toContain('1 discovery warning.');
+  expect(output).toMatch(/future/i);
+  expect(output).not.toContain('physical.cfg');
+  expect(output).not.toContain('oversized.cfg');
+});
+
+const customFinding = `{
+  id: 'NET-AAA-003', selector: 'hostname',
+  metadata: { level: 'error', owner: 'tests', obu: 'tests', description: 'Private guidance canary' },
+  check: (node) => ({
+    passed: false, ruleId: 'NET-AAA-003', nodeId: node.id, level: 'error', loc: node.loc,
+    message: 'Private finding canary /path-canary /var/canary/private.cfg C:\\\\internal-canary\\\\note.txt',
+  }),
+}`;
+const throwingRule = `{
+  id: 'TEST-THROWS', selector: 'hostname',
+  metadata: { level: 'error', owner: 'tests', obu: 'tests' },
+  check: () => { throw new Error('execution canary'); },
+}`;
+writeFileSync(join(root, 'report-pack.mjs'), `
+  export default {
+    name: 'report-test', version: '1.0.0', publisher: 'tests', priority: 500,
+    rules: [${customFinding}, ${throwingRule}],
+  };
+`);
+
+test('excludes failed evaluations even when suppressed and redacts paths from internal findings', () => {
+  const input = config.replace('hostname', '! sentriflow-disable-next-line TEST-THROWS -- fixture\nhostname');
+  const result = run([
+    '-', '-v', 'cisco-ios', '--fail-on', 'never', '--report', 'failed-evaluation', '--pack', 'report-pack.mjs',
+  ], input);
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain('execution canary');
+  expect(JSON.parse(result.stdout).suppressed).toHaveLength(1);
+  const output = html('failed-evaluation');
+  expect(output).toContain('<td>Partial');
+  expect(output).toContain('Suppressed evaluations</dt><dd>0');
+  expect(output).toContain('Private finding canary');
+  for (const text of ['execution canary', 'TEST-THROWS', '/path-canary', '/var/canary', 'internal-canary']) {
+    expect(output).not.toContain(text);
+  }
+});
+
+test('rejects a malformed passed value from a custom rule without changing stdout', () => {
+  writeFileSync(join(root, 'malformed-pack.mjs'), `
+    export default {
+      name: 'malformed-report-test', version: '1.0.0', publisher: 'tests', priority: 500,
+      rules: [${customFinding.replace('passed: false', "passed: 'true'")}],
+    };
+  `);
+  const args = ['captures/edge.cfg', '--pack', 'malformed-pack.mjs', '--fail-on', 'never'];
+  const result = run([...args, '--report', 'malformed']);
+  expect(result.code).toBe(2);
+  expect(result.stdout).toBe(run(args).stdout);
+  expect(result.stderr).toContain('invalid passed value');
+  expect(existsSync(join(root, 'malformed'))).toBe(false);
+});
+
+test.each(['executive', 'anonymised'] as const)('keeps custom built-in ID overrides private for %s', (audience) => {
+  const result = run([
+    'captures/edge.cfg', '--report', audience, '--report-audience', audience,
+    '--report-title', 'Private title canary', '--pack', 'report-pack.mjs', '--fail-on', 'never',
+  ]);
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain('Private finding canary');
+  const output = html(audience);
+  for (const text of [
+    'NET-AAA-003', 'Private guidance canary', 'Private finding canary', 'Private title canary',
+    'edge.cfg', 'private-edge', root,
+  ]) {
+    expect(output).not.toContain(text);
+  }
+});
+
+test('marks a file with no selected vendor rules as partial without changing the scan exit code', () => {
+  writeFileSync(join(root, 'no-rules.mjs'), 'export default { includeDefaults: false };');
+  const args = ['captures/edge.cfg', '--config', 'no-rules.mjs', '-v', 'cisco-ios'];
+  const result = run([...args, '--report', 'no-rules']);
+  expect(result).toEqual(run(args));
+  expect(result.code).toBe(0);
+  expect(html('no-rules')).toContain('<td>Partial');
+});
+
+test('rolls back the first artifact if the second already exists', () => {
+  const destination = join(root, 'collision');
+  mkdirSync(destination);
+  writeFileSync(join(destination, 'assessment.xlsx'), 'preserve workbook');
+  const args = ['captures/edge.cfg', '--fail-on', 'never'];
+  const result = run([...args, '--report', destination, '--report-format', 'html,xlsx']);
+  expect(result.code).toBe(2);
+  expect(result.stdout).toBe(run(args).stdout);
+  expect(result.stderr).toContain('assessment.xlsx already exists');
+  expect(readFileSync(join(destination, 'assessment.xlsx'), 'utf8')).toBe('preserve workbook');
+  expect(readdirSync(destination)).toEqual(['assessment.xlsx']);
+});
+
+test.skipIf(process.platform === 'win32')('preserves a dangling output symlink', () => {
+  const destination = join(root, 'symlink');
+  mkdirSync(destination);
+  const outputPath = join(destination, 'assessment.html');
+  symlinkSync('absent-target', outputPath);
+  const result = run(['captures/edge.cfg', '--report', destination]);
+  expect(result.code).toBe(2);
+  expect(readlinkSync(outputPath)).toBe('absent-target');
+  expect(existsSync(join(destination, 'absent-target'))).toBe(false);
+  expect(readdirSync(destination)).toEqual(['assessment.html']);
+});
+
+test.each([
+  ['captures/edge.cfg', '--report'],
+  ['captures/edge.cfg', '--report-format=xlsx'],
+  ['captures/edge.cfg', '--report=invalid', '--report-format=pdf'],
+  ['captures/edge.cfg', '--report=invalid', '--report-format=html,html'],
+  ['captures/edge.cfg', '--report=invalid', '--report-audience=anonymous'],
+  ['captures/edge.cfg', '--report=invalid', '--report-title', '--quiet'],
+  ['captures/edge.cfg', '--report=invalid', '--report-audience=executive', '--report-audience=internal'],
+  ['captures/edge.cfg', '--report=invalid', '--disable', '--report-audience=executive'],
+  ['captures/edge.cfg', '--report=invalid', '--ast'],
+  ['captures/edge.cfg', '--report=invalid', '--compare', 'captures/branch.cfg'],
+  ['-D', 'captures', '--report=invalid', '--changed-only'],
+  ['--list-rules', '--report=invalid'],
+  ['--list-vendors', '--report=invalid'],
+  ['--list-categories', '--report=invalid'],
+  ['--report=invalid', 'version'],
+  ['sanitize', 'captures/edge.cfg', '--report=invalid'],
+  ['--report=invalid'],
+].map((args) => [args] as const))('rejects incompatible or invalid report arguments %j', (args) => {
+  const result = run(args);
+  expect(result.code).toBe(2);
+  expect(result.stdout).toBe('');
+  expect(existsSync(join(root, 'invalid'))).toBe(false);
+});
+
+test('respects the argument terminator when a capture uses a report flag as its name', () => {
+  writeFileSync(join(root, '--report'), config);
+  const result = run(['--fail-on=never', '--', '--report']);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.stdout).results).toBeArray();
+});
