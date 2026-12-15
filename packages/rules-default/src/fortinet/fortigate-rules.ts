@@ -676,38 +676,118 @@ const admitsAnyAddress = (value: readonly string[]): boolean => {
   return mask === '0' || mask === '0.0.0.0';
 };
 
-const TRUSTED_HOST_KEYS: readonly string[] = Array.from({ length: 10 }, (_, i) => [`trusthost${i + 1}`, `ip6-trusthost${i + 1}`]).flat();
+/** The address families in which an account's trusted hosts hold a restricting value. */
+interface TrustedHostFamilies {
+  ipv4: boolean;
+  ipv6: boolean;
+}
+
+const TRUSTED_HOST_SLOTS: readonly number[] = Array.from({ length: 10 }, (_, i) => i + 1);
 
 /**
- * Whether an admin entry is limited to trusted hosts: some trusthost1-10 or
- * ip6-trusthost1-10 holds a value that does not admit every address. Fortinet
- * documents that an admin with only IPv4 trusted hosts cannot log in over
- * IPv6, so one restricting value in either family limits the account.
+ * The families in which an admin entry is limited to trusted hosts: some
+ * trusthost1-10 (IPv4) or ip6-trusthost1-10 (IPv6) holds a value that does
+ * not admit every address.
  */
-const hasTrustedHostRestriction = (admin: ConfigNode): boolean =>
-  TRUSTED_HOST_KEYS.some((key) => {
+const adminTrustedHosts = (admin: ConfigNode): TrustedHostFamilies => {
+  const restricts = (key: string): boolean => {
     const value = readSettingWords(admin, key);
     return value !== undefined && !admitsAnyAddress(value);
-  });
+  };
+  return {
+    ipv4: TRUSTED_HOST_SLOTS.some((slot) => restricts(`trusthost${slot}`)),
+    ipv6: TRUSTED_HOST_SLOTS.some((slot) => restricts(`ip6-trusthost${slot}`)),
+  };
+};
+
+/**
+ * The trusted hosts of a `config system api-user` entry: the `edit` entries
+ * of its `config trusthost` tables, each of `type` ipv4-trusthost (the
+ * default) read from `ipv4-trusthost`, or ipv6-trusthost read from
+ * `ipv6-trusthost` (defaults 0.0.0.0 0.0.0.0 and ::/0, CLI Reference
+ * 6.4.16-8.0.0). An entry of any other type restricts nothing.
+ */
+const apiUserTrustedHosts = (user: ConfigNode): TrustedHostFamilies & { entries: number } => {
+  const entries = user.children
+    .filter((child) => normaliseId(child) === 'config trusthost')
+    .flatMap((table) => getEditEntries(table));
+  const families = { ipv4: false, ipv6: false, entries: entries.length };
+  for (const entry of entries) {
+    const type = (readScalarSetting(entry, 'type') ?? 'ipv4-trusthost').toLowerCase();
+    if (type !== 'ipv4-trusthost' && type !== 'ipv6-trusthost') continue;
+    const value = readSettingWords(entry, type);
+    if (value === undefined || admitsAnyAddress(value)) continue;
+    if (type === 'ipv4-trusthost') families.ipv4 = true;
+    else families.ipv6 = true;
+  }
+  return families;
+};
+
+/**
+ * An account restricted only in IPv6. Fortinet documents that an IPv4-only
+ * list blocks IPv6 logins, not the reverse, so IPv4 logins are not shown to
+ * be restricted: an info finding, not a pass.
+ */
+const ipv6OnlyFinding = (account: ConfigNode, label: string, ipv4Settings: string): RuleResult =>
+  offenderResult(
+    'FGT-ADMIN-001',
+    account,
+    `${label} is limited only by IPv6 trusted hosts, and no ${ipv4Settings} restricts IPv4. Fortinet documents that an IPv4-only list blocks IPv6 logins, but no Fortinet document read says the reverse, so IPv4 logins are not shown to be restricted. Add IPv4 trusted hosts.`,
+    'info'
+  );
+
+/**
+ * FGT-ADMIN-001 for `config system api-user`: one finding per REST API user
+ * without an IPv4 trusted host that restricts its source (an error when no
+ * family is restricted, info when only IPv6 is).
+ */
+const judgeApiUsers = (node: ConfigNode): RuleCheckResult => {
+  const users = getEditEntries(node);
+  if (users.length === 0) return fgtResult('FGT-ADMIN-001', node, true, 'No API users configured.', 'info');
+  const findings: RuleResult[] = [];
+  for (const user of users) {
+    const families = apiUserTrustedHosts(user);
+    if (families.ipv4) continue;
+    const label = `API user "${getEditEntryName(user)}"`;
+    if (families.ipv6) {
+      findings.push(ipv6OnlyFinding(user, label, 'ipv4-trusthost entry'));
+      continue;
+    }
+    const open = families.entries === 0
+      ? 'it has no "config trusthost" entry'
+      : 'every "config trusthost" entry is unset or admits any address';
+    findings.push(offenderResult('FGT-ADMIN-001', user, `${label} has no trusted host restrictions: ${open}, so the account itself does not limit where its API key can be used from.`, 'error'));
+  }
+  if (findings.length > 0) return findings;
+  return fgtResult('FGT-ADMIN-001', node, true, 'All API users have trusted host restrictions configured.', 'info');
+};
 
 /**
  * FGT-ADMIN-001: Admin users should have trusted host restrictions
+ *
+ * Judges `config system admin` entries and, through judgeApiUsers, `config
+ * system api-user` entries. `config system sso-admin` is not read: a Fortinet
+ * tip says SSO administrators cannot have trusted hosts of their own.
  */
 export const AdminTrustedHostRequired: IRule = {
   id: 'FGT-ADMIN-001',
   selector: 'config system admin',
+  selectors: ['config system api-user'],
   vendor: 'fortinet-fortigate',
   category: 'Authentication',
   metadata: {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure trusted hosts for each admin user using "set trusthost1", "set trusthost2", etc., and "set ip6-trusthost1" etc. for administrators who connect over IPv6.',
+    remediation: 'Configure trusted hosts for each admin user using "set trusthost1", "set trusthost2", etc., and "set ip6-trusthost1" etc. for administrators who connect over IPv6. For each API user, add entries under "config trusthost" with "set ipv4-trusthost" (and "set type ipv6-trusthost" with "set ipv6-trusthost" for IPv6 clients).',
     security: {
       cwe: ['CWE-284'],
     },
   },
   check: (node: ConfigNode): RuleCheckResult => {
+    const block = normaliseId(node);
+    if (block === 'config system api-user') return judgeApiUsers(node);
+    if (block !== 'config system admin') return [];
     const admins = getEditEntries(node);
     if (admins.length === 0) {
       return {
@@ -722,12 +802,18 @@ export const AdminTrustedHostRequired: IRule = {
 
     const findings: RuleResult[] = [];
     for (const admin of admins) {
-      if (hasTrustedHostRestriction(admin)) continue;
+      const families = adminTrustedHosts(admin);
+      if (families.ipv4) continue;
 
       const adminName = getEditEntryName(admin);
+      const superAdmin = equalsIgnoreCase(readScalarSetting(admin, 'accprofile') ?? '', 'super_admin');
+      if (families.ipv6) {
+        findings.push(ipv6OnlyFinding(admin, `${superAdmin ? 'Super admin' : 'Admin'} "${adminName}"`, 'trusthost1-10 setting'));
+        continue;
+      }
       const open = 'every trusthost1-10 and ip6-trusthost1-10 setting is unset or admits any address, so the account can log in from any IPv4 or IPv6 address';
       // Super_admin without trusted hosts is a security risk
-      if (equalsIgnoreCase(readScalarSetting(admin, 'accprofile') ?? '', 'super_admin')) {
+      if (superAdmin) {
         findings.push(offenderResult('FGT-ADMIN-001', admin, `Super admin "${adminName}" has no trusted host restrictions: ${open}. This is a critical security issue.`, 'error'));
       } else {
         findings.push(offenderResult('FGT-ADMIN-001', admin, `Admin "${adminName}" has no trusted host restrictions: ${open}.`, 'error'));

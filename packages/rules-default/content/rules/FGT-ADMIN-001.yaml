@@ -1,10 +1,16 @@
 title: "Admin users should have trusted host restrictions"
 checks: |
-  Checks each direct `edit` entry in a `config system admin` block. It reads the IPv4 settings `trusthost1` through `trusthost10` and the IPv6 settings `ip6-trusthost1` through `ip6-trusthost10`. For each one, the last direct `set` or `unset` line decides the value.
+  Checks each direct `edit` entry in a `config system admin` block and in a `config system api-user` block, including blocks inside `config global`.
 
-  A value that admits every address counts as no restriction: an IPv4 mask of `0.0.0.0` or `/0`, with or without quotes (`0.0.0.0 0.0.0.0`, `0.0.0.0/0`), or an IPv6 prefix length of `/0` (`::/0`). These are the FortiOS defaults, so an `unset` or a missing line counts the same way. Any other value, in either family, passes the entry. A Fortinet technical tip, written for FortiOS 6.4 to 7.6, says that when only IPv4 trusted hosts are configured the FortiGate cannot be reached over IPv6, so an IPv4 list alone is not reported for IPv6. An account limited only by IPv6 trusted hosts is treated as restricted too: Fortinet documents the IPv4-only case, and the rule assumes the reverse, that such an account cannot log in over IPv4. The rule does not check that addresses or masks are valid, or which slots hold them.
+  For an administrator it reads the IPv4 settings `trusthost1` through `trusthost10` and the IPv6 settings `ip6-trusthost1` through `ip6-trusthost10`; for each one, the last direct `set` or `unset` line decides the value. For a REST API user it reads the `edit` entries of its `config trusthost` tables. In each entry the last `type` line says whether it holds an IPv4 or an IPv6 trusted host (`ipv4-trusthost` when missing), and the last `ipv4-trusthost` or `ipv6-trusthost` line of that type gives its value. An entry of any other type restricts nothing.
 
-  Each entry with no restricting value gets an error at its `edit` line saying the account can log in from any IPv4 or IPv6 address. The message calls out accounts whose last `accprofile` value is `super_admin`, ignoring case. The block passes if every entry is restricted or there are no entries. An absent block produces no result.
+  A value that admits every address counts as no restriction: an IPv4 mask of `0.0.0.0` or `/0`, with or without quotes (`0.0.0.0 0.0.0.0`, `0.0.0.0/0`), or an IPv6 prefix length of `/0` (`::/0`). These are the FortiOS defaults, so an `unset` or a missing line counts the same way. The rule does not check that addresses or masks are valid, or which slots hold them.
+
+  An account with at least one restricting IPv4 value passes, whatever its IPv6 values: a Fortinet technical tip, written for FortiOS 6.4 to 7.6, says that when only IPv4 trusted hosts are configured the FortiGate cannot be reached over IPv6. The tip is about administrator accounts, and the rule reads API users the same way. An account whose only restricting values are IPv6 gets an informational finding at its `edit` line, because no Fortinet document says that an IPv6-only list blocks IPv4 logins.
+
+  An account with no restricting value gets an error at its `edit` line. For an administrator the message says the account can log in from any IPv4 or IPv6 address and calls out accounts whose last `accprofile` value is `super_admin`, ignoring case. For an API user it says whether the user has no `config trusthost` entry at all or only entries that admit any address. A block passes if every entry has a restricting IPv4 value or it has no entries. An absent block produces no result.
+
+  The rule does not read `config system sso-admin`. A Fortinet technical tip says single sign-on administrator accounts cannot have trusted hosts of their own, in the GUI or the CLI, and that the trusted hosts of local and REST API administrators still affect them.
 why: |
   Trusted hosts let administrators limit where someone can log in with a given account. Restricting access to a management subnet can keep someone on another network from using stolen credentials.
 sources:
@@ -14,6 +20,9 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/390485493/config-system-admin
   - title: "Fortinet technical tip on IPv6 trusted hosts"
     url: https://community.fortinet.com/t5/FortiGate/Technical-Tip-Configure-IPv6-trusted-hosts-to-access-FortiGate/ta-p/403789
-checked:
-  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/14906/administrator-account-options
-  date: 2026-12-15
+  - title: "FortiOS 8.0.0 CLI reference for config system api-user"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/625450553/config-system-api-user
+  - title: "FortiOS 8.0.0 administration guide: REST API administrator"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/399023/rest-api-administrator
+  - title: "Fortinet technical tip on trusted hosts and SSO admin accounts"
+    url: https://community.fortinet.com/fortigate-3/technical-tip-how-trusted-hosts-work-with-sso-admin-accounts-on-the-fortigate-183076

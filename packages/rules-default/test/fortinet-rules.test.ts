@@ -575,7 +575,6 @@ end`;
     });
 
     test.each([
-      ['an IPv6 trusted host alone', ['set ip6-trusthost1 2001:db8:10::/64']],
       ['an IPv4 trusted host in CIDR form', ['set trusthost1 192.0.2.0/24']],
       ['IPv4 and IPv6 trusted hosts', ['set trusthost1 192.0.2.0 255.255.255.0', 'set ip6-trusthost1 2001:db8:10::/64']],
       ['a specific host after an any-address slot', ['set trusthost1 0.0.0.0 0.0.0.0', 'set trusthost2 192.0.2.10 255.255.255.255']],
@@ -598,6 +597,88 @@ end`;
       expect(demoted?.message).toMatch(/^Admin "ops"/);
       const [promoted] = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "prof_admin"', 'set accprofile "SUPER_ADMIN"']));
       expect(promoted?.message).toMatch(/^Super admin "ops"/);
+    });
+
+    test.each([
+      ['an IPv6 trusted host alone', ['set ip6-trusthost1 2001:db8:10::/64']],
+      ['an IPv6 trusted host beside an IPv4 any-address value', ['set trusthost1 0.0.0.0 0.0.0.0', 'set ip6-trusthost2 2001:db8:10::/64']],
+      ['an IPv6 trusted host after an IPv4 one is unset', ['set trusthost1 192.0.2.0/24', 'unset trusthost1', 'set ip6-trusthost1 2001:db8:10::/64']],
+    ])('reports an admin limited only by IPv6 trusted hosts at info: %s', (_case, lines) => {
+      const results = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "super_admin"', ...lines]));
+      expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'edit "ops"', loc: { startLine: 1 } }]);
+      expect(results[0]?.message).toMatch(/^Super admin "ops" is limited only by IPv6 trusted hosts/);
+      expect(results[0]?.message).toContain('IPv4 logins are not shown to be restricted');
+    });
+
+    describe('API users (config system api-user)', () => {
+      const apiUsers = (...users: string[][]) => `config system api-user
+${users.map((lines, i) => `    edit "api${i + 1}"\n        set accprofile "api_read"\n${lines.map((l) => `        ${l}\n`).join('')}    next\n`).join('')}end
+`;
+      const hosts = (...entries: string[][]) => [
+        'config trusthost',
+        ...entries.flatMap((lines, i) => [`    edit ${i + 1}`, ...lines.map((l) => `        ${l}`), '    next']),
+        'end',
+      ];
+
+      test('reports an API user without a trusthost table at its edit line', () => {
+        const results = runRule(AdminTrustedHostRequired, apiUsers([]));
+        expect(results).toMatchObject([{ passed: false, level: 'error', nodeId: 'edit "api1"', loc: { startLine: 1 } }]);
+        expect(results[0]?.message).toContain('API user "api1" has no trusted host restrictions: it has no "config trusthost" entry');
+      });
+
+      test.each([
+        ['an entry left at its default', [[]]],
+        ['an IPv4 any-address entry', [['set ipv4-trusthost 0.0.0.0 0.0.0.0']]],
+        ['an IPv6 ::/0 entry', [['set type ipv6-trusthost', 'set ipv6-trusthost ::/0']]],
+        ['an IPv4 value under the IPv6 type', [['set type ipv6-trusthost', 'set ipv4-trusthost 192.0.2.0 255.255.255.0']]],
+        ['a value later unset', [['set ipv4-trusthost 192.0.2.0 255.255.255.0', 'unset ipv4-trusthost']]],
+      ])('reports an API user whose only trusted host is %s', (_case, entries) => {
+        const results = runRule(AdminTrustedHostRequired, apiUsers(hosts(...entries)));
+        expect(results).toMatchObject([{ passed: false, level: 'error', nodeId: 'edit "api1"' }]);
+        expect(results[0]?.message).toContain('every "config trusthost" entry is unset or admits any address');
+      });
+
+      test.each([
+        ['a specific IPv4 entry', [['set ipv4-trusthost 192.0.2.10 255.255.255.255']]],
+        ['an explicit IPv4 type', [['set type ipv4-trusthost', 'set ipv4-trusthost 198.51.100.0 255.255.255.0']]],
+        ['an any-address entry beside a specific one', [['set ipv4-trusthost 0.0.0.0 0.0.0.0'], ['set ipv4-trusthost 192.0.2.0 255.255.255.0']]],
+        ['IPv4 and IPv6 entries', [['set ipv4-trusthost 192.0.2.10 255.255.255.255'], ['set type ipv6-trusthost', 'set ipv6-trusthost 2001:db8::/64']]],
+      ])('passes an API user restricted by %s', (_case, entries) => {
+        expect(runRule(AdminTrustedHostRequired, apiUsers(hosts(...entries)))).toMatchObject([
+          { passed: true, nodeId: 'config system api-user' },
+        ]);
+      });
+
+      test('reports an API user limited only by IPv6 trusted hosts at info', () => {
+        const results = runRule(AdminTrustedHostRequired, apiUsers(hosts(['set type ipv6-trusthost', 'set ipv6-trusthost 2001:db8::/64'])));
+        expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'edit "api1"' }]);
+        expect(results[0]?.message).toContain('API user "api1" is limited only by IPv6 trusted hosts, and no ipv4-trusthost entry restricts IPv4');
+      });
+
+      test('one finding per offending API user; admins are judged at their own block', () => {
+        const config = `config system admin
+    edit "netops"
+        set trusthost1 192.0.2.0 255.255.255.0
+    next
+end
+${apiUsers(hosts(['set ipv4-trusthost 192.0.2.10 255.255.255.255']), [], hosts([]))}`;
+        const results = runRule(AdminTrustedHostRequired, config);
+        expect(results.map((r) => [r.nodeId, r.passed])).toEqual([
+          ['config system admin', true],
+          ['edit "api2"', false],
+          ['edit "api3"', false],
+        ]);
+      });
+
+      test('an empty block passes; the block is read under config global (VDOM layout)', () => {
+        expect(runRule(AdminTrustedHostRequired, 'config system api-user\nend\n')).toMatchObject([{ passed: true }]);
+        const vdom = `config global\n${apiUsers([])}end\nconfig vdom\nedit root\nnext\nend\n`;
+        expect(runRule(AdminTrustedHostRequired, vdom)).toMatchObject([{ passed: false, level: 'error', nodeId: 'edit "api1"' }]);
+      });
+
+      test('config system sso-admin is not judged', () => {
+        expect(runRule(AdminTrustedHostRequired, 'config system sso-admin\n    edit "sso1"\n        set accprofile "super_admin"\n    next\nend\n')).toEqual([]);
+      });
     });
   });
 
