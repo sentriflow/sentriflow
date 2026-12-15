@@ -1429,6 +1429,50 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
     }
   });
 
+  it('reports findings without a valid line that Problems cannot show', async () => {
+    const state = getState();
+    const originalEngine = state.engine;
+    class LoclessEngine extends RuleEngine {
+      override run(...[input, rules, context]: Parameters<InstanceType<typeof RuleEngine>['run']>) {
+        return super.run(input, rules?.map((rule) => rule.id !== 'NET-SNMP-002' ? rule : {
+          ...rule,
+          check: (node) => [
+            { passed: false, ruleId: rule.id, nodeId: node.id, level: 'warning', message: 'Locless canary' },
+            {
+              passed: false, ruleId: rule.id, nodeId: node.id, level: 'warning', message: 'Out-of-range canary',
+              loc: { startLine: 999, endLine: 999 },
+            },
+          ],
+        }), context);
+      }
+    }
+
+    const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const destination = join(output, 'assessment.html');
+    const text = 'version 15.2\nsnmp-server community public RO\n';
+    const visible = makeDoc('locless.cfg', text);
+    const suppressed = makeDoc('locless-suppressed.cfg', `! sentriflow-disable-file NET-SNMP-002\n${text}`);
+    explorer({ [visible.uri.path]: visible, [suppressed.uri.path]: suppressed });
+    notification.answer = (_text, actions) => actions.find((item) => item === 'Generate Report');
+    quickPick.answer = exportChoice;
+    Object.assign(fake.window, { showSaveDialog: async () => uriOf(destination) });
+    try {
+      state.engine = new LoclessEngine();
+      await scanning.cmdScanBulk(visible.uri as never, [visible.uri, suppressed.uri] as never);
+      const html = await savedReport(destination);
+      const shown = (diagnostics.get(visible.uri.toString()) ?? []) as { message: string }[];
+      expect(shown.some(({ message }) => message.includes('canary'))).toBe(false);
+      expect(html).toContain('Locless canary');
+      expect(html).toContain('Out-of-range canary');
+      expect(html).not.toContain('Line 1000');
+      const row = (name: string) => html.split(`<strong>${name}</strong>`)[1]?.split('</tr>')[0];
+      expect(row('locless-suppressed.cfg')).toContain('2 suppressed');
+    } finally {
+      state.engine = originalEngine;
+      rmSync(output, { recursive: true, force: true });
+    }
+  });
+
   it('marks execution failures, timeouts and zero applicable rules as partial', async () => {
     const state = getState();
     const originalEngine = state.engine;

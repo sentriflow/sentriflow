@@ -522,7 +522,7 @@ async function scanFileByUri(
   const evaluationIncomplete = !selectedRules.some(matchesCategory) || hadDisabledRules || timeoutCount() > timeoutsBefore
     || results.some(incompleteResult) || suppressed.some(({ result }) => incompleteResult(result));
 
-  // Use the same category and line checks for diagnostics and report evidence.
+  // Use the same category check for diagnostics and report evidence.
   const validLine = (line: number): boolean => Number.isInteger(line) && line >= 0 && line < document.lineCount;
   const diagnostics: vscode.Diagnostic[] = [];
   const evidence: BulkFileEvidence | undefined = snapshotSuppressions && !reportSuppressionFailed && hasStatements
@@ -531,21 +531,26 @@ async function scanFileByUri(
 
   let findings = 0;
   for (const result of results) {
-    if (result.passed || !result.loc || !validLine(result.loc.startLine)) continue;
+    if (result.passed) continue;
     const rule = scanRules?.get(result.ruleId);
     if (!matchesCategory(rule)) continue;
 
-    const diagnostic = new vscode.Diagnostic(
-      document.lineAt(result.loc.startLine).range,
-      ruleDiagnosticMessage(result, formatCategory(rule)),
-      mapSeverity(result.level),
-    );
-    diagnostic.source = 'SentriFlow';
-    diagnostic.code = linkedDiagnosticCode(result.ruleId);
-    diagnostics.push(diagnostic);
+    const line = result.loc?.startLine;
+    const located = line !== undefined && validLine(line);
+    if (located) {
+      const diagnostic = new vscode.Diagnostic(
+        document.lineAt(line).range,
+        ruleDiagnosticMessage(result, formatCategory(rule)),
+        mapSeverity(result.level),
+      );
+      diagnostic.source = 'SentriFlow';
+      diagnostic.code = linkedDiagnosticCode(result.ruleId);
+      diagnostics.push(diagnostic);
+    }
     if (!incompleteResult(result)) {
-      findings++;
-      if (evidence) addBulkFinding(evidence, result, rule);
+      if (located) findings++;
+      // Like the CLI, the report keeps a finding without a valid line; Problems cannot show it.
+      if (evidence) addBulkFinding(evidence, located ? result : { ...result, loc: undefined }, rule);
     }
   }
 
@@ -564,8 +569,7 @@ async function scanFileByUri(
     reportSuppressionFailed,
     hasStatements,
     suppressed: evidence ? suppressed.filter(({ result }) =>
-      !result.passed && result.loc && validLine(result.loc.startLine) &&
-      !incompleteResult(result) && matchesCategory(scanRules?.get(result.ruleId))
+      !result.passed && !incompleteResult(result) && matchesCategory(scanRules?.get(result.ruleId))
     ).length : 0,
     evidence,
   };
