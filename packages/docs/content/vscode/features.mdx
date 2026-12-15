@@ -39,13 +39,13 @@ Click any issue to jump to its location in the editor.
 2. In the scan notification, choose **Generate Report**. You can also choose **View Coverage** and then **Generate Report**.
 3. Choose **Internal**, **Executive** or **Anonymised**, then **HTML** or **Excel**. Save the report under a new filename.
 
-The export uses the scan that produced the notification. It preserves the vendor choices, suppressions and category filter used during that scan. Later edits require another scan. Selecting a folder together with one of its files scans that file once.
+The export uses the scan that produced the notification. It preserves the vendor choices, suppressions and category filter used during that scan. A category filter limits the findings shown in the report. Clear the filter and repeat the folder scan for all enabled categories. Later edits require another scan. Selecting a folder together with one of its files scans that file once.
 
 Review coverage before acting. The summary counts completed files. Partial and skipped inputs are outside the main finding totals. Files that did not match the filename filter are outside the scan. A cancelled scan or a scan with no analysed configurations offers no export. To compare the files against a device inventory or enforce a capture age limit, use [CLI assessment reports](/cli/commands#assessment-reports).
 
 #### Review the active file
 
-Open a saved local configuration and run **SentriFlow: Generate Assessment Report** from the Command Palette. The command scans the current editor text using the selected vendor and current suppressions. If the document changes during the prompts or the scan is incomplete, retry after resolving the issue. No CLI installation is required.
+Open a saved local configuration and run **SentriFlow: Generate Assessment Report** from the Command Palette. The command scans the current editor text with all enabled rules for the selected vendor and applies current suppressions. If the document changes during the prompts or the scan is incomplete, retry after resolving the issue. No CLI installation is required.
 
 #### Choose the recipient and format
 
