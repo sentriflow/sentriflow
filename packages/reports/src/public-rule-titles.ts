@@ -372,7 +372,7 @@ export const publicRuleTitles: ReadonlyMap<string, string> = new Map([
     ["MIK-FW-005", "IPv4 filter lacks a rule that blocks invalid connection state"],
     ["MIK-FW-006", "IPv4 RAW prerouting lacks a source-address drop"],
     ["MIK-FW-007", "Configured IPv4 forward chain has no qualifying drop"],
-    ["MIK-FW-008", "IPv4 filter drop entry lacks logging"],
+    ["MIK-FW-008", "IPv4 filter drop entry lacks logging, or its log entries are not kept"],
     ["MIK-HA-001", "Explicit VRRPv2 instance lacks visible authentication settings"],
     ["MIK-HA-002", "Active OSPF interface template lacks an authentication method"],
     ["MIK-IF-001", "Ethernet interface change lacks a comment"],
