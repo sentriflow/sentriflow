@@ -271,6 +271,27 @@ const readScalarDefault = (node: ConfigNode, key: string, path: string): string 
   readScalarSetting(node, key) ?? FORTINET_VENDOR_DEFAULTS[path]?.[key];
 
 /**
+ * FortiOS defaults of the `config system global` settings that FGT-SYS-007,
+ * FGT-SYS-008, FGT-SYS-010 and FGT-MGMT-010 judge when they are absent. The
+ * Default column gives the same value in the 6.4.16, 7.0.0, 7.2.0, 7.4.0,
+ * 7.6.0 and 8.0.0 CLI references (docs/vendor-defaults.md).
+ */
+const GLOBAL_HARDENING_DEFAULTS = {
+  'ssl-static-key-ciphers': 'enable',
+  'dh-params': '2048',
+  'post-login-banner': 'disable',
+  'admin-sport': '443',
+  'admin-ssh-port': '22',
+} as const;
+
+/** A value written in decimal digits only, as a number; null for anything else. */
+const strictInteger = (value: string | undefined): number | null =>
+  value !== undefined && /^\d{1,9}$/.test(value.trim()) ? Number(value.trim()) : null;
+
+/** The node is the block itself, not a longer id that merely starts with it. */
+const isBlock = (node: ConfigNode, block: string): boolean => normaliseId(node) === block;
+
+/**
  * FGT-SYS-003: DNS servers must be configured
  */
 export const DnsRequired: IRule = {
@@ -440,6 +461,130 @@ export const PreLoginBannerRequired: IRule = {
   },
 };
 
+/**
+ * FGT-SYS-007: Static key ciphers should be disabled
+ *
+ * ssl-static-key-ciphers defaults to enable (CLI Reference 6.4.16-8.0.0), so
+ * an absent setting fails like an explicit enable. Fortinet's hardening guide
+ * sets it to disable next to strong-crypto and dh-params.
+ */
+export const StaticKeyCiphersDisabled: IRule = {
+  id: 'FGT-SYS-007',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'SSL/TLS sessions that the FortiGate terminates should not use static key cipher suites.',
+    remediation: 'Under "config system global" use "set ssl-static-key-ciphers disable".',
+    security: {
+      cwe: ['CWE-327'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system global')) return [];
+    const value = readScalarSetting(node, 'ssl-static-key-ciphers');
+    if (isFeatureDisabled(value ?? GLOBAL_HARDENING_DEFAULTS['ssl-static-key-ciphers'])) {
+      return fgtResult('FGT-SYS-007', node, true, 'Static key ciphers are disabled for SSL/TLS.', 'info');
+    }
+    const state = value === undefined ? 'is not set (the FortiOS default is enable)' : `is ${value}`;
+    return fgtResult(
+      'FGT-SYS-007',
+      node,
+      false,
+      `ssl-static-key-ciphers ${state}: SSL/TLS sessions on the FortiGate can use static key cipher suites such as AES128-SHA and AES256-SHA256. Set "ssl-static-key-ciphers disable".`,
+      'warning'
+    );
+  },
+};
+
+/**
+ * FGT-SYS-008: Diffie-Hellman exchanges should use at least 2048 bits
+ *
+ * dh-params offers 1024 to 8192 bits and defaults to 2048 (CLI Reference
+ * 6.4.16-8.0.0), so an absent setting passes. Fortinet's hardening guide sets
+ * 8192; only values below 2048, or a value that is not a number, fail.
+ */
+export const DhParamsMinimum: IRule = {
+  id: 'FGT-SYS-008',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Diffie-Hellman exchanges for HTTPS and SSH should use at least 2048 bits.',
+    remediation: 'Under "config system global" set "dh-params" to 2048 or more; Fortinet\'s hardening guide uses "set dh-params 8192".',
+    security: {
+      cwe: ['CWE-326'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system global')) return [];
+    const value = readScalarSetting(node, 'dh-params');
+    const bits = strictInteger(value ?? GLOBAL_HARDENING_DEFAULTS['dh-params']);
+    if (bits === null) {
+      return fgtResult('FGT-SYS-008', node, false, `dh-params is ${value}, which is not a number of bits. Set "dh-params" to 2048 or more.`, 'warning');
+    }
+    if (bits < 2048) {
+      return fgtResult(
+        'FGT-SYS-008',
+        node,
+        false,
+        `dh-params is ${bits}: Diffie-Hellman exchanges for HTTPS and SSH use fewer than 2048 bits. Set "dh-params" to 2048 or more (Fortinet's hardening guide uses 8192).`,
+        'warning'
+      );
+    }
+    const note = value === undefined ? ' (FortiOS default)' : '';
+    return fgtResult('FGT-SYS-008', node, true, `Diffie-Hellman exchanges use ${bits} bits${note}.`, 'info');
+  },
+};
+
+/**
+ * FGT-SYS-010: Post-login banner should be configured
+ *
+ * post-login-banner defaults to disable (CLI Reference 6.4.16-8.0.0).
+ */
+export const PostLoginBannerRequired: IRule = {
+  id: 'FGT-SYS-010',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Documentation',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Administrators should accept a disclaimer after logging in.',
+    remediation: 'Configure the post-login banner under "config system global" using "set post-login-banner enable", and its text in "config system replacemsg admin post_admin-disclaimer-text".',
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system global')) return [];
+    const banner = readScalarSetting(node, 'post-login-banner');
+    if (!isFeatureEnabled(banner ?? GLOBAL_HARDENING_DEFAULTS['post-login-banner'])) {
+      const state = banner === undefined ? 'is not set (the FortiOS default is disable)' : `is ${banner}`;
+      return fgtResult(
+        'FGT-SYS-010',
+        node,
+        false,
+        `post-login-banner ${state}. Consider a disclaimer that administrators accept after logging in.`,
+        'info'
+      );
+    }
+    return fgtResult('FGT-SYS-010', node, true, 'Post-login banner is enabled.', 'info');
+  },
+};
+
 // ============================================================================
 // Admin User Rules
 // ============================================================================
@@ -586,6 +731,53 @@ export const LimitSuperAdmins: IRule = {
       level: 'info',
       loc: node.loc,
     };
+  },
+};
+
+/**
+ * FGT-ADMIN-003: The factory default administrator name should not be used
+ *
+ * A FortiGate ships with one super_admin account called admin. Each `edit`
+ * entry whose unquoted name equals admin, ignoring case, is reported.
+ */
+export const DefaultAdminNameUnused: IRule = {
+  id: 'FGT-ADMIN-003',
+  selector: 'config system admin',
+  vendor: 'fortinet-fortigate',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'No administrator account should keep the factory default name admin.',
+    remediation: 'Create a named super_admin account, log in with it, then rename or delete the account called "admin".',
+    security: {
+      cwe: ['CWE-1392'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'default-credentials' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system admin')) return [];
+    const findings: RuleResult[] = [];
+    for (const admin of getEditEntries(node)) {
+      const words = admin.words?.length ? admin.words : lexLine(admin.id).words;
+      const name = words.length === 2 ? words[1]?.text : undefined;
+      if (name === undefined || !equalsIgnoreCase(name, 'admin')) continue;
+      const compared = name === 'admin' ? '' : ' (names are compared ignoring case)';
+      findings.push(
+        offenderResult(
+          'FGT-ADMIN-003',
+          admin,
+          `Administrator account "${name}" uses the factory default name admin${compared}. Use a named super_admin account and rename or delete this one.`,
+          'warning'
+        )
+      );
+    }
+    if (findings.length > 0) return findings;
+    return fgtResult('FGT-ADMIN-003', node, true, 'No administrator account uses the factory default name admin.', 'info');
   },
 };
 
@@ -1895,6 +2087,146 @@ export const Snmpv3SecurityLevel: IRule = {
 };
 
 /**
+ * FGT-MGMT-010: HTTPS and SSH administrative access should not use the default ports
+ *
+ * admin-sport defaults to 443 and admin-ssh-port to 22 (CLI Reference
+ * 6.4.16-8.0.0), so absent settings are on the default ports. HTTP and Telnet
+ * administration (admin-port, admin-telnet-port) are left out: FGT-IF-001 and
+ * FGT-IF-002 report those services themselves.
+ */
+export const AdminDefaultPorts: IRule = {
+  id: 'FGT-MGMT-010',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'HTTPS and SSH administrative access should listen on non-default ports.',
+    remediation: 'Under "config system global" move administrative access to unused non-standard ports, for example "set admin-sport 8443" and "set admin-ssh-port 2222".',
+    security: {
+      cwe: ['CWE-1188'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'management' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system global')) return [];
+    const services = [
+      ['HTTPS', 'admin-sport'],
+      ['SSH', 'admin-ssh-port'],
+    ] as const;
+    const onDefault: string[] = [];
+    const moved: string[] = [];
+    for (const [service, key] of services) {
+      const value = readScalarSetting(node, key);
+      const port = value ?? GLOBAL_HARDENING_DEFAULTS[key];
+      if (strictInteger(port) === Number(GLOBAL_HARDENING_DEFAULTS[key])) {
+        onDefault.push(`${service} ${GLOBAL_HARDENING_DEFAULTS[key]} (${value === undefined ? `${key} not set; FortiOS default` : key})`);
+      } else {
+        moved.push(`${service} ${port}`);
+      }
+    }
+    if (onDefault.length > 0) {
+      return fgtResult(
+        'FGT-MGMT-010',
+        node,
+        false,
+        `Administrative access is on the default port${onDefault.length > 1 ? 's' : ''}: ${onDefault.join('; ')}. Consider non-standard ports for administrative access.`,
+        'info'
+      );
+    }
+    return fgtResult('FGT-MGMT-010', node, true, `Administrative access is on non-default ports: ${moved.join(', ')}.`, 'info');
+  },
+};
+
+/** admin-https-ssl-versions values older than TLS 1.2 (sslv3 and tlsv1-0 are gone from the 6.2.16 and later references). */
+const WEAK_ADMIN_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1-0', 'tlsv1-1']);
+
+/**
+ * FGT-MGMT-012: HTTPS administrative access should allow only TLS 1.2 and later
+ *
+ * The admin guide (7.0.0-8.0.0, "FortiGate encryption algorithm cipher
+ * suites") says that with strong-crypto enabled only TLS 1.2 and 1.3 are
+ * allowed, so a weak version in admin-https-ssl-versions is a warning only
+ * when strong-crypto is disabled, and an info note otherwise. The default is
+ * tlsv1-2 tlsv1-3 in the 7.0.0-8.0.0 references and includes tlsv1-1 in
+ * 6.4.16, so an absent list passes with strong-crypto enabled and is an info
+ * hint without it.
+ */
+export const AdminHttpsTlsVersions: IRule = {
+  id: 'FGT-MGMT-012',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'HTTPS administrative access should not allow TLS versions older than 1.2.',
+    remediation: 'Under "config system global" use "set admin-https-ssl-versions tlsv1-2 tlsv1-3" and keep "strong-crypto" enabled.',
+    security: {
+      cwe: ['CWE-327'],
+    },
+    tags: [
+      { type: 'general', label: 'management' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system global')) return [];
+    const versions = readListSetting(node, 'admin-https-ssl-versions');
+    const strong = readOrderedSetting(node, 'strong-crypto', 'system global');
+    const strongOn = isFeatureEnabled(strong.value);
+    const strongNote = strong.explicit ? '' : ' (FortiOS default)';
+    const fix = 'Set "admin-https-ssl-versions tlsv1-2 tlsv1-3".';
+
+    if (versions === undefined) {
+      if (strongOn) {
+        return fgtResult(
+          'FGT-MGMT-012',
+          node,
+          true,
+          `admin-https-ssl-versions is not set (FortiOS 7.0 and later default to tlsv1-2 tlsv1-3) and strong-crypto is enabled${strongNote}.`,
+          'info'
+        );
+      }
+      return fgtResult(
+        'FGT-MGMT-012',
+        node,
+        false,
+        `admin-https-ssl-versions is not set and "strong-crypto ${strong.value ?? ''}" is set: the default is tlsv1-2 tlsv1-3 on FortiOS 7.0 and later but also includes tlsv1-1 on 6.4. ${fix}`,
+        'info'
+      );
+    }
+
+    const weak = versions.filter((version) => WEAK_ADMIN_TLS_VERSIONS.has(version));
+    if (weak.length === 0) {
+      return fgtResult('FGT-MGMT-012', node, true, 'admin-https-ssl-versions allows no version older than TLS 1.2.', 'info');
+    }
+    if (!strongOn) {
+      return fgtResult(
+        'FGT-MGMT-012',
+        node,
+        false,
+        `HTTPS administrative access allows ${weak.join(', ')} (admin-https-ssl-versions) while "strong-crypto ${strong.value ?? ''}" is set. ${fix}`,
+        'warning'
+      );
+    }
+    return fgtResult(
+      'FGT-MGMT-012',
+      node,
+      false,
+      `admin-https-ssl-versions lists ${weak.join(', ')}. With strong-crypto enabled${strongNote}, FortiOS 7.0 and later allow only TLS 1.2 and 1.3 for HTTPS administration, so these versions apply only if strong-crypto is disabled. ${fix}`,
+      'info'
+    );
+  },
+};
+
+/**
  * FGT-SSL-002: SSL inspection profile must use strong protocol settings
  * The default min-allowed-ssl-version is tls-1.1 on FortiOS 7.2-7.6; the 6.4
  * and 7.0 CLI references do not list the setting. An absent value is an
@@ -2376,8 +2708,12 @@ export const allFortinetRules: IRule[] = [
   AdminTimeoutRequired,
   PasswordPolicyRequired,
   PreLoginBannerRequired,
+  StaticKeyCiphersDisabled,
+  DhParamsMinimum,
+  PostLoginBannerRequired,
   AdminTrustedHostRequired,
   LimitSuperAdmins,
+  DefaultAdminNameUnused,
   NoTelnetAccess,
   NoHttpManagement,
   InterfaceDescriptionRequired,
@@ -2402,6 +2738,8 @@ export const allFortinetRules: IRule[] = [
   Admin2FARequired,
   SnmpSecurityRequired,
   Snmpv3SecurityLevel,
+  AdminDefaultPorts,
+  AdminHttpsTlsVersions,
   SslProfileStrongProtocol,
   DosPolicyRequired,
   SdwanHealthCheckRequired,

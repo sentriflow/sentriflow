@@ -1,0 +1,14 @@
+title: "No administrator account should keep the default name admin"
+checks: |
+  Checks each direct `edit` entry of a `config system admin` block, including one inside `config global`. An entry is reported when its name, with surrounding quotes removed, equals `admin` ignoring case, so `Admin` and `ADMIN` are reported as well. Each such entry gets a warning at its `edit` line.
+
+  The block passes when no entry has that name, or when it has no entries. A configuration without `config system admin` gives no result. The rule does not look at the account's profile, password or trusted hosts; `FGT-ADMIN-001` checks trusted hosts.
+why: |
+  Every FortiGate starts with one super administrator account called `admin`, so anyone trying to log in already knows that account name. The FortiOS 8.0.0 hardening chapter recommends replacing well-known defaults with names that are hard to guess. Fortinet's older hardening guide describes the change: create a second account with the `super_admin` profile, sign in with it, and then rename `admin`, which makes it harder for an attacker to log in.
+sources:
+  - title: "FortiOS 8.0.0 best practices: hardening"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  - title: "FortiOS 8.0.0 administration guide: local authentication"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/562247/local-authentication
+  - title: "FortiOS 6.4.0 hardening guide: system administrator best practices"
+    url: https://docs.fortinet.com/document/fortigate/6.4.0/hardening-your-fortigate/582009/system-administrator-best-practices

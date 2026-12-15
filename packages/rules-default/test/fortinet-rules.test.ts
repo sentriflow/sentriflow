@@ -45,6 +45,12 @@ import {
   SslVpnStrongSettings,
   NoWanManagementAccess,
   PolicySslInspectionRequired,
+  StaticKeyCiphersDisabled,
+  DhParamsMinimum,
+  PostLoginBannerRequired,
+  DefaultAdminNameUnused,
+  AdminDefaultPorts,
+  AdminHttpsTlsVersions,
 } from '../src/fortinet/fortigate-rules';
 
 const parseFortigate = (config: string) => {
@@ -1946,5 +1952,256 @@ end`;
     const results = runRule(HARecommended, `${global}config system ha-monitor\n    set monitor-vlan enable\nend\n`);
     expect(results).toHaveLength(1);
     expect(results[0]?.nodeId).toBe('config system global');
+  });
+});
+
+// ============================================================================
+// Hardening settings: static key ciphers, DH bits, post-login banner, admin
+// ports, admin HTTPS TLS versions and the default administrator name
+// ============================================================================
+
+describe('FortiGate hardening rules', () => {
+  const global = (lines: string) => `config system global\n${lines}end\n`;
+  const resultsOf = (rule: typeof HostnameRequired, config: string) =>
+    runRule(rule, config).filter((r) => r.ruleId === rule.id);
+  const fragment = `config firewall address\n    edit "h1"\n        set subnet 10.0.0.1 255.255.255.255\n    next\nend\n`;
+  const vdom = (block: string) => `config global\n${block}end\nconfig vdom\nedit root\n${fragment}next\nend\n`;
+
+  describe('FGT-SYS-007: static key ciphers', () => {
+    test('an absent setting is the FortiOS default enable and fails', () => {
+      const failures = failuresOf(StaticKeyCiphersDisabled, global('    set strong-crypto enable\n'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.level).toBe('warning');
+      expect(failures[0]?.nodeId).toBe('config system global');
+      expect(failures[0]?.message).toContain('default is enable');
+    });
+
+    test.each([
+      ['disable', '    set ssl-static-key-ciphers disable\n', true],
+      ['upper-case DISABLE', '    set ssl-static-key-ciphers DISABLE\n', true],
+      ['quoted "disable"', '    set ssl-static-key-ciphers "disable"\n', true],
+      ['enable', '    set ssl-static-key-ciphers enable\n', false],
+      ['enable then disable', '    set ssl-static-key-ciphers enable\n    set ssl-static-key-ciphers disable\n', true],
+      ['disable then unset', '    set ssl-static-key-ciphers disable\n    unset ssl-static-key-ciphers\n', false],
+    ])('%s', (_label, lines, passes) => {
+      const results = resultsOf(StaticKeyCiphersDisabled, global(lines));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passes);
+    });
+
+    test('is judged under config global (VDOM layout); a fragment gets no result', () => {
+      const results = resultsOf(StaticKeyCiphersDisabled, vdom(global('    set ssl-static-key-ciphers enable\n')));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.nodeId).toBe('config system global');
+      expect(results[0]?.passed).toBe(false);
+      expect(resultsOf(StaticKeyCiphersDisabled, fragment)).toEqual([]);
+    });
+  });
+
+  describe('FGT-SYS-008: Diffie-Hellman bits', () => {
+    test('an absent setting is the FortiOS default 2048 and passes', () => {
+      const results = resultsOf(DhParamsMinimum, global('    set hostname "fw"\n'));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+      expect(results[0]?.message).toContain('2048 bits (FortiOS default)');
+    });
+
+    test.each([
+      ['1024', '    set dh-params 1024\n', false],
+      ['1536', '    set dh-params 1536\n', false],
+      ['quoted "1024"', '    set dh-params "1024"\n', false],
+      ['2048', '    set dh-params 2048\n', true],
+      ['3072', '    set dh-params 3072\n', true],
+      ['8192', '    set dh-params 8192\n', true],
+      ['8192 then 1024', '    set dh-params 8192\n    set dh-params 1024\n', false],
+      ['1024 then unset', '    set dh-params 1024\n    unset dh-params\n', true],
+      ['a value that is not a number', '    set dh-params 1024bits\n', false],
+    ])('%s', (_label, lines, passes) => {
+      const results = resultsOf(DhParamsMinimum, global(lines));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passes);
+      if (!passes) expect(results[0]?.level).toBe('warning');
+    });
+
+    test('is judged under config global (VDOM layout); a fragment gets no result', () => {
+      const results = resultsOf(DhParamsMinimum, vdom(global('    set dh-params 1024\n')));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(false);
+      expect(resultsOf(DhParamsMinimum, fragment)).toEqual([]);
+    });
+  });
+
+  describe('FGT-SYS-010: post-login banner', () => {
+    test('an absent setting is the FortiOS default disable: an info finding at the block', () => {
+      const failures = failuresOf(PostLoginBannerRequired, global('    set pre-login-banner enable\n'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.level).toBe('info');
+      expect(failures[0]?.nodeId).toBe('config system global');
+    });
+
+    test.each([
+      ['enable', '    set post-login-banner enable\n', true],
+      ['quoted upper-case "ENABLE"', '    set post-login-banner "ENABLE"\n', true],
+      ['disable', '    set post-login-banner disable\n', false],
+      ['enable then disable', '    set post-login-banner enable\n    set post-login-banner disable\n', false],
+      ['enable then unset', '    set post-login-banner enable\n    unset post-login-banner\n', false],
+      ['disable then enable', '    set post-login-banner disable\n    set post-login-banner enable\n', true],
+    ])('%s', (_label, lines, passes) => {
+      const results = resultsOf(PostLoginBannerRequired, global(lines));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passes);
+    });
+
+    test('the pre-login banner does not count', () => {
+      expect(failuresOf(PostLoginBannerRequired, global('    set pre-login-banner enable\n'))).toHaveLength(1);
+      expect(failuresOf(PreLoginBannerRequired, global('    set post-login-banner enable\n'))).toHaveLength(1);
+    });
+
+    test('is judged under config global (VDOM layout); a fragment gets no result', () => {
+      const results = resultsOf(PostLoginBannerRequired, vdom(global('    set post-login-banner enable\n')));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+      expect(resultsOf(PostLoginBannerRequired, fragment)).toEqual([]);
+    });
+  });
+
+  describe('FGT-MGMT-010: default admin ports', () => {
+    test('absent ports are the FortiOS defaults 443 and 22: one info finding naming both', () => {
+      const failures = failuresOf(AdminDefaultPorts, global('    set hostname "fw"\n'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.level).toBe('info');
+      expect(failures[0]?.nodeId).toBe('config system global');
+      expect(failures[0]?.message).toContain('HTTPS 443 (admin-sport not set; FortiOS default)');
+      expect(failures[0]?.message).toContain('SSH 22 (admin-ssh-port not set; FortiOS default)');
+    });
+
+    test('names only the service still on its default port', () => {
+      const failures = failuresOf(AdminDefaultPorts, global('    set admin-sport 8443\n'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('SSH 22');
+      expect(failures[0]?.message).not.toContain('HTTPS');
+    });
+
+    test('an explicit, quoted default port is reported as set', () => {
+      const failures = failuresOf(AdminDefaultPorts, global('    set admin-sport "443"\n    set admin-ssh-port 2222\n'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('HTTPS 443 (admin-sport)');
+      expect(failures[0]?.message).not.toContain('SSH');
+    });
+
+    test('HTTPS and SSH on other ports pass; HTTP and Telnet ports are not judged', () => {
+      const config = global('    set admin-sport 8443\n    set admin-ssh-port 2222\n    set admin-port 80\n    set admin-telnet-port 23\n');
+      const results = resultsOf(AdminDefaultPorts, config);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+      expect(results[0]?.message).toContain('HTTPS 8443, SSH 2222');
+    });
+
+    test('an unset returns the port to its default', () => {
+      const config = global('    set admin-sport 8443\n    set admin-ssh-port 2222\n    unset admin-ssh-port\n');
+      expect(failuresOf(AdminDefaultPorts, config)[0]?.message).toContain('SSH 22 (admin-ssh-port not set; FortiOS default)');
+    });
+
+    test('is judged under config global (VDOM layout); a fragment gets no result', () => {
+      const results = resultsOf(AdminDefaultPorts, vdom(global('    set admin-sport 8443\n    set admin-ssh-port 2222\n')));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+      expect(resultsOf(AdminDefaultPorts, fragment)).toEqual([]);
+    });
+  });
+
+  describe('FGT-MGMT-012: admin HTTPS TLS versions', () => {
+    test.each([
+      ['absent list, default strong-crypto', '    set hostname "fw"\n', true, undefined],
+      ['absent list, strong-crypto disable: release-dependent default', '    set strong-crypto disable\n', false, 'info'],
+      ['tlsv1-2 tlsv1-3', '    set admin-https-ssl-versions tlsv1-2 tlsv1-3\n', true, undefined],
+      ['tlsv1-3 with strong-crypto disable', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-3\n', true, undefined],
+      ['tlsv1-1 with strong-crypto disable', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n', false, 'warning'],
+      ['tlsv1-1 with default strong-crypto: overridden', '    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n', false, 'info'],
+      ['tlsv1-1 with strong-crypto enable: overridden', '    set strong-crypto enable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n', false, 'info'],
+      ['strong-crypto disable then unset', '    set strong-crypto disable\n    unset strong-crypto\n    set admin-https-ssl-versions tlsv1-1\n', false, 'info'],
+      ['older sslv3 and tlsv1-0 values', '    set strong-crypto disable\n    set admin-https-ssl-versions sslv3 tlsv1-0 tlsv1-2\n', false, 'warning'],
+      ['quoted upper-case "TLSv1-1"', '    set strong-crypto disable\n    set admin-https-ssl-versions "TLSv1-1" tlsv1-2\n', false, 'warning'],
+      ['append tlsv1-1', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-2 tlsv1-3\n    append admin-https-ssl-versions tlsv1-1\n', false, 'warning'],
+      ['unselect tlsv1-1', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
+      ['weak list replaced by set', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n    set admin-https-ssl-versions tlsv1-2\n', true, undefined],
+      ['weak list then unset, default strong-crypto', '    set admin-https-ssl-versions tlsv1-1\n    unset admin-https-ssl-versions\n', true, undefined],
+    ])('%s', (_label, lines, passes, level) => {
+      const results = resultsOf(AdminHttpsTlsVersions, global(lines));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passes);
+      if (level) expect<string | undefined>(results[0]?.level).toBe(level);
+    });
+
+    test('the warning names the weak versions; the info note says strong-crypto overrides them', () => {
+      const warning = failuresOf(AdminHttpsTlsVersions, global('    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n'));
+      expect(warning[0]?.message).toContain('allows tlsv1-1');
+      expect(warning[0]?.message).not.toContain('tlsv1-2 (');
+      const note = failuresOf(AdminHttpsTlsVersions, global('    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n'));
+      expect(note[0]?.message).toContain('only TLS 1.2 and 1.3');
+      expect(note[0]?.message).toContain('strong-crypto enabled (FortiOS default)');
+    });
+
+    test('is judged under config global (VDOM layout); a fragment gets no result', () => {
+      const lines = '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n';
+      const results = resultsOf(AdminHttpsTlsVersions, vdom(global(lines)));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.level).toBe('warning');
+      expect(resultsOf(AdminHttpsTlsVersions, fragment)).toEqual([]);
+    });
+  });
+
+  describe('FGT-ADMIN-003: default administrator name', () => {
+    const admins = (...names: string[]) =>
+      `config system admin\n${names.map((name) => `    edit ${name}\n        set accprofile "super_admin"\n    next\n`).join('')}end\n`;
+
+    test('reports the admin entry at its edit line', () => {
+      const config = admins('"netops"', '"admin"');
+      const failures = failuresOf(DefaultAdminNameUnused, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.level).toBe('warning');
+      expect(failures[0]?.nodeId).toBe('edit "admin"');
+      expect(failures[0]?.loc?.startLine).toBe(4);
+      expect(failures[0]?.message).not.toContain('ignoring case');
+    });
+
+    test.each([
+      ['unquoted admin', 'admin', true],
+      ["single-quoted 'admin'", "'admin'", true],
+      ['"Admin"', '"Admin"', true],
+      ['"ADMIN"', '"ADMIN"', true],
+      ['"admin2"', '"admin2"', false],
+      ['"netadmin"', '"netadmin"', false],
+      ['"admin " with a trailing space', '"admin "', false],
+    ])('%s', (_label, name, reported) => {
+      expect(failuresOf(DefaultAdminNameUnused, admins(name))).toHaveLength(reported ? 1 : 0);
+    });
+
+    test('a name that differs only in case says it was compared ignoring case', () => {
+      expect(failuresOf(DefaultAdminNameUnused, admins('"Admin"'))[0]?.message).toContain('ignoring case');
+    });
+
+    test('one finding per matching entry', () => {
+      const failures = failuresOf(DefaultAdminNameUnused, admins('"admin"', '"ops"', '"ADMIN"'));
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit "admin"', 'edit "ADMIN"']);
+    });
+
+    test('passes without a default-named account, and on an empty block', () => {
+      for (const config of [admins('"netops"', '"audit"'), 'config system admin\nend\n']) {
+        const results = resultsOf(DefaultAdminNameUnused, config);
+        expect(results).toHaveLength(1);
+        expect(results[0]?.passed).toBe(true);
+      }
+    });
+
+    test('gives no result when config system admin is absent', () => {
+      expect(resultsOf(DefaultAdminNameUnused, global('    set hostname "fw"\n'))).toEqual([]);
+    });
+
+    test('finds config system admin under config global (VDOM layout)', () => {
+      const failures = failuresOf(DefaultAdminNameUnused, vdom(admins('"admin"')));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.nodeId).toBe('edit "admin"');
+    });
   });
 });

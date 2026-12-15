@@ -1,0 +1,15 @@
+title: "Diffie-Hellman exchanges should use at least 2048 bits"
+checks: |
+  Checks `dh-params` in each `config system global` block, including one inside `config global`. The last direct `set dh-params` with one value, or `unset dh-params` with no value, decides the result. A missing or unset setting counts as the FortiOS default of 2048 bits. The value is read as a number only when it is made of decimal digits, after surrounding quotes are removed.
+
+  A value below 2048, such as `1024` or `1536`, gives a warning at the block header, and so does a value that is not a number. 2048 and every larger value pass; the rule does not ask for 8192. A configuration without `config system global` gives no result.
+why: |
+  The `dh-params` setting chooses how many bits FortiOS uses in Diffie-Hellman key exchanges for HTTPS and SSH. The CLI reference offers values from 1024 to 8192 bits, with 2048 as the default. Fortinet's older hardening guide notes that larger Diffie-Hellman values give stronger encryption and sets 8192, the largest value offered, and the FortiOS 8.0.0 hardening chapter keeps `set dh-params 8192` in its strong cipher settings.
+sources:
+  - title: "FortiOS 8.0.0 best practices: hardening"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  - title: "FortiOS 6.4.0 hardening guide: global commands for stronger and more secure encryption"
+    url: https://docs.fortinet.com/document/fortigate/6.4.0/hardening-your-fortigate/344487/global-commands-for-stronger-and-more-secure-encryption
+  - title: "FortiOS 8.0.0 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/339914554/config-system-global
+topic: management-tls

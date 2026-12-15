@@ -2685,6 +2685,92 @@ end
 end
 `,
     },
+    'FGT-SYS-007': {
+        vendor: 'fortinet',
+        // ssl-static-key-ciphers defaults to enable
+        fail: `config system global
+    set strong-crypto enable
+end
+`,
+        pass: `config system global
+    set strong-crypto enable
+    set ssl-static-key-ciphers disable
+    set dh-params 8192
+end
+`,
+    },
+    'FGT-SYS-008': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set dh-params 1024
+end
+`,
+        pass: `config system global
+    set dh-params 8192
+end
+`,
+    },
+    'FGT-SYS-010': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set pre-login-banner enable
+    set post-login-banner disable
+end
+`,
+        pass: `config system global
+    set pre-login-banner enable
+    set post-login-banner enable
+end
+`,
+    },
+    'FGT-MGMT-010': {
+        vendor: 'fortinet',
+        // admin-ssh-port defaults to 22
+        fail: `config system global
+    set admin-sport 8443
+end
+`,
+        pass: `config system global
+    set admin-sport 8443
+    set admin-ssh-port 2222
+end
+`,
+    },
+    'FGT-MGMT-012': {
+        vendor: 'fortinet',
+        // with strong-crypto enabled a listed tlsv1-1 is only an info note
+        fail: `config system global
+    set strong-crypto disable
+    set admin-https-ssl-versions tlsv1-1 tlsv1-2 tlsv1-3
+end
+`,
+        pass: `config system global
+    set admin-https-ssl-versions tlsv1-2 tlsv1-3
+end
+`,
+    },
+    'FGT-ADMIN-003': {
+        vendor: 'fortinet',
+        fail: `config system admin
+    edit "admin"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.255.255.0
+    next
+    edit "netops"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.255.255.0
+    next
+end
+`,
+        failCount: 1,
+        pass: `config system admin
+    edit "netops"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.255.255.0
+    next
+end
+`,
+    },
     // ---- FortiGate: ported rules --
     // Plain `show` omits defaults: absent settings are judged by their FortiOS default.
     'FGT-HARD-002': {

@@ -871,6 +871,10 @@
     "source": "652bb3762009bafe03d7de155020c1f1e02c4d9b2833e0826d4b10208fc0ca34",
     "behaviour": "924057f3032856d518ff7874d9973d0758dc386f695c9f3ef8d6be22a76f7e2c"
   },
+  "FGT-ADMIN-003": {
+    "source": "1be6b8fbbe629d40fa6b1d305204d3fde8423a5e80364e674bc9cabc8a79cd20",
+    "behaviour": "208dcc69005ca9f9d697af80fdf75f8a5454c8bca35295217c4cf062a99de372"
+  },
   "FGT-DOS-001": {
     "source": "7852a7b142447f73eb6f33dc80f52423a65503a2768d2a4dcd380767797558ee",
     "behaviour": "b0f2d1fd0c6bbcce0d938825dd5221dc41ae5d8913436ccd8e6dad7869b354bc"
@@ -930,6 +934,14 @@
   "FGT-MGMT-009B": {
     "source": "730a3ec769e71b18685f85a4e8733c345efdd8c2762cb6d8799ea5558aa27e3c",
     "behaviour": "27c7a61970378054cce1cd55c4ecfbb5bd07fe0c50a668261db6e00802b855a3"
+  },
+  "FGT-MGMT-010": {
+    "source": "a595e343cd70a4f130c113e9366d4618315f65c6d306e1a583a43c310582c0b1",
+    "behaviour": "1293da2f1c6022bd6b8ec429d51b46c3ba3387fe6b616145b77234f982c1fc7a"
+  },
+  "FGT-MGMT-012": {
+    "source": "b2d67f50e1985a167692f6146dced2038348d54292435f7b6036179b42ec61a1",
+    "behaviour": "b4c3a8fd753471bec57b8ae7c520e21dcca1a2de980da693d803cb04ba1099d8"
   },
   "FGT-NET-003": {
     "source": "b041caa7e8ab9cac1bc9b0369e618216fbc48f11b3491972d719bf50ef6ce0f0",
@@ -1002,6 +1014,18 @@
   "FGT-SYS-006": {
     "source": "bd93c61c421222000c5c362d9d8a5b5063c80ae691d91cfdb5c86535b11c563a",
     "behaviour": "5d988536c7b4861126eb932fa9f343aa0d1ca93b4ee229717a53564f274a6855"
+  },
+  "FGT-SYS-007": {
+    "source": "1b568603f5e090539acaa72bf86ec9771714c37037f02c239d1ddabdc64dd136",
+    "behaviour": "c7e3bb2a2e7b224c5d8073ea9eda05ec612dff58e37715488e656294ef3b2215"
+  },
+  "FGT-SYS-008": {
+    "source": "52d24205061d6df4f86029274b580fb36f22962f1f2ea1fc8519801797f06d7d",
+    "behaviour": "520b40e4a6188f0f21b0e088e9d76f330bbe649c4f59b9c1e424d6c0a156a124"
+  },
+  "FGT-SYS-010": {
+    "source": "889c1a9281d3be52b3f0ba17cd890b9fdd0386dc4420d3dd1cc63e3421d0c933",
+    "behaviour": "dbce67ccc95a05960564502f53604b097cc1ab10e8e2c4e43d9f50ad4f683f49"
   },
   "FGT-VPN-001": {
     "source": "e5b4e59470a08e5b674e7ac4c2d8ff621a461452e8e14d5902ef5bc660b4a0bb",
