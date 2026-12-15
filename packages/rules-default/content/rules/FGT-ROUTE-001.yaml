@@ -60,4 +60,7 @@ sources:
     url: https://community.fortinet.com/fortigate-3/simple-ospf-configuration-with-2-fortigates-in-the-same-area-93573
   - title: "RFC 2328: OSPF Version 2"
     url: https://www.rfc-editor.org/rfc/rfc2328
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  date: 2026-12-15
 topic: ospf-authentication
