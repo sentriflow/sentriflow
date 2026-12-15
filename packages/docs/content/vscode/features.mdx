@@ -41,7 +41,9 @@ Click any issue to jump to its location in the editor.
 
 The export uses the scan that produced the notification. It preserves the vendor choices, suppressions and category filter used during that scan. A category filter limits the findings shown in the report. Clear the filter and repeat the folder scan for all enabled categories. Later edits require another scan. Selecting a folder together with one of its files scans that file once.
 
-Review coverage before acting. The summary counts completed files. Partial and skipped inputs are outside the main finding totals. Files that did not match the filename filter are outside the scan. A cancelled scan or a scan with no analysed configurations offers no export. To compare the files against a device inventory or enforce a capture age limit, use [CLI assessment reports](/cli/commands#assessment-reports).
+Review coverage before acting. The summary counts completed files. Partial and skipped inputs are outside the main finding totals. Files that did not match the filename filter are outside the scan. A cancelled scan or a scan with no analysed configurations offers no export.
+
+If **Generate Report** is missing, check **View Coverage** for skipped files or problems reading `.sentriflow-suppressions.json`. Fix the issue and repeat the scan. Export requires a trusted local workspace and verified suppressions. To compare the files against a device inventory or enforce a capture age limit, use [CLI assessment reports](/cli/commands#assessment-reports).
 
 #### Review the active file
 
@@ -49,7 +51,7 @@ Open a saved local configuration and run **SentriFlow: Generate Assessment Repor
 
 #### Choose the recipient and format
 
-**Internal** includes file labels and technical observations. **Executive** keeps only grouped actions and aggregate counts. **Anonymised** retains individual observations under aliases. Review the report before sharing. Use HTML for drill-down and printing a summary to PDF. Use the editable Excel action register for ownership, dates and verification.
+**Internal** includes file labels and technical observations. **Executive** keeps only grouped actions and aggregate counts. **Anonymised** retains individual observations under aliases. Review the report before sharing. In a detailed HTML report, select a finding count under **Actions** or **Coverage** to see the matching findings. Use the browser’s **Print** command to save a summary as PDF. Turn off browser headers and footers to avoid including a local path. Use the editable Excel action register for ownership, dates and verification.
 
 ### Scans You Start
 

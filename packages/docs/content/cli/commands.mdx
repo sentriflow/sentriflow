@@ -60,7 +60,7 @@ sentriflow -D configs -R --inventory inventory.json --inventory-max-age-hours 48
 
 Save the outputs outside the directory being scanned. Choose a fresh destination on a filesystem that supports hard links. Reporting needs a rule scan and cannot be combined with listing commands, `--ast`, `--compare` or `--changed-only`. Use [device inventory coverage](#device-inventory-coverage) when reviewing a fleet.
 
-Open `assessment.html` to explore the findings behind a recommended action. **Print summary** opens the browser's print dialog. To save the summary as a PDF, select a PDF destination and turn off browser headers and footers to avoid printing a local path.
+Open `assessment.html` in your browser. In a detailed report, select a finding count under **Actions** or **Coverage** to filter the technical findings. Use the browser’s **Print** command (`Ctrl+P` or `Cmd+P`) to print the summary. To save it as a PDF, select a PDF destination and turn off browser headers and footers to avoid printing a local path.
 
 In `assessment.xlsx`, start with **Brief** and assign owners, status, dates and tracking references in **Actions**. In a detailed report, filter **Findings** by action ID. Check **Coverage** for gaps and **Method** for how to interpret the counts. Save a working copy for follow-up. Each new export is a separate snapshot and does not carry forward assignments.
 
