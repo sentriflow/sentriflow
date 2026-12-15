@@ -3286,8 +3286,8 @@ const readNamedSetting = (node: ConfigNode, key: string): string | undefined =>
 
 /**
  * Whether an `ospf-interface` entry holds a message-digest key: a
- * `config md5-keys` entry with a `key-string` (CLI Reference 6.2.3-7.6.0),
- * a `keychain` (7.6.0) or `md5-keychain` (6.2.3, 6.4.16), or a 6.0-style
+ * `config md5-keys` entry with a `key-string` (CLI Reference 6.4.16, 7.6.0),
+ * a `keychain` (7.6.0) or `md5-keychain` (6.4.16), or a 6.0-style
  * `set md5-key <id> <key>` line (6.0 reference); a `set md5-keys` line is
  * accepted too. Key values are never read.
  */
