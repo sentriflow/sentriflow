@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->600<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->605<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -391,6 +391,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-VPN-001` | fortinet-fortigate | error | VPN | - |
 | `FGT-VPN-002` | fortinet-fortigate | warning | High-Availability | - |
 | `FGT-LOG-001` | fortinet-fortigate | warning | Logging | - |
+| `FGT-LOG-002` | fortinet-fortigate | warning | Logging | - |
+| `FGT-LOG-003` | fortinet-fortigate | warning | Logging | - |
 | `FGT-PROF-001` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-002` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-004` | fortinet-fortigate | warning | Security-Profiles | - |
@@ -402,6 +404,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-MGMT-006` | fortinet-fortigate | warning | Authentication | - |
 | `FGT-MGMT-009` | fortinet-fortigate | error | Authentication | - |
 | `FGT-MGMT-009B` | fortinet-fortigate | warning | Authentication | - |
+| `FGT-MGMT-011` | fortinet-fortigate | warning | Protocol-Security | - |
+| `FGT-AUTH-001` | fortinet-fortigate | warning | Authentication | - |
 | `FGT-SSL-002` | fortinet-fortigate | error | Security-Profiles | - |
 | `FGT-DOS-001` | fortinet-fortigate | warning | Service-Hardening | - |
 | `FGT-SDW-002` | fortinet-fortigate | warning | High-Availability | - |
@@ -410,6 +414,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-VPN-005` | fortinet-fortigate | warning | VPN | - |
 | `FGT-VPN-006` | fortinet-fortigate | error | VPN | - |
 | `FGT-NET-003` | fortinet-fortigate | error | Service-Hardening | - |
+| `FGT-NET-004` | fortinet-fortigate | warning | Network-Segmentation | - |
 | `FGT-POL-006` | fortinet-fortigate | warning | Security-Profiles | - |
 | `EXOS-SYS-001` | extreme-exos | warning | Documentation | - |
 | `EXOS-SYS-002` | extreme-exos | warning | Time-Synchronization | - |

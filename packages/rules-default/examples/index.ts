@@ -2602,6 +2602,46 @@ end
 end
 `,
     },
+    'FGT-LOG-002': {
+        vendor: 'fortinet',
+        // syslog enc-algorithm defaults to disable; FortiAnalyzer low allows weak ciphers
+        fail: `config log syslogd setting
+    set status enable
+    set server "192.0.2.10"
+end
+config log fortianalyzer setting
+    set status enable
+    set server "192.0.2.50"
+    set enc-algorithm low
+end
+`,
+        failCount: 2,
+        pass: `config log syslogd setting
+    set status enable
+    set server "192.0.2.10"
+    set mode reliable
+    set port 6514
+    set enc-algorithm high
+end
+config log fortianalyzer setting
+    set status enable
+    set server "192.0.2.50"
+end
+`,
+    },
+    'FGT-LOG-003': {
+        vendor: 'fortinet',
+        fail: `config log eventfilter
+    set user disable
+end
+`,
+        pass: `config log eventfilter
+    set event enable
+    set system enable
+    set user enable
+end
+`,
+    },
     'FGT-SYS-001': {
         vendor: 'fortinet',
         fail: `config system global
@@ -2827,6 +2867,88 @@ end
         set security-level auth-priv
         set auth-proto sha256
         set priv-proto aes256
+    next
+end
+`,
+    },
+    'FGT-MGMT-011': {
+        vendor: 'fortinet',
+        // v1/v2c query and trap switches default to enable
+        fail: `config system snmp sysinfo
+    set status enable
+end
+config system snmp community
+    edit 1
+        set name "x7-mon-ro"
+        config hosts
+            edit 1
+                set ip 10.0.20.5 255.255.255.255
+            next
+        end
+    next
+end
+`,
+        pass: `config system snmp sysinfo
+    set status enable
+end
+config system snmp community
+    edit 1
+        set name "x7-mon-ro"
+        set query-v1-status disable
+        set query-v2c-status disable
+        set trap-v1-status disable
+        set trap-v2c-status disable
+    next
+end
+config system snmp user
+    edit "nms"
+        set notify-hosts 10.0.20.5
+        set security-level auth-priv
+        set auth-proto sha256
+        set priv-proto aes256
+    next
+end
+`,
+    },
+    'FGT-AUTH-001': {
+        vendor: 'fortinet',
+        // secure defaults to disable (plain LDAP)
+        fail: `config user ldap
+    edit "corp-ad"
+        set server "10.0.10.5"
+        set cnid "sAMAccountName"
+        set dn "dc=example,dc=com"
+        set type regular
+        set username "svc-fortigate"
+    next
+    edit "corp-ad-ldaps"
+        set server "10.0.10.6"
+        set cnid "sAMAccountName"
+        set dn "dc=example,dc=com"
+        set secure ldaps
+        set ca-cert "CA_Cert_1"
+        set port 636
+    next
+    edit "branch-ad"
+        set server "10.0.10.7"
+        set cnid "sAMAccountName"
+        set dn "dc=example,dc=com"
+        set secure starttls
+        set server-identity-check disable
+    next
+end
+`,
+        failCount: 2,
+        pass: `config user ldap
+    edit "corp-ad"
+        set server "10.0.10.5"
+        set cnid "sAMAccountName"
+        set dn "dc=example,dc=com"
+        set type regular
+        set username "svc-fortigate"
+        set secure ldaps
+        set ca-cert "CA_Cert_1"
+        set port 636
     next
 end
 `,
@@ -3069,6 +3191,27 @@ end
         set ip 203.0.113.2 255.255.255.252
         set allowaccess ping
         set role wan
+    next
+end
+`,
+    },
+    'FGT-NET-004': {
+        vendor: 'fortinet',
+        // intrazone defaults to deny
+        fail: `config system zone
+    edit "branch-lan"
+        set interface "port2" "port3"
+        set intrazone allow
+    next
+    edit "guest"
+        set interface "port4" "port5"
+    next
+end
+`,
+        failCount: 1,
+        pass: `config system zone
+    edit "branch-lan"
+        set interface "port2" "port3"
     next
 end
 `,

@@ -25,6 +25,8 @@ import {
   VpnStrongEncryption,
   VpnDpdEnabled,
   SyslogRequired,
+  LogTransportEncrypted,
+  EventLoggingEnabled,
   AntivirusProfileRequired,
   IpsSensorRequired,
   ApplicationListRequired,
@@ -36,6 +38,8 @@ import {
   Admin2FARequired,
   SnmpSecurityRequired,
   Snmpv3SecurityLevel,
+  SnmpV1V2cDisabled,
+  LdapSecureConnection,
   SslProfileStrongProtocol,
   DosPolicyRequired,
   SdwanHealthCheckRequired,
@@ -44,6 +48,7 @@ import {
   VpnPfsEnabled,
   SslVpnStrongSettings,
   NoWanManagementAccess,
+  ZoneIntrazoneDeny,
   PolicySslInspectionRequired,
 } from '../src/fortinet/fortigate-rules';
 
@@ -1192,6 +1197,290 @@ end`;
       const results = runRule(SyslogRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+  });
+});
+
+// ============================================================================
+// FortiOS 8.0 hardening guide: encrypted protocols, event logging, zones
+// Defaults (FortiOS 6.4-8.0 CLI reference, docs/vendor-defaults.md): log
+// destinations status disable, syslog enc-algorithm disable, FortiAnalyzer
+// enc-algorithm high; eventfilter event/system/user enable; SNMP community v1/v2c
+// switches enable, sysinfo status disable; LDAP secure disable,
+// server-identity-check enable; zone intrazone deny.
+// ============================================================================
+
+describe('FortiGate hardening rules (FortiOS 8.0 guide)', () => {
+  const global = `config system global\n    set hostname "fw"\nend\n`;
+  const inVdom = (body: string) => `config global\n${global}end\nconfig vdom\nedit root\n${body}next\nend\n`;
+
+  describe('FGT-AUTH-001: LDAP servers use LDAPS or STARTTLS', () => {
+    const ldap = (settings: string) => `config user ldap
+    edit "ad"
+        set server "192.0.2.20"
+        set cnid "sAMAccountName"${settings}
+    next
+end
+`;
+
+    test('an unset secure is the default disable: one warning at the entry', () => {
+      const failures = failuresOf(LdapSecureConnection, ldap(''));
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit "ad"', loc: { startLine: 1 } }]);
+      expect(failures[0]?.message).toContain('FortiOS default');
+    });
+
+    test.each(['set secure disable', 'set secure ldaps\n        unset secure', 'set secure none'])('fails on %s', (line) => {
+      expect(failuresOf(LdapSecureConnection, ldap(`\n        ${line}`))).toHaveLength(1);
+    });
+
+    test.each(['set secure ldaps', 'set secure starttls', 'set secure "LDAPS"', 'set secure disable\n        set secure StartTLS'])(
+      'passes on %s',
+      (line) => {
+        const results = runRule(LdapSecureConnection, ldap(`\n        ${line}`));
+        expect(results).toMatchObject([{ passed: true, nodeId: 'config user ldap' }]);
+      },
+    );
+
+    test('TLS with server-identity-check disabled is a warning; unset or enabled passes', () => {
+      const failures = failuresOf(LdapSecureConnection, ldap('\n        set secure ldaps\n        set server-identity-check disable'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('server-identity-check');
+      expect(failuresOf(LdapSecureConnection, ldap('\n        set secure starttls\n        set server-identity-check enable'))).toEqual([]);
+      expect(failuresOf(LdapSecureConnection, ldap('\n        set secure ldaps\n        set server-identity-check disable\n        unset server-identity-check'))).toEqual([]);
+    });
+
+    test('one finding per offending server, at its own line', () => {
+      const config = `config user ldap
+    edit "ad1"
+        set secure ldaps
+    next
+    edit "ad2"
+    next
+    edit "ad3"
+        set secure starttls
+        set server-identity-check disable
+    next
+end`;
+      expect(failuresOf(LdapSecureConnection, config).map((f) => f.loc?.startLine)).toEqual([4, 6]);
+    });
+
+    test('judges entries inside a VDOM; an empty block passes; an absent block gives no result', () => {
+      expect(failuresOf(LdapSecureConnection, inVdom(ldap('')))).toHaveLength(1);
+      expect(runRule(LdapSecureConnection, `config user ldap\nend\n`)).toMatchObject([{ passed: true }]);
+      expect(runRule(LdapSecureConnection, global)).toEqual([]);
+    });
+  });
+
+  describe('FGT-LOG-002: remote log transport is encrypted', () => {
+    test('an enabled syslog server without enc-algorithm uses the default disable', () => {
+      const failures = failuresOf(LogTransportEncrypted, `config log syslogd setting\n    set status enable\n    set server "192.0.2.10"\nend\n`);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log syslogd setting', loc: { startLine: 0 } }]);
+      expect(failures[0]?.message).toContain('without TLS');
+      expect(failures[0]?.message).toContain('FortiOS default');
+    });
+
+    test.each([
+      ['set enc-algorithm disable', 1],
+      ['set enc-algorithm low', 1],
+      ['set enc-algorithm "LOW"', 1],
+      ['set enc-algorithm high\n    unset enc-algorithm', 1],
+      ['set enc-algorithm high', 0],
+      ['set enc-algorithm high-medium', 0],
+      ['set enc-algorithm disable\n    set enc-algorithm high', 0],
+    ])('syslog with %s gives %i finding(s)', (line, count) => {
+      const config = `config log syslogd setting\n    set status enable\n    set mode reliable\n    ${line}\nend\n`;
+      expect(failuresOf(LogTransportEncrypted, config)).toHaveLength(count);
+    });
+
+    test.each(['config log syslogd2 setting', 'config log syslogd4 setting', 'config log syslogd override-setting', 'config log syslogd3 override-setting'])(
+      '%s is judged like the primary server',
+      (block) => {
+        expect(failuresOf(LogTransportEncrypted, `${block}\n    set status enable\nend\n`)).toHaveLength(1);
+      },
+    );
+
+    test('a disabled or unset destination passes without a finding', () => {
+      for (const status of ['', '\n    set status disable', '\n    set status enable\n    unset status']) {
+        const results = runRule(LogTransportEncrypted, `config log syslogd setting${status}\n    set enc-algorithm disable\nend\n`);
+        expect(results).toMatchObject([{ passed: true, level: 'info' }]);
+      }
+    });
+
+    test('FortiAnalyzer defaults to high; low fails, high-medium passes', () => {
+      const faz = (block: string, line: string) => `${block}\n    set status enable${line}\nend\n`;
+      expect(failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', ''))).toEqual([]);
+      expect(failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', '\n    set enc-algorithm high-medium'))).toEqual([]);
+      for (const block of ['config log fortianalyzer setting', 'config log fortianalyzer3 setting', 'config log fortianalyzer2 override-setting', 'config log fortianalyzer-cloud setting']) {
+        const failures = failuresOf(LogTransportEncrypted, faz(block, '\n    set enc-algorithm low'));
+        expect(failures).toHaveLength(1);
+        expect(failures[0]?.message).toContain('low-strength');
+      }
+    });
+
+    test('other log blocks give no result', () => {
+      for (const block of ['config log syslogd filter', 'config log fortianalyzer-cloud override-setting', 'config log fortianalyzer filter']) {
+        expect(runRule(LogTransportEncrypted, `${block}\n    set status enable\nend\n`)).toEqual([]);
+      }
+    });
+
+    test('judges override blocks inside a VDOM, each at its own line', () => {
+      const body = `config log syslogd override-setting\n    set status enable\nend\nconfig log fortianalyzer override-setting\n    set status enable\n    set enc-algorithm low\nend\n`;
+      const failures = failuresOf(LogTransportEncrypted, inVdom(body));
+      expect(failures.map((f) => f.nodeId)).toEqual(['config log syslogd override-setting', 'config log fortianalyzer override-setting']);
+      expect(new Set(failures.map((f) => f.loc?.startLine)).size).toBe(2);
+    });
+  });
+
+  describe('FGT-LOG-003: event logging is enabled', () => {
+    test('an absent eventfilter passes at config system global (defaults enable)', () => {
+      const results = runRule(EventLoggingEnabled, global);
+      expect(results).toMatchObject([{ passed: true, nodeId: 'config system global' }]);
+      expect(results[0]?.message).toContain('FortiOS defaults');
+    });
+
+    test('a fragment without config system global gives no result', () => {
+      expect(runRule(EventLoggingEnabled, `config log syslogd setting\n    set status enable\nend\n`)).toEqual([]);
+    });
+
+    test.each([
+      ['set event disable', 'event logging (event)'],
+      ['set system disable', 'system event logging (system)'],
+      ['set user DISABLE', 'user authentication event logging (user)'],
+    ])('%s is a warning at the block', (line, label) => {
+      const failures = failuresOf(EventLoggingEnabled, `${global}config log eventfilter\n    ${line}\nend\n`);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log eventfilter' }]);
+      expect(failures[0]?.message).toContain(label);
+    });
+
+    test('several switches off give one finding; unset restores the default', () => {
+      const failures = failuresOf(EventLoggingEnabled, `config log eventfilter\n    set system disable\n    set user disable\nend\n`);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('system event logging');
+      expect(failures[0]?.message).toContain('user authentication event logging');
+      expect(failuresOf(EventLoggingEnabled, `config log eventfilter\n    set user disable\n    unset user\nend\n`)).toEqual([]);
+    });
+
+    test('other event categories are not required', () => {
+      const results = runRule(EventLoggingEnabled, `config log eventfilter\n    set vpn disable\n    set wan-opt disable\nend\n`);
+      expect(results).toMatchObject([{ passed: true }]);
+    });
+
+    test('in a VDOM layout the VDOM block is judged and global gets no result', () => {
+      const results = runRule(EventLoggingEnabled, inVdom(`config log eventfilter\n    set event disable\nend\n`));
+      expect(results).toMatchObject([{ passed: false, nodeId: 'config log eventfilter' }]);
+    });
+  });
+
+  describe('FGT-MGMT-011: SNMP communities do not use v1 or v2c', () => {
+    const sysinfo = (status: string) => `config system snmp sysinfo\n    ${status}\nend\n`;
+    const community = (settings: string) => `config system snmp community
+    edit 1
+        set name "x7-mon-ro"${settings}
+    next
+end
+`;
+    const allOff = '\n        set query-v1-status disable\n        set query-v2c-status disable\n        set trap-v1-status disable\n        set trap-v2c-status disable';
+
+    test('an enabled agent and default switches: one warning at the entry, without the community string', () => {
+      const failures = failuresOf(SnmpV1V2cDisabled, `${global}${sysinfo('set status enable')}${community('')}`);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+      expect(failures[0]?.message).toContain('query-v1-status, query-v2c-status, trap-v1-status, trap-v2c-status');
+      expect(failures[0]?.message).not.toContain('x7-mon-ro');
+    });
+
+    test('a community with every v1/v2c switch off passes; a disabled community is skipped', () => {
+      expect(runRule(SnmpV1V2cDisabled, `${sysinfo('set status enable')}${community(allOff)}`)).toMatchObject([{ passed: true }]);
+      expect(failuresOf(SnmpV1V2cDisabled, `${sysinfo('set status enable')}${community('\n        set status disable')}`)).toEqual([]);
+    });
+
+    test('lists only the switches still on; unset restores the default', () => {
+      const failures = failuresOf(SnmpV1V2cDisabled, `${sysinfo('set status enable')}${community(`${allOff}\n        unset trap-v2c-status`)}`);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('(trap-v2c-status; unset switches default to enable)');
+      expect(failuresOf(SnmpV1V2cDisabled, `${sysinfo('set status enable')}${community(allOff.replace(/disable/g, 'DISABLE'))}`)).toEqual([]);
+    });
+
+    test('with the agent off (explicit, or sysinfo absent from a full show) the finding is info', () => {
+      for (const config of [`${global}${sysinfo('set status disable')}${community('')}`, `${global}${community('')}`, `${sysinfo('set contact-info "noc"')}${community('')}`]) {
+        expect(failuresOf(SnmpV1V2cDisabled, config)).toMatchObject([{ level: 'info' }]);
+      }
+    });
+
+    test('a fragment without sysinfo cannot tell the agent state: warning with a note', () => {
+      const failures = failuresOf(SnmpV1V2cDisabled, community(''));
+      expect(failures).toMatchObject([{ level: 'warning' }]);
+      expect(failures[0]?.message).toContain('unknown');
+    });
+
+    test('one finding per community; the VDOM layout reads sysinfo under config global', () => {
+      const body = `${sysinfo('set status enable')}config system snmp community
+    edit 1
+    next
+    edit 2${allOff}
+    next
+    edit 3
+        set query-v2c-status disable
+    next
+end
+`;
+      const vdom = `config global\n${global}${body}end\nconfig vdom\nedit root\nnext\nend\n`;
+      const failures = failuresOf(SnmpV1V2cDisabled, vdom);
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit 1', 'edit 3']);
+      expect(failures.every((f) => f.level === 'warning')).toBe(true);
+    });
+
+    test('an empty community block passes', () => {
+      expect(runRule(SnmpV1V2cDisabled, `config system snmp community\nend\n`)).toMatchObject([{ passed: true }]);
+    });
+  });
+
+  describe('FGT-NET-004: zones block intra-zone traffic', () => {
+    const zone = (settings: string) => `config system zone
+    edit "inside"
+        set interface "port1" "port2"${settings}
+    next
+end
+`;
+
+    test('an unset intrazone is the default deny', () => {
+      expect(runRule(ZoneIntrazoneDeny, zone(''))).toMatchObject([{ passed: true }]);
+    });
+
+    test.each(['set intrazone allow', 'set intrazone "ALLOW"', 'set intrazone deny\n        set intrazone allow'])('%s is a warning at the zone', (line) => {
+      expect(failuresOf(ZoneIntrazoneDeny, zone(`\n        ${line}`))).toMatchObject([{ level: 'warning', nodeId: 'edit "inside"', loc: { startLine: 1 } }]);
+    });
+
+    test.each(['set intrazone deny', 'set intrazone allow\n        unset intrazone'])('%s passes', (line) => {
+      expect(failuresOf(ZoneIntrazoneDeny, zone(`\n        ${line}`))).toEqual([]);
+    });
+
+    test('a zone with fewer than two interfaces is info; append adds members', () => {
+      const one = `config system zone\n    edit "z1"\n        set interface "port1"\n        set intrazone allow\n    next\nend\n`;
+      expect(failuresOf(ZoneIntrazoneDeny, one)).toMatchObject([{ level: 'info' }]);
+      expect(failuresOf(ZoneIntrazoneDeny, one.replace('set intrazone allow', 'append interface "port2"\n        set intrazone allow'))).toMatchObject([{ level: 'warning' }]);
+    });
+
+    test('judges zones inside a VDOM, one finding per zone', () => {
+      const body = `config system zone
+    edit "a"
+        set interface "port1" "port2"
+        set intrazone allow
+    next
+    edit "b"
+        set interface "port3" "port4"
+    next
+    edit "c"
+        set interface "port5" "port6"
+        set intrazone allow
+    next
+end
+`;
+      expect(failuresOf(ZoneIntrazoneDeny, inVdom(body)).map((f) => f.nodeId)).toEqual(['edit "a"', 'edit "c"']);
+    });
+
+    test('an empty block passes; an absent block gives no result', () => {
+      expect(runRule(ZoneIntrazoneDeny, `config system zone\nend\n`)).toMatchObject([{ passed: true }]);
+      expect(runRule(ZoneIntrazoneDeny, global)).toEqual([]);
     });
   });
 });

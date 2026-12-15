@@ -1233,6 +1233,120 @@ export const SyslogRequired: IRule = {
   }),
 };
 
+/** Syslog destinations: `enc-algorithm` defaults to disable (no TLS). */
+const SYSLOG_DESTINATION = /^config log syslogd[234]? (?:setting|override-setting)$/;
+/** FortiAnalyzer destinations: `enc-algorithm` defaults to high and has no disable. */
+const FORTIANALYZER_DESTINATION = /^config log (?:fortianalyzer[23]? (?:setting|override-setting)|fortianalyzer-cloud setting)$/;
+
+/**
+ * FGT-LOG-002: Remote log transmission should be encrypted
+ *
+ * FortiOS 6.4-8.0 CLI reference: every destination's `status` defaults to
+ * disable; syslog `enc-algorithm` defaults to disable (no TLS), FortiAnalyzer
+ * `enc-algorithm` to high (options high-medium, high, low). An enabled
+ * destination fails with `disable` or `low`. `mode` is not read.
+ */
+export const LogTransportEncrypted: IRule = {
+  id: 'FGT-LOG-002',
+  selector: 'config log syslogd',
+  selectors: ['config log fortianalyzer'],
+  vendor: 'fortinet-fortigate',
+  category: 'Logging',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'For syslog, use "set mode reliable" with "set enc-algorithm high" (or high-medium) and import the CA that signed the server certificate. For FortiAnalyzer, keep "enc-algorithm high" (the default) or high-medium.',
+    security: {
+      cwe: ['CWE-319', 'CWE-326'],
+    },
+    tags: [
+      { type: 'general', label: 'logging' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult | RuleResult[] => {
+    const block = normaliseId(node);
+    const syslog = SYSLOG_DESTINATION.test(block);
+    if (!syslog && !FORTIANALYZER_DESTINATION.test(block)) return [];
+    if (!isFeatureEnabled(readScalarSetting(node, 'status'))) {
+      return fgtResult('FGT-LOG-002', node, true, `Log destination "${block}" is not enabled (status defaults to disable).`, 'info');
+    }
+    const explicit = readScalarSetting(node, 'enc-algorithm');
+    const algorithm = explicit ?? (syslog ? 'disable' : 'high');
+    const note = explicit === undefined ? ', the FortiOS default' : '';
+    if (equalsIgnoreCase(algorithm, 'disable')) {
+      return fgtResult(
+        'FGT-LOG-002',
+        node,
+        false,
+        `Log destination "${block}" sends logs without TLS (enc-algorithm ${algorithm}${note}). Use reliable (TCP) syslog with enc-algorithm high or high-medium.`,
+        'warning'
+      );
+    }
+    if (equalsIgnoreCase(algorithm, 'low')) {
+      return fgtResult(
+        'FGT-LOG-002',
+        node,
+        false,
+        `Log destination "${block}" accepts low-strength ciphers (enc-algorithm ${algorithm}). Use high or high-medium.`,
+        'warning'
+      );
+    }
+    return fgtResult('FGT-LOG-002', node, true, `Log destination "${block}" encrypts logs (enc-algorithm ${algorithm}${note}).`, 'info');
+  },
+};
+
+/** Event log switches FGT-LOG-003 requires, with what each records. All default to enable. */
+const REQUIRED_EVENT_LOGS: ReadonlyArray<readonly [string, string]> = [
+  ['event', 'event logging'],
+  ['system', 'system event logging'],
+  ['user', 'user authentication event logging'],
+];
+
+/**
+ * FGT-LOG-003: Event logging should be enabled
+ *
+ * `config log eventfilter` `event`, `system` and `user` default to enable
+ * (FortiOS 6.4-8.0 CLI reference), so an absent block passes at
+ * `config system global`; an explicit disable fails at the block.
+ */
+export const EventLoggingEnabled: IRule = {
+  id: 'FGT-LOG-003',
+  selector: 'config log eventfilter',
+  selectors: ['config system global'],
+  vendor: 'fortinet-fortigate',
+  category: 'Logging',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults).',
+    security: {
+      cwe: ['CWE-778'],
+    },
+    tags: [
+      { type: 'general', label: 'logging' },
+      { type: 'general', label: 'audit' },
+    ],
+  },
+  check: judgedByDefaults(['config log eventfilter'], (node: ConfigNode): RuleResult => {
+    const off = REQUIRED_EVENT_LOGS.filter(([key]) => isFeatureDisabled(readScalarSetting(node, key)));
+    if (off.length > 0) {
+      const list = off.map(([key, label]) => `${label} (${key})`).join(', ');
+      return fgtResult('FGT-LOG-003', node, false, `Event logging is turned off: ${list}.`, 'warning');
+    }
+    const defaulted = REQUIRED_EVENT_LOGS.every(([key]) => readScalarSetting(node, key) === undefined);
+    return fgtResult(
+      'FGT-LOG-003',
+      node,
+      true,
+      `Event, system and user authentication event logging are enabled${defaulted ? ' (FortiOS defaults)' : ''}.`,
+      'info'
+    );
+  }),
+};
+
 // ============================================================================
 // Security Profile Rules
 // ============================================================================
@@ -1820,6 +1934,141 @@ export const Snmpv3SecurityLevel: IRule = {
   },
 };
 
+/** SNMPv1 and SNMPv2c switches of an SNMP community; all default to enable. */
+const SNMP_V1_V2C_SWITCHES = ['query-v1-status', 'query-v2c-status', 'trap-v1-status', 'trap-v2c-status'] as const;
+
+/** The last `config system snmp sysinfo` block, which holds the SNMP agent's status. */
+const snmpSysinfoFact = defineFact('fortinet-fortigate/snmp-sysinfo', (doc): ConfigNode | undefined => {
+  let sysinfo: ConfigNode | undefined;
+  const visit = (node: ConfigNode): void => {
+    if (normaliseId(node) === 'config system snmp sysinfo') sysinfo = node;
+    for (const child of node.children) visit(child);
+  };
+  for (const node of doc.roots) visit(node);
+  return sysinfo;
+});
+
+/**
+ * State of the SNMP agent (`config system snmp sysinfo` `status`, default
+ * disable). An absent sysinfo block is the default only in a full `show`
+ * (one with `config system global`); in a fragment the state is unknown.
+ */
+const snmpAgentState = (context: Context | undefined): { state: 'enabled' | 'disabled' | 'unknown'; explicit: boolean } => {
+  const sysinfo = documentOf(context)?.memo(snmpSysinfoFact);
+  const status = sysinfo ? readScalarSetting(sysinfo, 'status') : undefined;
+  if (status !== undefined) return { state: isFeatureEnabled(status) ? 'enabled' : 'disabled', explicit: true };
+  return { state: sysinfo || blockIndexOf(context)?.anchor ? 'disabled' : 'unknown', explicit: false };
+};
+
+/**
+ * FGT-MGMT-011: SNMP communities should not use SNMPv1 or SNMPv2c
+ *
+ * FortiOS 6.4-8.0 CLI reference: a community's status and its v1/v2c query
+ * and trap switches default to enable; the SNMP agent (sysinfo status)
+ * defaults to disable. With the agent disabled the finding is info-level.
+ * FGT-MGMT-009 judges community names; this rule judges protocol versions.
+ */
+export const SnmpV1V2cDisabled: IRule = {
+  id: 'FGT-MGMT-011',
+  selector: 'config system snmp community',
+  vendor: 'fortinet-fortigate',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Monitor through SNMPv3 users ("config system snmp user" with "set security-level auth-priv"), then delete the community or set query-v1-status, query-v2c-status, trap-v1-status and trap-v2c-status to disable.',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: [
+      { type: 'general', label: 'snmp' },
+      { type: 'general', label: 'cleartext' },
+    ],
+  },
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
+    if (normaliseId(node) !== 'config system snmp community') return [];
+    const communities = getEditEntries(node);
+    if (communities.length === 0) {
+      return fgtResult('FGT-MGMT-011', node, true, 'No SNMP communities configured.', 'info');
+    }
+
+    const agent = snmpAgentState(context);
+    const findings: RuleResult[] = [];
+    for (const community of communities) {
+      if (isFeatureDisabled(readScalarSetting(community, 'status'))) continue;
+      const enabled = SNMP_V1_V2C_SWITCHES.filter((key) => !isFeatureDisabled(readScalarSetting(community, key)));
+      if (enabled.length === 0) continue;
+      const defaulted = enabled.some((key) => readScalarSetting(community, key) === undefined);
+      const list = `${enabled.join(', ')}${defaulted ? '; unset switches default to enable' : ''}`;
+      // The community name is the community string, a credential: name the entry, not the string.
+      const entry = `SNMP community entry ${getEditEntryName(community)}`;
+      if (agent.state === 'disabled') {
+        const source = agent.explicit ? 'sysinfo status disable' : 'sysinfo status unset, the FortiOS default is disable';
+        findings.push(offenderResult('FGT-MGMT-011', community, `${entry} has SNMPv1/v2c enabled (${list}), but the SNMP agent is off (${source}). These versions answer once the agent is enabled; use SNMPv3 instead.`, 'info'));
+        continue;
+      }
+      const note = agent.state === 'unknown' ? ' The file has no config system snmp sysinfo, so whether the SNMP agent is on is unknown.' : '';
+      findings.push(offenderResult('FGT-MGMT-011', community, `${entry} accepts SNMPv1/v2c, which send the community string in clear text (${list}). Use SNMPv3 users instead.${note}`, 'warning'));
+    }
+
+    if (findings.length > 0) return findings;
+    return fgtResult('FGT-MGMT-011', node, true, 'No enabled SNMP community uses SNMPv1 or SNMPv2c.', 'info');
+  },
+};
+
+/**
+ * FGT-AUTH-001: LDAP servers should use LDAPS or STARTTLS
+ *
+ * FortiOS 6.4-8.0 CLI reference: `secure` defaults to disable (no TLS) and
+ * `server-identity-check` to enable. An entry fails without starttls/ldaps,
+ * or with TLS but the identity check explicitly disabled.
+ */
+export const LdapSecureConnection: IRule = {
+  id: 'FGT-AUTH-001',
+  selector: 'config user ldap',
+  vendor: 'fortinet-fortigate',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Under "config user ldap", set "secure ldaps" (port 636) or "secure starttls" on each server, select the issuing CA with "set ca-cert", and keep "server-identity-check enable".',
+    security: {
+      cwe: ['CWE-319', 'CWE-297'],
+    },
+    tags: [
+      { type: 'general', label: 'ldap' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (normaliseId(node) !== 'config user ldap') return [];
+    const servers = getEditEntries(node);
+    if (servers.length === 0) {
+      return fgtResult('FGT-AUTH-001', node, true, 'No LDAP servers configured.', 'info');
+    }
+
+    const findings: RuleResult[] = [];
+    for (const server of servers) {
+      const name = getEditEntryName(server);
+      const secure = readScalarSetting(server, 'secure');
+      const mode = secure ?? 'disable';
+      if (!equalsIgnoreCase(mode, 'ldaps') && !equalsIgnoreCase(mode, 'starttls')) {
+        const note = secure === undefined ? ' (FortiOS default)' : '';
+        findings.push(offenderResult('FGT-AUTH-001', server, `LDAP server "${name}" connects without TLS: secure is ${mode}${note}. Set secure to ldaps or starttls.`, 'warning'));
+        continue;
+      }
+      if (isFeatureDisabled(readScalarSetting(server, 'server-identity-check'))) {
+        findings.push(offenderResult('FGT-AUTH-001', server, `LDAP server "${name}" uses ${mode}, but server-identity-check is disabled, so the server's name or address is not checked against its certificate.`, 'warning'));
+      }
+    }
+
+    if (findings.length > 0) return findings;
+    return fgtResult('FGT-AUTH-001', node, true, 'All LDAP servers use LDAPS or STARTTLS with the server identity check.', 'info');
+  },
+};
+
 /**
  * FGT-SSL-002: SSL inspection profile must use strong protocol settings
  * The default min-allowed-ssl-version is tls-1.1 on FortiOS 7.2-7.6; the 6.4
@@ -2246,6 +2495,55 @@ export const NoWanManagementAccess: IRule = {
 };
 
 /**
+ * FGT-NET-004: Zones should block intra-zone traffic
+ *
+ * FortiOS 6.4-8.0 CLI reference: `intrazone` defaults to deny. An explicit
+ * allow is a warning, or info while the zone has fewer than two interfaces
+ * (the setting governs traffic between different member interfaces).
+ */
+export const ZoneIntrazoneDeny: IRule = {
+  id: 'FGT-NET-004',
+  selector: 'config system zone',
+  vendor: 'fortinet-fortigate',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    remediation: 'Set "intrazone deny" on the zone and add firewall policies with the zone as both source and destination for the traffic that must pass between its interfaces.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'segmentation' },
+      { type: 'general', label: 'zone' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (normaliseId(node) !== 'config system zone') return [];
+    const zones = getEditEntries(node);
+    if (zones.length === 0) {
+      return fgtResult('FGT-NET-004', node, true, 'No zones configured.', 'info');
+    }
+
+    const findings: RuleResult[] = [];
+    for (const zone of zones) {
+      if (!equalsIgnoreCase(readScalarSetting(zone, 'intrazone') ?? 'deny', 'allow')) continue;
+      const name = getEditEntryName(zone);
+      const members = readListSetting(zone, 'interface')?.length ?? 0;
+      if (members < 2) {
+        findings.push(offenderResult('FGT-NET-004', zone, `Zone "${name}" has intrazone allow but ${members} interface(s); it will let traffic pass between interfaces once a second one joins.`, 'info'));
+        continue;
+      }
+      findings.push(offenderResult('FGT-NET-004', zone, `Zone "${name}" allows traffic between its ${members} interfaces without a firewall policy (intrazone allow).`, 'warning'));
+    }
+
+    if (findings.length > 0) return findings;
+    return fgtResult('FGT-NET-004', node, true, 'No zone allows traffic between its interfaces (intrazone deny).', 'info');
+  },
+};
+
+/**
  * FGT-POL-006: Accept policies with security profiles should have SSL inspection
  * Default ssl-ssh-profile is "no-inspection".
  */
@@ -2317,6 +2615,8 @@ export const allFortinetRules: IRule[] = [
   VpnStrongEncryption,
   VpnDpdEnabled,
   SyslogRequired,
+  LogTransportEncrypted,
+  EventLoggingEnabled,
   AntivirusProfileRequired,
   IpsSensorRequired,
   ApplicationListRequired,
@@ -2328,6 +2628,8 @@ export const allFortinetRules: IRule[] = [
   Admin2FARequired,
   SnmpSecurityRequired,
   Snmpv3SecurityLevel,
+  SnmpV1V2cDisabled,
+  LdapSecureConnection,
   SslProfileStrongProtocol,
   DosPolicyRequired,
   SdwanHealthCheckRequired,
@@ -2336,5 +2638,6 @@ export const allFortinetRules: IRule[] = [
   VpnPfsEnabled,
   SslVpnStrongSettings,
   NoWanManagementAccess,
+  ZoneIntrazoneDeny,
   PolicySslInspectionRequired,
 ];

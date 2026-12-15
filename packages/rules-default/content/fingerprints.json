@@ -871,6 +871,10 @@
     "source": "652bb3762009bafe03d7de155020c1f1e02c4d9b2833e0826d4b10208fc0ca34",
     "behaviour": "924057f3032856d518ff7874d9973d0758dc386f695c9f3ef8d6be22a76f7e2c"
   },
+  "FGT-AUTH-001": {
+    "source": "dd590a49b0706d9882a0eea3facc150c33bdbe75c0af2e3b8b7ddc1c69fb0cb9",
+    "behaviour": "8cbca155553232c8c484ee25f24f22fe78b430ed70d3dc2b60cacf124d956590"
+  },
   "FGT-DOS-001": {
     "source": "7852a7b142447f73eb6f33dc80f52423a65503a2768d2a4dcd380767797558ee",
     "behaviour": "b0f2d1fd0c6bbcce0d938825dd5221dc41ae5d8913436ccd8e6dad7869b354bc"
@@ -911,6 +915,14 @@
     "source": "48877ec6722ac37819fc60be50e7984604cb6493f2510b27e610fecdb2521d27",
     "behaviour": "404c25f2c2aad88dbc116d88c333febb691deb640804215e0c6cd0d24fe8e4e6"
   },
+  "FGT-LOG-002": {
+    "source": "f3c4087fb06b94a09849a38883383b31406e2e42156814eef7e3e1fcf399bd45",
+    "behaviour": "029375a57542c227a2fb779d5e5c0aa609862505ab0e28bc048555a795499d24"
+  },
+  "FGT-LOG-003": {
+    "source": "9ba26ba01be300de543e8036800f2319097bbe1efbfe4f43b8f3ddd6b9d3fa8b",
+    "behaviour": "a157547c2d69fdb8207545b35a117b77d63f09854240d3bb0eb86bd132428f8a"
+  },
   "FGT-MGMT-004": {
     "source": "df6eecbc2a84fede2277f647c7f3229540e66bc683bdf0c48fe6168406695372",
     "behaviour": "e10f9ef855efda030320dfe378993181348c78421cf31d555a368a61c045c985"
@@ -931,9 +943,17 @@
     "source": "730a3ec769e71b18685f85a4e8733c345efdd8c2762cb6d8799ea5558aa27e3c",
     "behaviour": "27c7a61970378054cce1cd55c4ecfbb5bd07fe0c50a668261db6e00802b855a3"
   },
+  "FGT-MGMT-011": {
+    "source": "3c2b920f409d4513f8b23b97d4adf00a08f9523e6efd7336c508ac42d47a4c45",
+    "behaviour": "e2ab015cf6c3a84e550347686c92cc2858157ddbc09f4145fe4a6c399e1975da"
+  },
   "FGT-NET-003": {
     "source": "b041caa7e8ab9cac1bc9b0369e618216fbc48f11b3491972d719bf50ef6ce0f0",
     "behaviour": "035e64d7c9faff7d8a3c6f2917cce1a0fc7993321aa8442f28d4f8c9ea3e41f9"
+  },
+  "FGT-NET-004": {
+    "source": "47e4c95e414c7f7566f2e7cf5c6320b6805fce34d512d91184bfbe651f054dd9",
+    "behaviour": "ff60be472045c69e58c8ad2801971e310dc63adb447ba9b65cbab84b18476bad"
   },
   "FGT-POL-001": {
     "source": "502ad17d4604b19496abc8d08681f6f2431c4cda07b133d5108afdf7553f5512",
