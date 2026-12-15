@@ -24,4 +24,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc2865
   - title: "RFC 6614: Transport Layer Security (TLS) Encryption for RADIUS, section 2.3"
     url: https://www.rfc-editor.org/rfc/rfc6614
+checked:
+  against: https://www.rfc-editor.org/rfc/rfc2865
+  date: 2026-12-15
 topic: radius-shared-secret

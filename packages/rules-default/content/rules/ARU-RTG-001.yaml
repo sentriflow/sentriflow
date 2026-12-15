@@ -48,3 +48,6 @@ sources:
   - title: "RFC 5709: OSPFv2 HMAC-SHA Cryptographic Authentication"
     url: https://www.rfc-editor.org/rfc/rfc5709
 topic: ospf-authentication
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
+  date: 2026-12-05

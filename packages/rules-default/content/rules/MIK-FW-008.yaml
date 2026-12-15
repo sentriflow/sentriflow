@@ -25,3 +25,6 @@ sources:
     url: https://manual.mikrotik.com/docs/cli-reference/system/logging/
   - title: "MikroTik RouterOS, /system/logging/action"
     url: https://manual.mikrotik.com/docs/cli-reference/system/logging/action/
+checked:
+  against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
+  date: 2026-12-15
