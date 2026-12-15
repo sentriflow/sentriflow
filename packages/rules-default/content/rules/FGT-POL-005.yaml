@@ -24,3 +24,6 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/6.0.0/cli-reference/70896/firewall-service-custom
   - title: Fortinet troubleshooting tip showing the ALL_TCP and ALL_UDP service objects
     url: https://community.fortinet.com/fortimanager-27/troubleshooting-tip-invalid-protocol-number-when-retrieving-a-service-object-from-a-fortigate-registered-with-fortimanager-using-json-api-151108
+checked:
+  against: https://docs.fortinet.com/document/fortigate/6.4.0/best-practices/598577/firewall
+  date: 2026-12-15

@@ -18,4 +18,7 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/141516630/config-log-syslogd-setting
   - title: "FortiOS 7.6.0 CLI reference for config log fortianalyzer setting"
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/269170403/config-log-fortianalyzer-setting
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/691328/logging-and-reporting
+  date: 2026-12-15
 topic: remote-syslog

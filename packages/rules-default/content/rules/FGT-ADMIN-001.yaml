@@ -14,3 +14,6 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/390485493/config-system-admin
   - title: "Fortinet technical tip on IPv6 trusted hosts"
     url: https://community.fortinet.com/t5/FortiGate/Technical-Tip-Configure-IPv6-trusted-hosts-to-access-FortiGate/ta-p/403789
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/14906/administrator-account-options
+  date: 2026-12-15
