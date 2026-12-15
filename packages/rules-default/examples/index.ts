@@ -4349,9 +4349,17 @@ end
         set action accept
         set service "ALL_UDP"
     next
+    edit 5
+        set name "guest-out"
+        set srcaddr "GUEST"
+        set dstaddr "WAN"
+        set action accept
+        set service "SMB"
+        set service-negate enable
+    next
 end
 `,
-        failCount: 3,
+        failCount: 4,
         pass: `config firewall policy
     edit 1
         set name "web"

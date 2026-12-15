@@ -1160,6 +1160,48 @@ ${entries.map((lines, i) => `    edit ${i + 1}\n${lines.map((l) => `        ${l}
       expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', ...lines]])))
         .toMatchObject([{ passed: true }]);
     });
+
+    describe('service negation (service-negate enable)', () => {
+      test.each([
+        ['a narrow service', ['set service "HTTPS"', 'set service-negate enable']],
+        ['ALL_TCP', ['set service "ALL_TCP"', 'set service-negate enable']],
+        ['ALL_TCP and ALL_UDP', ['set service-negate enable', 'set service "ALL_TCP" "ALL_UDP"']],
+        ['a later enable', ['set service "DNS"', 'set service-negate disable', 'set service-negate enable']],
+      ])('warns for a negated list holding %s', (_case, lines) => {
+        const results = runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', ...lines]]));
+        expect(results).toMatchObject([{ passed: false, level: 'warning', nodeId: 'edit 1', loc: { startLine: 1 } }]);
+        expect(results[0]?.message).toContain('negates its service list (service-negate enable)');
+        expect(results[0]?.message).not.toContain('uses the');
+      });
+
+      test('a negated ALL matches no service and passes', () => {
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', 'set service "ALL"', 'set service-negate enable']])))
+          .toMatchObject([{ passed: true }]);
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', 'set service "HTTPS" "all"', 'set service-negate enable']])))
+          .toMatchObject([{ passed: true }]);
+      });
+
+      test('after unset service-negate the list is judged as written', () => {
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', 'set service "HTTPS"', 'set service-negate enable', 'unset service-negate']])))
+          .toMatchObject([{ passed: true }]);
+        const results = runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', 'set service "ALL_TCP"', 'set service-negate enable', 'unset service-negate']]));
+        expect(results).toMatchObject([{ passed: false, level: 'warning' }]);
+        expect(results[0]?.message).toContain('uses the "ALL_TCP" (every TCP port) service.');
+      });
+
+      test('a disabled or deny policy with a negated list is skipped', () => {
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [
+          ['set action accept', 'set service "HTTPS"', 'set service-negate enable', 'set status disable'],
+          ['set service "HTTPS"', 'set service-negate enable'],
+        ]))).toMatchObject([{ passed: true }]);
+      });
+
+      test('the NGFW security-policy table is read the same way', () => {
+        const results = runRule(NoAnyServicePolicy, policyTable('security-policy', [['set action accept', 'set service "HTTPS"', 'set service-negate enable']]));
+        expect(results).toMatchObject([{ passed: false, level: 'warning', nodeId: 'edit 1' }]);
+        expect(results[0]?.message).toContain('Security policy 1');
+      });
+    });
   });
 });
 

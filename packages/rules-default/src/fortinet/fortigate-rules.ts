@@ -1233,8 +1233,10 @@ const BROAD_SERVICES: ReadonlyMap<string, string> = new Map([
  *
  * Judges `config firewall policy` (and the legacy tables its prefix matches)
  * and `config firewall security-policy`. The last direct `set` or `unset` of
- * status and action wins (defaults enable and deny); the service list is read
- * in order, with quoted names kept whole.
+ * status, action and service-negate wins (defaults enable, deny and disable);
+ * the service list is read in order, with quoted names kept whole. With
+ * service-negate enabled the policy matches every service not listed, so it
+ * is broad unless the list holds ALL (CLI Reference 7.4-7.6, both tables).
  */
 export const NoAnyServicePolicy: IRule = {
   id: 'FGT-POL-005',
@@ -1246,7 +1248,7 @@ export const NoAnyServicePolicy: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Replace the "ALL", "ALL_TCP" and "ALL_UDP" services with specific services or service groups for better control.',
+    remediation: 'Replace the "ALL", "ALL_TCP" and "ALL_UDP" services with specific services or service groups for better control, and list the allowed services directly instead of negating the service list.',
   },
   check: (node: ConfigNode): RuleCheckResult => {
     const kind = normaliseId(node).startsWith('config firewall security-policy') ? 'Security policy' : 'Policy';
@@ -1268,9 +1270,17 @@ export const NoAnyServicePolicy: IRule = {
       const action = (readScalarSetting(policy, 'action') ?? 'deny').toLowerCase();
       if (!PASSING_POLICY_ACTIONS.has(action)) continue;
 
-      const broad = (readListSetting(policy, 'service') ?? []).flatMap((service) => BROAD_SERVICES.get(service) ?? []);
+      const services = readListSetting(policy, 'service') ?? [];
+      const policyId = getEditEntryName(policy);
+      if (isFeatureEnabled(readScalarSetting(policy, 'service-negate'))) {
+        // A negated list matches every service it does not name; a negated ALL matches none.
+        if (!services.includes('all')) {
+          findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) negates its service list (service-negate enable), so it allows every service except the ones listed. Consider listing the allowed services without negation.`, 'warning'));
+        }
+        continue;
+      }
+      const broad = services.flatMap((service) => BROAD_SERVICES.get(service) ?? []);
       if (broad.length > 0) {
-        const policyId = getEditEntryName(policy);
         const names = broad.length === 1 ? `${broad.join('')} service` : `${broad.slice(0, -1).join(', ')} and ${broad.slice(-1).join('')} services`;
         findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses the ${names}. Consider specifying exact services.`, 'warning'));
       }
@@ -1280,7 +1290,7 @@ export const NoAnyServicePolicy: IRule = {
 
     return {
       passed: true,
-      message: 'No policies use the "ALL", "ALL_TCP" or "ALL_UDP" service.',
+      message: 'No policies use the "ALL", "ALL_TCP" or "ALL_UDP" service, or negate a service list that lacks "ALL".',
       ruleId: 'FGT-POL-005',
       nodeId: node.id,
       level: 'info',
