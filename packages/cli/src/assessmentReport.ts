@@ -10,7 +10,7 @@ import { redactPaths } from './errorText';
 import { ruleSelectionIdentity } from './provenance';
 import type { FileResults } from './sarif';
 import { hasInvalidPassedValue } from './scanFile';
-import { inventoryScanState, type ScannedInventory } from './scanInventory';
+import { inventoryScanState, worstOutcomes, type ScannedInventory } from './scanInventory';
 
 export class AssessmentReportError extends Error {
   override name = 'AssessmentReportError';
@@ -192,9 +192,11 @@ function assessmentForScan(request: ReportRequest, scan: ReportScan): Assessment
     throw new AssessmentReportError('The scan returned a rule result with an invalid passed value');
   }
   const rules = new RuleSet(scan.rules);
+  // Scanned paths are canonical, so a file named twice or reached through a symlink counts once.
+  const outcomes = worstOutcomes(scan.files, ({ filePath }) => filePath === '<stdin>' ? filePath : resolve(scan.root, filePath));
   const files = scan.inventory
     ? inventoryFiles(scan.inventory, scan.root, rules)
-    : scan.files.map((file) => scanFileInput(file, scan.root, rules));
+    : [...outcomes.values()].map(({ file }) => scanFileInput(file, scan.root, rules));
   const byId = new Map(scan.rules.map((rule) => [rule.id, rule]));
   const selection = ruleSelectionIdentity(scan.rules);
   return buildAssessment({

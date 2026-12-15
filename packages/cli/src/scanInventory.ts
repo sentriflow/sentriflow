@@ -163,6 +163,21 @@ export function inventoryScanState({ skipped, warnings, partial }: FileResults):
   return partial ? 'partial' : 'scanned';
 }
 
+/** Keeps the most severe outcome when several inputs or symlink names reach the same file. */
+export function worstOutcomes(
+  files: readonly FileResults[],
+  keyOf: (file: FileResults) => string = ({ filePath }) => filePath,
+): Map<string, { file: FileResults; state: InventoryScanState }> {
+  const byKey = new Map<string, { file: FileResults; state: InventoryScanState }>();
+  for (const file of files) {
+    const key = keyOf(file);
+    const state = inventoryScanState(file);
+    const prior = byKey.get(key);
+    if (prior === undefined || STATE_ORDER[state] > STATE_ORDER[prior.state]) byKey.set(key, { file, state });
+  }
+  return byKey;
+}
+
 export interface ScannedInventory {
   coverage: InventoryCoverage;
   /** Scan outcomes keyed by the same logical paths used in coverage. */
@@ -187,15 +202,8 @@ export function reconcileScannedInventory(
   discovery: Pick<DirectoryScanResult, 'aliases' | 'errors'>,
   policy?: InventoryFreshnessPolicy,
 ): ScannedInventory {
-  const byCanonicalFile = new Map<string, { file: FileResults; state: InventoryScanState }>();
-  for (const file of files) {
-    const state = inventoryScanState(file);
-    const prior = byCanonicalFile.get(file.filePath);
-    // Multiple symlink names may have discovered the same canonical file.
-    if (prior === undefined || STATE_ORDER[state] > STATE_ORDER[prior.state]) {
-      byCanonicalFile.set(file.filePath, { file, state });
-    }
-  }
+  // Multiple symlink names may have discovered the same canonical file.
+  const byCanonicalFile = worstOutcomes(files);
 
   const toInventoryPath = (path: string): string => path.split(sep).join('/');
   const fromRoot = (file: string): string => toInventoryPath(relative(root, file));

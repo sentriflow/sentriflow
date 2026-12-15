@@ -84,6 +84,35 @@ test('uses distinct relative labels for captures with the same basename', () => 
   expect(output).toContain('>other-captures/edge.cfg</');
 });
 
+function reportedFiles(destination: string): number {
+  return html(destination).match(/<tr id="device-/g)?.length ?? 0;
+}
+
+test('counts a capture named twice on the command line once', () => {
+  const args = ['captures/edge.cfg', './captures/edge.cfg', join(root, 'captures/edge.cfg'), '--fail-on', 'never'];
+  expect(run([...args, '--report', 'duplicate-names'])).toEqual(run(args));
+  expect(run(['captures/edge.cfg', '--fail-on', 'never', '--report', 'single-name']).code).toBe(0);
+  expect(reportedFiles('duplicate-names')).toBe(1);
+  expect(html('duplicate-names')).not.toContain('edge.cfg (2)');
+  const totals = (output: string) => [
+    output.match(/<dl class="metrics">[\s\S]*?<\/dl>/)?.[0],
+    output.match(/<p class="finding-totals">[\s\S]*?<\/p>/)?.[0],
+  ];
+  expect(totals(html('duplicate-names'))).toEqual(totals(html('single-name')));
+  expect(html('duplicate-names')).toContain('<dd>1 / 1</dd>');
+});
+
+test.skipIf(process.platform === 'win32')('counts a directory capture reached through a symlink once', () => {
+  const dir = join(root, 'aliased-captures');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'edge.cfg'), config);
+  symlinkSync('edge.cfg', join(dir, 'link.cfg'));
+  const args = ['-D', 'aliased-captures', '--fail-on', 'never'];
+  expect(run([...args, '--report', 'duplicate-symlink'])).toEqual(run(args));
+  expect(reportedFiles('duplicate-symlink')).toBe(1);
+  expect(html('duplicate-symlink')).not.toContain('(2)');
+});
+
 test('writes a report for an undetected vendor and preserves exit 2', () => {
   const args = ['-'];
   const input = 'This is not a configuration.\n';
