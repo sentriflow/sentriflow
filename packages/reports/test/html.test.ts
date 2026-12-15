@@ -74,11 +74,39 @@ describe('offline assessment HTML', () => {
     expect(printed).toContain('1 missing · 1 partial · 1 stale');
     expect(printed).toContain('Verify the IP source routing default');
     expect(printed).toContain('Review a private rule finding');
+    expect(printed).toContain('Warning · 2 devices · 2 findings');
+    expect(printed).toContain('Info · 1 device · 1 finding');
     for (const value of [privateRule, 'onerror', 'internal-rule-hash', 'internal-capture-stamp', 'private/', 'edge-1',
       '2026', '1.0.0', 'Internal action instructions', 'Internal finding instructions']) {
       expect(printed).not.toContain(value);
     }
     expect(html).toContain('@page { size: A4 portrait');
+  });
+
+  test('shows included severity totals and the separate excluded count in both overviews for every audience', () => {
+    for (const audience of ['internal', 'anonymised', 'executive'] as const) {
+      const html = renderHtml(buildAssessment({ ...reportInput, audience }));
+      const overview = html.match(/<section id="overview"[\s\S]*?<\/section>/)?.[0] ?? '';
+      const printed = html.match(/<article id="print-overview"[\s\S]*?<\/article>/)?.[0] ?? '';
+      for (const view of [overview, printed]) {
+        expect(view).toContain('<strong>3 included findings</strong>');
+        expect(view).toContain('0 errors · 2 warnings · 1 info');
+        expect(view).toContain('<span class="excluded-total">1 excluded finding</span>');
+        expect(view).toContain('Suppressed evaluations</dt><dd>3</dd>');
+      }
+    }
+  });
+
+  test('includes evidence paths in coverage when they differ from the name', () => {
+    const html = renderHtml(buildAssessment({
+      ...reportInput,
+      files: [
+        { name: 'edge-5', path: 'edge-5', state: 'scanned', results: [] },
+        { name: 'edge-6', path: 'devices/edge-6', state: 'scanned', results: [] },
+      ],
+    }));
+    expect(html).toContain('<td><strong>edge-5</strong></td>');
+    expect(html).toContain('<td><strong>edge-6</strong><span class="meta">devices/edge-6</span></td>');
   });
 
   test('emits no individual details or detail script for executive reports', () => {

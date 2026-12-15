@@ -88,6 +88,15 @@ function metrics(report: Assessment): string {
   </dl>`;
 }
 
+function findingTotals({ summary }: Assessment): string {
+  const { errors, warnings, info, excludedFindings } = summary;
+  return `<p class="finding-totals">
+    <strong>${quantity(errors + warnings + info, 'included finding')}</strong>
+    <span>${quantity(errors, 'error')} · ${quantity(warnings, 'warning')} · ${info} info</span>
+    <span class="excluded-total">${quantity(excludedFindings, 'excluded finding')}</span>
+  </p>`;
+}
+
 function coverageGaps(report: Assessment): string {
   const s = report.summary;
   const gaps = [
@@ -138,9 +147,11 @@ function priorityList(actions: Action[], actionRefs: ReadonlyMap<string, string>
 }
 
 function printOverview(report: Assessment, actions: Action[]): string {
+  const unit = report.inventory ? 'device' : 'file';
   const list = actions.map((action) => {
     const guidance = safeActionGuidance(action.publicRule ? action.ruleId : '', action.level, action.absent);
-    return `<li><p><strong>${escapeHtml(guidance.title)}</strong> · ${severityLabels[action.level]} · ${quantity(action.count, 'finding')}</p>
+    return `<li><p><strong>${escapeHtml(guidance.title)}</strong></p>
+      <p class="print-action-count">${severityLabels[action.level]} · ${quantity(action.affected, unit)} · ${quantity(action.count, 'finding')}</p>
       <p>${escapeHtml(guidance.recommendation)}</p>
       ${verification(guidance.verification)}</li>`;
   }).join('');
@@ -150,6 +161,7 @@ function printOverview(report: Assessment, actions: Action[]): string {
     <p>${nextStep(report)}</p>
     ${ruleScopeNotice(report)}
     ${metrics(report)}
+    ${findingTotals(report)}
     ${coverageGaps(report)}
     ${list ? `<h2>Priority actions</h2><ol>${list}</ol>` : ''}
     <p class="print-method">${method}</p>
@@ -197,8 +209,9 @@ function coverageRows(report: Assessment, detail: Detail): string {
     const ref = detail.deviceRefs.get(device.id) ?? '';
     const count = quantity(device.errors + device.warnings + device.info, 'finding');
     const linkedCount = detail.deviceFindings.has(device.id) ? findingsLink('device', ref, count) : count;
+    const path = device.path === device.name ? undefined : device.path;
     const metadata = report.audience === 'internal'
-      ? [device.path, device.vendor, device.capturedAt].filter(Boolean)
+      ? [path, device.vendor, device.capturedAt].filter(Boolean)
         .map((value) => `<span class="meta">${escapeHtml(value ?? '')}</span>`).join('')
       : '';
     return `<tr id="${ref}">
@@ -224,7 +237,7 @@ function coverage(report: Assessment, detail: Detail): string {
     <p class="subtitle">${method}</p>
     ${ruleScopeNotice(report)}
     <div class="coverage-detail">
-      <p>${quantity(s.errors, 'error')} · ${quantity(s.warnings, 'warning')} · ${s.info} info · ${quantity(s.excludedFindings, 'excluded finding')}</p>
+      ${findingTotals(report)}
       ${report.inventory ? `<p>${s.requiredIncluded} of ${s.required} required devices included.</p>` : ''}
       ${report.maxAgeHours === undefined ? '' : `<p>Evidence age limit of ${quantity(report.maxAgeHours, 'hour')}.</p>`}
     </div>
@@ -346,6 +359,7 @@ export function renderHtml(report: Assessment): string {
       <p class="lead">${nextStep(report)}</p>
       ${ruleScopeNotice(report)}
       ${metrics(report)}
+      ${findingTotals(report)}
       ${coverageGaps(report)}
       ${priorityList(priority, detail.actionRefs, report.inventory)}
     </section>

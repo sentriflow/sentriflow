@@ -77,6 +77,20 @@ main { display: grid; gap: 1.25rem; padding-block: 1.5rem; }
 }
 .metrics dt { font-size: .88rem; font-weight: 650; }
 .metrics dd { margin: 0; color: var(--teal); font-size: 1.8rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.finding-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .3rem .85rem;
+  color: var(--muted);
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
+.finding-totals strong { color: var(--ink); }
+.excluded-total {
+  padding-inline-start: .8em;
+  border-inline-start: 1px solid #839ba9;
+}
 .gaps {
   margin-block: 1rem;
   padding: .75rem 1rem;
@@ -173,21 +187,24 @@ footer { padding-block: 0 1.5rem; color: var(--muted); font-size: .85rem; overfl
 }
 @page { size: A4 portrait; margin: 13mm 15mm; }
 @media print {
-  body { color: #132831; background: white; font-size: 10pt; line-height: 1.34; }
+  body { color: #132831; background: white; font-size: 11pt; line-height: 1.46; }
   .screen-only { display: none !important; }
   .print-only { display: block; }
-  #print-overview h1 { margin: 3pt 0 5pt; font-size: 25pt; letter-spacing: -.035em; }
-  #print-overview .print-brand { color: #135e4e; font-weight: 800; border-top: 2pt solid #135e4e; padding-top: 8pt; }
-  #print-overview .metrics { margin-block: 10pt; gap: 6pt; }
-  #print-overview .metrics > div { padding: 5pt 7pt; }
-  #print-overview .metrics dd { font-size: 15pt; }
-  #print-overview .metrics dt, #print-overview .section-note { font-size: 9pt; }
-  #print-overview .rule-scope { margin-top: 6pt; padding: 4pt 6pt; }
-  #print-overview .gaps { margin-block: 6pt; padding: 4pt 6pt; }
-  #print-overview h2 { margin-top: 9pt; font-size: 13pt; }
-  #print-overview ol { margin: 4pt 0 0; padding-inline-start: 14pt; }
-  #print-overview li { break-inside: avoid; margin-block: 5pt; }
+  #print-overview h1 { margin: 5pt 0 7pt; font-size: 28pt; letter-spacing: -.035em; }
+  #print-overview .print-brand { color: #135e4e; font-weight: 800; border-top: 3pt solid #135e4e; padding-top: 10pt; }
+  #print-overview .metrics { margin-block: 13pt 7pt; gap: 8pt; }
+  #print-overview .metrics > div { padding: 7pt 10pt; }
+  #print-overview .metrics dd { font-size: 18pt; }
+  #print-overview .metrics dt, #print-overview .finding-totals { font-size: 10pt; }
+  #print-overview .rule-scope { margin-top: 9pt; padding: 6pt 8pt; }
+  #print-overview .gaps { margin-block: 11pt; padding: 6pt 8pt; }
+  #print-overview h2 { margin-top: 16pt; font-size: 15pt; }
+  #print-overview ol { margin: 4pt 0 0; padding-inline-start: 17pt; }
+  #print-overview li { break-inside: avoid; padding-block: 8pt; }
+  #print-overview li + li { border-top: 1px solid var(--line); }
+  #print-overview li::marker { color: #135e4e; font-weight: 750; }
   #print-overview li p + p { margin-top: 2pt; }
-  #print-overview .print-method { border-top: 1px solid var(--line); margin-top: 9pt; padding-top: 4pt; }
+  #print-overview .print-action-count { color: var(--muted); font-size: 10pt; }
+  #print-overview .print-method { border-top: 1px solid var(--line); margin-top: 7pt; padding-top: 7pt; font-size: 10pt; }
 }
 `;
