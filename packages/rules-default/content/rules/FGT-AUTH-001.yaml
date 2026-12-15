@@ -1,12 +1,14 @@
 title: "LDAP servers should connect over LDAPS or STARTTLS"
 checks: |
-  Checks each `edit` entry under `config user ldap`, including entries inside `config vdom`. For `secure` and `server-identity-check`, the last direct `set` with one value or `unset` with no value wins. Quotes are removed and case is ignored.
+  Checks each `edit` entry under `config user ldap`, including entries inside `config vdom`. For `secure`, `ca-cert` and `server-identity-check`, the last direct `set` with one value or `unset` with no value wins. Quotes are removed and case is ignored.
 
   An entry whose `secure` is anything other than `ldaps` or `starttls` gets a `warning` at its `edit` line. An entry without `secure` takes the FortiOS default `disable` and is reported too, with a note that the value is the default.
 
-  An entry that uses `ldaps` or `starttls` gets a `warning` when `server-identity-check` is `disable`, `disabled`, `no`, `false`, `off` or `0`. Without that setting the default `enable` applies and the entry passes.
+  An entry that uses `ldaps` or `starttls` gets a `warning` when it names no CA certificate: `ca-cert` is missing, unset or empty, which is the FortiOS default. Fortinet's LDAP server guide says the server certificate is not validated when no CA certificate is chosen, and a Fortinet technical tip says releases before 7.4.4 then accept any server; the same tip says that 7.4.4 and later require a CA certificate even when none is set. The rule cannot tell the release, so the finding is a `warning` on every release.
 
-  When no entry is reported the block passes, and so does a block with no entries. An absent block gives no result. The rule does not read `ca-cert`, `port` or `ssl-min-proto-version`, and it cannot see how the directory server itself is set up.
+  Such an entry also gets a `warning` when `server-identity-check` is `disable`, `disabled`, `no`, `false`, `off` or `0`; without that setting the default `enable` applies. An entry with both problems gets one warning that names both.
+
+  When no entry is reported the block passes, and so does a block with no entries. An absent block gives no result. A pass shows that every server is set to TLS with a CA certificate named and the identity check on; the rule does not check that the named certificate exists on the FortiGate or issued the server's certificate. It does not read `port` or `ssl-min-proto-version`, and it cannot see how the directory server itself is set up.
 why: |
   Fortinet's FortiOS 8.0 hardening guidance names LDAPS, in place of LDAP, among the encrypted protocols to prefer. Its guide to LDAP servers points out that a FortiGate needs Active Directory user credentials to connect to Active Directory over LDAP, and advises protecting that link with LDAPS at both ends. In the CLI, `secure` selects no TLS, STARTTLS or LDAPS, and it defaults to no TLS. The server identity check compares the server's domain name or IP address with its certificate, and Fortinet recommends keeping it on.
 sources:
@@ -16,6 +18,5 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/102264/configuring-an-ldap-server
   - title: "FortiOS 7.6.0 CLI reference for config user ldap"
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/590785459/config-user-ldap
-checked:
-  against: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/102264/configuring-an-ldap-server
-  date: 2026-12-15
+  - title: "Fortinet Community technical tip: Configuring LDAP over SSL (LDAPS)"
+    url: https://community.fortinet.com/fortigate-3/configuring-ldap-over-ssl-ldaps-92704

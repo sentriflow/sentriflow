@@ -3011,7 +3011,7 @@ end
     },
     'FGT-AUTH-001': {
         vendor: 'fortinet',
-        // secure defaults to disable (plain LDAP)
+        // secure defaults to disable (plain LDAP); ca-cert defaults to empty
         fail: `config user ldap
     edit "corp-ad"
         set server "10.0.10.5"
@@ -3035,9 +3035,16 @@ end
         set secure starttls
         set server-identity-check disable
     next
+    edit "dmz-ad"
+        set server "10.0.10.8"
+        set cnid "sAMAccountName"
+        set dn "dc=example,dc=com"
+        set secure ldaps
+        set port 636
+    next
 end
 `,
-        failCount: 2,
+        failCount: 3,
         pass: `config user ldap
     edit "corp-ad"
         set server "10.0.10.5"

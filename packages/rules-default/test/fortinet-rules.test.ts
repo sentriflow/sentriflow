@@ -1558,39 +1558,74 @@ end
       expect(failuresOf(LdapSecureConnection, ldap(`\n        ${line}`))).toHaveLength(1);
     });
 
+    const ca = '\n        set ca-cert "LDAPS_ROOT_CA"';
+
     test.each(['set secure ldaps', 'set secure starttls', 'set secure "LDAPS"', 'set secure disable\n        set secure StartTLS'])(
-      'passes on %s',
+      'passes on %s with a CA certificate',
       (line) => {
-        const results = runRule(LdapSecureConnection, ldap(`\n        ${line}`));
+        const results = runRule(LdapSecureConnection, ldap(`\n        ${line}${ca}`));
         expect(results).toMatchObject([{ passed: true, nodeId: 'config user ldap' }]);
+        expect(results[0]?.message).toContain('with a CA certificate (ca-cert) and the server identity check');
       },
     );
 
+    test.each([
+      ['no ca-cert line', 'set secure ldaps'],
+      ['no ca-cert line (STARTTLS)', 'set secure starttls'],
+      ['an unset ca-cert', `set secure ldaps${ca}\n        unset ca-cert`],
+      ['an empty ca-cert', 'set secure "LDAPS"\n        set ca-cert ""'],
+    ])('TLS with %s is a warning that the certificate is not checked against a CA', (_case, line) => {
+      const failures = failuresOf(LdapSecureConnection, ldap(`\n        ${line}`));
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit "ad"', loc: { startLine: 1 } }]);
+      expect(failures[0]?.message).toContain('with no CA certificate (ca-cert is not set), so the server certificate is not checked against a CA certificate');
+      expect(failures[0]?.message).toContain('before 7.4.4');
+    });
+
     test('TLS with server-identity-check disabled is a warning; unset or enabled passes', () => {
-      const failures = failuresOf(LdapSecureConnection, ldap('\n        set secure ldaps\n        set server-identity-check disable'));
+      const failures = failuresOf(LdapSecureConnection, ldap(`\n        set secure ldaps${ca}\n        set server-identity-check disable`));
       expect(failures).toHaveLength(1);
-      expect(failures[0]?.message).toContain('server-identity-check');
-      expect(failuresOf(LdapSecureConnection, ldap('\n        set secure starttls\n        set server-identity-check enable'))).toEqual([]);
-      expect(failuresOf(LdapSecureConnection, ldap('\n        set secure ldaps\n        set server-identity-check disable\n        unset server-identity-check'))).toEqual([]);
+      expect(failures[0]?.message).toContain('server-identity-check is disabled');
+      expect(failures[0]?.message).not.toContain('ca-cert');
+      expect(failuresOf(LdapSecureConnection, ldap(`\n        set secure starttls${ca}\n        set server-identity-check enable`))).toEqual([]);
+      expect(failuresOf(LdapSecureConnection, ldap(`\n        set secure ldaps${ca}\n        set server-identity-check DISABLE\n        unset server-identity-check`))).toEqual([]);
+    });
+
+    test('no CA certificate and the identity check off: one warning naming both', () => {
+      const failures = failuresOf(LdapSecureConnection, ldap('\n        set secure starttls\n        set server-identity-check disable'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('no CA certificate (ca-cert is not set) and server-identity-check disabled');
+    });
+
+    test('messages never repeat a bind password', () => {
+      const failures = failuresOf(LdapSecureConnection, ldap('\n        set secure ldaps\n        set dn "dc=example,dc=com"\n        set password ENC secret-placeholder'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).not.toContain('secret-placeholder');
     });
 
     test('one finding per offending server, at its own line', () => {
       const config = `config user ldap
     edit "ad1"
         set secure ldaps
+        set ca-cert "CA1"
     next
     edit "ad2"
     next
     edit "ad3"
         set secure starttls
+        set ca-cert "CA1"
         set server-identity-check disable
     next
+    edit "ad4"
+        set secure ldaps
+    next
 end`;
-      expect(failuresOf(LdapSecureConnection, config).map((f) => f.loc?.startLine)).toEqual([4, 6]);
+      expect(failuresOf(LdapSecureConnection, config).map((f) => f.loc?.startLine)).toEqual([5, 7, 12]);
     });
 
     test('judges entries inside a VDOM; an empty block passes; an absent block gives no result', () => {
       expect(failuresOf(LdapSecureConnection, inVdom(ldap('')))).toHaveLength(1);
+      expect(failuresOf(LdapSecureConnection, inVdom(ldap('\n        set secure ldaps')))).toMatchObject([{ level: 'warning' }]);
+      expect(failuresOf(LdapSecureConnection, inVdom(ldap(`\n        set secure ldaps${ca}`)))).toEqual([]);
       expect(runRule(LdapSecureConnection, `config user ldap\nend\n`)).toMatchObject([{ passed: true }]);
       expect(runRule(LdapSecureConnection, global)).toEqual([]);
     });

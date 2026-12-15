@@ -2365,9 +2365,11 @@ export const SnmpV1V2cDisabled: IRule = {
 /**
  * FGT-AUTH-001: LDAP servers should use LDAPS or STARTTLS
  *
- * FortiOS 6.4-8.0 CLI reference: `secure` defaults to disable (no TLS) and
- * `server-identity-check` to enable. An entry fails without starttls/ldaps,
- * or with TLS but the identity check explicitly disabled.
+ * FortiOS 6.4-8.0 CLI reference: `secure` defaults to disable (no TLS),
+ * `server-identity-check` to enable and `ca-cert` to empty. An entry fails
+ * without starttls/ldaps, or with TLS but no CA certificate (the 8.0.0 LDAP
+ * server guide: no certificate validation; a Fortinet tip: releases before
+ * 7.4.4 accept any server) or the identity check explicitly disabled.
  */
 export const LdapSecureConnection: IRule = {
   id: 'FGT-AUTH-001',
@@ -2378,7 +2380,7 @@ export const LdapSecureConnection: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'LDAP servers should be reached over LDAPS or STARTTLS with the server identity check on.',
+    description: 'LDAP servers should be reached over LDAPS or STARTTLS with a CA certificate and the server identity check.',
     remediation: 'Under "config user ldap", set "secure ldaps" (port 636) or "secure starttls" on each server, select the issuing CA with "set ca-cert", and keep "server-identity-check enable".',
     security: {
       cwe: ['CWE-319', 'CWE-297'],
@@ -2405,13 +2407,20 @@ export const LdapSecureConnection: IRule = {
         findings.push(offenderResult('FGT-AUTH-001', server, `LDAP server "${name}" connects without TLS: secure is ${mode}${note}. Set secure to ldaps or starttls.`, 'warning'));
         continue;
       }
-      if (isFeatureDisabled(readScalarSetting(server, 'server-identity-check'))) {
+      // An empty or unset ca-cert (the default) means no CA certificate is chosen.
+      const caCert = (readScalarSetting(server, 'ca-cert') ?? '').replace(/^["']|["']$/g, '').trim();
+      const identityOff = isFeatureDisabled(readScalarSetting(server, 'server-identity-check'));
+      if (caCert === '' && identityOff) {
+        findings.push(offenderResult('FGT-AUTH-001', server, `LDAP server "${name}" uses ${mode} with no CA certificate (ca-cert is not set) and server-identity-check disabled, so neither the certificate's issuer nor the server's name or address is checked. Set ca-cert and enable server-identity-check.`, 'warning'));
+      } else if (caCert === '') {
+        findings.push(offenderResult('FGT-AUTH-001', server, `LDAP server "${name}" uses ${mode} with no CA certificate (ca-cert is not set), so the server certificate is not checked against a CA certificate; FortiOS releases before 7.4.4 then accept any server. Set ca-cert to the CA that issued the server certificate.`, 'warning'));
+      } else if (identityOff) {
         findings.push(offenderResult('FGT-AUTH-001', server, `LDAP server "${name}" uses ${mode}, but server-identity-check is disabled, so the server's name or address is not checked against its certificate.`, 'warning'));
       }
     }
 
     if (findings.length > 0) return findings;
-    return fgtResult('FGT-AUTH-001', node, true, 'All LDAP servers use LDAPS or STARTTLS with the server identity check.', 'info');
+    return fgtResult('FGT-AUTH-001', node, true, 'All LDAP servers use LDAPS or STARTTLS with a CA certificate (ca-cert) and the server identity check.', 'info');
   },
 };
 
