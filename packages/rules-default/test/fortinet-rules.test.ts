@@ -631,6 +631,65 @@ end`;
       expect(results).toHaveLength(1);
       expect(results[0]?.passed).toBe(false);
     });
+
+    const secondaryConfig = (statements: string[], ipv4Access = 'ping https') => `config system interface
+    edit "example-dmz"
+        set ip 192.0.2.1 255.255.255.0
+        set allowaccess ${ipv4Access}
+        config secondaryip
+            edit 1
+                set ip 198.51.100.1 255.255.255.0
+                ${statements.join('\n                ')}
+            next
+        end
+    next
+end`;
+
+    test.each([
+      ['set', ['set allowaccess ping http']],
+      ['append', ['set allowaccess ping', 'append allowaccess HTTP']],
+      ['select', ['set allowaccess https', 'select allowaccess http']],
+    ])('warns when a secondary IP permits HTTP through %s', (_verb, statements) => {
+      const results = runRule(NoHttpManagement, secondaryConfig(statements));
+      expect(results).toMatchObject([{
+        passed: false,
+        level: 'warning',
+        nodeId: 'edit "example-dmz"',
+        loc: { startLine: 1 },
+      }]);
+      expect(results[0]?.message).toContain('"secondaryip allowaccess"');
+    });
+
+    test.each([
+      ['unset', ['set allowaccess ping http', 'unset allowaccess']],
+      ['unselect', ['set allowaccess http https', 'unselect allowaccess http']],
+      ['replacement', ['set allowaccess http', 'set allowaccess https']],
+    ])('passes when a secondary IP drops HTTP through %s', (_case, statements) => {
+      expect(runRule(NoHttpManagement, secondaryConfig(statements))).toMatchObject([{ passed: true }]);
+    });
+
+    test('reports each setting that permits HTTP in one finding per interface', () => {
+      const results = runRule(NoHttpManagement, secondaryConfig(['set allowaccess http'], 'ping http'));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.message).toContain('("allowaccess", "secondaryip allowaccess")');
+    });
+
+    test.each([
+      ['a later set', 'set allowaccess http https\n        set allowaccess https', true],
+      ['unset', 'set allowaccess http https\n        unset allowaccess', true],
+      ['unselect', 'set allowaccess http https\n        unselect allowaccess http', true],
+      ['append', 'set allowaccess https\n        append allowaccess http', false],
+      ['select', 'set allowaccess https\n        select allowaccess ping http', false],
+    ])('reads the interface allowaccess list in order after %s', (_case, statements, passed) => {
+      const results = runRule(NoHttpManagement, `config system interface
+    edit "example-mgmt"
+        ${statements}
+    next
+end`);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passed);
+      if (!passed) expect(results[0]?.message).toContain('("allowaccess")');
+    });
   });
 
   describe('FGT-IF-003: Interface Description Required', () => {

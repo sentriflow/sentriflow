@@ -27,10 +27,8 @@ import {
   hasAnyDstAddr,
   hasAnyService,
   hasSecurityProfile,
-  getInterfaceAllowAccess,
   getInterfaceIpv6AllowAccess,
   getTelnetAccessSettings,
-  hasHttpManagement,
   isHAEnabled,
   hasAdminTrustedHosts,
   isSuperAdmin,
@@ -599,6 +597,25 @@ export const NoTelnetAccess: IRule = {
 };
 
 /**
+ * The management-access settings of an interface edit entry that allow HTTP:
+ * its own `allowaccess`, the `allowaccess` of any `config secondaryip` entry,
+ * and `ip6-allowaccess` carried through its `config ipv6` blocks. Each list is
+ * read in order: `set` and `select` replace it, `append` adds to it,
+ * `unselect` removes values and `unset` clears it.
+ */
+const httpAccessSettings = (iface: ConfigNode): string[] => {
+  const allowsHttp = (entry: ConfigNode): boolean => readListSetting(entry, 'allowaccess')?.includes('http') ?? false;
+  const settings: string[] = [];
+  if (allowsHttp(iface)) settings.push('allowaccess');
+  const secondary = iface.children
+    .filter((child) => normaliseId(child) === 'config secondaryip')
+    .flatMap((section) => getEditEntries(section));
+  if (secondary.some(allowsHttp)) settings.push('secondaryip allowaccess');
+  if (getInterfaceIpv6AllowAccess(iface).includes('http')) settings.push('ip6-allowaccess');
+  return settings;
+};
+
+/**
  * FGT-IF-002: HTTP management should be avoided (use HTTPS)
  */
 export const NoHttpManagement: IRule = {
@@ -610,7 +627,7 @@ export const NoHttpManagement: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Remove "http" from interface allowaccess and ip6-allowaccess. Use HTTPS for web management.',
+    remediation: 'Remove "http" from the interface allowaccess, the allowaccess of each secondary IP and ip6-allowaccess. Use HTTPS for web management.',
     security: {
       cwe: ['CWE-319'],
     },
@@ -620,11 +637,10 @@ export const NoHttpManagement: IRule = {
     const findings: RuleResult[] = [];
 
     for (const iface of interfaces) {
-      const ipv4Http = getInterfaceAllowAccess(iface).some((a) => equalsIgnoreCase(a, 'http'));
-      if (ipv4Http || getInterfaceIpv6AllowAccess(iface).includes('http')) {
+      const settings = httpAccessSettings(iface);
+      if (settings.length > 0) {
         const ifName = getEditEntryName(iface);
-        const setting = ipv4Http ? '' : ' via ip6-allowaccess';
-        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access${setting}. Use HTTPS instead for secure management.`, 'warning'));
+        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access ("${settings.join('", "')}"). Use HTTPS instead for secure management.`, 'warning'));
       }
     }
 

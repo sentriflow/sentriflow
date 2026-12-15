@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - FGT-SYS-004 reports an administrator idle timeout above 15 minutes, down from 30, and follows the last `set admintimeout` or `unset admintimeout` line; an unset returns to the five-minute default.
+- FGT-IF-002 reads the `allowaccess` list of each `config secondaryip` address and applies `set`, `select`, `append`, `unselect` and `unset` to the interface `allowaccess` list in order, as FGT-IF-001 does; the message names each setting that allows HTTP.
 
 ## [0.17.2]
 

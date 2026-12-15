@@ -3781,7 +3781,13 @@ end
     next
     edit "port3"
         set alias "dmz"
-        set allowaccess http https
+        set allowaccess ping https
+        config secondaryip
+            edit 1
+                set ip 192.168.30.1 255.255.255.0
+                set allowaccess ping http
+            next
+        end
     next
 end
 `,
