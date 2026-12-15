@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- FGT-SYS-004 reads `admintimeout` only when it is written in digits, so values such as `10abc` are reported, and reports a global value of 0.
+- FGT-SYS-004 reads `admintimeout` only as a single value written in digits, so values such as `10abc` or `10 20` are reported, and reports a global value of 0.
 - FGT-MGMT-010 also reports HTTP (`admin-port`) and Telnet (`admin-telnet-port`) administration left on their default ports.
 - FGT-SYS-009 no longer passes FortiGuard NTP: FortiOS has no authentication setting for the FortiGuard servers, so it gets an informational finding.
 - FGT-ADMIN-001 checks the trusted hosts of REST API users (`config system api-user`) and gives an informational finding for an account limited only by IPv6 trusted hosts.

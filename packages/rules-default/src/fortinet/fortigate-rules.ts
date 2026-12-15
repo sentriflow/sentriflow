@@ -332,24 +332,35 @@ export const DnsRequired: IRule = {
 const ACCPROFILE_TIMEOUT_DEFAULTS = { 'admintimeout-override': 'disable', admintimeout: '10' } as const;
 
 /**
+ * An idle timeout as written: the values of the last direct `set` line
+ * joined, or `fallback` after a bare `unset` or without a line. It is a
+ * number of minutes only as a single value of decimal digits (strictInteger),
+ * so neither `10abc` nor `10 20` is read as minutes.
+ */
+const readTimeout = (node: ConfigNode, key: string, fallback: string): { value: string; explicit: boolean; minutes: number | null } => {
+  const words = readSettingWords(node, key);
+  const value = words?.join(' ') ?? fallback;
+  return { value, explicit: words !== undefined, minutes: words && words.length > 1 ? null : strictInteger(value) };
+};
+
+/**
  * FGT-SYS-004 for `config system accprofile`: each profile whose last direct
  * `admintimeout-override` is enabled replaces the global idle timeout with its
  * own `admintimeout` (last direct set or unset, default 10). One warning per
- * profile whose value is above 15 minutes, 0 (never times out) or not made
- * of decimal digits only (strictInteger); profiles without the override are
- * not judged.
+ * profile whose value is above 15 minutes, 0 (never times out) or not a
+ * single value of decimal digits (readTimeout); profiles without the override
+ * are not judged.
  */
 const judgeProfileTimeouts = (node: ConfigNode): RuleCheckResult => {
   const findings: RuleResult[] = [];
   for (const profile of getEditEntries(node)) {
     const override = readScalarSetting(profile, 'admintimeout-override') ?? ACCPROFILE_TIMEOUT_DEFAULTS['admintimeout-override'];
     if (!isFeatureEnabled(override)) continue;
-    const value = readScalarSetting(profile, 'admintimeout');
-    const minutes = strictInteger(value ?? ACCPROFILE_TIMEOUT_DEFAULTS.admintimeout);
+    const { value, minutes } = readTimeout(profile, 'admintimeout', ACCPROFILE_TIMEOUT_DEFAULTS.admintimeout);
     if (minutes !== null && minutes >= 1 && minutes <= 15) continue;
     const name = getEditEntryName(profile);
     const timeout = minutes === null
-      ? `"${value ?? ''}", which is not a number of minutes`
+      ? `"${value}", which is not a number of minutes`
       : minutes === 0 ? '0, which FortiOS treats as never timing out' : `${minutes} minutes`;
     findings.push(offenderResult(
       'FGT-SYS-004',
@@ -368,10 +379,10 @@ const judgeProfileTimeouts = (node: ConfigNode): RuleCheckResult => {
  * FortiOS default admintimeout is 5 minutes. The last direct `set` or `unset`
  * of admintimeout wins and an unset returns to the default, so an absent
  * setting passes. A value above 15 minutes fails, and so do 0, which is below
- * the 1 to 480 range of the 6.4.16 to 8.0.0 CLI references, and a value not
- * made of decimal digits only (strictInteger: `10abc` is not 10). Access
- * profiles that override the global timeout are judged at their `edit` lines
- * (judgeProfileTimeouts).
+ * the 1 to 480 range of the 6.4.16 to 8.0.0 CLI references, and a value that
+ * is not a single value of decimal digits (readTimeout: `10abc` and `10 20`
+ * are not 10). Access profiles that override the global timeout are judged
+ * at their `edit` lines (judgeProfileTimeouts).
  */
 export const AdminTimeoutRequired: IRule = {
   id: 'FGT-SYS-004',
@@ -393,11 +404,11 @@ export const AdminTimeoutRequired: IRule = {
     if (id.startsWith('config system accprofile')) {
       return id === 'config system accprofile' ? judgeProfileTimeouts(node) : [];
     }
-    const setting = readOrderedSetting(node, 'admintimeout', 'system global');
-    const timeoutMinutes = strictInteger(setting.value);
+    const setting = readTimeout(node, 'admintimeout', FORTINET_VENDOR_DEFAULTS['system global']?.admintimeout ?? '5');
+    const timeoutMinutes = setting.minutes;
     if (timeoutMinutes === null || timeoutMinutes < 1 || timeoutMinutes > 15) {
       const value = timeoutMinutes === null
-        ? `"${setting.value ?? ''}", which is not a number of minutes. Set it to between 1 and 15 minutes.`
+        ? `"${setting.value}", which is not a number of minutes. Set it to between 1 and 15 minutes.`
         : timeoutMinutes === 0
           ? '0, which is outside the FortiOS range of 1 to 480 minutes. Set it to between 1 and 15 minutes.'
           : `${timeoutMinutes} minutes. Reduce it to 15 minutes or less.`;

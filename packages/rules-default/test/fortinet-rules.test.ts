@@ -367,6 +367,8 @@ end`;
     test.each([
       ['10abc', '"10abc", which is not a number of minutes'],
       ['"1 0"', '"1 0", which is not a number of minutes'],
+      ['10 20', '"10 20", which is not a number of minutes'],
+      ['5\n    set admintimeout 10 20', '"10 20", which is not a number of minutes'],
       ['-5', '"-5", which is not a number of minutes'],
       ['0', '0, which is outside the FortiOS range of 1 to 480 minutes'],
       ['"0"', '0, which is outside the FortiOS range of 1 to 480 minutes'],
@@ -419,6 +421,8 @@ ${entries.map((lines, i) => `    edit "prof${i + 1}"\n${lines.map((l) => `      
         [['set admintimeout-override enable', 'set admintimeout 0'], '0, which FortiOS treats as never timing out'],
         [['set admintimeout-override enable', 'set admintimeout never'], '"never", which is not a number of minutes'],
         [['set admintimeout-override enable', 'set admintimeout 10abc'], '"10abc", which is not a number of minutes'],
+        [['set admintimeout-override enable', 'set admintimeout 10 20'], '"10 20", which is not a number of minutes'],
+        [['set admintimeout-override enable', 'set admintimeout 5', 'set admintimeout 10 20'], '"10 20", which is not a number of minutes'],
         [['set admintimeout-override enable', 'set admintimeout "15"'], undefined],
       ])('the last direct setting wins: %j', (lines, failure) => {
         const failures = failuresIn(profiles(lines));
