@@ -4,7 +4,7 @@ checks: |
 
   ### Which lines belong to a profile
 
-  The rule reads the lines indented below the profile's first line. Some AOS 8 exports, such as the oxidized sample taken from an ArubaOS 8.10 controller, print a profile's lines without indentation. The rule then also reads the unindented lines that follow the first line with nothing between them, and stops at the first `!`, blank line or section. When a setting appears twice, the later line wins, and a `no` form turns the setting off.
+  The rule reads the lines indented below the profile's first line. Some AOS 8 exports, such as the oxidized sample taken from an ArubaOS 8.10 controller, print a profile's lines without indentation. The rule then also reads the unindented lines that follow the first line with nothing between them, and stops at the first `!`, blank line or section. An unindented line with indented lines below it is read together with them, and the run goes on after them. A line that starts with `#` is read as one of the profile's lines, so it does not end the run. When a setting appears twice, the later line wins, and a `no` form turns the setting off.
 
   ### Profiles without RadSec
 
@@ -24,7 +24,4 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc2865
   - title: "RFC 6614: Transport Layer Security (TLS) Encryption for RADIUS, section 2.3"
     url: https://www.rfc-editor.org/rfc/rfc6614
-checked:
-  against: https://www.rfc-editor.org/rfc/rfc2865
-  date: 2026-12-15
 topic: radius-shared-secret

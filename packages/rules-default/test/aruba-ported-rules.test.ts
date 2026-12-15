@@ -414,6 +414,22 @@ state-sync
         ]);
     });
 
+    test('an unindented line with indented lines below it is taken with them, and the run goes on', () => {
+        // the parser nests "key" under "host"; both were lost before
+        expect(judged('aaa authentication-server radius "r2"\nhost 192.0.2.14\n   key abc\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "r2"\nnas-ip 192.0.2.5\n   timeout 5\nkey abc\n!\n')).toEqual([]);
+        // a "#" comment line is a statement and does not end the run
+        expect(judged('aaa authentication-server radius "r3"\nhost 192.0.2.14\n# note\nkey abc\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "r2"\nhost 192.0.2.14\n   timeout 5\n!\nkey abc\n')).toEqual([
+            { level: 'error', line: 0, message: NO_KEY('r2') },
+        ]);
+    });
+
+    test('the pass message names the server', () => {
+        const passed = run(WlcRadiusKey, 'aaa authentication-server radius "rad1"\n   host 192.0.2.20\n   key ********\n!\n', ArubaWLCSchema);
+        expect(passed.map((r) => [r.passed, r.message])).toEqual([[true, 'RADIUS server "rad1" has a shared secret key.']]);
+    });
+
     test('a profile without RadSec is judged on its key line', () => {
         expect(judged('aaa authentication-server radius "rad1"\n   host 192.0.2.20\n   key ********\n!\n')).toEqual([]);
         expect(judged('aaa authentication-server radius "rad1"\n   host 192.0.2.20\n!\n')).toEqual([{ level: 'error', line: 0, message: NO_KEY('rad1') }]);
@@ -466,6 +482,13 @@ state-sync
         ]);
         // a host line after the closing "!" is not the profile's
         expect(judged('aaa authentication-server radius "r1"\nkey "********"\n!\nhost "192.0.2.14"\n')).toEqual([{ level: 'error', line: 0, message: NO_HOST('r1') }]);
+    });
+
+    test('an unindented line with indented lines below it is taken with them, and the run goes on', () => {
+        // the parser nests "key" under "host"; the host was lost before
+        expect(judged('aaa authentication-server radius "r2"\nhost 192.0.2.14\n   key abc\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "r2"\nkey abc\n   timeout 5\nhost 192.0.2.14\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "r2"\nnas-ip 192.0.2.5\n   host 192.0.2.14\n!\n')).toEqual([]);
     });
 
     test('indented profiles, the message names the server', () => {

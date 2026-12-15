@@ -8569,10 +8569,16 @@ no web-management plaintext
     },
     'ARUWLC-AAA-002': {
         vendor: 'arubawlc',
+        // rad2 uses RadSec but names no trusted CA or server certificate
         fail: `aaa authentication-server radius "rad1"
    host 192.0.2.20
 !
+aaa authentication-server radius "rad2"
+   host 192.0.2.21
+   enable-radsec
+!
 `,
+        failCount: 2,
         pass: `aaa authentication-server radius "rad1"
    host 192.0.2.20
    key ********

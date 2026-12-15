@@ -267,14 +267,18 @@ const RADIUS_PROFILE = /^aaa authentication-server radius \S/;
 const lastLineOf = (node: ConfigNode): number =>
   node.children.reduce((last, child) => Math.max(last, lastLineOf(child)), node.loc.endLine);
 
+/** A statement and everything below it, in order. */
+const withDescendants = (node: ConfigNode): ConfigNode[] => [node, ...node.children.flatMap(withDescendants)];
+
 /**
  * The lines of each RADIUS server profile, by its header: the lines indented
  * below the header, and the unindented lines that follow it without a break.
  * Some AOS 8 exports print a profile's lines without indentation (the oxidized
  * ArubaOS 8.10 sample); the parser then places them below the header or reads
  * them as top-level statements after it. An unindented run ends at the first
- * line that is not a statement (the profile's closing `!`, a blank line), at a
- * section and at a statement with lines below it.
+ * line that is not a statement (the profile's closing `!`, a blank line) and
+ * at a section. An unindented statement with indented lines below it is taken
+ * with those lines, and the run goes on after them.
  */
 const radiusProfileLinesFact = defineFact('aruba-wlc/radius-profile-lines', (doc): Map<ConfigNode, ConfigNode[]> => {
   const profiles = new Map<ConfigNode, ConfigNode[]>();
@@ -288,9 +292,9 @@ const radiusProfileLinesFact = defineFact('aruba-wlc/radius-profile-lines', (doc
       if (line.indent > 0) {
         lines.push(line);
         next = lastLineOf(line) + 1;
-      } else if (open && line.type !== 'section' && line.children.length === 0 && line.loc.startLine === next) {
-        lines.push(line);
-        next = line.loc.endLine + 1;
+      } else if (open && line.type !== 'section' && line.loc.startLine === next) {
+        lines.push(...withDescendants(line));
+        next = lastLineOf(line) + 1;
       } else {
         open = false;
       }
@@ -396,7 +400,7 @@ export const WlcRadiusKey: IRule = {
       );
     }
     if (!key) return failAt('ARUWLC-AAA-002', node, `RADIUS server "${name}" has no shared secret key.`, 'error');
-    return passAt('ARUWLC-AAA-002', node, 'RADIUS server has key configured.', context);
+    return passAt('ARUWLC-AAA-002', node, `RADIUS server "${name}" has a shared secret key.`, context);
   },
 };
 
