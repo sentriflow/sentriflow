@@ -50,6 +50,9 @@ controls:
       - id: FGT-MGMT-004
         note: "A password policy sets the minimum strength of administrator passwords. The rule reports a FortiOS policy that is off, the default, or applies only to IPsec pre-shared keys, and one that asks for fewer than 12 characters or does not require a character of each class."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
+      - id: FGT-ROUTE-001
+        note: "OSPF message-digest authentication means the FortiGate accepts routing packets only from neighbors that hold the shared key. The rule reports OSPF interfaces that take no authentication or plain text from their own entry or their area, and digest interfaces with no key or key chain of their own. It does not read virtual links or OSPFv3, it judges an interface without a static address, such as a DHCP interface, only if that interface has its own ospf-interface entry, and key values are not checked."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
   - id: PR.AA-05
     title: "Access permissions, entitlements, and authorizations are defined in a policy, managed, enforced, and reviewed, and incorporate the principles of least privilege and separation of duties"
     rules:
@@ -124,6 +127,9 @@ controls:
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
       - id: FGT-MGMT-011
         note: "SNMPv1 and v2c send management data, community string included, unencrypted. The rule reports enabled SNMP communities that answer v1 or v2c queries or send v1 or v2c traps; SNMPv3 users are not read."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
+      - id: FGT-AUTH-001
+        note: "LDAP without TLS carries the bind password and user passwords to the directory unencrypted; LDAPS and STARTTLS encrypt the connection, and a CA certificate with the identity check confirms the server is the directory. The rule reports LDAP servers set to no TLS, the FortiOS default, and TLS with no CA certificate (ca-cert) or with the server identity check off. It does not read the minimum TLS version."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
   - id: PR.PS-01
     title: "Configuration management practices are established and applied"

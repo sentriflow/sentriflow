@@ -114,6 +114,9 @@ controls:
       - id: FGT-HARD-006
         note: "Unless private-data-encryption is on, FortiOS encrypts stored secrets with a key built into the firmware, so they can be recovered from the configuration file. The rule reports the setting when it is off."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: FGT-AUTH-001
+        note: "Without LDAPS or STARTTLS, the FortiGate sends its bind password, and the passwords of users it checks against the directory, to the LDAP server unencrypted; without a CA certificate, releases before 7.4.4 send them to any server that answers. The rule reports LDAP servers set to no TLS, the FortiOS default, and TLS with no CA certificate (ca-cert) or with the server identity check off. It does not read the minimum TLS version."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
   - id: "8.3.6"
     title: "Passwords meet a minimum length and character mix"
     rules:
