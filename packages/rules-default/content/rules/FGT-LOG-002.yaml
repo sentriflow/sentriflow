@@ -20,4 +20,7 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/269170403/config-log-fortianalyzer-setting
   - title: "FortiAnalyzer 7.6.2 administration guide: Appendix B, Log Integrity and Secure Log Transfer"
     url: https://docs.fortinet.com/document/fortianalyzer/7.6.2/administration-guide/410387
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/691328/logging-and-reporting
+  date: 2026-12-15
 topic: remote-syslog
