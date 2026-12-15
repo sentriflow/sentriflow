@@ -3625,6 +3625,18 @@ end
       expect(failures).toMatchObject([{ nodeId: 'edit "lo"', level: 'warning' }]);
       expect(failures[0]?.message).toContain('takes message-digest authentication from area 0.0.0.0 but has no');
     });
+
+    test('a text entry gets no finding of its own on a loopback without a network type or on a passive interface', () => {
+      const keyedDigest = `${entry('p1', 'port1', md5Keys)}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', md5Keys)}`;
+      const noDhcp = withLoopback.replace(/ {4}edit "port7"[\s\S]*?next\r?\n/, '');
+      const text = '\n            set authentication text';
+      const area = '\n            set authentication message-digest';
+      expect(failuresOf(OspfAuthentication, `${noDhcp}${anyNetwork('', area, `${keyedDigest}${entry('lo', 'lo0', text)}`)}`)).toEqual([]);
+      const passive = `${entry('p1', 'port1', md5Keys)}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', text)}`;
+      expect(failuresOf(OspfAuthentication, `${noDhcp}${anyNetwork('', area, passive, '\n    set passive-interface "port3"')}`)).toEqual([]);
+      const judged = failuresOf(OspfAuthentication, `${noDhcp}${anyNetwork('', area, passive)}`);
+      expect(judged).toMatchObject([{ nodeId: 'edit "p3"', level: 'warning' }]);
+    });
   });
 
   describe('message-digest needs a key on the interface', () => {
