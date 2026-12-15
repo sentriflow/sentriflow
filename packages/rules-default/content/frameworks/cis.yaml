@@ -174,12 +174,26 @@ controls:
         note: "Real-time WildFire updates install new signatures as they are released. The rule reports a WildFire schedule that is missing or not real-time."
         checked: { against: "https://www.tenable.com/audits/CIS_Palo_Alto_Firewall_10_Benchmark_v1.3.0_L1", date: "2026-12-04" }
   - benchmark: cis-fortigate-7-4
+    id: "1.2"
+    title: "Ensure intra-zone traffic is not always allowed"
+    rules:
+      - id: FGT-NET-004
+        note: "With intrazone allow, traffic passes between a zone's interfaces without a firewall policy. The rule reports zones set to allow; deny is the FortiOS default."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-4
     id: "2.1.1"
     title: "Ensure 'Pre-Login Banner' is set"
     rules:
       - id: FGT-SYS-006
         note: "A pre-login banner shows a warning before anyone logs in."
         checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-4
+    id: "2.1.2"
+    title: "Ensure 'Post-Login-Banner' is set"
+    rules:
+      - id: FGT-SYS-010
+        note: "A post-login banner shows administrators a disclaimer to accept after they log in. The rule reports the setting unless it is enabled; it does not read the disclaimer text."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
   - benchmark: cis-fortigate-7-4
     id: "2.1.4"
     title: "Ensure correct system time is configured through NTP"
@@ -195,6 +209,13 @@ controls:
         note: "Disabling USB auto-install stops firmware or configuration from being loaded from a USB drive at boot; the rule judges the \"config system auto-install\" section and does not report a configuration without one."
         checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2", date: "2026-12-04" }
   - benchmark: cis-fortigate-7-4
+    id: "2.1.8"
+    title: "Disable static keys for TLS"
+    rules:
+      - id: FGT-SYS-007
+        note: "Turning off static key ciphers removes TLS cipher suites without forward secrecy, such as AES128-SHA, from sessions that end on the FortiGate. The rule reports the setting unless it is disabled; the FortiOS default is enable."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-4
     id: "2.1.9"
     title: "Enable Global Strong Encryption"
     rules:
@@ -202,12 +223,75 @@ controls:
         note: "An admin lockout threshold limits password guessing, and strong-crypto allows only strong ciphers and digests on management connections."
         checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2", date: "2026-12-04" }
   - benchmark: cis-fortigate-7-4
+    id: "2.1.10"
+    title: "Ensure management GUI listens on secure TLS version"
+    rules:
+      - id: FGT-MGMT-012
+        note: "Limiting HTTPS administration to TLS 1.2 and later keeps the management GUI off older TLS versions. The rule reports TLS 1.1 or older in admin-https-ssl-versions, and an unset list while strong-crypto is off."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-4
+    id: "2.2.1"
+    title: "Ensure 'Password Policy' is enabled"
+    rules:
+      - id: FGT-MGMT-004
+        note: "A password policy makes FortiOS reject short or simple administrator passwords. The rule reports a policy that is off, the FortiOS default, or that applies only to IPsec pre-shared keys; it also reports a minimum length under 12 or a character class that the policy does not require."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-4
+    id: "2.3.1"
+    title: "Ensure only SNMPv3 is enabled"
+    rules:
+      - id: FGT-MGMT-011
+        note: "SNMPv1 and v2c rely on a community string sent in clear. The rule reports enabled communities that answer v1 or v2c queries or send v1 or v2c traps; it does not read SNMPv3 users."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-4
+    id: "2.4.1"
+    title: "Remove default admin user and create one with other name"
+    rules:
+      - id: FGT-ADMIN-003
+        note: "Every FortiGate ships with a super administrator called admin, so the account name is known in advance. The rule reports any administrator account still named admin, in any letter case; it does not check the account that replaces it."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-4
+    id: "2.4.2"
+    title: "Ensure all the login accounts having specific trusted hosts enabled"
+    rules:
+      - id: FGT-ADMIN-001
+        note: "Trusted hosts limit the source addresses an administrator account can log in from. The rule reports accounts whose IPv4 and IPv6 trusted hosts are all unset or admit every address."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-4
     id: "2.5.1"
     title: "Ensure High Availability configuration is enabled"
     rules:
       - id: FGT-HA-001
         note: "A high-availability cluster lets a second unit take over the traffic if the first one fails."
         checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-4
+    id: "3.2"
+    title: "Ensure that policies do not use  \"ALL\" as Service"
+    rules:
+      - id: FGT-POL-005
+        note: "An enabled accept or IPsec policy with the ALL service lets through any traffic that meets its other conditions, whatever the service. The rule reports such policies, and those with ALL_TCP or ALL_UDP, in the firewall policy and NGFW security policy tables. A policy with service negation on is reported unless its list holds ALL, which then matches nothing. The rule reads the service names on the policy and does not resolve groups."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-4
+    id: "7.1.1"
+    title: "Enable Event Logging"
+    rules:
+      - id: FGT-LOG-003
+        note: "Event logging records system and user authentication events. The rule reports the event, system or user event log switch turned off; all three are on by default. It does not check that memory, disk or remote logging is on to keep the records."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L2", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-4
+    id: "7.3.2"
+    title: "Encrypt Log Transmission to Syslog"
+    rules:
+      - id: FGT-LOG-002
+        note: "Syslog sends log records in clear unless TLS is on. The rule reports an enabled syslog destination with enc-algorithm off, the FortiOS default, or low; it does not read the transport mode. It also reports FortiAnalyzer destinations set to low."
+        checked: { against: "https://www.tenable.com/audits/CIS_FortiGate_7.4.x_v1.0.1_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-0
+    id: "1.2"
+    title: "Ensure intra-zone traffic is not always allowed"
+    rules:
+      - id: FGT-NET-004
+        note: "With intrazone allow, traffic passes between a zone's interfaces without a firewall policy. The rule reports zones set to allow; deny is the FortiOS default."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
   - benchmark: cis-fortigate-7-0
     id: "2.1.1"
     title: "Ensure 'Pre-Login Banner' is set"
@@ -215,6 +299,13 @@ controls:
       - id: FGT-SYS-006
         note: "A pre-login banner shows a warning before anyone logs in."
         checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-0
+    id: "2.1.2"
+    title: "Ensure 'Post-Login-Banner' is set"
+    rules:
+      - id: FGT-SYS-010
+        note: "A post-login banner shows administrators a disclaimer to accept after they log in. The rule reports the setting unless it is enabled; it does not read the disclaimer text."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
   - benchmark: cis-fortigate-7-0
     id: "2.1.4"
     title: "Ensure correct system time is configured through NTP"
@@ -230,6 +321,13 @@ controls:
         note: "Disabling USB auto-install stops firmware or configuration from being loaded from a USB drive at boot; the rule judges the \"config system auto-install\" section and does not report a configuration without one."
         checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-04" }
   - benchmark: cis-fortigate-7-0
+    id: "2.1.8"
+    title: "Disable static keys for TLS"
+    rules:
+      - id: FGT-SYS-007
+        note: "Turning off static key ciphers removes TLS cipher suites without forward secrecy, such as AES128-SHA, from sessions that end on the FortiGate. The rule reports the setting unless it is disabled; the FortiOS default is enable."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-0
     id: "2.1.9"
     title: "Enable Global Strong Encryption"
     rules:
@@ -237,12 +335,54 @@ controls:
         note: "An admin lockout threshold limits password guessing, and strong-crypto allows only strong ciphers and digests on management connections."
         checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-04" }
   - benchmark: cis-fortigate-7-0
+    id: "2.1.10"
+    title: "Ensure management GUI listens on secure TLS version"
+    rules:
+      - id: FGT-MGMT-012
+        note: "Limiting HTTPS administration to TLS 1.2 and later keeps the management GUI off older TLS versions. The rule reports TLS 1.1 or older in admin-https-ssl-versions, and an unset list while strong-crypto is off."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-0
+    id: "2.2.1"
+    title: "Ensure 'Password Policy' is enabled"
+    rules:
+      - id: FGT-MGMT-004
+        note: "A password policy makes FortiOS reject short or simple administrator passwords. The rule reports a policy that is off, the FortiOS default, or that applies only to IPsec pre-shared keys; it also reports a minimum length under 12 or a character class that the policy does not require."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-0
+    id: "2.3.1"
+    title: "Ensure only SNMPv3 is enabled"
+    rules:
+      - id: FGT-MGMT-011
+        note: "SNMPv1 and v2c rely on a community string sent in clear. The rule reports enabled communities that answer v1 or v2c queries or send v1 or v2c traps; it does not read SNMPv3 users."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-0
+    id: "2.4.2"
+    title: "Ensure all the login accounts having specific trusted hosts enabled"
+    rules:
+      - id: FGT-ADMIN-001
+        note: "Trusted hosts limit the source addresses an administrator account can log in from. The rule reports accounts whose IPv4 and IPv6 trusted hosts are all unset or admit every address."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-0
     id: "2.5.1"
     title: "Ensure High Availability configuration is enabled"
     rules:
       - id: FGT-HA-001
         note: "A high-availability cluster lets a second unit take over the traffic if the first one fails."
         checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-04" }
+  - benchmark: cis-fortigate-7-0
+    id: "3.2"
+    title: "Ensure that policies do not use  \"ALL\" as Service"
+    rules:
+      - id: FGT-POL-005
+        note: "An enabled accept or IPsec policy with the ALL service lets through any traffic that meets its other conditions, whatever the service. The rule reports such policies, and those with ALL_TCP or ALL_UDP, in the firewall policy and NGFW security policy tables. A policy with service negation on is reported unless its list holds ALL, which then matches nothing. The rule reads the service names on the policy and does not resolve groups."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L1", date: "2026-12-15" }
+  - benchmark: cis-fortigate-7-0
+    id: "7.1.1"
+    title: "Enable Event Logging"
+    rules:
+      - id: FGT-LOG-003
+        note: "Event logging records system and user authentication events. The rule reports the event, system or user event log switch turned off; all three are on by default. It does not check that memory, disk or remote logging is on to keep the records."
+        checked: { against: "https://www.tenable.com/audits/CIS_Fortigate_7.0.x_v1.4.0_L2", date: "2026-12-15" }
   - benchmark: cis-arista-eos
     id: "1.1.1.1"
     title: "Ensure the Management VRF Exists"

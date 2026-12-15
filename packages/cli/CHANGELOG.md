@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Use `--report` to save HTML or Excel assessments alongside normal scan output. Choose internal, executive or anonymised detail.
+- FortiGate checks from Fortinet's hardening guidance: static key ciphers left on (`FGT-SYS-007`), Diffie-Hellman exchanges below 2048 bits (`FGT-SYS-008`), no post-login banner (`FGT-SYS-010`), HTTPS and SSH administration on their default ports (`FGT-MGMT-010`), TLS older than 1.2 for HTTPS administration (`FGT-MGMT-012`) and an administrator account still named `admin` (`FGT-ADMIN-003`).
+- FortiGate checks from the FortiOS 8.0 hardening guide: LDAP servers without LDAPS or STARTTLS, a CA certificate or the server identity check (`FGT-AUTH-001`), remote syslog or FortiAnalyzer logging without TLS or with low-strength ciphers (`FGT-LOG-002`), event, system or user authentication event logging turned off (`FGT-LOG-003`), SNMP communities that answer SNMPv1 or SNMPv2c (`FGT-MGMT-011`) and zones that allow traffic between their interfaces (`FGT-NET-004`).
+- FortiGate checks for custom NTP servers without authentication (`FGT-SYS-009`) and OSPF interfaces without message-digest authentication or without a key for it (`FGT-ROUTE-001`), following the FortiOS 8.0.0 hardening guidance. Findings point to the server, OSPF interface or network entry and never repeat a key.
+
+### Fixed
+
+- FGT-SYS-004 reports an administrator idle timeout above 15 minutes, down from 30, and follows the last `set admintimeout` or `unset admintimeout` line; an unset returns to the five-minute default. It also reports each access profile that overrides the global timeout (`set admintimeout-override enable`) with an `admintimeout` above 15 minutes or 0 (never times out).
+- FGT-IF-002 reads the `allowaccess` list of each `config secondaryip` address and applies `set`, `select`, `append`, `unselect` and `unset` to the interface `allowaccess` list in order, as FGT-IF-001 does; the message names each setting that allows HTTP.
+- FGT-POL-005 also reports policies that use the predefined `ALL_TCP` or `ALL_UDP` service and names each broad service it finds, reports a negated service list (`service-negate enable`) unless it holds ALL, since a negated ALL matches no service and is no longer reported, reports policy-based IPsec policies (`set action ipsec`) and NGFW `config firewall security-policy` entries that use the ALL service, follows the last `status`, `action` and `service` settings, and no longer reads `ALL` out of a quoted name such as `"ALL branch"`.
+- FGT-ADMIN-001 reports an admin whose trusted hosts admit any address in any spelling, such as `0.0.0.0/0`, accepts `ip6-trusthost1` to `ip6-trusthost10` values as a restriction, and follows the last `set` or `unset` of each trusted host and `accprofile` setting.
 
 ## [0.24.1] - 2026-12-14
 

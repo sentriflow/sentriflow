@@ -2602,6 +2602,46 @@ end
 end
 `,
     },
+    'FGT-LOG-002': {
+        vendor: 'fortinet',
+        // syslog enc-algorithm defaults to disable; FortiAnalyzer low allows weak ciphers
+        fail: `config log syslogd setting
+    set status enable
+    set server "192.0.2.10"
+end
+config log fortianalyzer setting
+    set status enable
+    set server "192.0.2.50"
+    set enc-algorithm low
+end
+`,
+        failCount: 2,
+        pass: `config log syslogd setting
+    set status enable
+    set server "192.0.2.10"
+    set mode reliable
+    set port 6514
+    set enc-algorithm high
+end
+config log fortianalyzer setting
+    set status enable
+    set server "192.0.2.50"
+end
+`,
+    },
+    'FGT-LOG-003': {
+        vendor: 'fortinet',
+        fail: `config log eventfilter
+    set user disable
+end
+`,
+        pass: `config log eventfilter
+    set event enable
+    set system enable
+    set user enable
+end
+`,
+    },
     'FGT-SYS-001': {
         vendor: 'fortinet',
         fail: `config system global
@@ -2664,12 +2704,25 @@ end
     'FGT-SYS-004': {
         vendor: 'fortinet',
         fail: `config system global
-    set admintimeout 480
+    set admintimeout 30
+end
+config system accprofile
+    edit "noc_ops"
+        set admintimeout-override enable
+        set admintimeout 60
+    next
 end
 `,
-        // default admintimeout is 5 minutes
+        failCount: 2,
+        // default admintimeout is 5 minutes; an overriding profile without
+        // admintimeout takes the profile default of 10 minutes
         pass: `config system global
     set hostname "fw01"
+end
+config system accprofile
+    edit "noc_ops"
+        set admintimeout-override enable
+    next
 end
 `,
     },
@@ -2682,6 +2735,92 @@ end
         // defaults: admin-lockout-threshold 3, strong-crypto enable
         pass: `config system global
     set hostname "fw01"
+end
+`,
+    },
+    'FGT-SYS-007': {
+        vendor: 'fortinet',
+        // ssl-static-key-ciphers defaults to enable
+        fail: `config system global
+    set strong-crypto enable
+end
+`,
+        pass: `config system global
+    set strong-crypto enable
+    set ssl-static-key-ciphers disable
+    set dh-params 8192
+end
+`,
+    },
+    'FGT-SYS-008': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set dh-params 1024
+end
+`,
+        pass: `config system global
+    set dh-params 8192
+end
+`,
+    },
+    'FGT-SYS-010': {
+        vendor: 'fortinet',
+        fail: `config system global
+    set pre-login-banner enable
+    set post-login-banner disable
+end
+`,
+        pass: `config system global
+    set pre-login-banner enable
+    set post-login-banner enable
+end
+`,
+    },
+    'FGT-MGMT-010': {
+        vendor: 'fortinet',
+        // admin-ssh-port defaults to 22
+        fail: `config system global
+    set admin-sport 8443
+end
+`,
+        pass: `config system global
+    set admin-sport 8443
+    set admin-ssh-port 2222
+end
+`,
+    },
+    'FGT-MGMT-012': {
+        vendor: 'fortinet',
+        // with strong-crypto enabled a listed tlsv1-1 is only an info note
+        fail: `config system global
+    set strong-crypto disable
+    set admin-https-ssl-versions tlsv1-1 tlsv1-2 tlsv1-3
+end
+`,
+        pass: `config system global
+    set admin-https-ssl-versions tlsv1-2 tlsv1-3
+end
+`,
+    },
+    'FGT-ADMIN-003': {
+        vendor: 'fortinet',
+        fail: `config system admin
+    edit "admin"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.255.255.0
+    next
+    edit "netops"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.255.255.0
+    next
+end
+`,
+        failCount: 1,
+        pass: `config system admin
+    edit "netops"
+        set accprofile "super_admin"
+        set trusthost1 10.0.0.0 255.255.255.0
+    next
 end
 `,
     },
@@ -2827,6 +2966,95 @@ end
         set security-level auth-priv
         set auth-proto sha256
         set priv-proto aes256
+    next
+end
+`,
+    },
+    'FGT-MGMT-011': {
+        vendor: 'fortinet',
+        // v1/v2c query and trap switches default to enable
+        fail: `config system snmp sysinfo
+    set status enable
+end
+config system snmp community
+    edit 1
+        set name "x7-mon-ro"
+        config hosts
+            edit 1
+                set ip 10.0.20.5 255.255.255.255
+            next
+        end
+    next
+end
+`,
+        pass: `config system snmp sysinfo
+    set status enable
+end
+config system snmp community
+    edit 1
+        set name "x7-mon-ro"
+        set query-v1-status disable
+        set query-v2c-status disable
+        set trap-v1-status disable
+        set trap-v2c-status disable
+    next
+end
+config system snmp user
+    edit "nms"
+        set notify-hosts 10.0.20.5
+        set security-level auth-priv
+        set auth-proto sha256
+        set priv-proto aes256
+    next
+end
+`,
+    },
+    'FGT-AUTH-001': {
+        vendor: 'fortinet',
+        // secure defaults to disable (plain LDAP); ca-cert defaults to empty
+        fail: `config user ldap
+    edit "corp-ad"
+        set server "10.0.10.5"
+        set cnid "sAMAccountName"
+        set dn "dc=example,dc=com"
+        set type regular
+        set username "svc-fortigate"
+    next
+    edit "corp-ad-ldaps"
+        set server "10.0.10.6"
+        set cnid "sAMAccountName"
+        set dn "dc=example,dc=com"
+        set secure ldaps
+        set ca-cert "CA_Cert_1"
+        set port 636
+    next
+    edit "branch-ad"
+        set server "10.0.10.7"
+        set cnid "sAMAccountName"
+        set dn "dc=example,dc=com"
+        set secure starttls
+        set server-identity-check disable
+    next
+    edit "dmz-ad"
+        set server "10.0.10.8"
+        set cnid "sAMAccountName"
+        set dn "dc=example,dc=com"
+        set secure ldaps
+        set port 636
+    next
+end
+`,
+        failCount: 3,
+        pass: `config user ldap
+    edit "corp-ad"
+        set server "10.0.10.5"
+        set cnid "sAMAccountName"
+        set dn "dc=example,dc=com"
+        set type regular
+        set username "svc-fortigate"
+        set secure ldaps
+        set ca-cert "CA_Cert_1"
+        set port 636
     next
 end
 `,
@@ -3073,6 +3301,27 @@ end
 end
 `,
     },
+    'FGT-NET-004': {
+        vendor: 'fortinet',
+        // intrazone defaults to deny
+        fail: `config system zone
+    edit "branch-lan"
+        set interface "port2" "port3"
+        set intrazone allow
+    next
+    edit "guest"
+        set interface "port4" "port5"
+    next
+end
+`,
+        failCount: 1,
+        pass: `config system zone
+    edit "branch-lan"
+        set interface "port2" "port3"
+    next
+end
+`,
+    },
     'FGT-POL-006': {
         vendor: 'fortinet',
         // default ssl-ssh-profile is no-inspection
@@ -3112,6 +3361,137 @@ end
         set ssl-ssh-profile "certificate-inspection"
         set av-profile "default"
     next
+end
+`,
+    },
+    'FGT-SYS-009': {
+        vendor: 'fortinet',
+        // per-server authentication defaults to disable
+        fail: `config system ntp
+    set ntpsync enable
+    set type custom
+    config ntpserver
+        edit 1
+            set server "192.0.2.123"
+        next
+        edit 2
+            set server "198.51.100.123"
+            set authentication enable
+            set key ENC example-key-placeholder
+            set key-id 1
+        next
+    end
+end
+`,
+        failCount: 1,
+        pass: `config system ntp
+    set ntpsync enable
+    set type custom
+    config ntpserver
+        edit 1
+            set server "192.0.2.123"
+            set authentication enable
+            set key ENC example-key-placeholder
+            set key-id 1
+        next
+        edit 2
+            set server "198.51.100.123"
+            set authentication enable
+            set key ENC example-key-placeholder
+            set key-id 1
+        next
+    end
+end
+`,
+    },
+    'FGT-ROUTE-001': {
+        vendor: 'fortinet',
+        // area and interface authentication default to none; port2 has no
+        // ospf-interface entry, so it takes the area's setting. Network 2
+        // (prefix 0.0.0.0 0.0.0.0) enables OSPF on every interface. port3
+        // uses message-digest but has no key.
+        fail: `config system interface
+    edit "port1"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port2"
+        set ip 10.11.102.1 255.255.255.0
+    next
+    edit "port3"
+        set ip 10.11.103.1 255.255.255.0
+    next
+end
+config router ospf
+    set router-id 10.11.101.1
+    config area
+        edit 0.0.0.0
+        next
+    end
+    config ospf-interface
+        edit "port1-ospf"
+            set interface "port1"
+            set authentication text
+            set authentication-key ENC example-key-placeholder
+        next
+        edit "port3-ospf"
+            set interface "port3"
+            set authentication message-digest
+        next
+    end
+    config network
+        edit 1
+            set prefix 10.11.101.0 255.255.255.0
+        next
+        edit 2
+            set prefix 0.0.0.0 0.0.0.0
+        next
+    end
+end
+`,
+        failCount: 3,
+        pass: `config system interface
+    edit "port1"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port2"
+        set ip 10.11.102.1 255.255.255.0
+    next
+end
+config router ospf
+    set router-id 10.11.101.1
+    config area
+        edit 0.0.0.0
+            set authentication message-digest
+        next
+    end
+    config ospf-interface
+        edit "port1-ospf"
+            set interface "port1"
+            set authentication message-digest
+            config md5-keys
+                edit 1
+                    set key-string ENC example-key-placeholder
+                next
+            end
+        next
+        edit "port2-ospf"
+            set interface "port2"
+            set authentication message-digest
+            config md5-keys
+                edit 1
+                    set key-string ENC example-key-placeholder
+                next
+            end
+        next
+    end
+    config network
+        edit 1
+            set prefix 10.11.101.0 255.255.255.0
+        next
+        edit 2
+            set prefix 10.11.102.0 255.255.255.0
+        next
+    end
 end
 `,
     },
@@ -3727,6 +4107,8 @@ end
     next
     edit "audit"
         set accprofile "prof_admin"
+        set trusthost1 0.0.0.0/0
+        set ip6-trusthost1 ::/0
     next
 end
 `,
@@ -3735,6 +4117,7 @@ end
     edit "netops"
         set accprofile "super_admin"
         set trusthost1 10.0.0.0 255.255.255.0
+        set ip6-trusthost1 2001:db8:10::/64
     next
 end
 `,
@@ -3781,7 +4164,13 @@ end
     next
     edit "port3"
         set alias "dmz"
-        set allowaccess http https
+        set allowaccess ping https
+        config secondaryip
+            edit 1
+                set ip 192.168.30.1 255.255.255.0
+                set allowaccess ping http
+            next
+        end
     next
 end
 `,
@@ -3961,15 +4350,31 @@ end
         set service "ALL"
     next
     edit 3
-        set name "dmz-out"
+        set name "branch-vpn"
+        set srcaddr "LAN"
+        set dstaddr "BRANCH"
+        set action ipsec
+        set vpntunnel "branch"
+        set service "ALL"
+    next
+    edit 4
+        set name "dmz-udp"
         set srcaddr "DMZ"
         set dstaddr "WAN"
         set action accept
-        set service "ALL"
+        set service "ALL_UDP"
+    next
+    edit 5
+        set name "guest-out"
+        set srcaddr "GUEST"
+        set dstaddr "WAN"
+        set action accept
+        set service "SMB"
+        set service-negate enable
     next
 end
 `,
-        failCount: 2,
+        failCount: 4,
         pass: `config firewall policy
     edit 1
         set name "web"

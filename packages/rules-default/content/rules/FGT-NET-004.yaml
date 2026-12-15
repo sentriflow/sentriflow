@@ -1,0 +1,17 @@
+title: "Zones should block traffic between their member interfaces"
+checks: |
+  Checks each `edit` entry under `config system zone`, including blocks inside `config vdom`. For `intrazone` the last direct `set` with one value or `unset` with no value wins; without it the FortiOS default `deny` applies.
+
+  A zone whose `intrazone` is `allow`, ignoring case, gets one finding at its `edit` line. The rule counts the zone's interfaces from `set interface`, following `append`, `unselect` and `unset` in order. With two or more interfaces the finding is a `warning`; with fewer it is `info`, because the setting only affects traffic between different member interfaces.
+
+  When no zone is reported the block passes, including a block with no entries. An absent block gives no result. The rule does not read firewall policies.
+why: |
+  A FortiGate zone groups interfaces so that firewall policies can name the group instead of each interface, and routing between the member interfaces is unchanged. With `intrazone deny`, the default, the zone treats traffic between its own interfaces as denied unless a firewall policy with the zone on both sides permits it, so only the flows you choose get through. Setting `intrazone allow` permits traffic between the zone's interfaces.
+sources:
+  - title: "FortiOS 8.0.0 administration guide: Zone"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/116821/zone
+  - title: "FortiOS 7.6.0 CLI reference for config system zone"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/314783845/config-system-zone
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/116821/zone
+  date: 2026-12-15

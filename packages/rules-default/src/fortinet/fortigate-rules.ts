@@ -11,6 +11,10 @@ import {
   lexLine,
   parseInteger,
   locOf,
+  maskToPrefix,
+  numToIp,
+  parseIp,
+  prefixToMask,
   toRuleResults,
 } from '@sentriflow/core';
 import {
@@ -27,14 +31,10 @@ import {
   hasAnyDstAddr,
   hasAnyService,
   hasSecurityProfile,
-  getInterfaceAllowAccess,
   getInterfaceIpv6AllowAccess,
   getTelnetAccessSettings,
-  hasHttpManagement,
   isHAEnabled,
-  hasAdminTrustedHosts,
   isSuperAdmin,
-  getAdminTrustedHosts,
   FORTINET_VENDOR_DEFAULTS,
   hasWeakSnmpCommunity,
   isWeakSslVersion,
@@ -275,6 +275,27 @@ const readScalarDefault = (node: ConfigNode, key: string, path: string): string 
   readScalarSetting(node, key) ?? FORTINET_VENDOR_DEFAULTS[path]?.[key];
 
 /**
+ * FortiOS defaults of the `config system global` settings that FGT-SYS-007,
+ * FGT-SYS-008, FGT-SYS-010 and FGT-MGMT-010 judge when they are absent. The
+ * Default column gives the same value in the 6.4.16, 7.0.0, 7.2.0, 7.4.0,
+ * 7.6.0 and 8.0.0 CLI references (docs/vendor-defaults.md).
+ */
+const GLOBAL_HARDENING_DEFAULTS = {
+  'ssl-static-key-ciphers': 'enable',
+  'dh-params': '2048',
+  'post-login-banner': 'disable',
+  'admin-sport': '443',
+  'admin-ssh-port': '22',
+} as const;
+
+/** A value written in decimal digits only, as a number; null for anything else. */
+const strictInteger = (value: string | undefined): number | null =>
+  value !== undefined && /^\d{1,9}$/.test(value.trim()) ? Number(value.trim()) : null;
+
+/** The node is the block itself, not a longer id that merely starts with it. */
+const isBlock = (node: ConfigNode, block: string): boolean => normaliseId(node) === block;
+
+/**
  * FGT-SYS-003: DNS servers must be configured
  */
 export const DnsRequired: IRule = {
@@ -301,32 +322,79 @@ export const DnsRequired: IRule = {
 };
 
 /**
- * FGT-SYS-004: Admin timeout should be configured
+ * FortiOS defaults of an access profile's idle timeout settings: the
+ * override is off and the profile timeout is 10 minutes, and 0 means the
+ * session never times out (CLI Reference 6.4.0-8.0.0, config system
+ * accprofile; docs/vendor-defaults.md).
+ */
+const ACCPROFILE_TIMEOUT_DEFAULTS = { 'admintimeout-override': 'disable', admintimeout: '10' } as const;
+
+/**
+ * FGT-SYS-004 for `config system accprofile`: each profile whose last direct
+ * `admintimeout-override` is enabled replaces the global idle timeout with its
+ * own `admintimeout` (last direct set or unset, default 10). One warning per
+ * profile whose value is above 15 minutes, 0 (never times out) or not a
+ * number; profiles without the override are not judged.
+ */
+const judgeProfileTimeouts = (node: ConfigNode): RuleCheckResult => {
+  const findings: RuleResult[] = [];
+  for (const profile of getEditEntries(node)) {
+    const override = readScalarSetting(profile, 'admintimeout-override') ?? ACCPROFILE_TIMEOUT_DEFAULTS['admintimeout-override'];
+    if (!isFeatureEnabled(override)) continue;
+    const value = readScalarSetting(profile, 'admintimeout');
+    const minutes = parseInteger(value ?? ACCPROFILE_TIMEOUT_DEFAULTS.admintimeout);
+    if (minutes !== null && minutes >= 1 && minutes <= 15) continue;
+    const name = getEditEntryName(profile);
+    const timeout = minutes === null
+      ? `"${value ?? ''}", which is not a number of minutes`
+      : minutes === 0 ? '0, which FortiOS treats as never timing out' : `${minutes} minutes`;
+    findings.push(offenderResult(
+      'FGT-SYS-004',
+      profile,
+      `Access profile "${name}" overrides the global admin idle timeout (admintimeout-override enable) with admintimeout ${timeout}. Reduce it to 15 minutes or less.`,
+      'warning'
+    ));
+  }
+  if (findings.length > 0) return findings;
+  return fgtResult('FGT-SYS-004', node, true, 'No access profile overrides the admin idle timeout with more than 15 minutes.', 'info');
+};
+
+/**
+ * FGT-SYS-004: Admin idle timeout should be at most 15 minutes
  *
- * FortiOS default admintimeout is 5 minutes, so an absent setting passes;
- * only an explicit value above 30 minutes fails.
+ * FortiOS default admintimeout is 5 minutes. The last direct `set` or `unset`
+ * of admintimeout wins and an unset returns to the default, so an absent
+ * setting passes; a value above 15 minutes, or one that is not an integer,
+ * fails. Access profiles that override the global timeout are judged at
+ * their `edit` lines (judgeProfileTimeouts).
  */
 export const AdminTimeoutRequired: IRule = {
   id: 'FGT-SYS-004',
   selector: 'config system global',
+  selectors: ['config system accprofile'],
   vendor: 'fortinet-fortigate',
   category: 'Session-Management',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure admin session timeout under "config system global" using "set admintimeout <minutes>".',
+    remediation: 'Set the admin idle timeout to 15 minutes or less under "config system global" using "set admintimeout <minutes>", and in each access profile with "set admintimeout-override enable" set "admintimeout" to between 1 and 15 minutes.',
     security: {
       cwe: ['CWE-613'],
     },
   },
-  check: (node: ConfigNode): RuleResult => {
-    const setting = getEffectiveSetting(node, 'admintimeout', undefined, 'system global');
+  check: (node: ConfigNode): RuleCheckResult => {
+    const id = normaliseId(node);
+    if (id.startsWith('config system accprofile')) {
+      return id === 'config system accprofile' ? judgeProfileTimeouts(node) : [];
+    }
+    const setting = readOrderedSetting(node, 'admintimeout', 'system global');
     const timeoutMinutes = setting.value === undefined ? null : parseInteger(setting.value);
-    if (timeoutMinutes === null || timeoutMinutes > 30) {
+    if (timeoutMinutes === null || timeoutMinutes > 15) {
+      const value = timeoutMinutes === null ? `"${setting.value ?? ''}", which is not a number of` : String(timeoutMinutes);
       return {
         passed: false,
-        message: `Admin timeout is set to ${setting.value ?? 'an invalid value'} minutes. Consider reducing to 30 minutes or less.`,
+        message: `Admin timeout is set to ${value} minutes. Reduce it to 15 minutes or less.`,
         ruleId: 'FGT-SYS-004',
         nodeId: node.id,
         level: 'warning',
@@ -441,9 +509,177 @@ export const PreLoginBannerRequired: IRule = {
   },
 };
 
+/**
+ * FGT-SYS-007: Static key ciphers should be disabled
+ *
+ * ssl-static-key-ciphers defaults to enable (CLI Reference 6.4.16-8.0.0), so
+ * an absent setting fails like an explicit enable. Fortinet's hardening guide
+ * sets it to disable next to strong-crypto and dh-params.
+ */
+export const StaticKeyCiphersDisabled: IRule = {
+  id: 'FGT-SYS-007',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'SSL/TLS sessions that the FortiGate terminates should not use static key cipher suites.',
+    remediation: 'Under "config system global" use "set ssl-static-key-ciphers disable".',
+    security: {
+      cwe: ['CWE-327'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system global')) return [];
+    const value = readScalarSetting(node, 'ssl-static-key-ciphers');
+    if (isFeatureDisabled(value ?? GLOBAL_HARDENING_DEFAULTS['ssl-static-key-ciphers'])) {
+      return fgtResult('FGT-SYS-007', node, true, 'Static key ciphers are disabled for SSL/TLS.', 'info');
+    }
+    const state = value === undefined ? 'is not set (the FortiOS default is enable)' : `is ${value}`;
+    return fgtResult(
+      'FGT-SYS-007',
+      node,
+      false,
+      `ssl-static-key-ciphers ${state}: SSL/TLS sessions on the FortiGate can use static key cipher suites such as AES128-SHA and AES256-SHA256. Set "ssl-static-key-ciphers disable".`,
+      'warning'
+    );
+  },
+};
+
+/**
+ * FGT-SYS-008: Diffie-Hellman exchanges should use at least 2048 bits
+ *
+ * dh-params offers 1024 to 8192 bits and defaults to 2048 (CLI Reference
+ * 6.4.16-8.0.0), so an absent setting passes. Fortinet's hardening guide sets
+ * 8192; only values below 2048, or a value that is not a number, fail.
+ */
+export const DhParamsMinimum: IRule = {
+  id: 'FGT-SYS-008',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Diffie-Hellman exchanges for HTTPS and SSH should use at least 2048 bits.',
+    remediation: 'Under "config system global" set "dh-params" to 2048 or more; Fortinet\'s hardening guide uses "set dh-params 8192".',
+    security: {
+      cwe: ['CWE-326'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system global')) return [];
+    const value = readScalarSetting(node, 'dh-params');
+    const bits = strictInteger(value ?? GLOBAL_HARDENING_DEFAULTS['dh-params']);
+    if (bits === null) {
+      return fgtResult('FGT-SYS-008', node, false, `dh-params is ${value}, which is not a number of bits. Set "dh-params" to 2048 or more.`, 'warning');
+    }
+    if (bits < 2048) {
+      return fgtResult(
+        'FGT-SYS-008',
+        node,
+        false,
+        `dh-params is ${bits}: Diffie-Hellman exchanges for HTTPS and SSH use fewer than 2048 bits. Set "dh-params" to 2048 or more (Fortinet's hardening guide uses 8192).`,
+        'warning'
+      );
+    }
+    const note = value === undefined ? ' (FortiOS default)' : '';
+    return fgtResult('FGT-SYS-008', node, true, `Diffie-Hellman exchanges use ${bits} bits${note}.`, 'info');
+  },
+};
+
+/**
+ * FGT-SYS-010: Post-login banner should be configured
+ *
+ * post-login-banner defaults to disable (CLI Reference 6.4.16-8.0.0).
+ */
+export const PostLoginBannerRequired: IRule = {
+  id: 'FGT-SYS-010',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Documentation',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Administrators should accept a disclaimer after logging in.',
+    remediation: 'Configure the post-login banner under "config system global" using "set post-login-banner enable", and its text in "config system replacemsg admin post_admin-disclaimer-text".',
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system global')) return [];
+    const banner = readScalarSetting(node, 'post-login-banner');
+    if (!isFeatureEnabled(banner ?? GLOBAL_HARDENING_DEFAULTS['post-login-banner'])) {
+      const state = banner === undefined ? 'is not set (the FortiOS default is disable)' : `is ${banner}`;
+      return fgtResult(
+        'FGT-SYS-010',
+        node,
+        false,
+        `post-login-banner ${state}. Consider a disclaimer that administrators accept after logging in.`,
+        'info'
+      );
+    }
+    return fgtResult('FGT-SYS-010', node, true, 'Post-login banner is enabled.', 'info');
+  },
+};
+
 // ============================================================================
 // Admin User Rules
 // ============================================================================
+
+/**
+ * The words after `key` on the last direct `set <key> <value>...` line of
+ * `node`, or undefined when the last direct line is `unset <key>` or there is
+ * none (the FortiOS default applies).
+ */
+const readSettingWords = (node: ConfigNode, key: string): string[] | undefined => {
+  const children = node.children ?? [];
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index];
+    if (!child) continue;
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, ...values] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && values.length === 0) return undefined;
+    if (operation === 'set' && values.length > 0) return values.map((value) => value.text);
+  }
+  return undefined;
+};
+
+/**
+ * Whether a trusted host value admits every address: an IPv4 mask of
+ * `0.0.0.0` or `/0`, or an IPv6 prefix length of `/0`. The FortiOS defaults,
+ * `0.0.0.0 0.0.0.0` and `::/0`, are such values (CLI Reference 7.4-7.6).
+ */
+const admitsAnyAddress = (value: readonly string[]): boolean => {
+  const mask = value.join(' ').split(/[\s/]+/).filter(Boolean)[1];
+  return mask === '0' || mask === '0.0.0.0';
+};
+
+const TRUSTED_HOST_KEYS: readonly string[] = Array.from({ length: 10 }, (_, i) => [`trusthost${i + 1}`, `ip6-trusthost${i + 1}`]).flat();
+
+/**
+ * Whether an admin entry is limited to trusted hosts: some trusthost1-10 or
+ * ip6-trusthost1-10 holds a value that does not admit every address. Fortinet
+ * documents that an admin with only IPv4 trusted hosts cannot log in over
+ * IPv6, so one restricting value in either family limits the account.
+ */
+const hasTrustedHostRestriction = (admin: ConfigNode): boolean =>
+  TRUSTED_HOST_KEYS.some((key) => {
+    const value = readSettingWords(admin, key);
+    return value !== undefined && !admitsAnyAddress(value);
+  });
 
 /**
  * FGT-ADMIN-001: Admin users should have trusted host restrictions
@@ -457,7 +693,7 @@ export const AdminTrustedHostRequired: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure trusted hosts for each admin user using "set trusthost1", "set trusthost2", etc.',
+    remediation: 'Configure trusted hosts for each admin user using "set trusthost1", "set trusthost2", etc., and "set ip6-trusthost1" etc. for administrators who connect over IPv6.',
     security: {
       cwe: ['CWE-284'],
     },
@@ -477,18 +713,15 @@ export const AdminTrustedHostRequired: IRule = {
 
     const findings: RuleResult[] = [];
     for (const admin of admins) {
+      if (hasTrustedHostRestriction(admin)) continue;
+
       const adminName = getEditEntryName(admin);
-
-      // Skip if admin has trusted hosts configured
-      if (hasAdminTrustedHosts(admin)) {
-        continue;
-      }
-
+      const open = 'every trusthost1-10 and ip6-trusthost1-10 setting is unset or admits any address, so the account can log in from any IPv4 or IPv6 address';
       // Super_admin without trusted hosts is a security risk
-      if (isSuperAdmin(admin)) {
-        findings.push(offenderResult('FGT-ADMIN-001', admin, `Super admin "${adminName}" has no trusted host restrictions. This is a critical security issue.`, 'error'));
+      if (equalsIgnoreCase(readScalarSetting(admin, 'accprofile') ?? '', 'super_admin')) {
+        findings.push(offenderResult('FGT-ADMIN-001', admin, `Super admin "${adminName}" has no trusted host restrictions: ${open}. This is a critical security issue.`, 'error'));
       } else {
-        findings.push(offenderResult('FGT-ADMIN-001', admin, `Admin "${adminName}" has no trusted host restrictions.`, 'error'));
+        findings.push(offenderResult('FGT-ADMIN-001', admin, `Admin "${adminName}" has no trusted host restrictions: ${open}.`, 'error'));
       }
     }
 
@@ -549,6 +782,53 @@ export const LimitSuperAdmins: IRule = {
   },
 };
 
+/**
+ * FGT-ADMIN-003: The factory default administrator name should not be used
+ *
+ * A FortiGate ships with one super_admin account called admin. Each `edit`
+ * entry whose unquoted name equals admin, ignoring case, is reported.
+ */
+export const DefaultAdminNameUnused: IRule = {
+  id: 'FGT-ADMIN-003',
+  selector: 'config system admin',
+  vendor: 'fortinet-fortigate',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'No administrator account should keep the factory default name admin.',
+    remediation: 'Create a named super_admin account, log in with it, then rename or delete the account called "admin".',
+    security: {
+      cwe: ['CWE-1392'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'default-credentials' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system admin')) return [];
+    const findings: RuleResult[] = [];
+    for (const admin of getEditEntries(node)) {
+      const words = admin.words?.length ? admin.words : lexLine(admin.id).words;
+      const name = words.length === 2 ? words[1]?.text : undefined;
+      if (name === undefined || !equalsIgnoreCase(name, 'admin')) continue;
+      const compared = name === 'admin' ? '' : ' (names are compared ignoring case)';
+      findings.push(
+        offenderResult(
+          'FGT-ADMIN-003',
+          admin,
+          `Administrator account "${name}" uses the factory default name admin${compared}. Use a named super_admin account and rename or delete this one.`,
+          'warning'
+        )
+      );
+    }
+    if (findings.length > 0) return findings;
+    return fgtResult('FGT-ADMIN-003', node, true, 'No administrator account uses the factory default name admin.', 'info');
+  },
+};
+
 // ============================================================================
 // Interface Security Rules
 // ============================================================================
@@ -596,6 +876,25 @@ export const NoTelnetAccess: IRule = {
 };
 
 /**
+ * The management-access settings of an interface edit entry that allow HTTP:
+ * its own `allowaccess`, the `allowaccess` of any `config secondaryip` entry,
+ * and `ip6-allowaccess` carried through its `config ipv6` blocks. Each list is
+ * read in order: `set` and `select` replace it, `append` adds to it,
+ * `unselect` removes values and `unset` clears it.
+ */
+const httpAccessSettings = (iface: ConfigNode): string[] => {
+  const allowsHttp = (entry: ConfigNode): boolean => readListSetting(entry, 'allowaccess')?.includes('http') ?? false;
+  const settings: string[] = [];
+  if (allowsHttp(iface)) settings.push('allowaccess');
+  const secondary = iface.children
+    .filter((child) => normaliseId(child) === 'config secondaryip')
+    .flatMap((section) => getEditEntries(section));
+  if (secondary.some(allowsHttp)) settings.push('secondaryip allowaccess');
+  if (getInterfaceIpv6AllowAccess(iface).includes('http')) settings.push('ip6-allowaccess');
+  return settings;
+};
+
+/**
  * FGT-IF-002: HTTP management should be avoided (use HTTPS)
  */
 export const NoHttpManagement: IRule = {
@@ -607,7 +906,7 @@ export const NoHttpManagement: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Remove "http" from interface allowaccess and ip6-allowaccess. Use HTTPS for web management.',
+    remediation: 'Remove "http" from the interface allowaccess, the allowaccess of each secondary IP and ip6-allowaccess. Use HTTPS for web management.',
     security: {
       cwe: ['CWE-319'],
     },
@@ -617,11 +916,10 @@ export const NoHttpManagement: IRule = {
     const findings: RuleResult[] = [];
 
     for (const iface of interfaces) {
-      const ipv4Http = getInterfaceAllowAccess(iface).some((a) => equalsIgnoreCase(a, 'http'));
-      if (ipv4Http || getInterfaceIpv6AllowAccess(iface).includes('http')) {
+      const settings = httpAccessSettings(iface);
+      if (settings.length > 0) {
         const ifName = getEditEntryName(iface);
-        const setting = ipv4Http ? '' : ' via ip6-allowaccess';
-        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access${setting}. Use HTTPS instead for secure management.`, 'warning'));
+        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access ("${settings.join('", "')}"). Use HTTPS instead for secure management.`, 'warning'));
       }
     }
 
@@ -912,20 +1210,48 @@ export const PolicyCommentRequired: IRule = {
 };
 
 /**
- * FGT-POL-005: Policies using "ALL" service should be reviewed
+ * Policy actions that let matching traffic through: `accept`, and `ipsec`
+ * (a policy-based IPsec VPN policy) in `config firewall policy`. The NGFW
+ * table `config firewall security-policy` offers accept and deny. Both
+ * tables default to deny (FortiOS CLI Reference 7.4-7.6).
+ */
+const PASSING_POLICY_ACTIONS: ReadonlySet<string> = new Set(['accept', 'ipsec']);
+
+/**
+ * Predefined FortiOS services that match a whole protocol, keyed by the
+ * lower-case name `readListSetting` returns: ALL (any protocol), ALL_TCP and
+ * ALL_UDP (every TCP or UDP destination port). Only these exact names count.
+ */
+const BROAD_SERVICES: ReadonlyMap<string, string> = new Map([
+  ['all', '"ALL" (any protocol)'],
+  ['all_tcp', '"ALL_TCP" (every TCP port)'],
+  ['all_udp', '"ALL_UDP" (every UDP port)'],
+]);
+
+/**
+ * FGT-POL-005: Policies using the ALL, ALL_TCP or ALL_UDP service should be reviewed
+ *
+ * Judges `config firewall policy` (and the legacy tables its prefix matches)
+ * and `config firewall security-policy`. The last direct `set` or `unset` of
+ * status, action and service-negate wins (defaults enable, deny and disable);
+ * the service list is read in order, with quoted names kept whole. With
+ * service-negate enabled the policy matches every service not listed, so it
+ * is broad unless the list holds ALL (CLI Reference 7.4-7.6, both tables).
  */
 export const NoAnyServicePolicy: IRule = {
   id: 'FGT-POL-005',
   selector: 'config firewall policy',
+  selectors: ['config firewall security-policy'],
   vendor: 'fortinet-fortigate',
   category: 'Network-Segmentation',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Replace "ALL" service with specific services or service groups for better control.',
+    remediation: 'Replace the "ALL", "ALL_TCP" and "ALL_UDP" services with specific services or service groups for better control, and list the allowed services directly instead of negating the service list.',
   },
   check: (node: ConfigNode): RuleCheckResult => {
+    const kind = normaliseId(node).startsWith('config firewall security-policy') ? 'Security policy' : 'Policy';
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return {
@@ -940,12 +1266,23 @@ export const NoAnyServicePolicy: IRule = {
 
     const findings: RuleResult[] = [];
     for (const policy of policies) {
-      if (isPolicyDisabled(policy)) continue;
-      if (!isPolicyAccept(policy)) continue;
+      if (isFeatureDisabled(readScalarSetting(policy, 'status'))) continue;
+      const action = (readScalarSetting(policy, 'action') ?? 'deny').toLowerCase();
+      if (!PASSING_POLICY_ACTIONS.has(action)) continue;
 
-      if (hasAnyService(policy)) {
-        const policyId = getEditEntryName(policy);
-        findings.push(offenderResult('FGT-POL-005', policy, `Policy ${policyId} uses "ALL" service. Consider specifying exact services.`, 'warning'));
+      const services = readListSetting(policy, 'service') ?? [];
+      const policyId = getEditEntryName(policy);
+      if (isFeatureEnabled(readScalarSetting(policy, 'service-negate'))) {
+        // A negated list matches every service it does not name; a negated ALL matches none.
+        if (!services.includes('all')) {
+          findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) negates its service list (service-negate enable), so it allows every service except the ones listed. Consider listing the allowed services without negation.`, 'warning'));
+        }
+        continue;
+      }
+      const broad = services.flatMap((service) => BROAD_SERVICES.get(service) ?? []);
+      if (broad.length > 0) {
+        const names = broad.length === 1 ? `${broad.join('')} service` : `${broad.slice(0, -1).join(', ')} and ${broad.slice(-1).join('')} services`;
+        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses the ${names}. Consider specifying exact services.`, 'warning'));
       }
     }
 
@@ -953,7 +1290,7 @@ export const NoAnyServicePolicy: IRule = {
 
     return {
       passed: true,
-      message: 'No policies use "ALL" service.',
+      message: 'No policies use the "ALL", "ALL_TCP" or "ALL_UDP" service, or negate a service list that lacks "ALL".',
       ruleId: 'FGT-POL-005',
       nodeId: node.id,
       level: 'info',
@@ -1230,6 +1567,122 @@ export const SyslogRequired: IRule = {
       level: 'info',
       loc: node.loc,
     };
+  }),
+};
+
+/** Syslog destinations: `enc-algorithm` defaults to disable (no TLS). */
+const SYSLOG_DESTINATION = /^config log syslogd[234]? (?:setting|override-setting)$/;
+/** FortiAnalyzer destinations: `enc-algorithm` defaults to high and has no disable. */
+const FORTIANALYZER_DESTINATION = /^config log (?:fortianalyzer[23]? (?:setting|override-setting)|fortianalyzer-cloud setting)$/;
+
+/**
+ * FGT-LOG-002: Remote log transmission should be encrypted
+ *
+ * FortiOS 6.4-8.0 CLI reference: every destination's `status` defaults to
+ * disable; syslog `enc-algorithm` defaults to disable (no TLS), FortiAnalyzer
+ * `enc-algorithm` to high (options high-medium, high, low). An enabled
+ * destination fails with `disable` or `low`. `mode` is not read.
+ */
+export const LogTransportEncrypted: IRule = {
+  id: 'FGT-LOG-002',
+  selector: 'config log syslogd',
+  selectors: ['config log fortianalyzer'],
+  vendor: 'fortinet-fortigate',
+  category: 'Logging',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Logs sent to syslog servers and FortiAnalyzer should travel over an encrypted connection.',
+    remediation: 'For syslog, use "set mode reliable" with "set enc-algorithm high" (or high-medium) and import the CA that signed the server certificate. For FortiAnalyzer, keep "enc-algorithm high" (the default) or high-medium.',
+    security: {
+      cwe: ['CWE-319', 'CWE-326'],
+    },
+    tags: [
+      { type: 'general', label: 'logging' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleResult | RuleResult[] => {
+    const block = normaliseId(node);
+    const syslog = SYSLOG_DESTINATION.test(block);
+    if (!syslog && !FORTIANALYZER_DESTINATION.test(block)) return [];
+    if (!isFeatureEnabled(readScalarSetting(node, 'status'))) {
+      return fgtResult('FGT-LOG-002', node, true, `Log destination "${block}" is not enabled (status defaults to disable).`, 'info');
+    }
+    const explicit = readScalarSetting(node, 'enc-algorithm');
+    const algorithm = explicit ?? (syslog ? 'disable' : 'high');
+    const note = explicit === undefined ? ', the FortiOS default' : '';
+    if (equalsIgnoreCase(algorithm, 'disable')) {
+      return fgtResult(
+        'FGT-LOG-002',
+        node,
+        false,
+        `Log destination "${block}" sends logs without TLS (enc-algorithm ${algorithm}${note}). Use reliable (TCP) syslog with enc-algorithm high or high-medium.`,
+        'warning'
+      );
+    }
+    if (equalsIgnoreCase(algorithm, 'low')) {
+      return fgtResult(
+        'FGT-LOG-002',
+        node,
+        false,
+        `Log destination "${block}" accepts low-strength ciphers (enc-algorithm ${algorithm}). Use high or high-medium.`,
+        'warning'
+      );
+    }
+    return fgtResult('FGT-LOG-002', node, true, `Log destination "${block}" encrypts logs (enc-algorithm ${algorithm}${note}).`, 'info');
+  },
+};
+
+/** Event log switches FGT-LOG-003 requires, with what each records. All default to enable. */
+const REQUIRED_EVENT_LOGS: ReadonlyArray<readonly [string, string]> = [
+  ['event', 'event logging'],
+  ['system', 'system event logging'],
+  ['user', 'user authentication event logging'],
+];
+
+/**
+ * FGT-LOG-003: Event logging should be enabled
+ *
+ * `config log eventfilter` `event`, `system` and `user` default to enable
+ * (FortiOS 6.4-8.0 CLI reference), so an absent block passes at
+ * `config system global`; an explicit disable fails at the block.
+ */
+export const EventLoggingEnabled: IRule = {
+  id: 'FGT-LOG-003',
+  selector: 'config log eventfilter',
+  selectors: ['config system global'],
+  vendor: 'fortinet-fortigate',
+  category: 'Logging',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Event, system and user authentication event logging should stay enabled.',
+    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults).',
+    security: {
+      cwe: ['CWE-778'],
+    },
+    tags: [
+      { type: 'general', label: 'logging' },
+      { type: 'general', label: 'audit' },
+    ],
+  },
+  check: judgedByDefaults(['config log eventfilter'], (node: ConfigNode): RuleResult => {
+    const off = REQUIRED_EVENT_LOGS.filter(([key]) => isFeatureDisabled(readScalarSetting(node, key)));
+    if (off.length > 0) {
+      const list = off.map(([key, label]) => `${label} (${key})`).join(', ');
+      return fgtResult('FGT-LOG-003', node, false, `Event logging is turned off: ${list}.`, 'warning');
+    }
+    const defaulted = REQUIRED_EVENT_LOGS.every(([key]) => readScalarSetting(node, key) === undefined);
+    return fgtResult(
+      'FGT-LOG-003',
+      node,
+      true,
+      `Event, system and user authentication event logging are enabled${defaulted ? ' (FortiOS defaults)' : ''}.`,
+      'info'
+    );
   }),
 };
 
@@ -1820,6 +2273,297 @@ export const Snmpv3SecurityLevel: IRule = {
   },
 };
 
+/** SNMPv1 and SNMPv2c switches of an SNMP community; all default to enable. */
+const SNMP_V1_V2C_SWITCHES = ['query-v1-status', 'query-v2c-status', 'trap-v1-status', 'trap-v2c-status'] as const;
+
+/** The last `config system snmp sysinfo` block, which holds the SNMP agent's status. */
+const snmpSysinfoFact = defineFact('fortinet-fortigate/snmp-sysinfo', (doc): ConfigNode | undefined => {
+  let sysinfo: ConfigNode | undefined;
+  const visit = (node: ConfigNode): void => {
+    if (normaliseId(node) === 'config system snmp sysinfo') sysinfo = node;
+    for (const child of node.children) visit(child);
+  };
+  for (const node of doc.roots) visit(node);
+  return sysinfo;
+});
+
+/**
+ * State of the SNMP agent (`config system snmp sysinfo` `status`, default
+ * disable). An absent sysinfo block is the default only in a full `show`
+ * (one with `config system global`); in a fragment the state is unknown.
+ */
+const snmpAgentState = (context: Context | undefined): { state: 'enabled' | 'disabled' | 'unknown'; explicit: boolean } => {
+  const sysinfo = documentOf(context)?.memo(snmpSysinfoFact);
+  const status = sysinfo ? readScalarSetting(sysinfo, 'status') : undefined;
+  if (status !== undefined) return { state: isFeatureEnabled(status) ? 'enabled' : 'disabled', explicit: true };
+  return { state: sysinfo || blockIndexOf(context)?.anchor ? 'disabled' : 'unknown', explicit: false };
+};
+
+/**
+ * FGT-MGMT-011: SNMP communities should not use SNMPv1 or SNMPv2c
+ *
+ * FortiOS 6.4-8.0 CLI reference: a community's status and its v1/v2c query
+ * and trap switches default to enable; the SNMP agent (sysinfo status)
+ * defaults to disable. With the agent disabled the finding is info-level.
+ * FGT-MGMT-009 judges community names; this rule judges protocol versions.
+ */
+export const SnmpV1V2cDisabled: IRule = {
+  id: 'FGT-MGMT-011',
+  selector: 'config system snmp community',
+  vendor: 'fortinet-fortigate',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'SNMP communities should not use SNMPv1 or SNMPv2c for queries or traps.',
+    remediation: 'Monitor through SNMPv3 users ("config system snmp user" with "set security-level auth-priv"), then delete the community or set query-v1-status, query-v2c-status, trap-v1-status and trap-v2c-status to disable.',
+    security: {
+      cwe: ['CWE-319'],
+    },
+    tags: [
+      { type: 'general', label: 'snmp' },
+      { type: 'general', label: 'cleartext' },
+    ],
+  },
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
+    if (normaliseId(node) !== 'config system snmp community') return [];
+    const communities = getEditEntries(node);
+    if (communities.length === 0) {
+      return fgtResult('FGT-MGMT-011', node, true, 'No SNMP communities configured.', 'info');
+    }
+
+    const agent = snmpAgentState(context);
+    const findings: RuleResult[] = [];
+    for (const community of communities) {
+      if (isFeatureDisabled(readScalarSetting(community, 'status'))) continue;
+      const enabled = SNMP_V1_V2C_SWITCHES.filter((key) => !isFeatureDisabled(readScalarSetting(community, key)));
+      if (enabled.length === 0) continue;
+      const defaulted = enabled.some((key) => readScalarSetting(community, key) === undefined);
+      const list = `${enabled.join(', ')}${defaulted ? '; unset switches default to enable' : ''}`;
+      // What the enabled switches cover: queries (query-*), traps (trap-*) or both.
+      const uses = [
+        enabled.some((key) => key.startsWith('query-')) ? 'queries' : '',
+        enabled.some((key) => key.startsWith('trap-')) ? 'traps' : '',
+      ].filter(Boolean).join(' and ');
+      // The community name is the community string, a credential: name the entry, not the string.
+      const entry = `SNMP community entry ${getEditEntryName(community)}`;
+      if (agent.state === 'disabled') {
+        const source = agent.explicit ? 'sysinfo status disable' : 'sysinfo status unset, the FortiOS default is disable';
+        findings.push(offenderResult('FGT-MGMT-011', community, `${entry} has SNMPv1/v2c ${uses} enabled (${list}), but the SNMP agent is off (${source}). They take effect once the agent is enabled; use SNMPv3 instead.`, 'info'));
+        continue;
+      }
+      const note = agent.state === 'unknown' ? ' The file has no config system snmp sysinfo, so whether the SNMP agent is on is unknown.' : '';
+      findings.push(offenderResult('FGT-MGMT-011', community, `${entry} uses SNMPv1/v2c for ${uses}, which carry the community string in clear text (${list}). Use SNMPv3 users instead.${note}`, 'warning'));
+    }
+
+    if (findings.length > 0) return findings;
+    return fgtResult('FGT-MGMT-011', node, true, 'No enabled SNMP community uses SNMPv1 or SNMPv2c.', 'info');
+  },
+};
+
+/**
+ * FGT-AUTH-001: LDAP servers should use LDAPS or STARTTLS
+ *
+ * FortiOS 6.4-8.0 CLI reference: `secure` defaults to disable (no TLS),
+ * `server-identity-check` to enable and `ca-cert` to empty. An entry fails
+ * without starttls/ldaps, or with TLS but no CA certificate (the 8.0.0 LDAP
+ * server guide: no certificate validation; a Fortinet tip: releases before
+ * 7.4.4 accept any server) or the identity check explicitly disabled.
+ */
+export const LdapSecureConnection: IRule = {
+  id: 'FGT-AUTH-001',
+  selector: 'config user ldap',
+  vendor: 'fortinet-fortigate',
+  category: 'Authentication',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'LDAP servers should be reached over LDAPS or STARTTLS with a CA certificate and the server identity check.',
+    remediation: 'Under "config user ldap", set "secure ldaps" (port 636) or "secure starttls" on each server, select the issuing CA with "set ca-cert", and keep "server-identity-check enable".',
+    security: {
+      cwe: ['CWE-319', 'CWE-297'],
+    },
+    tags: [
+      { type: 'general', label: 'ldap' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (normaliseId(node) !== 'config user ldap') return [];
+    const servers = getEditEntries(node);
+    if (servers.length === 0) {
+      return fgtResult('FGT-AUTH-001', node, true, 'No LDAP servers configured.', 'info');
+    }
+
+    const findings: RuleResult[] = [];
+    for (const server of servers) {
+      const name = getEditEntryName(server);
+      const secure = readScalarSetting(server, 'secure');
+      const mode = secure ?? 'disable';
+      if (!equalsIgnoreCase(mode, 'ldaps') && !equalsIgnoreCase(mode, 'starttls')) {
+        const note = secure === undefined ? ' (FortiOS default)' : '';
+        findings.push(offenderResult('FGT-AUTH-001', server, `LDAP server "${name}" connects without TLS: secure is ${mode}${note}. Set secure to ldaps or starttls.`, 'warning'));
+        continue;
+      }
+      // An empty or unset ca-cert (the default) means no CA certificate is chosen.
+      const caCert = (readScalarSetting(server, 'ca-cert') ?? '').replace(/^["']|["']$/g, '').trim();
+      const identityOff = isFeatureDisabled(readScalarSetting(server, 'server-identity-check'));
+      if (caCert === '' && identityOff) {
+        findings.push(offenderResult('FGT-AUTH-001', server, `LDAP server "${name}" uses ${mode} with no CA certificate (ca-cert is not set) and server-identity-check disabled, so neither the certificate's issuer nor the server's name or address is checked. Set ca-cert and enable server-identity-check.`, 'warning'));
+      } else if (caCert === '') {
+        findings.push(offenderResult('FGT-AUTH-001', server, `LDAP server "${name}" uses ${mode} with no CA certificate (ca-cert is not set), so the server certificate is not checked against a CA certificate; FortiOS releases before 7.4.4 then accept any server. Set ca-cert to the CA that issued the server certificate.`, 'warning'));
+      } else if (identityOff) {
+        findings.push(offenderResult('FGT-AUTH-001', server, `LDAP server "${name}" uses ${mode}, but server-identity-check is disabled, so the server's name or address is not checked against its certificate.`, 'warning'));
+      }
+    }
+
+    if (findings.length > 0) return findings;
+    return fgtResult('FGT-AUTH-001', node, true, 'All LDAP servers use LDAPS or STARTTLS with a CA certificate (ca-cert) and the server identity check.', 'info');
+  },
+};
+
+/**
+ * FGT-MGMT-010: HTTPS and SSH administrative access should not use the default ports
+ *
+ * admin-sport defaults to 443 and admin-ssh-port to 22 (CLI Reference
+ * 6.4.16-8.0.0), so absent settings are on the default ports. HTTP and Telnet
+ * administration (admin-port, admin-telnet-port) are left out: FGT-IF-001 and
+ * FGT-IF-002 report those services themselves.
+ */
+export const AdminDefaultPorts: IRule = {
+  id: 'FGT-MGMT-010',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Service-Hardening',
+  metadata: {
+    level: 'info',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'HTTPS and SSH administrative access should listen on non-default ports.',
+    remediation: 'Under "config system global" move administrative access to unused non-standard ports, for example "set admin-sport 8443" and "set admin-ssh-port 2222".',
+    security: {
+      cwe: ['CWE-1188'],
+    },
+    tags: [
+      { type: 'general', label: 'hardening' },
+      { type: 'general', label: 'management' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system global')) return [];
+    const services = [
+      ['HTTPS', 'admin-sport'],
+      ['SSH', 'admin-ssh-port'],
+    ] as const;
+    const onDefault: string[] = [];
+    const moved: string[] = [];
+    for (const [service, key] of services) {
+      const value = readScalarSetting(node, key);
+      const port = value ?? GLOBAL_HARDENING_DEFAULTS[key];
+      if (strictInteger(port) === Number(GLOBAL_HARDENING_DEFAULTS[key])) {
+        onDefault.push(`${service} ${GLOBAL_HARDENING_DEFAULTS[key]} (${value === undefined ? `${key} not set; FortiOS default` : key})`);
+      } else {
+        moved.push(`${service} ${port}`);
+      }
+    }
+    if (onDefault.length > 0) {
+      return fgtResult(
+        'FGT-MGMT-010',
+        node,
+        false,
+        `Administrative access is on the default port${onDefault.length > 1 ? 's' : ''}: ${onDefault.join('; ')}. Consider non-standard ports for administrative access.`,
+        'info'
+      );
+    }
+    return fgtResult('FGT-MGMT-010', node, true, `Administrative access is on non-default ports: ${moved.join(', ')}.`, 'info');
+  },
+};
+
+/** admin-https-ssl-versions values older than TLS 1.2 (sslv3 and tlsv1-0 are gone from the 6.2.16 and later references). */
+const WEAK_ADMIN_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1-0', 'tlsv1-1']);
+
+/**
+ * FGT-MGMT-012: HTTPS administrative access should allow only TLS 1.2 and later
+ *
+ * The admin guide (7.0.0-8.0.0, "FortiGate encryption algorithm cipher
+ * suites") says that with strong-crypto enabled only TLS 1.2 and 1.3 are
+ * allowed, so a weak version in admin-https-ssl-versions is a warning only
+ * when strong-crypto is disabled, and an info note otherwise. The default is
+ * tlsv1-2 tlsv1-3 in the 7.0.0-8.0.0 references and includes tlsv1-1 in
+ * 6.4.16, so an absent list passes with strong-crypto enabled and is an info
+ * hint without it.
+ */
+export const AdminHttpsTlsVersions: IRule = {
+  id: 'FGT-MGMT-012',
+  selector: 'config system global',
+  vendor: 'fortinet-fortigate',
+  category: 'Protocol-Security',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'HTTPS administrative access should not allow TLS versions older than 1.2.',
+    remediation: 'Under "config system global" use "set admin-https-ssl-versions tlsv1-2 tlsv1-3" and keep "strong-crypto" enabled.',
+    security: {
+      cwe: ['CWE-327'],
+    },
+    tags: [
+      { type: 'general', label: 'management' },
+      { type: 'general', label: 'encryption' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (!isBlock(node, 'config system global')) return [];
+    const versions = readListSetting(node, 'admin-https-ssl-versions');
+    const strong = readOrderedSetting(node, 'strong-crypto', 'system global');
+    const strongOn = isFeatureEnabled(strong.value);
+    const strongNote = strong.explicit ? '' : ' (FortiOS default)';
+    const fix = 'Set "admin-https-ssl-versions tlsv1-2 tlsv1-3".';
+
+    if (versions === undefined) {
+      if (strongOn) {
+        return fgtResult(
+          'FGT-MGMT-012',
+          node,
+          true,
+          `admin-https-ssl-versions is not set (FortiOS 7.0 and later default to tlsv1-2 tlsv1-3) and strong-crypto is enabled${strongNote}.`,
+          'info'
+        );
+      }
+      return fgtResult(
+        'FGT-MGMT-012',
+        node,
+        false,
+        `admin-https-ssl-versions is not set and "strong-crypto ${strong.value ?? ''}" is set: the default is tlsv1-2 tlsv1-3 on FortiOS 7.0 and later but also includes tlsv1-1 on 6.4. ${fix}`,
+        'info'
+      );
+    }
+
+    const weak = versions.filter((version) => WEAK_ADMIN_TLS_VERSIONS.has(version));
+    if (weak.length === 0) {
+      return fgtResult('FGT-MGMT-012', node, true, 'admin-https-ssl-versions allows no version older than TLS 1.2.', 'info');
+    }
+    if (!strongOn) {
+      return fgtResult(
+        'FGT-MGMT-012',
+        node,
+        false,
+        `HTTPS administrative access allows ${weak.join(', ')} (admin-https-ssl-versions) while "strong-crypto ${strong.value ?? ''}" is set. ${fix}`,
+        'warning'
+      );
+    }
+    return fgtResult(
+      'FGT-MGMT-012',
+      node,
+      false,
+      `admin-https-ssl-versions lists ${weak.join(', ')}. With strong-crypto enabled${strongNote}, FortiOS 7.0 and later allow only TLS 1.2 and 1.3 for HTTPS administration, so these versions apply only if strong-crypto is disabled. ${fix}`,
+      'info'
+    );
+  },
+};
+
 /**
  * FGT-SSL-002: SSL inspection profile must use strong protocol settings
  * The default min-allowed-ssl-version is tls-1.1 on FortiOS 7.2-7.6; the 6.4
@@ -2246,6 +2990,56 @@ export const NoWanManagementAccess: IRule = {
 };
 
 /**
+ * FGT-NET-004: Zones should block intra-zone traffic
+ *
+ * FortiOS 6.4-8.0 CLI reference: `intrazone` defaults to deny. An explicit
+ * allow is a warning, or info while the zone has fewer than two interfaces
+ * (the setting governs traffic between different member interfaces).
+ */
+export const ZoneIntrazoneDeny: IRule = {
+  id: 'FGT-NET-004',
+  selector: 'config system zone',
+  vendor: 'fortinet-fortigate',
+  category: 'Network-Segmentation',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Zones should block traffic between their member interfaces unless a policy allows it.',
+    remediation: 'Set "intrazone deny" on the zone and add firewall policies with the zone as both source and destination for the traffic that must pass between its interfaces.',
+    security: {
+      cwe: ['CWE-284'],
+    },
+    tags: [
+      { type: 'general', label: 'segmentation' },
+      { type: 'general', label: 'zone' },
+    ],
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (normaliseId(node) !== 'config system zone') return [];
+    const zones = getEditEntries(node);
+    if (zones.length === 0) {
+      return fgtResult('FGT-NET-004', node, true, 'No zones configured.', 'info');
+    }
+
+    const findings: RuleResult[] = [];
+    for (const zone of zones) {
+      if (!equalsIgnoreCase(readScalarSetting(zone, 'intrazone') ?? 'deny', 'allow')) continue;
+      const name = getEditEntryName(zone);
+      const members = readListSetting(zone, 'interface')?.length ?? 0;
+      if (members < 2) {
+        findings.push(offenderResult('FGT-NET-004', zone, `Zone "${name}" has intrazone allow but ${members} interface(s); it will let traffic pass between interfaces once a second one joins.`, 'info'));
+        continue;
+      }
+      findings.push(offenderResult('FGT-NET-004', zone, `Zone "${name}" allows traffic between its ${members} interfaces without a firewall policy (intrazone allow).`, 'warning'));
+    }
+
+    if (findings.length > 0) return findings;
+    return fgtResult('FGT-NET-004', node, true, 'No zone allows traffic between its interfaces (intrazone deny).', 'info');
+  },
+};
+
+/**
  * FGT-POL-006: Accept policies with security profiles should have SSL inspection
  * Default ssl-ssh-profile is "no-inspection".
  */
@@ -2292,6 +3086,367 @@ export const PolicySslInspectionRequired: IRule = {
 };
 
 // ============================================================================
+// Authenticated time and routing sources
+// ============================================================================
+
+/**
+ * True when the last direct `set <key> <value...>` or `unset <key>` leaves a
+ * value. Secrets print as `ENC <cipher>`, so the value may span several words.
+ */
+const hasSecretSetting = (node: ConfigNode, key: string): boolean => {
+  const children = node.children ?? [];
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index];
+    if (!child) continue;
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, ...values] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && values.length === 0) return false;
+    if (operation === 'set') return values.some((value) => value.text.trim() !== '');
+  }
+  return false;
+};
+
+/**
+ * FGT-SYS-009: NTP servers should be authenticated
+ *
+ * Per-server `authentication` (default disable), `key` and `key-id` sit in
+ * each `config ntpserver` entry (CLI Reference 6.0-8.0; the 7.4.8 admin guide
+ * and the 7.6.0 reference add `key-type`). They serve custom servers only:
+ * with `type fortiguard` (the default) nothing is judged.
+ */
+export const NtpServerAuthentication: IRule = {
+  id: 'FGT-SYS-009',
+  selector: 'config system ntp',
+  vendor: 'fortinet-fortigate',
+  category: 'Time-Synchronization',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'Custom NTP servers should be authenticated with a shared key.',
+    remediation:
+      'Under "config system ntp" > "config ntpserver", set "authentication enable", "key" and "key-id" (and "key-type" where the release offers it) on each server entry, matching the key configured on the NTP server.',
+    security: {
+      cwe: ['CWE-345'],
+    },
+  },
+  check: (node: ConfigNode): RuleCheckResult => {
+    if (normaliseId(node) !== 'config system ntp') return [];
+    const id = 'FGT-SYS-009';
+    if (!isFeatureEnabled(readScalarDefault(node, 'ntpsync', 'system ntp'))) {
+      return fgtResult(id, node, true, 'NTP synchronization is not enabled (FGT-SYS-002 reports this), so server authentication is not judged.', 'info');
+    }
+    const type = readScalarDefault(node, 'type', 'system ntp') ?? 'fortiguard';
+    if (equalsIgnoreCase(type, 'fortiguard')) {
+      return fgtResult(id, node, true, 'NTP uses the FortiGuard servers; FortiOS offers per-server authentication settings only for custom servers under "config ntpserver".', 'info');
+    }
+
+    const serverSection = findConfigSection(node, 'ntpserver');
+    const entries = [...getEditEntries(node), ...(serverSection ? getEditEntries(serverSection) : [])];
+    const findings: RuleResult[] = [];
+    let servers = 0;
+    for (const entry of entries) {
+      const server = readScalarSetting(entry, 'server');
+      if (!server) continue;
+      servers++;
+      const label = `NTP server ${server} (entry ${getEditEntryName(entry)})`;
+      const authentication = readScalarSetting(entry, 'authentication');
+      if (!isFeatureEnabled(authentication)) {
+        const note = authentication === undefined ? ' (authentication is not set; the FortiOS default is disable)' : '';
+        findings.push(offenderResult(id, entry, `${label} is not authenticated${note}. Set "authentication enable" with a key and key-id that the server shares.`, 'warning'));
+      } else if (!hasSecretSetting(entry, 'key')) {
+        findings.push(offenderResult(id, entry, `${label} has authentication enabled but no key is set.`, 'warning'));
+      }
+    }
+
+    if (findings.length > 0) return findings;
+    if (servers === 0) {
+      return fgtResult(id, node, true, 'No custom NTP server is configured (FGT-SYS-002 reports this), so server authentication is not judged.', 'info');
+    }
+    return fgtResult(id, node, true, 'Every custom NTP server has authentication enabled with a key (key values are not checked).', 'info');
+  },
+};
+
+/** An IPv4 address and mask as unsigned 32-bit numbers. */
+interface Ipv4Prefix {
+  address: number;
+  mask: number;
+}
+
+/**
+ * The last direct `set <key> <a.b.c.d> <mask>` (or `<a.b.c.d>/<len>`,
+ * `<a.b.c.d>/<mask>`, or a bare address as a host) of a node; an
+ * `unset <key>` clears it.
+ */
+const readIpv4Setting = (node: ConfigNode, key: string): Ipv4Prefix | undefined => {
+  const children = node.children ?? [];
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index];
+    if (!child) continue;
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, ...values] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && values.length === 0) return undefined;
+    if (operation !== 'set') continue;
+    const [first, second] = values.map((value) => value.text.trim());
+    if (!first || values.length > 2) return undefined;
+    const [host, length] = second === undefined ? first.split('/') : [first];
+    const address = parseIp(host ?? '');
+    if (address === null) return undefined;
+    if (second !== undefined) {
+      const mask = parseIp(second);
+      return mask === null ? undefined : { address, mask };
+    }
+    if (length === undefined) return { address, mask: 0xffffffff };
+    if (length.includes('.')) {
+      const mask = parseIp(length);
+      return mask === null ? undefined : { address, mask };
+    }
+    const bits = /^\d{1,2}$/.test(length) ? Number(length) : NaN;
+    return bits >= 0 && bits <= 32 ? { address, mask: prefixToMask(bits) } : undefined;
+  }
+  return undefined;
+};
+
+const prefixContains = (prefix: Ipv4Prefix, address: number): boolean =>
+  ((prefix.address ^ address) & prefix.mask) >>> 0 === 0;
+
+interface FgtInterface {
+  /** The name as written after `edit`. */
+  name: string;
+  /** The VDOM named by `set vdom`, when there is one. */
+  vdom: string | undefined;
+  /** Static IPv4 addresses: `set ip` and each `config secondaryip` entry. */
+  addresses: number[];
+}
+
+interface InterfaceTable {
+  /** Whether the configuration has a `config system interface` block. */
+  present: boolean;
+  /** Interfaces by lower-case name. */
+  byName: Map<string, FgtInterface>;
+}
+
+const interfacesFact = defineFact('fortinet-fortigate/interfaces', (doc): InterfaceTable => {
+  const byName = new Map<string, FgtInterface>();
+  let present = false;
+  const addressOf = (entry: ConfigNode): number[] => {
+    const own = readIpv4Setting(entry, 'ip');
+    return own && own.address !== 0 ? [own.address] : [];
+  };
+  const visit = (node: ConfigNode): void => {
+    if (normaliseId(node) === 'config system interface') {
+      present = true;
+      for (const entry of getEditEntries(node)) {
+        const secondary = findConfigSection(entry, 'secondaryip');
+        const addresses = [...addressOf(entry), ...(secondary ? getEditEntries(secondary).flatMap(addressOf) : [])];
+        const name = getEditEntryName(entry);
+        byName.set(name.toLowerCase(), { name, vdom: readScalarSetting(entry, 'vdom'), addresses });
+      }
+      return;
+    }
+    for (const child of node.children) visit(child);
+  };
+  for (const node of doc.roots) visit(node);
+  return { present, byName };
+});
+
+/** The VDOM a block belongs to: the `edit <name>` under `config vdom` that holds it, if any. */
+const vdomOf = (node: ConfigNode, context: Context | undefined): string | undefined => {
+  const path = documentOf(context)?.ancestors(node) ?? [];
+  for (let index = 0; index + 1 < path.length; index++) {
+    const block = path[index];
+    const entry = path[index + 1];
+    if (block && entry && normaliseId(block) === 'config vdom' && /^edit\s/i.test(entry.id.trim())) {
+      return getEditEntryName(entry);
+    }
+  }
+  return undefined;
+};
+
+/** OSPF area ids are dotted quads; a plain number is read as one. */
+const normaliseArea = (area: string): string =>
+  /^\d+$/.test(area) ? numToIp(Number(area) >>> 0) : area.trim().toLowerCase();
+
+/** OSPF authentication types that use a cryptographic digest (`md5` before 7.0.1, `message-digest` after). */
+const OSPF_DIGEST_AUTH: ReadonlySet<string> = new Set(['md5', 'message-digest']);
+
+/** Plain words for a non-digest OSPF authentication type. */
+const ospfWeakness = (type: string): string => (type === 'text' ? 'plain-text authentication' : 'no authentication');
+
+/** The FortiOS default `prefix` of a `config network` entry, 0.0.0.0 0.0.0.0 (CLI Reference 6.4-8.0). */
+const DEFAULT_OSPF_NETWORK: Ipv4Prefix = { address: 0, mask: 0 };
+
+/** A setting's last direct single value with surrounding quotes removed; empty counts as unset. */
+const readNamedSetting = (node: ConfigNode, key: string): string | undefined =>
+  readScalarSetting(node, key)?.replace(/^["']|["']$/g, '').trim() || undefined;
+
+/**
+ * Whether an `ospf-interface` entry holds a message-digest key: a
+ * `config md5-keys` entry with a `key-string` (CLI Reference 6.4.16, 7.6.0),
+ * a `keychain` (7.6.0) or `md5-keychain` (6.4.16), or a 6.0-style
+ * `set md5-key <id> <key>` line (6.0 reference); a `set md5-keys` line is
+ * accepted too. Key values are never read.
+ */
+const hasOspfDigestKey = (entry: ConfigNode): boolean => {
+  const keys = findConfigSection(entry, 'md5-keys');
+  if (keys && getEditEntries(keys).some((key) => readSettingWords(key, 'key-string') !== undefined)) return true;
+  if (readNamedSetting(entry, 'keychain') || readNamedSetting(entry, 'md5-keychain')) return true;
+  return ['md5-key', 'md5-keys'].some((key) => readSettingWords(entry, key) !== undefined);
+};
+
+/** Why an interface without a key fails, for FGT-ROUTE-001 messages. */
+const OSPF_NO_KEY = 'no "config md5-keys" entry with a key-string, keychain, md5-keychain or md5-key, so it holds no shared secret; Fortinet\'s troubleshooting tip shows such an interface sending hellos with key ID 0';
+
+/**
+ * FGT-ROUTE-001: OSPF should use message-digest authentication
+ *
+ * OSPF runs on the interfaces whose addresses fall in a `config network`
+ * prefix, in that entry's area. A prefix with mask 0.0.0.0, including the
+ * default prefix of an entry without one, holds every address: Fortinet's
+ * technical tips use it to enable OSPF on all interfaces. An interface takes the authentication of its
+ * `config ospf-interface` entry, or its area's when the entry has none (the
+ * default) or there is no entry. Both settings default to none (CLI Reference
+ * 6.4-8.0). An interface judged message-digest also needs a key in its own
+ * entry (hasOspfDigestKey); keys are set per interface, so one without an
+ * entry has none. Passive interfaces send no hellos and are not judged.
+ */
+export const OspfAuthentication: IRule = {
+  id: 'FGT-ROUTE-001',
+  selector: 'config router ospf',
+  vendor: 'fortinet-fortigate',
+  category: 'Routing',
+  metadata: {
+    level: 'warning',
+    obu: 'Security',
+    owner: 'SecOps',
+    description: 'OSPF interfaces should use message-digest authentication with a key on each interface.',
+    remediation:
+      'Under "config router ospf", set "authentication message-digest" (FortiOS 7.0.0 and earlier: "md5") on each area or "config ospf-interface" entry, with keys in "config md5-keys" or a "keychain" that the neighbors share.',
+    security: {
+      cwe: ['CWE-306', 'CWE-319'],
+    },
+  },
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
+    if (normaliseId(node) !== 'config router ospf') return [];
+    const id = 'FGT-ROUTE-001';
+    const sectionEntries = (name: string): ConfigNode[] => {
+      const section = findConfigSection(node, name);
+      return section ? getEditEntries(section) : [];
+    };
+
+    const areaTypes = new Map<string, string>();
+    for (const area of sectionEntries('area')) {
+      areaTypes.set(normaliseArea(getEditEntryName(area)), (readScalarSetting(area, 'authentication') ?? 'none').toLowerCase());
+    }
+    const areaType = (area: string): string => areaTypes.get(area) ?? 'none';
+    const isDigest = (type: string): boolean => OSPF_DIGEST_AUTH.has(type);
+
+    const networks = sectionEntries('network').flatMap((entry) => {
+      // No prefix line, or a last `unset prefix`: the default 0.0.0.0 0.0.0.0.
+      const defaulted = readSettingWords(entry, 'prefix') === undefined;
+      const prefix = defaulted ? DEFAULT_OSPF_NETWORK : readIpv4Setting(entry, 'prefix');
+      if (!prefix) return [];
+      return [{ entry, prefix, defaulted, area: normaliseArea(readScalarSetting(entry, 'area') ?? '0.0.0.0') }];
+    });
+    if (networks.length === 0) {
+      return fgtResult(id, node, true, 'OSPF is not in use: no "config network" entry enables it on any interface, so authentication is not judged.', 'info');
+    }
+
+    const passive = new Set(readListSetting(node, 'passive-interface') ?? []);
+    const table = documentOf(context)?.memo(interfacesFact);
+    const vdom = vdomOf(node, context);
+    const inVdom = (iface: FgtInterface): boolean => vdom === undefined || iface.vdom === undefined || iface.vdom === vdom;
+    const areasOf = (addresses: readonly number[]): string[] =>
+      [...new Set(networks.filter((n) => addresses.some((a) => prefixContains(n.prefix, a))).map((n) => n.area))];
+    const anyDigestArea = networks.some((n) => isDigest(areaType(n.area)));
+
+    const findings: RuleResult[] = [];
+    const withEntry = new Set<string>();
+    // How many interfaces (or, in a fragment, network entries) were judged, for the pass message.
+    let judged = 0;
+    for (const entry of sectionEntries('ospf-interface')) {
+      const interfaceName = readScalarSetting(entry, 'interface');
+      if (!interfaceName) continue;
+      const ifName = interfaceName.toLowerCase();
+      withEntry.add(ifName);
+      if (passive.has(ifName)) continue;
+      const own = (readScalarSetting(entry, 'authentication') ?? 'none').toLowerCase();
+      const label = `OSPF interface "${getEditEntryName(entry)}" (${interfaceName})`;
+      const keyed = hasOspfDigestKey(entry);
+      if (isDigest(own)) {
+        judged++;
+        if (!keyed) findings.push(offenderResult(id, entry, `${label} uses ${own} authentication but has ${OSPF_NO_KEY}. Add a key that its neighbors share.`, 'warning'));
+        continue;
+      }
+      if (own === 'text') {
+        judged++;
+        findings.push(offenderResult(id, entry, `${label} uses plain-text authentication ("authentication text"), which sends the password in clear. Use message-digest authentication.`, 'warning'));
+        continue;
+      }
+      const ip = readIpv4Setting(entry, 'ip');
+      const iface = table?.byName.get(ifName);
+      const addresses = ip && ip.address !== 0 ? [ip.address] : iface && inVdom(iface) ? iface.addresses : [];
+      if (addresses.length > 0) {
+        const areas = areasOf(addresses);
+        if (areas.length > 0) judged++;
+        const weak = areas.filter((area) => !isDigest(areaType(area)));
+        if (weak.length > 0) {
+          const named = weak.map((area) => `area ${area} (${ospfWeakness(areaType(area))})`).join(', ');
+          findings.push(offenderResult(id, entry, `${label} sets no authentication of its own, so it takes the authentication of ${named}. Use message-digest authentication on the entry or the area.`, 'warning'));
+        } else if (areas.length > 0 && !keyed) {
+          const named = areas.map((area) => `area ${area}`).join(', ');
+          findings.push(offenderResult(id, entry, `${label} takes message-digest authentication from ${named} but has ${OSPF_NO_KEY}. Add a key that its neighbors share.`, 'warning'));
+        }
+      } else if (!anyDigestArea) {
+        judged++;
+        findings.push(offenderResult(id, entry, `${label} sets no authentication of its own, and no area of this OSPF instance uses message-digest authentication (the interface's address is not in the configuration, so its area is not known).`, 'warning'));
+      } else if (!keyed) {
+        judged++;
+        findings.push(offenderResult(id, entry, `${label} sets no authentication of its own and has ${OSPF_NO_KEY}. Its address is not in the configuration, so its area is not known; set message-digest authentication with a key on the entry.`, 'warning'));
+      } else {
+        judged++;
+      }
+    }
+
+    for (const network of networks) {
+      const type = areaType(network.area);
+      const digest = isDigest(type);
+      const scope = network.prefix.mask !== 0 ? '' : `, all interfaces${network.defaulted ? '; prefix not set, FortiOS default 0.0.0.0 0.0.0.0' : ''}`;
+      const where = `OSPF network ${numToIp(network.prefix.address)}/${maskToPrefix(network.prefix.mask)} (entry ${getEditEntryName(network.entry)}${scope}) in area ${network.area}, which uses ${digest ? `${type} authentication` : ospfWeakness(type)},`;
+      if (table?.present) {
+        const members = [...table.byName.entries()]
+          .filter(([name, iface]) => !withEntry.has(name) && !passive.has(name) && inVdom(iface) && iface.addresses.some((a) => prefixContains(network.prefix, a)))
+          .map(([, iface]) => iface.name);
+        judged += members.length;
+        if (members.length === 0) continue;
+        if (!digest) {
+          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry to set authentication.`, 'warning'));
+        } else {
+          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry and so ${OSPF_NO_KEY.replace('so it holds', 'so they hold')}. Add an entry with a key for each.`, 'warning'));
+        }
+      } else if (withEntry.size === 0) {
+        judged++;
+        if (!digest) {
+          findings.push(offenderResult(id, network.entry, `${where} and no "config ospf-interface" entry sets authentication.`, 'warning'));
+        } else {
+          findings.push(offenderResult(id, network.entry, `${where} but no "config ospf-interface" entry sets a key for its interfaces: OSPF keys are set per interface, and Fortinet's troubleshooting tip shows an interface without one sending hellos with key ID 0.`, 'warning'));
+        }
+      }
+    }
+
+    if (findings.length > 0) return findings;
+    if (judged === 0) {
+      return fgtResult(id, node, true, 'No OSPF interface was found to judge: no interface outside passive-interface has an address in a "config network" prefix.', 'info');
+    }
+    return fgtResult(id, node, true, 'Every OSPF interface found uses message-digest authentication, from its own entry or its area, and has a key of its own (key values are not checked).', 'info');
+  },
+};
+
+// ============================================================================
 // Export all FortiGate rules
 // ============================================================================
 
@@ -2302,8 +3457,12 @@ export const allFortinetRules: IRule[] = [
   AdminTimeoutRequired,
   PasswordPolicyRequired,
   PreLoginBannerRequired,
+  StaticKeyCiphersDisabled,
+  DhParamsMinimum,
+  PostLoginBannerRequired,
   AdminTrustedHostRequired,
   LimitSuperAdmins,
+  DefaultAdminNameUnused,
   NoTelnetAccess,
   NoHttpManagement,
   InterfaceDescriptionRequired,
@@ -2317,6 +3476,8 @@ export const allFortinetRules: IRule[] = [
   VpnStrongEncryption,
   VpnDpdEnabled,
   SyslogRequired,
+  LogTransportEncrypted,
+  EventLoggingEnabled,
   AntivirusProfileRequired,
   IpsSensorRequired,
   ApplicationListRequired,
@@ -2328,6 +3489,10 @@ export const allFortinetRules: IRule[] = [
   Admin2FARequired,
   SnmpSecurityRequired,
   Snmpv3SecurityLevel,
+  AdminDefaultPorts,
+  AdminHttpsTlsVersions,
+  SnmpV1V2cDisabled,
+  LdapSecureConnection,
   SslProfileStrongProtocol,
   DosPolicyRequired,
   SdwanHealthCheckRequired,
@@ -2336,5 +3501,8 @@ export const allFortinetRules: IRule[] = [
   VpnPfsEnabled,
   SslVpnStrongSettings,
   NoWanManagementAccess,
+  ZoneIntrazoneDeny,
   PolicySslInspectionRequired,
+  NtpServerAuthentication,
+  OspfAuthentication,
 ];

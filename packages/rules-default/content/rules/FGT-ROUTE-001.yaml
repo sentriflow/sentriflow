@@ -1,0 +1,66 @@
+title: "OSPF interfaces should use message-digest authentication"
+checks: |
+  Checks each `config router ospf` block (OSPFv2), including one inside a VDOM. It does not read `config router ospf6`: FortiOS authenticates OSPFv3 neighbors with IPsec AH or ESP settings under `config ospf6-interface`, which this rule does not cover. Each setting comes from the last direct `set` line with a single value, or bare `unset` line, in its entry, and an `unset` restores the default; an address (`prefix`, `ip`) comes from the last `set` or `unset` line for it.
+
+  ### When OSPF is in use
+
+  The rule reads the `edit` entries of `config network`. An entry's `prefix` is an address with a mask, a `/length` or a `/mask`; its `area` defaults to `0.0.0.0`. A prefix with the mask `0.0.0.0`, in any of these spellings, holds every address. So does an entry with no `prefix` line or whose last prefix line is `unset prefix`: it takes the FortiOS default `0.0.0.0 0.0.0.0`. Fortinet's technical tips use that prefix to turn OSPF on for all interfaces with one entry. An entry whose prefix cannot be read is skipped, and a block with no readable network entry passes as not in use.
+
+  ### Which authentication applies
+
+  An area's type is the `authentication` setting of its `config area` entry; no entry or no setting means `none`, the FortiOS default. Area ids are dotted quads, and a plain number such as `0` is read as one. An interface takes the type of its own `config ospf-interface` entry (the entry whose `interface` names it), unless that type is `none`, the default; then it takes its area's type. Fortinet's troubleshooting article shows an interface without its own setting sending digest hellos once its area uses message-digest. Plain `show` prints neither the default nor an explicit `none`, so the rule reads both the same way. `md5` (FortiOS 7.0.0 and earlier) and `message-digest` (7.0.1 and later) count as digest authentication, case ignored, and `text` fails. Any other value is read as `none`: on an entry it takes the area's type, and on an area it fails.
+
+  ### What is reported
+
+  Each `config ospf-interface` entry with its own `text` type gets a `warning` at its `edit` line, whatever its area or network. Interface names are compared without regard to case. An entry with no type of its own is placed by its addresses: its own `ip`, or else the `ip` and `config secondaryip` addresses of the named interface under `config system interface`. When the OSPF block sits under `config vdom` and `edit <name>`, only interfaces whose `vdom` names that VDOM, or that have no `vdom` line, are used. The entry gets a `warning` when a network prefix holding one of those addresses names an area without digest authentication, and nothing when no network holds them. When no address is known, it gets a `warning` if no area named by a network uses digest authentication; if one does, the entry is judged only for a key (see Keys).
+
+  An interface under `config system interface` that has no `ospf-interface` entry and has an address inside a network is named in one `warning` at that network's `edit` line: when the network's area lacks digest authentication, and also when it uses it, because such an interface has no key. When the text has no `config system interface` block, a network is reported this way only if the OSPF block has no `ospf-interface` entry with an `interface` line.
+
+  An interface is placed in a network only by an IPv4 address written in the configuration. One without such an address, for example one that gets its address by DHCP, is in no network, not even one that holds every address, so no network reports it; an `ospf-interface` entry that names it is judged as an entry whose address is not known. Loopback interfaces are judged like any other: Fortinet's OSPF tips put loopbacks in OSPF networks, and SentriFlow found no Fortinet page saying that a loopback sends no hello packets, so list one in `passive-interface` to leave it out.
+
+  Interfaces left in `passive-interface` after its `set`, `append`, `unselect` and `unset` lines are skipped: Fortinet's technical tip says a passive interface stops sending hello packets and ignores those it receives.
+
+  ### Keys
+
+  Keys are set per interface, in its `config ospf-interface` entry, so an interface judged to use digest authentication, from its own entry or from its area, needs a key there. These count: a `config md5-keys` entry with a `key-string` line, a `keychain` (7.6.0 reference) or `md5-keychain` (6.4.16 reference) naming a key chain, and a `set md5-key` line in the 6.0 style; a `set md5-keys` line is accepted as well. An empty or unset key chain name is no key. An entry with no key gets a `warning` at its `edit` line, and an interface without an entry in a digest area is named at the network's `edit` line, as described above. Fortinet's troubleshooting article shows why: in an area set to message-digest, the interface that has no key of its own sends hellos with key ID 0, and the neighbor does not come up.
+
+  ### Not read
+
+  The rule sees only that a key is there. It does not read key values, does not compare keys between neighbors, and does not check that a named key chain exists under `config router key-chain`; `authentication-key`, the password of the `text` type, is not read, and messages never repeat a key. Virtual links, `config neighbor`, the `status` of an `ospf-interface` entry and the interface's own `status` are not read either. When nothing is reported the block passes once; the message says so when no interface was judged, for example when the only interface a network holds gets its address by DHCP.
+why: |
+  The hardening chapter of Fortinet's FortiOS 8.0.0 Best Practices guide names OSPF MD5 authentication among the protected options an administrator should choose wherever possible.
+
+  RFC 2328, which defines OSPF version 2, explains in Appendix D that with null authentication routing exchanges on a network are not authenticated at all. A simple password goes over the network in clear, so whoever can physically reach that network is able to read it and undermine the OSPF routing domain. With cryptographic authentication the shared secret never crosses the network in clear, which protects against passive attacks, and a sequence number in each packet guards against replay. Since FortiOS 7.0.1 the message-digest type can also use the HMAC-SHA algorithms of RFC 5709, chosen in a router key chain.
+sources:
+  - title: "FortiOS 8.0.0 Best Practices: Hardening"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  - title: "FortiOS 7.6.0 CLI reference for config router ospf"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/103419153/config-router-ospf
+  - title: "FortiOS 6.4.16 CLI reference for config router ospf"
+    url: https://docs.fortinet.com/document/fortigate/6.4.16/cli-reference/103419153/config-router-ospf
+  - title: "FortiOS 6.0 CLI reference for router ospf and ospf6"
+    url: https://docs.fortinet.com/document/fortigate/6.0.5/cli-reference/302308/router-ospf-ospf6
+  - title: "FortiOS 7.0 new features: OSPF HMAC-SHA authentication 7.0.1"
+    url: https://docs.fortinet.com/document/fortigate/7.0.0/new-features/53595/ospf-hmac-sha-authentication-7-0-1
+  - title: "FortiOS 7.6.0 administration guide: OSPF"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/administration-guide/561713/ospf
+  - title: "FortiOS 7.6.6 administration guide: Basic OSPF example"
+    url: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/358640/basic-ospf-example
+  - title: "Fortinet Community troubleshooting tip: OSPF not established between FortiGate and Palo Alto device when MD5 authentication enabled"
+    url: https://community.fortinet.com/fortigate-3/troubleshooting-tip-ospf-not-established-between-fortigate-and-palo-alto-device-when-md5-authentication-enabled-219484
+  - title: "Fortinet Community technical tip: Enabling passive-interface when using OSPF"
+    url: https://community.fortinet.com/fortigate-3/technical-tip-enabling-passive-interface-when-using-ospf-100124
+  - title: "Fortinet Community technical tip: How to configure OSPF MD5 authentication"
+    url: https://community.fortinet.com/fortigate-3/technical-tip-how-to-configure-ospf-md5-authentication-94306
+  - title: "FortiOS 6.4.0 administration guide: OSPFv3 neighbor authentication"
+    url: https://docs.fortinet.com/document/fortigate/6.4.0/administration-guide/425672/ospfv3-neighbor-authentication
+  - title: "Fortinet Community technical tip: OSPF configuration guide for ABR and ASBR settings"
+    url: https://community.fortinet.com/fortigate-3/technical-tip-ospf-configuration-guide-for-abr-and-asbr-settings-92301
+  - title: "Fortinet Community technical tip: Simple OSPF configuration with 2 FortiGates in the same area"
+    url: https://community.fortinet.com/fortigate-3/simple-ospf-configuration-with-2-fortigates-in-the-same-area-93573
+  - title: "RFC 2328: OSPF Version 2"
+    url: https://www.rfc-editor.org/rfc/rfc2328
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  date: 2026-12-15
+topic: ospf-authentication

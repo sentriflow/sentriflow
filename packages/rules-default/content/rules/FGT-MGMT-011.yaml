@@ -1,0 +1,24 @@
+title: "SNMP communities should not use SNMPv1 or SNMPv2c"
+checks: |
+  Checks each `edit` entry under `config system snmp community`, including blocks inside `config global`. For `status` and the four version switches `query-v1-status`, `query-v2c-status`, `trap-v1-status` and `trap-v2c-status`, the last direct `set` with one value or `unset` with no value wins.
+
+  An entry whose `status` is `disable`, `disabled`, `no`, `false`, `off` or `0`, ignoring case, is skipped. A version switch set to any other value counts as on, and a switch without a value takes the FortiOS default `enable`. An entry with at least one switch on gets one finding at its `edit` line, which names the switches but not the community string.
+
+  The level depends on the SNMP agent, read from the last `config system snmp sysinfo` block in the file. When `status` there is `enable`, `enabled`, `yes`, `true`, `on` or `1`, the finding is a `warning`. When it is set to anything else or left unset, or when a file with `config system global` has no sysinfo block, the agent is off (FortiOS default `disable`) and the finding is `info`. In a file with neither block the agent's state is unknown, and the finding is a `warning` that says so.
+
+  When no entry is reported the block passes, including a block with no entries. An absent block gives no result. Community names are judged by FGT-MGMT-009 and SNMPv3 users by FGT-MGMT-009B. The rule does not read the `hosts` lists or interface `allowaccess`.
+why: |
+  Fortinet's FortiOS 8.0 hardening guidance recommends SNMPv3 over earlier SNMP versions. Its SNMP configuration guide explains that v1 and v2c rely on community strings for security, while SNMPv3 offers authentication and privacy (message encryption), both optional, for stronger protection. A community answers v1 and v2c queries and sends v1 and v2c traps unless those switches are turned off. The SNMP agent itself is disabled by default.
+sources:
+  - title: "FortiOS 8.0.0 best practices: Hardening"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  - title: "FortiOS 8.0.0 administration guide: SNMP basic configuration"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/325005/basic-configuration
+  - title: "FortiOS 7.6.0 CLI reference for config system snmp community"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/111967164/config-system-snmp-community
+  - title: "FortiOS 7.6.0 CLI reference for config system snmp sysinfo"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/195798379/config-system-snmp-sysinfo
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  date: 2026-12-15
+topic: snmpv3

@@ -1,0 +1,20 @@
+title: "Static key ciphers should be disabled for SSL/TLS"
+checks: |
+  Checks `ssl-static-key-ciphers` in each `config system global` block, including one inside `config global`. The last direct `set ssl-static-key-ciphers` with one value, or `unset ssl-static-key-ciphers` with no value, decides the result; an `unset` returns the setting to its default. The rule passes when the value is `disable`, `disabled`, `no`, `false`, `off` or `0`, ignoring case and surrounding quotes.
+
+  Any other value gives a warning at the block header. So does a missing or unset setting, because the 6.4.16 to 8.0.0 CLI references give `enable` as the default. A configuration without `config system global` gives no result.
+
+  `FGT-SYS-005` checks `strong-crypto` and `FGT-SYS-008` checks `dh-params`.
+why: |
+  FortiOS ships with static key cipher suites, for example `AES128-SHA` and `AES256-SHA256`, available to SSL/TLS connections, and the setting must be turned off to remove them. Fortinet's older hardening guide turns it off so that TLS sessions ending on the FortiGate cannot use static keys. The FortiOS 8.0.0 hardening chapter keeps `set ssl-static-key-ciphers disable` in its strong cipher settings, beside `set strong-crypto enable` and `set dh-params 8192`.
+sources:
+  - title: "FortiOS 8.0.0 best practices: hardening"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  - title: "FortiOS 6.4.0 hardening guide: global commands for stronger and more secure encryption"
+    url: https://docs.fortinet.com/document/fortigate/6.4.0/hardening-your-fortigate/344487/global-commands-for-stronger-and-more-secure-encryption
+  - title: "FortiOS 8.0.0 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/339914554/config-system-global
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  date: 2026-12-15
+topic: management-tls

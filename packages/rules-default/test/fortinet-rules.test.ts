@@ -25,6 +25,8 @@ import {
   VpnStrongEncryption,
   VpnDpdEnabled,
   SyslogRequired,
+  LogTransportEncrypted,
+  EventLoggingEnabled,
   AntivirusProfileRequired,
   IpsSensorRequired,
   ApplicationListRequired,
@@ -36,6 +38,8 @@ import {
   Admin2FARequired,
   SnmpSecurityRequired,
   Snmpv3SecurityLevel,
+  SnmpV1V2cDisabled,
+  LdapSecureConnection,
   SslProfileStrongProtocol,
   DosPolicyRequired,
   SdwanHealthCheckRequired,
@@ -44,7 +48,16 @@ import {
   VpnPfsEnabled,
   SslVpnStrongSettings,
   NoWanManagementAccess,
+  ZoneIntrazoneDeny,
   PolicySslInspectionRequired,
+  StaticKeyCiphersDisabled,
+  DhParamsMinimum,
+  PostLoginBannerRequired,
+  DefaultAdminNameUnused,
+  AdminDefaultPorts,
+  AdminHttpsTlsVersions,
+  NtpServerAuthentication,
+  OspfAuthentication,
 } from '../src/fortinet/fortigate-rules';
 
 const parseFortigate = (config: string) => {
@@ -313,7 +326,7 @@ end`;
       const results = runRule(AdminTimeoutRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('30 minutes');
+      expect(failures[0]?.message).toContain('15 minutes');
     });
 
     test('should pass when admin timeout is appropriate', () => {
@@ -324,6 +337,92 @@ end`;
       const results = runRule(AdminTimeoutRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    test.each(['16', '20', '30'])('should warn when admin timeout is %s minutes (above 15)', (minutes) => {
+      const failures = runRule(AdminTimeoutRequired, `config system global\n    set admintimeout ${minutes}\nend`)
+        .filter((r) => !r.passed);
+      expect(failures).toMatchObject([{ ruleId: 'FGT-SYS-004', level: 'warning', loc: { startLine: 0 } }]);
+      expect(failures[0]?.message).toContain(`${minutes} minutes`);
+    });
+
+    test.each([
+      ['set admintimeout 5\n    set admintimeout 60', '60 minutes'],
+      ['set admintimeout 60\n    set admintimeout 10', undefined],
+      ['set admintimeout 60\n    unset admintimeout', undefined],
+      ['set admintimeout 10\n    set admintimeout invalid', '"invalid", which is not a number of minutes'],
+    ])('uses the last direct admintimeout setting from %s', (commands, failure) => {
+      const results = runRule(AdminTimeoutRequired, `config system global\n    ${commands}\nend`);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(failure === undefined);
+      if (failure) expect(results[0]?.message).toContain(failure);
+    });
+
+    test('an unset admintimeout returns to the FortiOS default of 5 minutes', () => {
+      const results = runRule(AdminTimeoutRequired, `config system global\n    set admintimeout 60\n    unset admintimeout\nend`);
+      expect(results).toMatchObject([{ passed: true, level: 'info' }]);
+      expect(results[0]?.message).toContain('5 minutes (FortiOS default)');
+    });
+
+    describe('access profiles that override the global timeout', () => {
+      const profiles = (...entries: string[][]) => `config system accprofile
+${entries.map((lines, i) => `    edit "prof${i + 1}"\n${lines.map((l) => `        ${l}\n`).join('')}    next\n`).join('')}end
+`;
+      const failuresIn = (config: string) => runRule(AdminTimeoutRequired, config).filter((r) => !r.passed);
+
+      test('an override of 30 minutes warns at the profile edit line, naming the profile', () => {
+        const config = `config system global\n    set admintimeout 5\nend\n${profiles(['set admintimeout-override enable', 'set admintimeout 30'])}`;
+        const failures = failuresIn(config);
+        expect(failures).toMatchObject([{ ruleId: 'FGT-SYS-004', level: 'warning', nodeId: 'edit "prof1"', loc: { startLine: 4 } }]);
+        expect(failures[0]?.message).toContain('Access profile "prof1"');
+        expect(failures[0]?.message).toContain('admintimeout 30 minutes');
+      });
+
+      test('an override of 10 minutes passes', () => {
+        const results = runRule(AdminTimeoutRequired, profiles(['set admintimeout-override enable', 'set admintimeout 10']));
+        expect(results).toMatchObject([{ passed: true, level: 'info', nodeId: 'config system accprofile' }]);
+      });
+
+      test('an override without admintimeout takes the profile default of 10 minutes and passes', () => {
+        expect(failuresIn(profiles(['set admintimeout-override enable']))).toEqual([]);
+        expect(failuresIn(profiles(['set admintimeout-override enable', 'set admintimeout 60', 'unset admintimeout']))).toEqual([]);
+      });
+
+      test.each([
+        ['the override disabled', ['set admintimeout-override disable', 'set admintimeout 480']],
+        ['no override line', ['set admintimeout 480']],
+        ['the override unset', ['set admintimeout-override enable', 'set admintimeout 480', 'unset admintimeout-override']],
+      ])('a profile with %s is not judged', (_case, lines) => {
+        expect(failuresIn(profiles(lines))).toEqual([]);
+      });
+
+      test.each([
+        [['set admintimeout-override enable', 'set admintimeout 10', 'set admintimeout 60'], '60 minutes'],
+        [['set admintimeout-override enable', 'set admintimeout 60', 'set admintimeout 10'], undefined],
+        [['set admintimeout-override disable', 'set admintimeout 60', 'set admintimeout-override enable'], '60 minutes'],
+        [['set admintimeout-override enable', 'set admintimeout 0'], '0, which FortiOS treats as never timing out'],
+        [['set admintimeout-override enable', 'set admintimeout never'], '"never", which is not a number of minutes'],
+      ])('the last direct setting wins: %j', (lines, failure) => {
+        const failures = failuresIn(profiles(lines));
+        expect(failures).toHaveLength(failure === undefined ? 0 : 1);
+        if (failure) expect(failures[0]?.message).toContain(failure);
+      });
+
+      test('one warning per overriding profile; the global block is judged on its own', () => {
+        const config = `config system global\n    set admintimeout 60\nend\n${profiles(
+          ['set admintimeout-override enable', 'set admintimeout 20'],
+          ['set admintimeout-override enable', 'set admintimeout 5'],
+          ['set admintimeout-override enable', 'set admintimeout 240'],
+        )}`;
+        expect(failuresIn(config).map((f) => f.nodeId)).toEqual(['config system global', 'edit "prof1"', 'edit "prof3"']);
+      });
+
+      test('finds config system accprofile under config global (VDOM layout)', () => {
+        const vdom = `config global\nconfig system global\n    set admintimeout 10\nend\n${profiles(['set admintimeout-override enable', 'set admintimeout 30'])}end\nconfig vdom\nedit root\nnext\nend\n`;
+        const failures = failuresIn(vdom);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit "prof1"' }]);
+        expect(failures[0]?.message).toContain('"prof1"');
+      });
     });
   });
 
@@ -437,6 +536,50 @@ end`;
       const results = runRule(AdminTrustedHostRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    const adminEntry = (lines: string[]) => `config system admin
+    edit "ops"
+${lines.map((l) => `        ${l}\n`).join('')}    next
+end`;
+
+    test.each([
+      ['0.0.0.0 0.0.0.0'],
+      ['0.0.0.0/0'],
+      ['0.0.0.0/0.0.0.0'],
+      ['"0.0.0.0" "0.0.0.0"'],
+      ['"0.0.0.0 0.0.0.0"'],
+      ['"0.0.0.0/0"'],
+    ])('treats trusthost1 %s as no restriction', (value) => {
+      const results = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "prof_admin"', `set trusthost1 ${value}`]));
+      expect(results).toMatchObject([{ passed: false, level: 'error', nodeId: 'edit "ops"', loc: { startLine: 1 } }]);
+      expect(results[0]?.message).toContain('any IPv4 or IPv6 address');
+    });
+
+    test.each([
+      ['an IPv6 trusted host alone', ['set ip6-trusthost1 2001:db8:10::/64']],
+      ['an IPv4 trusted host in CIDR form', ['set trusthost1 192.0.2.0/24']],
+      ['IPv4 and IPv6 trusted hosts', ['set trusthost1 192.0.2.0 255.255.255.0', 'set ip6-trusthost1 2001:db8:10::/64']],
+      ['a specific host after an any-address slot', ['set trusthost1 0.0.0.0 0.0.0.0', 'set trusthost2 192.0.2.10 255.255.255.255']],
+      ['a later specific value', ['set trusthost1 0.0.0.0 0.0.0.0', 'set trusthost1 192.0.2.0 255.255.255.0']],
+    ])('passes an admin restricted by %s', (_case, lines) => {
+      expect(runRule(AdminTrustedHostRequired, adminEntry(lines))).toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['an IPv6 any-address value', ['set ip6-trusthost1 ::/0']],
+      ['unset after a specific IPv4 value', ['set trusthost1 192.0.2.0 255.255.255.0', 'unset trusthost1']],
+      ['unset after a specific IPv6 value', ['set ip6-trusthost3 2001:db8:10::/64', 'unset ip6-trusthost3']],
+      ['a later any-address value', ['set trusthost1 192.0.2.0/24', 'set trusthost1 0.0.0.0/0']],
+    ])('reports an admin left open by %s', (_case, lines) => {
+      expect(runRule(AdminTrustedHostRequired, adminEntry(lines))).toMatchObject([{ passed: false, level: 'error' }]);
+    });
+
+    test('names a super admin by its last accprofile', () => {
+      const [demoted] = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "super_admin"', 'set accprofile "prof_admin"']));
+      expect(demoted?.message).toMatch(/^Admin "ops"/);
+      const [promoted] = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "prof_admin"', 'set accprofile "SUPER_ADMIN"']));
+      expect(promoted?.message).toMatch(/^Super admin "ops"/);
     });
   });
 
@@ -605,6 +748,65 @@ end`;
       const results = runRule(NoHttpManagement, ipv6Config(['set ip6-allowaccess http'], 'http'));
       expect(results).toHaveLength(1);
       expect(results[0]?.passed).toBe(false);
+    });
+
+    const secondaryConfig = (statements: string[], ipv4Access = 'ping https') => `config system interface
+    edit "example-dmz"
+        set ip 192.0.2.1 255.255.255.0
+        set allowaccess ${ipv4Access}
+        config secondaryip
+            edit 1
+                set ip 198.51.100.1 255.255.255.0
+                ${statements.join('\n                ')}
+            next
+        end
+    next
+end`;
+
+    test.each([
+      ['set', ['set allowaccess ping http']],
+      ['append', ['set allowaccess ping', 'append allowaccess HTTP']],
+      ['select', ['set allowaccess https', 'select allowaccess http']],
+    ])('warns when a secondary IP permits HTTP through %s', (_verb, statements) => {
+      const results = runRule(NoHttpManagement, secondaryConfig(statements));
+      expect(results).toMatchObject([{
+        passed: false,
+        level: 'warning',
+        nodeId: 'edit "example-dmz"',
+        loc: { startLine: 1 },
+      }]);
+      expect(results[0]?.message).toContain('"secondaryip allowaccess"');
+    });
+
+    test.each([
+      ['unset', ['set allowaccess ping http', 'unset allowaccess']],
+      ['unselect', ['set allowaccess http https', 'unselect allowaccess http']],
+      ['replacement', ['set allowaccess http', 'set allowaccess https']],
+    ])('passes when a secondary IP drops HTTP through %s', (_case, statements) => {
+      expect(runRule(NoHttpManagement, secondaryConfig(statements))).toMatchObject([{ passed: true }]);
+    });
+
+    test('reports each setting that permits HTTP in one finding per interface', () => {
+      const results = runRule(NoHttpManagement, secondaryConfig(['set allowaccess http'], 'ping http'));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.message).toContain('("allowaccess", "secondaryip allowaccess")');
+    });
+
+    test.each([
+      ['a later set', 'set allowaccess http https\n        set allowaccess https', true],
+      ['unset', 'set allowaccess http https\n        unset allowaccess', true],
+      ['unselect', 'set allowaccess http https\n        unselect allowaccess http', true],
+      ['append', 'set allowaccess https\n        append allowaccess http', false],
+      ['select', 'set allowaccess https\n        select allowaccess ping http', false],
+    ])('reads the interface allowaccess list in order after %s', (_case, statements, passed) => {
+      const results = runRule(NoHttpManagement, `config system interface
+    edit "example-mgmt"
+        ${statements}
+    next
+end`);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passed);
+      if (!passed) expect(results[0]?.message).toContain('("allowaccess")');
     });
   });
 
@@ -871,6 +1073,134 @@ end`;
       const results = runRule(NoAnyServicePolicy, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    const policyTable = (table: string, entries: string[][]) => `config firewall ${table}
+${entries.map((lines, i) => `    edit ${i + 1}\n${lines.map((l) => `        ${l}\n`).join('')}    next\n`).join('')}end`;
+
+    test('warns at each policy-based IPsec policy using ALL', () => {
+      const results = runRule(NoAnyServicePolicy, policyTable('policy', [
+        ['set action accept', 'set service "HTTPS"'],
+        ['set action ipsec', 'set vpntunnel "branch"', 'set service "ALL"'],
+      ]));
+      expect(results).toMatchObject([
+        { ruleId: 'FGT-POL-005', passed: false, level: 'warning', nodeId: 'edit 2', loc: { startLine: 5 } },
+      ]);
+      expect(results[0]?.message).toContain('(action ipsec)');
+    });
+
+    test('judges accept policies in the NGFW security-policy table', () => {
+      const results = runRule(NoAnyServicePolicy, policyTable('security-policy', [
+        ['set name "apps"', 'set action accept', 'set service "ALL"'],
+        ['set name "default-deny"', 'set service "ALL"'],
+        ['set name "web"', 'set action accept', 'set service "HTTPS"'],
+      ]));
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({ passed: false, level: 'warning', nodeId: 'edit 1', loc: { startLine: 1 } });
+      expect(results[0]?.message).toContain('Security policy 1');
+    });
+
+    test.each(['security-policy', 'policy'])('passes a %s table whose only ALL policy has no action (default deny)', (table) => {
+      expect(runRule(NoAnyServicePolicy, policyTable(table, [['set service "ALL"']]))).toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['a quoted name containing ALL', ['set service "ALL branch"']],
+      ['a later set without ALL', ['set service "ALL"', 'set service "HTTPS"']],
+      ['unselect', ['set service "ALL" "HTTPS"', 'unselect service "ALL"']],
+      ['unset', ['set service "ALL"', 'unset service']],
+      ['a later deny action', ['set service "ALL"', 'set action deny']],
+      ['a later disable', ['set service "ALL"', 'set status disable']],
+    ])('passes an accept policy after %s', (_case, lines) => {
+      expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', ...lines]])))
+        .toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['ALL among other services', ['set action accept', 'set service "HTTPS" "all"']],
+      ['an unquoted ALL', ['set action accept', 'set service ALL']],
+      ['append', ['set action accept', 'set service "HTTPS"', 'append service "ALL"']],
+      ['select', ['set action accept', 'set service "HTTPS"', 'select service "ALL"']],
+      ['a later accept action', ['set action deny', 'set service "ALL"', 'set action accept']],
+      ['a later enable', ['set action accept', 'set status disable', 'set service "ALL"', 'set status enable']],
+    ])('warns for an ALL service with %s', (_case, lines) => {
+      expect(runRule(NoAnyServicePolicy, policyTable('policy', [lines])))
+        .toMatchObject([{ passed: false, level: 'warning', nodeId: 'edit 1', loc: { startLine: 1 } }]);
+    });
+
+    test.each([
+      ['set service "ALL_TCP"', '"ALL_TCP" (every TCP port) service'],
+      ['set service "ALL_UDP"', '"ALL_UDP" (every UDP port) service'],
+      ['set service ALL_TCP', '"ALL_TCP" (every TCP port) service'],
+      ['set service "DNS" "ALL_UDP"', '"ALL_UDP" (every UDP port) service'],
+      ['set service "HTTPS"\n        append service "ALL_TCP"', '"ALL_TCP" (every TCP port) service'],
+    ])('warns for the predefined broad service in %s and names it', (service, named) => {
+      const results = runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', service]]));
+      expect(results).toMatchObject([{ passed: false, level: 'warning', nodeId: 'edit 1', loc: { startLine: 1 } }]);
+      expect(results[0]?.message).toContain(`uses the ${named}.`);
+    });
+
+    test('names every broad service in a mixed list, once per policy', () => {
+      const results = runRule(NoAnyServicePolicy, policyTable('policy', [
+        ['set action accept', 'set service "ALL_TCP" "HTTPS" "ALL_UDP" "ALL"'],
+        ['set action accept', 'set service "ALL_UDP" "DNS"'],
+      ]));
+      expect(results.map((r) => r.nodeId)).toEqual(['edit 1', 'edit 2']);
+      expect(results[0]?.message).toContain('uses the "ALL_TCP" (every TCP port), "ALL_UDP" (every UDP port) and "ALL" (any protocol) services.');
+      expect(results[1]?.message).toContain('uses the "ALL_UDP" (every UDP port) service.');
+    });
+
+    test.each([
+      ['a lookalike custom name', ['set service "ALL_TCP_custom"']],
+      ['a custom service named WEB', ['set service "WEB"']],
+      ['a quoted name containing ALL_UDP', ['set service "ALL_UDP branch"']],
+      ['ALL_TCP removed by unselect', ['set service "ALL_TCP" "HTTPS"', 'unselect service "ALL_TCP"']],
+      ['ALL_UDP on a deny policy', ['set service "ALL_UDP"', 'set action deny']],
+    ])('passes an accept policy with %s', (_case, lines) => {
+      expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', ...lines]])))
+        .toMatchObject([{ passed: true }]);
+    });
+
+    describe('service negation (service-negate enable)', () => {
+      test.each([
+        ['a narrow service', ['set service "HTTPS"', 'set service-negate enable']],
+        ['ALL_TCP', ['set service "ALL_TCP"', 'set service-negate enable']],
+        ['ALL_TCP and ALL_UDP', ['set service-negate enable', 'set service "ALL_TCP" "ALL_UDP"']],
+        ['a later enable', ['set service "DNS"', 'set service-negate disable', 'set service-negate enable']],
+      ])('warns for a negated list holding %s', (_case, lines) => {
+        const results = runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', ...lines]]));
+        expect(results).toMatchObject([{ passed: false, level: 'warning', nodeId: 'edit 1', loc: { startLine: 1 } }]);
+        expect(results[0]?.message).toContain('negates its service list (service-negate enable)');
+        expect(results[0]?.message).not.toContain('uses the');
+      });
+
+      test('a negated ALL matches no service and passes', () => {
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', 'set service "ALL"', 'set service-negate enable']])))
+          .toMatchObject([{ passed: true }]);
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', 'set service "HTTPS" "all"', 'set service-negate enable']])))
+          .toMatchObject([{ passed: true }]);
+      });
+
+      test('after unset service-negate the list is judged as written', () => {
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', 'set service "HTTPS"', 'set service-negate enable', 'unset service-negate']])))
+          .toMatchObject([{ passed: true }]);
+        const results = runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', 'set service "ALL_TCP"', 'set service-negate enable', 'unset service-negate']]));
+        expect(results).toMatchObject([{ passed: false, level: 'warning' }]);
+        expect(results[0]?.message).toContain('uses the "ALL_TCP" (every TCP port) service.');
+      });
+
+      test('a disabled or deny policy with a negated list is skipped', () => {
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [
+          ['set action accept', 'set service "HTTPS"', 'set service-negate enable', 'set status disable'],
+          ['set service "HTTPS"', 'set service-negate enable'],
+        ]))).toMatchObject([{ passed: true }]);
+      });
+
+      test('the NGFW security-policy table is read the same way', () => {
+        const results = runRule(NoAnyServicePolicy, policyTable('security-policy', [['set action accept', 'set service "HTTPS"', 'set service-negate enable']]));
+        expect(results).toMatchObject([{ passed: false, level: 'warning', nodeId: 'edit 1' }]);
+        expect(results[0]?.message).toContain('Security policy 1');
+      });
     });
   });
 });
@@ -1192,6 +1522,344 @@ end`;
       const results = runRule(SyslogRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+  });
+});
+
+// ============================================================================
+// FortiOS 8.0 hardening guide: encrypted protocols, event logging, zones
+// Defaults (FortiOS 6.4-8.0 CLI reference, docs/vendor-defaults.md): log
+// destinations status disable, syslog enc-algorithm disable, FortiAnalyzer
+// enc-algorithm high; eventfilter event/system/user enable; SNMP community v1/v2c
+// switches enable, sysinfo status disable; LDAP secure disable,
+// server-identity-check enable; zone intrazone deny.
+// ============================================================================
+
+describe('FortiGate hardening rules (FortiOS 8.0 guide)', () => {
+  const global = `config system global\n    set hostname "fw"\nend\n`;
+  const inVdom = (body: string) => `config global\n${global}end\nconfig vdom\nedit root\n${body}next\nend\n`;
+
+  describe('FGT-AUTH-001: LDAP servers use LDAPS or STARTTLS', () => {
+    const ldap = (settings: string) => `config user ldap
+    edit "ad"
+        set server "192.0.2.20"
+        set cnid "sAMAccountName"${settings}
+    next
+end
+`;
+
+    test('an unset secure is the default disable: one warning at the entry', () => {
+      const failures = failuresOf(LdapSecureConnection, ldap(''));
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit "ad"', loc: { startLine: 1 } }]);
+      expect(failures[0]?.message).toContain('FortiOS default');
+    });
+
+    test.each(['set secure disable', 'set secure ldaps\n        unset secure', 'set secure none'])('fails on %s', (line) => {
+      expect(failuresOf(LdapSecureConnection, ldap(`\n        ${line}`))).toHaveLength(1);
+    });
+
+    const ca = '\n        set ca-cert "LDAPS_ROOT_CA"';
+
+    test.each(['set secure ldaps', 'set secure starttls', 'set secure "LDAPS"', 'set secure disable\n        set secure StartTLS'])(
+      'passes on %s with a CA certificate',
+      (line) => {
+        const results = runRule(LdapSecureConnection, ldap(`\n        ${line}${ca}`));
+        expect(results).toMatchObject([{ passed: true, nodeId: 'config user ldap' }]);
+        expect(results[0]?.message).toContain('with a CA certificate (ca-cert) and the server identity check');
+      },
+    );
+
+    test.each([
+      ['no ca-cert line', 'set secure ldaps'],
+      ['no ca-cert line (STARTTLS)', 'set secure starttls'],
+      ['an unset ca-cert', `set secure ldaps${ca}\n        unset ca-cert`],
+      ['an empty ca-cert', 'set secure "LDAPS"\n        set ca-cert ""'],
+    ])('TLS with %s is a warning that the certificate is not checked against a CA', (_case, line) => {
+      const failures = failuresOf(LdapSecureConnection, ldap(`\n        ${line}`));
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit "ad"', loc: { startLine: 1 } }]);
+      expect(failures[0]?.message).toContain('with no CA certificate (ca-cert is not set), so the server certificate is not checked against a CA certificate');
+      expect(failures[0]?.message).toContain('before 7.4.4');
+    });
+
+    test('TLS with server-identity-check disabled is a warning; unset or enabled passes', () => {
+      const failures = failuresOf(LdapSecureConnection, ldap(`\n        set secure ldaps${ca}\n        set server-identity-check disable`));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('server-identity-check is disabled');
+      expect(failures[0]?.message).not.toContain('ca-cert');
+      expect(failuresOf(LdapSecureConnection, ldap(`\n        set secure starttls${ca}\n        set server-identity-check enable`))).toEqual([]);
+      expect(failuresOf(LdapSecureConnection, ldap(`\n        set secure ldaps${ca}\n        set server-identity-check DISABLE\n        unset server-identity-check`))).toEqual([]);
+    });
+
+    test('no CA certificate and the identity check off: one warning naming both', () => {
+      const failures = failuresOf(LdapSecureConnection, ldap('\n        set secure starttls\n        set server-identity-check disable'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('no CA certificate (ca-cert is not set) and server-identity-check disabled');
+    });
+
+    test('messages never repeat a bind password', () => {
+      const failures = failuresOf(LdapSecureConnection, ldap('\n        set secure ldaps\n        set dn "dc=example,dc=com"\n        set password ENC secret-placeholder'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).not.toContain('secret-placeholder');
+    });
+
+    test('one finding per offending server, at its own line', () => {
+      const config = `config user ldap
+    edit "ad1"
+        set secure ldaps
+        set ca-cert "CA1"
+    next
+    edit "ad2"
+    next
+    edit "ad3"
+        set secure starttls
+        set ca-cert "CA1"
+        set server-identity-check disable
+    next
+    edit "ad4"
+        set secure ldaps
+    next
+end`;
+      expect(failuresOf(LdapSecureConnection, config).map((f) => f.loc?.startLine)).toEqual([5, 7, 12]);
+    });
+
+    test('judges entries inside a VDOM; an empty block passes; an absent block gives no result', () => {
+      expect(failuresOf(LdapSecureConnection, inVdom(ldap('')))).toHaveLength(1);
+      expect(failuresOf(LdapSecureConnection, inVdom(ldap('\n        set secure ldaps')))).toMatchObject([{ level: 'warning' }]);
+      expect(failuresOf(LdapSecureConnection, inVdom(ldap(`\n        set secure ldaps${ca}`)))).toEqual([]);
+      expect(runRule(LdapSecureConnection, `config user ldap\nend\n`)).toMatchObject([{ passed: true }]);
+      expect(runRule(LdapSecureConnection, global)).toEqual([]);
+    });
+  });
+
+  describe('FGT-LOG-002: remote log transport is encrypted', () => {
+    test('an enabled syslog server without enc-algorithm uses the default disable', () => {
+      const failures = failuresOf(LogTransportEncrypted, `config log syslogd setting\n    set status enable\n    set server "192.0.2.10"\nend\n`);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log syslogd setting', loc: { startLine: 0 } }]);
+      expect(failures[0]?.message).toContain('without TLS');
+      expect(failures[0]?.message).toContain('FortiOS default');
+    });
+
+    test.each([
+      ['set enc-algorithm disable', 1],
+      ['set enc-algorithm low', 1],
+      ['set enc-algorithm "LOW"', 1],
+      ['set enc-algorithm high\n    unset enc-algorithm', 1],
+      ['set enc-algorithm high', 0],
+      ['set enc-algorithm high-medium', 0],
+      ['set enc-algorithm disable\n    set enc-algorithm high', 0],
+    ])('syslog with %s gives %i finding(s)', (line, count) => {
+      const config = `config log syslogd setting\n    set status enable\n    set mode reliable\n    ${line}\nend\n`;
+      expect(failuresOf(LogTransportEncrypted, config)).toHaveLength(count);
+    });
+
+    test.each(['config log syslogd2 setting', 'config log syslogd4 setting', 'config log syslogd override-setting', 'config log syslogd3 override-setting'])(
+      '%s is judged like the primary server',
+      (block) => {
+        expect(failuresOf(LogTransportEncrypted, `${block}\n    set status enable\nend\n`)).toHaveLength(1);
+      },
+    );
+
+    test('a disabled or unset destination passes without a finding', () => {
+      for (const status of ['', '\n    set status disable', '\n    set status enable\n    unset status']) {
+        const results = runRule(LogTransportEncrypted, `config log syslogd setting${status}\n    set enc-algorithm disable\nend\n`);
+        expect(results).toMatchObject([{ passed: true, level: 'info' }]);
+      }
+    });
+
+    test('FortiAnalyzer defaults to high; low fails, high-medium passes', () => {
+      const faz = (block: string, line: string) => `${block}\n    set status enable${line}\nend\n`;
+      expect(failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', ''))).toEqual([]);
+      expect(failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', '\n    set enc-algorithm high-medium'))).toEqual([]);
+      for (const block of ['config log fortianalyzer setting', 'config log fortianalyzer3 setting', 'config log fortianalyzer2 override-setting', 'config log fortianalyzer-cloud setting']) {
+        const failures = failuresOf(LogTransportEncrypted, faz(block, '\n    set enc-algorithm low'));
+        expect(failures).toHaveLength(1);
+        expect(failures[0]?.message).toContain('low-strength');
+      }
+    });
+
+    test('other log blocks give no result', () => {
+      for (const block of ['config log syslogd filter', 'config log fortianalyzer-cloud override-setting', 'config log fortianalyzer filter']) {
+        expect(runRule(LogTransportEncrypted, `${block}\n    set status enable\nend\n`)).toEqual([]);
+      }
+    });
+
+    test('judges override blocks inside a VDOM, each at its own line', () => {
+      const body = `config log syslogd override-setting\n    set status enable\nend\nconfig log fortianalyzer override-setting\n    set status enable\n    set enc-algorithm low\nend\n`;
+      const failures = failuresOf(LogTransportEncrypted, inVdom(body));
+      expect(failures.map((f) => f.nodeId)).toEqual(['config log syslogd override-setting', 'config log fortianalyzer override-setting']);
+      expect(new Set(failures.map((f) => f.loc?.startLine)).size).toBe(2);
+    });
+  });
+
+  describe('FGT-LOG-003: event logging is enabled', () => {
+    test('an absent eventfilter passes at config system global (defaults enable)', () => {
+      const results = runRule(EventLoggingEnabled, global);
+      expect(results).toMatchObject([{ passed: true, nodeId: 'config system global' }]);
+      expect(results[0]?.message).toContain('FortiOS defaults');
+    });
+
+    test('a fragment without config system global gives no result', () => {
+      expect(runRule(EventLoggingEnabled, `config log syslogd setting\n    set status enable\nend\n`)).toEqual([]);
+    });
+
+    test.each([
+      ['set event disable', 'event logging (event)'],
+      ['set system disable', 'system event logging (system)'],
+      ['set user DISABLE', 'user authentication event logging (user)'],
+    ])('%s is a warning at the block', (line, label) => {
+      const failures = failuresOf(EventLoggingEnabled, `${global}config log eventfilter\n    ${line}\nend\n`);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log eventfilter' }]);
+      expect(failures[0]?.message).toContain(label);
+    });
+
+    test('several switches off give one finding; unset restores the default', () => {
+      const failures = failuresOf(EventLoggingEnabled, `config log eventfilter\n    set system disable\n    set user disable\nend\n`);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('system event logging');
+      expect(failures[0]?.message).toContain('user authentication event logging');
+      expect(failuresOf(EventLoggingEnabled, `config log eventfilter\n    set user disable\n    unset user\nend\n`)).toEqual([]);
+    });
+
+    test('other event categories are not required', () => {
+      const results = runRule(EventLoggingEnabled, `config log eventfilter\n    set vpn disable\n    set wan-opt disable\nend\n`);
+      expect(results).toMatchObject([{ passed: true }]);
+    });
+
+    test('in a VDOM layout the VDOM block is judged and global gets no result', () => {
+      const results = runRule(EventLoggingEnabled, inVdom(`config log eventfilter\n    set event disable\nend\n`));
+      expect(results).toMatchObject([{ passed: false, nodeId: 'config log eventfilter' }]);
+    });
+  });
+
+  describe('FGT-MGMT-011: SNMP communities do not use v1 or v2c', () => {
+    const sysinfo = (status: string) => `config system snmp sysinfo\n    ${status}\nend\n`;
+    const community = (settings: string) => `config system snmp community
+    edit 1
+        set name "x7-mon-ro"${settings}
+    next
+end
+`;
+    const allOff = '\n        set query-v1-status disable\n        set query-v2c-status disable\n        set trap-v1-status disable\n        set trap-v2c-status disable';
+
+    test('an enabled agent and default switches: one warning at the entry, without the community string', () => {
+      const failures = failuresOf(SnmpV1V2cDisabled, `${global}${sysinfo('set status enable')}${community('')}`);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+      expect(failures[0]?.message).toContain('query-v1-status, query-v2c-status, trap-v1-status, trap-v2c-status');
+      expect(failures[0]?.message).not.toContain('x7-mon-ro');
+    });
+
+    test('a community with every v1/v2c switch off passes; a disabled community is skipped', () => {
+      expect(runRule(SnmpV1V2cDisabled, `${sysinfo('set status enable')}${community(allOff)}`)).toMatchObject([{ passed: true }]);
+      expect(failuresOf(SnmpV1V2cDisabled, `${sysinfo('set status enable')}${community('\n        set status disable')}`)).toEqual([]);
+    });
+
+    test('lists only the switches still on; unset restores the default', () => {
+      const failures = failuresOf(SnmpV1V2cDisabled, `${sysinfo('set status enable')}${community(`${allOff}\n        unset trap-v2c-status`)}`);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('(trap-v2c-status; unset switches default to enable)');
+      expect(failuresOf(SnmpV1V2cDisabled, `${sysinfo('set status enable')}${community(allOff.replace(/disable/g, 'DISABLE'))}`)).toEqual([]);
+    });
+
+    test('with the agent off (explicit, or sysinfo absent from a full show) the finding is info', () => {
+      for (const config of [`${global}${sysinfo('set status disable')}${community('')}`, `${global}${community('')}`, `${sysinfo('set contact-info "noc"')}${community('')}`]) {
+        expect(failuresOf(SnmpV1V2cDisabled, config)).toMatchObject([{ level: 'info' }]);
+      }
+    });
+
+    test('a fragment without sysinfo cannot tell the agent state: warning with a note', () => {
+      const failures = failuresOf(SnmpV1V2cDisabled, community(''));
+      expect(failures).toMatchObject([{ level: 'warning' }]);
+      expect(failures[0]?.message).toContain('unknown');
+    });
+
+    test('one finding per community; the VDOM layout reads sysinfo under config global', () => {
+      const body = `${sysinfo('set status enable')}config system snmp community
+    edit 1
+    next
+    edit 2${allOff}
+    next
+    edit 3
+        set query-v2c-status disable
+    next
+end
+`;
+      const vdom = `config global\n${global}${body}end\nconfig vdom\nedit root\nnext\nend\n`;
+      const failures = failuresOf(SnmpV1V2cDisabled, vdom);
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit 1', 'edit 3']);
+      expect(failures.every((f) => f.level === 'warning')).toBe(true);
+    });
+
+    test('an empty community block passes', () => {
+      expect(runRule(SnmpV1V2cDisabled, `config system snmp community\nend\n`)).toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['traps only', '\n        set query-v1-status disable\n        set query-v2c-status disable', 'for traps,'],
+      ['queries only', '\n        set trap-v1-status disable\n        set trap-v2c-status disable', 'for queries,'],
+      ['queries and traps', '', 'for queries and traps,'],
+    ])('the warning says what the community uses SNMPv1/v2c for: %s', (_case, settings, uses) => {
+      const failures = failuresOf(SnmpV1V2cDisabled, `${sysinfo('set status enable')}${community(settings)}`);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain(`uses SNMPv1/v2c ${uses}`);
+      expect(failures[0]?.message).not.toContain('accepts');
+    });
+
+    test('a traps-only community with the agent off is an info finding about traps', () => {
+      const traps = '\n        set query-v1-status disable\n        set query-v2c-status disable\n        set trap-v1-status disable';
+      const failures = failuresOf(SnmpV1V2cDisabled, `${global}${community(traps)}`);
+      expect(failures).toMatchObject([{ level: 'info' }]);
+      expect(failures[0]?.message).toContain('has SNMPv1/v2c traps enabled (trap-v2c-status; unset switches default to enable)');
+      expect(failures[0]?.message).not.toContain('answer');
+    });
+  });
+
+  describe('FGT-NET-004: zones block intra-zone traffic', () => {
+    const zone = (settings: string) => `config system zone
+    edit "inside"
+        set interface "port1" "port2"${settings}
+    next
+end
+`;
+
+    test('an unset intrazone is the default deny', () => {
+      expect(runRule(ZoneIntrazoneDeny, zone(''))).toMatchObject([{ passed: true }]);
+    });
+
+    test.each(['set intrazone allow', 'set intrazone "ALLOW"', 'set intrazone deny\n        set intrazone allow'])('%s is a warning at the zone', (line) => {
+      expect(failuresOf(ZoneIntrazoneDeny, zone(`\n        ${line}`))).toMatchObject([{ level: 'warning', nodeId: 'edit "inside"', loc: { startLine: 1 } }]);
+    });
+
+    test.each(['set intrazone deny', 'set intrazone allow\n        unset intrazone'])('%s passes', (line) => {
+      expect(failuresOf(ZoneIntrazoneDeny, zone(`\n        ${line}`))).toEqual([]);
+    });
+
+    test('a zone with fewer than two interfaces is info; append adds members', () => {
+      const one = `config system zone\n    edit "z1"\n        set interface "port1"\n        set intrazone allow\n    next\nend\n`;
+      expect(failuresOf(ZoneIntrazoneDeny, one)).toMatchObject([{ level: 'info' }]);
+      expect(failuresOf(ZoneIntrazoneDeny, one.replace('set intrazone allow', 'append interface "port2"\n        set intrazone allow'))).toMatchObject([{ level: 'warning' }]);
+    });
+
+    test('judges zones inside a VDOM, one finding per zone', () => {
+      const body = `config system zone
+    edit "a"
+        set interface "port1" "port2"
+        set intrazone allow
+    next
+    edit "b"
+        set interface "port3" "port4"
+    next
+    edit "c"
+        set interface "port5" "port6"
+        set intrazone allow
+    next
+end
+`;
+      expect(failuresOf(ZoneIntrazoneDeny, inVdom(body)).map((f) => f.nodeId)).toEqual(['edit "a"', 'edit "c"']);
+    });
+
+    test('an empty block passes; an absent block gives no result', () => {
+      expect(runRule(ZoneIntrazoneDeny, `config system zone\nend\n`)).toMatchObject([{ passed: true }]);
+      expect(runRule(ZoneIntrazoneDeny, global)).toEqual([]);
     });
   });
 });
@@ -1765,5 +2433,746 @@ end`;
     const results = runRule(HARecommended, `${global}config system ha-monitor\n    set monitor-vlan enable\nend\n`);
     expect(results).toHaveLength(1);
     expect(results[0]?.nodeId).toBe('config system global');
+  });
+});
+
+// ============================================================================
+// Hardening settings: static key ciphers, DH bits, post-login banner, admin
+// ports, admin HTTPS TLS versions and the default administrator name
+// ============================================================================
+
+describe('FortiGate hardening rules', () => {
+  const global = (lines: string) => `config system global\n${lines}end\n`;
+  const resultsOf = (rule: typeof HostnameRequired, config: string) =>
+    runRule(rule, config).filter((r) => r.ruleId === rule.id);
+  const fragment = `config firewall address\n    edit "h1"\n        set subnet 10.0.0.1 255.255.255.255\n    next\nend\n`;
+  const vdom = (block: string) => `config global\n${block}end\nconfig vdom\nedit root\n${fragment}next\nend\n`;
+
+  describe('FGT-SYS-007: static key ciphers', () => {
+    test('an absent setting is the FortiOS default enable and fails', () => {
+      const failures = failuresOf(StaticKeyCiphersDisabled, global('    set strong-crypto enable\n'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.level).toBe('warning');
+      expect(failures[0]?.nodeId).toBe('config system global');
+      expect(failures[0]?.message).toContain('default is enable');
+    });
+
+    test.each([
+      ['disable', '    set ssl-static-key-ciphers disable\n', true],
+      ['upper-case DISABLE', '    set ssl-static-key-ciphers DISABLE\n', true],
+      ['quoted "disable"', '    set ssl-static-key-ciphers "disable"\n', true],
+      ['enable', '    set ssl-static-key-ciphers enable\n', false],
+      ['enable then disable', '    set ssl-static-key-ciphers enable\n    set ssl-static-key-ciphers disable\n', true],
+      ['disable then unset', '    set ssl-static-key-ciphers disable\n    unset ssl-static-key-ciphers\n', false],
+    ])('%s', (_label, lines, passes) => {
+      const results = resultsOf(StaticKeyCiphersDisabled, global(lines));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passes);
+    });
+
+    test('is judged under config global (VDOM layout); a fragment gets no result', () => {
+      const results = resultsOf(StaticKeyCiphersDisabled, vdom(global('    set ssl-static-key-ciphers enable\n')));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.nodeId).toBe('config system global');
+      expect(results[0]?.passed).toBe(false);
+      expect(resultsOf(StaticKeyCiphersDisabled, fragment)).toEqual([]);
+    });
+  });
+
+  describe('FGT-SYS-008: Diffie-Hellman bits', () => {
+    test('an absent setting is the FortiOS default 2048 and passes', () => {
+      const results = resultsOf(DhParamsMinimum, global('    set hostname "fw"\n'));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+      expect(results[0]?.message).toContain('2048 bits (FortiOS default)');
+    });
+
+    test.each([
+      ['1024', '    set dh-params 1024\n', false],
+      ['1536', '    set dh-params 1536\n', false],
+      ['quoted "1024"', '    set dh-params "1024"\n', false],
+      ['2048', '    set dh-params 2048\n', true],
+      ['3072', '    set dh-params 3072\n', true],
+      ['8192', '    set dh-params 8192\n', true],
+      ['8192 then 1024', '    set dh-params 8192\n    set dh-params 1024\n', false],
+      ['1024 then unset', '    set dh-params 1024\n    unset dh-params\n', true],
+      ['a value that is not a number', '    set dh-params 1024bits\n', false],
+    ])('%s', (_label, lines, passes) => {
+      const results = resultsOf(DhParamsMinimum, global(lines));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passes);
+      if (!passes) expect(results[0]?.level).toBe('warning');
+    });
+
+    test('is judged under config global (VDOM layout); a fragment gets no result', () => {
+      const results = resultsOf(DhParamsMinimum, vdom(global('    set dh-params 1024\n')));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(false);
+      expect(resultsOf(DhParamsMinimum, fragment)).toEqual([]);
+    });
+  });
+
+  describe('FGT-SYS-010: post-login banner', () => {
+    test('an absent setting is the FortiOS default disable: an info finding at the block', () => {
+      const failures = failuresOf(PostLoginBannerRequired, global('    set pre-login-banner enable\n'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.level).toBe('info');
+      expect(failures[0]?.nodeId).toBe('config system global');
+    });
+
+    test.each([
+      ['enable', '    set post-login-banner enable\n', true],
+      ['quoted upper-case "ENABLE"', '    set post-login-banner "ENABLE"\n', true],
+      ['disable', '    set post-login-banner disable\n', false],
+      ['enable then disable', '    set post-login-banner enable\n    set post-login-banner disable\n', false],
+      ['enable then unset', '    set post-login-banner enable\n    unset post-login-banner\n', false],
+      ['disable then enable', '    set post-login-banner disable\n    set post-login-banner enable\n', true],
+    ])('%s', (_label, lines, passes) => {
+      const results = resultsOf(PostLoginBannerRequired, global(lines));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passes);
+    });
+
+    test('the pre-login banner does not count', () => {
+      expect(failuresOf(PostLoginBannerRequired, global('    set pre-login-banner enable\n'))).toHaveLength(1);
+      expect(failuresOf(PreLoginBannerRequired, global('    set post-login-banner enable\n'))).toHaveLength(1);
+    });
+
+    test('is judged under config global (VDOM layout); a fragment gets no result', () => {
+      const results = resultsOf(PostLoginBannerRequired, vdom(global('    set post-login-banner enable\n')));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+      expect(resultsOf(PostLoginBannerRequired, fragment)).toEqual([]);
+    });
+  });
+
+  describe('FGT-MGMT-010: default admin ports', () => {
+    test('absent ports are the FortiOS defaults 443 and 22: one info finding naming both', () => {
+      const failures = failuresOf(AdminDefaultPorts, global('    set hostname "fw"\n'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.level).toBe('info');
+      expect(failures[0]?.nodeId).toBe('config system global');
+      expect(failures[0]?.message).toContain('HTTPS 443 (admin-sport not set; FortiOS default)');
+      expect(failures[0]?.message).toContain('SSH 22 (admin-ssh-port not set; FortiOS default)');
+    });
+
+    test('names only the service still on its default port', () => {
+      const failures = failuresOf(AdminDefaultPorts, global('    set admin-sport 8443\n'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('SSH 22');
+      expect(failures[0]?.message).not.toContain('HTTPS');
+    });
+
+    test('an explicit, quoted default port is reported as set', () => {
+      const failures = failuresOf(AdminDefaultPorts, global('    set admin-sport "443"\n    set admin-ssh-port 2222\n'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('HTTPS 443 (admin-sport)');
+      expect(failures[0]?.message).not.toContain('SSH');
+    });
+
+    test('HTTPS and SSH on other ports pass; HTTP and Telnet ports are not judged', () => {
+      const config = global('    set admin-sport 8443\n    set admin-ssh-port 2222\n    set admin-port 80\n    set admin-telnet-port 23\n');
+      const results = resultsOf(AdminDefaultPorts, config);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+      expect(results[0]?.message).toContain('HTTPS 8443, SSH 2222');
+    });
+
+    test('an unset returns the port to its default', () => {
+      const config = global('    set admin-sport 8443\n    set admin-ssh-port 2222\n    unset admin-ssh-port\n');
+      expect(failuresOf(AdminDefaultPorts, config)[0]?.message).toContain('SSH 22 (admin-ssh-port not set; FortiOS default)');
+    });
+
+    test('is judged under config global (VDOM layout); a fragment gets no result', () => {
+      const results = resultsOf(AdminDefaultPorts, vdom(global('    set admin-sport 8443\n    set admin-ssh-port 2222\n')));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(true);
+      expect(resultsOf(AdminDefaultPorts, fragment)).toEqual([]);
+    });
+  });
+
+  describe('FGT-MGMT-012: admin HTTPS TLS versions', () => {
+    test.each([
+      ['absent list, default strong-crypto', '    set hostname "fw"\n', true, undefined],
+      ['absent list, strong-crypto disable: release-dependent default', '    set strong-crypto disable\n', false, 'info'],
+      ['tlsv1-2 tlsv1-3', '    set admin-https-ssl-versions tlsv1-2 tlsv1-3\n', true, undefined],
+      ['tlsv1-3 with strong-crypto disable', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-3\n', true, undefined],
+      ['tlsv1-1 with strong-crypto disable', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n', false, 'warning'],
+      ['tlsv1-1 with default strong-crypto: overridden', '    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n', false, 'info'],
+      ['tlsv1-1 with strong-crypto enable: overridden', '    set strong-crypto enable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n', false, 'info'],
+      ['strong-crypto disable then unset', '    set strong-crypto disable\n    unset strong-crypto\n    set admin-https-ssl-versions tlsv1-1\n', false, 'info'],
+      ['older sslv3 and tlsv1-0 values', '    set strong-crypto disable\n    set admin-https-ssl-versions sslv3 tlsv1-0 tlsv1-2\n', false, 'warning'],
+      ['quoted upper-case "TLSv1-1"', '    set strong-crypto disable\n    set admin-https-ssl-versions "TLSv1-1" tlsv1-2\n', false, 'warning'],
+      ['append tlsv1-1', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-2 tlsv1-3\n    append admin-https-ssl-versions tlsv1-1\n', false, 'warning'],
+      ['unselect tlsv1-1', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
+      ['weak list replaced by set', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n    set admin-https-ssl-versions tlsv1-2\n', true, undefined],
+      ['weak list then unset, default strong-crypto', '    set admin-https-ssl-versions tlsv1-1\n    unset admin-https-ssl-versions\n', true, undefined],
+    ])('%s', (_label, lines, passes, level) => {
+      const results = resultsOf(AdminHttpsTlsVersions, global(lines));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passes);
+      if (level) expect<string | undefined>(results[0]?.level).toBe(level);
+    });
+
+    test('the warning names the weak versions; the info note says strong-crypto overrides them', () => {
+      const warning = failuresOf(AdminHttpsTlsVersions, global('    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n'));
+      expect(warning[0]?.message).toContain('allows tlsv1-1');
+      expect(warning[0]?.message).not.toContain('tlsv1-2 (');
+      const note = failuresOf(AdminHttpsTlsVersions, global('    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n'));
+      expect(note[0]?.message).toContain('only TLS 1.2 and 1.3');
+      expect(note[0]?.message).toContain('strong-crypto enabled (FortiOS default)');
+    });
+
+    test('is judged under config global (VDOM layout); a fragment gets no result', () => {
+      const lines = '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n';
+      const results = resultsOf(AdminHttpsTlsVersions, vdom(global(lines)));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.level).toBe('warning');
+      expect(resultsOf(AdminHttpsTlsVersions, fragment)).toEqual([]);
+    });
+  });
+
+  describe('FGT-ADMIN-003: default administrator name', () => {
+    const admins = (...names: string[]) =>
+      `config system admin\n${names.map((name) => `    edit ${name}\n        set accprofile "super_admin"\n    next\n`).join('')}end\n`;
+
+    test('reports the admin entry at its edit line', () => {
+      const config = admins('"netops"', '"admin"');
+      const failures = failuresOf(DefaultAdminNameUnused, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.level).toBe('warning');
+      expect(failures[0]?.nodeId).toBe('edit "admin"');
+      expect(failures[0]?.loc?.startLine).toBe(4);
+      expect(failures[0]?.message).not.toContain('ignoring case');
+    });
+
+    test.each([
+      ['unquoted admin', 'admin', true],
+      ["single-quoted 'admin'", "'admin'", true],
+      ['"Admin"', '"Admin"', true],
+      ['"ADMIN"', '"ADMIN"', true],
+      ['"admin2"', '"admin2"', false],
+      ['"netadmin"', '"netadmin"', false],
+      ['"admin " with a trailing space', '"admin "', false],
+    ])('%s', (_label, name, reported) => {
+      expect(failuresOf(DefaultAdminNameUnused, admins(name))).toHaveLength(reported ? 1 : 0);
+    });
+
+    test('a name that differs only in case says it was compared ignoring case', () => {
+      expect(failuresOf(DefaultAdminNameUnused, admins('"Admin"'))[0]?.message).toContain('ignoring case');
+    });
+
+    test('one finding per matching entry', () => {
+      const failures = failuresOf(DefaultAdminNameUnused, admins('"admin"', '"ops"', '"ADMIN"'));
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit "admin"', 'edit "ADMIN"']);
+    });
+
+    test('passes without a default-named account, and on an empty block', () => {
+      for (const config of [admins('"netops"', '"audit"'), 'config system admin\nend\n']) {
+        const results = resultsOf(DefaultAdminNameUnused, config);
+        expect(results).toHaveLength(1);
+        expect(results[0]?.passed).toBe(true);
+      }
+    });
+
+    test('gives no result when config system admin is absent', () => {
+      expect(resultsOf(DefaultAdminNameUnused, global('    set hostname "fw"\n'))).toEqual([]);
+    });
+
+    test('finds config system admin under config global (VDOM layout)', () => {
+      const failures = failuresOf(DefaultAdminNameUnused, vdom(admins('"admin"')));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.nodeId).toBe('edit "admin"');
+    });
+  });
+});
+
+describe('FGT-SYS-009: NTP server authentication', () => {
+  const ntp = (settings: string, servers: string) => `config system ntp
+    set ntpsync enable
+${settings}    config ntpserver
+${servers}    end
+end
+`;
+  const server = (id: number, address: string, extra = '') => `        edit ${id}
+            set server "${address}"${extra}
+        next
+`;
+  const keyed = '\n            set authentication enable\n            set key ENC placeholder-not-a-key\n            set key-id 1';
+
+  test('judges nothing while synchronization is off (the default) or the block is absent', () => {
+    const off = `config system ntp\n    set type custom\n${'    config ntpserver\n'}${server(1, '192.0.2.123')}    end\nend\n`;
+    expect(runRule(NtpServerAuthentication, off)).toMatchObject([{ passed: true, nodeId: 'config system ntp' }]);
+    expect(runRule(NtpServerAuthentication, `config system global\n    set hostname "fw"\nend\n`)).toEqual([]);
+  });
+
+  test('passes FortiGuard NTP (the default type) without judging servers', () => {
+    const results = runRule(NtpServerAuthentication, ntp('', server(1, '192.0.2.123')));
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ passed: true, nodeId: 'config system ntp' });
+    expect(results[0]?.message).toContain('FortiGuard');
+  });
+
+  test('reports each custom server without authentication at its entry', () => {
+    const config = ntp('    set type custom\n', `${server(1, '192.0.2.123')}${server(2, '198.51.100.7', keyed)}${server(3, '203.0.113.9', '\n            set authentication disable')}`);
+    const failures = failuresOf(NtpServerAuthentication, config);
+    expect(failures).toHaveLength(2);
+    expect(failures.map((f) => [f.nodeId, f.level, f.loc?.startLine])).toEqual([
+      ['edit 1', 'warning', 4],
+      ['edit 3', 'warning', 13],
+    ]);
+    expect(failures[0]?.message).toContain('the FortiOS default is disable');
+    expect(failures[1]?.message).not.toContain('default');
+    expect(failures.every((f) => !f.message.includes('placeholder-not-a-key'))).toBe(true);
+  });
+
+  test('passes custom servers that authenticate with a key', () => {
+    const results = runRule(NtpServerAuthentication, ntp('    set type custom\n', `${server(1, '192.0.2.123', keyed)}${server(2, 'ntp.example.test', keyed)}`));
+    expect(results).toMatchObject([{ passed: true, nodeId: 'config system ntp' }]);
+  });
+
+  test('reports authentication enabled without a key', () => {
+    const failures = failuresOf(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key-id 1')));
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toContain('no key');
+  });
+
+  test.each([
+    ['set authentication enable\n            unset authentication\n            set key ENC placeholder', 'not authenticated'],
+    ['set authentication enable\n            set key ENC placeholder\n            unset key', 'no key'],
+    ['set authentication disable\n            set authentication enable\n            set key ENC placeholder', undefined],
+  ])('applies the last direct setting of %s', (lines, message) => {
+    const failures = failuresOf(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', `\n            ${lines}`)));
+    if (message === undefined) expect(failures).toEqual([]);
+    else expect(failures[0]?.message).toContain(message);
+  });
+
+  test('reads values case-insensitively and quoted', () => {
+    const config = ntp('    set type CUSTOM\n', server(1, '192.0.2.123', '\n            set authentication "ENABLE"\n            set key ENC placeholder'));
+    expect(failuresOf(NtpServerAuthentication, config)).toEqual([]);
+    const disabled = ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication DISABLE'));
+    expect(failuresOf(NtpServerAuthentication, disabled)).toHaveLength(1);
+  });
+
+  test('skips entries without a server and passes when no custom server is left', () => {
+    const results = runRule(NtpServerAuthentication, ntp('    set type custom\n', '        edit 1\n        next\n'));
+    expect(results).toMatchObject([{ passed: true }]);
+    expect(results[0]?.message).toContain('No custom NTP server');
+  });
+
+  test('finds config system ntp under config global (VDOM layout)', () => {
+    const config = `config global\n${ntp('    set type custom\n', server(1, '192.0.2.123'))}end\nconfig vdom\nedit root\nnext\nend\n`;
+    const failures = failuresOf(NtpServerAuthentication, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.nodeId).toBe('edit 1');
+  });
+});
+
+describe('FGT-ROUTE-001: OSPF authentication', () => {
+  const interfaces = `config system interface
+    edit "port1"
+        set vdom "root"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port2"
+        set vdom "root"
+        set ip 10.11.102.1/24
+    next
+    edit "port3"
+        set vdom "root"
+        set ip 192.168.102.1 255.255.255.0
+    next
+end
+`;
+  const ospf = (area: string, ospfInterfaces: string, extra = '') => `config router ospf
+    set router-id 10.11.101.1${extra}
+    config area
+        edit 0.0.0.0${area}
+        next
+    end
+    config ospf-interface
+${ospfInterfaces}    end
+    config network
+        edit 1
+            set prefix 10.11.0.0 255.255.0.0
+        next
+        edit 2
+            set prefix 192.168.102.0 255.255.255.0
+        next
+    end
+end
+`;
+  const entry = (name: string, iface: string, extra = '') => `        edit "${name}"
+            set interface "${iface}"${extra}
+        next
+`;
+  const digest = '\n            set authentication message-digest\n            set keychain "ospf-keys"';
+  const allDigest = `${entry('p1', 'port1', digest)}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`;
+  const md5Keys = '\n            config md5-keys\n                edit 1\n                    set key-string ENC key-placeholder\n                next\n            end';
+  const allKeyed = `${entry('p1', 'port1', md5Keys)}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', md5Keys)}`;
+
+  test.each([
+    ['only a router id', 'config router ospf\n    set router-id 10.11.101.1\nend\n'],
+    ['areas and interfaces but no network', 'config router ospf\n    config area\n        edit 0.0.0.0\n        next\n    end\n    config ospf-interface\n        edit "p1"\n            set interface "port1"\n        next\n    end\nend\n'],
+    ['an empty network block', 'config router ospf\n    config network\n    end\nend\n'],
+  ])('does not judge OSPF that is not in use: %s', (_name, config) => {
+    const results = runRule(OspfAuthentication, `${interfaces}${config}`);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ passed: true, nodeId: 'config router ospf' });
+    expect(results[0]?.message).toContain('not in use');
+  });
+
+  test('ignores config router ospf6', () => {
+    expect(runRule(OspfAuthentication, 'config router ospf6\n    set router-id 10.11.101.1\nend\n')).toEqual([]);
+  });
+
+  test('defaults: no area or interface setting means no authentication on every OSPF interface', () => {
+    const failures = failuresOf(OspfAuthentication, `${interfaces}${ospf('', entry('p1', 'port1'))}`);
+    expect(failures.map((f) => [f.nodeId, f.level])).toEqual([
+      ['edit "p1"', 'warning'],
+      ['edit 1', 'warning'],
+      ['edit 2', 'warning'],
+    ]);
+    expect(failures[0]?.message).toContain('area 0.0.0.0 (no authentication)');
+    expect(failures[1]?.message).toContain('port2');
+    expect(failures[2]?.message).toContain('port3');
+  });
+
+  test('passes when the area uses message-digest (7.0.1 and later) or md5 (earlier releases) and every interface has a key', () => {
+    for (const type of ['message-digest', 'md5', 'MESSAGE-DIGEST']) {
+      const results = runRule(OspfAuthentication, `${interfaces}${ospf(`\n            set authentication ${type}`, allKeyed)}`);
+      expect(results).toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
+      expect(results[0]?.message).toContain('and has a key of its own');
+    }
+  });
+
+  test('passes when every OSPF interface sets message-digest itself, whatever the area', () => {
+    expect(failuresOf(OspfAuthentication, `${interfaces}${ospf('', allDigest)}`)).toEqual([]);
+  });
+
+  test('reports plain-text authentication on an interface entry, over a digest area', () => {
+    const config = `${interfaces}${ospf('\n            set authentication message-digest', `${entry('p1', 'port1', '\n            set authentication text\n            set authentication-key ENC placeholder')}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', md5Keys)}`)}`;
+    const failures = failuresOf(OspfAuthentication, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.nodeId).toBe('edit "p1"');
+    expect(failures[0]?.message).toContain('plain-text');
+    expect(failures[0]?.message).not.toContain('placeholder');
+  });
+
+  test('reports a plain-text area for interfaces that do not set their own', () => {
+    const failures = failuresOf(OspfAuthentication, `${interfaces}${ospf('\n            set authentication text', `${entry('p1', 'port1')}${entry('p2', 'port2', digest)}`)}`);
+    expect(failures.map((f) => f.nodeId)).toEqual(['edit "p1"', 'edit 2']);
+    expect(failures[0]?.message).toContain('area 0.0.0.0 (plain-text authentication)');
+  });
+
+  test('an unset interface authentication falls back to the area', () => {
+    const unset = entry('p1', 'port1', '\n            set authentication message-digest\n            unset authentication');
+    const failures = failuresOf(OspfAuthentication, `${interfaces}${ospf('', `${unset}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`)}`);
+    expect(failures.map((f) => f.nodeId)).toEqual(['edit "p1"']);
+  });
+
+  test('passive interfaces are not judged', () => {
+    const config = `${interfaces}${ospf('', `${entry('p1', 'port1', digest)}${entry('p2', 'port2', digest)}`, '\n    set passive-interface "port3"')}`;
+    expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+  });
+
+  test('an interface outside every OSPF network is not judged', () => {
+    const outside = interfaces.replace('end\n', '    edit "port9"\n        set vdom "root"\n        set ip 172.16.9.1 255.255.255.0\n    next\nend\n');
+    const config = `${outside}${ospf('', `${allDigest}${entry('p9', 'port9')}`)}`;
+    expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+  });
+
+  test('area ids compare as numbers and the entry address is read from set ip', () => {
+    const config = `${interfaces}${ospf('', allDigest)}`
+      .replace('edit 0.0.0.0', 'edit 0.0.0.0\n        next\n        edit 1\n            set authentication message-digest')
+      .replace('set prefix 192.168.102.0 255.255.255.0', 'set prefix 192.168.102.0 255.255.255.0\n            set area 0.0.0.1')
+      .replace(entry('p3', 'port3', digest), entry('p3', 'port3', '\n            set ip 192.168.102.1\n            set keychain "ospf-keys"'));
+    expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+  });
+
+  test('a fragment without config system interface is judged from the OSPF block alone', () => {
+    expect(failuresOf(OspfAuthentication, ospf('', '')).map((f) => f.nodeId)).toEqual(['edit 1', 'edit 2']);
+    expect(failuresOf(OspfAuthentication, ospf('', entry('p1', 'port1', digest)))).toEqual([]);
+    const unknown = failuresOf(OspfAuthentication, ospf('', entry('p1', 'port1')));
+    expect(unknown.map((f) => f.nodeId)).toEqual(['edit "p1"']);
+    expect(unknown[0]?.message).toContain('its area is not known');
+  });
+
+  test('VDOM layout: only interfaces of the OSPF VDOM are judged', () => {
+    const config = `config global
+config system interface
+    edit "port1"
+        set vdom "root"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port5"
+        set vdom "vd2"
+        set ip 10.11.101.5 255.255.255.0
+    next
+end
+end
+config vdom
+edit root
+${ospf('', '')}next
+end
+`;
+    const failures = failuresOf(OspfAuthentication, config);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.nodeId).toBe('edit 1');
+    expect(failures[0]?.message).toContain('port1');
+    expect(failures[0]?.message).not.toContain('port5');
+  });
+
+  test('secondary addresses place an interface in a network', () => {
+    const secondary = `config system interface
+    edit "port4"
+        set ip 172.16.4.1 255.255.255.0
+        config secondaryip
+            edit 1
+                set ip 10.11.104.1 255.255.255.0
+            next
+        end
+    next
+end
+`;
+    const failures = failuresOf(OspfAuthentication, `${secondary}${ospf('', '')}`);
+    expect(failures.map((f) => f.nodeId)).toEqual(['edit 1']);
+    expect(failures[0]?.message).toContain('port4');
+  });
+
+  describe('a network that covers every interface (mask 0.0.0.0, or no prefix)', () => {
+    const anyNetwork = (prefixLine: string, area = '', ospfInterfaces = '', extra = '') => `config router ospf
+    set router-id 10.11.101.1${extra}
+    config area
+        edit 0.0.0.0${area}
+        next
+    end
+    config ospf-interface
+${ospfInterfaces}    end
+    config network
+        edit 1${prefixLine}
+        next
+    end
+end
+`;
+    const withLoopback = interfaces.replace('end\n', '    edit "lo0"\n        set vdom "root"\n        set ip 10.255.0.1 255.255.255.255\n        set type loopback\n    next\n    edit "port7"\n        set vdom "root"\n        set mode dhcp\n    next\nend\n');
+
+    test.each([
+      ['set prefix 0.0.0.0 0.0.0.0', '\n            set prefix 0.0.0.0 0.0.0.0'],
+      ['set prefix 0.0.0.0/0', '\n            set prefix 0.0.0.0/0'],
+      ['set prefix 0.0.0.0/0.0.0.0', '\n            set prefix 0.0.0.0/0.0.0.0'],
+      ['set prefix "0.0.0.0" "0.0.0.0"', '\n            set prefix "0.0.0.0" "0.0.0.0"'],
+      ['no prefix line', ''],
+      ['a prefix that is unset', '\n            set prefix 10.11.0.0 255.255.0.0\n            unset prefix'],
+    ])('%s covers every addressed interface, loopbacks included', (_name, prefixLine) => {
+      const failures = failuresOf(OspfAuthentication, `${withLoopback}${anyNetwork(prefixLine)}`);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatchObject({ nodeId: 'edit 1', level: 'warning' });
+      expect(failures[0]?.message).toContain('OSPF network 0.0.0.0/0 (entry 1, all interfaces');
+      expect(failures[0]?.message).toContain('interface(s) port1, port2, port3, lo0,');
+      expect(failures[0]?.message).not.toContain('port7');
+      if (prefixLine === '' || prefixLine.includes('unset')) expect(failures[0]?.message).toContain('prefix not set, FortiOS default 0.0.0.0 0.0.0.0');
+    });
+
+    test('passes when the area uses message-digest, or every interface sets it, with keys', () => {
+      expect(runRule(OspfAuthentication, `${interfaces}${anyNetwork('', '\n            set authentication message-digest', allKeyed)}`))
+        .toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
+      expect(failuresOf(OspfAuthentication, `${interfaces}${anyNetwork('\n            set prefix 0.0.0.0 0.0.0.0', '', allDigest)}`)).toEqual([]);
+    });
+
+    test('an interface entry without its own type takes the area of the all-interfaces network', () => {
+      const failures = failuresOf(OspfAuthentication, `${interfaces}${anyNetwork('\n            set prefix 0.0.0.0/0', '\n            set authentication text', `${entry('p1', 'port1')}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`)}`);
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit "p1"']);
+      expect(failures[0]?.message).toContain('area 0.0.0.0 (plain-text authentication)');
+    });
+
+    test('passive interfaces are skipped', () => {
+      const config = `${interfaces}${anyNetwork('', '', `${entry('p1', 'port1', digest)}`, '\n    set passive-interface "port2" "port3"')}`;
+      expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+    });
+
+    test('VDOM layout: only interfaces of the OSPF VDOM are covered', () => {
+      const config = `config global
+config system interface
+    edit "port1"
+        set vdom "root"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port5"
+        set vdom "vd2"
+        set ip 172.16.5.1 255.255.255.0
+    next
+end
+end
+config vdom
+edit root
+${anyNetwork('\n            set prefix 0.0.0.0 0.0.0.0')}next
+end
+`;
+      const failures = failuresOf(OspfAuthentication, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('port1');
+      expect(failures[0]?.message).not.toContain('port5');
+    });
+
+    test('a secondary address alone places an interface in the network', () => {
+      const secondary = `config system interface
+    edit "port4"
+        config secondaryip
+            edit 1
+                set ip 10.11.104.1 255.255.255.0
+            next
+        end
+    next
+end
+`;
+      const failures = failuresOf(OspfAuthentication, `${secondary}${anyNetwork('')}`);
+      expect(failures[0]?.message).toContain('port4');
+    });
+
+    test('a digest area over every interface reports interfaces without an entry, and so without a key', () => {
+      const failures = failuresOf(OspfAuthentication, `${interfaces}${anyNetwork('\n            set prefix 0.0.0.0/0', '\n            set authentication message-digest', entry('p1', 'port1', md5Keys))}`);
+      expect(failures).toMatchObject([{ nodeId: 'edit 1', level: 'warning' }]);
+      expect(failures[0]?.message).toContain('which uses message-digest authentication, covers interface(s) port2, port3, which have no "config ospf-interface" entry');
+      expect(failures[0]?.message).toContain('key ID 0');
+    });
+
+    test('nothing to judge (a wildcard network whose only interface has no address) says so', () => {
+      const dhcp = 'config system interface\n    edit "wan1"\n        set mode dhcp\n    next\nend\n';
+      const results = runRule(OspfAuthentication, `${dhcp}${anyNetwork('', '\n            set authentication message-digest')}`);
+      expect(results).toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
+      expect(results[0]?.message).toContain('No OSPF interface was found to judge');
+      expect(results[0]?.message).not.toContain('Every OSPF interface');
+    });
+  });
+
+  describe('message-digest needs a key on the interface', () => {
+    const digestArea = '\n            set authentication message-digest';
+    const own = (keys: string) => `\n            set authentication message-digest${keys}`;
+
+    test.each([
+      ['a config md5-keys entry with a key-string', md5Keys],
+      ['a keychain (7.6.0 reference)', '\n            set keychain "ospf-keys"'],
+      ['an md5-keychain (6.2.3 and 6.4.16 references)', '\n            set md5-keychain "ospf-keys"'],
+      ['a 6.0-style md5-key line', '\n            set md5-key 6 ENC key-placeholder'],
+      ['an md5-keys line', '\n            set md5-keys 1 ENC key-placeholder'],
+    ])('passes an interface with its own digest type and %s', (_case, keys) => {
+      const config = `${interfaces}${ospf('', `${entry('p1', 'port1', own(keys))}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`)}`;
+      expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+    });
+
+    test.each([
+      ['no key at all', ''],
+      ['an md5-keys entry without a key-string', '\n            config md5-keys\n                edit 1\n                next\n            end'],
+      ['an empty keychain', '\n            set keychain ""'],
+      ['a keychain that is unset', '\n            set keychain "ospf-keys"\n            unset keychain'],
+    ])('warns for an interface with its own digest type and %s', (_case, keys) => {
+      const config = `${interfaces}${ospf('', `${entry('p1', 'port1', own(keys))}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`)}`;
+      const failures = failuresOf(OspfAuthentication, config);
+      expect(failures).toMatchObject([{ nodeId: 'edit "p1"', level: 'warning' }]);
+      expect(failures[0]?.message).toContain('uses message-digest authentication but has no "config md5-keys" entry with a key-string');
+      expect(failures[0]?.message).toContain('key ID 0');
+      expect(failures[0]?.message).not.toContain('key-placeholder');
+    });
+
+    test('an interface inheriting a digest area needs a key; with one it passes', () => {
+      const noKey = failuresOf(OspfAuthentication, `${interfaces}${ospf(digestArea, `${entry('p1', 'port1')}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', md5Keys)}`)}`);
+      expect(noKey).toMatchObject([{ nodeId: 'edit "p1"', level: 'warning' }]);
+      expect(noKey[0]?.message).toContain('takes message-digest authentication from area 0.0.0.0 but has no');
+      expect(failuresOf(OspfAuthentication, `${interfaces}${ospf(digestArea, allKeyed)}`)).toEqual([]);
+    });
+
+    test("Fortinet's tip: a digest area, port2 with key 10 and port3 with an empty entry reports port3 only", () => {
+      const tip = `config system interface
+    edit "port2"
+        set ip 10.171.0.1 255.255.240.0
+    next
+    edit "port3"
+        set ip 10.121.0.1 255.255.240.0
+    next
+end
+config router ospf
+    set router-id 10.171.0.1
+    config area
+        edit 0.0.0.0
+            set authentication message-digest
+        next
+    end
+    config ospf-interface
+        edit "port2"
+            set interface "port2"
+            config md5-keys
+                edit 10
+                    set key-string ENC key-placeholder
+                next
+            end
+        next
+        edit "port3"
+            set interface "port3"
+        next
+    end
+    config network
+        edit 1
+            set prefix 10.171.0.0 255.255.240.0
+        next
+        edit 2
+            set prefix 10.121.0.0 255.255.240.0
+        next
+    end
+end
+`;
+      const failures = failuresOf(OspfAuthentication, tip);
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit "port3"']);
+    });
+
+    test('a digest area reports covered interfaces that have no entry', () => {
+      const failures = failuresOf(OspfAuthentication, `${interfaces}${ospf(digestArea, entry('p1', 'port1', md5Keys))}`);
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit 1', 'edit 2']);
+      expect(failures[0]?.message).toContain('port2');
+      expect(failures[1]?.message).toContain('port3');
+      expect(failures[0]?.message).toContain('which have no "config ospf-interface" entry and so no "config md5-keys" entry');
+    });
+
+    test('passive interfaces without a key are skipped', () => {
+      const config = `${interfaces}${ospf(digestArea, entry('p1', 'port1', own('')), '\n    set passive-interface "port1" "port2" "port3"')}`;
+      expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+    });
+
+    test('a fragment with a digest area and no interface entry is reported at the network', () => {
+      const failures = failuresOf(OspfAuthentication, ospf(digestArea, ''));
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit 1', 'edit 2']);
+      expect(failures[0]?.message).toContain('no "config ospf-interface" entry sets a key');
+    });
+
+    test('an entry whose address is unknown needs a key when an area uses digest', () => {
+      const failures = failuresOf(OspfAuthentication, ospf(digestArea, entry('p9', 'port9')));
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit "p9"']);
+      expect(failures[0]?.message).toContain('its area is not known');
+      expect(failuresOf(OspfAuthentication, ospf(digestArea, entry('p9', 'port9', md5Keys)))).toEqual([]);
+    });
+
+    test('VDOM layout: only interfaces of the OSPF VDOM are named', () => {
+      const config = `config global
+config system interface
+    edit "port1"
+        set vdom "root"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port5"
+        set vdom "vd2"
+        set ip 10.11.101.5 255.255.255.0
+    next
+end
+end
+config vdom
+edit root
+${ospf(digestArea, '')}next
+end
+`;
+      const failures = failuresOf(OspfAuthentication, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('port1');
+      expect(failures[0]?.message).not.toContain('port5');
+    });
   });
 });

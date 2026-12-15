@@ -381,7 +381,7 @@ describe('related controls in site data (buildFrameworks)', () => {
         expect(nist?.version).toBe('2.0');
         expect(nist?.benchmarks).toBeUndefined();
         const pci = site.find((f) => f.slug === 'pci-dss');
-        expect({ version: pci?.version, ruleCount: pci?.ruleCount, controls: pci?.controls.length }).toEqual({ version: 'v4.0.1', ruleCount: 30, controls: 8 });
+        expect({ version: pci?.version, ruleCount: pci?.ruleCount, controls: pci?.controls.length }).toEqual({ version: 'v4.0.1', ruleCount: 36, controls: 9 });
         expect(pci?.benchmarks).toBeUndefined();
     });
 

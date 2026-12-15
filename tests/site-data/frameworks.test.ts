@@ -134,6 +134,17 @@ describe('mapping files in the repository', () => {
         expect(frameworks.map((f) => f.slug)).toEqual(ALL_SLUGS);
     });
 
+    it('list each control\'s rules in built-in rule order, the order the extension writes disabled rules in', () => {
+        const position = new Map(allRules.map((r, i) => [r.id, i]));
+        for (const f of frameworks) {
+            for (const c of f.controls) {
+                const ids = c.rules.map((m) => m.id);
+                const ordered = [...ids].sort((a, b) => (position.get(a) ?? 0) - (position.get(b) ?? 0));
+                expect({ control: `${f.slug} ${c.benchmark ?? ''} ${c.id}`, ids }).toEqual({ control: `${f.slug} ${c.benchmark ?? ''} ${c.id}`, ids: ordered });
+            }
+        }
+    });
+
     it('hold the name, display version and source the pages print', () => {
         const [n, p, cis] = frameworks;
         expect(n).toMatchObject({ name: 'NIST Cybersecurity Framework', version: '2.0', source: { title: 'NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0', url: NIST_URL } });
@@ -160,25 +171,29 @@ describe('mapping files in the repository', () => {
         }
     });
 
-    it('PCI DSS v4.0.1: 30 related rules, each under one of 8 requirements', () => {
+    it('PCI DSS v4.0.1: 36 related rules, each under one of 9 requirements', () => {
         const pci = frameworks.find((f) => f.slug === 'pci-dss');
         const pairs = pci?.controls.flatMap((c) => c.rules.map((m) => `${m.id} / ${c.id}`)) ?? [];
-        expect(pci?.controls.map((c) => c.id)).toEqual(['2.2.2', '2.2.4', '2.2.7', '8.2.8', '8.3.2', '10.2.1.2', '10.3.3', '10.6.1']);
-        expect(pairs).toHaveLength(30);
-        expect(new Set(pci?.controls.flatMap((c) => c.rules.map((m) => m.id)))).toHaveProperty('size', 30);
+        expect(pci?.controls.map((c) => c.id)).toEqual(['2.2.2', '2.2.4', '2.2.7', '8.2.8', '8.3.2', '8.3.6', '10.2.1.2', '10.3.3', '10.6.1']);
+        expect(pairs).toHaveLength(36);
+        expect(new Set(pci?.controls.flatMap((c) => c.rules.map((m) => m.id)))).toHaveProperty('size', 36);
+        // FortiGate hardening (2026-12-15): left out until the rule reads what decides them.
+        expect(pairs).toContain('FGT-MGMT-004 / 8.3.6');
+        expect(pairs).toContain('FGT-AUTH-001 / 8.3.2');
+        expect(pairs).not.toContain('FGT-POL-005 / 1.2.5');
         // Left out: Telnet passes behind the Junos `protect:` prefix.
         expect(pairs).not.toContain('JSON-JUNOS-002 / 2.2.7');
-        expect(pci?.controls.find((c) => c.id === '2.2.7')?.rules).toHaveLength(10);
+        expect(pci?.controls.find((c) => c.id === '2.2.7')?.rules).toHaveLength(13);
         // The FortiGate maintainer-account note states the release that removed the account.
         const fgt = pci?.controls.find((c) => c.id === '2.2.2')?.rules.find((m) => m.id === 'FGT-HARD-004');
         expect(fgt?.note).toContain('FortiOS 7.2.4 removed the account');
     });
 
-    it('CIS Benchmarks: 34 mappings to 20 rules across eight benchmarks', () => {
+    it('CIS Benchmarks: 54 mappings to 31 rules across eight benchmarks', () => {
         const cis = frameworks.find((f) => f.slug === 'cis');
         const rules = cis?.controls.flatMap((c) => c.rules.map((m) => m.id)) ?? [];
-        expect(rules).toHaveLength(34);
-        expect(new Set(rules).size).toBe(20);
+        expect(rules).toHaveLength(54);
+        expect(new Set(rules).size).toBe(31);
         expect(cis?.benchmarks).toHaveLength(8);
         expect(new Set(cis?.benchmarks?.flatMap((b) => b.vendors))).toEqual(
             new Set(['cisco-ios', 'cisco-nxos', 'paloalto-panos', 'fortinet-fortigate', 'arista-eos', 'juniper-junos']),
@@ -482,6 +497,9 @@ describe('frameworkRefsByRule', () => {
         // Mappings arrive with their checks (decision 0022 §6): NIST CSF 2.0 first.
         const nist = [...frameworkRefsByRule(loadFrameworks(FRAMEWORKS_DIR, RULE_IDS)).values()].flat().filter((r) => r.framework === 'nist-csf');
         expect(nist.length).toBeGreaterThan(0);
+        // Left out (2026-12-15): on most IOS platforms no log destination keeps records by default.
+        const bgp005 = frameworkRefsByRule(loadFrameworks(FRAMEWORKS_DIR, RULE_IDS)).get('CISCO-BGP-005') ?? [];
+        expect(bgp005.some((r) => r.framework === 'nist-csf' && r.controlId === 'PR.PS-04')).toBe(false);
         for (const ref of nist) {
             expect(CSF2_IDS.has(ref.controlId)).toBe(true);
             expect(ref.checkedAgainst).toEqual({ title: 'NIST CSWP 29, The NIST Cybersecurity Framework (CSF) 2.0', url: NIST_URL });
@@ -490,7 +508,7 @@ describe('frameworkRefsByRule', () => {
 
     it('gives the mapped rules in the repository their checked PCI DSS v4.0.1 refs', () => {
         const pci = [...frameworkRefsByRule(loadFrameworks(FRAMEWORKS_DIR, RULE_IDS)).values()].flat().filter((r) => r.framework === 'pci-dss');
-        expect(pci).toHaveLength(30);
+        expect(pci).toHaveLength(36);
         for (const ref of pci) {
             expect(ref).toMatchObject({ frameworkName: 'PCI DSS', version: 'v4.0.1' });
             expect(ref.checkedAgainst).toEqual({ title: 'PCI DSS v4.0.1 (June 2024), PCI SSC Document Library', url: PCI_URL });
