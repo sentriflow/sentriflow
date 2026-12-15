@@ -2210,6 +2210,30 @@ end
         expect(failures[0]?.message).toContain(`${block} has status enable but no server (server has no default)`);
       });
 
+      test.each([
+        ['config log syslogd setting', '0.0.0.0', '0.0.0.0'],
+        ['config log fortianalyzer setting', '"0.0.0.0"', '0.0.0.0'],
+        ['config log syslogd2 override-setting', '"::"', '::'],
+        ['config log webtrends setting', '::', '::'],
+        ['config log fortianalyzer2 override-setting', '0:0:0:0:0:0:0:0', '0:0:0:0:0:0:0:0'],
+      ])('%s with server %s (the unspecified address) keeps nothing, and the warning names it (it counted before)', (block, written, server) => {
+        const failures = failuresOf(EventLoggingEnabled, `${allOff}${block}\n    set status enable\n    set server ${written}\nend\n`);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
+        expect(failures[0]?.message).toContain(`${block} has status enable but server ${server}, the unspecified address, which names no host`);
+      });
+
+      test.each(['10.0.0.0', '::1', '0.0.0.10'])('a server of %s counts', (server) => {
+        const config = `${allOff}config log syslogd setting\n    set status enable\n    set server "${server}"\nend\n`;
+        expect(failuresOf(EventLoggingEnabled, config)).toEqual([]);
+      });
+
+      test('destinations with no server and with the unspecified address are named with their reasons', () => {
+        const config = `${allOff}config log syslogd setting\n    set status enable\nend\nconfig log syslogd2 setting\n    set status enable\n    set server 0.0.0.0\nend\n`;
+        const failures = failuresOf(EventLoggingEnabled, config);
+        expect(failures).toMatchObject([{ level: 'warning' }]);
+        expect(failures[0]?.message).toContain('config log syslogd setting has status enable but no server (server has no default); config log syslogd2 setting has status enable but server 0.0.0.0, the unspecified address, which names no host');
+      });
+
       test('an enabled destination without a server does not hide one with a server; two without are both named', () => {
         const withServer = 'config log syslogd2 setting\n    set status enable\n    set server "192.0.2.50"\nend\n';
         const without = 'config log syslogd setting\n    set status enable\nend\nconfig log fortianalyzer setting\n    set status enable\nend\n';

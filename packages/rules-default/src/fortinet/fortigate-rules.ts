@@ -2011,8 +2011,9 @@ const eventFilterCheck = judgedByDefaults(['config log eventfilter'], (node: Con
  * destination defaults to disable. The null device is not a log device: its
  * statistics are not saved. FortiAnalyzer, syslog and WebTrends send to their
  * `server`, which has no default (7.6.0 references), so they
- * need one; FortiAnalyzer Cloud and FortiCloud (`fortiguard`) have no server
- * setting.
+ * need one; the unspecified address (0.0.0.0, RFC 1122 3.2.1.3; ::, RFC 4291
+ * 2.5.2) names no host, so it is none. FortiAnalyzer Cloud and FortiCloud
+ * (`fortiguard`) have no server setting.
  */
 type LogDeviceKind = 'memory' | 'disk' | 'remote';
 
@@ -2032,9 +2033,14 @@ interface LogDevice {
   vdom: string | undefined;
   /** The last direct `set status` value; undefined when unset (the default applies). */
   status: string | undefined;
-  /** A destination that needs a `server` and has none (the last direct set or unset; empty or quotes only is none). */
+  /** A destination that needs a `server` and has none (the last direct set or unset; empty, quotes only or UNSPECIFIED_ADDRESS is none). */
   serverless: boolean;
+  /** The `server` value without quotes; undefined when unset or empty. */
+  server: string | undefined;
 }
+
+/** The unspecified address, IPv4 0.0.0.0 or IPv6 :: (or 0:0:0:0:0:0:0:0), which names no host. */
+const UNSPECIFIED_ADDRESS = /^(?:0{1,3}(?:\.0{1,3}){3}|(?=[0:]*::)[0:]+|0{1,4}(?::0{1,4}){7})$/;
 
 interface LogDeviceIndex {
   devices: LogDevice[];
@@ -2058,8 +2064,9 @@ const logDevicesFact = defineFact('fortinet-fortigate/log-devices', (doc): LogDe
     const block = LOG_DEVICE_BLOCKS.find(([pattern]) => pattern.test(id));
     if (block) {
       const [, kind, needsServer] = block;
-      const server = readScalarSetting(node, 'server')?.replace(/^["']|["']$/g, '').trim();
-      devices.push({ kind, node, vdom, status: readScalarSetting(node, 'status'), serverless: needsServer && !server });
+      const server = readScalarSetting(node, 'server')?.replace(/^["']|["']$/g, '').trim() || undefined;
+      const serverless = needsServer && (server === undefined || UNSPECIFIED_ADDRESS.test(server));
+      devices.push({ kind, node, vdom, status: readScalarSetting(node, 'status'), serverless, server });
       return;
     }
     for (const child of node.children) visit(child, vdom);
@@ -2076,12 +2083,20 @@ const LOCAL_LOG_DEVICES: ReadonlyArray<readonly [LogDeviceKind, string]> = [
 const NO_REMOTE_LOGGING =
   'no remote log destination (FortiAnalyzer, FortiAnalyzer Cloud, syslog, FortiCloud or WebTrends) has status enable (each defaults to disable)';
 
-/** NO_REMOTE_LOGGING, naming the enabled destinations that have no server to send to. */
+/** NO_REMOTE_LOGGING, naming the enabled destinations that have no server to send to and why. */
 const noRemoteLogging = (serverless: readonly LogDevice[]): string => {
-  const names = [...new Set(serverless.map((d) => normaliseId(d.node)))];
-  if (names.length === 0) return NO_REMOTE_LOGGING;
-  const one = names.length === 1;
-  return `${NO_REMOTE_LOGGING} with a server to send to: ${names.join(', ')} ${one ? 'has' : 'have'} status enable but no server (server has no default)`;
+  const reasons = new Map<string, string>();
+  for (const device of serverless) {
+    reasons.set(
+      normaliseId(device.node),
+      device.server === undefined ? 'no server (server has no default)' : `server ${device.server}, the unspecified address, which names no host`,
+    );
+  }
+  if (reasons.size === 0) return NO_REMOTE_LOGGING;
+  const byReason = new Map<string, string[]>();
+  for (const [name, reason] of reasons) byReason.set(reason, [...(byReason.get(reason) ?? []), name]);
+  const parts = [...byReason].map(([reason, names]) => `${names.join(', ')} ${names.length === 1 ? 'has' : 'have'} status enable but ${reason}`);
+  return `${NO_REMOTE_LOGGING} with a server to send to: ${parts.join('; ')}`;
 };
 
 /**
