@@ -13,3 +13,6 @@ sources:
   - title: "HPE AOS 8, aaa server-group"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/a/aaa-server-group.html
 topic: radius-server-host
+checked:
+  against: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/a/aaa-authentication-server-radius.html
+  date: 2026-12-11
