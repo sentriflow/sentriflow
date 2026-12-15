@@ -1,4 +1,4 @@
-title: "SNMP communities should not answer SNMPv1 or SNMPv2c"
+title: "SNMP communities should not use SNMPv1 or SNMPv2c"
 checks: |
   Checks each `edit` entry under `config system snmp community`, including blocks inside `config global`. For `status` and the four version switches `query-v1-status`, `query-v2c-status`, `trap-v1-status` and `trap-v2c-status`, the last direct `set` with one value or `unset` with no value wins.
 
