@@ -2124,16 +2124,37 @@ end
 
       test.each([
         ['config log disk setting', 'config log disk setting\n    set status enable\nend\n'],
-        ['config log syslogd setting', 'config log syslogd setting\n    set status enable\nend\n'],
-        ['config log syslogd3 override-setting', 'config log syslogd3 override-setting\n    set status enable\nend\n'],
-        ['config log fortianalyzer2 setting', 'config log fortianalyzer2 setting\n    set status enable\nend\n'],
+        ['config log syslogd setting', 'config log syslogd setting\n    set status enable\n    set server "192.0.2.50"\nend\n'],
+        ['config log syslogd3 override-setting', 'config log syslogd3 override-setting\n    set status enable\n    set server "syslog.example.com"\nend\n'],
+        ['config log fortianalyzer2 setting', 'config log fortianalyzer2 setting\n    set status enable\n    set server "192.0.2.51"\nend\n'],
         ['config log fortianalyzer-cloud setting', 'config log fortianalyzer-cloud setting\n    set status enable\nend\n'],
         ['config log fortiguard setting', 'config log fortiguard setting\n    set status enable\nend\n'],
-        ['config log webtrends setting', 'config log webtrends setting\n    set status enable\nend\n'],
-      ])('%s with status enable keeps records', (block, text) => {
+        ['config log webtrends setting', 'config log webtrends setting\n    set status enable\n    set server "192.0.2.52"\nend\n'],
+      ])('%s with status enable (and a server where it needs one) keeps records', (block, text) => {
         const results = runRule(EventLoggingEnabled, `${allOff}${text}`);
         expect(results.filter((r) => !r.passed)).toEqual([]);
         expect(results.find((r) => r.passed)?.message).toContain(`${block} has status enable`);
+      });
+
+      test.each([
+        ['config log syslogd setting', ''],
+        ['config log syslogd4 override-setting', '\n    set server ""'],
+        ['config log fortianalyzer setting', '\n    set server "192.0.2.51"\n    unset server'],
+        ['config log fortianalyzer3 override-setting', ''],
+        ['config log webtrends setting', ''],
+      ])('%s enabled with no server keeps nothing, and the warning names it (it counted before)', (block, server) => {
+        const failures = failuresOf(EventLoggingEnabled, `${allOff}${block}\n    set status enable${server}\nend\n`);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
+        expect(failures[0]?.message).toContain(`${block} has status enable but no server (server has no default)`);
+      });
+
+      test('an enabled destination without a server does not hide one with a server; two without are both named', () => {
+        const withServer = 'config log syslogd2 setting\n    set status enable\n    set server "192.0.2.50"\nend\n';
+        const without = 'config log syslogd setting\n    set status enable\nend\nconfig log fortianalyzer setting\n    set status enable\nend\n';
+        expect(failuresOf(EventLoggingEnabled, `${allOff}${without}${withServer}`)).toEqual([]);
+        const failures = failuresOf(EventLoggingEnabled, `${global}${without}`);
+        expect(failures).toMatchObject([{ level: 'info', absent: true }]);
+        expect(failures[0]?.message).toContain('config log syslogd setting, config log fortianalyzer setting have status enable but no server');
       });
 
       test('a remote destination with status disable keeps nothing', () => {
@@ -2171,6 +2192,7 @@ config vdom
 edit root
 config log syslogd override-setting
     set status enable
+    set server "192.0.2.50"
 end
 next
 edit dmz
@@ -2186,7 +2208,7 @@ end
       });
 
       test('a VDOM sees a device turned on in the global section', () => {
-        const config = `config global\n${global}${localOff}config log syslogd setting\n    set status enable\nend\nend\nconfig vdom\nedit root\nnext\nedit dmz\nnext\nend\n`;
+        const config = `config global\n${global}${localOff}config log syslogd setting\n    set status enable\n    set server "192.0.2.50"\nend\nend\nconfig vdom\nedit root\nnext\nedit dmz\nnext\nend\n`;
         expect(failuresOf(EventLoggingEnabled, config)).toEqual([]);
       });
     });
