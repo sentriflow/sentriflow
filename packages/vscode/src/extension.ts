@@ -2,7 +2,7 @@ declare const __VERSION__: string;
 
 import * as vscode from 'vscode';
 import { cmdSanitiseConfig, cmdSanitiseFolder } from './commands/sanitise';
-import { cmdGenerateAssessmentReport } from './commands/assessmentReport';
+import { clearRetainedScanReports, cmdGenerateAssessmentReport } from './commands/assessmentReport';
 import {
   IncrementalParser,
   SchemaAwareParser,
@@ -844,6 +844,7 @@ export async function saveDocumentVendorOverrides(): Promise<void> {
 // Deactivation
 // ============================================================================
 export async function deactivate(): Promise<void> {
+  clearRetainedScanReports();
   // Clear all pending timers
   for (const timer of debounceTimers.values()) {
     clearTimeout(timer);

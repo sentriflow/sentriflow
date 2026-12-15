@@ -18,6 +18,7 @@ const PANOS_XML = readFileSync(join(import.meta.dir, '../../core/test/fixtures/p
 const { bulkScanFeedback, findingsText, scanFeedback, NO_EDITOR_TEXT, SELECTION_DIAGNOSTIC_SOURCE } = await import('../src/services/scanFeedback');
 const { initState, disposeState, getState, isStateInitialized } = await import('../src/state/context');
 const scanning = await import('../src/commands/scanning');
+const { clearRetainedScanReports } = await import('../src/commands/assessmentReport');
 const { cmdSelectVendor } = await import('../src/commands/rules');
 const { runScan, scheduleScan } = await import('../src/services/scanner');
 const { forgetEditor } = await import('../src/services/recentEditor');
@@ -1425,6 +1426,67 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
       }
     } finally {
       getState().documentVendorOverrides.delete(recovery.uri.toString());
+      rmSync(output, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the most recent scans for repeated export without holding them in notifications', async () => {
+    const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const scans = Array.from({ length: 4 }, (_, index) => makeDoc(`retained-${index}.cfg`, EDGE_IOS));
+    explorer(Object.fromEntries(scans.map((doc) => [doc.uri.path, doc])));
+    const exports: (() => Promise<void>)[] = [];
+    notification.answer = (_text, actions) => actions.find((item) => item === 'View Coverage');
+    quickPick.answer = (items) => {
+      const item = items.find(({ label }) => label === 'Generate Report') as { run?: () => Promise<void> } | undefined;
+      if (item?.run) exports.push(item.run);
+      return undefined;
+    };
+    let saved = 0;
+    const destinations: string[] = [];
+    const exported = (): string | undefined => destinations.length ? readFileSync(destinations.at(-1) ?? '', 'utf8') : undefined;
+    try {
+      for (const doc of scans) {
+        await scanning.cmdScanBulk(doc.uri as never);
+        await settle();
+      }
+      expect(exports).toHaveLength(4);
+      let reads = 0;
+      Object.assign(fake.workspace, { openTextDocument: async () => { reads++; throw new Error('read again'); } });
+      Object.assign(fake.window, {
+        showSaveDialog: async () => {
+          destinations.push(join(output, `export-${++saved}.html`));
+          return uriOf(destinations.at(-1) ?? '');
+        },
+      });
+      notification.answer = () => undefined;
+      quickPick.answer = exportChoice;
+      messages.length = 0;
+
+      // The newest scan exports twice.
+      await exports[3]?.();
+      expect(exported()).toContain('retained-3.cfg');
+      await exports[3]?.();
+      expect(exported()).toContain('retained-3.cfg');
+      expect(saved).toBe(2);
+
+      // The oldest of four scans is gone and is never exported in place of another scan.
+      await exports[0]?.();
+      expect(saved).toBe(2);
+      expect(messages.at(-1)).toEqual({
+        kind: 'warning', text: 'SentriFlow: This scan is no longer available for export. Run the scan again.',
+      });
+      await exports[1]?.();
+      expect(exported()).toContain('retained-1.cfg');
+      expect(exported()).not.toContain('retained-0.cfg');
+
+      // Deactivation clears the retained scans.
+      clearRetainedScanReports();
+      await exports[3]?.();
+      expect(saved).toBe(3);
+      expect(messages.at(-1)?.text).toBe('SentriFlow: This scan is no longer available for export. Run the scan again.');
+      expect(reads).toBe(0);
+    } finally {
+      clearRetainedScanReports();
       rmSync(output, { recursive: true, force: true });
     }
   });

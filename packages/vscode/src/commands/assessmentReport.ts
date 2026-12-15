@@ -124,6 +124,40 @@ export async function saveAssessmentReport(input: ReportInput): Promise<void> {
   await exportReport(() => input, undefined, folder?.uri.fsPath);
 }
 
+// Explorer scans available for export, least recently used first. Notifications and
+// the Coverage view hold only a key, so dismissing them is not needed to free a scan.
+const RETAINED_SCANS = 3;
+const retainedScans = new Map<number, ReportInput>();
+let lastScanKey = 0;
+
+/** Keep a completed scan for export and return its key. Keys are never reused. */
+export function retainScanReport(input: ReportInput): number {
+  const key = ++lastScanKey;
+  retainedScans.set(key, input);
+  for (const oldest of retainedScans.keys()) {
+    if (retainedScans.size <= RETAINED_SCANS) break;
+    retainedScans.delete(oldest);
+  }
+  return key;
+}
+
+/** Forget every retained scan when the extension is deactivated. */
+export function clearRetainedScanReports(): void {
+  retainedScans.clear();
+}
+
+/** Export a retained scan. A scan that is no longer retained is never rescanned or replaced. */
+export async function saveRetainedAssessmentReport(key: number): Promise<void> {
+  const input = retainedScans.get(key);
+  if (!input) {
+    void vscode.window.showWarningMessage('SentriFlow: This scan is no longer available for export. Run the scan again.');
+    return;
+  }
+  retainedScans.delete(key);
+  retainedScans.set(key, input);
+  await saveAssessmentReport(input);
+}
+
 function scanDocumentForReport(document: vscode.TextDocument): ReportInput {
   const text = document.getText();
   if (text.length > MAX_FILE_SIZE) {

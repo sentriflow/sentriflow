@@ -16,7 +16,7 @@ import {
 import type { IRule, ParseWarning, RuleResult, ScanSuppressions, VendorSchema } from '@sentriflow/core';
 import { isFailedEvaluation } from '../../../reports/src/evaluation';
 import type { ReportInput } from '../../../reports/src/model';
-import { canSaveAssessmentReport, saveAssessmentReport } from './assessmentReport';
+import { canSaveAssessmentReport, retainScanReport, saveRetainedAssessmentReport } from './assessmentReport';
 import { addBulkFinding, BulkAssessment } from './bulkAssessment';
 import type { BulkFileEvidence } from './bulkAssessment';
 import { getState } from '../state/context';
@@ -756,7 +756,9 @@ export async function cmdScanBulk(
     if (entry.logLine) getState().outputChannel.appendLine(entry.logLine);
   }
   // Focus moves to the Problems view when requested. Coverage opens only on demand.
-  const generateReport = report ? () => saveAssessmentReport(report) : undefined;
+  // The notification and Coverage view keep only a key, not the scan's findings.
+  const reportKey = report ? retainScanReport(report) : undefined;
+  const generateReport = reportKey === undefined ? undefined : () => saveRetainedAssessmentReport(reportKey);
   await announceScanResult(feedback, false, undefined, {
     showCoverage: () => showScanCoverage(
       scope,
