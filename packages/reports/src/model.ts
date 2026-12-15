@@ -3,7 +3,7 @@ import { publicRuleTitles } from './public-rule-titles';
 
 export type Audience = 'internal' | 'executive' | 'anonymised';
 export type Level = 'error' | 'warning' | 'info';
-export type State = 'scanned' | 'partial' | 'unsupported' | 'undetected' | 'error' | 'missing';
+export type State = 'scanned' | 'partial' | 'unsupported' | 'undetected' | 'tooLarge' | 'noStatements' | 'error' | 'missing';
 export type Freshness = 'fresh' | 'stale' | 'unknown' | 'future';
 
 export interface InputFile {
@@ -104,6 +104,8 @@ export interface Summary {
     failed: number;
     unsupported?: number;
     undetected?: number;
+    tooLarge?: number;
+    noStatements?: number;
     unknownFreshness?: number;
     future?: number;
     discoveryWarnings?: number;
@@ -184,7 +186,7 @@ export function safeActionGuidance(ruleId: string, level: Level, absent: boolean
 
 const levelOrder: Record<Level, number> = { error: 0, warning: 1, info: 2 };
 const countByLevel = { error: 'errors', warning: 'warnings', info: 'info' } as const;
-const states: readonly State[] = ['scanned', 'partial', 'unsupported', 'undetected', 'error', 'missing'];
+const states: readonly State[] = ['scanned', 'partial', 'unsupported', 'undetected', 'tooLarge', 'noStatements', 'error', 'missing'];
 const freshnessValues: readonly Freshness[] = ['fresh', 'stale', 'unknown', 'future'];
 const scopes: readonly NonNullable<InputFile['scope']>[] = ['required', 'optional', 'unexpected'];
 
@@ -226,7 +228,7 @@ function makeSummary(total: number, discoveryWarnings: number | undefined): Summ
         total, required: 0, requiredIncluded: 0, included: 0, affected: 0, withErrors: 0,
         errors: 0, warnings: 0, info: 0, suppressed: 0, excludedFindings: 0,
         missing: 0, stale: 0, partial: 0, unexpected: 0, failed: 0, unsupported: 0, undetected: 0,
-        unknownFreshness: 0, future: 0,
+        tooLarge: 0, noStatements: 0, unknownFreshness: 0, future: 0,
         ...(discoveryWarnings !== undefined && { discoveryWarnings }),
     };
 }
@@ -240,6 +242,8 @@ function addCoverage(summary: Summary, device: Device): void {
         case 'error': summary.failed++; break;
         case 'unsupported': summary.unsupported = (summary.unsupported ?? 0) + 1; break;
         case 'undetected': summary.undetected = (summary.undetected ?? 0) + 1; break;
+        case 'tooLarge': summary.tooLarge = (summary.tooLarge ?? 0) + 1; break;
+        case 'noStatements': summary.noStatements = (summary.noStatements ?? 0) + 1; break;
     }
     if (device.freshness === 'stale') summary.stale++;
     if (device.freshness === 'unknown') summary.unknownFreshness = (summary.unknownFreshness ?? 0) + 1;

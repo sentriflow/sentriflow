@@ -127,6 +127,24 @@ describe('renderXlsx', () => {
     expect(contents).not.toContain('internal-fingerprint');
   });
 
+  test('reports separate oversized and statement-free coverage counts and statuses', () => {
+    const assessment = buildAssessment({
+      generatedAt: report.generatedAt,
+      version: report.version,
+      files: [
+        { name: 'large.cfg', state: 'tooLarge', results: [] },
+        { name: 'empty.cfg', state: 'noStatements', results: [] },
+        { name: 'comments.cfg', state: 'noStatements', results: [] },
+      ],
+    });
+    const detailed = workbook(assessment);
+    expect(detailed.sheet(4)).toContain('>Over size limit<');
+    expect(detailed.sheet(4)).toContain('>No statements<');
+    const executive = workbook({ ...assessment, audience: 'executive', devices: [] });
+    expect(executive.sheet(3)).toMatch(/>Over size limit<\/t><\/is><\/c><c [^>]*t="n"><v>1<\/v>/);
+    expect(executive.sheet(3)).toMatch(/>No statements<\/t><\/is><\/c><c [^>]*t="n"><v>2<\/v>/);
+  });
+
   test('shows the rule category notice in the Brief and Method across projected audiences', () => {
     const notice = 'Findings limited to the selected rule category.';
     for (const audience of ['internal', 'executive', 'anonymised'] as const) {

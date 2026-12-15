@@ -113,6 +113,25 @@ describe('offline assessment HTML', () => {
     expect(html).not.toContain('<script>');
   });
 
+  test('distinguishes oversized and statement-free files in coverage and print', () => {
+    const html = renderHtml(buildAssessment({
+      ...reportInput,
+      inventory: false,
+      maxAgeHours: undefined,
+      files: [
+        { name: 'large.cfg', state: 'tooLarge', results: [] },
+        { name: 'empty.cfg', state: 'noStatements', results: [] },
+        { name: 'comments.cfg', state: 'noStatements', results: [] },
+      ],
+    }));
+    const coverage = html.match(/<section id="coverage"[\s\S]*?<\/section>/)?.[0];
+    const printed = html.match(/<article id="print-overview"[\s\S]*?<\/article>/)?.[0];
+    expect(coverage).toContain('<td>Over size limit');
+    expect(coverage).toContain('<td>No statements');
+    expect(coverage).toContain('1 file over size limit · 2 files without statements');
+    expect(printed).toContain('1 file over size limit · 2 files without statements');
+  });
+
   test('shows selected rule category scope on screen and in print', () => {
     for (const audience of ['internal', 'anonymised', 'executive'] as const) {
       const html = renderHtml(buildAssessment({ ...reportInput, categoryFiltered: true, audience }));

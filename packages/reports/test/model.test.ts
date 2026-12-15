@@ -82,14 +82,17 @@ describe('buildAssessment', () => {
             file('failed', { scope: 'optional', freshness: 'fresh', state: 'error' }),
             file('unsupported', { scope: 'optional', freshness: 'fresh', state: 'unsupported' }),
             file('undetected', { scope: 'optional', freshness: 'fresh', state: 'undetected' }),
+            file('too large', { scope: 'optional', freshness: 'fresh', state: 'tooLarge' }),
+            file('no statements', { scope: 'optional', freshness: 'fresh', state: 'noStatements' }),
             file('missing', { scope: 'required', state: 'missing' }),
             file('extra', { scope: 'unexpected', results: [result('NET-DOC-001')] }),
         ];
         const report = buildAssessment({ ...base, files, inventory: true, maxAgeHours: 48, discoveryWarnings: 3 });
         expect(report.summary).toMatchObject({
-            total: 11, required: 4, requiredIncluded: 1, included: 2, affected: 1,
+            total: 13, required: 4, requiredIncluded: 1, included: 2, affected: 1,
             warnings: 1, excludedFindings: 2, missing: 1, stale: 1, unexpected: 1, partial: 1,
-            failed: 1, unsupported: 1, undetected: 1, unknownFreshness: 1, future: 1, discoveryWarnings: 3,
+            failed: 1, unsupported: 1, undetected: 1, tooLarge: 1, noStatements: 1,
+            unknownFreshness: 1, future: 1, discoveryWarnings: 3,
         });
         expect(buildAssessment({ ...base, files: [file('stale', { freshness: 'stale' })] }).summary.included).toBe(0);
     });

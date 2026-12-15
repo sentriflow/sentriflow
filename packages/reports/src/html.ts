@@ -11,6 +11,8 @@ const stateLabels: Record<Device['state'], string> = {
   partial: 'Partial',
   unsupported: 'Unsupported',
   undetected: 'Platform not detected',
+  tooLarge: 'Over size limit',
+  noStatements: 'No statements',
   error: 'Scan failed',
   missing: 'Missing',
 };
@@ -95,6 +97,8 @@ function coverageGaps(report: Assessment): string {
     [s.failed, 'scan failed', 'scans failed'],
     [s.unsupported, 'unsupported'],
     [s.undetected, 'platform undetected', 'platforms undetected'],
+    [s.tooLarge, 'file over size limit', 'files over size limit'],
+    [s.noStatements, 'file without statements', 'files without statements'],
     [s.stale, 'stale'],
     [s.unknownFreshness, 'capture time unverified', 'capture times unverified'],
     [s.future, 'future capture time', 'future capture times'],
