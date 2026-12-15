@@ -1,0 +1,15 @@
+title: "Post-login banner should be configured"
+checks: |
+  Checks `post-login-banner` in each `config system global` block, including one inside `config global`. The last direct `set post-login-banner` with one value, or `unset post-login-banner` with no value, decides the result. The rule passes on `enable`, `enabled`, `yes`, `true`, `on` or `1`, ignoring case and surrounding quotes. FortiOS defaults the setting to `disable`.
+
+  A missing, unset or disabled setting, or any other value, gives an informational finding at the block header. The rule does not read the disclaimer text under `config system replacemsg admin`. A configuration without `config system global` gives no result.
+
+  `FGT-SYS-006` checks the pre-login banner.
+why: |
+  With the post-login banner on, an administrator who has just signed in to the GUI or the CLI is shown a disclaimer and has to accept it before going further. Fortinet's best practices for administrator access include these disclaimers; the text after login comes from the `post_admin-disclaimer-text` replacement message.
+sources:
+  - title: "FortiOS 6.4.0 hardening guide: system administrator best practices"
+    url: https://docs.fortinet.com/document/fortigate/6.4.0/hardening-your-fortigate/582009/system-administrator-best-practices
+  - title: "FortiOS 8.0.0 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/339914554/config-system-global
+topic: login-banner

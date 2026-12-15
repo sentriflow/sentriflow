@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- FortiGate checks from Fortinet's hardening guidance: static key ciphers left on (`FGT-SYS-007`), Diffie-Hellman exchanges below 2048 bits (`FGT-SYS-008`), no post-login banner (`FGT-SYS-010`), HTTPS and SSH administration on their default ports (`FGT-MGMT-010`), TLS older than 1.2 for HTTPS administration (`FGT-MGMT-012`) and an administrator account still named `admin` (`FGT-ADMIN-003`).
+
 ## [0.24.1] - 2026-12-14
 
 ### Fixed

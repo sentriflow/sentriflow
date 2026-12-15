@@ -1,0 +1,18 @@
+title: "HTTPS and SSH administration should not use the default ports"
+checks: |
+  Checks `admin-sport` (HTTPS administration) and `admin-ssh-port` (SSH administration) in each `config system global` block, including one inside `config global`. For each port, the last direct `set` with one value, or `unset` with no value, decides. A missing or unset port is the FortiOS default: 443 for HTTPS and 22 for SSH. A value that is not made of decimal digits counts as a non-default port.
+
+  When either port equals its default, the rule gives one informational finding at the block header that names each service still on its default port. Otherwise it passes. A configuration without `config system global` gives no result.
+
+  The rule does not check whether HTTPS or SSH administration is allowed on any interface. It leaves out `admin-port` (HTTP) and `admin-telnet-port` (Telnet), because `FGT-IF-001` and `FGT-IF-002` report those services themselves.
+why: |
+  Out of the box, FortiGate administrative access listens on well-known ports, and Fortinet notes that attackers are likely to try those first. The FortiOS 8.0.0 hardening chapter therefore recommends non-standard, hard-to-guess ports as an added layer of protection, and the best practices for administrative settings name non-standard HTTPS and SSH ports. The older hardening guide asks that the new ports not clash with ports that other services on the FortiGate use. Fortinet also advises against opening administrative ports to external networks and points to trusted hosts or local-in policies where that cannot be avoided.
+sources:
+  - title: "FortiOS 8.0.0 best practices: hardening"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  - title: "FortiOS 8.0.0 best practices: administrative settings"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/103945/administrative-settings
+  - title: "FortiOS 6.4.0 hardening guide: system administrator best practices"
+    url: https://docs.fortinet.com/document/fortigate/6.4.0/hardening-your-fortigate/582009/system-administrator-best-practices
+  - title: "FortiOS 8.0.0 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/339914554/config-system-global

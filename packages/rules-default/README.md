@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->600<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->606<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -376,8 +376,12 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-SYS-004` | fortinet-fortigate | warning | Session-Management | - |
 | `FGT-SYS-005` | fortinet-fortigate | error | Authentication | - |
 | `FGT-SYS-006` | fortinet-fortigate | info | Documentation | - |
+| `FGT-SYS-007` | fortinet-fortigate | warning | Protocol-Security | SSL/TLS sessions that the FortiGate terminates should not use static key cipher suites. |
+| `FGT-SYS-008` | fortinet-fortigate | warning | Protocol-Security | Diffie-Hellman exchanges for HTTPS and SSH should use at least 2048 bits. |
+| `FGT-SYS-010` | fortinet-fortigate | info | Documentation | Administrators should accept a disclaimer after logging in. |
 | `FGT-ADMIN-001` | fortinet-fortigate | error | Authentication | - |
 | `FGT-ADMIN-002` | fortinet-fortigate | warning | Authentication | - |
+| `FGT-ADMIN-003` | fortinet-fortigate | warning | Authentication | No administrator account should keep the factory default name admin. |
 | `FGT-IF-001` | fortinet-fortigate | error | Service-Hardening | - |
 | `FGT-IF-002` | fortinet-fortigate | warning | Service-Hardening | - |
 | `FGT-IF-003` | fortinet-fortigate | info | Documentation | - |
@@ -402,6 +406,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-MGMT-006` | fortinet-fortigate | warning | Authentication | - |
 | `FGT-MGMT-009` | fortinet-fortigate | error | Authentication | - |
 | `FGT-MGMT-009B` | fortinet-fortigate | warning | Authentication | - |
+| `FGT-MGMT-010` | fortinet-fortigate | info | Service-Hardening | HTTPS and SSH administrative access should listen on non-default ports. |
+| `FGT-MGMT-012` | fortinet-fortigate | warning | Protocol-Security | HTTPS administrative access should not allow TLS versions older than 1.2. |
 | `FGT-SSL-002` | fortinet-fortigate | error | Security-Profiles | - |
 | `FGT-DOS-001` | fortinet-fortigate | warning | Service-Hardening | - |
 | `FGT-SDW-002` | fortinet-fortigate | warning | High-Availability | - |
