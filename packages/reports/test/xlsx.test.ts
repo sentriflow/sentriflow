@@ -75,6 +75,24 @@ describe('renderXlsx', () => {
     expect(result.sheet(5)).toContain('Discovery warnings');
   });
 
+  test('prioritises a warning affecting more files over a warning with more findings', () => {
+    const finding = (ruleId: string) => ({
+      ruleId, level: 'warning' as const, passed: false, message: 'Review the setting.',
+    });
+    const widespread = finding('Widespread warning');
+    const repeated = finding('Repeated warning');
+    const assessment = buildAssessment({
+      generatedAt: report.generatedAt,
+      version: report.version,
+      files: [
+        { name: 'first.cfg', state: 'scanned', results: [repeated, repeated, repeated, widespread] },
+        { name: 'second.cfg', state: 'scanned', results: [widespread] },
+      ],
+    });
+    expect(workbook(assessment).sheet(1).match(/>(?:Widespread warning|Repeated warning)</g))
+      .toEqual(['>Widespread warning<', '>Repeated warning<']);
+  });
+
   test('writes literal text safely, numbers as numbers, and distinguishes omissions from lines', () => {
     const result = workbook(report);
     const findings = result.sheet(3);

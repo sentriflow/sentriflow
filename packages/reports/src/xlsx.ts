@@ -6,10 +6,10 @@ const rowsPerSheet = 20_000;
 const headerRow = 5;
 const firstDataRow = headerRow + 1;
 const categoryNotice = 'Findings limited to the selected rule category.';
-const severity: Record<Level, { label: string; order: number }> = {
-  error: { label: 'Error', order: 0 },
-  warning: { label: 'Warning', order: 1 },
-  info: { label: 'Info', order: 2 },
+const severity: Record<Level, string> = {
+  error: 'Error',
+  warning: 'Warning',
+  info: 'Info',
 };
 const state: Record<Device['state'], string> = {
   scanned: 'Scanned',
@@ -178,9 +178,7 @@ function brief(
   const unit = report.inventory ? 'inputs' : 'files';
   const coverage = report.inventory ? 'Inventory snapshot' : 'File snapshot';
   const widths = [26, 15, 34, 15, 48, 48];
-  const priority = report.actions.filter((action) => action.included).sort((a, b) =>
-    severity[a.level].order - severity[b.level].order || b.count - a.count || b.affected - a.affected,
-  ).slice(0, 6);
+  const priority = report.actions.filter((action) => action.included).slice(0, 6);
   const count = (value: number): Cell => ({ value, style: 'count' });
 
   function* rows(): Iterable<Row> {
@@ -209,7 +207,7 @@ function brief(
       yield {
         cells: [
           { value: action.title, style: 'link', destination: locations.get(action.id) },
-          severity[action.level].label, action.count, action.affected, nextStep(action), verification(action),
+          severity[action.level], action.count, action.affected, nextStep(action), verification(action),
         ],
         style: index % 2 === 0 ? 'body' : 'stripe',
       };
@@ -237,7 +235,7 @@ function actions(report: Assessment, tabs: readonly string[]): Sheet[] {
     ],
     items: report.actions,
     row: (action) => [
-      action.id, actionTitle(action), severity[action.level].label,
+      action.id, actionTitle(action), severity[action.level],
       { value: actionNote(action), style: action.included ? 'section' : 'attention' },
       action.count, action.affected, trackerCell(), trackerCell('Open'), trackerCell(undefined, true), trackerCell(),
       nextStep(action), verification(action), action.absent ? 'Omission' : 'Evidence',
@@ -268,7 +266,7 @@ function findings(
     row: (finding) => [
       finding.id,
       { value: finding.actionId, style: 'link', destination: locations.get(finding.actionId) },
-      finding.deviceId, deviceNames.get(finding.deviceId), finding.ruleId, severity[finding.level].label,
+      finding.deviceId, deviceNames.get(finding.deviceId), finding.ruleId, severity[finding.level],
       finding.absent ? 'Omission' : finding.line === undefined ? 'File' : 'Line',
       finding.absent ? undefined : finding.line,
       { value: finding.included ? 'Included' : 'Excluded', style: finding.included ? 'section' : 'attention' },
