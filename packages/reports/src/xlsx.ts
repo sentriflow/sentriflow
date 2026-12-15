@@ -5,6 +5,7 @@ import type { Cell, Row, Sheet } from './xlsx-ooxml';
 const rowsPerSheet = 20_000;
 const headerRow = 5;
 const firstDataRow = headerRow + 1;
+const categoryNotice = 'Findings limited to the selected rule category.';
 const severity: Record<Level, { label: string; order: number }> = {
   error: { label: 'Error', order: 0 },
   warning: { label: 'Warning', order: 1 },
@@ -180,6 +181,9 @@ function brief(
 
   function* rows(): Iterable<Row> {
     yield* introduction(report.title, `${coverage} · ${report.generatedAt}`, widths.length, tabs, 'Brief');
+    if (report.categoryFiltered === true) {
+      yield wholeRow(categoryNotice, widths.length, 'attention');
+    }
     yield wholeRow('Coverage and included findings', widths.length, 'section', 26);
     yield { cells: ['Total inputs', count(s.total), 'Included in totals', count(s.included), 'Affected', count(s.affected)], style: 'stripe' };
     yield { cells: ['Errors', count(s.errors), 'Warnings', count(s.warnings), 'Info findings', count(s.info)] };
@@ -335,6 +339,9 @@ function method(report: Assessment, tabs: readonly string[]): Sheet {
   }
   function* rows(): Iterable<Row> {
     yield* introduction('Method', 'Scope, counting and follow-up for this assessment.', widths.length, tabs, 'Method');
+    if (report.categoryFiltered === true) {
+      yield wholeRow(categoryNotice, widths.length, 'attention');
+    }
     yield { cells: ['Method', { value: 'How to read the report', span: 5 }], style: 'header', height: 28 };
     for (const [index, cells] of metadata.entries()) {
       yield { cells, style: index % 2 === 0 ? 'body' : 'stripe' };

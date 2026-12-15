@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { strFromU8, unzipSync } from 'fflate/browser';
+import { buildAssessment } from '../src/model';
 import type { Assessment } from '../src/model';
 import { renderXlsx } from '../src/xlsx';
 
@@ -124,6 +125,41 @@ describe('renderXlsx', () => {
     expect(contents).not.toContain('private-platform');
     expect(contents).not.toContain('HYPERLINK(');
     expect(contents).not.toContain('internal-fingerprint');
+  });
+
+  test('shows the rule category notice in the Brief and Method across projected audiences', () => {
+    const notice = 'Findings limited to the selected rule category.';
+    for (const audience of ['internal', 'executive', 'anonymised'] as const) {
+      const input = {
+        audience,
+        title: 'Private assessment title',
+        generatedAt: report.generatedAt,
+        version: report.version,
+        files: [{
+          name: 'private-device.cfg', path: 'private/location.cfg', state: 'scanned' as const,
+          results: [
+            { passed: false, level: 'error' as const, ruleId: 'private.custom-rule', message: 'Private scan message' },
+            { passed: false, level: 'warning' as const, ruleId: 'NET-SVC-002', message: 'Private public-rule evidence' },
+          ],
+        }],
+        trustedRuleIds: new Set(['NET-SVC-002']),
+      };
+      const result = workbook(buildAssessment({ ...input, categoryFiltered: true }));
+      expect(result.sheet(1)).toContain(notice);
+      expect(result.sheet(result.names().indexOf('Method') + 1)).toContain(notice);
+      expect(result.sheet(2)).toContain('NET-SVC-002');
+      const contents = result.files.map((file) => result.xml(file)).join('\n');
+      for (const privateValue of ['Private assessment title', 'private-device.cfg', 'private/location.cfg',
+        'private.custom-rule', 'Private scan message', 'Private public-rule evidence']) {
+        if (audience === 'internal') expect(contents).toContain(privateValue);
+        else expect(contents).not.toContain(privateValue);
+      }
+      expect(result.names().includes('Findings')).toBe(audience !== 'executive');
+
+      const unfiltered = workbook(buildAssessment({ ...input, categoryFiltered: false }));
+      expect(unfiltered.sheet(1)).not.toContain(notice);
+      expect(unfiltered.sheet(unfiltered.names().indexOf('Method') + 1)).not.toContain(notice);
+    }
   });
 
   test('makes empty sheets navigable and limits Excel text cell length', () => {
