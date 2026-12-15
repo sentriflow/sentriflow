@@ -141,10 +141,16 @@ function toInputFile(file: FileResults, source: Pick<InputFile, 'name' | 'path' 
   return { ...source, vendor, state, results, suppressed };
 }
 
+/** Scan output counts a capture without statements as an error; the report has its own state for it. */
+function reportState(file: FileResults | undefined, state: InputFile['state']): InputFile['state'] {
+  return state === 'error' && file?.skipped?.code === 'NO_STATEMENTS' ? 'noStatements' : state;
+}
+
 function inventoryFiles(inventory: ScannedInventory, root: string, rules: RuleSet): InputFile[] {
-  const observed = (path: string, state: InputFile['state'], deviceId?: string): InputFile => {
+  const observed = (path: string, scanState: InputFile['state'], deviceId?: string): InputFile => {
     const file = inventory.filesByPath.get(path);
     const label = reportPath(root, path);
+    const state = reportState(file, scanState);
     const source = { name: deviceId === undefined ? label : reportText(deviceId), path: label, state };
     return file ? toInputFile(file, source, rules) : { ...source, results: [] };
   };
@@ -168,7 +174,7 @@ function scanFileInput(file: FileResults, root: string, rules: RuleSet): InputFi
   return toInputFile(file, {
     name: path === undefined ? 'Standard input' : path || 'Configuration',
     path,
-    state: inventoryScanState(file),
+    state: reportState(file, inventoryScanState(file)),
   }, rules);
 }
 

@@ -113,6 +113,25 @@ test.skipIf(process.platform === 'win32')('counts a directory capture reached th
   expect(html('duplicate-symlink')).not.toContain('(2)');
 });
 
+test('labels a capture without statements as such in file and inventory reports', () => {
+  const dir = join(root, 'statement-free');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'comments.cfg'), '! export header\n!\n');
+  writeFileSync(join(root, 'statement-free.json'), JSON.stringify({ devices: [{ deviceId: 'quiet-edge', path: 'comments.cfg' }] }));
+  for (const [destination, args] of [
+    ['no-statements-file', ['statement-free/comments.cfg', '-v', 'cisco-ios']],
+    ['no-statements-inventory', ['-D', 'statement-free', '-v', 'cisco-ios', '--inventory', 'statement-free.json']],
+  ] as const) {
+    const plain = run([...args]);
+    expect(plain.code).toBe(2);
+    expect(run([...args, '--report', destination])).toEqual(plain);
+    const output = html(destination);
+    expect(output).toContain('<td>No statements');
+    expect(output).toContain('1 file without statements');
+    expect(output).not.toMatch(/scan failed/i);
+  }
+});
+
 test('writes a report for an undetected vendor and preserves exit 2', () => {
   const args = ['-'];
   const input = 'This is not a configuration.\n';
