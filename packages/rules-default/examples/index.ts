@@ -3727,6 +3727,8 @@ end
     next
     edit "audit"
         set accprofile "prof_admin"
+        set trusthost1 0.0.0.0/0
+        set ip6-trusthost1 ::/0
     next
 end
 `,
@@ -3735,6 +3737,7 @@ end
     edit "netops"
         set accprofile "super_admin"
         set trusthost1 10.0.0.0 255.255.255.0
+        set ip6-trusthost1 2001:db8:10::/64
     next
 end
 `,

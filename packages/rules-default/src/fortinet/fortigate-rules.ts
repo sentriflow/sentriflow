@@ -30,9 +30,7 @@ import {
   getInterfaceIpv6AllowAccess,
   getTelnetAccessSettings,
   isHAEnabled,
-  hasAdminTrustedHosts,
   isSuperAdmin,
-  getAdminTrustedHosts,
   FORTINET_VENDOR_DEFAULTS,
   hasWeakSnmpCommunity,
   isWeakSslVersion,
@@ -447,6 +445,50 @@ export const PreLoginBannerRequired: IRule = {
 // ============================================================================
 
 /**
+ * The words after `key` on the last direct `set <key> <value>...` line of
+ * `node`, or undefined when the last direct line is `unset <key>` or there is
+ * none (the FortiOS default applies).
+ */
+const readSettingWords = (node: ConfigNode, key: string): string[] | undefined => {
+  const children = node.children ?? [];
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index];
+    if (!child) continue;
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, ...values] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && values.length === 0) return undefined;
+    if (operation === 'set' && values.length > 0) return values.map((value) => value.text);
+  }
+  return undefined;
+};
+
+/**
+ * Whether a trusted host value admits every address: an IPv4 mask of
+ * `0.0.0.0` or `/0`, or an IPv6 prefix length of `/0`. The FortiOS defaults,
+ * `0.0.0.0 0.0.0.0` and `::/0`, are such values (CLI Reference 7.4-7.6).
+ */
+const admitsAnyAddress = (value: readonly string[]): boolean => {
+  const mask = value.join(' ').split(/[\s/]+/).filter(Boolean)[1];
+  return mask === '0' || mask === '0.0.0.0';
+};
+
+const TRUSTED_HOST_KEYS: readonly string[] = Array.from({ length: 10 }, (_, i) => [`trusthost${i + 1}`, `ip6-trusthost${i + 1}`]).flat();
+
+/**
+ * Whether an admin entry is limited to trusted hosts: some trusthost1-10 or
+ * ip6-trusthost1-10 holds a value that does not admit every address. Fortinet
+ * documents that an admin with only IPv4 trusted hosts cannot log in over
+ * IPv6, so one restricting value in either family limits the account.
+ */
+const hasTrustedHostRestriction = (admin: ConfigNode): boolean =>
+  TRUSTED_HOST_KEYS.some((key) => {
+    const value = readSettingWords(admin, key);
+    return value !== undefined && !admitsAnyAddress(value);
+  });
+
+/**
  * FGT-ADMIN-001: Admin users should have trusted host restrictions
  */
 export const AdminTrustedHostRequired: IRule = {
@@ -458,7 +500,7 @@ export const AdminTrustedHostRequired: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure trusted hosts for each admin user using "set trusthost1", "set trusthost2", etc.',
+    remediation: 'Configure trusted hosts for each admin user using "set trusthost1", "set trusthost2", etc., and "set ip6-trusthost1" etc. for administrators who connect over IPv6.',
     security: {
       cwe: ['CWE-284'],
     },
@@ -478,18 +520,15 @@ export const AdminTrustedHostRequired: IRule = {
 
     const findings: RuleResult[] = [];
     for (const admin of admins) {
+      if (hasTrustedHostRestriction(admin)) continue;
+
       const adminName = getEditEntryName(admin);
-
-      // Skip if admin has trusted hosts configured
-      if (hasAdminTrustedHosts(admin)) {
-        continue;
-      }
-
+      const open = 'every trusthost1-10 and ip6-trusthost1-10 setting is unset or admits any address, so the account can log in from any IPv4 or IPv6 address';
       // Super_admin without trusted hosts is a security risk
-      if (isSuperAdmin(admin)) {
-        findings.push(offenderResult('FGT-ADMIN-001', admin, `Super admin "${adminName}" has no trusted host restrictions. This is a critical security issue.`, 'error'));
+      if (equalsIgnoreCase(readScalarSetting(admin, 'accprofile') ?? '', 'super_admin')) {
+        findings.push(offenderResult('FGT-ADMIN-001', admin, `Super admin "${adminName}" has no trusted host restrictions: ${open}. This is a critical security issue.`, 'error'));
       } else {
-        findings.push(offenderResult('FGT-ADMIN-001', admin, `Admin "${adminName}" has no trusted host restrictions.`, 'error'));
+        findings.push(offenderResult('FGT-ADMIN-001', admin, `Admin "${adminName}" has no trusted host restrictions: ${open}.`, 'error'));
       }
     }
 

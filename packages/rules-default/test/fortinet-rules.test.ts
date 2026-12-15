@@ -463,6 +463,50 @@ end`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    const adminEntry = (lines: string[]) => `config system admin
+    edit "ops"
+${lines.map((l) => `        ${l}\n`).join('')}    next
+end`;
+
+    test.each([
+      ['0.0.0.0 0.0.0.0'],
+      ['0.0.0.0/0'],
+      ['0.0.0.0/0.0.0.0'],
+      ['"0.0.0.0" "0.0.0.0"'],
+      ['"0.0.0.0 0.0.0.0"'],
+      ['"0.0.0.0/0"'],
+    ])('treats trusthost1 %s as no restriction', (value) => {
+      const results = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "prof_admin"', `set trusthost1 ${value}`]));
+      expect(results).toMatchObject([{ passed: false, level: 'error', nodeId: 'edit "ops"', loc: { startLine: 1 } }]);
+      expect(results[0]?.message).toContain('any IPv4 or IPv6 address');
+    });
+
+    test.each([
+      ['an IPv6 trusted host alone', ['set ip6-trusthost1 2001:db8:10::/64']],
+      ['an IPv4 trusted host in CIDR form', ['set trusthost1 192.0.2.0/24']],
+      ['IPv4 and IPv6 trusted hosts', ['set trusthost1 192.0.2.0 255.255.255.0', 'set ip6-trusthost1 2001:db8:10::/64']],
+      ['a specific host after an any-address slot', ['set trusthost1 0.0.0.0 0.0.0.0', 'set trusthost2 192.0.2.10 255.255.255.255']],
+      ['a later specific value', ['set trusthost1 0.0.0.0 0.0.0.0', 'set trusthost1 192.0.2.0 255.255.255.0']],
+    ])('passes an admin restricted by %s', (_case, lines) => {
+      expect(runRule(AdminTrustedHostRequired, adminEntry(lines))).toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['an IPv6 any-address value', ['set ip6-trusthost1 ::/0']],
+      ['unset after a specific IPv4 value', ['set trusthost1 192.0.2.0 255.255.255.0', 'unset trusthost1']],
+      ['unset after a specific IPv6 value', ['set ip6-trusthost3 2001:db8:10::/64', 'unset ip6-trusthost3']],
+      ['a later any-address value', ['set trusthost1 192.0.2.0/24', 'set trusthost1 0.0.0.0/0']],
+    ])('reports an admin left open by %s', (_case, lines) => {
+      expect(runRule(AdminTrustedHostRequired, adminEntry(lines))).toMatchObject([{ passed: false, level: 'error' }]);
+    });
+
+    test('names a super admin by its last accprofile', () => {
+      const [demoted] = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "super_admin"', 'set accprofile "prof_admin"']));
+      expect(demoted?.message).toMatch(/^Admin "ops"/);
+      const [promoted] = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "prof_admin"', 'set accprofile "SUPER_ADMIN"']));
+      expect(promoted?.message).toMatch(/^Super admin "ops"/);
+    });
   });
 
   describe('FGT-ADMIN-002: Limit Super Admins', () => {
