@@ -27,14 +27,10 @@ import {
   hasAnyDstAddr,
   hasAnyService,
   hasSecurityProfile,
-  getInterfaceAllowAccess,
   getInterfaceIpv6AllowAccess,
   getTelnetAccessSettings,
-  hasHttpManagement,
   isHAEnabled,
-  hasAdminTrustedHosts,
   isSuperAdmin,
-  getAdminTrustedHosts,
   FORTINET_VENDOR_DEFAULTS,
   hasWeakSnmpCommunity,
   isWeakSslVersion,
@@ -301,10 +297,12 @@ export const DnsRequired: IRule = {
 };
 
 /**
- * FGT-SYS-004: Admin timeout should be configured
+ * FGT-SYS-004: Admin idle timeout should be at most 15 minutes
  *
- * FortiOS default admintimeout is 5 minutes, so an absent setting passes;
- * only an explicit value above 30 minutes fails.
+ * FortiOS default admintimeout is 5 minutes. The last direct `set` or `unset`
+ * of admintimeout wins and an unset returns to the default, so an absent
+ * setting passes; a value above 15 minutes, or one that is not an integer,
+ * fails.
  */
 export const AdminTimeoutRequired: IRule = {
   id: 'FGT-SYS-004',
@@ -315,18 +313,19 @@ export const AdminTimeoutRequired: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure admin session timeout under "config system global" using "set admintimeout <minutes>".',
+    remediation: 'Set the admin idle timeout to 15 minutes or less under "config system global" using "set admintimeout <minutes>".',
     security: {
       cwe: ['CWE-613'],
     },
   },
   check: (node: ConfigNode): RuleResult => {
-    const setting = getEffectiveSetting(node, 'admintimeout', undefined, 'system global');
+    const setting = readOrderedSetting(node, 'admintimeout', 'system global');
     const timeoutMinutes = setting.value === undefined ? null : parseInteger(setting.value);
-    if (timeoutMinutes === null || timeoutMinutes > 30) {
+    if (timeoutMinutes === null || timeoutMinutes > 15) {
+      const value = timeoutMinutes === null ? `"${setting.value ?? ''}", which is not a number of` : String(timeoutMinutes);
       return {
         passed: false,
-        message: `Admin timeout is set to ${setting.value ?? 'an invalid value'} minutes. Consider reducing to 30 minutes or less.`,
+        message: `Admin timeout is set to ${value} minutes. Reduce it to 15 minutes or less.`,
         ruleId: 'FGT-SYS-004',
         nodeId: node.id,
         level: 'warning',
@@ -446,6 +445,50 @@ export const PreLoginBannerRequired: IRule = {
 // ============================================================================
 
 /**
+ * The words after `key` on the last direct `set <key> <value>...` line of
+ * `node`, or undefined when the last direct line is `unset <key>` or there is
+ * none (the FortiOS default applies).
+ */
+const readSettingWords = (node: ConfigNode, key: string): string[] | undefined => {
+  const children = node.children ?? [];
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index];
+    if (!child) continue;
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, ...values] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && values.length === 0) return undefined;
+    if (operation === 'set' && values.length > 0) return values.map((value) => value.text);
+  }
+  return undefined;
+};
+
+/**
+ * Whether a trusted host value admits every address: an IPv4 mask of
+ * `0.0.0.0` or `/0`, or an IPv6 prefix length of `/0`. The FortiOS defaults,
+ * `0.0.0.0 0.0.0.0` and `::/0`, are such values (CLI Reference 7.4-7.6).
+ */
+const admitsAnyAddress = (value: readonly string[]): boolean => {
+  const mask = value.join(' ').split(/[\s/]+/).filter(Boolean)[1];
+  return mask === '0' || mask === '0.0.0.0';
+};
+
+const TRUSTED_HOST_KEYS: readonly string[] = Array.from({ length: 10 }, (_, i) => [`trusthost${i + 1}`, `ip6-trusthost${i + 1}`]).flat();
+
+/**
+ * Whether an admin entry is limited to trusted hosts: some trusthost1-10 or
+ * ip6-trusthost1-10 holds a value that does not admit every address. Fortinet
+ * documents that an admin with only IPv4 trusted hosts cannot log in over
+ * IPv6, so one restricting value in either family limits the account.
+ */
+const hasTrustedHostRestriction = (admin: ConfigNode): boolean =>
+  TRUSTED_HOST_KEYS.some((key) => {
+    const value = readSettingWords(admin, key);
+    return value !== undefined && !admitsAnyAddress(value);
+  });
+
+/**
  * FGT-ADMIN-001: Admin users should have trusted host restrictions
  */
 export const AdminTrustedHostRequired: IRule = {
@@ -457,7 +500,7 @@ export const AdminTrustedHostRequired: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure trusted hosts for each admin user using "set trusthost1", "set trusthost2", etc.',
+    remediation: 'Configure trusted hosts for each admin user using "set trusthost1", "set trusthost2", etc., and "set ip6-trusthost1" etc. for administrators who connect over IPv6.',
     security: {
       cwe: ['CWE-284'],
     },
@@ -477,18 +520,15 @@ export const AdminTrustedHostRequired: IRule = {
 
     const findings: RuleResult[] = [];
     for (const admin of admins) {
+      if (hasTrustedHostRestriction(admin)) continue;
+
       const adminName = getEditEntryName(admin);
-
-      // Skip if admin has trusted hosts configured
-      if (hasAdminTrustedHosts(admin)) {
-        continue;
-      }
-
+      const open = 'every trusthost1-10 and ip6-trusthost1-10 setting is unset or admits any address, so the account can log in from any IPv4 or IPv6 address';
       // Super_admin without trusted hosts is a security risk
-      if (isSuperAdmin(admin)) {
-        findings.push(offenderResult('FGT-ADMIN-001', admin, `Super admin "${adminName}" has no trusted host restrictions. This is a critical security issue.`, 'error'));
+      if (equalsIgnoreCase(readScalarSetting(admin, 'accprofile') ?? '', 'super_admin')) {
+        findings.push(offenderResult('FGT-ADMIN-001', admin, `Super admin "${adminName}" has no trusted host restrictions: ${open}. This is a critical security issue.`, 'error'));
       } else {
-        findings.push(offenderResult('FGT-ADMIN-001', admin, `Admin "${adminName}" has no trusted host restrictions.`, 'error'));
+        findings.push(offenderResult('FGT-ADMIN-001', admin, `Admin "${adminName}" has no trusted host restrictions: ${open}.`, 'error'));
       }
     }
 
@@ -596,6 +636,25 @@ export const NoTelnetAccess: IRule = {
 };
 
 /**
+ * The management-access settings of an interface edit entry that allow HTTP:
+ * its own `allowaccess`, the `allowaccess` of any `config secondaryip` entry,
+ * and `ip6-allowaccess` carried through its `config ipv6` blocks. Each list is
+ * read in order: `set` and `select` replace it, `append` adds to it,
+ * `unselect` removes values and `unset` clears it.
+ */
+const httpAccessSettings = (iface: ConfigNode): string[] => {
+  const allowsHttp = (entry: ConfigNode): boolean => readListSetting(entry, 'allowaccess')?.includes('http') ?? false;
+  const settings: string[] = [];
+  if (allowsHttp(iface)) settings.push('allowaccess');
+  const secondary = iface.children
+    .filter((child) => normaliseId(child) === 'config secondaryip')
+    .flatMap((section) => getEditEntries(section));
+  if (secondary.some(allowsHttp)) settings.push('secondaryip allowaccess');
+  if (getInterfaceIpv6AllowAccess(iface).includes('http')) settings.push('ip6-allowaccess');
+  return settings;
+};
+
+/**
  * FGT-IF-002: HTTP management should be avoided (use HTTPS)
  */
 export const NoHttpManagement: IRule = {
@@ -607,7 +666,7 @@ export const NoHttpManagement: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Remove "http" from interface allowaccess and ip6-allowaccess. Use HTTPS for web management.',
+    remediation: 'Remove "http" from the interface allowaccess, the allowaccess of each secondary IP and ip6-allowaccess. Use HTTPS for web management.',
     security: {
       cwe: ['CWE-319'],
     },
@@ -617,11 +676,10 @@ export const NoHttpManagement: IRule = {
     const findings: RuleResult[] = [];
 
     for (const iface of interfaces) {
-      const ipv4Http = getInterfaceAllowAccess(iface).some((a) => equalsIgnoreCase(a, 'http'));
-      if (ipv4Http || getInterfaceIpv6AllowAccess(iface).includes('http')) {
+      const settings = httpAccessSettings(iface);
+      if (settings.length > 0) {
         const ifName = getEditEntryName(iface);
-        const setting = ipv4Http ? '' : ' via ip6-allowaccess';
-        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access${setting}. Use HTTPS instead for secure management.`, 'warning'));
+        findings.push(offenderResult('FGT-IF-002', iface, `Interface "${ifName}" allows HTTP access ("${settings.join('", "')}"). Use HTTPS instead for secure management.`, 'warning'));
       }
     }
 
@@ -912,11 +970,25 @@ export const PolicyCommentRequired: IRule = {
 };
 
 /**
+ * Policy actions that let matching traffic through: `accept`, and `ipsec`
+ * (a policy-based IPsec VPN policy) in `config firewall policy`. The NGFW
+ * table `config firewall security-policy` offers accept and deny. Both
+ * tables default to deny (FortiOS CLI Reference 7.4-7.6).
+ */
+const PASSING_POLICY_ACTIONS: ReadonlySet<string> = new Set(['accept', 'ipsec']);
+
+/**
  * FGT-POL-005: Policies using "ALL" service should be reviewed
+ *
+ * Judges `config firewall policy` (and the legacy tables its prefix matches)
+ * and `config firewall security-policy`. The last direct `set` or `unset` of
+ * status and action wins (defaults enable and deny); the service list is read
+ * in order, with quoted names kept whole.
  */
 export const NoAnyServicePolicy: IRule = {
   id: 'FGT-POL-005',
   selector: 'config firewall policy',
+  selectors: ['config firewall security-policy'],
   vendor: 'fortinet-fortigate',
   category: 'Network-Segmentation',
   metadata: {
@@ -926,6 +998,7 @@ export const NoAnyServicePolicy: IRule = {
     remediation: 'Replace "ALL" service with specific services or service groups for better control.',
   },
   check: (node: ConfigNode): RuleCheckResult => {
+    const kind = normaliseId(node).startsWith('config firewall security-policy') ? 'Security policy' : 'Policy';
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return {
@@ -940,12 +1013,13 @@ export const NoAnyServicePolicy: IRule = {
 
     const findings: RuleResult[] = [];
     for (const policy of policies) {
-      if (isPolicyDisabled(policy)) continue;
-      if (!isPolicyAccept(policy)) continue;
+      if (isFeatureDisabled(readScalarSetting(policy, 'status'))) continue;
+      const action = (readScalarSetting(policy, 'action') ?? 'deny').toLowerCase();
+      if (!PASSING_POLICY_ACTIONS.has(action)) continue;
 
-      if (hasAnyService(policy)) {
+      if (readListSetting(policy, 'service')?.includes('all')) {
         const policyId = getEditEntryName(policy);
-        findings.push(offenderResult('FGT-POL-005', policy, `Policy ${policyId} uses "ALL" service. Consider specifying exact services.`, 'warning'));
+        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses "ALL" service. Consider specifying exact services.`, 'warning'));
       }
     }
 

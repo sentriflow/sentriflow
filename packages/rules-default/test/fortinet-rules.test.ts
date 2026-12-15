@@ -313,7 +313,7 @@ end`;
       const results = runRule(AdminTimeoutRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(1);
-      expect(failures[0]?.message).toContain('30 minutes');
+      expect(failures[0]?.message).toContain('15 minutes');
     });
 
     test('should pass when admin timeout is appropriate', () => {
@@ -324,6 +324,31 @@ end`;
       const results = runRule(AdminTimeoutRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    test.each(['16', '20', '30'])('should warn when admin timeout is %s minutes (above 15)', (minutes) => {
+      const failures = runRule(AdminTimeoutRequired, `config system global\n    set admintimeout ${minutes}\nend`)
+        .filter((r) => !r.passed);
+      expect(failures).toMatchObject([{ ruleId: 'FGT-SYS-004', level: 'warning', loc: { startLine: 0 } }]);
+      expect(failures[0]?.message).toContain(`${minutes} minutes`);
+    });
+
+    test.each([
+      ['set admintimeout 5\n    set admintimeout 60', '60 minutes'],
+      ['set admintimeout 60\n    set admintimeout 10', undefined],
+      ['set admintimeout 60\n    unset admintimeout', undefined],
+      ['set admintimeout 10\n    set admintimeout invalid', '"invalid", which is not a number of minutes'],
+    ])('uses the last direct admintimeout setting from %s', (commands, failure) => {
+      const results = runRule(AdminTimeoutRequired, `config system global\n    ${commands}\nend`);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(failure === undefined);
+      if (failure) expect(results[0]?.message).toContain(failure);
+    });
+
+    test('an unset admintimeout returns to the FortiOS default of 5 minutes', () => {
+      const results = runRule(AdminTimeoutRequired, `config system global\n    set admintimeout 60\n    unset admintimeout\nend`);
+      expect(results).toMatchObject([{ passed: true, level: 'info' }]);
+      expect(results[0]?.message).toContain('5 minutes (FortiOS default)');
     });
   });
 
@@ -437,6 +462,50 @@ end`;
       const results = runRule(AdminTrustedHostRequired, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    const adminEntry = (lines: string[]) => `config system admin
+    edit "ops"
+${lines.map((l) => `        ${l}\n`).join('')}    next
+end`;
+
+    test.each([
+      ['0.0.0.0 0.0.0.0'],
+      ['0.0.0.0/0'],
+      ['0.0.0.0/0.0.0.0'],
+      ['"0.0.0.0" "0.0.0.0"'],
+      ['"0.0.0.0 0.0.0.0"'],
+      ['"0.0.0.0/0"'],
+    ])('treats trusthost1 %s as no restriction', (value) => {
+      const results = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "prof_admin"', `set trusthost1 ${value}`]));
+      expect(results).toMatchObject([{ passed: false, level: 'error', nodeId: 'edit "ops"', loc: { startLine: 1 } }]);
+      expect(results[0]?.message).toContain('any IPv4 or IPv6 address');
+    });
+
+    test.each([
+      ['an IPv6 trusted host alone', ['set ip6-trusthost1 2001:db8:10::/64']],
+      ['an IPv4 trusted host in CIDR form', ['set trusthost1 192.0.2.0/24']],
+      ['IPv4 and IPv6 trusted hosts', ['set trusthost1 192.0.2.0 255.255.255.0', 'set ip6-trusthost1 2001:db8:10::/64']],
+      ['a specific host after an any-address slot', ['set trusthost1 0.0.0.0 0.0.0.0', 'set trusthost2 192.0.2.10 255.255.255.255']],
+      ['a later specific value', ['set trusthost1 0.0.0.0 0.0.0.0', 'set trusthost1 192.0.2.0 255.255.255.0']],
+    ])('passes an admin restricted by %s', (_case, lines) => {
+      expect(runRule(AdminTrustedHostRequired, adminEntry(lines))).toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['an IPv6 any-address value', ['set ip6-trusthost1 ::/0']],
+      ['unset after a specific IPv4 value', ['set trusthost1 192.0.2.0 255.255.255.0', 'unset trusthost1']],
+      ['unset after a specific IPv6 value', ['set ip6-trusthost3 2001:db8:10::/64', 'unset ip6-trusthost3']],
+      ['a later any-address value', ['set trusthost1 192.0.2.0/24', 'set trusthost1 0.0.0.0/0']],
+    ])('reports an admin left open by %s', (_case, lines) => {
+      expect(runRule(AdminTrustedHostRequired, adminEntry(lines))).toMatchObject([{ passed: false, level: 'error' }]);
+    });
+
+    test('names a super admin by its last accprofile', () => {
+      const [demoted] = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "super_admin"', 'set accprofile "prof_admin"']));
+      expect(demoted?.message).toMatch(/^Admin "ops"/);
+      const [promoted] = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "prof_admin"', 'set accprofile "SUPER_ADMIN"']));
+      expect(promoted?.message).toMatch(/^Super admin "ops"/);
     });
   });
 
@@ -605,6 +674,65 @@ end`;
       const results = runRule(NoHttpManagement, ipv6Config(['set ip6-allowaccess http'], 'http'));
       expect(results).toHaveLength(1);
       expect(results[0]?.passed).toBe(false);
+    });
+
+    const secondaryConfig = (statements: string[], ipv4Access = 'ping https') => `config system interface
+    edit "example-dmz"
+        set ip 192.0.2.1 255.255.255.0
+        set allowaccess ${ipv4Access}
+        config secondaryip
+            edit 1
+                set ip 198.51.100.1 255.255.255.0
+                ${statements.join('\n                ')}
+            next
+        end
+    next
+end`;
+
+    test.each([
+      ['set', ['set allowaccess ping http']],
+      ['append', ['set allowaccess ping', 'append allowaccess HTTP']],
+      ['select', ['set allowaccess https', 'select allowaccess http']],
+    ])('warns when a secondary IP permits HTTP through %s', (_verb, statements) => {
+      const results = runRule(NoHttpManagement, secondaryConfig(statements));
+      expect(results).toMatchObject([{
+        passed: false,
+        level: 'warning',
+        nodeId: 'edit "example-dmz"',
+        loc: { startLine: 1 },
+      }]);
+      expect(results[0]?.message).toContain('"secondaryip allowaccess"');
+    });
+
+    test.each([
+      ['unset', ['set allowaccess ping http', 'unset allowaccess']],
+      ['unselect', ['set allowaccess http https', 'unselect allowaccess http']],
+      ['replacement', ['set allowaccess http', 'set allowaccess https']],
+    ])('passes when a secondary IP drops HTTP through %s', (_case, statements) => {
+      expect(runRule(NoHttpManagement, secondaryConfig(statements))).toMatchObject([{ passed: true }]);
+    });
+
+    test('reports each setting that permits HTTP in one finding per interface', () => {
+      const results = runRule(NoHttpManagement, secondaryConfig(['set allowaccess http'], 'ping http'));
+      expect(results).toHaveLength(1);
+      expect(results[0]?.message).toContain('("allowaccess", "secondaryip allowaccess")');
+    });
+
+    test.each([
+      ['a later set', 'set allowaccess http https\n        set allowaccess https', true],
+      ['unset', 'set allowaccess http https\n        unset allowaccess', true],
+      ['unselect', 'set allowaccess http https\n        unselect allowaccess http', true],
+      ['append', 'set allowaccess https\n        append allowaccess http', false],
+      ['select', 'set allowaccess https\n        select allowaccess ping http', false],
+    ])('reads the interface allowaccess list in order after %s', (_case, statements, passed) => {
+      const results = runRule(NoHttpManagement, `config system interface
+    edit "example-mgmt"
+        ${statements}
+    next
+end`);
+      expect(results).toHaveLength(1);
+      expect(results[0]?.passed).toBe(passed);
+      if (!passed) expect(results[0]?.message).toContain('("allowaccess")');
     });
   });
 
@@ -871,6 +999,59 @@ end`;
       const results = runRule(NoAnyServicePolicy, config);
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
+    });
+
+    const policyTable = (table: string, entries: string[][]) => `config firewall ${table}
+${entries.map((lines, i) => `    edit ${i + 1}\n${lines.map((l) => `        ${l}\n`).join('')}    next\n`).join('')}end`;
+
+    test('warns at each policy-based IPsec policy using ALL', () => {
+      const results = runRule(NoAnyServicePolicy, policyTable('policy', [
+        ['set action accept', 'set service "HTTPS"'],
+        ['set action ipsec', 'set vpntunnel "branch"', 'set service "ALL"'],
+      ]));
+      expect(results).toMatchObject([
+        { ruleId: 'FGT-POL-005', passed: false, level: 'warning', nodeId: 'edit 2', loc: { startLine: 5 } },
+      ]);
+      expect(results[0]?.message).toContain('(action ipsec)');
+    });
+
+    test('judges accept policies in the NGFW security-policy table', () => {
+      const results = runRule(NoAnyServicePolicy, policyTable('security-policy', [
+        ['set name "apps"', 'set action accept', 'set service "ALL"'],
+        ['set name "default-deny"', 'set service "ALL"'],
+        ['set name "web"', 'set action accept', 'set service "HTTPS"'],
+      ]));
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({ passed: false, level: 'warning', nodeId: 'edit 1', loc: { startLine: 1 } });
+      expect(results[0]?.message).toContain('Security policy 1');
+    });
+
+    test.each(['security-policy', 'policy'])('passes a %s table whose only ALL policy has no action (default deny)', (table) => {
+      expect(runRule(NoAnyServicePolicy, policyTable(table, [['set service "ALL"']]))).toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['a quoted name containing ALL', ['set service "ALL branch"']],
+      ['a later set without ALL', ['set service "ALL"', 'set service "HTTPS"']],
+      ['unselect', ['set service "ALL" "HTTPS"', 'unselect service "ALL"']],
+      ['unset', ['set service "ALL"', 'unset service']],
+      ['a later deny action', ['set service "ALL"', 'set action deny']],
+      ['a later disable', ['set service "ALL"', 'set status disable']],
+    ])('passes an accept policy after %s', (_case, lines) => {
+      expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', ...lines]])))
+        .toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['ALL among other services', ['set action accept', 'set service "HTTPS" "all"']],
+      ['an unquoted ALL', ['set action accept', 'set service ALL']],
+      ['append', ['set action accept', 'set service "HTTPS"', 'append service "ALL"']],
+      ['select', ['set action accept', 'set service "HTTPS"', 'select service "ALL"']],
+      ['a later accept action', ['set action deny', 'set service "ALL"', 'set action accept']],
+      ['a later enable', ['set action accept', 'set status disable', 'set service "ALL"', 'set status enable']],
+    ])('warns for an ALL service with %s', (_case, lines) => {
+      expect(runRule(NoAnyServicePolicy, policyTable('policy', [lines])))
+        .toMatchObject([{ passed: false, level: 'warning', nodeId: 'edit 1', loc: { startLine: 1 } }]);
     });
   });
 });

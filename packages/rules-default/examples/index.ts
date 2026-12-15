@@ -2664,7 +2664,7 @@ end
     'FGT-SYS-004': {
         vendor: 'fortinet',
         fail: `config system global
-    set admintimeout 480
+    set admintimeout 30
 end
 `,
         // default admintimeout is 5 minutes
@@ -3727,6 +3727,8 @@ end
     next
     edit "audit"
         set accprofile "prof_admin"
+        set trusthost1 0.0.0.0/0
+        set ip6-trusthost1 ::/0
     next
 end
 `,
@@ -3735,6 +3737,7 @@ end
     edit "netops"
         set accprofile "super_admin"
         set trusthost1 10.0.0.0 255.255.255.0
+        set ip6-trusthost1 2001:db8:10::/64
     next
 end
 `,
@@ -3781,7 +3784,13 @@ end
     next
     edit "port3"
         set alias "dmz"
-        set allowaccess http https
+        set allowaccess ping https
+        config secondaryip
+            edit 1
+                set ip 192.168.30.1 255.255.255.0
+                set allowaccess ping http
+            next
+        end
     next
 end
 `,
@@ -3961,10 +3970,11 @@ end
         set service "ALL"
     next
     edit 3
-        set name "dmz-out"
-        set srcaddr "DMZ"
-        set dstaddr "WAN"
-        set action accept
+        set name "branch-vpn"
+        set srcaddr "LAN"
+        set dstaddr "BRANCH"
+        set action ipsec
+        set vpntunnel "branch"
         set service "ALL"
     next
 end
