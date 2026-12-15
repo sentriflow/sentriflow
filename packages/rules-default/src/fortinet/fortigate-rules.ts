@@ -1434,13 +1434,22 @@ const coversEveryPort = (ranges: readonly string[]): boolean => {
   return next > 65535;
 };
 
+/** The `protocol-number` values of a `protocol IP` custom service that match as much as ALL, ALL_TCP or ALL_UDP. */
+const IP_PROTOCOL_BREADTH: ReadonlyMap<number, string> = new Map([
+  [0, 'every IP protocol, as ALL does'],
+  [6, 'every TCP port, as ALL_TCP does'],
+  [17, 'every UDP port, as ALL_UDP does'],
+]);
+
 /**
  * How a `config firewall service custom` entry is as wide as ALL, ALL_TCP or
  * ALL_UDP, when it has no `iprange` or `fqdn` and is not a web proxy service:
  * `protocol IP` with `protocol-number` unset or 0 (the default, CLI Reference
- * 7.6.0) is every IP protocol, as FortiOS writes ALL itself; with `protocol`
- * TCP/UDP/SCTP (the default; TCP/UDP/UDP-Lite/SCTP in 7.6 and later), a
- * `tcp-portrange` or `udp-portrange` that covers every destination port.
+ * 7.6.0) is every IP protocol, as ALL is, and with 6 (TCP) or 17 (UDP) every
+ * port of that protocol, as ALL_TCP or ALL_UDP is (IP_PROTOCOL_BREADTH); with
+ * `protocol` TCP/UDP/SCTP (the default; TCP/UDP/UDP-Lite/SCTP in 7.6 and
+ * later), a `tcp-portrange` or `udp-portrange` that covers every destination
+ * port.
  */
 const customServiceBreadth = (entry: ConfigNode): string | undefined => {
   if (['proxy', 'explicit-proxy'].some((key) => isFeatureEnabled(readScalarSetting(entry, key)))) return undefined;
@@ -1449,8 +1458,9 @@ const customServiceBreadth = (entry: ConfigNode): string | undefined => {
   const protocol = (readScalarSetting(entry, 'protocol') ?? 'TCP/UDP/SCTP').toLowerCase();
   if (protocol === 'ip') {
     const number = readScalarSetting(entry, 'protocol-number');
-    if (number !== undefined && strictInteger(number) !== 0) return undefined;
-    return `every IP protocol, as ALL does (protocol IP, ${number === undefined ? 'protocol-number unset, default 0' : `protocol-number ${number}`})`;
+    const covers = IP_PROTOCOL_BREADTH.get(number === undefined ? 0 : (strictInteger(number) ?? -1));
+    if (!covers) return undefined;
+    return `${covers} (protocol IP, ${number === undefined ? 'protocol-number unset, default 0' : `protocol-number ${number}`})`;
   }
   if (!protocol.startsWith('tcp/udp/')) return undefined;
   const wide = (['tcp', 'udp'] as const).filter((proto) => coversEveryPort(readListSetting(entry, `${proto}-portrange`) ?? []));

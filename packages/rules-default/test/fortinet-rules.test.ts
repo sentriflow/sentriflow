@@ -1470,6 +1470,25 @@ ${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.ma
         expect(failures[0]?.message).toContain(`uses custom service "ipany", which covers every IP protocol, as ALL does (protocol IP, ${number}).`);
       });
 
+      test.each([
+        ['6', 'every TCP port, as ALL_TCP does'],
+        ['17', 'every UDP port, as ALL_UDP does'],
+      ])('a custom service with protocol IP and protocol-number %s is reported like ALL_TCP or ALL_UDP (it passed before)', (number, covers) => {
+        const config = `${services('custom', { 'ip-one': ['set protocol IP', `set protocol-number ${number}`] })}${usingService('ip-one')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain(`uses custom service "ip-one", which covers ${covers} (protocol IP, protocol-number ${number}).`);
+      });
+
+      test.each([
+        ['an address range', 'set iprange 192.0.2.1-192.0.2.9'],
+        ['an FQDN', 'set fqdn "updates.example.com"'],
+        ['web proxy', 'set proxy enable'],
+      ])('protocol IP with protocol-number 6 and %s is not reported', (_case, line) => {
+        const config = `${services('custom', { svc: ['set protocol IP', 'set protocol-number 6', line] })}${usingService('svc')}`;
+        expect(runRule(NoAnyServicePolicy, config)).toMatchObject([{ passed: true }]);
+      });
+
       test('a group that holds a wide custom service names both', () => {
         const config = `${services('custom', { 'tcp-any': ['set tcp-portrange 1-65535'] })}${services('group', { out: ['set member "tcp-any"'] })}${usingService('out')}`;
         const failures = failuresOf(NoAnyServicePolicy, config);
