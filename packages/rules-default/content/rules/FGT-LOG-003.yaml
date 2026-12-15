@@ -32,3 +32,6 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/827728607/config-log-webtrends-setting
   - title: "FortiOS 7.6.0 CLI reference for config log null-device setting"
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/177725111/config-log-null-device-setting
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/691328/logging-and-reporting
+  date: 2026-12-15

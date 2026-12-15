@@ -45,3 +45,6 @@ sources:
     url: https://community.fortinet.com/fortigate-3/technical-tip-ngfw-security-policies-may-not-being-matched-when-service-is-set-to-app-default-known-behavior-219734
   - title: Fortinet troubleshooting tip showing the ALL_TCP and ALL_UDP service objects
     url: https://community.fortinet.com/fortimanager-27/troubleshooting-tip-invalid-protocol-number-when-retrieving-a-service-object-from-a-fortigate-registered-with-fortimanager-using-json-api-151108
+checked:
+  against: https://docs.fortinet.com/document/fortigate/6.4.0/best-practices/598577/firewall
+  date: 2026-12-15
