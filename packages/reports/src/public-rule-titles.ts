@@ -110,7 +110,7 @@ export const publicRuleTitles: ReadonlyMap<string, string> = new Map([
     ["ARU-WLC-004", "User roles should have an access-list session, eth or mac line that names an ACL"],
     ["ARU-WLC-005", "AP groups that name more than four different virtual APs get a warning"],
     ["ARUWLC-AAA-001", "RADIUS server profiles should have a host line with a value"],
-    ["ARUWLC-AAA-002", "RADIUS server profiles should have a line starting with key"],
+    ["ARUWLC-AAA-002", "RADIUS server profiles should have a shared key, or a trusted certificate under RadSec"],
     ["ARUWLC-AAA-003", "Server groups should have a line starting with auth-server"],
     ["ARUWLC-AP-001", "AP groups should have a line naming a virtual AP"],
     ["ARUWLC-AP-002", "AP groups should have a line starting with regulatory-domain-profile"],

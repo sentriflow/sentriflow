@@ -13,12 +13,11 @@ import {
   getVapAaaProfile,
   getVapSsidProfile,
   getApGroupVirtualAps,
-  hasRadiusKey,
   getRadiusHost,
   extractProfileName,
   findStanzas,
 } from '@sentriflow/core/helpers/aruba';
-import { documentOf } from '@sentriflow/core';
+import { defineFact, documentOf } from '@sentriflow/core';
 import { failAt, generalTags, indexOf, passAt, textOf, wordsOf } from './ported-shared';
 
 // =============================================================================
@@ -302,8 +301,61 @@ export const WlcRadiusHost: IRule = {
   },
 };
 
+/** An AOS 8 RADIUS server profile header, `aaa authentication-server radius <name>`, from its `textOf`. */
+const RADIUS_PROFILE = /^aaa authentication-server radius \S/;
+
+/** The last line of a statement and of everything below it. */
+const lastLineOf = (node: ConfigNode): number =>
+  node.children.reduce((last, child) => Math.max(last, lastLineOf(child)), node.loc.endLine);
+
+/**
+ * The lines of each RADIUS server profile, by its header: the lines indented
+ * below the header, and the unindented lines that follow it without a break.
+ * Some AOS 8 exports print a profile's lines without indentation (the oxidized
+ * ArubaOS 8.10 sample); the parser then places them below the header or reads
+ * them as top-level statements after it. An unindented run ends at the first
+ * line that is not a statement (the profile's closing `!`, a blank line), at a
+ * section and at a statement with lines below it.
+ */
+const radiusProfileLinesFact = defineFact('aruba-wlc/radius-profile-lines', (doc): Map<ConfigNode, ConfigNode[]> => {
+  const profiles = new Map<ConfigNode, ConfigNode[]>();
+  const top = doc.topLevel();
+  top.forEach((header, at) => {
+    if (header.type !== 'section' || !RADIUS_PROFILE.test(textOf(header))) return;
+    const lines: ConfigNode[] = [];
+    let next = header.loc.endLine + 1;
+    let open = true;
+    const take = (line: ConfigNode): void => {
+      if (line.indent > 0) {
+        lines.push(line);
+        next = lastLineOf(line) + 1;
+      } else if (open && line.type !== 'section' && line.children.length === 0 && line.loc.startLine === next) {
+        lines.push(line);
+        next = line.loc.endLine + 1;
+      } else {
+        open = false;
+      }
+    };
+    header.children.forEach(take);
+    for (let i = at + 1; open && i < top.length; i++) {
+      const line = top[i];
+      if (!line || line.indent > 0) break;
+      take(line);
+    }
+    profiles.set(header, lines);
+  });
+  return profiles;
+});
+
+/** The RadSec trust settings of a RADIUS server profile: a trusted CA certificate, or a trusted server certificate. */
+const RADSEC_TRUST = new Set(['radsec-trusted-cacert-name', 'radsec-trusted-servercert-name']);
+
 /**
  * ARUWLC-AAA-002: AAA RADIUS server must have key configured.
+ *
+ * A profile with RadSec turned on (`enable-radsec`) is judged on its RadSec
+ * trust settings instead: RadSec authenticates the server in TLS, and its
+ * RADIUS secret is fixed to "radsec" (RFC 6614, section 2.3).
  */
 export const WlcRadiusKey: IRule = {
   id: 'ARUWLC-AAA-002',
@@ -314,7 +366,8 @@ export const WlcRadiusKey: IRule = {
     level: 'error',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Configure "key <shared-secret>" for the RADIUS server.',
+    remediation:
+      'Configure "key <shared-secret>" for the RADIUS server. For a RadSec server (enable-radsec), name the CA that signs its certificate with "radsec-trusted-cacert-name <name>", or its certificate with "radsec-trusted-servercert-name <name>".',
     security: {
       cwe: ['CWE-798'],
     },
@@ -323,28 +376,35 @@ export const WlcRadiusKey: IRule = {
       { type: 'general', label: 'radius' },
     ],
   },
-  check: (node: ConfigNode): RuleResult => {
-    const profileName = extractProfileName(node.id);
-
-    if (!hasRadiusKey(node)) {
-      return {
-        passed: false,
-        message: `RADIUS server "${profileName}" has no shared secret key.`,
-        ruleId: 'ARUWLC-AAA-002',
-        nodeId: node.id,
-        level: 'error',
-        loc: node.loc,
-      };
+  check: (node: ConfigNode, context: Context): RuleResult => {
+    const name = node.params[3] ?? '';
+    const lines = documentOf(context)?.memo(radiusProfileLinesFact).get(node) ?? node.children;
+    // The last line of each setting wins; a `no` form turns it off.
+    let radsec = false;
+    let key = false;
+    const trust = new Map<string, boolean>();
+    for (const line of lines) {
+      const words = wordsOf(line);
+      const off = words[0] === 'no';
+      const setting = words[off ? 1 : 0];
+      if (setting === 'enable-radsec') radsec = !off;
+      else if (setting === 'key') key = !off;
+      else if (setting !== undefined && RADSEC_TRUST.has(setting)) trust.set(setting, !off && words.length > 1);
     }
 
-    return {
-      passed: true,
-      message: 'RADIUS server has key configured.',
-      ruleId: 'ARUWLC-AAA-002',
-      nodeId: node.id,
-      level: 'info',
-      loc: node.loc,
-    };
+    if (radsec) {
+      if ([...trust.values()].some(Boolean)) {
+        return passAt('ARUWLC-AAA-002', node, `RADIUS server "${name}" uses RadSec with a trusted CA or server certificate.`, context);
+      }
+      return failAt(
+        'ARUWLC-AAA-002',
+        node,
+        `RADIUS server "${name}" uses RadSec (enable-radsec) but names no trusted CA certificate (radsec-trusted-cacert-name) or server certificate (radsec-trusted-servercert-name), so the profile does not show how the server's identity is checked. Under RadSec the shared key does not authenticate the server.`,
+        'info'
+      );
+    }
+    if (!key) return failAt('ARUWLC-AAA-002', node, `RADIUS server "${name}" has no shared secret key.`, 'error');
+    return passAt('ARUWLC-AAA-002', node, 'RADIUS server has key configured.', context);
   },
 };
 

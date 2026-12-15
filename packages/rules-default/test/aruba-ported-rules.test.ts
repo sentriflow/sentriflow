@@ -37,6 +37,7 @@ import {
     TacacsKeyConfigured,
     TelnetDisabled,
     WlcCpsecEnabled,
+    WlcRadiusKey,
     WlcSsidLimit,
     WlcUserRoleFirewall,
     WlcWpa3Enterprise,
@@ -327,6 +328,70 @@ describe('ArubaOS WLC: ported rules', () => {
         // a passphrase statement with a value passes;
         const ok = 'wlan ssid-profile "s"\n   opmode wpa3-sae-aes\n   wpa-passphrase a1b2c3d4e5\n!\n';
         expect(wlc(WlcWpa3SaePassphrase, ok)).toEqual([]);
+    });
+});
+
+describe('ArubaOS WLC: ARUWLC-AAA-002 RADIUS server profiles', () => {
+    const judged = (config: string) =>
+        failures(WlcRadiusKey, config, ArubaWLCSchema).map((r) => ({ level: r.level, line: r.loc?.startLine, message: r.message }));
+    const NO_KEY = (name: string) => `RADIUS server "${name}" has no shared secret key.`;
+    const NO_TRUST = (name: string) =>
+        `RADIUS server "${name}" uses RadSec (enable-radsec) but names no trusted CA certificate (radsec-trusted-cacert-name) or server certificate (radsec-trusted-servercert-name), so the profile does not show how the server's identity is checked. Under RadSec the shared key does not authenticate the server.`;
+
+    // The layout of the oxidized ArubaOS 8.10.0.7 sample (Aruba7210): profile
+    // lines are not indented, and each profile ends with "!". Addresses and
+    // names changed, secrets masked.
+    const flat = (radius: string) => `version 8.10
+hostname "wlc-01"
+!
+aaa authentication-server tacacs "tacacs1"
+host "192.0.2.12"
+key "********"
+!
+${radius}!
+preemption
+state-sync
+!
+`;
+
+    test('a profile whose lines are not indented is read up to its "!" (device-written layout)', () => {
+        expect(judged(flat('aaa authentication-server radius "radius1"\nhost "192.0.2.14"\nkey "********"\nnas-identifier "wlc-01"\nnas-ip 192.0.2.5\n'))).toEqual([]);
+        expect(judged(flat('aaa authentication-server radius "radius1"\nhost "192.0.2.14"\nnas-ip 192.0.2.5\n'))).toEqual([
+            { level: 'error', line: 7, message: NO_KEY('radius1') },
+        ]);
+    });
+
+    test('the unindented run ends at "!", a blank line or a section', () => {
+        expect(judged('aaa authentication-server radius "r1"\nhost "192.0.2.14"\n!\nkey "********"\n')).toHaveLength(1);
+        expect(judged('aaa authentication-server radius "r1"\nhost "192.0.2.14"\n\nkey "********"\n')).toHaveLength(1);
+        expect(judged('aaa authentication-server radius "r1"\naaa authentication-server radius "r2"\nkey "********"\n')).toEqual([
+            { level: 'error', line: 0, message: NO_KEY('r1') },
+        ]);
+    });
+
+    test('a profile without RadSec is judged on its key line', () => {
+        expect(judged('aaa authentication-server radius "rad1"\n   host 192.0.2.20\n   key ********\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "rad1"\n   host 192.0.2.20\n!\n')).toEqual([{ level: 'error', line: 0, message: NO_KEY('rad1') }]);
+        // RadSec turned off again: back to the key
+        expect(judged('aaa authentication-server radius "rad1"\n   enable-radsec\n   no enable-radsec\n   radsec-trusted-cacert-name CA1\n!\n')).toEqual([
+            { level: 'error', line: 0, message: NO_KEY('rad1') },
+        ]);
+    });
+
+    test('a RadSec profile is judged on its trusted CA or server certificate, not on its key', () => {
+        const radsec = (...lines: string[]) => `aaa authentication-server radius "rs1"\n   host 192.0.2.30\n   enable-radsec\n${lines.map((l) => `   ${l}\n`).join('')}!\n`;
+        expect(judged(radsec('radsec-trusted-cacert-name CA1'))).toEqual([]);
+        expect(judged(radsec('radsec-trusted-servercert-name RADSEC-SERVER'))).toEqual([]);
+        expect(judged(radsec('key ********', 'radsec-trusted-cacert-name CA1', 'radsec-client-cert WLC-CERT'))).toEqual([]);
+        // a key and no trust setting: reported at info (it passed before)
+        expect(judged(radsec('key ********'))).toEqual([{ level: 'info', line: 0, message: NO_TRUST('rs1') }]);
+        expect(judged(radsec())).toEqual([{ level: 'info', line: 0, message: NO_TRUST('rs1') }]);
+        // an empty name, or a setting removed again, is no trust setting
+        expect(judged(radsec('radsec-trusted-cacert-name ""'))).toHaveLength(1);
+        expect(judged(radsec('radsec-trusted-cacert-name CA1', 'no radsec-trusted-cacert-name'))).toHaveLength(1);
+        // the unindented layout
+        expect(judged('aaa authentication-server radius "rs1"\nhost 192.0.2.30\nenable-radsec\nradsec-trusted-cacert-name CA1\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "rs1"\nhost 192.0.2.30\nenable-radsec\nkey ********\n!\n')).toHaveLength(1);
     });
 });
 
