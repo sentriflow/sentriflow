@@ -69,3 +69,27 @@ describe('publishing on filesystems without hard links', () => {
     expect(readdirSync(target.directory)).toEqual([]);
   });
 });
+
+describe('temporary folder cleanup', () => {
+  test('retries and only warns when the folder cannot be removed after publishing', async () => {
+    failWith('rm', 'EBUSY');
+    const warnings: unknown[] = [];
+    spies.push(spyOn(console, 'error').mockImplementation((message: unknown) => { warnings.push(message); }));
+    const target = request();
+    await saveAssessmentReport(target, scan);
+    const names = readdirSync(target.directory);
+    expect(names.filter((name) => !name.startsWith('.assessment-')).toSorted()).toEqual(['assessment.html', 'assessment.xlsx']);
+    expect(fs.rm).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ maxRetries: expect.any(Number) }));
+    expect(warnings).toEqual([expect.stringMatching(/^Warning: .*\.assessment-\w+/)]);
+  });
+
+  test('keeps the publishing error when cleanup also fails', async () => {
+    failWith('rm', 'EPERM');
+    spies.push(spyOn(console, 'error').mockImplementation(() => {}));
+    const target = request(['html']);
+    mkdirSync(target.directory);
+    writeFileSync(join(target.directory, 'assessment.html'), 'preserve report');
+    await expect(saveAssessmentReport(target, scan)).rejects.toThrow('assessment.html already exists');
+    expect(readFileSync(join(target.directory, 'assessment.html'), 'utf8')).toBe('preserve report');
+  });
+});

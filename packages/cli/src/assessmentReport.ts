@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { copyFile, link, lstat, mkdir, mkdtemp, realpath, rm, unlink, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { RuleSet, type IRule } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { isFailedEvaluation } from '../../reports/src/evaluation';
@@ -278,7 +278,13 @@ export async function saveAssessmentReport(request: ReportRequest, scan: ReportS
       }
       throw error;
     } finally {
-      await rm(staged, { recursive: true, force: true });
+      try {
+        // Antivirus and indexing software on Windows can briefly hold a new file open.
+        await rm(staged, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch {
+        // Leftover staging must not turn a published report, or an earlier error, into a write failure.
+        console.error(`Warning: Could not remove the temporary folder ${basename(staged)} from the report directory`);
+      }
     }
   } catch (error) {
     if (error instanceof AssessmentReportError) throw error;
