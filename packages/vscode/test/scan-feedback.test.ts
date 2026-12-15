@@ -1250,11 +1250,13 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
     const edited = makeDoc('site-a/edge.cfg',
       'version 15.2\nhostname edge\nsnmp-server community test RW\nline vty 0 4\n transport input telnet\n',
       { root });
-    const clean = makeDoc('site-b/edge.cfg', 'hostname example\n', { root });
+    const second = makeDoc('site-b/edge.cfg',
+      'version 15.2\nhostname edge-b\nsnmp-server community private RO\nline vty 0 4\n transport input telnet\n',
+      { root });
     const unknown = makeDoc('notes.cfg', NOT_A_CONFIG, { root });
     const ignored = makeDoc('private-readme.md', NOT_A_CONFIG, { root });
     const broken = uriOf(join(root, 'broken.cfg'));
-    const docs = { [edited.uri.path]: edited, [clean.uri.path]: clean, [unknown.uri.path]: unknown };
+    const docs = { [edited.uri.path]: edited, [second.uri.path]: second, [unknown.uri.path]: unknown };
     const readPaths: string[] = [];
 
     explorer(docs);
@@ -1265,10 +1267,13 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
           return { type: uri === folder ? fake.FileType.Directory : fake.FileType.File };
         },
       },
-      findFiles: async () => [edited.uri, clean.uri, unknown.uri, ignored.uri, broken],
+      findFiles: async () => [edited.uri, second.uri, unknown.uri, ignored.uri, broken],
       openTextDocument: async (uri: FakeUri) => {
         readPaths.push(uri.path);
-        if (uri === clean.uri) writeFileSync(suppressionFile, 'invalid after the first file was scanned');
+        if (uri === second.uri) {
+          writeFileSync(suppressionFile, 'invalid after the first file was scanned');
+          getState().categoryFilter = undefined;
+        }
         const doc = docs[uri.path];
         if (!doc) throw new Error('private exception details');
         return doc;
@@ -1314,6 +1319,7 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
       expect(html).toContain('notes.cfg');
       expect(html).toContain('broken.cfg');
       expect(html).toContain('CISCO-SNMP-001');
+      expect(html).toContain('NET-SNMP-002');
       expect(html).toContain('****');
       expect(html).toContain('Line 3');
       for (const excluded of [
@@ -1323,7 +1329,7 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
         expect(html).not.toContain(excluded);
       }
       expect(html).not.toMatch(/string (?:&quot;|")test(?:&quot;|")/);
-      expect(readPaths).toEqual([edited.uri.path, clean.uri.path, unknown.uri.path, broken.path]);
+      expect(readPaths).toEqual([edited.uri.path, second.uri.path, unknown.uri.path, broken.path]);
     } finally {
       suppressions.getSuppressionFileFor = locateSuppressionFile;
       getState().categoryFilter = baseline.category;
@@ -1389,19 +1395,53 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
     }
   });
 
+  it('preserves the reasons files were excluded from the assessment report', async () => {
+    const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const destination = join(output, 'assessment.html');
+    const clean = makeDoc('clean-config.cfg', 'hostname example\n');
+    const large = makeDoc('large-config.cfg', 'a'.repeat(500_001));
+    const blank = makeDoc('blank-config.cfg', '\n');
+    const unsupported = makeDoc('unsupported-config.cfg', NVUE_YAML);
+    const recovery = makeDoc('recovery-config.cfg', '}');
+    const docs = [clean, large, blank, unsupported, recovery];
+    explorer(Object.fromEntries(docs.map((doc) => [doc.uri.path, doc])));
+    getState().documentVendorOverrides.set(recovery.uri.toString(), 'juniper-junos');
+    Object.assign(fake.window, { showSaveDialog: async () => uriOf(destination) });
+    notification.answer = (_text, actions) => actions.find((item) => item === 'Generate Report');
+    quickPick.answer = exportChoice;
+
+    try {
+      await scanning.cmdScanBulk(clean.uri as never, docs.map(({ uri }) => uri) as never);
+      const html = await savedReport(destination);
+      for (const [file, status] of [
+        [large, 'Over size limit'],
+        [blank, 'No statements'],
+        [unsupported, 'Unsupported'],
+        [recovery, 'Partial'],
+      ] as const) {
+        const coverageRow = html.split(`<strong>${file.fileName.split('/').at(-1)}</strong>`)[1]?.split('</tr>')[0];
+        expect(coverageRow).toContain(`<td>${status}`);
+        expect(coverageRow).toContain('Excluded');
+      }
+    } finally {
+      getState().documentVendorOverrides.delete(recovery.uri.toString());
+      rmSync(output, { recursive: true, force: true });
+    }
+  });
+
   it('marks execution failures, timeouts and zero applicable rules as partial', async () => {
     const state = getState();
     const originalEngine = state.engine;
     let threw = false;
     class ErrorEngine extends RuleEngine {
-      override run(input: Parameters<RuleEngine['run']>[0], rules?: Parameters<RuleEngine['run']>[1]) {
+      override run(...[input, rules, context]: Parameters<InstanceType<typeof RuleEngine>['run']>) {
         return super.run(input, rules?.map((rule) => rule.id !== 'NET-SNMP-002' ? rule : {
           ...rule,
           check: () => {
             threw = true;
             throw new Error('private check exception');
           },
-        }));
+        }), context);
       }
     }
 

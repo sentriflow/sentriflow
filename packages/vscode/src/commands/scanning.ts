@@ -399,7 +399,6 @@ type BulkFileResult =
       partialReasons: string[];
       parserRecovery: boolean;
       evaluationIncomplete: boolean;
-      categoryFiltered: boolean;
       reportSuppressionFailed: boolean;
       hasStatements: boolean;
       suppressed: number;
@@ -418,6 +417,7 @@ type BulkFileResult =
  */
 async function scanFileByUri(
   uri: vscode.Uri,
+  categoryFilter: string | undefined,
   snapshotSuppressions?: (uri: vscode.Uri) => ScanSuppressions,
 ): Promise<BulkFileResult> {
   const state = getState();
@@ -457,7 +457,6 @@ async function scanFileByUri(
 
   // Parse, run the rules, then drop findings suppressed by inline
   // sentriflow-disable comments or .sentriflow-suppressions.json
-  const categoryFilter = state.categoryFilter;
   const matchesCategory = (rule: IRule | undefined): boolean => {
     if (!categoryFilter) return true;
     const categories = rule?.category;
@@ -562,7 +561,6 @@ async function scanFileByUri(
     partialReasons: [...new Set(warnings.filter(isPartialScanNotice).map((warning) => warning.message))],
     parserRecovery: hasParserRecovery(warnings),
     evaluationIncomplete,
-    categoryFiltered: Boolean(categoryFilter),
     reportSuppressionFailed,
     hasStatements,
     suppressed: evidence ? suppressed.filter(({ result }) =>
@@ -624,6 +622,7 @@ export async function cmdScanBulk(
     return;
   }
 
+  const categoryFilter = getState().categoryFilter;
   const isLocal = (target: vscode.Uri): boolean => target.scheme === 'file' && !target.authority;
   const localScope = canSaveAssessmentReport() && scope.every(isLocal);
   const { feedback, entries, report } = await vscode.window.withProgress(
@@ -650,7 +649,6 @@ export async function cmdScanBulk(
       };
 
       let analyzed = 0;
-      let categoryFiltered = false;
       let reportSuppressionFailed = false;
       let processed = 0;
       for (const file of files) {
@@ -663,11 +661,10 @@ export async function cmdScanBulk(
 
         const folderPath = folderPaths.get(file.toString());
         try {
-          const result = await scanFileByUri(file, snapshotSuppressions);
+          const result = await scanFileByUri(file, categoryFilter, snapshotSuppressions);
           entries.push(describeBulkFile(file, result));
           if (result.kind === 'scanned') {
             if (result.hasStatements) analyzed++;
-            categoryFiltered ||= result.categoryFiltered;
             reportSuppressionFailed ||= result.reportSuppressionFailed;
             const partial = result.partialReasons.length > 0 || result.evaluationIncomplete;
             counts.scanned++;
@@ -678,14 +675,14 @@ export async function cmdScanBulk(
             counts.findings += result.findings;
             assessment?.addFile(file, {
               vendor: result.vendor,
-              state: !result.hasStatements ? 'unsupported' : partial ? 'partial' : 'scanned',
+              state: partial ? 'partial' : 'scanned',
               results: result.evidence?.results ?? [],
               suppressed: result.suppressed,
             }, folderPath, result.evidence);
           } else {
             counts[result.kind]++;
             assessment?.addFile(file, {
-              state: result.kind === 'undetected' ? 'undetected' : 'unsupported',
+              state: result.kind,
               results: [],
             }, folderPath);
           }
@@ -745,7 +742,7 @@ export async function cmdScanBulk(
         entries,
         feedback: bulkScanFeedback(counts, MAX_FILE_SIZE, autoReveal()),
         report: analyzed > 0 && !reportSuppressionFailed && canSaveAssessmentReport()
-          ? assessment?.finish(failures, categoryFiltered)
+          ? assessment?.finish(failures, Boolean(categoryFilter))
           : undefined,
       };
     }

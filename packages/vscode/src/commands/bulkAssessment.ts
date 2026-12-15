@@ -36,12 +36,13 @@ export function addBulkFinding(evidence: BulkFileEvidence, result: RuleResult, r
   }));
 
   if (!evidence.rules.has(ruleId)) {
-    const title = rule?.metadata.description;
+    const description = rule?.metadata.description;
+    const title = description && maskSecretText(description);
     const recommendation = rule?.metadata.remediation;
     evidence.rules.set(ruleId, {
       trusted: rule !== undefined && builtInRules.has(rule),
       guidance: Object.freeze({
-        title: title && maskSecretText(title),
+        title,
         remediation: recommendation && maskSecretText(recommendation),
       }),
     });
@@ -54,6 +55,8 @@ function safeRelativePath(candidate: string): string | undefined {
   if (/^[a-z][a-z\d+.-]*:/i.test(normalized) || segments.some((segment) => !segment || segment === '.' || segment === '..')) {
     return undefined;
   }
+  // Remove control and direction characters from exported path labels.
+  // eslint-disable-next-line no-control-regex
   return normalized.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069:]/g, '_');
 }
 
