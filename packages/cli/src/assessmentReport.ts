@@ -1,4 +1,5 @@
-import { link, lstat, mkdir, mkdtemp, realpath, rm, unlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, link, lstat, mkdir, mkdtemp, realpath, rm, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { RuleSet, type IRule } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
@@ -221,13 +222,38 @@ function assessmentForScan(request: ReportRequest, scan: ReportScan): Assessment
   });
 }
 
+// FAT, exFAT, SMB and some FUSE filesystems reject hard links with one of these codes.
+const NO_HARD_LINKS = new Set<unknown>(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'ENOSYS']);
+
+function errorCode(error: unknown): unknown {
+  return error instanceof Error && 'code' in error ? error.code : undefined;
+}
+
+/** Publishes a staged file without replacing anything and returns the identity of the published file. */
+async function publish(staged: string, destination: string): Promise<{ dev: number; ino: number }> {
+  let published = staged;
+  try {
+    // Linking within the output directory publishes the complete file exclusively,
+    // including when the destination is an existing or dangling symlink.
+    await link(staged, destination);
+  } catch (error) {
+    if (!NO_HARD_LINKS.has(errorCode(error))) throw error;
+    // An exclusive copy refuses the same destinations, keeps the staged 0600 mode
+    // and removes its own partial file if the copy fails.
+    await copyFile(staged, destination, constants.COPYFILE_EXCL);
+    published = destination;
+  }
+  const { dev, ino } = await lstat(published);
+  return { dev, ino };
+}
+
 export async function saveAssessmentReport(request: ReportRequest, scan: ReportScan): Promise<void> {
   try {
     const assessment = assessmentForScan(request, scan);
     await mkdir(request.directory, { recursive: true });
     const directory = await realpath(request.directory);
     const staged = await mkdtemp(join(directory, '.assessment-'));
-    const published: string[] = [];
+    const published: { name: string; dev: number; ino: number }[] = [];
     try {
       for (const format of request.formats) {
         const contents = format === 'html' ? renderHtml(assessment) : renderXlsx(assessment);
@@ -236,23 +262,19 @@ export async function saveAssessmentReport(request: ReportRequest, scan: ReportS
       for (const format of request.formats) {
         const name = `assessment.${format}`;
         try {
-          // Linking within the output directory publishes the complete file exclusively,
-          // including when the destination is an existing or dangling symlink.
-          await link(join(staged, name), join(directory, name));
-          published.push(name);
+          published.push({ name, ...await publish(join(staged, name), join(directory, name)) });
         } catch (error) {
-          if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+          if (errorCode(error) === 'EEXIST') {
             throw new AssessmentReportError(`${name} already exists in the report directory`);
           }
           throw error;
         }
       }
     } catch (error) {
-      for (const name of published) {
+      for (const { name, dev, ino } of published) {
         const destination = join(directory, name);
-        const original = await lstat(join(staged, name));
         const current = await lstat(destination, { throwIfNoEntry: false });
-        if (current?.ino === original.ino && current.dev === original.dev) await unlink(destination);
+        if (current?.ino === ino && current.dev === dev) await unlink(destination);
       }
       throw error;
     } finally {
