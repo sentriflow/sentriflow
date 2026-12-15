@@ -1435,17 +1435,24 @@ const coversEveryPort = (ranges: readonly string[]): boolean => {
 };
 
 /**
- * How a `config firewall service custom` entry is as wide as ALL_TCP or
- * ALL_UDP: its `tcp-portrange` or `udp-portrange` covers every destination
- * port, with `protocol` TCP/UDP/SCTP (the default; TCP/UDP/UDP-Lite/SCTP in
- * 7.6 and later), no `iprange` or `fqdn`, and not a web proxy service.
+ * How a `config firewall service custom` entry is as wide as ALL, ALL_TCP or
+ * ALL_UDP, when it has no `iprange` or `fqdn` and is not a web proxy service:
+ * `protocol IP` with `protocol-number` unset or 0 (the default, CLI Reference
+ * 7.6.0) is every IP protocol, as FortiOS writes ALL itself; with `protocol`
+ * TCP/UDP/SCTP (the default; TCP/UDP/UDP-Lite/SCTP in 7.6 and later), a
+ * `tcp-portrange` or `udp-portrange` that covers every destination port.
  */
 const customServiceBreadth = (entry: ConfigNode): string | undefined => {
   if (['proxy', 'explicit-proxy'].some((key) => isFeatureEnabled(readScalarSetting(entry, key)))) return undefined;
-  const protocol = (readScalarSetting(entry, 'protocol') ?? 'TCP/UDP/SCTP').toLowerCase();
-  if (!protocol.startsWith('tcp/udp/')) return undefined;
   const iprange = readScalarSetting(entry, 'iprange');
   if ((iprange && iprange !== '0.0.0.0') || readScalarSetting(entry, 'fqdn')) return undefined;
+  const protocol = (readScalarSetting(entry, 'protocol') ?? 'TCP/UDP/SCTP').toLowerCase();
+  if (protocol === 'ip') {
+    const number = readScalarSetting(entry, 'protocol-number');
+    if (number !== undefined && strictInteger(number) !== 0) return undefined;
+    return `every IP protocol, as ALL does (protocol IP, ${number === undefined ? 'protocol-number unset, default 0' : `protocol-number ${number}`})`;
+  }
+  if (!protocol.startsWith('tcp/udp/')) return undefined;
   const wide = (['tcp', 'udp'] as const).filter((proto) => coversEveryPort(readListSetting(entry, `${proto}-portrange`) ?? []));
   if (wide.length === 0) return undefined;
   const ranges = wide.map((proto) => `${proto}-portrange ${(readListSetting(entry, `${proto}-portrange`) ?? []).join(' ')}`).join(', ');
@@ -1480,8 +1487,8 @@ const broadService = (name: string, lookup: ServiceLookup, path: Set<string>): s
   return custom && breadth ? `custom service "${getEditEntryName(custom)}", which covers ${breadth}` : undefined;
 };
 
-/** Security-policy settings that name what the policy matches besides `service`. */
-const APPLICATION_MATCH_KEYS = ['application', 'app-category', 'app-group', 'url-category'] as const;
+/** Security-policy settings that name applications, whose default ports the policy can enforce. */
+const APPLICATION_MATCH_KEYS = ['application', 'app-category', 'app-group'] as const;
 
 /**
  * FGT-POL-005: Policies using the ALL, ALL_TCP or ALL_UDP service should be reviewed
@@ -1494,9 +1501,9 @@ const APPLICATION_MATCH_KEYS = ['application', 'app-category', 'app-group', 'url
  * is broad unless the list holds ALL (CLI Reference 7.4-7.6, both tables).
  * Service groups and custom services of the policy's VDOM are opened
  * (broadService). A security policy with neither a service nor an
- * application, application category, application group or URL category, and
- * no Internet Service, gets an `info`: no Fortinet page read says what it
- * matches.
+ * application, application category or application group, and no Internet
+ * Service, gets an `info`, also when it names a URL category: no Fortinet
+ * page read says what it matches.
  */
 export const NoAnyServicePolicy: IRule = {
   id: 'FGT-POL-005',
@@ -1547,9 +1554,12 @@ export const NoAnyServicePolicy: IRule = {
       }
       if (security && services.length === 0) {
         const named = APPLICATION_MATCH_KEYS.some((key) => (readListSetting(policy, key) ?? []).length > 0);
+        const urls = (readListSetting(policy, 'url-category') ?? []).length > 0;
         const internet = ['internet-service', 'internet-service6'].some((key) => isFeatureEnabled(readScalarSetting(policy, key)));
         if (!named && !internet) {
-          findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) names no service and no application, application category, application group or URL category. No Fortinet document read says what such a policy matches; with Service at App Default and no application there are no default ports to enforce, so it may allow every service. Name the services or applications it should allow.`, 'info'));
+          findings.push(offenderResult('FGT-POL-005', policy, urls
+            ? `${kind} ${policyId} (action ${action}) names a URL category but no service and no application, application category or application group. No Fortinet document read says which services a policy that matches only by URL category allows; with no application there are no default ports to enforce, so it may allow every service. Name the services or applications it should allow.`
+            : `${kind} ${policyId} (action ${action}) names no service and no application, application category, application group or URL category. No Fortinet document read says what such a policy matches; with Service at App Default and no application there are no default ports to enforce, so it may allow every service. Name the services or applications it should allow.`, 'info'));
         }
         continue;
       }
@@ -1569,7 +1579,7 @@ export const NoAnyServicePolicy: IRule = {
 
     return {
       passed: true,
-      message: 'No policy uses the "ALL", "ALL_TCP" or "ALL_UDP" service or a service group or custom service as wide as one, negates a service list that lacks "ALL", or (security policies) names neither a service nor an application.',
+      message: 'No policy uses the "ALL", "ALL_TCP" or "ALL_UDP" service or a service group or custom service as wide as one, negates a service list that lacks "ALL", or (security policies) names neither a service nor an application, with or without a URL category.',
       ruleId: 'FGT-POL-005',
       nodeId: node.id,
       level: 'info',

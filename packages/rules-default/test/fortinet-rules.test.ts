@@ -1447,7 +1447,8 @@ ${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.ma
         ['a range that leaves ports out', ['set tcp-portrange 1-1024 1025-65534']],
         ['a range that starts at 2', ['set tcp-portrange 2-65535']],
         ['a single port', ['set tcp-portrange 443']],
-        ['protocol IP', ['set protocol IP', 'set protocol-number 0']],
+        ['protocol IP for one IP protocol', ['set protocol IP', 'set protocol-number 89']],
+        ['protocol IP and a destination address range', ['set protocol IP', 'set iprange 192.0.2.1-192.0.2.9']],
         ['protocol ICMP', ['set protocol ICMP']],
         ['a destination address range', ['set tcp-portrange 1-65535', 'set iprange 192.0.2.1-192.0.2.9']],
         ['a destination FQDN', ['set tcp-portrange 1-65535', 'set fqdn "updates.example.com"']],
@@ -1455,6 +1456,17 @@ ${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.ma
       ])('a custom service with %s is not reported', (_case, lines) => {
         const config = `${services('custom', { svc: lines })}${usingService('svc')}`;
         expect(runRule(NoAnyServicePolicy, config)).toMatchObject([{ passed: true }]);
+      });
+
+      test.each([
+        ['no protocol-number', ['set protocol IP'], 'protocol-number unset, default 0'],
+        ['protocol-number 0', ['set protocol IP', 'set protocol-number 0'], 'protocol-number 0'],
+        ['protocol-number set and then unset', ['set protocol IP', 'set protocol-number 6', 'unset protocol-number'], 'protocol-number unset, default 0'],
+      ])('a custom service with protocol IP and %s is reported like ALL', (_case, lines, number) => {
+        const config = `${services('custom', { ipany: lines })}${usingService('ipany')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain(`uses custom service "ipany", which covers every IP protocol, as ALL does (protocol IP, ${number}).`);
       });
 
       test('a group that holds a wide custom service names both', () => {
@@ -1484,11 +1496,23 @@ ${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.ma
         ['an application', 'set application 15832'],
         ['an application category', 'set app-category 2 6'],
         ['an application group', 'set app-group "social"'],
-        ['a URL category', 'set url-category 23'],
+        ['an application and a URL category', 'set application 15832\n        set url-category 23'],
+        ['a URL category and Internet Service', 'set url-category 23\n        set internet-service enable'],
         ['Internet Service', 'set internet-service enable'],
         ['IPv6 Internet Service', 'set internet-service6 enable'],
       ])('passes an accept policy with %s and no service', (_case, line) => {
         expect(runRule(NoAnyServicePolicy, policyTable('security-policy', [['set action accept', line]]))).toMatchObject([{ passed: true }]);
+      });
+
+      test('an accept policy whose only match is a URL category is an info (it passed before)', () => {
+        // the form of Fortinet's 7.6.0 NGFW policy example "allow-QA-Email"
+        const failures = failuresOf(NoAnyServicePolicy, policyTable('security-policy', [['set name "allow-QA-Email"', 'set action accept', 'set srcaddr "all"', 'set dstaddr "all"', 'set url-category 23', 'set groups "QA"']]));
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain('names a URL category but no service and no application, application category or application group');
+        expect(failures[0]?.message).toContain('No Fortinet document read says which services a policy that matches only by URL category allows');
+        // a URL category removed again leaves the policy with no match at all
+        const removed = failuresOf(NoAnyServicePolicy, policyTable('security-policy', [['set action accept', 'set url-category 23', 'unset url-category']]));
+        expect(removed[0]?.message).toContain('names no service and no application');
       });
 
       test('deny or disabled security policies, and firewall policies, without a service are not reported', () => {
