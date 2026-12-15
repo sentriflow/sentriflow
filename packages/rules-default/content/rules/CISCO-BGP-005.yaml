@@ -1,6 +1,6 @@
 title: "BGP should log neighbour changes where the messages are kept"
 checks: |
-  The rule reads each `router bgp` section on Cisco IOS and NX-OS. It returns an `info` finding if the section lacks an enabled router-level neighbour logging command and, on IOS, if the configuration shows no logging destination that keeps the messages.
+  The rule reads each `router bgp` section on Cisco IOS and NX-OS. It returns an `info` finding if the section lacks an enabled router-level neighbour logging command, or if the configuration shows no logging destination that keeps the messages. On NX-OS it also returns one when a BGP logging level below 5 stops the messages from being logged.
 
   ### Cisco IOS
 
@@ -18,7 +18,14 @@ checks: |
   - The last `log-neighbor-changes` or `no log-neighbor-changes` line directly under `router bgp` determines whether the NX-OS setting is enabled.
   - `log-neighbor-changes disable` applies to one neighbour. The command also appears as `disable log-neighbor-changes` in Cisco's NX-OS 10.6(x) BGP chapter (Tune BGP and Configuration Examples). Neither form nor a command under `vrf` counts as the router-level setting.
   - The chapter says the router command logs every neighbour state change (Tune BGP). It lists no default for the command (Default Settings). The disagreement described below applies to IOS.
-  - The rule does not read NX-OS logging destinations; on a configuration it reads as NX-OS, the IOS destination check above is skipped.
+
+  With the router command on, the rule reads the top-level `logging` lines, where the later line of a setting wins. The defaults come from the system message logging chapter of the Nexus 9000 system management guide for 10.6(x). On a configuration it reads as NX-OS, the IOS destination check above is skipped.
+
+  - `logging level bgp <level>` or `logging level all <level>` with a level below 5 limits what the BGP process logs, so the neighbour messages are not logged and the finding says so. A `no logging level bgp` line, or `no logging level` with no facility, returns to the default. The chapter gives no default level for one facility (it points to `show logging level`) and advises keeping every facility at its default, so a configuration with neither line counts as logging the messages. The NX-OS guides read do not name the message's level; the rule takes it as 5, as on IOS.
+  - The log file keeps level 5 unless `no logging logfile` turns it off or `logging logfile <name> <level>` gives a level below 5. The chapter's default settings table has the log file on at level 5, so a configuration with no `logging logfile` line keeps the messages there. The guide writes the command as `[no] logging logfile`, and the rule reads the `no` form as turning the log file off.
+  - A syslog server, `logging server <host>`, keeps them when written without a level or with a level of 5 to 7; the chapter's example says a server written without a level gets all messages. `no logging server <host>` removes that server.
+
+  The console, terminal sessions and the NVRAM log, which keeps levels 0 to 2 only, do not count. When neither the log file nor a server keeps level 5, the `info` finding names what turned each off, as on IOS.
 
   ### How the finding chooses the command to suggest
 
@@ -30,7 +37,7 @@ why: |
 
   Cisco's IOS documents give different defaults. The command reference says neighbour reset logging is disabled by default. The IOS XE 17 BGP configuration guide lists it as enabled by default. The command reference also says that without logging, the device tracks only the reset reason, which `show ip bgp neighbors` always displays.
 
-  A logged message helps only where it is kept. Cisco's ESM command reference gives the IOS defaults: messages go to no remote host unless `logging host` is set, buffer logging is off on most platforms, and the console it describes as a display device.
+  A logged message helps only where it is kept. Cisco's ESM command reference gives the IOS defaults: messages go to no remote host unless `logging host` is set, buffer logging is off on most platforms, and the console it describes as a display device. On NX-OS, Cisco's logging chapter says the switch writes system messages to a log file by default.
 sources:
   - title: "Cisco IOS IP Routing: BGP Command Reference, BGP Commands A through B (bgp log-neighbor-changes)"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
@@ -46,7 +53,6 @@ sources:
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
   - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): BGP, Default Settings"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
-checked:
-  against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
-  date: 2026-12-15
+  - title: "Cisco Nexus 9000 NX-OS System Management Configuration Guide, 10.6(x): Configuring System Message Logging"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/datacenter/nexus9000/sw/106x/config-guides/sys-mgmt/cisco-nexus-9000-series-nx-os-system-management-configuration-guide-release-106x/m-configuring-system-message-logging-10x.html
 topic: bgp-neighbor-logging
