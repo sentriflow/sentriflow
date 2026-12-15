@@ -94,7 +94,7 @@ export const publicRuleTitles: ReadonlyMap<string, string> = new Map([
     ["ARU-NTP-001", "At least one NTP server should be configured with ntp server"],
     ["ARU-NTP-002", "SNTP servers should come with timesync sntp and sntp unicast"],
     ["ARU-RAD-001", "Each RADIUS server host should have its own key or a global radius-server key"],
-    ["ARU-RTG-001", "OSPF interfaces should use authentication other than null or simple-text"],
+    ["ARU-RTG-001", "OSPF interfaces should use digest or keychain authentication, with its key"],
     ["ARU-RTG-002", "Each BGP neighbour should have a password, its own or its peer group's"],
     ["ARU-SEC-001", "SSH must be enabled"],
     ["ARU-SEC-002", "SNMP communities must not be named public or private"],

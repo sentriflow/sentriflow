@@ -176,10 +176,54 @@ describe('AOS-CX: defaults and paths', () => {
         expect(failures(AosCxStormControl, 'interface 1/1/1\n    routing\n    ip address 10.0.0.1/31\n')).toEqual([]);
     });
 
-    test('ARU-RTG-001: passive interfaces are skipped; area "0" matches "0.0.0.0"', () => {
+    test('ARU-RTG-001: passive interfaces are skipped', () => {
         expect(failures(AosCxOspfAuth, 'interface vlan 10\n    ip ospf 1 area 0\n    ip ospf passive\n')).toEqual([]);
-        const area = 'router ospf 1\n    area 0 authentication message-digest\ninterface vlan 10\n    ip ospf 1 area 0.0.0.0\n';
-        expect(failures(AosCxOspfAuth, area)).toEqual([]);
+    });
+
+    describe('ARU-RTG-001: the interface needs its own type, and a digest type its key', () => {
+        const ospf = (...lines: string[]) => `interface 1/1/49\n    ip address 198.51.100.1/31\n    ip ospf 1 area 0.0.0.0\n${lines.map((l) => `    ${l}\n`).join('')}`;
+        const judged = (config: string) => failures(AosCxOspfAuth, config).map((r) => [r.level, r.message]);
+        const NONE = 'OSPF interface has no authentication configured. Enable message-digest or keychain authentication.';
+
+        test('a digest type with its key, a key chain or a SHA key passes', () => {
+            expect(judged(ospf('ip ospf authentication message-digest', 'ip ospf message-digest-key 1 md5 ciphertext AQBapQ=='))).toEqual([]);
+            expect(judged(ospf('ip ospf authentication keychain', 'ip ospf keychain OSPF-KEYS'))).toEqual([]);
+            expect(judged(ospf('ip ospf authentication hmac-sha-256', 'ip ospf sha-key 1 sha ciphertext AQBapQ=='))).toEqual([]);
+        });
+
+        test('a digest type without its key, or keychain without a chain, is reported (they passed before)', () => {
+            expect(judged(ospf('ip ospf authentication message-digest'))).toEqual([
+                ['warning', 'OSPF interface uses message-digest authentication but has no key. Add one with "ip ospf message-digest-key".'],
+            ]);
+            expect(judged(ospf('ip ospf authentication keychain'))).toEqual([
+                ['warning', 'OSPF interface uses keychain authentication but names no key chain. Name one with "ip ospf keychain <name>".'],
+            ]);
+            expect(judged(ospf('ip ospf authentication hmac-sha-512'))).toEqual([
+                ['warning', 'OSPF interface uses hmac-sha-512 authentication but has no key. Add one with "ip ospf sha-key".'],
+            ]);
+            // the key of another type does not count
+            expect(judged(ospf('ip ospf authentication message-digest', 'ip ospf sha-key 1 sha ciphertext AQBapQ=='))).toHaveLength(1);
+        });
+
+        test('an area authentication line under router ospf is not counted (it passed before)', () => {
+            const area = 'router ospf 1\n    area 0 authentication message-digest\ninterface vlan 10\n    ip ospf 1 area 0.0.0.0\n';
+            expect(failures(AosCxOspfAuth, area).map((r) => r.message)).toEqual([
+                'OSPF interface has no authentication type of its own. The "area 0.0.0.0 authentication" line under router ospf is not counted: the AOS-CX CLI guide documents the OSPFv2 type only on the interface. Enable message-digest or keychain authentication on the interface.',
+            ]);
+            // with the interface's own type and key it passes
+            expect(failures(AosCxOspfAuth, `${area}    ip ospf authentication message-digest\n    ip ospf message-digest-key 1 md5 ciphertext AQBapQ==\n`)).toEqual([]);
+            // an area line for another area does not change the message
+            expect(judged(`router ospf 1\n    area 0.0.0.1 authentication message-digest\n${ospf()}`)).toEqual([['warning', NONE]]);
+        });
+
+        test('no type, null, simple-text, and a key without a type are reported', () => {
+            expect(judged(ospf())).toEqual([['warning', NONE]]);
+            expect(judged(ospf('ip ospf authentication null', 'ip ospf message-digest-key 1 md5 ciphertext AQBapQ=='))).toEqual([['warning', NONE]]);
+            expect(judged(ospf('ip ospf message-digest-key 1 md5 ciphertext AQBapQ=='))).toEqual([['warning', NONE]]);
+            expect(judged(ospf('ip ospf authentication simple-text', 'ip ospf authentication-key ciphertext AQBapQ=='))).toEqual([
+                ['warning', 'OSPF uses simple-text authentication, which sends the key in clear text. Use message-digest or keychain.'],
+            ]);
+        });
     });
 
     test('ARU-RTG-002: one finding per peer without a password', () => {
