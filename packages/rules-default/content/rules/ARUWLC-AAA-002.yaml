@@ -1,16 +1,27 @@
-title: "RADIUS server profiles should have a line starting with key"
+title: "RADIUS server profiles should have a shared key, or a trusted certificate under RadSec"
 checks: |
-  Reads each AOS 8 Remote Authentication Dial-In User Service (RADIUS) server profile (`aaa authentication-server radius`) and reports an `error` on the profile when no line in it starts with `key`. Any such line passes, including a bare `key` with no value. The secret itself is not read, so its length is not judged and no finding shows it. The finding's message shows `undefined` where the profile name belongs.
+  Reads each AOS 8 Remote Authentication Dial-In User Service (RADIUS) server profile (`aaa authentication-server radius`) and judges it on its `key` line or, when the profile uses RadSec, on its RadSec trust settings. Findings are placed on the profile's first line and show its name.
 
-  In HPE's AOS 8 CLI reference, `key` holds the secret that the Mobility Conductor and the server share, up to 128 characters (p. 39). The rule does not consider RadSec, which carries RADIUS over TCP and TLS: a profile turns it on with `enable-radsec` (p. 39) and sets it up with the `radsec-` lines (p. 40), and the rule judges such a profile on its `key` line like any other.
+  ### Which lines belong to a profile
+
+  The rule reads the lines indented below the profile's first line. Some AOS 8 exports, such as the oxidized sample taken from an ArubaOS 8.10 controller, print a profile's lines without indentation. The rule then also reads the unindented lines that follow the first line with nothing between them, and stops at the first `!`, blank line or section. When a setting appears twice, the later line wins, and a `no` form turns the setting off.
+
+  ### Profiles without RadSec
+
+  A profile without `enable-radsec` gets an `error` when it has no `key` line. Any `key` line passes, including a bare `key`. The secret itself is not read, so its length is not judged and no finding shows it. In HPE's AOS 8 CLI reference, `key` holds the secret that the Mobility Conductor and the server share (p. 39).
+
+  ### RadSec profiles
+
+  `enable-radsec` carries RADIUS over TCP and TLS (p. 39). Under RadSec the server proves its identity in the TLS handshake and the RADIUS secret is fixed to `radsec` (RFC 6614, section 2.3), so the rule does not read `key` in such a profile. The profile passes when it names a trusted CA certificate (`radsec-trusted-cacert-name`) or a trusted server certificate (`radsec-trusted-servercert-name`), both listed on p. 40. With neither, it gets an `info` finding. The HPE pages read for this rule do not say what the controller does with a RadSec server it has no trust setting for, so the finding says only that the profile does not show how the server's identity is checked. A trust setting with an empty name counts as absent.
 why: |
   RFC 2865 defines Remote Authentication Dial-In User Service (RADIUS). The client (in HPE's AOS 8 CLI reference, the Mobility Conductor, p. 39) and the server share a secret that never crosses the network, and that secret is what authenticates their exchanges (section 1). Every reply from the server carries an MD5 hash taken over the reply, the Request Authenticator of the request and the secret, and a user's password in a request is hidden with a hash that includes the secret (sections 3 and 5.2). A server drops, without answering, any request from a client it has no secret for (section 2). The RFC does not allow an empty secret, because packets could then be forged with no effort, and prefers one of 16 octets or more (section 3).
+
+  RadSec (RFC 6614) moves that protection into TLS. The two ends authenticate each other in the TLS handshake, normally with certificates checked against trust anchors configured on each side, and the RADIUS secret becomes the fixed value `radsec`, which every implementation knows and which therefore authenticates neither side (section 2.3). For a RadSec server, the setting that matters is the certificate the client trusts.
 sources:
   - title: "AOS-8 CLI Reference Guide: aaa authentication-server radius key, enable-radsec and RadSec lines, pp. 38-40"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS-8.x-Books/ArubaOS-8.x-CLI-Reference-Guide.pdf
   - title: "RFC 2865: Remote Authentication Dial In User Service (RADIUS)"
     url: https://www.rfc-editor.org/rfc/rfc2865
-checked:
-  against: https://www.rfc-editor.org/rfc/rfc2865
-  date: 2026-12-05
+  - title: "RFC 6614: Transport Layer Security (TLS) Encryption for RADIUS, section 2.3"
+    url: https://www.rfc-editor.org/rfc/rfc6614
 topic: radius-shared-secret

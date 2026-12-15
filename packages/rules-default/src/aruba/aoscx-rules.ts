@@ -1261,12 +1261,29 @@ const ospfAuthType = (words: string[], at: number): string | undefined =>
   words[at] === 'authentication' ? (words[at + 1] ?? 'simple-text') : undefined;
 
 /**
+ * The interface line that holds the key of each OSPFv2 digest type, with the
+ * text the finding shows (AOS-CX 10.13 CLI guide for the 9300: `ip ospf
+ * message-digest-key` and `ip ospf keychain`, pp. 1288-1289; `ip ospf
+ * sha-key`, p. 1293). The line needs a word after the command.
+ */
+const OSPF_KEY_LINE: ReadonlyMap<string, { command: string; missing: string }> = new Map([
+  ['message-digest', { command: 'message-digest-key', missing: 'has no key. Add one with "ip ospf message-digest-key"' }],
+  ['keychain', { command: 'keychain', missing: 'names no key chain. Name one with "ip ospf keychain <name>"' }],
+  ...['hmac-sha-1', 'hmac-sha-256', 'hmac-sha-384', 'hmac-sha-512'].map(
+    (type) => [type, { command: 'sha-key', missing: 'has no key. Add one with "ip ospf sha-key"' }] as const
+  ),
+]);
+
+/**
  * ARU-RTG-001: OSPF must use authentication.
  *
  * Judged on every interface that runs OSPF (`ip ospf <process> area <area>`),
- * except loopbacks and passive interfaces. Interface-level authentication or
- * area-level authentication in `router ospf` counts; simple-text sends the key
- * in clear text, and `null` turns authentication off.
+ * except loopbacks and passive interfaces. The interface's own
+ * `ip ospf authentication <type>` sets the type: the AOS-CX CLI guide gives
+ * no OSPFv2 area authentication command, so an `area <id> authentication`
+ * line in `router ospf` is not counted. Simple-text sends the key in clear
+ * text, `null` turns authentication off, and a digest type needs its key or
+ * key chain on the interface.
  */
 export const AosCxOspfAuth: IRule = {
   id: 'ARU-RTG-001',
@@ -1277,7 +1294,8 @@ export const AosCxOspfAuth: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'NetOps',
-    remediation: 'Enable OSPF authentication: "ip ospf authentication message-digest" or "ip ospf authentication keychain <name>".',
+    remediation:
+      'Enable OSPF authentication on the interface: "ip ospf authentication message-digest" with a key ("ip ospf message-digest-key ..."), or "ip ospf authentication keychain" with "ip ospf keychain <name>".',
     security: {
       cwe: ['CWE-319'],
     },
@@ -1285,31 +1303,33 @@ export const AosCxOspfAuth: IRule = {
   },
   check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const ifName = getInterfaceName(node) ?? '';
-    const ospf = node.children.map(wordsOf).find((w) => w[0] === 'ip' && w[1] === 'ospf' && /^\d+$/.test(w[2] ?? '') && w[3] === 'area');
+    const lines = node.children.map(wordsOf);
+    const ospf = lines.find((w) => w[0] === 'ip' && w[1] === 'ospf' && /^\d+$/.test(w[2] ?? '') && w[3] === 'area');
     if (!ospf || /^loopback/i.test(ifName) || node.children.some((c) => textOf(c) === 'ip ospf passive')) {
       return passAt('ARU-RTG-001', node, 'No active OSPF adjacency on this interface.', context);
     }
 
-    let type = node.children.map(wordsOf).map((w) => (w[0] === 'ip' && w[1] === 'ospf' ? ospfAuthType(w, 2) : undefined)).find((t) => t !== undefined);
-    if (type === undefined) {
+    const type = lines.map((w) => (w[0] === 'ip' && w[1] === 'ospf' ? ospfAuthType(w, 2) : undefined)).find((t) => t !== undefined);
+    if (type === undefined || type === 'null') {
+      // An area authentication line in the interface's process is not counted; say so when there is one.
       const area = normalizeArea(ospf[4] ?? '');
       const router = indexOf(context)?.statements.find((s) => textOf(s) === `router ospf ${ospf[2] ?? ''}`);
-      type = router?.children
-        .map(wordsOf)
-        .map((w) => (w[0] === 'area' && normalizeArea(w[1] ?? '') === area ? ospfAuthType(w, 2) : undefined))
-        .find((t) => t !== undefined);
-    }
-
-    if (type === undefined || type === 'null') {
+      const areaLine = router?.children.map(wordsOf).some((w) => w[0] === 'area' && normalizeArea(w[1] ?? '') === area && w[2] === 'authentication');
       return failAt(
         'ARU-RTG-001',
         node,
-        'OSPF interface has no authentication configured. Enable message-digest or keychain authentication.',
+        areaLine && type === undefined
+          ? `OSPF interface has no authentication type of its own. The "area ${ospf[4] ?? ''} authentication" line under router ospf is not counted: the AOS-CX CLI guide documents the OSPFv2 type only on the interface. Enable message-digest or keychain authentication on the interface.`
+          : 'OSPF interface has no authentication configured. Enable message-digest or keychain authentication.',
         'warning'
       );
     }
     if (type === 'simple-text') {
       return failAt('ARU-RTG-001', node, 'OSPF uses simple-text authentication, which sends the key in clear text. Use message-digest or keychain.', 'warning');
+    }
+    const key = OSPF_KEY_LINE.get(type);
+    if (key && !lines.some((w) => w[0] === 'ip' && w[1] === 'ospf' && w[2] === key.command && w[3] !== undefined)) {
+      return failAt('ARU-RTG-001', node, `OSPF interface uses ${type} authentication but ${key.missing}.`, 'warning');
     }
     return passAt('ARU-RTG-001', node, 'OSPF authentication is configured.', context);
   },

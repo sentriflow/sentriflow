@@ -1,6 +1,6 @@
-title: "OSPF interfaces should use authentication other than null or simple-text"
+title: "OSPF interfaces should use digest or keychain authentication, with its key"
 checks: |
-  The rule checks authentication on AOS-CX interfaces that run Open Shortest Path First version 2 (OSPFv2). Missing, null, or simple-text authentication gets a `warning` at the interface.
+  The rule checks authentication on AOS-CX interfaces that run Open Shortest Path First version 2 (OSPFv2). An interface with no authentication type of its own, with `null` or `simple-text`, or with a digest type but not its key gets a `warning` at the interface.
 
   ### Which interfaces are checked
 
@@ -9,15 +9,17 @@ checks: |
 
   ### How the rule determines the authentication type
 
-  - The first `ip ospf authentication` line sets the type. A line with no type counts as `simple-text`.
-  - Without an interface setting, the rule uses `area <area> authentication <type>` for the same area in the top-level `router ospf <process>` block. It treats `0` and `0.0.0.0` as the same area and skips `router ospf <process> vrf <name>` blocks.
-  - A missing type, `null`, or `simple-text` warns. An explicit interface `null` still warns when the area has authentication. Other types, including `message-digest`, `keychain` and `hmac-sha-*`, pass. Key presence is outside the check (`ip ospf message-digest-key`, `ip ospf keychain` and `ip ospf sha-key`, pp. 1288–1289, 1293).
+  - The first `ip ospf authentication` line on the interface sets the type. A line with no type counts as `simple-text`.
+  - Only the interface's own line counts. The guide documents the OSPFv2 types as an interface command (p. 1283), and its only area authentication form is `area <area> authentication ipsec`, which is for OSPFv3 (p. 1333). An `area <area> authentication` line under `router ospf` is therefore not counted. When the interface's process has one for the interface's area, the finding says that it was not counted; `0` and `0.0.0.0` are the same area there.
+  - No type, `null` and `simple-text` warn.
 
-  ### AOS-CX 10.13 syntax caveats
+  ### Which key each type needs
 
-  The guide documents the OSPFv2 types on the interface (p. 1283). Its only documented area authentication form is `area <area> authentication ipsec` for OSPFv3 (p. 1333). The rule still accepts an area authentication line under `router ospf`.
+  - `message-digest` needs an `ip ospf message-digest-key` line and `keychain` an `ip ospf keychain <name>` line (pp. 1288–1289). Each `hmac-sha-*` type needs an `ip ospf sha-key` line (p. 1293).
+  - The line must be on the same interface and have a word after the command. A key line of another type does not count. Key values and the contents of a key chain are not read.
+  - A key line without an `ip ospf authentication` line warns as an interface with no type. A type the guide does not list passes without a key check.
 
-  The fix text suggests `ip ospf authentication keychain <name>`. In the guide, `ip ospf authentication keychain` selects the type (p. 1283) and a separate `ip ospf keychain <name>` names the key chain (p. 1288).
+  In the guide, `ip ospf authentication keychain` selects the type (p. 1283) and the separate `ip ospf keychain <name>` names the key chain (p. 1288).
 why: |
   Each OSPF packet carries an interface-configurable authentication type (RFC 2328, appendix D). Null authentication leaves routing exchanges unauthenticated (appendix D.1). Simple password authentication exposes the same 64-bit value in every packet. It helps prevent accidental participation in a routing domain and is vulnerable to passive attacks (appendix D.2).
 
@@ -45,7 +47,4 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc2328
   - title: "RFC 5709: OSPFv2 HMAC-SHA Cryptographic Authentication"
     url: https://www.rfc-editor.org/rfc/rfc5709
-checked:
-  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
-  date: 2026-12-05
 topic: ospf-authentication

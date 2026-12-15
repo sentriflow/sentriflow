@@ -376,8 +376,8 @@
     "behaviour": "d44a911a62777859d6453b4266731daf148c7314662260dd39457f4b2ca987a2"
   },
   "ARU-RTG-001": {
-    "source": "f19caa9b38d6e8f1fb9acf6368735cef245fecdc5fb015d8c70773b00960f9bb",
-    "behaviour": "40d65b052e9bb88c8342f6dbbda08815ff9122c16e8fdcfcfae8f3ed265b0d06"
+    "source": "87da3760efcbb920b6b94813d9a8770e023a557ffe57d52a6c6bf2fbd651d830",
+    "behaviour": "eba4454b7d425b781c7bc6467658f1c4ccd3b167c6f7200001af2b3bbaf5baf2"
   },
   "ARU-RTG-002": {
     "source": "47379e019caeb809441dec2c161e44032e9ab7a9c43c81818efe3cbc5b448deb",
@@ -440,8 +440,8 @@
     "behaviour": "b13c0e3988ed2d64943130e18cd87db84a7a2ea4b52d7e98aa63650861601a57"
   },
   "ARUWLC-AAA-002": {
-    "source": "72f167457fbef05b841012a4b9169c0e830917ad3b837cf138087a14ea5cbc1c",
-    "behaviour": "44422d0263ffc13621f8c85a414a19cd437d2458977a5bf46639b105c092aad1"
+    "source": "2bf73103353a075f8960b125fe4de7561d249277dbea05a74b091f70c7442fb0",
+    "behaviour": "e9f902b12c682a136e032f0e5076facdc85c33393cdb549a4bb21828c4ee67bb"
   },
   "ARUWLC-AAA-003": {
     "source": "d2f7c31209fc9b6a149c688dd58daf32dad1deb96420585d0d0d4aaec1b2beab",
@@ -500,8 +500,8 @@
     "behaviour": "e7db3dc55c0bb95798eb5d945580c1e3e69ecce8c47bfeb839fef44a4c51c2ca"
   },
   "CISCO-BGP-005": {
-    "source": "c0e05d0e3b90e964c543470fbd951d99c18732d439fcbde95bd384417e06d46a",
-    "behaviour": "1ef91defef99e26969fc5967f8cf87790962e37f8c23e424002c5c0bdc2a2c41"
+    "source": "d2e001f5d433236e09434f58c2280ed18387464a5ca6fcca6878807dcf6890db",
+    "behaviour": "ae80949cef9a20391daf31a8b005c0f180ba28e1fcc149f049e7c27ae9027cda"
   },
   "CISCO-CTRL-002": {
     "source": "251a26b04ed83fad7e969b2bfd30fcd3ff552f5b5021dc3ec00907258f148e9a",
@@ -1488,7 +1488,7 @@
     "behaviour": "e085aabf2c69418e712a18fea9142f49a1bd91309572400e3102f4f8d17c4d52"
   },
   "MIK-FW-008": {
-    "source": "82bdf563fa32f5bd3af0c96c0d261681ca42d64089b04630d16d57a722a863ae",
+    "source": "284c2832c757ae0cc712627f0fac02ff9c9ac5862acae08678b6cab839348d79",
     "behaviour": "3e0e77760908234e087f66a2fd1a22fefdcda1795980c7a687c4b5a62649c767"
   },
   "MIK-HA-001": {

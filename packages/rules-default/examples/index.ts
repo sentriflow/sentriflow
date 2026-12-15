@@ -1730,7 +1730,8 @@ router ospf 1
         fail: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
 `,
-        pass: `router bgp 65000
+        pass: `logging buffered 16384 informational
+router bgp 65000
  bgp log-neighbor-changes
  neighbor 192.0.2.1 remote-as 65001
 `,
@@ -8324,13 +8325,18 @@ interface 1/1/49
     ip address 198.51.100.1/31
     ip ospf 1 area 0
     ip ospf authentication simple-text
+interface 1/1/50
+    no shutdown
+    ip address 198.51.100.3/31
+    ip ospf 1 area 0
+    ip ospf authentication message-digest
 `,
-        failCount: 2,
-        pass: `router ospf 1
-    area 0.0.0.0 authentication message-digest
-interface vlan 20
+        failCount: 3,
+        pass: `interface vlan 20
     ip address 192.0.2.1/24
     ip ospf 1 area 0
+    ip ospf authentication keychain
+    ip ospf keychain OSPF-KEYS
 interface 1/1/49
     no shutdown
     ip address 198.51.100.1/31

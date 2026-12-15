@@ -34,8 +34,8 @@ describe('selectors ignore repeated whitespace', () => {
 });
 
 describe('rules read respaced child statements', () => {
-  const asWritten = 'router bgp 65000\n bgp router-id 192.0.2.1\n bgp log-neighbor-changes\n';
-  const respaced = 'router  bgp 65000\n bgp  router-id 192.0.2.1\n bgp  log-neighbor-changes\n';
+  const asWritten = 'router bgp 65000\n bgp router-id 192.0.2.1\n bgp log-neighbor-changes\nlogging host 192.0.2.10\n';
+  const respaced = 'router  bgp 65000\n bgp  router-id 192.0.2.1\n bgp  log-neighbor-changes\nlogging  host  192.0.2.10\n';
 
   test('NET-ROUTE-006 sees a respaced bgp router-id', () => {
     expect(failures(BgpRouterId, asWritten, CiscoIOSSchema)).toHaveLength(0);

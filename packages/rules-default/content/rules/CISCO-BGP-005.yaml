@@ -1,16 +1,24 @@
-title: "BGP should log neighbour changes"
+title: "BGP should log neighbour changes where the messages are kept"
 checks: |
-  The rule reads each `router bgp` section on Cisco IOS and NX-OS. It returns an `info` finding if the section lacks an enabled router-level neighbour logging command.
+  The rule reads each `router bgp` section on Cisco IOS and NX-OS. It returns an `info` finding if the section lacks an enabled router-level neighbour logging command and, on IOS, if no logging destination keeps the messages.
 
   ### Cisco IOS
 
   The rule looks for `bgp log-neighbor-changes` directly under `router bgp`. The `no bgp log-neighbor-changes` form does not satisfy the check.
+
+  With that line present, the rule also reads the top-level `logging` lines to see whether the messages are kept. A neighbour change is logged as `%BGP-5-ADJCHANGE` (IOS XE 17 BGP guide), and the digit in that name is the message's level, 5 (notifications), in Cisco's system message format. The later line of a setting wins, and levels are read as a number from 0 to 7 or as its name. One of these must keep level 5:
+
+  - The logging buffer, `logging buffered`, set without a level or with a level of 5 to 7. Cisco's Embedded Syslog Manager (ESM) command reference says buffer logging is off by default on most platforms and that its default level is generally 7, so a configuration without `logging buffered` is read as having no buffer. The BGP command reference says that without syslog the messages stay in the router's internal buffer; the rule follows the ESM default and asks for the buffer to be set.
+  - A syslog server, `logging host <address>`, `logging host ipv6 <address>` or the older `logging <IPv4 address>` form, with a `logging trap` level of 5 to 7. Without `logging trap`, or after `no logging trap`, the level is 6 (informational), per the ESM reference.
+
+  `no logging on` overrides both: the ESM reference says only the console then receives messages. The console (`logging console`) and terminal lines (`logging monitor`) display messages and keep none, so they do not count. `logging persistent` writes only what the buffer lets through, so it is not read on its own. Discriminators, `logging buffered xml`, `logging buffered filtered` and `logging file` are not read. When no destination keeps level 5, the finding says why.
 
   ### Cisco NX-OS
 
   - The last `log-neighbor-changes` or `no log-neighbor-changes` line directly under `router bgp` determines whether the NX-OS setting is enabled.
   - `log-neighbor-changes disable` applies to one neighbour. The command also appears as `disable log-neighbor-changes` in Cisco's NX-OS 10.6(x) BGP chapter (Tune BGP and Configuration Examples). Neither form nor a command under `vrf` counts as the router-level setting.
   - The chapter says the router command logs every neighbour state change (Tune BGP). It lists no default for the command (Default Settings). The disagreement described below applies to IOS.
+  - The rule does not read NX-OS logging destinations; on a configuration it reads as NX-OS, the IOS destination check above is skipped.
 
   ### How the finding chooses the command to suggest
 
@@ -21,18 +29,21 @@ why: |
   `bgp log-neighbor-changes` logs when neighbours come up, go down or reset. Cisco's command reference says the messages help troubleshoot connectivity and track network stability. Unexpected resets can point to high error rates or packet loss. The reference says logging has no substantial performance impact.
 
   Cisco's IOS documents give different defaults. The command reference says neighbour reset logging is disabled by default. The IOS XE 17 BGP configuration guide lists it as enabled by default. The command reference also says that without logging, the device tracks only the reset reason, which `show ip bgp neighbors` always displays.
+
+  A logged message helps only where it is kept. Cisco's ESM command reference gives the IOS defaults: messages go to no remote host unless `logging host` is set, buffer logging is off on most platforms, and the console it describes as a display device.
 sources:
   - title: "Cisco IOS IP Routing: BGP Command Reference, BGP Commands A through B (bgp log-neighbor-changes)"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
   - title: "IP Routing Configuration Guide, Cisco IOS XE 17.x: Configuring a Basic BGP Network"
     url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/configuration/xe-17/irg-xe-17-book/configuring-a-basic-bgp-network.html
+  - title: "Cisco IOS Embedded Syslog Manager Command Reference: logging buffered, logging host, logging on, logging persistent, logging trap"
+    url: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/esm/command/esm-cr-book/esm-cr-a1.html
+  - title: "Catalyst 4500 Series Switch Cisco IOS System Message Guide, Release 15.1(1)SG: System Message Format"
+    url: https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst4500/15-1/XE_330SG/system/messages/sem_15_1/edesc.html
   - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): BGP, Tune BGP"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
   - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): BGP, Configuration Examples"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
   - title: "Cisco Nexus 9000 NX-OS Unicast Routing Configuration Guide, 10.6(x): BGP, Default Settings"
     url: https://www.cisco.com/c/en/us/td/docs/dcn/nx-os/nexus9000/106x/configuration/unicast-routing-configuration/cisco-nexus-9000-series-nx-os-unicast-routing-configuration-guide/configuring-bgp.html
-checked:
-  against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
-  date: 2026-12-03
 topic: bgp-neighbor-logging

@@ -1455,8 +1455,8 @@ describe('CISCO-BGP-005: BGP neighbour-change logging', () => {
         engine.run(parser.parse(config), [CiscoBgpLogNeighborChanges]).filter((r) => !r.passed);
     const base = 'router bgp 64512\n bgp router-id 192.0.2.1\n';
 
-    test('explicit "bgp log-neighbor-changes" passes', () => {
-        expect(run(`${base} bgp log-neighbor-changes\n`)).toHaveLength(0);
+    test('explicit "bgp log-neighbor-changes" passes when a destination keeps the messages', () => {
+        expect(run(`${base} bgp log-neighbor-changes\nlogging buffered 16384\n`)).toHaveLength(0);
     });
     test('explicit "no bgp log-neighbor-changes" is reported at info with the explicit-off message', () => {
         const f = run(`${base} no bgp log-neighbor-changes\n`);
@@ -1470,6 +1470,81 @@ describe('CISCO-BGP-005: BGP neighbour-change logging', () => {
         expect(f).toHaveLength(1);
         expect(f[0]?.level).toBe('info');
         expect(f[0]?.message).toContain('not consistent on whether this is logged by default');
+    });
+});
+
+describe('CISCO-BGP-005: IOS needs a destination that keeps the neighbour-change messages', () => {
+    const parser = new SchemaAwareParser();
+    const engine = new RuleEngine();
+    const results = (config: string) => engine.run(parser.parse(config), [CiscoBgpLogNeighborChanges]);
+    const run = (config: string) => results(config).filter((r) => !r.passed);
+    // The shape of the batfish example network's IOS 15.2 border routers:
+    // "bgp log-neighbor-changes", and "logging synchronous" only under the lines.
+    const bgp = `version 15.2
+hostname border1
+!
+router bgp 65001
+ bgp log-neighbor-changes
+ neighbor 192.0.2.2 remote-as 65002
+!
+line con 0
+ logging synchronous
+line vty 0 4
+ logging synchronous
+ login
+!
+`;
+    const LOST = (why: string) =>
+        `BGP neighbor changes are logged ("bgp log-neighbor-changes"), but no destination keeps the messages (%BGP-5-ADJCHANGE, level 5): ${why}. Configure "logging buffered" or "logging host <address>" with a level of at least 5 (notifications).`;
+    const DEFAULT_BUFFER = 'there is no "logging buffered" line, and the buffer is off by default on most platforms';
+
+    test('no logging destination line: reported (the device-written batfish border routers passed before)', () => {
+        expect(run(bgp).map((r) => [r.level, r.message])).toEqual([['info', LOST(`${DEFAULT_BUFFER}, and no "logging host" is configured`)]]);
+        // the console and terminal lines display messages and keep none
+        expect(run(`${bgp}logging console debugging\nlogging monitor informational\n`)).toHaveLength(1);
+    });
+
+    test('every destination negated is reported, and "no logging on" overrides the buffer and the hosts', () => {
+        const negated = `${bgp}no logging on\nno logging console\nno logging monitor\nno logging buffered\n`;
+        expect(run(negated).map((r) => r.message)).toEqual([LOST('"no logging on" sends messages to the console only')]);
+        expect(run(`${bgp}logging buffered 16384 informational\nlogging host 192.0.2.10\nno logging on\n`)).toHaveLength(1);
+        expect(run(`${bgp}no logging on\nlogging on\nlogging host 192.0.2.10\n`)).toEqual([]);
+        expect(run(`${bgp}no logging buffered\n`).map((r) => r.message)).toEqual([
+            LOST('"no logging buffered" turns the buffer off, and no "logging host" is configured'),
+        ]);
+    });
+
+    test('the buffer counts at its default level or at level 5 to 7', () => {
+        for (const line of ['logging buffered', 'logging buffered 16384', 'logging buffered 16384 informational', 'logging buffered notifications', 'logging buffered 5', 'logging buffered discriminator D1 7']) {
+            expect(run(`${bgp}${line}\n`)).toEqual([]);
+        }
+        expect(results(`${bgp}logging buffered 16384\n`).filter((r) => r.passed).map((r) => r.message)).toEqual([
+            'BGP log-neighbor-changes is enabled, and the logging buffer keeps the messages.',
+        ]);
+        expect(run(`${bgp}logging buffered 16384 warnings\n`).map((r) => r.message)).toEqual([
+            LOST('"logging buffered" keeps messages up to level 4 only, and no "logging host" is configured'),
+        ]);
+        expect(run(`${bgp}logging buffered 3\n`)).toHaveLength(1);
+        // the later line wins
+        expect(run(`${bgp}logging buffered warnings\nlogging buffered debugging\n`)).toEqual([]);
+    });
+
+    test('a syslog host counts at the default trap level (6) or a trap level of 5 to 7', () => {
+        // as3core1 of the batfish example network: two hosts, no "logging trap"
+        expect(run(`${bgp}logging host 192.0.2.10\nlogging host 198.51.100.10\n`)).toEqual([]);
+        expect(results(`${bgp}logging host 192.0.2.10\n`).filter((r) => r.passed).map((r) => r.message)).toEqual([
+            'BGP log-neighbor-changes is enabled, and a syslog host keeps the messages.',
+        ]);
+        expect(run(`${bgp}logging host 192.0.2.10 vrf Mgmt-intf\nlogging trap notifications\n`)).toEqual([]);
+        expect(run(`${bgp}logging host ipv6 2001:db8::10\n`)).toEqual([]);
+        // the older "logging <address>" form
+        expect(run(`${bgp}logging 192.0.2.10\n`)).toEqual([]);
+        expect(run(`${bgp}logging host 192.0.2.10\nlogging trap warnings\n`).map((r) => r.message)).toEqual([
+            LOST(`${DEFAULT_BUFFER}, and "logging trap" sends messages up to level 4 only`),
+        ]);
+        expect(run(`${bgp}logging host 192.0.2.10\nlogging trap warnings\nno logging trap\n`)).toEqual([]);
+        expect(run(`${bgp}logging host 192.0.2.10\nno logging host 192.0.2.10\n`)).toHaveLength(1);
+        expect(run(`${bgp}logging host 192.0.2.10\nlogging trap warnings\nlogging buffered informational\n`)).toEqual([]);
     });
 });
 
