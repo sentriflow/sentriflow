@@ -2808,6 +2808,8 @@ end
 `;
   const digest = '\n            set authentication message-digest\n            set keychain "ospf-keys"';
   const allDigest = `${entry('p1', 'port1', digest)}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`;
+  const md5Keys = '\n            config md5-keys\n                edit 1\n                    set key-string ENC key-placeholder\n                next\n            end';
+  const allKeyed = `${entry('p1', 'port1', md5Keys)}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', md5Keys)}`;
 
   test.each([
     ['only a router id', 'config router ospf\n    set router-id 10.11.101.1\nend\n'],
@@ -2836,10 +2838,11 @@ end
     expect(failures[2]?.message).toContain('port3');
   });
 
-  test('passes when the area uses message-digest (7.0.1 and later) or md5 (earlier releases)', () => {
+  test('passes when the area uses message-digest (7.0.1 and later) or md5 (earlier releases) and every interface has a key', () => {
     for (const type of ['message-digest', 'md5', 'MESSAGE-DIGEST']) {
-      const results = runRule(OspfAuthentication, `${interfaces}${ospf(`\n            set authentication ${type}`, entry('p1', 'port1'))}`);
+      const results = runRule(OspfAuthentication, `${interfaces}${ospf(`\n            set authentication ${type}`, allKeyed)}`);
       expect(results).toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
+      expect(results[0]?.message).toContain('and has a key of its own');
     }
   });
 
@@ -2848,7 +2851,7 @@ end
   });
 
   test('reports plain-text authentication on an interface entry, over a digest area', () => {
-    const config = `${interfaces}${ospf('\n            set authentication message-digest', entry('p1', 'port1', '\n            set authentication text\n            set authentication-key ENC placeholder'))}`;
+    const config = `${interfaces}${ospf('\n            set authentication message-digest', `${entry('p1', 'port1', '\n            set authentication text\n            set authentication-key ENC placeholder')}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', md5Keys)}`)}`;
     const failures = failuresOf(OspfAuthentication, config);
     expect(failures).toHaveLength(1);
     expect(failures[0]?.nodeId).toBe('edit "p1"');
@@ -2883,7 +2886,7 @@ end
     const config = `${interfaces}${ospf('', allDigest)}`
       .replace('edit 0.0.0.0', 'edit 0.0.0.0\n        next\n        edit 1\n            set authentication message-digest')
       .replace('set prefix 192.168.102.0 255.255.255.0', 'set prefix 192.168.102.0 255.255.255.0\n            set area 0.0.0.1')
-      .replace(entry('p3', 'port3', digest), entry('p3', 'port3', '\n            set ip 192.168.102.1'));
+      .replace(entry('p3', 'port3', digest), entry('p3', 'port3', '\n            set ip 192.168.102.1\n            set keychain "ospf-keys"'));
     expect(failuresOf(OspfAuthentication, config)).toEqual([]);
   });
 
@@ -2971,8 +2974,8 @@ end
       if (prefixLine === '' || prefixLine.includes('unset')) expect(failures[0]?.message).toContain('prefix not set, FortiOS default 0.0.0.0 0.0.0.0');
     });
 
-    test('passes when the area uses message-digest, or every interface sets it', () => {
-      expect(runRule(OspfAuthentication, `${interfaces}${anyNetwork('', '\n            set authentication message-digest')}`))
+    test('passes when the area uses message-digest, or every interface sets it, with keys', () => {
+      expect(runRule(OspfAuthentication, `${interfaces}${anyNetwork('', '\n            set authentication message-digest', allKeyed)}`))
         .toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
       expect(failuresOf(OspfAuthentication, `${interfaces}${anyNetwork('\n            set prefix 0.0.0.0 0.0.0.0', '', allDigest)}`)).toEqual([]);
     });
@@ -3025,6 +3028,151 @@ end
 `;
       const failures = failuresOf(OspfAuthentication, `${secondary}${anyNetwork('')}`);
       expect(failures[0]?.message).toContain('port4');
+    });
+
+    test('a digest area over every interface reports interfaces without an entry, and so without a key', () => {
+      const failures = failuresOf(OspfAuthentication, `${interfaces}${anyNetwork('\n            set prefix 0.0.0.0/0', '\n            set authentication message-digest', entry('p1', 'port1', md5Keys))}`);
+      expect(failures).toMatchObject([{ nodeId: 'edit 1', level: 'warning' }]);
+      expect(failures[0]?.message).toContain('which uses message-digest authentication, covers interface(s) port2, port3, which have no "config ospf-interface" entry');
+      expect(failures[0]?.message).toContain('key ID 0');
+    });
+
+    test('nothing to judge (a wildcard network whose only interface has no address) says so', () => {
+      const dhcp = 'config system interface\n    edit "wan1"\n        set mode dhcp\n    next\nend\n';
+      const results = runRule(OspfAuthentication, `${dhcp}${anyNetwork('', '\n            set authentication message-digest')}`);
+      expect(results).toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
+      expect(results[0]?.message).toContain('No OSPF interface was found to judge');
+      expect(results[0]?.message).not.toContain('Every OSPF interface');
+    });
+  });
+
+  describe('message-digest needs a key on the interface', () => {
+    const digestArea = '\n            set authentication message-digest';
+    const own = (keys: string) => `\n            set authentication message-digest${keys}`;
+
+    test.each([
+      ['a config md5-keys entry with a key-string', md5Keys],
+      ['a keychain (7.6.0 reference)', '\n            set keychain "ospf-keys"'],
+      ['an md5-keychain (6.2.3 and 6.4.16 references)', '\n            set md5-keychain "ospf-keys"'],
+      ['a 6.0-style md5-key line', '\n            set md5-key 6 ENC key-placeholder'],
+      ['an md5-keys line', '\n            set md5-keys 1 ENC key-placeholder'],
+    ])('passes an interface with its own digest type and %s', (_case, keys) => {
+      const config = `${interfaces}${ospf('', `${entry('p1', 'port1', own(keys))}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`)}`;
+      expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+    });
+
+    test.each([
+      ['no key at all', ''],
+      ['an md5-keys entry without a key-string', '\n            config md5-keys\n                edit 1\n                next\n            end'],
+      ['an empty keychain', '\n            set keychain ""'],
+      ['a keychain that is unset', '\n            set keychain "ospf-keys"\n            unset keychain'],
+    ])('warns for an interface with its own digest type and %s', (_case, keys) => {
+      const config = `${interfaces}${ospf('', `${entry('p1', 'port1', own(keys))}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`)}`;
+      const failures = failuresOf(OspfAuthentication, config);
+      expect(failures).toMatchObject([{ nodeId: 'edit "p1"', level: 'warning' }]);
+      expect(failures[0]?.message).toContain('uses message-digest authentication but has no "config md5-keys" entry with a key-string');
+      expect(failures[0]?.message).toContain('key ID 0');
+      expect(failures[0]?.message).not.toContain('key-placeholder');
+    });
+
+    test('an interface inheriting a digest area needs a key; with one it passes', () => {
+      const noKey = failuresOf(OspfAuthentication, `${interfaces}${ospf(digestArea, `${entry('p1', 'port1')}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', md5Keys)}`)}`);
+      expect(noKey).toMatchObject([{ nodeId: 'edit "p1"', level: 'warning' }]);
+      expect(noKey[0]?.message).toContain('takes message-digest authentication from area 0.0.0.0 but has no');
+      expect(failuresOf(OspfAuthentication, `${interfaces}${ospf(digestArea, allKeyed)}`)).toEqual([]);
+    });
+
+    test("Fortinet's tip: a digest area, port2 with key 10 and port3 with an empty entry reports port3 only", () => {
+      const tip = `config system interface
+    edit "port2"
+        set ip 10.171.0.1 255.255.240.0
+    next
+    edit "port3"
+        set ip 10.121.0.1 255.255.240.0
+    next
+end
+config router ospf
+    set router-id 10.171.0.1
+    config area
+        edit 0.0.0.0
+            set authentication message-digest
+        next
+    end
+    config ospf-interface
+        edit "port2"
+            set interface "port2"
+            config md5-keys
+                edit 10
+                    set key-string ENC key-placeholder
+                next
+            end
+        next
+        edit "port3"
+            set interface "port3"
+        next
+    end
+    config network
+        edit 1
+            set prefix 10.171.0.0 255.255.240.0
+        next
+        edit 2
+            set prefix 10.121.0.0 255.255.240.0
+        next
+    end
+end
+`;
+      const failures = failuresOf(OspfAuthentication, tip);
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit "port3"']);
+    });
+
+    test('a digest area reports covered interfaces that have no entry', () => {
+      const failures = failuresOf(OspfAuthentication, `${interfaces}${ospf(digestArea, entry('p1', 'port1', md5Keys))}`);
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit 1', 'edit 2']);
+      expect(failures[0]?.message).toContain('port2');
+      expect(failures[1]?.message).toContain('port3');
+      expect(failures[0]?.message).toContain('which have no "config ospf-interface" entry and so no "config md5-keys" entry');
+    });
+
+    test('passive interfaces without a key are skipped', () => {
+      const config = `${interfaces}${ospf(digestArea, entry('p1', 'port1', own('')), '\n    set passive-interface "port1" "port2" "port3"')}`;
+      expect(failuresOf(OspfAuthentication, config)).toEqual([]);
+    });
+
+    test('a fragment with a digest area and no interface entry is reported at the network', () => {
+      const failures = failuresOf(OspfAuthentication, ospf(digestArea, ''));
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit 1', 'edit 2']);
+      expect(failures[0]?.message).toContain('no "config ospf-interface" entry sets a key');
+    });
+
+    test('an entry whose address is unknown needs a key when an area uses digest', () => {
+      const failures = failuresOf(OspfAuthentication, ospf(digestArea, entry('p9', 'port9')));
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit "p9"']);
+      expect(failures[0]?.message).toContain('its area is not known');
+      expect(failuresOf(OspfAuthentication, ospf(digestArea, entry('p9', 'port9', md5Keys)))).toEqual([]);
+    });
+
+    test('VDOM layout: only interfaces of the OSPF VDOM are named', () => {
+      const config = `config global
+config system interface
+    edit "port1"
+        set vdom "root"
+        set ip 10.11.101.1 255.255.255.0
+    next
+    edit "port5"
+        set vdom "vd2"
+        set ip 10.11.101.5 255.255.255.0
+    next
+end
+end
+config vdom
+edit root
+${ospf(digestArea, '')}next
+end
+`;
+      const failures = failuresOf(OspfAuthentication, config);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('port1');
+      expect(failures[0]?.message).not.toContain('port5');
     });
   });
 });

@@ -3280,6 +3280,27 @@ const ospfWeakness = (type: string): string => (type === 'text' ? 'plain-text au
 /** The FortiOS default `prefix` of a `config network` entry, 0.0.0.0 0.0.0.0 (CLI Reference 6.4-8.0). */
 const DEFAULT_OSPF_NETWORK: Ipv4Prefix = { address: 0, mask: 0 };
 
+/** A setting's last direct single value with surrounding quotes removed; empty counts as unset. */
+const readNamedSetting = (node: ConfigNode, key: string): string | undefined =>
+  readScalarSetting(node, key)?.replace(/^["']|["']$/g, '').trim() || undefined;
+
+/**
+ * Whether an `ospf-interface` entry holds a message-digest key: a
+ * `config md5-keys` entry with a `key-string` (CLI Reference 6.2.3-7.6.0),
+ * a `keychain` (7.6.0) or `md5-keychain` (6.2.3, 6.4.16), or a 6.0-style
+ * `set md5-key <id> <key>` line (6.0 reference); a `set md5-keys` line is
+ * accepted too. Key values are never read.
+ */
+const hasOspfDigestKey = (entry: ConfigNode): boolean => {
+  const keys = findConfigSection(entry, 'md5-keys');
+  if (keys && getEditEntries(keys).some((key) => readSettingWords(key, 'key-string') !== undefined)) return true;
+  if (readNamedSetting(entry, 'keychain') || readNamedSetting(entry, 'md5-keychain')) return true;
+  return ['md5-key', 'md5-keys'].some((key) => readSettingWords(entry, key) !== undefined);
+};
+
+/** Why an interface without a key fails, for FGT-ROUTE-001 messages. */
+const OSPF_NO_KEY = 'no "config md5-keys" entry with a key-string, keychain, md5-keychain or md5-key, so it holds no shared secret; Fortinet\'s troubleshooting tip shows such an interface sending hellos with key ID 0';
+
 /**
  * FGT-ROUTE-001: OSPF should use message-digest authentication
  *
@@ -3289,7 +3310,9 @@ const DEFAULT_OSPF_NETWORK: Ipv4Prefix = { address: 0, mask: 0 };
  * technical tips use it to enable OSPF on all interfaces. An interface takes the authentication of its
  * `config ospf-interface` entry, or its area's when the entry has none (the
  * default) or there is no entry. Both settings default to none (CLI Reference
- * 6.4-8.0). Passive interfaces send no hellos and are not judged.
+ * 6.4-8.0). An interface judged message-digest also needs a key in its own
+ * entry (hasOspfDigestKey); keys are set per interface, so one without an
+ * entry has none. Passive interfaces send no hellos and are not judged.
  */
 export const OspfAuthentication: IRule = {
   id: 'FGT-ROUTE-001',
@@ -3300,7 +3323,7 @@ export const OspfAuthentication: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'OSPF interfaces should use message-digest authentication.',
+    description: 'OSPF interfaces should use message-digest authentication with a key on each interface.',
     remediation:
       'Under "config router ospf", set "authentication message-digest" (FortiOS 7.0.0 and earlier: "md5") on each area or "config ospf-interface" entry, with keys in "config md5-keys" or a "keychain" that the neighbors share.',
     security: {
@@ -3343,15 +3366,24 @@ export const OspfAuthentication: IRule = {
 
     const findings: RuleResult[] = [];
     const withEntry = new Set<string>();
+    // How many interfaces (or, in a fragment, network entries) were judged, for the pass message.
+    let judged = 0;
     for (const entry of sectionEntries('ospf-interface')) {
       const interfaceName = readScalarSetting(entry, 'interface');
       if (!interfaceName) continue;
       const ifName = interfaceName.toLowerCase();
       withEntry.add(ifName);
+      if (passive.has(ifName)) continue;
       const own = (readScalarSetting(entry, 'authentication') ?? 'none').toLowerCase();
-      if (isDigest(own) || passive.has(ifName)) continue;
       const label = `OSPF interface "${getEditEntryName(entry)}" (${interfaceName})`;
+      const keyed = hasOspfDigestKey(entry);
+      if (isDigest(own)) {
+        judged++;
+        if (!keyed) findings.push(offenderResult(id, entry, `${label} uses ${own} authentication but has ${OSPF_NO_KEY}. Add a key that its neighbors share.`, 'warning'));
+        continue;
+      }
       if (own === 'text') {
+        judged++;
         findings.push(offenderResult(id, entry, `${label} uses plain-text authentication ("authentication text"), which sends the password in clear. Use message-digest authentication.`, 'warning'));
         continue;
       }
@@ -3359,35 +3391,58 @@ export const OspfAuthentication: IRule = {
       const iface = table?.byName.get(ifName);
       const addresses = ip && ip.address !== 0 ? [ip.address] : iface && inVdom(iface) ? iface.addresses : [];
       if (addresses.length > 0) {
-        const weak = areasOf(addresses).filter((area) => !isDigest(areaType(area)));
+        const areas = areasOf(addresses);
+        if (areas.length > 0) judged++;
+        const weak = areas.filter((area) => !isDigest(areaType(area)));
         if (weak.length > 0) {
-          const areas = weak.map((area) => `area ${area} (${ospfWeakness(areaType(area))})`).join(', ');
-          findings.push(offenderResult(id, entry, `${label} sets no authentication of its own, so it takes the authentication of ${areas}. Use message-digest authentication on the entry or the area.`, 'warning'));
+          const named = weak.map((area) => `area ${area} (${ospfWeakness(areaType(area))})`).join(', ');
+          findings.push(offenderResult(id, entry, `${label} sets no authentication of its own, so it takes the authentication of ${named}. Use message-digest authentication on the entry or the area.`, 'warning'));
+        } else if (areas.length > 0 && !keyed) {
+          const named = areas.map((area) => `area ${area}`).join(', ');
+          findings.push(offenderResult(id, entry, `${label} takes message-digest authentication from ${named} but has ${OSPF_NO_KEY}. Add a key that its neighbors share.`, 'warning'));
         }
       } else if (!anyDigestArea) {
+        judged++;
         findings.push(offenderResult(id, entry, `${label} sets no authentication of its own, and no area of this OSPF instance uses message-digest authentication (the interface's address is not in the configuration, so its area is not known).`, 'warning'));
+      } else if (!keyed) {
+        judged++;
+        findings.push(offenderResult(id, entry, `${label} sets no authentication of its own and has ${OSPF_NO_KEY}. Its address is not in the configuration, so its area is not known; set message-digest authentication with a key on the entry.`, 'warning'));
+      } else {
+        judged++;
       }
     }
 
     for (const network of networks) {
       const type = areaType(network.area);
-      if (isDigest(type)) continue;
+      const digest = isDigest(type);
       const scope = network.prefix.mask !== 0 ? '' : `, all interfaces${network.defaulted ? '; prefix not set, FortiOS default 0.0.0.0 0.0.0.0' : ''}`;
-      const where = `OSPF network ${numToIp(network.prefix.address)}/${maskToPrefix(network.prefix.mask)} (entry ${getEditEntryName(network.entry)}${scope}) in area ${network.area}, which uses ${ospfWeakness(type)},`;
+      const where = `OSPF network ${numToIp(network.prefix.address)}/${maskToPrefix(network.prefix.mask)} (entry ${getEditEntryName(network.entry)}${scope}) in area ${network.area}, which uses ${digest ? `${type} authentication` : ospfWeakness(type)},`;
       if (table?.present) {
         const members = [...table.byName.entries()]
           .filter(([name, iface]) => !withEntry.has(name) && !passive.has(name) && inVdom(iface) && iface.addresses.some((a) => prefixContains(network.prefix, a)))
           .map(([, iface]) => iface.name);
-        if (members.length > 0) {
+        judged += members.length;
+        if (members.length === 0) continue;
+        if (!digest) {
           findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry to set authentication.`, 'warning'));
+        } else {
+          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry and so ${OSPF_NO_KEY.replace('so it holds', 'so they hold')}. Add an entry with a key for each.`, 'warning'));
         }
       } else if (withEntry.size === 0) {
-        findings.push(offenderResult(id, network.entry, `${where} and no "config ospf-interface" entry sets authentication.`, 'warning'));
+        judged++;
+        if (!digest) {
+          findings.push(offenderResult(id, network.entry, `${where} and no "config ospf-interface" entry sets authentication.`, 'warning'));
+        } else {
+          findings.push(offenderResult(id, network.entry, `${where} but no "config ospf-interface" entry sets a key for its interfaces: OSPF keys are set per interface, and Fortinet's troubleshooting tip shows an interface without one sending hellos with key ID 0.`, 'warning'));
+        }
       }
     }
 
     if (findings.length > 0) return findings;
-    return fgtResult(id, node, true, 'Every OSPF interface found uses message-digest authentication, from its own entry or its area (keys are not checked).', 'info');
+    if (judged === 0) {
+      return fgtResult(id, node, true, 'No OSPF interface was found to judge: no interface outside passive-interface has an address in a "config network" prefix.', 'info');
+    }
+    return fgtResult(id, node, true, 'Every OSPF interface found uses message-digest authentication, from its own entry or its area, and has a key of its own (key values are not checked).', 'info');
   },
 };
 

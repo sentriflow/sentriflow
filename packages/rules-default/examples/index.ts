@@ -3408,13 +3408,17 @@ end
         vendor: 'fortinet',
         // area and interface authentication default to none; port2 has no
         // ospf-interface entry, so it takes the area's setting. Network 2
-        // (prefix 0.0.0.0 0.0.0.0) enables OSPF on every interface.
+        // (prefix 0.0.0.0 0.0.0.0) enables OSPF on every interface. port3
+        // uses message-digest but has no key.
         fail: `config system interface
     edit "port1"
         set ip 10.11.101.1 255.255.255.0
     next
     edit "port2"
         set ip 10.11.102.1 255.255.255.0
+    next
+    edit "port3"
+        set ip 10.11.103.1 255.255.255.0
     next
 end
 config router ospf
@@ -3429,6 +3433,10 @@ config router ospf
             set authentication text
             set authentication-key ENC example-key-placeholder
         next
+        edit "port3-ospf"
+            set interface "port3"
+            set authentication message-digest
+        next
     end
     config network
         edit 1
@@ -3440,7 +3448,7 @@ config router ospf
     end
 end
 `,
-        failCount: 2,
+        failCount: 3,
         pass: `config system interface
     edit "port1"
         set ip 10.11.101.1 255.255.255.0
