@@ -27,8 +27,8 @@ controls:
         note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
       - id: ARUWLC-AAA-002
-        note: "The RADIUS shared secret lets the device check that each reply comes from a server that holds the same secret. The rule reports a RADIUS server configured without one."
-        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+        note: "The RADIUS shared secret lets the device check that each reply comes from a server that holds the same secret. The rule reports a RADIUS server configured without one. It judges a profile with enable-radsec on its key line in the same way and does not read that profile's RadSec certificate settings; under RadSec (RFC 6614) the server is authenticated through TLS, not by this secret."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
       - id: ARISTA-VXLAN-002
         note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }

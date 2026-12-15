@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Related controls:** `CISCO-BGP-005` is no longer listed under NIST CSF 2.0 PR.PS-04. Cisco documents logging to the buffer as off by default on most platforms, and IOS sends to no log host by default, so the rule passes devices that keep no log records; the mapping is left out.
+- **Related controls:** the NIST CSF 2.0 PR.AA-03 note for `ARUWLC-AAA-002` now says that the rule judges a RadSec profile by its key line and does not read its RadSec certificate settings; under RadSec the server is authenticated through TLS, not by the shared secret.
 
 ### Fixed
 
