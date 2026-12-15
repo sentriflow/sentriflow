@@ -30,4 +30,7 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/6.2.0/new-features/740591/sha-1-authentication-support-for-ntpv4
   - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
     url: https://www.rfc-editor.org/rfc/rfc5905
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  date: 2026-12-15
 topic: ntp-authentication

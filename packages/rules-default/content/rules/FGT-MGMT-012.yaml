@@ -24,4 +24,7 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/6.4.16/cli-reference/339914554/config-system-global
   - title: "FortiOS 6.0.0 CLI reference for system global"
     url: https://docs.fortinet.com/document/fortigate/6.0.0/cli-reference/307604/system-global
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/484445/fortigate-encryption-algorithm-cipher-suites
+  date: 2026-12-15
 topic: management-tls
