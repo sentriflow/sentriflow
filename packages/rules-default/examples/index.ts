@@ -3819,12 +3819,17 @@ add action=drop chain=forward connection-nat-state=!dstnat connection-state=new 
     },
     'MIK-FW-008': {
         vendor: 'mikrotik',
+        // the default logging rules are disabled, so no action keeps the entries
         fail: `/ip firewall filter
 add action=drop chain=input in-interface-list=!LAN
 add action=drop chain=forward log=yes
 add action=drop chain=forward in-interface-list=WAN
+/system logging
+set 0 disabled=yes
+set 1 disabled=yes
+set 2 disabled=yes
 `,
-        failCount: 2,
+        failCount: 3,
         pass: `/ip firewall filter
 add action=drop chain=input connection-state=invalid
 add action=drop chain=input in-interface-list=!LAN log=yes log-prefix=INPUT-DROP
