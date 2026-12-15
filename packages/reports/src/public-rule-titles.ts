@@ -262,7 +262,7 @@ export const publicRuleTitles: ReadonlyMap<string, string> = new Map([
     ["FGT-SYS-006", "Pre-login banner should be configured"],
     ["FGT-SYS-007", "Static key ciphers should be disabled for SSL/TLS"],
     ["FGT-SYS-008", "Diffie-Hellman exchanges should use at least 2048 bits"],
-    ["FGT-SYS-009", "Custom NTP servers should be authenticated"],
+    ["FGT-SYS-009", "NTP servers should be authenticated"],
     ["FGT-SYS-010", "Post-login banner should be configured"],
     ["FGT-VPN-001", "IPsec Phase 1 proposals should avoid weak encryption"],
     ["FGT-VPN-002", "IPsec tunnels should enable Dead Peer Detection"],

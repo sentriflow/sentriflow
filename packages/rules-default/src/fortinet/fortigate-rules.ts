@@ -3124,8 +3124,11 @@ const hasSecretSetting = (node: ConfigNode, key: string): boolean => {
  *
  * Per-server `authentication` (default disable), `key` and `key-id` sit in
  * each `config ntpserver` entry (CLI Reference 6.0-8.0; the 7.4.8 admin guide
- * and the 7.6.0 reference add `key-type`). They serve custom servers only:
- * with `type fortiguard` (the default) nothing is judged.
+ * and the 7.6.0 reference add `key-type`). They serve custom servers only,
+ * and the block-level key settings serve the FortiGate's own NTP server
+ * (server-mode). No Fortinet document read offers or describes authentication
+ * of the FortiGuard servers, so `type fortiguard` (the default) with
+ * synchronization on gets an info finding instead of a pass.
  */
 export const NtpServerAuthentication: IRule = {
   id: 'FGT-SYS-009',
@@ -3136,9 +3139,9 @@ export const NtpServerAuthentication: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'Custom NTP servers should be authenticated with a shared key.',
+    description: 'NTP servers should be authenticated with a shared key.',
     remediation:
-      'Under "config system ntp" > "config ntpserver", set "authentication enable", "key" and "key-id" (and "key-type" where the release offers it) on each server entry, matching the key configured on the NTP server.',
+      'Use custom NTP servers that support authentication: under "config system ntp" set "type custom", then under "config ntpserver" set "authentication enable", "key" and "key-id" (and "key-type" where the release offers it) on each server entry, matching the key configured on the NTP server. FortiOS has no key setting for the FortiGuard servers.',
     security: {
       cwe: ['CWE-345'],
     },
@@ -3149,9 +3152,17 @@ export const NtpServerAuthentication: IRule = {
     if (!isFeatureEnabled(readScalarDefault(node, 'ntpsync', 'system ntp'))) {
       return fgtResult(id, node, true, 'NTP synchronization is not enabled (FGT-SYS-002 reports this), so server authentication is not judged.', 'info');
     }
+    const typeSetting = readScalarSetting(node, 'type');
     const type = readScalarDefault(node, 'type', 'system ntp') ?? 'fortiguard';
     if (equalsIgnoreCase(type, 'fortiguard')) {
-      return fgtResult(id, node, true, 'NTP uses the FortiGuard servers; FortiOS offers per-server authentication settings only for custom servers under "config ntpserver".', 'info');
+      const source = typeSetting === undefined ? 'type is not set; the FortiOS default is fortiguard' : `type ${typeSetting}`;
+      return fgtResult(
+        id,
+        node,
+        false,
+        `NTP synchronizes with the FortiGuard servers (${source}). FortiOS offers no authentication setting for them: the per-server key settings under "config ntpserver" apply only to custom servers, so this time source cannot be shown to be authenticated. To authenticate time, use "set type custom" with servers that share a key.`,
+        'info'
+      );
     }
 
     const serverSection = findConfigSection(node, 'ntpserver');

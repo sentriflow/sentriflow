@@ -2739,11 +2739,22 @@ end
     expect(runRule(NtpServerAuthentication, `config system global\n    set hostname "fw"\nend\n`)).toEqual([]);
   });
 
-  test('passes FortiGuard NTP (the default type) without judging servers', () => {
-    const results = runRule(NtpServerAuthentication, ntp('', server(1, '192.0.2.123')));
+  test.each([
+    ['the default type', '', 'type is not set; the FortiOS default is fortiguard'],
+    ['an explicit type fortiguard', '    set type fortiguard\n', '(type fortiguard)'],
+    ['a type set back to the default', '    set type custom\n    unset type\n', 'type is not set; the FortiOS default is fortiguard'],
+    ['an upper-case FORTIGUARD', '    set type FORTIGUARD\n', '(type FORTIGUARD)'],
+  ])('gives FortiGuard NTP with %s an info finding, not a pass, without judging servers', (_case, settings, source) => {
+    const results = runRule(NtpServerAuthentication, ntp(settings, server(1, '192.0.2.123')));
     expect(results).toHaveLength(1);
-    expect(results[0]).toMatchObject({ passed: true, nodeId: 'config system ntp' });
-    expect(results[0]?.message).toContain('FortiGuard');
+    expect(results[0]).toMatchObject({ passed: false, level: 'info', nodeId: 'config system ntp', loc: { startLine: 0 } });
+    expect(results[0]?.message).toContain(`FortiGuard servers (${source.replace(/^\(|\)$/g, '')})`);
+    expect(results[0]?.message).toContain('FortiOS offers no authentication setting for them');
+  });
+
+  test('FortiGuard NTP with synchronization off is not judged', () => {
+    const results = runRule(NtpServerAuthentication, `config system ntp\n    set type fortiguard\nend\n`);
+    expect(results).toMatchObject([{ passed: true, nodeId: 'config system ntp' }]);
   });
 
   test('reports each custom server without authentication at its entry', () => {

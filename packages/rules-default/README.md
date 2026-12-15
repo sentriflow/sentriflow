@@ -422,7 +422,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-NET-003` | fortinet-fortigate | error | Service-Hardening | - |
 | `FGT-NET-004` | fortinet-fortigate | warning | Network-Segmentation | Zones should block traffic between their member interfaces unless a policy allows it. |
 | `FGT-POL-006` | fortinet-fortigate | warning | Security-Profiles | - |
-| `FGT-SYS-009` | fortinet-fortigate | warning | Time-Synchronization | Custom NTP servers should be authenticated with a shared key. |
+| `FGT-SYS-009` | fortinet-fortigate | warning | Time-Synchronization | NTP servers should be authenticated with a shared key. |
 | `FGT-ROUTE-001` | fortinet-fortigate | warning | Routing | OSPF interfaces should use message-digest authentication with a key on each interface. |
 | `EXOS-SYS-001` | extreme-exos | warning | Documentation | - |
 | `EXOS-SYS-002` | extreme-exos | warning | Time-Synchronization | - |
