@@ -45,6 +45,7 @@ Use **SentriFlow: Sanitise Folder Copies…** in Explorer, the Command Palette, 
 - **Suppressions shared with the CLI**: suppressions are written to `.sentriflow-suppressions.json`, which the [SentriFlow CLI](https://www.npmjs.com/package/@sentriflow/cli) also reads, so CI honours them.
 - **Custom rules in JSON**: write your own checks in `~/.sentriflow/rules/*.json` with schema validation and completion; no TypeScript needed.
 - **IP address inventory**: lists every IPv4 and IPv6 address and subnet in the current file, ready to copy.
+- **Assessment reports**. After **Scan Files or Folders** or **Scan Matching Files…**, choose **Generate Report** in the notification or in **View Coverage**. Save the same results as offline HTML or Excel. Choose internal, executive or anonymised output. For one open file, run **SentriFlow: Generate Assessment Report**.
 - **Folder scans**: right-click a folder or file in the Explorer and choose **SentriFlow: Scan Files or Folders**. Choose **SentriFlow: Scan Matching Files…** on a folder for custom filenames.
 - **Parser warnings**: unbalanced braces, unterminated banners and mixed `set`/brace formats are reported as Information diagnostics (source `sentriflow-parser`).
 
@@ -235,7 +236,8 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 
 | Command | Where |
 |---|---|
-| SentriFlow: Scan Files or Folders | Scan explicitly selected files or folders from the Explorer. The notification summarises findings and skipped files. Use **Show Log** for the skipped paths and reasons. The Problems panel opens when there are findings |
+| SentriFlow: Scan Files or Folders | Scan Explorer selections. Choose **View Coverage** to check gaps or **Generate Report** to export the scan. |
+| SentriFlow: Generate Assessment Report | Save an HTML review or Excel register from a fresh scan of the active local configuration. |
 | Suppress This Occurrence, Suppress Rule in This File | Hover and quick fix menu on a finding |
 | SentriFlow: Suppress... | Explorer context menu, on configuration files, folders and workspace folders, one or several: suppress chosen rules, or all rules, for them |
 | Enable, Disable | Inline toggle and context menu in the Rules view |
