@@ -4,7 +4,7 @@ Default validation rules for the SentriFlow network configuration linter.
 
 ## Overview
 
-This package provides the <!-- rule-count:total -->606<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
+This package provides the <!-- rule-count:total -->613<!-- /rule-count --> built-in SentriFlow rules (security, hardening and best-practice checks for every supported vendor), all enabled by default. Every rule defined in `src/` is exported in `allRules`. All of them are open source under Apache-2.0.
 
 The rules also serve as examples of rule structure and patterns when you write rules for your organization's own policies.
 
@@ -410,6 +410,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-MGMT-009B` | fortinet-fortigate | warning | Authentication | - |
 | `FGT-MGMT-010` | fortinet-fortigate | info | Service-Hardening | HTTPS and SSH administrative access should listen on non-default ports. |
 | `FGT-MGMT-012` | fortinet-fortigate | warning | Protocol-Security | HTTPS administrative access should not allow TLS versions older than 1.2. |
+| `FGT-MGMT-011` | fortinet-fortigate | warning | Protocol-Security | - |
+| `FGT-AUTH-001` | fortinet-fortigate | warning | Authentication | - |
 | `FGT-SSL-002` | fortinet-fortigate | error | Security-Profiles | - |
 | `FGT-DOS-001` | fortinet-fortigate | warning | Service-Hardening | - |
 | `FGT-SDW-002` | fortinet-fortigate | warning | High-Availability | - |

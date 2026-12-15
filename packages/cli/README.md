@@ -85,7 +85,7 @@ The head of `sentriflow --help` is shown above; run it for every option. Use `-`
 ```
 SentriFlow CLI    0.14.0
 @sentriflow/core  0.14.0
-Built-in rules    606
+Built-in rules    613
 Node.js           22.23.5
 ```
 <!-- rule-sample:end -->
