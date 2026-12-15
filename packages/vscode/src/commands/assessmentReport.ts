@@ -6,7 +6,7 @@ import type { ScanResult, ScanSuppressions } from '@sentriflow/core';
 import { allRules } from '@sentriflow/rules-default';
 import { isFailedEvaluation } from '../../../reports/src/evaluation';
 import { renderHtml } from '../../../reports/src/html';
-import { buildAssessment } from '../../../reports/src/model';
+import { buildAssessment, ReportInputError } from '../../../reports/src/model';
 import type { Audience, ReportInput } from '../../../reports/src/model';
 import { renderXlsx } from '../../../reports/src/xlsx';
 import { ruleSource } from '../services/ruleManager';
@@ -100,9 +100,10 @@ async function exportReport(
     const report = buildAssessment({ ...capture(), audience: audience.audience });
     await writeReport(destination.fsPath, format.render(report), validate);
   } catch (error) {
-    const message = error instanceof ReportError
-      ? error.message
-      : 'Could not save the assessment report. Choose a new filename in a writable folder.';
+    // The model's messages name what it rejected without repeating the values.
+    const message = error instanceof ReportError ? error.message
+      : error instanceof ReportInputError ? `Cannot build the assessment report. ${error.message}`
+        : 'Could not save the assessment report. Choose a new filename in a writable folder.';
     void vscode.window.showWarningMessage(`SentriFlow: ${message}`);
     return;
   }

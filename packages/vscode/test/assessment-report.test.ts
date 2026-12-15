@@ -9,7 +9,9 @@ import { editors, fake, messages, notification, openedExternal, quickPick, reset
 import type { ExtensionState } from '../src/state/context';
 import type { ReportInput } from '../../reports/src/model';
 
-const { cmdGenerateAssessmentReport, saveAssessmentReport } = await import('../src/commands/assessmentReport');
+const {
+  cmdGenerateAssessmentReport, retainScanReport, saveAssessmentReport, saveRetainedAssessmentReport,
+} = await import('../src/commands/assessmentReport');
 const { ruleSource } = await import('../src/services/ruleManager');
 const { SuppressionManager } = await import('../src/services/suppressionManager');
 const { disposeState, getState, initState, isStateInitialized } = await import('../src/state/context');
@@ -273,6 +275,21 @@ describe('active configuration assessment', () => {
     expect(messages.at(-1)?.text).toMatch(/complete scan/i);
   });
 
+  test('explains a rule result the report cannot use instead of blaming the destination', async () => {
+    activeDocument();
+    useRules([{
+      id: 'TEST-001',
+      selector: 'hostname',
+      metadata: { obu: 'test', owner: 'test', level: 'error' },
+      check: (node) => ({
+        passed: false, level: 'critical' as 'error', ruleId: 'TEST-001', nodeId: node.id, message: 'Unknown severity',
+      }),
+    }]);
+    await cmdGenerateAssessmentReport();
+    expect(existsSync(output.fsPath)).toBe(false);
+    expect(messages.at(-1)?.text).toStartWith('SentriFlow: Cannot build the assessment report. Invalid report result.');
+  });
+
   test('treats a custom object with a built-in ID as custom in an executive report', async () => {
     activeDocument();
     select('Executive');
@@ -301,6 +318,19 @@ describe('assessment report save', () => {
     await saveAssessmentReport(snapshot);
     expect(readFileSync(output.fsPath).subarray(0, 4)).toEqual(Buffer.from([80, 75, 3, 4]));
     expect(messages.at(-1)?.text).toMatch(/report saved/i);
+  });
+
+  test('explains evidence the report cannot use when exporting an Explorer scan', async () => {
+    const invalid: ReportInput = {
+      ...snapshot,
+      files: [{
+        name: 'state-at-scan.cfg', state: 'scanned',
+        results: [{ passed: false, ruleId: 'TEST-001', message: 'Unknown severity', level: 'critical' as 'error' }],
+      }],
+    };
+    await saveRetainedAssessmentReport(retainScanReport(invalid));
+    expect(existsSync(output.fsPath)).toBe(false);
+    expect(messages.at(-1)?.text).toStartWith('SentriFlow: Cannot build the assessment report. Invalid report result.');
   });
 
   test('refuses an existing destination without changing it', async () => {
