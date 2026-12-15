@@ -1,0 +1,14 @@
+title: "Event logging, including system and user authentication events, should stay on"
+checks: |
+  Judges each `config log eventfilter` block, including one inside `config vdom`. For `event`, `system` and `user`, the last direct `set` with one value or `unset` with no value wins.
+
+  A block in which any of the three is `disable`, `disabled`, `no`, `false`, `off` or `0`, ignoring case, gets one `warning` at its header that names each switch that is off. A switch without a value takes the FortiOS default `enable`. Other switches in the block, such as `vpn` or `wan-opt`, are not read.
+
+  When no `config log eventfilter` block appears anywhere in the file, the defaults apply and the rule passes once at the first `config system global`, including one inside `config global`. A file with neither block gives no result. The rule does not check where logs are stored or sent; FGT-LOG-001 and FGT-LOG-002 look at remote destinations.
+why: |
+  Fortinet's logging guidance says FortiGate logs cover system events, traffic and user logins, among other records, and that they serve alerting, analysis and troubleshooting. In `config log eventfilter`, `event` turns event logging on or off, `system` covers system events and `user` covers user authentication events. All three are enabled by default.
+sources:
+  - title: "FortiOS 8.0.0 best practices: Logging and reporting"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/691328/logging-and-reporting
+  - title: "FortiOS 7.6.0 CLI reference for config log eventfilter"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/320373792/config-log-eventfilter

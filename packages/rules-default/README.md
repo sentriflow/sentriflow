@@ -395,6 +395,8 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-VPN-001` | fortinet-fortigate | error | VPN | - |
 | `FGT-VPN-002` | fortinet-fortigate | warning | High-Availability | - |
 | `FGT-LOG-001` | fortinet-fortigate | warning | Logging | - |
+| `FGT-LOG-002` | fortinet-fortigate | warning | Logging | - |
+| `FGT-LOG-003` | fortinet-fortigate | warning | Logging | - |
 | `FGT-PROF-001` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-002` | fortinet-fortigate | warning | Security-Profiles | - |
 | `FGT-PROF-004` | fortinet-fortigate | warning | Security-Profiles | - |
@@ -416,6 +418,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-VPN-005` | fortinet-fortigate | warning | VPN | - |
 | `FGT-VPN-006` | fortinet-fortigate | error | VPN | - |
 | `FGT-NET-003` | fortinet-fortigate | error | Service-Hardening | - |
+| `FGT-NET-004` | fortinet-fortigate | warning | Network-Segmentation | - |
 | `FGT-POL-006` | fortinet-fortigate | warning | Security-Profiles | - |
 | `EXOS-SYS-001` | extreme-exos | warning | Documentation | - |
 | `EXOS-SYS-002` | extreme-exos | warning | Time-Synchronization | - |
