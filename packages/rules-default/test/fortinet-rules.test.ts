@@ -2017,6 +2017,24 @@ end`;
       },
     );
 
+    test.each([
+      ['config log fortianalyzer setting', 'set reliable enable\n    set enc-algorithm disable'],
+      ['config log fortianalyzer2 override-setting', 'set reliable enable\n    set enc-algorithm DISABLE'],
+      ['config log fortianalyzer-cloud setting', 'set enc-algorithm disable'],
+    ])('%s with encryption turned off (%s) is a warning (it passed before)', (block, line) => {
+      const failures = failuresOf(LogTransportEncrypted, faz(block, `\n    ${line}`));
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: block }]);
+      expect(failures[0]?.message).toContain('turns SSL encryption off (enc-algorithm');
+      expect(failures[0]?.message).not.toContain('reliable disable');
+    });
+
+    test('FortiAnalyzer without reliable logging and with encryption off names both', () => {
+      const failures = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', '\n    set enc-algorithm disable'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('does not use reliable logging');
+      expect(failures[0]?.message).toContain('it also turns SSL encryption off (enc-algorithm disable');
+    });
+
     test('FortiAnalyzer Cloud: low is a warning; otherwise an info that encryption could not be confirmed', () => {
       const low = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer-cloud setting', '\n    set enc-algorithm low'));
       expect(low).toMatchObject([{ level: 'warning' }]);
