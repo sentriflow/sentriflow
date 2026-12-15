@@ -2565,13 +2565,28 @@ describe('FortiGate hardening rules', () => {
   });
 
   describe('FGT-MGMT-010: default admin ports', () => {
-    test('absent ports are the FortiOS defaults 443 and 22: one info finding naming both', () => {
+    test('absent ports are the FortiOS defaults 443, 22, 80 and 23: one info finding naming all four', () => {
       const failures = failuresOf(AdminDefaultPorts, global('    set hostname "fw"\n'));
       expect(failures).toHaveLength(1);
       expect(failures[0]?.level).toBe('info');
       expect(failures[0]?.nodeId).toBe('config system global');
       expect(failures[0]?.message).toContain('HTTPS 443 (admin-sport not set; FortiOS default)');
       expect(failures[0]?.message).toContain('SSH 22 (admin-ssh-port not set; FortiOS default)');
+      expect(failures[0]?.message).toContain('HTTP 80 (admin-port not set; FortiOS default)');
+      expect(failures[0]?.message).toContain('Telnet 23 (admin-telnet-port not set; FortiOS default)');
+    });
+
+    test('reports HTTP and Telnet left on their default ports when HTTPS and SSH are moved', () => {
+      const failures = failuresOf(AdminDefaultPorts, global('    set admin-sport 8443\n    set admin-ssh-port 2222\n    set admin-port 80\n'));
+      expect(failures).toMatchObject([{ level: 'info', nodeId: 'config system global' }]);
+      expect(failures[0]?.message).toContain('default ports: HTTP 80 (admin-port); Telnet 23 (admin-telnet-port not set; FortiOS default)');
+      expect(failures[0]?.message).not.toContain('HTTPS');
+      expect(failures[0]?.message).not.toContain('SSH');
+    });
+
+    test('an unset admin-telnet-port returns to 23', () => {
+      const config = global('    set admin-sport 8443\n    set admin-ssh-port 2222\n    set admin-port 8081\n    set admin-telnet-port 2323\n    unset admin-telnet-port\n');
+      expect(failuresOf(AdminDefaultPorts, config)[0]?.message).toContain('port: Telnet 23 (admin-telnet-port not set; FortiOS default)');
     });
 
     test('names only the service still on its default port', () => {
@@ -2588,12 +2603,12 @@ describe('FortiGate hardening rules', () => {
       expect(failures[0]?.message).not.toContain('SSH');
     });
 
-    test('HTTPS and SSH on other ports pass; HTTP and Telnet ports are not judged', () => {
-      const config = global('    set admin-sport 8443\n    set admin-ssh-port 2222\n    set admin-port 80\n    set admin-telnet-port 23\n');
+    test('passes when all four services are on other ports', () => {
+      const config = global('    set admin-sport 8443\n    set admin-ssh-port 2222\n    set admin-port 8081\n    set admin-telnet-port 2323\n');
       const results = resultsOf(AdminDefaultPorts, config);
       expect(results).toHaveLength(1);
       expect(results[0]?.passed).toBe(true);
-      expect(results[0]?.message).toContain('HTTPS 8443, SSH 2222');
+      expect(results[0]?.message).toContain('HTTPS 8443, SSH 2222, HTTP 8081, Telnet 2323');
     });
 
     test('an unset returns the port to its default', () => {
@@ -2602,7 +2617,7 @@ describe('FortiGate hardening rules', () => {
     });
 
     test('is judged under config global (VDOM layout); a fragment gets no result', () => {
-      const results = resultsOf(AdminDefaultPorts, vdom(global('    set admin-sport 8443\n    set admin-ssh-port 2222\n')));
+      const results = resultsOf(AdminDefaultPorts, vdom(global('    set admin-sport 8443\n    set admin-ssh-port 2222\n    set admin-port 8081\n    set admin-telnet-port 2323\n')));
       expect(results).toHaveLength(1);
       expect(results[0]?.passed).toBe(true);
       expect(resultsOf(AdminDefaultPorts, fragment)).toEqual([]);

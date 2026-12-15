@@ -237,7 +237,7 @@ export const publicRuleTitles: ReadonlyMap<string, string> = new Map([
     ["FGT-MGMT-006", "Admin accounts should use two-factor authentication"],
     ["FGT-MGMT-009", "SNMP community strings must avoid common names"],
     ["FGT-MGMT-009B", "SNMPv3 users should use the auth-priv security level"],
-    ["FGT-MGMT-010", "HTTPS and SSH administration should not use the default ports"],
+    ["FGT-MGMT-010", "HTTPS, SSH, HTTP and Telnet administration should not use the default ports"],
     ["FGT-MGMT-011", "SNMP communities should not use SNMPv1 or SNMPv2c"],
     ["FGT-MGMT-012", "HTTPS administration should allow only TLS 1.2 and later"],
     ["FGT-NET-003", "WAN interfaces should not have management access enabled"],

@@ -408,7 +408,7 @@ The table below is generated from `sentriflow --list-rules`. Regenerate it with 
 | `FGT-MGMT-006` | fortinet-fortigate | warning | Authentication | - |
 | `FGT-MGMT-009` | fortinet-fortigate | error | Authentication | - |
 | `FGT-MGMT-009B` | fortinet-fortigate | warning | Authentication | - |
-| `FGT-MGMT-010` | fortinet-fortigate | info | Service-Hardening | HTTPS and SSH administrative access should listen on non-default ports. |
+| `FGT-MGMT-010` | fortinet-fortigate | info | Service-Hardening | HTTPS, SSH, HTTP and Telnet administrative access should listen on non-default ports. |
 | `FGT-MGMT-012` | fortinet-fortigate | warning | Protocol-Security | HTTPS administrative access should not allow TLS versions older than 1.2. |
 | `FGT-MGMT-011` | fortinet-fortigate | warning | Protocol-Security | SNMP communities should not use SNMPv1 or SNMPv2c for queries or traps. |
 | `FGT-AUTH-001` | fortinet-fortigate | warning | Authentication | LDAP servers should be reached over LDAPS or STARTTLS with a CA certificate and the server identity check. |

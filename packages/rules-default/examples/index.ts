@@ -2786,6 +2786,8 @@ end
         pass: `config system global
     set admin-sport 8443
     set admin-ssh-port 2222
+    set admin-port 8081
+    set admin-telnet-port 2323
 end
 `,
     },

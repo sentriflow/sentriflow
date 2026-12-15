@@ -286,6 +286,8 @@ const GLOBAL_HARDENING_DEFAULTS = {
   'post-login-banner': 'disable',
   'admin-sport': '443',
   'admin-ssh-port': '22',
+  'admin-port': '80',
+  'admin-telnet-port': '23',
 } as const;
 
 /** A value written in decimal digits only, as a number; null for anything else. */
@@ -2432,12 +2434,12 @@ export const LdapSecureConnection: IRule = {
 };
 
 /**
- * FGT-MGMT-010: HTTPS and SSH administrative access should not use the default ports
+ * FGT-MGMT-010: HTTPS, SSH, HTTP and Telnet administrative access should not use the default ports
  *
- * admin-sport defaults to 443 and admin-ssh-port to 22 (CLI Reference
- * 6.4.16-8.0.0), so absent settings are on the default ports. HTTP and Telnet
- * administration (admin-port, admin-telnet-port) are left out: FGT-IF-001 and
- * FGT-IF-002 report those services themselves.
+ * admin-sport defaults to 443, admin-ssh-port to 22, admin-port (HTTP) to 80
+ * and admin-telnet-port to 23 (CLI Reference 6.4.16-8.0.0), so absent
+ * settings are on the default ports. Whether a service is allowed on any
+ * interface is not judged here (FGT-IF-001, FGT-IF-002).
  */
 export const AdminDefaultPorts: IRule = {
   id: 'FGT-MGMT-010',
@@ -2448,8 +2450,8 @@ export const AdminDefaultPorts: IRule = {
     level: 'info',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'HTTPS and SSH administrative access should listen on non-default ports.',
-    remediation: 'Under "config system global" move administrative access to unused non-standard ports, for example "set admin-sport 8443" and "set admin-ssh-port 2222".',
+    description: 'HTTPS, SSH, HTTP and Telnet administrative access should listen on non-default ports.',
+    remediation: 'Under "config system global" move administrative access to unused non-standard ports, for example "set admin-sport 8443", "set admin-ssh-port 2222", "set admin-port 8081" and "set admin-telnet-port 2323", or turn HTTP and Telnet administration off on every interface.',
     security: {
       cwe: ['CWE-1188'],
     },
@@ -2463,6 +2465,8 @@ export const AdminDefaultPorts: IRule = {
     const services = [
       ['HTTPS', 'admin-sport'],
       ['SSH', 'admin-ssh-port'],
+      ['HTTP', 'admin-port'],
+      ['Telnet', 'admin-telnet-port'],
     ] as const;
     const onDefault: string[] = [];
     const moved: string[] = [];
