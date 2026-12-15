@@ -1067,7 +1067,7 @@ export const NoHttpManagement: IRule = {
       const access = `Interface "${getEditEntryName(iface)}" allows HTTP access ("${settings.join('", "')}")`;
       findings.push(
         redirect.on
-          ? offenderResult('FGT-IF-002', iface, `${access}, but HTTP administration only redirects to HTTPS (${redirect.reason}). Remove "http" unless the redirect is wanted.`, 'info')
+          ? offenderResult('FGT-IF-002', iface, `${access}, where HTTP administration only redirects to HTTPS (${redirect.reason}). Remove "http" from the interface so that it does not answer HTTP at all.`, 'info')
           : offenderResult('FGT-IF-002', iface, `${access}; ${redirect.reason}. Use HTTPS instead for secure management.`, 'warning')
       );
     }

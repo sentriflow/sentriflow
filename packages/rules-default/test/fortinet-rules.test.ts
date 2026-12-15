@@ -944,7 +944,8 @@ end
       ])('an explicit redirect (%s) turns the finding into info', (_case, lines, reason) => {
         const results = runRule(NoHttpManagement, `${globalBlock(lines)}${ifaces}`);
         expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'edit "port1"' }]);
-        expect(results[0]?.message).toContain(`allows HTTP access ("allowaccess", "secondaryip allowaccess"), but HTTP administration only redirects to HTTPS ${reason}`);
+        expect(results[0]?.message).toContain(`allows HTTP access ("allowaccess", "secondaryip allowaccess"), where HTTP administration only redirects to HTTPS ${reason}. Remove "http" from the interface so that it does not answer HTTP at all.`);
+        expect(results[0]?.message).not.toContain('wanted');
       });
 
       test.each([

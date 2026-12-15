@@ -7,11 +7,11 @@ checks: |
 
   The rule reports one finding at the interface entry when any resulting list contains `http`, regardless of case. The message names each setting that allows it. How serious the finding is depends on `admin-https-redirect` in `config system global`, including one inside `config global`, where the last direct `set` or `unset` line decides.
 
-  When the redirect is on, the finding is informational and says that HTTP administration only redirects to HTTPS. The redirect counts as on when its value is `enable`, `enabled`, `yes`, `true`, `on` or `1`, ignoring case, or when the setting is missing or unset and the `#config-version=` line at the top of the file shows FortiOS 6.4 or later, whose CLI references give `enable` as the default. The rule does not check whether the interface also allows HTTPS.
+  When the redirect is on, the finding is informational: it says that the interface still accepts HTTP, where administration only redirects to HTTPS, and advises removing `http` from the interface. The redirect counts as on when its value is `enable`, `enabled`, `yes`, `true`, `on` or `1`, ignoring case, or when the setting is missing or unset and the `#config-version=` line at the top of the file shows FortiOS 6.4 or later, whose CLI references give `enable` as the default. The rule does not check whether the interface also allows HTTPS.
 
   Otherwise the finding is a warning, and the message says why: the setting has another value, the file has no `config system global`, or the setting is missing and the file shows a release before 6.4 or none at all. The 6.0 CLI reference gives `disable` as the default and the 6.2 references give none, so without a release from 6.4 on, a missing setting is not taken to be on.
 why: |
-  HTTP leaves browser management traffic readable in transit. Use HTTPS to encrypt the connection to the FortiGate.
+  HTTP leaves browser management traffic readable in transit. Use HTTPS to encrypt the connection to the FortiGate. Fortinet's best practices for administrative settings go further: they advise turning the HTTP to HTTPS redirect off under System > Settings and, where it has to stay on, setting `admin-host` so that the redirect points to the FortiGate's own host name instead of the one the browser sent.
 sources:
   - title: FortiOS 7.6.0 administrative-settings best practices
     url: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/103945/administrative-settings
@@ -23,6 +23,3 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/339914554/config-system-global
   - title: "FortiOS 6.0.0 CLI reference for system global"
     url: https://docs.fortinet.com/document/fortigate/6.0.0/cli-reference/307604/system-global
-checked:
-  against: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/103945/administrative-settings
-  date: 2026-12-15
