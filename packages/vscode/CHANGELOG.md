@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- FGT-SYS-004 reads `admintimeout` only when it is written in digits, so values such as `10abc` are reported, and reports a global value of 0.
+- FGT-MGMT-010 also reports HTTP (`admin-port`) and Telnet (`admin-telnet-port`) administration left on their default ports.
+- FGT-SYS-009 no longer passes FortiGuard NTP: FortiOS has no authentication setting for the FortiGuard servers, so it gets an informational finding.
+- FGT-ADMIN-001 checks the trusted hosts of REST API users (`config system api-user`) and gives an informational finding for an account limited only by IPv6 trusted hosts.
+- FGT-MGMT-012 reads the FortiOS release from the `#config-version=` header: a missing `admin-https-ssl-versions` passes from 7.0, warns before 7.0, where the default includes TLS 1.1, and gets an informational finding when the release is unknown.
+- FGT-IF-002 reads `admin-https-redirect`: HTTP on an interface gets an informational finding when administration only redirects to HTTPS, set explicitly or by the default from FortiOS 6.4, and stays a warning otherwise.
+- FGT-LOG-003 also reports a FortiGate whose memory and disk logging are off and that sends logs to no remote destination, so no records are kept; when memory or disk logging is left at its model-dependent default, the finding is informational.
+- FGT-LOG-002 passes a FortiAnalyzer destination only with `set reliable enable`, since without it logs travel over UDP unencrypted, and counts syslog encryption only with `set mode reliable`; FortiAnalyzer Cloud gets an informational finding unless it allows low-strength ciphers, which stays a warning.
+- FGT-POL-005 opens service groups, nested ones included, and treats custom services whose TCP or UDP port range covers every port like `ALL_TCP` or `ALL_UDP`; an NGFW security policy with no service and no application gets an informational finding.
+- FGT-ROUTE-001 no longer reports loopback interfaces, judges interfaces that take their address by DHCP or PPPoE under a network that covers every address, gives an informational finding when a keyed interface's area cannot be determined, and treats an OSPF interface entry with `status disable` as absent.
+- ARUWLC-AAA-001 reads RADIUS profiles written without indentation, so a profile with a host line no longer fails, and its message names the server.
+- ARUWLC-AAA-002 reads RADIUS profiles written without indentation and judges RadSec profiles on their trusted certificate settings instead of the shared key.
+- ARU-RTG-001 reports a digest, keychain or HMAC-SHA OSPF type with no key or chain, and no longer counts an area-level authentication line.
+- CISCO-BGP-005 on IOS gives an informational finding when no logging buffer or syslog host keeps the level-5 neighbour-change messages, including after `no logging on`.
+- MIK-FW-008 also gives an informational finding when `/system logging` sends firewall log entries to no action that keeps them.
+
 ## [0.18.0]
 
 ### Added
