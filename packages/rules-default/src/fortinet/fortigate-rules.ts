@@ -1366,6 +1366,112 @@ const BROAD_SERVICES: ReadonlyMap<string, string> = new Map([
   ['all_udp', '"ALL_UDP" (every UDP port)'],
 ]);
 
+/** Service groups and custom services of one VDOM (undefined: outside `config vdom`), by lower-case name. */
+interface ServiceTables {
+  groups: Map<string, ConfigNode>;
+  customs: Map<string, ConfigNode>;
+}
+
+const serviceTablesFact = defineFact('fortinet-fortigate/service-tables', (doc): Map<string | undefined, ServiceTables> => {
+  const scopes = new Map<string | undefined, ServiceTables>();
+  const tablesOf = (vdom: string | undefined): ServiceTables => {
+    const known = scopes.get(vdom);
+    if (known) return known;
+    const created: ServiceTables = { groups: new Map(), customs: new Map() };
+    scopes.set(vdom, created);
+    return created;
+  };
+  const visit = (node: ConfigNode, vdom: string | undefined): void => {
+    const id = normaliseId(node);
+    if (id === 'config vdom') {
+      for (const entry of getEditEntries(node)) {
+        for (const child of entry.children) visit(child, getEditEntryName(entry));
+      }
+      return;
+    }
+    if (id === 'config firewall service group' || id === 'config firewall service custom') {
+      const table = id.endsWith('group') ? tablesOf(vdom).groups : tablesOf(vdom).customs;
+      for (const entry of getEditEntries(node)) table.set(getEditEntryName(entry).toLowerCase(), entry);
+      return;
+    }
+    for (const child of node.children) visit(child, vdom);
+  };
+  for (const root of doc.roots) visit(root, undefined);
+  return scopes;
+});
+
+/**
+ * Whether the destination ranges of a `tcp-portrange` or `udp-portrange` list
+ * (`<low>[-<high>][:<source range>]` each, FortiOS 6.0 CLI reference) together
+ * cover ports 1 to 65535. The source range is not read.
+ */
+const coversEveryPort = (ranges: readonly string[]): boolean => {
+  const spans = ranges
+    .flatMap((range): Array<readonly [number, number]> => {
+      const match = /^(\d{1,5})(?:-(\d{1,5}))?(?::.*)?$/.exec(range);
+      if (!match?.[1]) return [];
+      const low = Number(match[1]);
+      const high = match[2] === undefined ? low : Number(match[2]);
+      return low <= high && high <= 65535 ? [[low, high]] : [];
+    })
+    .sort((a, b) => a[0] - b[0]);
+  let next = 1;
+  for (const [low, high] of spans) {
+    if (low > next) return false;
+    next = Math.max(next, high + 1);
+  }
+  return next > 65535;
+};
+
+/**
+ * How a `config firewall service custom` entry is as wide as ALL_TCP or
+ * ALL_UDP: its `tcp-portrange` or `udp-portrange` covers every destination
+ * port, with `protocol` TCP/UDP/SCTP (the default; TCP/UDP/UDP-Lite/SCTP in
+ * 7.6 and later), no `iprange` or `fqdn`, and not a web proxy service.
+ */
+const customServiceBreadth = (entry: ConfigNode): string | undefined => {
+  if (['proxy', 'explicit-proxy'].some((key) => isFeatureEnabled(readScalarSetting(entry, key)))) return undefined;
+  const protocol = (readScalarSetting(entry, 'protocol') ?? 'TCP/UDP/SCTP').toLowerCase();
+  if (!protocol.startsWith('tcp/udp/')) return undefined;
+  const iprange = readScalarSetting(entry, 'iprange');
+  if ((iprange && iprange !== '0.0.0.0') || readScalarSetting(entry, 'fqdn')) return undefined;
+  const wide = (['tcp', 'udp'] as const).filter((proto) => coversEveryPort(readListSetting(entry, `${proto}-portrange`) ?? []));
+  if (wide.length === 0) return undefined;
+  const ranges = wide.map((proto) => `${proto}-portrange ${(readListSetting(entry, `${proto}-portrange`) ?? []).join(' ')}`).join(', ');
+  return `every ${wide.map((proto) => proto.toUpperCase()).join(' and ')} destination port (${ranges})`;
+};
+
+type ServiceLookup = (table: keyof ServiceTables, name: string) => ConfigNode | undefined;
+
+/**
+ * Why a service name matches as much as ALL, ALL_TCP or ALL_UDP: the
+ * predefined name itself, a custom service as wide as one, or a service group
+ * that holds either, nested groups included. `path` holds the groups being
+ * opened, so a group that contains itself is not followed again.
+ */
+const broadService = (name: string, lookup: ServiceLookup, path: Set<string>): string | undefined => {
+  const predefined = BROAD_SERVICES.get(name);
+  if (predefined) return `the ${predefined} service`;
+  const group = lookup('groups', name);
+  if (group) {
+    if (path.has(name)) return undefined;
+    path.add(name);
+    let inner: string | undefined;
+    for (const member of readListSetting(group, 'member') ?? []) {
+      inner = broadService(member, lookup, path);
+      if (inner) break;
+    }
+    path.delete(name);
+    return inner && `service group "${getEditEntryName(group)}", which holds ${inner}`;
+  }
+  const custom = lookup('customs', name);
+  const breadth = custom ? customServiceBreadth(custom) : undefined;
+  return custom && breadth ? `custom service "${getEditEntryName(custom)}", which covers ${breadth}` : undefined;
+};
+
+/** Security-policy settings that name what the policy matches besides `service`. */
+const APPLICATION_MATCH_KEYS = ['application', 'app-category', 'app-group', 'url-category'] as const;
+
 /**
  * FGT-POL-005: Policies using the ALL, ALL_TCP or ALL_UDP service should be reviewed
  *
@@ -1375,6 +1481,11 @@ const BROAD_SERVICES: ReadonlyMap<string, string> = new Map([
  * the service list is read in order, with quoted names kept whole. With
  * service-negate enabled the policy matches every service not listed, so it
  * is broad unless the list holds ALL (CLI Reference 7.4-7.6, both tables).
+ * Service groups and custom services of the policy's VDOM are opened
+ * (broadService). A security policy with neither a service nor an
+ * application, application category, application group or URL category, and
+ * no Internet Service, gets an `info`: no Fortinet page read says what it
+ * matches.
  */
 export const NoAnyServicePolicy: IRule = {
   id: 'FGT-POL-005',
@@ -1386,10 +1497,11 @@ export const NoAnyServicePolicy: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Replace the "ALL", "ALL_TCP" and "ALL_UDP" services with specific services or service groups for better control, and list the allowed services directly instead of negating the service list.',
+    remediation: 'Replace the "ALL", "ALL_TCP" and "ALL_UDP" services, and service groups or custom services that cover as much, with specific services or service groups for better control; list the allowed services directly instead of negating the service list; and give each NGFW security policy the services or applications it should allow.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
-    const kind = normaliseId(node).startsWith('config firewall security-policy') ? 'Security policy' : 'Policy';
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
+    const security = normaliseId(node).startsWith('config firewall security-policy');
+    const kind = security ? 'Security policy' : 'Policy';
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return {
@@ -1401,6 +1513,11 @@ export const NoAnyServicePolicy: IRule = {
         loc: node.loc,
       };
     }
+
+    const vdom = vdomOf(node, context);
+    const scopes = documentOf(context)?.memo(serviceTablesFact);
+    const lookup: ServiceLookup = (table, name) =>
+      scopes?.get(vdom)?.[table].get(name) ?? (vdom === undefined ? undefined : scopes?.get(undefined)?.[table].get(name));
 
     const findings: RuleResult[] = [];
     for (const policy of policies) {
@@ -1417,10 +1534,23 @@ export const NoAnyServicePolicy: IRule = {
         }
         continue;
       }
+      if (security && services.length === 0) {
+        const named = APPLICATION_MATCH_KEYS.some((key) => (readListSetting(policy, key) ?? []).length > 0);
+        const internet = ['internet-service', 'internet-service6'].some((key) => isFeatureEnabled(readScalarSetting(policy, key)));
+        if (!named && !internet) {
+          findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) names no service and no application, application category, application group or URL category. No Fortinet document read says what such a policy matches; with Service at App Default and no application there are no default ports to enforce, so it may allow every service. Name the services or applications it should allow.`, 'info'));
+        }
+        continue;
+      }
       const broad = services.flatMap((service) => BROAD_SERVICES.get(service) ?? []);
-      if (broad.length > 0) {
-        const names = broad.length === 1 ? `${broad.join('')} service` : `${broad.slice(0, -1).join(', ')} and ${broad.slice(-1).join('')} services`;
-        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses the ${names}. Consider specifying exact services.`, 'warning'));
+      const clauses = broad.length === 0 ? [] : [`the ${broad.length === 1 ? `${broad.join('')} service` : `${broad.slice(0, -1).join(', ')} and ${broad.slice(-1).join('')} services`}`];
+      for (const service of services) {
+        if (BROAD_SERVICES.has(service)) continue;
+        const resolved = broadService(service, lookup, new Set());
+        if (resolved) clauses.push(resolved);
+      }
+      if (clauses.length > 0) {
+        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses ${clauses.join('; it also uses ')}. Consider specifying exact services.`, 'warning'));
       }
     }
 
@@ -1428,7 +1558,7 @@ export const NoAnyServicePolicy: IRule = {
 
     return {
       passed: true,
-      message: 'No policies use the "ALL", "ALL_TCP" or "ALL_UDP" service, or negate a service list that lacks "ALL".',
+      message: 'No policy uses the "ALL", "ALL_TCP" or "ALL_UDP" service or a service group or custom service as wide as one, negates a service list that lacks "ALL", or (security policies) names neither a service nor an application.',
       ruleId: 'FGT-POL-005',
       nodeId: node.id,
       level: 'info',
@@ -1708,18 +1838,27 @@ export const SyslogRequired: IRule = {
   }),
 };
 
-/** Syslog destinations: `enc-algorithm` defaults to disable (no TLS). */
+/** Syslog destinations: `enc-algorithm` defaults to disable (no TLS) and applies to reliable (TCP) syslog only. */
 const SYSLOG_DESTINATION = /^config log syslogd[234]? (?:setting|override-setting)$/;
-/** FortiAnalyzer destinations: `enc-algorithm` defaults to high and has no disable. */
-const FORTIANALYZER_DESTINATION = /^config log (?:fortianalyzer[23]? (?:setting|override-setting)|fortianalyzer-cloud setting)$/;
+/** FortiAnalyzer destinations: `enc-algorithm` defaults to high and has no disable; `reliable` defaults to disable. */
+const FORTIANALYZER_DESTINATION = /^config log fortianalyzer[23]? (?:setting|override-setting)$/;
+/** FortiAnalyzer Cloud: `enc-algorithm` as for FortiAnalyzer, and no `reliable` setting (CLI reference 6.4.16, 7.6.0, 8.0.0). */
+const FORTIANALYZER_CLOUD_DESTINATION = 'config log fortianalyzer-cloud setting';
 
 /**
  * FGT-LOG-002: Remote log transmission should be encrypted
  *
  * FortiOS 6.4-8.0 CLI reference: every destination's `status` defaults to
- * disable; syslog `enc-algorithm` defaults to disable (no TLS), FortiAnalyzer
- * `enc-algorithm` to high (options high-medium, high, low). An enabled
- * destination fails with `disable` or `low`. `mode` is not read.
+ * disable. Syslog `enc-algorithm` ("reliable syslogging with TLS encryption")
+ * defaults to disable and `mode` to udp, so an enabled syslog destination
+ * passes only with `mode reliable` and high or high-medium. FortiAnalyzer
+ * `enc-algorithm` defaults to high (options high-medium, high, low) and
+ * `reliable` to disable; the FortiAnalyzer administration guide says logs go
+ * over UDP 514 unencrypted in the default configuration and that
+ * `set reliable enable` secures them, so an enabled FortiAnalyzer passes only
+ * with reliable on and an algorithm other than low. FortiAnalyzer Cloud has no
+ * `reliable` setting: low fails, any other value gets an `info` that
+ * encryption could not be confirmed.
  */
 export const LogTransportEncrypted: IRule = {
   id: 'FGT-LOG-002',
@@ -1732,7 +1871,7 @@ export const LogTransportEncrypted: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'Logs sent to syslog servers and FortiAnalyzer should travel over an encrypted connection.',
-    remediation: 'For syslog, use "set mode reliable" with "set enc-algorithm high" (or high-medium) and import the CA that signed the server certificate. For FortiAnalyzer, keep "enc-algorithm high" (the default) or high-medium.',
+    remediation: 'For syslog, use "set mode reliable" with "set enc-algorithm high" (or high-medium) and import the CA that signed the server certificate. For FortiAnalyzer, use "set reliable enable" and keep "enc-algorithm high" (the default) or high-medium.',
     security: {
       cwe: ['CWE-319', 'CWE-326'],
     },
@@ -1742,34 +1881,60 @@ export const LogTransportEncrypted: IRule = {
     ],
   },
   check: (node: ConfigNode): RuleResult | RuleResult[] => {
+    const id = 'FGT-LOG-002';
     const block = normaliseId(node);
     const syslog = SYSLOG_DESTINATION.test(block);
-    if (!syslog && !FORTIANALYZER_DESTINATION.test(block)) return [];
+    const cloud = block === FORTIANALYZER_CLOUD_DESTINATION;
+    if (!syslog && !cloud && !FORTIANALYZER_DESTINATION.test(block)) return [];
     if (!isFeatureEnabled(readScalarSetting(node, 'status'))) {
-      return fgtResult('FGT-LOG-002', node, true, `Log destination "${block}" is not enabled (status defaults to disable).`, 'info');
+      return fgtResult(id, node, true, `Log destination "${block}" is not enabled (status defaults to disable).`, 'info');
     }
     const explicit = readScalarSetting(node, 'enc-algorithm');
     const algorithm = explicit ?? (syslog ? 'disable' : 'high');
     const note = explicit === undefined ? ', the FortiOS default' : '';
-    if (equalsIgnoreCase(algorithm, 'disable')) {
+    const weak = equalsIgnoreCase(algorithm, 'low');
+    const lowStrength = `Log destination "${block}" accepts low-strength ciphers (enc-algorithm ${algorithm}). Use high or high-medium.`;
+
+    if (syslog) {
+      if (equalsIgnoreCase(algorithm, 'disable')) {
+        return fgtResult(id, node, false, `Log destination "${block}" sends logs without TLS (enc-algorithm ${algorithm}${note}). Use reliable (TCP) syslog with enc-algorithm high or high-medium.`, 'warning');
+      }
+      const modeSet = readScalarSetting(node, 'mode');
+      const mode = modeSet ?? 'udp';
+      if (!equalsIgnoreCase(mode, 'reliable')) {
+        return fgtResult(
+          id,
+          node,
+          false,
+          `Log destination "${block}" sends logs without TLS: enc-algorithm ${algorithm} is set, but mode is ${mode}${modeSet === undefined ? ' (the FortiOS default)' : ''}, and FortiOS describes enc-algorithm as TLS for reliable syslog over TCP. Set mode reliable with enc-algorithm high or high-medium.`,
+          'warning'
+        );
+      }
+      if (weak) return fgtResult(id, node, false, lowStrength, 'warning');
+      return fgtResult(id, node, true, `Log destination "${block}" sends logs over TLS (mode reliable, enc-algorithm ${algorithm}).`, 'info');
+    }
+
+    if (cloud) {
+      if (weak) return fgtResult(id, node, false, lowStrength, 'warning');
       return fgtResult(
-        'FGT-LOG-002',
+        id,
         node,
         false,
-        `Log destination "${block}" sends logs without TLS (enc-algorithm ${algorithm}${note}). Use reliable (TCP) syslog with enc-algorithm high or high-medium.`,
-        'warning'
+        `Log destination "${block}" uses enc-algorithm ${algorithm}${note}, but the rule could not confirm that its logs are encrypted in transit: FortiAnalyzer Cloud has no reliable setting in the FortiOS CLI reference, and Fortinet's documents disagree on whether FortiAnalyzer log traffic is encrypted without it.`,
+        'info'
       );
     }
-    if (equalsIgnoreCase(algorithm, 'low')) {
-      return fgtResult(
-        'FGT-LOG-002',
-        node,
-        false,
-        `Log destination "${block}" accepts low-strength ciphers (enc-algorithm ${algorithm}). Use high or high-medium.`,
-        'warning'
-      );
+
+    const reliable = readScalarSetting(node, 'reliable');
+    const missing: string[] = [];
+    if (!isFeatureEnabled(reliable)) {
+      missing.push(`does not use reliable logging (reliable ${reliable ?? 'disable'}${reliable === undefined ? ', the FortiOS default' : ''}), and Fortinet's FortiAnalyzer administration guide says logs then go over UDP 514 without encryption`);
     }
-    return fgtResult('FGT-LOG-002', node, true, `Log destination "${block}" encrypts logs (enc-algorithm ${algorithm}${note}).`, 'info');
+    if (weak) missing.push(`accepts low-strength ciphers (enc-algorithm ${algorithm})`);
+    if (missing.length > 0) {
+      return fgtResult(id, node, false, `Log destination "${block}" ${missing.join('; it also ')}. Set reliable enable and keep enc-algorithm high or high-medium.`, 'warning');
+    }
+    return fgtResult(id, node, true, `Log destination "${block}" uses reliable logging with enc-algorithm ${algorithm}${note}.`, 'info');
   },
 };
 
@@ -1780,12 +1945,140 @@ const REQUIRED_EVENT_LOGS: ReadonlyArray<readonly [string, string]> = [
   ['user', 'user authentication event logging'],
 ];
 
+/** FGT-LOG-003: one `config log eventfilter` block, or an empty one at `config system global` when none is present. */
+const eventFilterCheck = judgedByDefaults(['config log eventfilter'], (node: ConfigNode): RuleResult => {
+  const off = REQUIRED_EVENT_LOGS.filter(([key]) => isFeatureDisabled(readScalarSetting(node, key)));
+  if (off.length > 0) {
+    const list = off.map(([key, label]) => `${label} (${key})`).join(', ');
+    return fgtResult('FGT-LOG-003', node, false, `Event logging is turned off: ${list}.`, 'warning');
+  }
+  const defaulted = REQUIRED_EVENT_LOGS.every(([key]) => readScalarSetting(node, key) === undefined);
+  return fgtResult(
+    'FGT-LOG-003',
+    node,
+    true,
+    `Event, system and user authentication event logging are enabled${defaulted ? ' (FortiOS defaults)' : ''}.`,
+    'info'
+  );
+});
+
 /**
- * FGT-LOG-003: Event logging should be enabled
+ * Log devices that keep records. `memory` and `disk` are local and their
+ * `status` defaults (enable and disable) are marked "Values may differ between
+ * models" in the FortiOS 6.4.16, 7.6.0 and 8.0.0 CLI references; every remote
+ * destination defaults to disable. The null device is not a log device: its
+ * statistics are not saved.
+ */
+type LogDeviceKind = 'memory' | 'disk' | 'remote';
+
+const LOG_DEVICE_BLOCKS: ReadonlyArray<readonly [RegExp, LogDeviceKind]> = [
+  [/^config log memory setting$/, 'memory'],
+  [/^config log disk setting$/, 'disk'],
+  [/^config log (?:fortianalyzer[23]?|fortianalyzer-cloud|syslogd[234]?|fortiguard) (?:setting|override-setting)$/, 'remote'],
+  [/^config log webtrends setting$/, 'remote'],
+];
+
+interface LogDevice {
+  kind: LogDeviceKind;
+  node: ConfigNode;
+  /** The VDOM whose `edit` under `config vdom` holds the block; undefined elsewhere. */
+  vdom: string | undefined;
+  /** The last direct `set status` value; undefined when unset (the default applies). */
+  status: string | undefined;
+}
+
+interface LogDeviceIndex {
+  devices: LogDevice[];
+  /** The VDOM names under `config vdom`; empty in a configuration without VDOMs. */
+  vdoms: string[];
+}
+
+const logDevicesFact = defineFact('fortinet-fortigate/log-devices', (doc): LogDeviceIndex => {
+  const devices: LogDevice[] = [];
+  const vdoms = new Set<string>();
+  const visit = (node: ConfigNode, vdom: string | undefined): void => {
+    const id = normaliseId(node);
+    if (id === 'config vdom') {
+      for (const entry of getEditEntries(node)) {
+        const name = getEditEntryName(entry);
+        vdoms.add(name);
+        for (const child of entry.children) visit(child, name);
+      }
+      return;
+    }
+    const kind = LOG_DEVICE_BLOCKS.find(([pattern]) => pattern.test(id))?.[1];
+    if (kind) {
+      devices.push({ kind, node, vdom, status: readScalarSetting(node, 'status') });
+      return;
+    }
+    for (const child of node.children) visit(child, vdom);
+  };
+  for (const root of doc.roots) visit(root, undefined);
+  return { devices, vdoms: [...vdoms] };
+});
+
+const LOCAL_LOG_DEVICES: ReadonlyArray<readonly [LogDeviceKind, string]> = [
+  ['memory', 'config log memory setting'],
+  ['disk', 'config log disk setting'],
+];
+
+const NO_REMOTE_LOGGING =
+  'no remote log destination (FortiAnalyzer, FortiAnalyzer Cloud, syslog, FortiCloud or WebTrends) has status enable (each defaults to disable)';
+
+/**
+ * FGT-LOG-003: whether a log device keeps records, judged once per VDOM (once
+ * for a configuration without VDOMs). A VDOM sees the blocks outside
+ * `config vdom` and its own. Any device with `status enable` keeps records;
+ * otherwise memory and disk logging must both be explicitly off for a
+ * `warning`, and an `info` says the rule could not confirm a device when either
+ * is left at its model-dependent default. Returns the findings and the blocks
+ * found on.
+ */
+const judgeLogDevices = (anchor: ConfigNode, index: LogDeviceIndex): { findings: RuleResult[]; on: string[] } => {
+  const id = 'FGT-LOG-003';
+  const findings: RuleResult[] = [];
+  const on = new Set<string>();
+  const scopes: (string | undefined)[] = index.vdoms.length > 0 ? index.vdoms : [undefined];
+  for (const scope of scopes) {
+    const seen = index.devices.filter((d) => d.vdom === undefined || d.vdom === scope);
+    const enabled = seen.filter((d) => isFeatureEnabled(d.status));
+    if (enabled.length > 0) {
+      for (const device of enabled) on.add(normaliseId(device.node));
+      continue;
+    }
+    const subject = scope === undefined ? 'no log device' : `in VDOM "${scope}", no log device`;
+    const unconfirmed: string[] = [];
+    let unsetBlock: ConfigNode | undefined;
+    for (const [kind, block] of LOCAL_LOG_DEVICES) {
+      const blocks = seen.filter((d) => d.kind === kind);
+      const unset = blocks.find((d) => !isFeatureDisabled(d.status));
+      if (blocks.length === 0) unconfirmed.push(`${block} is not in the configuration`);
+      else if (unset) {
+        unconfirmed.push(`${block} does not set status`);
+        unsetBlock ??= unset.node;
+      }
+    }
+    if (unconfirmed.length > 0) {
+      const message = `Could not confirm that a log device keeps records${scope === undefined ? '' : ` in VDOM "${scope}"`}: ${unconfirmed.join(' and ')}, and the FortiOS CLI reference says the default status of memory and disk logging differs between FortiGate models, and ${NO_REMOTE_LOGGING}. Set "status enable" on the log device that should keep the records.`;
+      findings.push(unsetBlock ? offenderResult(id, unsetBlock, message, 'info') : { ...offenderResult(id, anchor, message, 'info'), absent: true });
+      continue;
+    }
+    const off = seen.filter((d) => d.kind !== 'remote' && isFeatureDisabled(d.status));
+    const at = off.find((d) => d.vdom === scope) ?? off[0];
+    const text = `${subject} keeps records: memory and disk logging are off (status disable), and ${NO_REMOTE_LOGGING}; the null device keeps no records. Enable memory or disk logging, or a remote destination such as FortiAnalyzer or syslog.`;
+    findings.push(offenderResult(id, at?.node ?? anchor, `${text.charAt(0).toUpperCase()}${text.slice(1)}`, 'warning'));
+  }
+  return { findings, on: [...on] };
+};
+
+/**
+ * FGT-LOG-003: Event logging should be enabled, and a log device should keep the records
  *
  * `config log eventfilter` `event`, `system` and `user` default to enable
  * (FortiOS 6.4-8.0 CLI reference), so an absent block passes at
- * `config system global`; an explicit disable fails at the block.
+ * `config system global`; an explicit disable fails at the block. In a full
+ * configuration (one with `config system global`), the first
+ * `config system global` also judges the log devices (judgeLogDevices).
  */
 export const EventLoggingEnabled: IRule = {
   id: 'FGT-LOG-003',
@@ -1797,8 +2090,8 @@ export const EventLoggingEnabled: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'Event, system and user authentication event logging should stay enabled.',
-    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults).',
+    description: 'Event, system and user authentication event logging should stay enabled, and at least one log device should keep the records.',
+    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults). Set "status enable" on at least one log device: "config log memory setting", "config log disk setting", or a remote destination such as "config log fortianalyzer setting" or "config log syslogd setting".',
     security: {
       cwe: ['CWE-778'],
     },
@@ -1807,21 +2100,19 @@ export const EventLoggingEnabled: IRule = {
       { type: 'general', label: 'audit' },
     ],
   },
-  check: judgedByDefaults(['config log eventfilter'], (node: ConfigNode): RuleResult => {
-    const off = REQUIRED_EVENT_LOGS.filter(([key]) => isFeatureDisabled(readScalarSetting(node, key)));
-    if (off.length > 0) {
-      const list = off.map(([key, label]) => `${label} (${key})`).join(', ');
-      return fgtResult('FGT-LOG-003', node, false, `Event logging is turned off: ${list}.`, 'warning');
-    }
-    const defaulted = REQUIRED_EVENT_LOGS.every(([key]) => readScalarSetting(node, key) === undefined);
-    return fgtResult(
-      'FGT-LOG-003',
-      node,
-      true,
-      `Event, system and user authentication event logging are enabled${defaulted ? ' (FortiOS defaults)' : ''}.`,
-      'info'
-    );
-  }),
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
+    const events = toRuleResults(eventFilterCheck(node, context));
+    const index = blockIndexOf(context);
+    const devices = documentOf(context)?.memo(logDevicesFact);
+    if (!devices || !index?.anchor || index.anchor !== node) return events;
+    const { findings, on } = judgeLogDevices(node, devices);
+    if (findings.length > 0) return findings;
+    const kept = `${on.join(', ')} ${on.length === 1 ? 'has' : 'have'} status enable`;
+    const message = events.some((r) => r.passed)
+      ? `Event, system and user authentication event logging are enabled (FortiOS defaults), and a log device keeps records: ${kept}.`
+      : `A log device keeps records: ${kept}.`;
+    return fgtResult('FGT-LOG-003', node, true, message, 'info');
+  },
 };
 
 // ============================================================================
@@ -3426,7 +3717,14 @@ interface FgtInterface {
   vdom: string | undefined;
   /** Static IPv4 addresses: `set ip` and each `config secondaryip` entry. */
   addresses: number[];
+  /** `set type loopback`. */
+  loopback: boolean;
+  /** The addressing mode when the address is assigned at run time (`dhcp`, `pppoe`, `pppoa`); the default is static. */
+  dynamic: string | undefined;
 }
+
+/** Addressing modes of `config system interface` that get the address at run time (CLI reference 7.6.0). */
+const DYNAMIC_ADDRESS_MODES: ReadonlySet<string> = new Set(['dhcp', 'pppoe', 'pppoa']);
 
 interface InterfaceTable {
   /** Whether the configuration has a `config system interface` block. */
@@ -3449,7 +3747,14 @@ const interfacesFact = defineFact('fortinet-fortigate/interfaces', (doc): Interf
         const secondary = findConfigSection(entry, 'secondaryip');
         const addresses = [...addressOf(entry), ...(secondary ? getEditEntries(secondary).flatMap(addressOf) : [])];
         const name = getEditEntryName(entry);
-        byName.set(name.toLowerCase(), { name, vdom: readScalarSetting(entry, 'vdom'), addresses });
+        const mode = (readScalarSetting(entry, 'mode') ?? 'static').toLowerCase();
+        byName.set(name.toLowerCase(), {
+          name,
+          vdom: readScalarSetting(entry, 'vdom'),
+          addresses,
+          loopback: equalsIgnoreCase(readScalarSetting(entry, 'type') ?? '', 'loopback'),
+          dynamic: DYNAMIC_ADDRESS_MODES.has(mode) ? mode : undefined,
+        });
       }
       return;
     }
@@ -3512,12 +3817,17 @@ const OSPF_NO_KEY = 'no "config md5-keys" entry with a key-string, keychain, md5
  * OSPF runs on the interfaces whose addresses fall in a `config network`
  * prefix, in that entry's area. A prefix with mask 0.0.0.0, including the
  * default prefix of an entry without one, holds every address: Fortinet's
- * technical tips use it to enable OSPF on all interfaces. An interface takes the authentication of its
+ * technical tips use it to enable OSPF on all interfaces, so it also holds an
+ * interface that gets its address by DHCP, PPPoE or PPPoA. An interface takes the authentication of its
  * `config ospf-interface` entry, or its area's when the entry has none (the
  * default) or there is no entry. Both settings default to none (CLI Reference
  * 6.4-8.0). An interface judged message-digest also needs a key in its own
  * entry (hasOspfDigestKey); keys are set per interface, so one without an
  * entry has none. Passive interfaces send no hellos and are not judged.
+ * Loopbacks are not judged unless their entry sets a network type: a Fortinet
+ * tip says OSPF treats them as stub networks advertised as host routes (RFC
+ * 2328), on which no adjacency forms. No Fortinet page says what `status
+ * disable` does to an entry, so such an entry is read as absent.
  */
 export const OspfAuthentication: IRule = {
   id: 'FGT-ROUTE-001',
@@ -3565,20 +3875,41 @@ export const OspfAuthentication: IRule = {
     const table = documentOf(context)?.memo(interfacesFact);
     const vdom = vdomOf(node, context);
     const inVdom = (iface: FgtInterface): boolean => vdom === undefined || iface.vdom === undefined || iface.vdom === vdom;
-    const areasOf = (addresses: readonly number[]): string[] =>
-      [...new Set(networks.filter((n) => addresses.some((a) => prefixContains(n.prefix, a))).map((n) => n.area))];
+    const interfaceOf = (name: string): FgtInterface | undefined => {
+      const iface = table?.byName.get(name);
+      return iface && inVdom(iface) ? iface : undefined;
+    };
+    const holdsAll = networks.some((n) => n.prefix.mask === 0);
+    // A network holds an interface by one of its addresses, or holds every address and so one assigned at run time.
+    const holds = (prefix: Ipv4Prefix, addresses: readonly number[], dynamic: boolean): boolean =>
+      (dynamic && prefix.mask === 0) || addresses.some((a) => prefixContains(prefix, a));
+    const areasOf = (addresses: readonly number[], dynamic: boolean): string[] =>
+      [...new Set(networks.filter((n) => holds(n.prefix, addresses, dynamic)).map((n) => n.area))];
     const anyDigestArea = networks.some((n) => isDigest(areaType(n.area)));
+    const weakAreas = [...new Set(networks.map((n) => n.area))].filter((area) => !isDigest(areaType(area)));
 
     const findings: RuleResult[] = [];
     const withEntry = new Set<string>();
+    // Interfaces whose entry has status disable: read as having no entry.
+    const disabledEntry = new Map<string, string>();
+    const loopbacks = new Set<string>();
     // How many interfaces (or, in a fragment, network entries) were judged, for the pass message.
     let judged = 0;
     for (const entry of sectionEntries('ospf-interface')) {
       const interfaceName = readScalarSetting(entry, 'interface');
       if (!interfaceName) continue;
       const ifName = interfaceName.toLowerCase();
+      if (isFeatureDisabled(readScalarSetting(entry, 'status'))) {
+        disabledEntry.set(ifName, interfaceName);
+        continue;
+      }
       withEntry.add(ifName);
       if (passive.has(ifName)) continue;
+      const iface = interfaceOf(ifName);
+      if (iface?.loopback && readScalarSetting(entry, 'network-type') === undefined) {
+        loopbacks.add(iface.name);
+        continue;
+      }
       const own = (readScalarSetting(entry, 'authentication') ?? 'none').toLowerCase();
       const label = `OSPF interface "${getEditEntryName(entry)}" (${interfaceName})`;
       const keyed = hasOspfDigestKey(entry);
@@ -3593,10 +3924,11 @@ export const OspfAuthentication: IRule = {
         continue;
       }
       const ip = readIpv4Setting(entry, 'ip');
-      const iface = table?.byName.get(ifName);
-      const addresses = ip && ip.address !== 0 ? [ip.address] : iface && inVdom(iface) ? iface.addresses : [];
-      if (addresses.length > 0) {
-        const areas = areasOf(addresses);
+      const ownAddress = ip && ip.address !== 0 ? ip.address : undefined;
+      const addresses = ownAddress !== undefined ? [ownAddress] : iface ? iface.addresses : [];
+      const dynamic = ownAddress === undefined && iface?.dynamic !== undefined && holdsAll;
+      if (addresses.length > 0 || dynamic) {
+        const areas = areasOf(addresses, dynamic);
         if (areas.length > 0) judged++;
         const weak = areas.filter((area) => !isDigest(areaType(area)));
         if (weak.length > 0) {
@@ -3614,40 +3946,54 @@ export const OspfAuthentication: IRule = {
         findings.push(offenderResult(id, entry, `${label} sets no authentication of its own and has ${OSPF_NO_KEY}. Its address is not in the configuration, so its area is not known; set message-digest authentication with a key on the entry.`, 'warning'));
       } else {
         judged++;
+        if (weakAreas.length > 0) {
+          const named = weakAreas.map((area) => `area ${area} (${ospfWeakness(areaType(area))})`).join(', ');
+          findings.push(offenderResult(id, entry, `${label} has a key but sets no authentication of its own, and its address is not in the configuration, so its area could not be determined; not every area of this OSPF instance uses message-digest authentication: ${named}. Set message-digest authentication on the entry.`, 'info'));
+        }
       }
     }
 
+    const disabledNote = (names: readonly string[]): string =>
+      names.length === 0 ? '' : ` (the "config ospf-interface" entry of ${names.join(', ')} has status disable, which the rule reads as no entry)`;
     for (const network of networks) {
       const type = areaType(network.area);
       const digest = isDigest(type);
       const scope = network.prefix.mask !== 0 ? '' : `, all interfaces${network.defaulted ? '; prefix not set, FortiOS default 0.0.0.0 0.0.0.0' : ''}`;
       const where = `OSPF network ${numToIp(network.prefix.address)}/${maskToPrefix(network.prefix.mask)} (entry ${getEditEntryName(network.entry)}${scope}) in area ${network.area}, which uses ${digest ? `${type} authentication` : ospfWeakness(type)},`;
       if (table?.present) {
-        const members = [...table.byName.entries()]
-          .filter(([name, iface]) => !withEntry.has(name) && !passive.has(name) && inVdom(iface) && iface.addresses.some((a) => prefixContains(network.prefix, a)))
-          .map(([, iface]) => iface.name);
+        const covered = [...table.byName.entries()]
+          .filter(([name, iface]) => !withEntry.has(name) && !passive.has(name) && inVdom(iface) && holds(network.prefix, iface.addresses, iface.dynamic !== undefined));
+        for (const [, iface] of covered) if (iface.loopback) loopbacks.add(iface.name);
+        const included = covered.filter(([, iface]) => !iface.loopback);
+        const members = included.map(([, iface]) =>
+          iface.dynamic !== undefined && !iface.addresses.some((a) => prefixContains(network.prefix, a)) ? `${iface.name} (mode ${iface.dynamic})` : iface.name);
         judged += members.length;
         if (members.length === 0) continue;
+        const note = disabledNote(included.filter(([name]) => disabledEntry.has(name)).map(([, iface]) => iface.name));
         if (!digest) {
-          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry to set authentication.`, 'warning'));
+          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry to set authentication${note}.`, 'warning'));
         } else {
-          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry and so ${OSPF_NO_KEY.replace('so it holds', 'so they hold')}. Add an entry with a key for each.`, 'warning'));
+          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry and so ${OSPF_NO_KEY.replace('so it holds', 'so they hold')}${note}. Add an entry with a key for each.`, 'warning'));
         }
       } else if (withEntry.size === 0) {
         judged++;
+        const note = disabledNote([...disabledEntry.values()]);
         if (!digest) {
-          findings.push(offenderResult(id, network.entry, `${where} and no "config ospf-interface" entry sets authentication.`, 'warning'));
+          findings.push(offenderResult(id, network.entry, `${where} and no "config ospf-interface" entry sets authentication${note}.`, 'warning'));
         } else {
-          findings.push(offenderResult(id, network.entry, `${where} but no "config ospf-interface" entry sets a key for its interfaces: OSPF keys are set per interface, and Fortinet's troubleshooting tip shows an interface without one sending hellos with key ID 0.`, 'warning'));
+          findings.push(offenderResult(id, network.entry, `${where} but no "config ospf-interface" entry sets a key for its interfaces${note}: OSPF keys are set per interface, and Fortinet's troubleshooting tip shows an interface without one sending hellos with key ID 0.`, 'warning'));
         }
       }
     }
 
     if (findings.length > 0) return findings;
+    const skipped = loopbacks.size === 0
+      ? ''
+      : ` Loopback interface(s) ${[...loopbacks].join(', ')} are not judged: OSPF advertises a loopback as a host route, and no neighbor forms on it.`;
     if (judged === 0) {
-      return fgtResult(id, node, true, 'No OSPF interface was found to judge: no interface outside passive-interface has an address in a "config network" prefix.', 'info');
+      return fgtResult(id, node, true, `No OSPF interface was found to judge: no interface outside passive-interface has an address in a "config network" prefix, or gets one by DHCP or PPPoE under a network that holds every address.${skipped}`, 'info');
     }
-    return fgtResult(id, node, true, 'Every OSPF interface found uses message-digest authentication, from its own entry or its area, and has a key of its own (key values are not checked).', 'info');
+    return fgtResult(id, node, true, `Every OSPF interface found uses message-digest authentication, from its own entry or its area, and has a key of its own (key values are not checked).${skipped}`, 'info');
   },
 };
 

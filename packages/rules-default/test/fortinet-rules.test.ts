@@ -1387,6 +1387,112 @@ ${entries.map((lines, i) => `    edit ${i + 1}\n${lines.map((l) => `        ${l}
         expect(results[0]?.message).toContain('Security policy 1');
       });
     });
+
+    describe('service groups and custom services', () => {
+      const services = (table: 'group' | 'custom', entries: Record<string, string[]>) => `config firewall service ${table}
+${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.map((l) => `        ${l}\n`).join('')}    next\n`).join('')}end
+`;
+      const usingService = (name: string) => policyTable('policy', [['set action accept', `set service "${name}"`]]);
+
+      test('a group that holds ALL is reported like ALL and named', () => {
+        const config = `${services('group', { 'any-svc': ['set member "HTTPS" "ALL"'] })}${usingService('any-svc')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain('uses service group "any-svc", which holds the "ALL" (any protocol) service.');
+      });
+
+      test('nested groups are opened and the path is named', () => {
+        const config = `${services('group', { outer: ['set member "HTTPS" "inner"'], inner: ['set member "ALL_TCP"'] })}${usingService('OUTER')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toHaveLength(1);
+        expect(failures[0]?.message).toContain('service group "outer", which holds service group "inner", which holds the "ALL_TCP" (every TCP port) service');
+      });
+
+      test('groups that contain each other are not followed again', () => {
+        const config = `${services('group', { a: ['set member "b" "HTTPS"'], b: ['set member "a" "DNS"'] })}${usingService('a')}`;
+        expect(runRule(NoAnyServicePolicy, config)).toMatchObject([{ passed: true }]);
+      });
+
+      test('a group with narrow members only passes', () => {
+        const config = `${services('group', { web: ['set member "HTTP" "HTTPS"'] })}${usingService('web')}`;
+        expect(runRule(NoAnyServicePolicy, config)).toMatchObject([{ passed: true }]);
+      });
+
+      test('a predefined broad service and a broad group in one list give one finding naming both', () => {
+        const config = `${services('group', { g: ['set member "ALL_UDP"'] })}${policyTable('policy', [['set action accept', 'set service "ALL" "g"']])}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toHaveLength(1);
+        expect(failures[0]?.message).toContain('uses the "ALL" (any protocol) service; it also uses service group "g", which holds the "ALL_UDP" (every UDP port) service.');
+      });
+
+      test.each([
+        ['tcp-portrange 1-65535', 'every TCP destination port (tcp-portrange 1-65535)'],
+        ['tcp-portrange 0-65535', 'every TCP destination port (tcp-portrange 0-65535)'],
+        ['tcp-portrange 1-65535:1-65535', 'every TCP destination port (tcp-portrange 1-65535:1-65535)'],
+        ['tcp-portrange 1-32767 32768-65535', 'every TCP destination port (tcp-portrange 1-32767 32768-65535)'],
+        ['udp-portrange 1-65535', 'every UDP destination port (udp-portrange 1-65535)'],
+        ['tcp-portrange 0-65535\n        set udp-portrange 0-65535', 'every TCP and UDP destination port (tcp-portrange 0-65535, udp-portrange 0-65535)'],
+      ])('a custom service with %s is reported like ALL_TCP or ALL_UDP', (range, covers) => {
+        const config = `${services('custom', { wide: [`set ${range}`] })}${usingService('wide')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain(`uses custom service "wide", which covers ${covers}.`);
+      });
+
+      test.each([
+        ['a range that leaves ports out', ['set tcp-portrange 1-1024 1025-65534']],
+        ['a range that starts at 2', ['set tcp-portrange 2-65535']],
+        ['a single port', ['set tcp-portrange 443']],
+        ['protocol IP', ['set protocol IP', 'set protocol-number 0']],
+        ['protocol ICMP', ['set protocol ICMP']],
+        ['a destination address range', ['set tcp-portrange 1-65535', 'set iprange 192.0.2.1-192.0.2.9']],
+        ['a destination FQDN', ['set tcp-portrange 1-65535', 'set fqdn "updates.example.com"']],
+        ['a web proxy service', ['set proxy enable', 'set protocol ALL', 'set tcp-portrange 0-65535:0-65535']],
+      ])('a custom service with %s is not reported', (_case, lines) => {
+        const config = `${services('custom', { svc: lines })}${usingService('svc')}`;
+        expect(runRule(NoAnyServicePolicy, config)).toMatchObject([{ passed: true }]);
+      });
+
+      test('a group that holds a wide custom service names both', () => {
+        const config = `${services('custom', { 'tcp-any': ['set tcp-portrange 1-65535'] })}${services('group', { out: ['set member "tcp-any"'] })}${usingService('out')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures[0]?.message).toContain('service group "out", which holds custom service "tcp-any", which covers every TCP destination port');
+      });
+
+      test('objects are looked up in the policy VDOM only', () => {
+        const vdom = (name: string, body: string) => `edit ${name}\n${body}next\n`;
+        const config = `config vdom\n${vdom('a', services('group', { g: ['set member "ALL"'] }))}${vdom('b', `${usingService('g')}\n`)}${vdom('c', `${services('group', { g: ['set member "ALL"'] })}${usingService('g')}\n`)}end\n`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toHaveLength(1);
+        expect(failures[0]?.message).toContain('service group "g", which holds the "ALL" (any protocol) service');
+        expect(failures[0]?.loc?.startLine).toBeGreaterThan(config.split('\n').indexOf('edit c'));
+      });
+    });
+
+    describe('NGFW security policies without a service', () => {
+      test('an accept policy with no service and no application is an info that names the gap', () => {
+        const failures = failuresOf(NoAnyServicePolicy, policyTable('security-policy', [['set name "open"', 'set action accept', 'set srcaddr "all"']]));
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'edit 1', loc: { startLine: 1 } }]);
+        expect(failures[0]?.message).toContain('names no service and no application');
+      });
+
+      test.each([
+        ['an application', 'set application 15832'],
+        ['an application category', 'set app-category 2 6'],
+        ['an application group', 'set app-group "social"'],
+        ['a URL category', 'set url-category 23'],
+        ['Internet Service', 'set internet-service enable'],
+        ['IPv6 Internet Service', 'set internet-service6 enable'],
+      ])('passes an accept policy with %s and no service', (_case, line) => {
+        expect(runRule(NoAnyServicePolicy, policyTable('security-policy', [['set action accept', line]]))).toMatchObject([{ passed: true }]);
+      });
+
+      test('deny or disabled security policies, and firewall policies, without a service are not reported', () => {
+        expect(runRule(NoAnyServicePolicy, policyTable('security-policy', [['set name "deny"'], ['set action accept', 'set status disable']])))
+          .toMatchObject([{ passed: true }]);
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept']]))).toMatchObject([{ passed: true }]);
+      });
+    });
   });
 });
 
@@ -1837,6 +1943,24 @@ end`;
       expect(failuresOf(LogTransportEncrypted, config)).toHaveLength(count);
     });
 
+    test.each([
+      ['no mode line', '', 'mode is udp (the FortiOS default)'],
+      ['set mode udp', '\n    set mode udp', 'mode is udp,'],
+      ['set mode legacy-reliable', '\n    set mode legacy-reliable', 'mode is legacy-reliable,'],
+      ['set mode reliable then unset mode', '\n    set mode reliable\n    unset mode', 'mode is udp (the FortiOS default)'],
+    ])('syslog with enc-algorithm high and %s sends logs without TLS', (_name, mode, text) => {
+      const failures = failuresOf(LogTransportEncrypted, `config log syslogd setting\n    set status enable${mode}\n    set enc-algorithm high\nend\n`);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log syslogd setting' }]);
+      expect(failures[0]?.message).toContain('without TLS');
+      expect(failures[0]?.message).toContain(text);
+    });
+
+    test('syslog passes with mode reliable and a strong algorithm, and says so', () => {
+      const results = runRule(LogTransportEncrypted, `config log syslogd setting\n    set status enable\n    set mode reliable\n    set enc-algorithm high-medium\nend\n`);
+      expect(results).toMatchObject([{ passed: true, level: 'info' }]);
+      expect(results[0]?.message).toContain('mode reliable, enc-algorithm high-medium');
+    });
+
     test.each(['config log syslogd2 setting', 'config log syslogd4 setting', 'config log syslogd override-setting', 'config log syslogd3 override-setting'])(
       '%s is judged like the primary server',
       (block) => {
@@ -1851,14 +1975,52 @@ end`;
       }
     });
 
-    test('FortiAnalyzer defaults to high; low fails, high-medium passes', () => {
-      const faz = (block: string, line: string) => `${block}\n    set status enable${line}\nend\n`;
-      expect(failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', ''))).toEqual([]);
-      expect(failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', '\n    set enc-algorithm high-medium'))).toEqual([]);
-      for (const block of ['config log fortianalyzer setting', 'config log fortianalyzer3 setting', 'config log fortianalyzer2 override-setting', 'config log fortianalyzer-cloud setting']) {
-        const failures = failuresOf(LogTransportEncrypted, faz(block, '\n    set enc-algorithm low'));
-        expect(failures).toHaveLength(1);
+    const faz = (block: string, line: string) => `${block}\n    set status enable${line}\nend\n`;
+
+    test('FortiAnalyzer at its defaults (reliable disable) is a warning that names reliable', () => {
+      const failures = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', ''));
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log fortianalyzer setting', loc: { startLine: 0 } }]);
+      expect(failures[0]?.message).toContain('reliable disable, the FortiOS default');
+      expect(failures[0]?.message).toContain('UDP 514');
+      expect(failures[0]?.message).not.toContain('low-strength');
+    });
+
+    test.each([
+      ['set reliable enable', 0],
+      ['set reliable enable\n    set enc-algorithm high-medium', 0],
+      ['set reliable enable\n    set enc-algorithm high', 0],
+      ['set reliable disable', 1],
+      ['set reliable enable\n    unset reliable', 1],
+      ['set enc-algorithm high', 1],
+    ])('FortiAnalyzer with %s gives %i finding(s)', (line, count) => {
+      expect(failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', `\n    ${line}`))).toHaveLength(count);
+    });
+
+    test('FortiAnalyzer with low ciphers and no reliable logging names both in one finding', () => {
+      const failures = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', '\n    set enc-algorithm low'));
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('does not use reliable logging');
+      expect(failures[0]?.message).toContain('low-strength ciphers (enc-algorithm low)');
+    });
+
+    test.each(['config log fortianalyzer setting', 'config log fortianalyzer3 setting', 'config log fortianalyzer2 override-setting'])(
+      '%s with reliable enable and enc-algorithm low is a low-strength warning',
+      (block) => {
+        const failures = failuresOf(LogTransportEncrypted, faz(block, '\n    set reliable enable\n    set enc-algorithm low'));
+        expect(failures).toMatchObject([{ level: 'warning' }]);
         expect(failures[0]?.message).toContain('low-strength');
+        expect(failures[0]?.message).not.toContain('reliable disable');
+      },
+    );
+
+    test('FortiAnalyzer Cloud: low is a warning; otherwise an info that encryption could not be confirmed', () => {
+      const low = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer-cloud setting', '\n    set enc-algorithm low'));
+      expect(low).toMatchObject([{ level: 'warning' }]);
+      expect(low[0]?.message).toContain('low-strength');
+      for (const line of ['', '\n    set enc-algorithm high-medium', '\n    set reliable enable']) {
+        const failures = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer-cloud setting', line));
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'config log fortianalyzer-cloud setting' }]);
+        expect(failures[0]?.message).toContain('could not confirm');
       }
     });
 
@@ -1869,7 +2031,7 @@ end`;
     });
 
     test('judges override blocks inside a VDOM, each at its own line', () => {
-      const body = `config log syslogd override-setting\n    set status enable\nend\nconfig log fortianalyzer override-setting\n    set status enable\n    set enc-algorithm low\nend\n`;
+      const body = `config log syslogd override-setting\n    set status enable\nend\nconfig log fortianalyzer override-setting\n    set status enable\n    set reliable enable\n    set enc-algorithm low\nend\n`;
       const failures = failuresOf(LogTransportEncrypted, inVdom(body));
       expect(failures.map((f) => f.nodeId)).toEqual(['config log syslogd override-setting', 'config log fortianalyzer override-setting']);
       expect(new Set(failures.map((f) => f.loc?.startLine)).size).toBe(2);
@@ -1877,14 +2039,19 @@ end`;
   });
 
   describe('FGT-LOG-003: event logging is enabled', () => {
-    test('an absent eventfilter passes at config system global (defaults enable)', () => {
-      const results = runRule(EventLoggingEnabled, global);
+    const memoryOn = `config log memory setting\n    set status enable\nend\n`;
+    const localOff = `config log memory setting\n    set status disable\nend\nconfig log disk setting\n    set status disable\nend\n`;
+
+    test('an absent eventfilter passes at config system global (defaults enable), naming the log device found on', () => {
+      const results = runRule(EventLoggingEnabled, `${global}${memoryOn}`);
       expect(results).toMatchObject([{ passed: true, nodeId: 'config system global' }]);
       expect(results[0]?.message).toContain('FortiOS defaults');
+      expect(results[0]?.message).toContain('config log memory setting has status enable');
     });
 
-    test('a fragment without config system global gives no result', () => {
+    test('a fragment without config system global gives no result, log devices included', () => {
       expect(runRule(EventLoggingEnabled, `config log syslogd setting\n    set status enable\nend\n`)).toEqual([]);
+      expect(runRule(EventLoggingEnabled, localOff)).toEqual([]);
     });
 
     test.each([
@@ -1892,7 +2059,7 @@ end`;
       ['set system disable', 'system event logging (system)'],
       ['set user DISABLE', 'user authentication event logging (user)'],
     ])('%s is a warning at the block', (line, label) => {
-      const failures = failuresOf(EventLoggingEnabled, `${global}config log eventfilter\n    ${line}\nend\n`);
+      const failures = failuresOf(EventLoggingEnabled, `${global}${memoryOn}config log eventfilter\n    ${line}\nend\n`);
       expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log eventfilter' }]);
       expect(failures[0]?.message).toContain(label);
     });
@@ -1910,9 +2077,114 @@ end`;
       expect(results).toMatchObject([{ passed: true }]);
     });
 
-    test('in a VDOM layout the VDOM block is judged and global gets no result', () => {
-      const results = runRule(EventLoggingEnabled, inVdom(`config log eventfilter\n    set event disable\nend\n`));
-      expect(results).toMatchObject([{ passed: false, nodeId: 'config log eventfilter' }]);
+    test('in a VDOM layout the VDOM eventfilter is judged, and global judges the log devices', () => {
+      const results = runRule(EventLoggingEnabled, inVdom(`config log eventfilter\n    set event disable\nend\n${memoryOn}`));
+      expect(results.filter((r) => !r.passed)).toMatchObject([{ nodeId: 'config log eventfilter' }]);
+      expect(results.filter((r) => r.passed)).toMatchObject([{ nodeId: 'config system global' }]);
+      expect(results.find((r) => r.passed)?.message).toMatch(/^A log device keeps records/);
+    });
+
+    describe('log devices', () => {
+      // Trimmed from a published FortiOS 6.2 sample configuration: every log device off.
+      const allOff = `config system global
+    set admintimeout 30
+    set hostname "fortigate-01"
+end
+config log memory setting
+    set status disable
+end
+config log disk setting
+    set status disable
+end
+config log null-device setting
+    set status disable
+end
+config log setting
+    set fwpolicy-implicit-log enable
+    set local-in-allow enable
+end
+`;
+
+      test('memory, disk and null device off with no remote destination is one warning at the memory block', () => {
+        const failures = failuresOf(EventLoggingEnabled, allOff);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting', loc: { startLine: 4 } }]);
+        expect(failures[0]?.message).toMatch(/^No log device keeps records/);
+        expect(failures[0]?.absent).toBeUndefined();
+      });
+
+      test('the null device does not count as a log device', () => {
+        const config = allOff.replace(/(config log null-device setting\r?\n {4}set status) disable/, '$1 enable');
+        expect(config).not.toBe(allOff);
+        expect(failuresOf(EventLoggingEnabled, config)).toMatchObject([{ level: 'warning' }]);
+      });
+
+      test.each([
+        ['config log disk setting', 'config log disk setting\n    set status enable\nend\n'],
+        ['config log syslogd setting', 'config log syslogd setting\n    set status enable\nend\n'],
+        ['config log syslogd3 override-setting', 'config log syslogd3 override-setting\n    set status enable\nend\n'],
+        ['config log fortianalyzer2 setting', 'config log fortianalyzer2 setting\n    set status enable\nend\n'],
+        ['config log fortianalyzer-cloud setting', 'config log fortianalyzer-cloud setting\n    set status enable\nend\n'],
+        ['config log fortiguard setting', 'config log fortiguard setting\n    set status enable\nend\n'],
+        ['config log webtrends setting', 'config log webtrends setting\n    set status enable\nend\n'],
+      ])('%s with status enable keeps records', (block, text) => {
+        const results = runRule(EventLoggingEnabled, `${allOff}${text}`);
+        expect(results.filter((r) => !r.passed)).toEqual([]);
+        expect(results.find((r) => r.passed)?.message).toContain(`${block} has status enable`);
+      });
+
+      test('a remote destination with status disable keeps nothing', () => {
+        const failures = failuresOf(EventLoggingEnabled, `${allOff}config log syslogd setting\n    set status disable\nend\n`);
+        expect(failures).toMatchObject([{ level: 'warning' }]);
+      });
+
+      test('an absent disk block (model-dependent default) is an info at config system global', () => {
+        const config = `${global}config log memory setting\n    set status disable\nend\n`;
+        const failures = failuresOf(EventLoggingEnabled, config);
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'config system global', absent: true }]);
+        expect(failures[0]?.message).toMatch(/^Could not confirm that a log device keeps records/);
+        expect(failures[0]?.message).toContain('config log disk setting is not in the configuration');
+        expect(failures[0]?.message).toContain('differs between FortiGate models');
+      });
+
+      test('a memory block whose status is unset is an info at that block', () => {
+        const config = `${global}config log memory setting\n    set status enable\n    unset status\nend\nconfig log disk setting\n    set status disable\nend\n`;
+        const failures = failuresOf(EventLoggingEnabled, config);
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'config log memory setting', loc: { startLine: 3 } }]);
+        expect(failures[0]?.absent).toBeUndefined();
+        expect(failures[0]?.message).toContain('config log memory setting does not set status');
+      });
+
+      test('with neither block, one info names both', () => {
+        const failures = failuresOf(EventLoggingEnabled, global);
+        expect(failures).toMatchObject([{ level: 'info', absent: true }]);
+        expect(failures[0]?.message).toContain('config log memory setting is not in the configuration and config log disk setting is not in the configuration');
+      });
+
+      test('judges each VDOM: a VDOM with its own destination passes, one without is reported by name', () => {
+        const config = `config global
+${global}${localOff}end
+config vdom
+edit root
+config log syslogd override-setting
+    set status enable
+end
+next
+edit dmz
+config log eventfilter
+    set event enable
+end
+next
+end
+`;
+        const failures = failuresOf(EventLoggingEnabled, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
+        expect(failures[0]?.message).toMatch(/^In VDOM "dmz", no log device keeps records/);
+      });
+
+      test('a VDOM sees a device turned on in the global section', () => {
+        const config = `config global\n${global}${localOff}config log syslogd setting\n    set status enable\nend\nend\nconfig vdom\nedit root\nnext\nedit dmz\nnext\nend\n`;
+        expect(failuresOf(EventLoggingEnabled, config)).toEqual([]);
+      });
     });
   });
 
@@ -3240,13 +3512,13 @@ end
       ['set prefix "0.0.0.0" "0.0.0.0"', '\n            set prefix "0.0.0.0" "0.0.0.0"'],
       ['no prefix line', ''],
       ['a prefix that is unset', '\n            set prefix 10.11.0.0 255.255.0.0\n            unset prefix'],
-    ])('%s covers every addressed interface, loopbacks included', (_name, prefixLine) => {
+    ])('%s covers every interface, DHCP ones included and loopbacks left out', (_name, prefixLine) => {
       const failures = failuresOf(OspfAuthentication, `${withLoopback}${anyNetwork(prefixLine)}`);
       expect(failures).toHaveLength(1);
       expect(failures[0]).toMatchObject({ nodeId: 'edit 1', level: 'warning' });
       expect(failures[0]?.message).toContain('OSPF network 0.0.0.0/0 (entry 1, all interfaces');
-      expect(failures[0]?.message).toContain('interface(s) port1, port2, port3, lo0,');
-      expect(failures[0]?.message).not.toContain('port7');
+      expect(failures[0]?.message).toContain('interface(s) port1, port2, port3, port7 (mode dhcp),');
+      expect(failures[0]?.message).not.toContain('lo0');
       if (prefixLine === '' || prefixLine.includes('unset')) expect(failures[0]?.message).toContain('prefix not set, FortiOS default 0.0.0.0 0.0.0.0');
     });
 
@@ -3314,11 +3586,40 @@ end
     });
 
     test('nothing to judge (a wildcard network whose only interface has no address) says so', () => {
-      const dhcp = 'config system interface\n    edit "wan1"\n        set mode dhcp\n    next\nend\n';
-      const results = runRule(OspfAuthentication, `${dhcp}${anyNetwork('', '\n            set authentication message-digest')}`);
+      const bare = 'config system interface\n    edit "wan1"\n        set vdom "root"\n    next\nend\n';
+      const results = runRule(OspfAuthentication, `${bare}${anyNetwork('', '\n            set authentication message-digest')}`);
       expect(results).toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
       expect(results[0]?.message).toContain('No OSPF interface was found to judge');
       expect(results[0]?.message).not.toContain('Every OSPF interface');
+    });
+
+    test.each(['dhcp', 'pppoe', 'PPPoE'])('an interface with mode %s and no entry is judged like the others in the area', (mode) => {
+      const dynamic = `config system interface\n    edit "wan1"\n        set vdom "root"\n        set mode ${mode}\n    next\nend\n`;
+      const failures = failuresOf(OspfAuthentication, `${dynamic}${anyNetwork('', '\n            set authentication message-digest')}`);
+      expect(failures).toMatchObject([{ nodeId: 'edit 1', level: 'warning' }]);
+      expect(failures[0]?.message).toContain(`covers interface(s) wan1 (mode ${mode.toLowerCase()}), which have no "config ospf-interface" entry`);
+    });
+
+    test('an entry for a DHCP interface without its own type takes the area of the all-interfaces network', () => {
+      const dynamic = withLoopback.replace(/ {4}edit "lo0"[\s\S]*?next\r?\n/, '');
+      const ospfInterfaces = `${entry('p1', 'port1', digest)}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}${entry('p7', 'port7')}`;
+      const failures = failuresOf(OspfAuthentication, `${dynamic}${anyNetwork('', '\n            set authentication text', ospfInterfaces)}`);
+      expect(failures).toMatchObject([{ nodeId: 'edit "p7"', level: 'warning' }]);
+      expect(failures[0]?.message).toContain('takes the authentication of area 0.0.0.0 (plain-text authentication)');
+    });
+
+    test('a loopback is not judged, with or without an entry, unless its entry sets a network type', () => {
+      const keyedDigest = `${entry('p1', 'port1', md5Keys)}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', md5Keys)}`;
+      const noDhcp = withLoopback.replace(/ {4}edit "port7"[\s\S]*?next\r?\n/, '');
+      const results = runRule(OspfAuthentication, `${noDhcp}${anyNetwork('', '\n            set authentication message-digest', keyedDigest)}`);
+      expect(results).toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
+      expect(results[0]?.message).toContain('Loopback interface(s) lo0 are not judged');
+      const withEntry = `${keyedDigest}${entry('lo', 'lo0')}`;
+      expect(failuresOf(OspfAuthentication, `${noDhcp}${anyNetwork('', '\n            set authentication message-digest', withEntry)}`)).toEqual([]);
+      const pointToPoint = `${keyedDigest}${entry('lo', 'lo0', '\n            set network-type point-to-point')}`;
+      const failures = failuresOf(OspfAuthentication, `${noDhcp}${anyNetwork('', '\n            set authentication message-digest', pointToPoint)}`);
+      expect(failures).toMatchObject([{ nodeId: 'edit "lo"', level: 'warning' }]);
+      expect(failures[0]?.message).toContain('takes message-digest authentication from area 0.0.0.0 but has no');
     });
   });
 
@@ -3427,6 +3728,14 @@ end
       expect(failuresOf(OspfAuthentication, ospf(digestArea, entry('p9', 'port9', md5Keys)))).toEqual([]);
     });
 
+    test('a keyed entry whose address is unknown is an info when not every area uses digest', () => {
+      const mixed = ospf(digestArea, entry('p9', 'port9', md5Keys)).replace('set prefix 192.168.102.0 255.255.255.0', 'set prefix 192.168.102.0 255.255.255.0\n            set area 0.0.0.1');
+      const failures = failuresOf(OspfAuthentication, mixed);
+      expect(failures).toMatchObject([{ nodeId: 'edit "p9"', level: 'info' }]);
+      expect(failures[0]?.message).toContain('its area could not be determined');
+      expect(failures[0]?.message).toContain('area 0.0.0.1 (no authentication)');
+    });
+
     test('VDOM layout: only interfaces of the OSPF VDOM are named', () => {
       const config = `config global
 config system interface
@@ -3449,6 +3758,39 @@ end
       expect(failures).toHaveLength(1);
       expect(failures[0]?.message).toContain('port1');
       expect(failures[0]?.message).not.toContain('port5');
+    });
+  });
+
+  describe('an interface entry with status disable is read as no entry', () => {
+    const off = '\n            set status disable';
+
+    test('a disabled digest entry leaves its interface without an entry, and the network says why', () => {
+      const ospfInterfaces = `${entry('p1', 'port1', `${digest}${off}`)}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`;
+      const failures = failuresOf(OspfAuthentication, `${interfaces}${ospf('', ospfInterfaces)}`);
+      expect(failures).toMatchObject([{ nodeId: 'edit 1', level: 'warning' }]);
+      expect(failures[0]?.message).toContain('covers interface(s) port1, which have no "config ospf-interface" entry');
+      expect(failures[0]?.message).toContain('the "config ospf-interface" entry of port1 has status disable');
+    });
+
+    test('a disabled text entry is not reported as text; the area decides', () => {
+      const text = '\n            set authentication text\n            set authentication-key ENC placeholder';
+      const ospfInterfaces = `${entry('p1', 'port1', `${text}${off}`)}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', md5Keys)}`;
+      const config = `${interfaces}${ospf('\n            set authentication message-digest', ospfInterfaces)}`;
+      const failures = failuresOf(OspfAuthentication, config);
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit 1']);
+      expect(failures[0]?.message).not.toContain('plain-text');
+      expect(failures[0]?.message).toContain('port1');
+    });
+
+    test('unset status restores the default enable', () => {
+      const ospfInterfaces = `${entry('p1', 'port1', `${digest}${off}\n            unset status`)}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`;
+      expect(failuresOf(OspfAuthentication, `${interfaces}${ospf('', ospfInterfaces)}`)).toEqual([]);
+    });
+
+    test('a fragment whose only entry is disabled is judged at the networks', () => {
+      const failures = failuresOf(OspfAuthentication, ospf('', entry('p1', 'port1', `${digest}${off}`)));
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit 1', 'edit 2']);
+      expect(failures[0]?.message).toContain('the "config ospf-interface" entry of port1 has status disable');
     });
   });
 });

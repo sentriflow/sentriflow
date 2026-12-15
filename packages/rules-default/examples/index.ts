@@ -2605,7 +2605,7 @@ end
     },
     'FGT-LOG-002': {
         vendor: 'fortinet',
-        // syslog enc-algorithm defaults to disable; FortiAnalyzer low allows weak ciphers
+        // syslog enc-algorithm defaults to disable; FortiAnalyzer reliable defaults to disable, and low allows weak ciphers
         fail: `config log syslogd setting
     set status enable
     set server "192.0.2.10"
@@ -2627,16 +2627,34 @@ end
 config log fortianalyzer setting
     set status enable
     set server "192.0.2.50"
+    set reliable enable
 end
 `,
     },
     'FGT-LOG-003': {
         vendor: 'fortinet',
-        fail: `config log eventfilter
+        // user events off, and no log device on: memory and disk off, no remote destination
+        fail: `config system global
+    set hostname "branch-fw"
+end
+config log memory setting
+    set status disable
+end
+config log disk setting
+    set status disable
+end
+config log eventfilter
     set user disable
 end
 `,
-        pass: `config log eventfilter
+        failCount: 2,
+        pass: `config system global
+    set hostname "branch-fw"
+end
+config log memory setting
+    set status enable
+end
+config log eventfilter
     set event enable
     set system enable
     set user enable
@@ -3409,10 +3427,11 @@ end
     },
     'FGT-ROUTE-001': {
         vendor: 'fortinet',
-        // area and interface authentication default to none; port2 has no
-        // ospf-interface entry, so it takes the area's setting. Network 2
-        // (prefix 0.0.0.0 0.0.0.0) enables OSPF on every interface. port3
-        // uses message-digest but has no key.
+        // area and interface authentication default to none; port2 and the
+        // DHCP interface port4 have no ospf-interface entry, so they take the
+        // area's setting. Network 2 (prefix 0.0.0.0 0.0.0.0) enables OSPF on
+        // every interface; the loopback lo0 is not judged. port3 uses
+        // message-digest but has no key.
         fail: `config system interface
     edit "port1"
         set ip 10.11.101.1 255.255.255.0
@@ -3422,6 +3441,13 @@ end
     next
     edit "port3"
         set ip 10.11.103.1 255.255.255.0
+    next
+    edit "port4"
+        set mode dhcp
+    next
+    edit "lo0"
+        set ip 10.11.255.1 255.255.255.255
+        set type loopback
     next
 end
 config router ospf
@@ -4337,7 +4363,18 @@ end
     },
     'FGT-POL-005': {
         vendor: 'fortinet',
-        fail: `config firewall policy
+        // policy 6 uses a group that holds a custom service covering every TCP port
+        fail: `config firewall service custom
+    edit "tcp-any"
+        set tcp-portrange 1-65535
+    next
+end
+config firewall service group
+    edit "outbound"
+        set member "HTTPS" "tcp-any"
+    next
+end
+config firewall policy
     edit 1
         set name "web"
         set srcaddr "LAN"
@@ -4375,9 +4412,16 @@ end
         set service "SMB"
         set service-negate enable
     next
+    edit 6
+        set name "branch-out"
+        set srcaddr "BRANCH"
+        set dstaddr "WAN"
+        set action accept
+        set service "outbound"
+    next
 end
 `,
-        failCount: 4,
+        failCount: 5,
         pass: `config firewall policy
     edit 1
         set name "web"

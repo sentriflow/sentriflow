@@ -1,17 +1,28 @@
-title: "Event logging, including system and user authentication events, should stay on"
+title: "Event logging should stay on, and a log device should keep the records"
 checks: |
   Judges each `config log eventfilter` block, including one inside `config vdom`. For `event`, `system` and `user`, the last direct `set` with one value or `unset` with no value wins.
 
   A block in which any of the three is `disable`, `disabled`, `no`, `false`, `off` or `0`, ignoring case, gets one `warning` at its header that names each switch that is off. A switch without a value takes the FortiOS default `enable`. Other switches in the block, such as `vpn` or `wan-opt`, are not read.
 
-  When no `config log eventfilter` block appears anywhere in the file, the defaults apply and the rule passes once at the first `config system global`, including one inside `config global`. A file with neither block gives no result. The rule does not check where logs are stored or sent; FGT-LOG-001 and FGT-LOG-002 look at remote destinations.
+  In a full configuration, one with `config system global` (also looked for inside `config global`), the first `config system global` also judges whether a log device keeps the records. It does this once for each VDOM named under `config vdom`, or once for a file without VDOMs. A VDOM sees the log blocks outside `config vdom` and the ones inside its own `edit`. The log devices read are `config log memory setting`, `config log disk setting`, the `setting` and `override-setting` blocks of `fortianalyzer`, `fortianalyzer2`, `fortianalyzer3`, `fortianalyzer-cloud`, `syslogd` to `syslogd4` and `fortiguard`, and `config log webtrends setting`. For each, the last direct `set status` or `unset status` wins.
+
+  - When any of them has `status enable`, a device keeps records and this part has no finding. A remote destination with no server address still counts here; FGT-LOG-001 looks at the syslog server.
+  - When memory and disk logging both have `status disable` and no remote destination has `status enable`, the rule gives one `warning`, at the memory or disk block (the one inside the VDOM when there is one), with the VDOM named. Every remote destination defaults to `disable`.
+  - When nothing has `status enable` but the memory or disk block is missing or has no `status`, the rule gives an `info` that it could not confirm a log device, at that block, or at `config system global` when the block is missing. The FortiOS CLI reference gives the memory default as `enable` and the disk default as `disable`, and notes that both can differ between models.
+
+  `config log null-device setting` never counts: it collects statistics without saving them. The rule does not read the switches that decide whether a VDOM's `override-setting` block is used (`faz-override`, `syslog-override`, `override`); an enabled override block counts either way. When no `config log eventfilter` block appears anywhere in a full configuration and a log device keeps records, the rule passes once at `config system global` and names the device. A file without `config system global` is a fragment: only its `config log eventfilter` blocks are judged. FGT-LOG-001 and FGT-LOG-002 look at remote destinations.
 why: |
   Fortinet's logging guidance says FortiGate logs cover system events, traffic and user logins, among other records, and that they serve alerting, analysis and troubleshooting. In `config log eventfilter`, `event` turns event logging on or off, `system` covers system events and `user` covers user authentication events. All three are enabled by default.
+
+  Event logging produces records, but only a log device keeps them. With memory and disk logging off and none of the remote destinations enabled, nothing the rule reads stores the records; the null device collects statistics and discards the logs. The memory and disk defaults depend on the model, so a configuration that leaves them out does not show whether anything is kept.
 sources:
   - title: "FortiOS 8.0.0 best practices: Logging and reporting"
     url: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/691328/logging-and-reporting
   - title: "FortiOS 7.6.0 CLI reference for config log eventfilter"
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/320373792/config-log-eventfilter
-checked:
-  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/691328/logging-and-reporting
-  date: 2026-12-15
+  - title: "FortiOS 7.6.0 CLI reference for config log memory setting"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/242626674/config-log-memory-setting
+  - title: "FortiOS 7.6.0 CLI reference for config log disk setting"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/188501544/config-log-disk-setting
+  - title: "FortiOS 7.6.0 CLI reference for config log null-device setting"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/177725111/config-log-null-device-setting
