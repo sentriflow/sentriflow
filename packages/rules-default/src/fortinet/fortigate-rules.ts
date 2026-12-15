@@ -3512,7 +3512,14 @@ interface FgtInterface {
   vdom: string | undefined;
   /** Static IPv4 addresses: `set ip` and each `config secondaryip` entry. */
   addresses: number[];
+  /** `set type loopback`. */
+  loopback: boolean;
+  /** The addressing mode when the address is assigned at run time (`dhcp`, `pppoe`, `pppoa`); the default is static. */
+  dynamic: string | undefined;
 }
+
+/** Addressing modes of `config system interface` that get the address at run time (CLI reference 7.6.0). */
+const DYNAMIC_ADDRESS_MODES: ReadonlySet<string> = new Set(['dhcp', 'pppoe', 'pppoa']);
 
 interface InterfaceTable {
   /** Whether the configuration has a `config system interface` block. */
@@ -3535,7 +3542,14 @@ const interfacesFact = defineFact('fortinet-fortigate/interfaces', (doc): Interf
         const secondary = findConfigSection(entry, 'secondaryip');
         const addresses = [...addressOf(entry), ...(secondary ? getEditEntries(secondary).flatMap(addressOf) : [])];
         const name = getEditEntryName(entry);
-        byName.set(name.toLowerCase(), { name, vdom: readScalarSetting(entry, 'vdom'), addresses });
+        const mode = (readScalarSetting(entry, 'mode') ?? 'static').toLowerCase();
+        byName.set(name.toLowerCase(), {
+          name,
+          vdom: readScalarSetting(entry, 'vdom'),
+          addresses,
+          loopback: equalsIgnoreCase(readScalarSetting(entry, 'type') ?? '', 'loopback'),
+          dynamic: DYNAMIC_ADDRESS_MODES.has(mode) ? mode : undefined,
+        });
       }
       return;
     }
@@ -3598,12 +3612,17 @@ const OSPF_NO_KEY = 'no "config md5-keys" entry with a key-string, keychain, md5
  * OSPF runs on the interfaces whose addresses fall in a `config network`
  * prefix, in that entry's area. A prefix with mask 0.0.0.0, including the
  * default prefix of an entry without one, holds every address: Fortinet's
- * technical tips use it to enable OSPF on all interfaces. An interface takes the authentication of its
+ * technical tips use it to enable OSPF on all interfaces, so it also holds an
+ * interface that gets its address by DHCP, PPPoE or PPPoA. An interface takes the authentication of its
  * `config ospf-interface` entry, or its area's when the entry has none (the
  * default) or there is no entry. Both settings default to none (CLI Reference
  * 6.4-8.0). An interface judged message-digest also needs a key in its own
  * entry (hasOspfDigestKey); keys are set per interface, so one without an
  * entry has none. Passive interfaces send no hellos and are not judged.
+ * Loopbacks are not judged unless their entry sets a network type: a Fortinet
+ * tip says OSPF treats them as stub networks advertised as host routes (RFC
+ * 2328), on which no adjacency forms. No Fortinet page says what `status
+ * disable` does to an entry, so such an entry is read as absent.
  */
 export const OspfAuthentication: IRule = {
   id: 'FGT-ROUTE-001',
@@ -3651,20 +3670,41 @@ export const OspfAuthentication: IRule = {
     const table = documentOf(context)?.memo(interfacesFact);
     const vdom = vdomOf(node, context);
     const inVdom = (iface: FgtInterface): boolean => vdom === undefined || iface.vdom === undefined || iface.vdom === vdom;
-    const areasOf = (addresses: readonly number[]): string[] =>
-      [...new Set(networks.filter((n) => addresses.some((a) => prefixContains(n.prefix, a))).map((n) => n.area))];
+    const interfaceOf = (name: string): FgtInterface | undefined => {
+      const iface = table?.byName.get(name);
+      return iface && inVdom(iface) ? iface : undefined;
+    };
+    const holdsAll = networks.some((n) => n.prefix.mask === 0);
+    // A network holds an interface by one of its addresses, or holds every address and so one assigned at run time.
+    const holds = (prefix: Ipv4Prefix, addresses: readonly number[], dynamic: boolean): boolean =>
+      (dynamic && prefix.mask === 0) || addresses.some((a) => prefixContains(prefix, a));
+    const areasOf = (addresses: readonly number[], dynamic: boolean): string[] =>
+      [...new Set(networks.filter((n) => holds(n.prefix, addresses, dynamic)).map((n) => n.area))];
     const anyDigestArea = networks.some((n) => isDigest(areaType(n.area)));
+    const weakAreas = [...new Set(networks.map((n) => n.area))].filter((area) => !isDigest(areaType(area)));
 
     const findings: RuleResult[] = [];
     const withEntry = new Set<string>();
+    // Interfaces whose entry has status disable: read as having no entry.
+    const disabledEntry = new Map<string, string>();
+    const loopbacks = new Set<string>();
     // How many interfaces (or, in a fragment, network entries) were judged, for the pass message.
     let judged = 0;
     for (const entry of sectionEntries('ospf-interface')) {
       const interfaceName = readScalarSetting(entry, 'interface');
       if (!interfaceName) continue;
       const ifName = interfaceName.toLowerCase();
+      if (isFeatureDisabled(readScalarSetting(entry, 'status'))) {
+        disabledEntry.set(ifName, interfaceName);
+        continue;
+      }
       withEntry.add(ifName);
       if (passive.has(ifName)) continue;
+      const iface = interfaceOf(ifName);
+      if (iface?.loopback && readScalarSetting(entry, 'network-type') === undefined) {
+        loopbacks.add(iface.name);
+        continue;
+      }
       const own = (readScalarSetting(entry, 'authentication') ?? 'none').toLowerCase();
       const label = `OSPF interface "${getEditEntryName(entry)}" (${interfaceName})`;
       const keyed = hasOspfDigestKey(entry);
@@ -3679,10 +3719,11 @@ export const OspfAuthentication: IRule = {
         continue;
       }
       const ip = readIpv4Setting(entry, 'ip');
-      const iface = table?.byName.get(ifName);
-      const addresses = ip && ip.address !== 0 ? [ip.address] : iface && inVdom(iface) ? iface.addresses : [];
-      if (addresses.length > 0) {
-        const areas = areasOf(addresses);
+      const ownAddress = ip && ip.address !== 0 ? ip.address : undefined;
+      const addresses = ownAddress !== undefined ? [ownAddress] : iface ? iface.addresses : [];
+      const dynamic = ownAddress === undefined && iface?.dynamic !== undefined && holdsAll;
+      if (addresses.length > 0 || dynamic) {
+        const areas = areasOf(addresses, dynamic);
         if (areas.length > 0) judged++;
         const weak = areas.filter((area) => !isDigest(areaType(area)));
         if (weak.length > 0) {
@@ -3700,40 +3741,54 @@ export const OspfAuthentication: IRule = {
         findings.push(offenderResult(id, entry, `${label} sets no authentication of its own and has ${OSPF_NO_KEY}. Its address is not in the configuration, so its area is not known; set message-digest authentication with a key on the entry.`, 'warning'));
       } else {
         judged++;
+        if (weakAreas.length > 0) {
+          const named = weakAreas.map((area) => `area ${area} (${ospfWeakness(areaType(area))})`).join(', ');
+          findings.push(offenderResult(id, entry, `${label} has a key but sets no authentication of its own, and its address is not in the configuration, so its area could not be determined; not every area of this OSPF instance uses message-digest authentication: ${named}. Set message-digest authentication on the entry.`, 'info'));
+        }
       }
     }
 
+    const disabledNote = (names: readonly string[]): string =>
+      names.length === 0 ? '' : ` (the "config ospf-interface" entry of ${names.join(', ')} has status disable, which the rule reads as no entry)`;
     for (const network of networks) {
       const type = areaType(network.area);
       const digest = isDigest(type);
       const scope = network.prefix.mask !== 0 ? '' : `, all interfaces${network.defaulted ? '; prefix not set, FortiOS default 0.0.0.0 0.0.0.0' : ''}`;
       const where = `OSPF network ${numToIp(network.prefix.address)}/${maskToPrefix(network.prefix.mask)} (entry ${getEditEntryName(network.entry)}${scope}) in area ${network.area}, which uses ${digest ? `${type} authentication` : ospfWeakness(type)},`;
       if (table?.present) {
-        const members = [...table.byName.entries()]
-          .filter(([name, iface]) => !withEntry.has(name) && !passive.has(name) && inVdom(iface) && iface.addresses.some((a) => prefixContains(network.prefix, a)))
-          .map(([, iface]) => iface.name);
+        const covered = [...table.byName.entries()]
+          .filter(([name, iface]) => !withEntry.has(name) && !passive.has(name) && inVdom(iface) && holds(network.prefix, iface.addresses, iface.dynamic !== undefined));
+        for (const [, iface] of covered) if (iface.loopback) loopbacks.add(iface.name);
+        const included = covered.filter(([, iface]) => !iface.loopback);
+        const members = included.map(([, iface]) =>
+          iface.dynamic !== undefined && !iface.addresses.some((a) => prefixContains(network.prefix, a)) ? `${iface.name} (mode ${iface.dynamic})` : iface.name);
         judged += members.length;
         if (members.length === 0) continue;
+        const note = disabledNote(included.filter(([name]) => disabledEntry.has(name)).map(([, iface]) => iface.name));
         if (!digest) {
-          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry to set authentication.`, 'warning'));
+          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry to set authentication${note}.`, 'warning'));
         } else {
-          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry and so ${OSPF_NO_KEY.replace('so it holds', 'so they hold')}. Add an entry with a key for each.`, 'warning'));
+          findings.push(offenderResult(id, network.entry, `${where} covers interface(s) ${members.join(', ')}, which have no "config ospf-interface" entry and so ${OSPF_NO_KEY.replace('so it holds', 'so they hold')}${note}. Add an entry with a key for each.`, 'warning'));
         }
       } else if (withEntry.size === 0) {
         judged++;
+        const note = disabledNote([...disabledEntry.values()]);
         if (!digest) {
-          findings.push(offenderResult(id, network.entry, `${where} and no "config ospf-interface" entry sets authentication.`, 'warning'));
+          findings.push(offenderResult(id, network.entry, `${where} and no "config ospf-interface" entry sets authentication${note}.`, 'warning'));
         } else {
-          findings.push(offenderResult(id, network.entry, `${where} but no "config ospf-interface" entry sets a key for its interfaces: OSPF keys are set per interface, and Fortinet's troubleshooting tip shows an interface without one sending hellos with key ID 0.`, 'warning'));
+          findings.push(offenderResult(id, network.entry, `${where} but no "config ospf-interface" entry sets a key for its interfaces${note}: OSPF keys are set per interface, and Fortinet's troubleshooting tip shows an interface without one sending hellos with key ID 0.`, 'warning'));
         }
       }
     }
 
     if (findings.length > 0) return findings;
+    const skipped = loopbacks.size === 0
+      ? ''
+      : ` Loopback interface(s) ${[...loopbacks].join(', ')} are not judged: OSPF advertises a loopback as a host route, and no neighbor forms on it.`;
     if (judged === 0) {
-      return fgtResult(id, node, true, 'No OSPF interface was found to judge: no interface outside passive-interface has an address in a "config network" prefix.', 'info');
+      return fgtResult(id, node, true, `No OSPF interface was found to judge: no interface outside passive-interface has an address in a "config network" prefix, or gets one by DHCP or PPPoE under a network that holds every address.${skipped}`, 'info');
     }
-    return fgtResult(id, node, true, 'Every OSPF interface found uses message-digest authentication, from its own entry or its area, and has a key of its own (key values are not checked).', 'info');
+    return fgtResult(id, node, true, `Every OSPF interface found uses message-digest authentication, from its own entry or its area, and has a key of its own (key values are not checked).${skipped}`, 'info');
   },
 };
 

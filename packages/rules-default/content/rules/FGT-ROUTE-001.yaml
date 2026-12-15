@@ -12,11 +12,17 @@ checks: |
 
   ### What is reported
 
-  Each `config ospf-interface` entry with its own `text` type gets a `warning` at its `edit` line, whatever its area or network. Interface names are compared without regard to case. An entry with no type of its own is placed by its addresses: its own `ip`, or else the `ip` and `config secondaryip` addresses of the named interface under `config system interface`. When the OSPF block sits under `config vdom` and `edit <name>`, only interfaces whose `vdom` names that VDOM, or that have no `vdom` line, are used. The entry gets a `warning` when a network prefix holding one of those addresses names an area without digest authentication, and nothing when no network holds them. When no address is known, it gets a `warning` if no area named by a network uses digest authentication; if one does, the entry is judged only for a key (see Keys).
+  Each `config ospf-interface` entry with its own `text` type gets a `warning` at its `edit` line, whatever its area or network. Interface names are compared without regard to case. An entry with no type of its own is placed by its addresses: its own `ip`, or else the `ip` and `config secondaryip` addresses of the named interface under `config system interface`. When the OSPF block sits under `config vdom` and `edit <name>`, only interfaces whose `vdom` names that VDOM, or that have no `vdom` line, are used. The entry gets a `warning` when a network prefix holding one of those addresses names an area without digest authentication, and nothing when no network holds them.
+
+  When no address is known, the area cannot be told from the configuration. Such an entry gets a `warning` if no area named by a network uses digest authentication, and a `warning` if it has no key while one does. With a key, it passes when every area named by a network uses digest authentication, and otherwise gets an `info` that its area could not be determined, naming the areas without it.
 
   An interface under `config system interface` that has no `ospf-interface` entry and has an address inside a network is named in one `warning` at that network's `edit` line: when the network's area lacks digest authentication, and also when it uses it, because such an interface has no key. When the text has no `config system interface` block, a network is reported this way only if the OSPF block has no `ospf-interface` entry with an `interface` line.
 
-  An interface is placed in a network only by an IPv4 address written in the configuration. One without such an address, for example one that gets its address by DHCP, is in no network, not even one that holds every address, so no network reports it; an `ospf-interface` entry that names it is judged as an entry whose address is not known. Loopback interfaces are judged like any other: Fortinet's OSPF tips put loopbacks in OSPF networks, and SentriFlow found no Fortinet page saying that a loopback sends no hello packets, so list one in `passive-interface` to leave it out.
+  An interface is placed in a network by an IPv4 address written in the configuration. An interface whose `mode` is `dhcp`, `pppoe` or `pppoa` (the default is `static`) gets its address at run time, so the rule also places it in every network that holds every address, and judges it there like the other interfaces of that area, with or without an entry; it is in no narrower network. A static interface with no address is in no network and is not judged; an `ospf-interface` entry that names it is judged as an entry whose address is not known.
+
+  An interface with `set type loopback` is not judged when it has no entry, or when its entry does not set `network-type`. A Fortinet technical tip says OSPF treats a loopback as a stub network advertised as a host route, as RFC 2328 specifies. In that RFC an interface in the Loopback state has its neighbor connections torn down and its timers stopped, so it sends no hellos and has no neighbor to authenticate. The same tip changes the loopback's entry to `network-type point-to-point`; an entry that sets a network type is judged like any other. When nothing is reported, the pass message names the loopbacks left out.
+
+  An `ospf-interface` entry whose `status` is `disable` (the last direct `set` or `unset` wins; the default is `enable`) is read as no entry: none of the Fortinet pages read says what the setting does. Its interface is judged as one without an entry, and the network finding says which entry was disabled.
 
   Interfaces left in `passive-interface` after its `set`, `append`, `unselect` and `unset` lines are skipped: Fortinet's technical tip says a passive interface stops sending hello packets and ignores those it receives.
 
@@ -26,7 +32,7 @@ checks: |
 
   ### Not read
 
-  The rule sees only that a key is there. It does not read key values, does not compare keys between neighbors, and does not check that a named key chain exists under `config router key-chain`; `authentication-key`, the password of the `text` type, is not read, and messages never repeat a key. Virtual links, `config neighbor`, the `status` of an `ospf-interface` entry and the interface's own `status` are not read either. When nothing is reported the block passes once; the message says so when no interface was judged, for example when the only interface a network holds gets its address by DHCP.
+  The rule sees only that a key is there. It does not read key values, does not compare keys between neighbors, and does not check that a named key chain exists under `config router key-chain`; `authentication-key`, the password of the `text` type, is not read, and messages never repeat a key. Virtual links, `config neighbor` and the interface's own `status` are not read either. When nothing is reported the block passes once; the message says so when no interface was judged, for example when the only interface a network holds has no address.
 why: |
   The hardening chapter of Fortinet's FortiOS 8.0.0 Best Practices guide names OSPF MD5 authentication among the protected options an administrator should choose wherever possible.
 
@@ -58,9 +64,10 @@ sources:
     url: https://community.fortinet.com/fortigate-3/technical-tip-ospf-configuration-guide-for-abr-and-asbr-settings-92301
   - title: "Fortinet Community technical tip: Simple OSPF configuration with 2 FortiGates in the same area"
     url: https://community.fortinet.com/fortigate-3/simple-ospf-configuration-with-2-fortigates-in-the-same-area-93573
+  - title: "Fortinet Community technical tip: How to advertise a loopback interface network into OSPF"
+    url: https://community.fortinet.com/fortigate-3/technical-tip-how-to-advertise-a-loopback-interface-network-into-ospf-97093
+  - title: "FortiOS 7.6.0 CLI reference for config system interface"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/317104469/config-system-interface
   - title: "RFC 2328: OSPF Version 2"
     url: https://www.rfc-editor.org/rfc/rfc2328
-checked:
-  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
-  date: 2026-12-15
 topic: ospf-authentication

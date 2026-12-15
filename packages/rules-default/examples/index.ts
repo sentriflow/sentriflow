@@ -3424,10 +3424,11 @@ end
     },
     'FGT-ROUTE-001': {
         vendor: 'fortinet',
-        // area and interface authentication default to none; port2 has no
-        // ospf-interface entry, so it takes the area's setting. Network 2
-        // (prefix 0.0.0.0 0.0.0.0) enables OSPF on every interface. port3
-        // uses message-digest but has no key.
+        // area and interface authentication default to none; port2 and the
+        // DHCP interface port4 have no ospf-interface entry, so they take the
+        // area's setting. Network 2 (prefix 0.0.0.0 0.0.0.0) enables OSPF on
+        // every interface; the loopback lo0 is not judged. port3 uses
+        // message-digest but has no key.
         fail: `config system interface
     edit "port1"
         set ip 10.11.101.1 255.255.255.0
@@ -3437,6 +3438,13 @@ end
     next
     edit "port3"
         set ip 10.11.103.1 255.255.255.0
+    next
+    edit "port4"
+        set mode dhcp
+    next
+    edit "lo0"
+        set ip 10.11.255.1 255.255.255.255
+        set type loopback
     next
 end
 config router ospf

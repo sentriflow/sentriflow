@@ -3236,13 +3236,13 @@ end
       ['set prefix "0.0.0.0" "0.0.0.0"', '\n            set prefix "0.0.0.0" "0.0.0.0"'],
       ['no prefix line', ''],
       ['a prefix that is unset', '\n            set prefix 10.11.0.0 255.255.0.0\n            unset prefix'],
-    ])('%s covers every addressed interface, loopbacks included', (_name, prefixLine) => {
+    ])('%s covers every interface, DHCP ones included and loopbacks left out', (_name, prefixLine) => {
       const failures = failuresOf(OspfAuthentication, `${withLoopback}${anyNetwork(prefixLine)}`);
       expect(failures).toHaveLength(1);
       expect(failures[0]).toMatchObject({ nodeId: 'edit 1', level: 'warning' });
       expect(failures[0]?.message).toContain('OSPF network 0.0.0.0/0 (entry 1, all interfaces');
-      expect(failures[0]?.message).toContain('interface(s) port1, port2, port3, lo0,');
-      expect(failures[0]?.message).not.toContain('port7');
+      expect(failures[0]?.message).toContain('interface(s) port1, port2, port3, port7 (mode dhcp),');
+      expect(failures[0]?.message).not.toContain('lo0');
       if (prefixLine === '' || prefixLine.includes('unset')) expect(failures[0]?.message).toContain('prefix not set, FortiOS default 0.0.0.0 0.0.0.0');
     });
 
@@ -3310,11 +3310,40 @@ end
     });
 
     test('nothing to judge (a wildcard network whose only interface has no address) says so', () => {
-      const dhcp = 'config system interface\n    edit "wan1"\n        set mode dhcp\n    next\nend\n';
-      const results = runRule(OspfAuthentication, `${dhcp}${anyNetwork('', '\n            set authentication message-digest')}`);
+      const bare = 'config system interface\n    edit "wan1"\n        set vdom "root"\n    next\nend\n';
+      const results = runRule(OspfAuthentication, `${bare}${anyNetwork('', '\n            set authentication message-digest')}`);
       expect(results).toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
       expect(results[0]?.message).toContain('No OSPF interface was found to judge');
       expect(results[0]?.message).not.toContain('Every OSPF interface');
+    });
+
+    test.each(['dhcp', 'pppoe', 'PPPoE'])('an interface with mode %s and no entry is judged like the others in the area', (mode) => {
+      const dynamic = `config system interface\n    edit "wan1"\n        set vdom "root"\n        set mode ${mode}\n    next\nend\n`;
+      const failures = failuresOf(OspfAuthentication, `${dynamic}${anyNetwork('', '\n            set authentication message-digest')}`);
+      expect(failures).toMatchObject([{ nodeId: 'edit 1', level: 'warning' }]);
+      expect(failures[0]?.message).toContain(`covers interface(s) wan1 (mode ${mode.toLowerCase()}), which have no "config ospf-interface" entry`);
+    });
+
+    test('an entry for a DHCP interface without its own type takes the area of the all-interfaces network', () => {
+      const dynamic = withLoopback.replace(/ {4}edit "lo0"[\s\S]*?next\r?\n/, '');
+      const ospfInterfaces = `${entry('p1', 'port1', digest)}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}${entry('p7', 'port7')}`;
+      const failures = failuresOf(OspfAuthentication, `${dynamic}${anyNetwork('', '\n            set authentication text', ospfInterfaces)}`);
+      expect(failures).toMatchObject([{ nodeId: 'edit "p7"', level: 'warning' }]);
+      expect(failures[0]?.message).toContain('takes the authentication of area 0.0.0.0 (plain-text authentication)');
+    });
+
+    test('a loopback is not judged, with or without an entry, unless its entry sets a network type', () => {
+      const keyedDigest = `${entry('p1', 'port1', md5Keys)}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', md5Keys)}`;
+      const noDhcp = withLoopback.replace(/ {4}edit "port7"[\s\S]*?next\r?\n/, '');
+      const results = runRule(OspfAuthentication, `${noDhcp}${anyNetwork('', '\n            set authentication message-digest', keyedDigest)}`);
+      expect(results).toMatchObject([{ passed: true, nodeId: 'config router ospf' }]);
+      expect(results[0]?.message).toContain('Loopback interface(s) lo0 are not judged');
+      const withEntry = `${keyedDigest}${entry('lo', 'lo0')}`;
+      expect(failuresOf(OspfAuthentication, `${noDhcp}${anyNetwork('', '\n            set authentication message-digest', withEntry)}`)).toEqual([]);
+      const pointToPoint = `${keyedDigest}${entry('lo', 'lo0', '\n            set network-type point-to-point')}`;
+      const failures = failuresOf(OspfAuthentication, `${noDhcp}${anyNetwork('', '\n            set authentication message-digest', pointToPoint)}`);
+      expect(failures).toMatchObject([{ nodeId: 'edit "lo"', level: 'warning' }]);
+      expect(failures[0]?.message).toContain('takes message-digest authentication from area 0.0.0.0 but has no');
     });
   });
 
@@ -3423,6 +3452,14 @@ end
       expect(failuresOf(OspfAuthentication, ospf(digestArea, entry('p9', 'port9', md5Keys)))).toEqual([]);
     });
 
+    test('a keyed entry whose address is unknown is an info when not every area uses digest', () => {
+      const mixed = ospf(digestArea, entry('p9', 'port9', md5Keys)).replace('set prefix 192.168.102.0 255.255.255.0', 'set prefix 192.168.102.0 255.255.255.0\n            set area 0.0.0.1');
+      const failures = failuresOf(OspfAuthentication, mixed);
+      expect(failures).toMatchObject([{ nodeId: 'edit "p9"', level: 'info' }]);
+      expect(failures[0]?.message).toContain('its area could not be determined');
+      expect(failures[0]?.message).toContain('area 0.0.0.1 (no authentication)');
+    });
+
     test('VDOM layout: only interfaces of the OSPF VDOM are named', () => {
       const config = `config global
 config system interface
@@ -3445,6 +3482,39 @@ end
       expect(failures).toHaveLength(1);
       expect(failures[0]?.message).toContain('port1');
       expect(failures[0]?.message).not.toContain('port5');
+    });
+  });
+
+  describe('an interface entry with status disable is read as no entry', () => {
+    const off = '\n            set status disable';
+
+    test('a disabled digest entry leaves its interface without an entry, and the network says why', () => {
+      const ospfInterfaces = `${entry('p1', 'port1', `${digest}${off}`)}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`;
+      const failures = failuresOf(OspfAuthentication, `${interfaces}${ospf('', ospfInterfaces)}`);
+      expect(failures).toMatchObject([{ nodeId: 'edit 1', level: 'warning' }]);
+      expect(failures[0]?.message).toContain('covers interface(s) port1, which have no "config ospf-interface" entry');
+      expect(failures[0]?.message).toContain('the "config ospf-interface" entry of port1 has status disable');
+    });
+
+    test('a disabled text entry is not reported as text; the area decides', () => {
+      const text = '\n            set authentication text\n            set authentication-key ENC placeholder';
+      const ospfInterfaces = `${entry('p1', 'port1', `${text}${off}`)}${entry('p2', 'port2', md5Keys)}${entry('p3', 'port3', md5Keys)}`;
+      const config = `${interfaces}${ospf('\n            set authentication message-digest', ospfInterfaces)}`;
+      const failures = failuresOf(OspfAuthentication, config);
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit 1']);
+      expect(failures[0]?.message).not.toContain('plain-text');
+      expect(failures[0]?.message).toContain('port1');
+    });
+
+    test('unset status restores the default enable', () => {
+      const ospfInterfaces = `${entry('p1', 'port1', `${digest}${off}\n            unset status`)}${entry('p2', 'port2', digest)}${entry('p3', 'port3', digest)}`;
+      expect(failuresOf(OspfAuthentication, `${interfaces}${ospf('', ospfInterfaces)}`)).toEqual([]);
+    });
+
+    test('a fragment whose only entry is disabled is judged at the networks', () => {
+      const failures = failuresOf(OspfAuthentication, ospf('', entry('p1', 'port1', `${digest}${off}`)));
+      expect(failures.map((f) => f.nodeId)).toEqual(['edit 1', 'edit 2']);
+      expect(failures[0]?.message).toContain('the "config ospf-interface" entry of port1 has status disable');
     });
   });
 });
