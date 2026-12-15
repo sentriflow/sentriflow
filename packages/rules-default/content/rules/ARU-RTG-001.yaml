@@ -9,14 +9,15 @@ checks: |
 
   ### How the rule determines the authentication type
 
-  - The first `ip ospf authentication` line on the interface sets the type. A line with no type counts as `simple-text`.
-  - Only the interface's own line counts. The guide documents the OSPFv2 types as an interface command (p. 1283), and its only area authentication form is `area <area> authentication ipsec`, which is for OSPFv3 (p. 1333). An `area <area> authentication` line under `router ospf` is therefore not counted. When the interface's process has one for the interface's area, the finding says that it was not counted; `0` and `0.0.0.0` are the same area there.
+  - The last `ip ospf authentication` line on the interface sets the type, and a later `no ip ospf authentication` removes it. A line with no type counts as `simple-text`.
+  - Only the interface's own line counts. The guide documents the OSPFv2 types as an interface command (p. 1283), and its only area authentication form is `area <area> authentication ipsec`, which is for OSPFv3 (p. 1333). An `area <area> authentication` line under `router ospf` is therefore not counted. When the interface's process has one for the interface's area, the finding says that it was not counted; `0` and `0.0.0.0` are the same area there. The process is `router ospf <process>` for an interface in the default VRF, and `router ospf <process> vrf <name>` for an interface with `vrf attach <name>`.
   - No type, `null` and `simple-text` warn.
 
   ### Which key each type needs
 
   - `message-digest` needs an `ip ospf message-digest-key` line and `keychain` an `ip ospf keychain <name>` line (pp. 1288–1289). Each `hmac-sha-*` type needs an `ip ospf sha-key` line (p. 1293).
-  - The line must be on the same interface and have a word after the command. A key line of another type does not count. Key values and the contents of a key chain are not read.
+  - The line must be on the same interface and have a word after the command. A key line of another type does not count.
+  - Key lines are read in order. `no ip ospf message-digest-key <id>` and `no ip ospf sha-key <id>` remove the key with that id, the same line without an id removes every key of that kind, and `no ip ospf keychain` removes the key chain. Key values and the contents of a key chain are not read.
   - A key line without an `ip ospf authentication` line warns as an interface with no type. A type the guide does not list passes without a key check.
 
   In the guide, `ip ospf authentication keychain` selects the type (p. 1283) and the separate `ip ospf keychain <name>` names the key chain (p. 1288).
@@ -48,6 +49,3 @@ sources:
   - title: "RFC 5709: OSPFv2 HMAC-SHA Cryptographic Authentication"
     url: https://www.rfc-editor.org/rfc/rfc5709
 topic: ospf-authentication
-checked:
-  against: https://arubanetworking.hpe.com/techdocs/AOS-CX/10.13/PDF/cli_9300.pdf
-  date: 2026-12-05

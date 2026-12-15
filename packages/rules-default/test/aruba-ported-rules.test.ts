@@ -217,6 +217,34 @@ describe('AOS-CX: defaults and paths', () => {
             expect(judged(`router ospf 1\n    area 0.0.0.1 authentication message-digest\n${ospf()}`)).toEqual([['warning', NONE]]);
         });
 
+        test('the last line wins: a "no" form removes the key, the chain or the type (they passed before)', () => {
+            const chainGone = ['warning', 'OSPF interface uses keychain authentication but names no key chain. Name one with "ip ospf keychain <name>".'];
+            expect(judged(ospf('ip ospf authentication keychain', 'ip ospf keychain K1', 'no ip ospf keychain'))).toEqual([chainGone]);
+            expect(judged(ospf('ip ospf authentication keychain', 'ip ospf keychain K1', 'no ip ospf keychain K1'))).toEqual([chainGone]);
+            expect(judged(ospf('ip ospf authentication keychain', 'no ip ospf keychain', 'ip ospf keychain K2'))).toEqual([]);
+            expect(judged(ospf('ip ospf authentication message-digest', 'ip ospf message-digest-key 1 md5 ciphertext AQBapQ==', 'no ip ospf message-digest-key 1'))).toEqual([
+                ['warning', 'OSPF interface uses message-digest authentication but has no key. Add one with "ip ospf message-digest-key".'],
+            ]);
+            // removing one of two keys leaves the other
+            expect(judged(ospf('ip ospf authentication message-digest', 'ip ospf message-digest-key 1 md5 ciphertext AQBapQ==', 'ip ospf message-digest-key 2 md5 ciphertext AQBapQ==', 'no ip ospf message-digest-key 1'))).toEqual([]);
+            expect(judged(ospf('ip ospf authentication hmac-sha-256', 'ip ospf sha-key 1 sha ciphertext AQBapQ==', 'no ip ospf sha-key 1'))).toEqual([
+                ['warning', 'OSPF interface uses hmac-sha-256 authentication but has no key. Add one with "ip ospf sha-key".'],
+            ]);
+            // the type: the last line wins, and "no ip ospf authentication" removes it
+            expect(judged(ospf('ip ospf authentication simple-text', 'ip ospf authentication keychain', 'ip ospf keychain K1'))).toEqual([]);
+            expect(judged(ospf('ip ospf authentication keychain', 'ip ospf keychain K1', 'no ip ospf authentication'))).toEqual([['warning', NONE]]);
+        });
+
+        test('an area authentication line in the router of the interface VRF is named in the finding', () => {
+            const vrfArea = 'router ospf 1 vrf RED\n    area 0 authentication message-digest\ninterface 1/1/50\n    vrf attach RED\n    ip ospf 1 area 0\n';
+            expect(failures(AosCxOspfAuth, vrfArea).map((r) => r.message)).toEqual([
+                'OSPF interface has no authentication type of its own. The "area 0 authentication" line under router ospf is not counted: the AOS-CX CLI guide documents the OSPFv2 type only on the interface. Enable message-digest or keychain authentication on the interface.',
+            ]);
+            // the router of another VRF, or of the default VRF, is not the interface's
+            expect(failures(AosCxOspfAuth, vrfArea.replace('vrf attach RED', 'vrf attach BLUE')).map((r) => r.message)).toEqual([NONE]);
+            expect(failures(AosCxOspfAuth, vrfArea.replace('router ospf 1 vrf RED', 'router ospf 1')).map((r) => r.message)).toEqual([NONE]);
+        });
+
         test('no type, null, simple-text, and a key without a type are reported', () => {
             expect(judged(ospf())).toEqual([['warning', NONE]]);
             expect(judged(ospf('ip ospf authentication null', 'ip ospf message-digest-key 1 md5 ciphertext AQBapQ=='))).toEqual([['warning', NONE]]);

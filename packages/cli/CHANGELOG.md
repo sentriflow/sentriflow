@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FGT-ROUTE-001 no longer reports loopback interfaces, judges interfaces that take their address by DHCP or PPPoE under a network that covers every address, gives an informational finding when a keyed interface's area cannot be determined, and treats an OSPF interface entry with `status disable` as absent.
 - ARUWLC-AAA-001 reads RADIUS profiles written without indentation, including a line with indented lines below it, so a profile with a host line no longer fails, and its message names the server.
 - ARUWLC-AAA-002 reads RADIUS profiles written without indentation, including a line with indented lines below it, judges RadSec profiles on their trusted certificate settings instead of the shared key, and names the server when it passes.
-- ARU-RTG-001 reports a digest, keychain or HMAC-SHA OSPF type with no key or chain, and no longer counts an area-level authentication line.
+- ARU-RTG-001 reports a digest, keychain or HMAC-SHA OSPF type with no key or chain, reads the type and key lines in order so that a `no` form removes them, and no longer counts an area-level authentication line, which the finding also names for an interface in a VRF.
 - CISCO-BGP-005 on IOS gives an informational finding when no logging buffer or syslog host keeps the level-5 neighbour-change messages, including after `no logging on`.
 - MIK-FW-008 also gives an informational finding when `/system logging` sends firewall log entries to no action that keeps them.
 
