@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { getVendor, RuleEngine, RuleSet, scan, type IRule } from '@sentriflow/core';
+import { allRules } from '@sentriflow/rules-default';
 import { readFileSync } from 'node:fs';
 import { generateRuleTitles } from '../scripts/generate-rule-titles';
 import { isFailedEvaluation } from '../src/evaluation';
@@ -200,6 +201,14 @@ describe('public guidance', () => {
     test('the checked-in catalogue matches the public rule YAML titles', () => {
         const saved = new URL('../src/public-rule-titles.ts', import.meta.url);
         expect(readFileSync(saved, 'utf8')).toBe(generateRuleTitles());
+    });
+
+    test('every bundled default rule has a public title for restricted reports', () => {
+        const untitled = allRules.map(({ id }) => id).filter((id) => !publicRuleTitles.has(id));
+        expect(untitled, `Bundled rules without a public report title: ${untitled.join(', ')}. `
+            + 'Give each rule page in packages/rules-default/content/rules a title, '
+            + 'then run bun packages/reports/scripts/generate-rule-titles.ts.').toEqual([]);
+        expect(allRules.length).toBeGreaterThan(0);
     });
 
     test('distinguishes explicit, assumed and uncertain IP source routing states', () => {
