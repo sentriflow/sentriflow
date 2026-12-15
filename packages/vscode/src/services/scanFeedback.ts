@@ -147,11 +147,15 @@ export function scanFeedback(
 
 /** The files an Explorer scan opened, and what became of them. */
 export interface BulkScanCounts {
-  /** Files scanned (rules ran on them; an empty file counts, with no findings). */
+  /** Files assessed, including those with partial analysis. */
   readonly scanned: number;
   /** Scanned files whose rule analysis was partial. */
   readonly partial?: number;
+  /** Files affected by parser recovery or unresolved inheritance. */
+  readonly parserPartial?: number;
   readonly parserRecovery?: boolean;
+  /** Scanned files whose rule evaluation could not complete. */
+  readonly evaluationIncomplete?: number;
   /** Findings across the scanned files. */
   readonly findings: number;
   /** Files not scanned because their vendor could not be detected. */
@@ -170,7 +174,11 @@ export interface BulkScanCounts {
  * the output channel (Show Log) lists them by path.
  */
 export function bulkScanFeedback(counts: BulkScanCounts, sizeLimit: number, autoReveal: boolean): ScanFeedback {
-  const { scanned, findings, undetected, tooLarge, failed, partial = 0, parserRecovery = false, unsupported = 0, noStatements = 0 } = counts;
+  const {
+    scanned, findings, undetected, tooLarge, failed, partial = 0, parserRecovery = false,
+    evaluationIncomplete = 0, parserPartial = evaluationIncomplete === 0 ? partial : 0,
+    unsupported = 0, noStatements = 0,
+  } = counts;
   const notScanned: string[] = [];
   if (undetected > 0) notScanned.push(`${plural(undetected, 'file')} whose vendor could not be detected`);
   if (unsupported > 0) notScanned.push(`${plural(unsupported, 'file')} with an unsupported format`);
@@ -179,8 +187,12 @@ export function bulkScanFeedback(counts: BulkScanCounts, sizeLimit: number, auto
   if (failed > 0) notScanned.push(`${plural(failed, 'file')} with an error`);
 
   const partialReason = parserRecovery ? 'Configuration scope is uncertain' : 'Junos inheritance is unresolved';
+  const partialDetails = [
+    parserPartial > 0 ? `${partialReason} in ${plural(parserPartial, 'file')}.` : '',
+    evaluationIncomplete > 0 ? `Rule evaluation was incomplete in ${plural(evaluationIncomplete, 'file')}.` : '',
+  ].filter(Boolean);
   const result = partial > 0
-    ? `Partial scan. ${partialReason} in ${plural(partial, 'file')}. ${plural(findings, 'finding')} across ${plural(scanned, 'file')}`
+    ? ['Partial scan.', ...partialDetails, `${plural(findings, 'finding')} across ${plural(scanned, 'file')}`].join(' ')
     : findings === 0 ? `No findings in ${plural(scanned, 'file')}` : `${plural(findings, 'finding')} in ${plural(scanned, 'file')}`;
   let text: string;
   if (notScanned.length === 0) text = `SentriFlow: ${result}`;
