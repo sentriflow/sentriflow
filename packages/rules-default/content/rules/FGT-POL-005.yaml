@@ -1,10 +1,10 @@
-title: "FortiGate accept policies using the ALL service should be reviewed"
+title: "FortiGate accept and IPsec policies using the ALL service should be reviewed"
 checks: |
-  SentriFlow checks the direct `edit` entries under headers beginning with `config firewall policy`, including the legacy IPv6 table `config firewall policy6`. Eligible entries have `accept` as their first direct `set action` value. SentriFlow skips entries whose first direct `set status` value is `disable`.
+  SentriFlow checks the direct `edit` entries under headers beginning with `config firewall policy`, including the legacy IPv6 table `config firewall policy6`, and under `config firewall security-policy`, the table used in NGFW policy-based mode. For each entry, the last direct `set` or `unset` line decides `status` and `action`. Entries whose status is `disable` are skipped. An entry is judged when its action is `accept` or `ipsec`, the action of a policy-based IPsec VPN policy. Without an `action` line, the FortiOS default `deny` applies and the entry is not judged.
 
-  The rule looks for an `ALL` token, ignoring case, among all direct `set service` lines. A single match anywhere in the list produces one warning on the policy's `edit` line, even alongside specific services. The rule can split a quoted service name at a space, so a name such as `"ALL branch"` can also supply the token.
+  The rule reads the `service` list in configuration order: `set` and `select` replace it, `append` adds names, `unselect` removes them and `unset` clears it. A quoted name stays whole, so `"ALL branch"` is a different service. When the resulting list holds `ALL`, ignoring case, the rule reports one warning on the policy's `edit` line, even alongside specific services.
 
-  The check reads the service list as written even when service negation or Internet Service matching is enabled. Only direct `set service` lines supply tokens, so an earlier line in a command excerpt can still trigger the warning after a later edit. The check stops at the names listed on the policy.
+  The check reads the service list as written even when service negation or Internet Service matching is enabled. The check stops at the names listed on the policy.
 why: |
   With ordinary service matching, the default `ALL` service leaves an accept policy open to any service that meets the policy's other conditions. Fortinet recommends choosing specific services or service groups so the policy permits only the traffic it is meant to carry.
 sources:
@@ -12,6 +12,8 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/6.4.0/best-practices/598577/firewall
   - title: FortiOS 7.6 CLI reference for firewall policies
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/333889629/config-firewall-policy
+  - title: FortiOS 7.6 CLI reference for NGFW security policies
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/127930672/config-firewall-security-policy
   - title: FortiOS 6.2 CLI reference for the IPv6 policy table
     url: https://docs.fortinet.com/document/fortigate/6.2.12/cli-reference/296620/config-firewall-policy6
   - title: Fortinet technical tip on the default ALL service

@@ -931,11 +931,25 @@ export const PolicyCommentRequired: IRule = {
 };
 
 /**
+ * Policy actions that let matching traffic through: `accept`, and `ipsec`
+ * (a policy-based IPsec VPN policy) in `config firewall policy`. The NGFW
+ * table `config firewall security-policy` offers accept and deny. Both
+ * tables default to deny (FortiOS CLI Reference 7.4-7.6).
+ */
+const PASSING_POLICY_ACTIONS: ReadonlySet<string> = new Set(['accept', 'ipsec']);
+
+/**
  * FGT-POL-005: Policies using "ALL" service should be reviewed
+ *
+ * Judges `config firewall policy` (and the legacy tables its prefix matches)
+ * and `config firewall security-policy`. The last direct `set` or `unset` of
+ * status and action wins (defaults enable and deny); the service list is read
+ * in order, with quoted names kept whole.
  */
 export const NoAnyServicePolicy: IRule = {
   id: 'FGT-POL-005',
   selector: 'config firewall policy',
+  selectors: ['config firewall security-policy'],
   vendor: 'fortinet-fortigate',
   category: 'Network-Segmentation',
   metadata: {
@@ -945,6 +959,7 @@ export const NoAnyServicePolicy: IRule = {
     remediation: 'Replace "ALL" service with specific services or service groups for better control.',
   },
   check: (node: ConfigNode): RuleCheckResult => {
+    const kind = normaliseId(node).startsWith('config firewall security-policy') ? 'Security policy' : 'Policy';
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return {
@@ -959,12 +974,13 @@ export const NoAnyServicePolicy: IRule = {
 
     const findings: RuleResult[] = [];
     for (const policy of policies) {
-      if (isPolicyDisabled(policy)) continue;
-      if (!isPolicyAccept(policy)) continue;
+      if (isFeatureDisabled(readScalarSetting(policy, 'status'))) continue;
+      const action = (readScalarSetting(policy, 'action') ?? 'deny').toLowerCase();
+      if (!PASSING_POLICY_ACTIONS.has(action)) continue;
 
-      if (hasAnyService(policy)) {
+      if (readListSetting(policy, 'service')?.includes('all')) {
         const policyId = getEditEntryName(policy);
-        findings.push(offenderResult('FGT-POL-005', policy, `Policy ${policyId} uses "ALL" service. Consider specifying exact services.`, 'warning'));
+        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses "ALL" service. Consider specifying exact services.`, 'warning'));
       }
     }
 

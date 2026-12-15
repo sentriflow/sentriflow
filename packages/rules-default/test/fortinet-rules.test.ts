@@ -956,6 +956,59 @@ end`;
       const failures = results.filter((r) => !r.passed);
       expect(failures.length).toBe(0);
     });
+
+    const policyTable = (table: string, entries: string[][]) => `config firewall ${table}
+${entries.map((lines, i) => `    edit ${i + 1}\n${lines.map((l) => `        ${l}\n`).join('')}    next\n`).join('')}end`;
+
+    test('warns at each policy-based IPsec policy using ALL', () => {
+      const results = runRule(NoAnyServicePolicy, policyTable('policy', [
+        ['set action accept', 'set service "HTTPS"'],
+        ['set action ipsec', 'set vpntunnel "branch"', 'set service "ALL"'],
+      ]));
+      expect(results).toMatchObject([
+        { ruleId: 'FGT-POL-005', passed: false, level: 'warning', nodeId: 'edit 2', loc: { startLine: 5 } },
+      ]);
+      expect(results[0]?.message).toContain('(action ipsec)');
+    });
+
+    test('judges accept policies in the NGFW security-policy table', () => {
+      const results = runRule(NoAnyServicePolicy, policyTable('security-policy', [
+        ['set name "apps"', 'set action accept', 'set service "ALL"'],
+        ['set name "default-deny"', 'set service "ALL"'],
+        ['set name "web"', 'set action accept', 'set service "HTTPS"'],
+      ]));
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({ passed: false, level: 'warning', nodeId: 'edit 1', loc: { startLine: 1 } });
+      expect(results[0]?.message).toContain('Security policy 1');
+    });
+
+    test.each(['security-policy', 'policy'])('passes a %s table whose only ALL policy has no action (default deny)', (table) => {
+      expect(runRule(NoAnyServicePolicy, policyTable(table, [['set service "ALL"']]))).toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['a quoted name containing ALL', ['set service "ALL branch"']],
+      ['a later set without ALL', ['set service "ALL"', 'set service "HTTPS"']],
+      ['unselect', ['set service "ALL" "HTTPS"', 'unselect service "ALL"']],
+      ['unset', ['set service "ALL"', 'unset service']],
+      ['a later deny action', ['set service "ALL"', 'set action deny']],
+      ['a later disable', ['set service "ALL"', 'set status disable']],
+    ])('passes an accept policy after %s', (_case, lines) => {
+      expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', ...lines]])))
+        .toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['ALL among other services', ['set action accept', 'set service "HTTPS" "all"']],
+      ['an unquoted ALL', ['set action accept', 'set service ALL']],
+      ['append', ['set action accept', 'set service "HTTPS"', 'append service "ALL"']],
+      ['select', ['set action accept', 'set service "HTTPS"', 'select service "ALL"']],
+      ['a later accept action', ['set action deny', 'set service "ALL"', 'set action accept']],
+      ['a later enable', ['set action accept', 'set status disable', 'set service "ALL"', 'set status enable']],
+    ])('warns for an ALL service with %s', (_case, lines) => {
+      expect(runRule(NoAnyServicePolicy, policyTable('policy', [lines])))
+        .toMatchObject([{ passed: false, level: 'warning', nodeId: 'edit 1', loc: { startLine: 1 } }]);
+    });
   });
 });
 

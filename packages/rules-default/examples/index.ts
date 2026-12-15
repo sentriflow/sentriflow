@@ -3967,10 +3967,11 @@ end
         set service "ALL"
     next
     edit 3
-        set name "dmz-out"
-        set srcaddr "DMZ"
-        set dstaddr "WAN"
-        set action accept
+        set name "branch-vpn"
+        set srcaddr "LAN"
+        set dstaddr "BRANCH"
+        set action ipsec
+        set vpntunnel "branch"
         set service "ALL"
     next
 end
