@@ -2578,6 +2578,38 @@ export const AdminDefaultPorts: IRule = {
   },
 };
 
+/** A FortiOS release, as written in the configuration file's header. */
+interface FortiosRelease {
+  major: number;
+  minor: number;
+  patch: number;
+}
+
+/** The release in a header: `<model>-7.4.7-FW-build2731-...`, or `<model> v6.2.3,build1066,...` in older files. */
+const HEADER_RELEASE = /(?:-|\sv)(\d{1,2})\.(\d{1,2})\.(\d{1,4})(?:-FW-build|,build)/;
+
+/**
+ * The FortiOS release in the `#config-version=` line that a FortiGate writes
+ * at the top of a configuration file, read from the document's text.
+ * Undefined when the engine was given a parsed tree without its text, or when
+ * no readable header comes before the first `config` line.
+ */
+const releaseFact = defineFact('fortinet-fortigate/release', (doc): FortiosRelease | undefined => {
+  for (const line of doc.lines()) {
+    const text = line.trim();
+    if (/^config\s/i.test(text)) return undefined;
+    if (!/^#config-version=/i.test(text)) continue;
+    const match = HEADER_RELEASE.exec(text.slice('#config-version='.length).split(':')[0] ?? '');
+    if (!match?.[1] || !match[2] || !match[3]) return undefined;
+    return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
+  }
+  return undefined;
+});
+
+const releaseOf = (context: Context | undefined): FortiosRelease | undefined => documentOf(context)?.memo(releaseFact);
+
+const releaseName = (release: FortiosRelease): string => `FortiOS ${release.major}.${release.minor}.${release.patch}`;
+
 /** admin-https-ssl-versions values older than TLS 1.2 (sslv3 and tlsv1-0 are gone from the 6.2.16 and later references). */
 const WEAK_ADMIN_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1-0', 'tlsv1-1']);
 
@@ -2586,11 +2618,14 @@ const WEAK_ADMIN_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1-0'
  *
  * The admin guide (7.0.0-8.0.0, "FortiGate encryption algorithm cipher
  * suites") says that with strong-crypto enabled only TLS 1.2 and 1.3 are
- * allowed, so a weak version in admin-https-ssl-versions is a warning only
- * when strong-crypto is disabled, and an info note otherwise. The default is
- * tlsv1-2 tlsv1-3 in the 7.0.0-8.0.0 references and includes tlsv1-1 in
- * 6.4.16, so an absent list passes with strong-crypto enabled and is an info
- * hint without it.
+ * allowed, so on 7.0 and later, or an unknown release, a weak version in
+ * admin-https-ssl-versions is a warning only when strong-crypto is disabled,
+ * and an info note otherwise. No such page covers earlier releases, so there
+ * it is a warning either way. The default list depends on the release read
+ * from the header (releaseFact): tlsv1-2 tlsv1-3 in the 7.0.0-8.0.0
+ * references, so an absent list passes on 7.0 and later; it includes tlsv1-1
+ * before 7.0 (6.0 and 6.4.16 references), so an absent list is a warning
+ * there; with the release unknown it is an info finding.
  */
 export const AdminHttpsTlsVersions: IRule = {
   id: 'FGT-MGMT-012',
@@ -2611,29 +2646,39 @@ export const AdminHttpsTlsVersions: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
     if (!isBlock(node, 'config system global')) return [];
     const versions = readListSetting(node, 'admin-https-ssl-versions');
     const strong = readOrderedSetting(node, 'strong-crypto', 'system global');
     const strongOn = isFeatureEnabled(strong.value);
     const strongNote = strong.explicit ? '' : ' (FortiOS default)';
     const fix = 'Set "admin-https-ssl-versions tlsv1-2 tlsv1-3".';
+    const release = releaseOf(context);
 
     if (versions === undefined) {
-      if (strongOn) {
+      if (release === undefined) {
         return fgtResult(
           'FGT-MGMT-012',
           node,
-          true,
-          `admin-https-ssl-versions is not set (FortiOS 7.0 and later default to tlsv1-2 tlsv1-3) and strong-crypto is enabled${strongNote}.`,
+          false,
+          `admin-https-ssl-versions is not set and the configuration does not show its FortiOS release (no "#config-version=" header): the default is tlsv1-2 tlsv1-3 on FortiOS 7.0 and later but includes tlsv1-1 before 7.0. ${fix}`,
           'info'
+        );
+      }
+      if (release.major < 7) {
+        return fgtResult(
+          'FGT-MGMT-012',
+          node,
+          false,
+          `admin-https-ssl-versions is not set, so ${releaseName(release)} uses its default list, which includes tlsv1-1 before FortiOS 7.0; no Fortinet document for these releases says that strong-crypto removes it. ${fix}`,
+          'warning'
         );
       }
       return fgtResult(
         'FGT-MGMT-012',
         node,
-        false,
-        `admin-https-ssl-versions is not set and "strong-crypto ${strong.value ?? ''}" is set: the default is tlsv1-2 tlsv1-3 on FortiOS 7.0 and later but also includes tlsv1-1 on 6.4. ${fix}`,
+        true,
+        `admin-https-ssl-versions is not set; the ${releaseName(release)} default is tlsv1-2 tlsv1-3.`,
         'info'
       );
     }
@@ -2648,6 +2693,15 @@ export const AdminHttpsTlsVersions: IRule = {
         node,
         false,
         `HTTPS administrative access allows ${weak.join(', ')} (admin-https-ssl-versions) while "strong-crypto ${strong.value ?? ''}" is set. ${fix}`,
+        'warning'
+      );
+    }
+    if (release !== undefined && release.major < 7) {
+      return fgtResult(
+        'FGT-MGMT-012',
+        node,
+        false,
+        `HTTPS administrative access allows ${weak.join(', ')} (admin-https-ssl-versions) on ${releaseName(release)}. The Fortinet documents that say strong-crypto limits HTTPS administration to TLS 1.2 and 1.3 cover FortiOS 7.0 and later. ${fix}`,
         'warning'
       );
     }

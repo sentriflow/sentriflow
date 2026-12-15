@@ -2,9 +2,11 @@ title: "HTTPS administration should allow only TLS 1.2 and later"
 checks: |
   Checks `admin-https-ssl-versions` and `strong-crypto` in each `config system global` block, including one inside `config global`. The version list follows the commands in order: `set` and `select` replace it, `append` adds values, `unselect` removes them and `unset` returns it to the default. Values are compared ignoring case and surrounding quotes. `tlsv1-1` counts as weak, and so do `tlsv1-0` and `sslv3`, which the 6.2.16 to 8.0.0 CLI references no longer list. For `strong-crypto`, the last direct `set` with one value or `unset` with no value decides, and a missing setting is the FortiOS default `enable`.
 
-  A weak version in the list gives a warning when `strong-crypto` is not enabled. With `strong-crypto` enabled it gives an informational finding instead, because the FortiOS 7.0 to 8.0 administration guides say that strong encryption limits HTTPS administration to TLS 1.2 and 1.3. A list with no weak version passes.
+  The default list depends on the FortiOS release. The rule reads the release from the `#config-version=` line that a FortiGate writes at the top of a saved configuration, such as `#config-version=FGT60F-7.2.8-FW-build1639-...` or, in older files, `#config-version=FortiGate-VM64 v6.2.3,build1066,...`. Only such a line before the first `config` line counts. Without one, as in pasted `show` output, or when the line holds a release in neither form, the release is unknown.
 
-  When the list is missing or unset, the rule passes if `strong-crypto` is enabled. If it is not, the rule gives an informational finding: the default is `tlsv1-2 tlsv1-3` in the 7.0.0 to 8.0.0 CLI references but also includes `tlsv1-1` in 6.4.16, and the rule does not know the firmware release. On FortiOS 6.4 the default list includes `tlsv1-1`, and no 6.4 page confirms that `strong-crypto` removes it; the administration guides that say so cover 7.0 to 8.0. A missing list with `strong-crypto` enabled is still passed, so on 6.4 set `admin-https-ssl-versions` explicitly. A configuration without `config system global` gives no result.
+  When the list is missing or unset, the rule passes on FortiOS 7.0 and later, whose CLI references give `tlsv1-2 tlsv1-3` as the default. On an earlier release it gives a warning, whatever `strong-crypto` says: the 6.4.16 reference gives `tlsv1-1 tlsv1-2 tlsv1-3` and the 6.0 reference `tlsv1-1 tlsv1-2`, and no Fortinet page for those releases says that `strong-crypto` takes TLS 1.1 away. The 6.2 references give no default, and 6.2 is treated like the releases on either side of it. When the release is unknown, the rule gives an informational finding that asks for the list to be set explicitly.
+
+  A weak version in the list gives a warning when `strong-crypto` is not enabled, and also when it is enabled on a release before 7.0. With `strong-crypto` enabled on 7.0 or later, or on an unknown release, it gives an informational finding instead, because the FortiOS 7.0 to 8.0 administration guides say that strong encryption limits HTTPS administration to TLS 1.2 and 1.3. A list with no weak version passes. A configuration without `config system global` gives no result.
 why: |
   The `admin-https-ssl-versions` setting lists the TLS versions that the web administration interface accepts. Fortinet's administration guide says: "When strong encryption is enabled, only TLS 1.2 and TLS 1.3 are allowed. If strong encryption is then disabled, TLS 1.1 has to be manually enabled." The older hardening guide asks for TLS 1.2 on HTTPS administrator access, and the FortiOS 8.0.0 best practices for administrative settings say to turn off weak encryption protocols.
 sources:
@@ -16,9 +18,10 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/103945/administrative-settings
   - title: "FortiOS 8.0.0 CLI reference for config system global"
     url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/339914554/config-system-global
+  - title: "FortiOS 7.0.0 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/7.0.0/cli-reference/1620/config-system-global
   - title: "FortiOS 6.4.16 CLI reference for config system global"
     url: https://docs.fortinet.com/document/fortigate/6.4.16/cli-reference/339914554/config-system-global
-checked:
-  against: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/484445/fortigate-encryption-algorithm-cipher-suites
-  date: 2026-12-15
+  - title: "FortiOS 6.0.0 CLI reference for system global"
+    url: https://docs.fortinet.com/document/fortigate/6.0.0/cli-reference/307604/system-global
 topic: management-tls

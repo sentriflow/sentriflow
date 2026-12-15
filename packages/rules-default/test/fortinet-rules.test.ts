@@ -1,7 +1,7 @@
 // packages/rules-default/test/fortinet-rules.test.ts
 
 import { describe, test, expect } from 'bun:test';
-import { SchemaAwareParser, FortinetFortiGateSchema, RuleEngine } from '@sentriflow/core';
+import { SchemaAwareParser, FortinetFortiGateSchema, RuleEngine, ConfigDocument } from '@sentriflow/core';
 import {
   allFortinetRules,
   HostnameRequired,
@@ -2707,8 +2707,8 @@ describe('FortiGate hardening rules', () => {
 
   describe('FGT-MGMT-012: admin HTTPS TLS versions', () => {
     test.each([
-      ['absent list, default strong-crypto', '    set hostname "fw"\n', true, undefined],
-      ['absent list, strong-crypto disable: release-dependent default', '    set strong-crypto disable\n', false, 'info'],
+      ['absent list, default strong-crypto, release unknown', '    set hostname "fw"\n', false, 'info'],
+      ['absent list, strong-crypto disable, release unknown', '    set strong-crypto disable\n', false, 'info'],
       ['tlsv1-2 tlsv1-3', '    set admin-https-ssl-versions tlsv1-2 tlsv1-3\n', true, undefined],
       ['tlsv1-3 with strong-crypto disable', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-3\n', true, undefined],
       ['tlsv1-1 with strong-crypto disable', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n', false, 'warning'],
@@ -2720,12 +2720,77 @@ describe('FortiGate hardening rules', () => {
       ['append tlsv1-1', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-2 tlsv1-3\n    append admin-https-ssl-versions tlsv1-1\n', false, 'warning'],
       ['unselect tlsv1-1', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
       ['weak list replaced by set', '    set strong-crypto disable\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\n    set admin-https-ssl-versions tlsv1-2\n', true, undefined],
-      ['weak list then unset, default strong-crypto', '    set admin-https-ssl-versions tlsv1-1\n    unset admin-https-ssl-versions\n', true, undefined],
+      ['weak list then unset, release unknown', '    set admin-https-ssl-versions tlsv1-1\n    unset admin-https-ssl-versions\n', false, 'info'],
     ])('%s', (_label, lines, passes, level) => {
       const results = resultsOf(AdminHttpsTlsVersions, global(lines));
       expect(results).toHaveLength(1);
       expect(results[0]?.passed).toBe(passes);
       if (level) expect<string | undefined>(results[0]?.level).toBe(level);
+    });
+
+    describe('the FortiOS release in the #config-version header', () => {
+      // The CLI and the VS Code extension give the engine the file's text; parse alone does not.
+      const scanned = (config: string) =>
+        new RuleEngine()
+          .run(ConfigDocument.from({ roots: parseFortigate(config), text: config, vendor: FortinetFortiGateSchema }), [AdminHttpsTlsVersions])
+          .filter((r) => r.ruleId === AdminHttpsTlsVersions.id);
+      const header = (release: string) => `#config-version=FGT60F-${release}-FW-build1966-220307:opmode=0:vdom=0:user=admin\n#conf_file_ver=1\n`;
+
+      test.each([
+        ['6.4.9, default strong-crypto', header('6.4.9'), ''],
+        ['6.4.9, strong-crypto enable', header('6.4.9'), '    set strong-crypto enable\n'],
+        ['6.4.9, strong-crypto disable', header('6.4.9'), '    set strong-crypto disable\n'],
+        ['6.2.3 in the older header form', '#config-version=FortiGate-VM64 v6.2.3,build1066,191218 (GA):opmode=1:vdom=0:user=demo\n', ''],
+      ])('an absent list warns before FortiOS 7.0: %s', (_case, head, lines) => {
+        const results = scanned(`${head}${global(`    set hostname "fw"\n${lines}`)}`);
+        expect(results).toMatchObject([{ passed: false, level: 'warning', nodeId: 'config system global' }]);
+        expect(results[0]?.message).toContain('includes tlsv1-1 before FortiOS 7.0');
+        expect(results[0]?.message).toMatch(/FortiOS 6\.[24]\.[39] uses its default list/);
+      });
+
+      test.each([
+        ['7.0.0, default strong-crypto', '7.0.0', ''],
+        ['7.2.8, strong-crypto disable', '7.2.8', '    set strong-crypto disable\n'],
+        ['8.0.0, default strong-crypto', '8.0.0', ''],
+      ])('an absent list passes from FortiOS 7.0: %s', (_case, release, lines) => {
+        const results = scanned(`${header(release)}${global(lines)}`);
+        expect(results).toMatchObject([{ passed: true, level: 'info' }]);
+        expect(results[0]?.message).toContain(`the FortiOS ${release} default is tlsv1-2 tlsv1-3`);
+      });
+
+      test('a listed tlsv1-1 warns on FortiOS 6.4 even with strong-crypto enabled, and is a note on 7.2', () => {
+        const lines = '    set admin-https-ssl-versions tlsv1-1 tlsv1-2 tlsv1-3\n';
+        const old = scanned(`${header('6.4.9')}${global(lines)}`);
+        expect(old).toMatchObject([{ passed: false, level: 'warning' }]);
+        expect(old[0]?.message).toContain('allows tlsv1-1 (admin-https-ssl-versions) on FortiOS 6.4.9');
+        expect(scanned(`${header('7.2.8')}${global(lines)}`)).toMatchObject([{ passed: false, level: 'info' }]);
+      });
+
+      test('an explicit tlsv1-2 tlsv1-3 passes on every release', () => {
+        for (const release of ['6.4.9', '7.2.8']) {
+          expect(scanned(`${header(release)}${global('    set admin-https-ssl-versions tlsv1-2 tlsv1-3\n')}`)).toMatchObject([{ passed: true }]);
+        }
+      });
+
+      test('reads the header after other comment lines and in a VDOM layout', () => {
+        const oxidized = `# Version: FortiGate-91G v7.4.7,build2731,250120 (GA.M)\n# Serial-Number: FGT91GTK00000000\n\n#config-version=FGT91G-7.4.7-FW-build2731-250120:opmode=0:vdom=1:user=admin\n`;
+        const results = scanned(`${oxidized}${vdom(global(''))}`);
+        expect(results).toMatchObject([{ passed: true }]);
+        expect(results[0]?.message).toContain('FortiOS 7.4.7');
+      });
+
+      test.each([
+        ['no header', ''],
+        ['a header after the first config line', null],
+        ['a header without a release', '#config-version=unknown:opmode=0\n'],
+      ])('treats the release as unknown with %s', (_case, head) => {
+        const config = head === null
+          ? `${global('')}#config-version=FGT60F-7.2.8-FW-build1639-240313:opmode=0:vdom=0:user=admin\n`
+          : `${head}${global('')}`;
+        const results = scanned(config);
+        expect(results).toMatchObject([{ passed: false, level: 'info' }]);
+        expect(results[0]?.message).toContain('does not show its FortiOS release');
+      });
     });
 
     test('the warning names the weak versions; the info note says strong-crypto overrides them', () => {
