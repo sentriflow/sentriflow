@@ -15,4 +15,4 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/317104469/config-system-interface
 checked:
   against: https://docs.fortinet.com/document/fortigate/7.6.0/best-practices/103945/administrative-settings
-  date: 2026-12-10
+  date: 2026-12-15

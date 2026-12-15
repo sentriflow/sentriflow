@@ -12,3 +12,6 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/116821/zone
   - title: "FortiOS 7.6.0 CLI reference for config system zone"
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/314783845/config-system-zone
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/116821/zone
+  date: 2026-12-15

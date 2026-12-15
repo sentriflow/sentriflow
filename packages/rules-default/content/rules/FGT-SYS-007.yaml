@@ -14,4 +14,7 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/6.4.0/hardening-your-fortigate/344487/global-commands-for-stronger-and-more-secure-encryption
   - title: "FortiOS 8.0.0 CLI reference for config system global"
     url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/339914554/config-system-global
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  date: 2026-12-15
 topic: management-tls

@@ -48,4 +48,7 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/6.4.0/administration-guide/425672/ospfv3-neighbor-authentication
   - title: "RFC 2328: OSPF Version 2"
     url: https://www.rfc-editor.org/rfc/rfc2328
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  date: 2026-12-15
 topic: ospf-authentication

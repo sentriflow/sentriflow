@@ -16,3 +16,6 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/102264/configuring-an-ldap-server
   - title: "FortiOS 7.6.0 CLI reference for config user ldap"
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/590785459/config-user-ldap
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/102264/configuring-an-ldap-server
+  date: 2026-12-15
