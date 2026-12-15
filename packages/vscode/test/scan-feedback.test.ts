@@ -6,8 +6,8 @@
  * here on the fake `vscode` module in fake-vscode.ts, with the real parser,
  * rule engine, built-in rules and suppression handling.
  */
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { editors, env, executed, executedArgs, fake, messages, notification, quickPick, resetFake, scopes } from './fake-vscode';
@@ -18,6 +18,7 @@ const PANOS_XML = readFileSync(join(import.meta.dir, '../../core/test/fixtures/p
 const { bulkScanFeedback, findingsText, scanFeedback, NO_EDITOR_TEXT, SELECTION_DIAGNOSTIC_SOURCE } = await import('../src/services/scanFeedback');
 const { initState, disposeState, getState, isStateInitialized } = await import('../src/state/context');
 const scanning = await import('../src/commands/scanning');
+const { clearRetainedScanReports } = await import('../src/commands/assessmentReport');
 const { cmdSelectVendor } = await import('../src/commands/rules');
 const { runScan, scheduleScan } = await import('../src/services/scanner');
 const { forgetEditor } = await import('../src/services/recentEditor');
@@ -274,9 +275,9 @@ interface FakeEditor {
   selection: Sel;
 }
 
-function makeDoc(name: string, text: string, opts: { scheme?: string; languageId?: string; throws?: boolean } = {}): FakeDoc {
+function makeDoc(name: string, text: string, opts: { scheme?: string; languageId?: string; throws?: boolean; root?: string } = {}): FakeDoc {
   const scheme = opts.scheme ?? 'file';
-  const fsPath = scheme === 'file' ? `/work/${name}` : name;
+  const fsPath = scheme === 'file' ? join(opts.root ?? '/work', name) : name;
   const lines = text.split('\n');
   const lineAt = (n: number): Line => {
     const t = lines[n] ?? '';
@@ -925,6 +926,26 @@ describe('local sanitised copies', () => {
 });
 
 describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
+  const originalRelativePath = fake.workspace.asRelativePath;
+  const originalWindow = { ...fake.window };
+
+  beforeEach(() => {
+    Object.assign(fake.workspace, {
+      isTrusted: true,
+      asRelativePath: (uri: FakeUri) => uri.path,
+    });
+  });
+
+  afterEach(() => {
+    Object.assign(fake.workspace, { isTrusted: undefined, asRelativePath: originalRelativePath });
+    Object.assign(fake.window, {
+      showInformationMessage: originalWindow.showInformationMessage,
+      showWarningMessage: originalWindow.showWarningMessage,
+      showSaveDialog: undefined,
+    });
+    delete fake.env['remoteName'];
+  });
+
   function explorer(files: Record<string, FakeDoc | Error>): void {
     Object.assign(fake.workspace, {
       fs: { stat: async () => ({ type: fake.FileType.File }) },
@@ -961,7 +982,6 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
     Object.assign(fake.workspace, {
       fs: { stat: async () => ({ type: fake.FileType.Directory }) },
       findFiles: async () => [edge.uri, partial.uri, notes.uri, readme.uri, locked],
-      asRelativePath: (uri: FakeUri) => uri.path,
     });
     notification.answer = () => 'View Coverage';
     quickPick.answer = (items) => items.find((item) => item.description === 'Partial');
@@ -1063,7 +1083,7 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
     await scanning.cmdScanBulk(undefined, [uriOf(a.uri.path), uriOf(b.uri.path)] as never);
     expect(executed).toEqual(['workbench.action.problems.focus']);
     expect(messages).toEqual([
-      { kind: 'info', text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in 2 files`, actions: ['Show', 'View Coverage'] },
+      { kind: 'info', text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in 2 files`, actions: ['Show', 'View Coverage', 'Generate Report'] },
     ]);
   });
 
@@ -1074,7 +1094,7 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
     await scanning.cmdScanBulk(undefined, [uriOf(b.uri.path), uriOf('/work/locked.cfg')] as never);
     await settle();
     expect(messages).toEqual([
-      { kind: 'warning', text: 'SentriFlow: No findings in 1 file. Not scanned: 1 file with an error.', actions: ['Show Log', 'View Coverage'] },
+      { kind: 'warning', text: 'SentriFlow: No findings in 1 file. Not scanned: 1 file with an error.', actions: ['Show Log', 'View Coverage', 'Generate Report'] },
     ]);
     expect(outputLines).toEqual(['SentriFlow could not scan /work/locked.cfg: permission denied']);
     expect(logShown).toEqual([true]);
@@ -1122,7 +1142,7 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
       {
         kind: 'warning',
         text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in 1 file. Not scanned: 1 file whose vendor could not be detected, 1 file over 500,000 characters.`,
-        actions: ['Show', 'Show Log', 'View Coverage'],
+        actions: ['Show', 'Show Log', 'View Coverage', 'Generate Report'],
       },
     ]);
     expect(outputLines).toEqual([
@@ -1199,8 +1219,520 @@ describe('explicit scans: Explorer "SentriFlow: Scan Files or Folders"', () => {
     await settle();
     expect(executed).toEqual([]);
     expect(messages).toEqual([
-      { kind: 'info', text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in 1 file`, actions: ['Show', 'View Coverage'] },
+      { kind: 'info', text: `SentriFlow: ${EDGE_IOS_FINDINGS} findings in 1 file`, actions: ['Show', 'View Coverage', 'Generate Report'] },
     ]);
+  });
+
+  async function savedReport(destination: string): Promise<string> {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (messages.some((message) => message.text === 'SentriFlow: Assessment report saved.')) {
+        return readFileSync(destination, 'utf8');
+      }
+      await settle(10);
+    }
+    throw new Error('The assessment report was not saved');
+  }
+
+  const exportChoice = (items: typeof quickPick.shown) =>
+    items.find(({ label }) => label === 'Internal' || label === 'HTML');
+
+  it('exports the finished folder scan from its notification with the original masked findings', async () => {
+    const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const destination = join(output, 'assessment.html');
+    const root = join(output, 'private-folder');
+    const folder = uriOf(root);
+    const suppressionFile = join(root, '.sentriflow-suppressions.json');
+    mkdirSync(root);
+    writeFileSync(suppressionFile, JSON.stringify({
+      version: 1,
+      suppressions: [{ ruleId: 'NET-SNMP-004', file: 'site-a/edge.cfg', reason: 'Private test suppression' }],
+    }));
+    const inaccessible = uriOf(join(output, 'private-discovery-failure'));
+    const edited = makeDoc('site-a/edge.cfg',
+      'version 15.2\nhostname edge\nsnmp-server community test RW\nline vty 0 4\n transport input telnet\n',
+      { root });
+    const second = makeDoc('site-b/edge.cfg',
+      'version 15.2\nhostname edge-b\nsnmp-server community private RO\nline vty 0 4\n transport input telnet\n',
+      { root });
+    const unknown = makeDoc('notes.cfg', NOT_A_CONFIG, { root });
+    const ignored = makeDoc('private-readme.md', NOT_A_CONFIG, { root });
+    const broken = uriOf(join(root, 'broken.cfg'));
+    const docs = { [edited.uri.path]: edited, [second.uri.path]: second, [unknown.uri.path]: unknown };
+    const readPaths: string[] = [];
+
+    explorer(docs);
+    Object.assign(fake.workspace, {
+      fs: {
+        stat: async (uri: FakeUri) => {
+          if (uri === inaccessible) throw new Error('private exception details');
+          return { type: uri === folder ? fake.FileType.Directory : fake.FileType.File };
+        },
+      },
+      findFiles: async () => [edited.uri, second.uri, unknown.uri, ignored.uri, broken],
+      openTextDocument: async (uri: FakeUri) => {
+        readPaths.push(uri.path);
+        if (uri === second.uri) {
+          writeFileSync(suppressionFile, 'invalid after the first file was scanned');
+          getState().categoryFilter = undefined;
+        }
+        const doc = docs[uri.path];
+        if (!doc) throw new Error('private exception details');
+        return doc;
+      },
+    });
+    const baseline = { category: getState().categoryFilter, version: getState().rulesVersion };
+    const suppressions = getState().suppressionManager;
+    const locateSuppressionFile = suppressions.getSuppressionFileFor;
+    suppressions.getSuppressionFileFor = () => suppressionFile;
+    getState().categoryFilter = 'Protocol-Security';
+    editors.documents.push(edited);
+
+    let choose: ((action: string) => void) | undefined;
+    Object.assign(fake.window, {
+      showWarningMessage: async (text: string, ...actions: string[]) => {
+        messages.push({ kind: 'warning', text, actions });
+        if (!actions.includes('Generate Report')) return undefined;
+        return new Promise<string>((resolve) => { choose = resolve; });
+      },
+      showSaveDialog: async () => uriOf(destination),
+    });
+    quickPick.answer = exportChoice;
+    try {
+      await scanning.cmdScanBulk(folder as never, [folder, edited.uri, inaccessible] as never);
+      const finding = (diagnostics.get(edited.uri.toString()) ?? []).find(
+        (diagnostic) => (diagnostic as { message: string }).message.includes('CISCO-SNMP-001'),
+      );
+      expect(finding).toBeDefined();
+      expect((finding as { message: string }).message).toContain('string "****"');
+      expect(messages[0]?.actions).toContain('Generate Report');
+
+      // A successful export must only use the captured scan.
+      edited.getText = () => { throw new Error('edited again'); };
+      getState().categoryFilter = 'Unrelated';
+      getState().rulesVersion++;
+      scopes.user['enableDefaultRules'] = false;
+      editors.active = editorOf(makeDoc('other.cfg', 'hostname unrelated\n'));
+      choose?.('Generate Report');
+
+      const html = await savedReport(destination);
+      expect(html).toContain('site-a/edge.cfg');
+      expect(html).toContain('site-b/edge.cfg');
+      expect(html).toContain('notes.cfg');
+      expect(html).toContain('broken.cfg');
+      expect(html).toContain('CISCO-SNMP-001');
+      expect(html).toContain('NET-SNMP-002');
+      expect(html).toContain('****');
+      expect(html).toContain('Line 3');
+      for (const excluded of [
+        'NET-SNMP-004', 'NET-MGMT-001', 'private-readme.md', output,
+        'private exception details', 'private-discovery-failure', 'Private test suppression',
+      ]) {
+        expect(html).not.toContain(excluded);
+      }
+      expect(html).not.toMatch(/string (?:&quot;|")test(?:&quot;|")/);
+      expect(readPaths).toEqual([edited.uri.path, second.uri.path, unknown.uri.path, broken.path]);
+    } finally {
+      suppressions.getSuppressionFileFor = locateSuppressionFile;
+      getState().categoryFilter = baseline.category;
+      getState().rulesVersion = baseline.version + 2;
+      rmSync(output, { recursive: true, force: true });
+    }
+  });
+
+  it('exports the completed matching scan from View Coverage even when it found nothing', async () => {
+    const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const destination = join(output, 'assessment.html');
+    const folder = uriOf('/work');
+    const clean = makeDoc('unusual.backup', 'hostname example\n');
+    const patterns: unknown[] = [];
+    explorer({ [clean.uri.path]: clean });
+    Object.assign(fake.workspace, {
+      fs: { stat: async () => ({ type: fake.FileType.Directory }) },
+      findFiles: async (pattern: unknown, exclude: unknown) => (patterns.push({ pattern, exclude }), [clean.uri]),
+    });
+    Object.assign(fake.window, {
+      showInputBox: async () => ' **/*.backup ',
+      showSaveDialog: async () => uriOf(destination),
+    });
+    notification.answer = (_text, actions) => actions.find((item) => item === 'View Coverage');
+    const offered: string[] = [];
+    quickPick.answer = (items) => {
+      offered.push(...items.map(({ label }) => label));
+      return items.find(({ label }) => label === 'Generate Report') ?? exportChoice(items);
+    };
+    try {
+      await scanning.cmdScanMatchingFiles(folder as never);
+      const html = await savedReport(destination);
+      expect(messages[0]?.text).toBe('SentriFlow: No findings in 1 file');
+      expect(messages[0]?.actions).toContain('Generate Report');
+      expect(offered).toContain('Generate Report');
+      expect(offered).toContain('Retry Scan');
+      expect(html).toContain('unusual.backup');
+      expect(patterns).toEqual([
+        { pattern: expect.objectContaining({ base: folder, pattern: '**/*.backup' }), exclude: '**/node_modules/**' },
+      ]);
+    } finally {
+      rmSync(output, { recursive: true, force: true });
+    }
+  });
+
+  it('gives selected files with the same basename distinct report labels', async () => {
+    const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const destination = join(output, 'assessment.html');
+    const edgeA = makeDoc('internal-folder-a/edge.cfg', EDGE_IOS);
+    const edgeB = makeDoc('internal-folder-b/edge.cfg', EDGE_IOS);
+    explorer({ [edgeA.uri.path]: edgeA, [edgeB.uri.path]: edgeB });
+    Object.assign(fake.window, { showSaveDialog: async () => uriOf(destination) });
+    notification.answer = (_text, actions) => actions.find((item) => item === 'Generate Report');
+    quickPick.answer = exportChoice;
+    try {
+      await scanning.cmdScanBulk(edgeA.uri as never, [edgeA.uri, edgeB.uri] as never);
+      const html = await savedReport(destination);
+      expect(html).toContain('edge.cfg');
+      expect(html).toContain('edge (2).cfg');
+      expect(html).not.toContain('internal-folder');
+    } finally {
+      rmSync(output, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves the reasons files were excluded from the assessment report', async () => {
+    const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const destination = join(output, 'assessment.html');
+    const clean = makeDoc('clean-config.cfg', 'hostname example\n');
+    const large = makeDoc('large-config.cfg', 'a'.repeat(500_001));
+    const blank = makeDoc('blank-config.cfg', '\n');
+    const unsupported = makeDoc('unsupported-config.cfg', NVUE_YAML);
+    const recovery = makeDoc('recovery-config.cfg', '}');
+    const docs = [clean, large, blank, unsupported, recovery];
+    explorer(Object.fromEntries(docs.map((doc) => [doc.uri.path, doc])));
+    getState().documentVendorOverrides.set(recovery.uri.toString(), 'juniper-junos');
+    Object.assign(fake.window, { showSaveDialog: async () => uriOf(destination) });
+    notification.answer = (_text, actions) => actions.find((item) => item === 'Generate Report');
+    quickPick.answer = exportChoice;
+
+    try {
+      await scanning.cmdScanBulk(clean.uri as never, docs.map(({ uri }) => uri) as never);
+      const html = await savedReport(destination);
+      for (const [file, status] of [
+        [large, 'Over size limit'],
+        [blank, 'No statements'],
+        [unsupported, 'Unsupported'],
+        [recovery, 'Partial'],
+      ] as const) {
+        const coverageRow = html.split(`<strong>${file.fileName.split('/').at(-1)}</strong>`)[1]?.split('</tr>')[0];
+        expect(coverageRow).toContain(`<td>${status}`);
+        expect(coverageRow).toContain('Excluded');
+      }
+    } finally {
+      getState().documentVendorOverrides.delete(recovery.uri.toString());
+      rmSync(output, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the most recent scans for repeated export without holding them in notifications', async () => {
+    const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const scans = Array.from({ length: 4 }, (_, index) => makeDoc(`retained-${index}.cfg`, EDGE_IOS));
+    explorer(Object.fromEntries(scans.map((doc) => [doc.uri.path, doc])));
+    const exports: (() => Promise<void>)[] = [];
+    notification.answer = (_text, actions) => actions.find((item) => item === 'View Coverage');
+    quickPick.answer = (items) => {
+      const item = items.find(({ label }) => label === 'Generate Report') as { run?: () => Promise<void> } | undefined;
+      if (item?.run) exports.push(item.run);
+      return undefined;
+    };
+    let saved = 0;
+    const destinations: string[] = [];
+    const exported = (): string | undefined => destinations.length ? readFileSync(destinations.at(-1) ?? '', 'utf8') : undefined;
+    try {
+      for (const doc of scans) {
+        await scanning.cmdScanBulk(doc.uri as never);
+        await settle();
+      }
+      expect(exports).toHaveLength(4);
+      let reads = 0;
+      Object.assign(fake.workspace, { openTextDocument: async () => { reads++; throw new Error('read again'); } });
+      Object.assign(fake.window, {
+        showSaveDialog: async () => {
+          destinations.push(join(output, `export-${++saved}.html`));
+          return uriOf(destinations.at(-1) ?? '');
+        },
+      });
+      notification.answer = () => undefined;
+      quickPick.answer = exportChoice;
+      messages.length = 0;
+
+      // The newest scan exports twice.
+      await exports[3]?.();
+      expect(exported()).toContain('retained-3.cfg');
+      await exports[3]?.();
+      expect(exported()).toContain('retained-3.cfg');
+      expect(saved).toBe(2);
+
+      // The oldest of four scans is gone and is never exported in place of another scan.
+      await exports[0]?.();
+      expect(saved).toBe(2);
+      expect(messages.at(-1)).toEqual({
+        kind: 'warning', text: 'SentriFlow: This scan is no longer available for export. Run the scan again.',
+      });
+      await exports[1]?.();
+      expect(exported()).toContain('retained-1.cfg');
+      expect(exported()).not.toContain('retained-0.cfg');
+
+      // Deactivation clears the retained scans.
+      clearRetainedScanReports();
+      await exports[3]?.();
+      expect(saved).toBe(3);
+      expect(messages.at(-1)?.text).toBe('SentriFlow: This scan is no longer available for export. Run the scan again.');
+      expect(reads).toBe(0);
+    } finally {
+      clearRetainedScanReports();
+      rmSync(output, { recursive: true, force: true });
+    }
+  });
+
+  it('reports findings without a valid line that Problems cannot show', async () => {
+    const state = getState();
+    const originalEngine = state.engine;
+    class LoclessEngine extends RuleEngine {
+      override run(...[input, rules, context]: Parameters<InstanceType<typeof RuleEngine>['run']>) {
+        return super.run(input, rules?.map((rule) => rule.id !== 'NET-SNMP-002' ? rule : {
+          ...rule,
+          check: (node) => [
+            { passed: false, ruleId: rule.id, nodeId: node.id, level: 'warning', message: 'Locless canary' },
+            {
+              passed: false, ruleId: rule.id, nodeId: node.id, level: 'warning', message: 'Out-of-range canary',
+              loc: { startLine: 999, endLine: 999 },
+            },
+          ],
+        }), context);
+      }
+    }
+
+    const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const destination = join(output, 'assessment.html');
+    const text = 'version 15.2\nsnmp-server community public RO\n';
+    const visible = makeDoc('locless.cfg', text);
+    const suppressed = makeDoc('locless-suppressed.cfg', `! sentriflow-disable-file NET-SNMP-002\n${text}`);
+    explorer({ [visible.uri.path]: visible, [suppressed.uri.path]: suppressed });
+    notification.answer = (_text, actions) => actions.find((item) => item === 'Generate Report');
+    quickPick.answer = exportChoice;
+    Object.assign(fake.window, { showSaveDialog: async () => uriOf(destination) });
+    try {
+      state.engine = new LoclessEngine();
+      await scanning.cmdScanBulk(visible.uri as never, [visible.uri, suppressed.uri] as never);
+      const html = await savedReport(destination);
+      const shown = (diagnostics.get(visible.uri.toString()) ?? []) as { message: string }[];
+      expect(shown.some(({ message }) => message.includes('canary'))).toBe(false);
+      expect(html).toContain('Locless canary');
+      expect(html).toContain('Out-of-range canary');
+      expect(html).not.toContain('Line 1000');
+      const row = (name: string) => html.split(`<strong>${name}</strong>`)[1]?.split('</tr>')[0];
+      expect(row('locless-suppressed.cfg')).toContain('2 suppressed');
+    } finally {
+      state.engine = originalEngine;
+      rmSync(output, { recursive: true, force: true });
+    }
+  });
+
+  it('marks execution failures, timeouts and zero applicable rules as partial', async () => {
+    const state = getState();
+    const originalEngine = state.engine;
+    let threw = false;
+    class ErrorEngine extends RuleEngine {
+      override run(...[input, rules, context]: Parameters<InstanceType<typeof RuleEngine>['run']>) {
+        return super.run(input, rules?.map((rule) => rule.id !== 'NET-SNMP-002' ? rule : {
+          ...rule,
+          check: () => {
+            threw = true;
+            throw new Error('private check exception');
+          },
+        }), context);
+      }
+    }
+
+    const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const destination = join(output, 'assessment.html');
+    const text = 'version 15.2\nsnmp-server community public RO\n';
+    const config = makeDoc('error.cfg', `! sentriflow-disable-file NET-SNMP-002\n${text}`);
+    const visible = makeDoc('visible-error.cfg', text);
+    explorer({ [config.uri.path]: config, [visible.uri.path]: visible });
+    notification.answer = (_text, actions) => actions.find((item) => item === 'Generate Report');
+    quickPick.answer = exportChoice;
+    Object.assign(fake.window, { showSaveDialog: async () => uriOf(destination) });
+    try {
+      state.engine = new ErrorEngine({ enableTimeoutProtection: true });
+      await scanning.cmdScanBulk(config.uri as never);
+      const html = await savedReport(destination);
+      expect(threw).toBe(true);
+      expect(messages[0]?.text).toContain('Rule evaluation was incomplete in 1 file');
+      expect(html).toContain('error.cfg');
+      expect(html).not.toContain('NET-SNMP-002');
+      expect(html).not.toContain('private check exception');
+
+      notification.answer = () => 'View Coverage';
+      quickPick.answer = () => undefined;
+      await scanning.cmdScanBulk(visible.uri as never);
+      await settle();
+      const failure = (diagnostics.get(visible.uri.toString()) ?? []).find(
+        (diagnostic) => (diagnostic as { message: string }).message.includes('failed to execute'),
+      );
+      expect(failure).toBeDefined();
+      const findings = findingsIn(visible) - 1;
+      expect(messages.at(-1)?.text).toContain(`${findings} finding${findings === 1 ? '' : 's'} across 1 file`);
+
+      let timeouts = 0;
+      state.engine = new RuleEngine({
+        enableTimeoutProtection: true,
+        executionOptions: {
+          timeoutMs: -1,
+          maxTimeouts: Number.POSITIVE_INFINITY,
+          onTimeout: () => { timeouts++; },
+        },
+      });
+      await scanning.cmdScanBulk(config.uri as never);
+      await settle();
+      expect(timeouts).toBeGreaterThan(0);
+      expect(messages.at(-1)?.text).toContain('Rule evaluation was incomplete in 1 file');
+
+      scopes.user['enableDefaultRules'] = false;
+      state.rulesVersion++;
+      await scanning.cmdScanBulk(config.uri as never);
+      await settle();
+      expect(messages.at(-1)?.text).toContain('Rule evaluation was incomplete in 1 file');
+      expect(quickPick.shown).toContainEqual(expect.objectContaining({
+        description: 'Partial',
+        detail: expect.stringContaining('Rule evaluation was incomplete.'),
+      }));
+    } finally {
+      state.engine = originalEngine;
+      state.rulesVersion++;
+      rmSync(output, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps ordinary diagnostics and withholds export when fresh suppressions cannot be read', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const suppressionFile = join(root, '.sentriflow-suppressions.json');
+    const doc = makeDoc('with-suppression.cfg', 'version 15.2\nsnmp-server community test RW\n', { root });
+    explorer({ [doc.uri.path]: doc });
+    const suppressions = getState().suppressionManager;
+    const locateSuppressionFile = suppressions.getSuppressionFileFor;
+    suppressions.getSuppressionFileFor = () => suppressionFile;
+    try {
+      writeFileSync(suppressionFile, JSON.stringify({
+        version: 1,
+        suppressions: [{ ruleId: 'NET-SNMP-004', file: 'with-suppression.cfg', reason: 'Test suppression' }],
+      }));
+      suppressions.scanOptions(doc.uri as never);
+      writeFileSync(suppressionFile, 'private invalid content');
+      notification.answer = () => 'View Coverage';
+      await scanning.cmdScanBulk(doc.uri as never);
+      await settle();
+
+      const diagnosticText = (diagnostics.get(doc.uri.toString()) ?? [])
+        .map((diagnostic) => (diagnostic as { message: string }).message).join(' ');
+      expect(diagnosticText).toContain('CISCO-SNMP-001');
+      expect(diagnosticText).not.toContain('NET-SNMP-004');
+      expect(messages[0]?.actions).not.toContain('Generate Report');
+      expect(quickPick.shown.map(({ label }) => label)).not.toContain('Generate Report');
+      expect(quickPick.shown).toContainEqual(expect.objectContaining({
+        detail: expect.stringContaining('Workspace suppressions could not be verified for reporting.'),
+      }));
+    } finally {
+      suppressions.getSuppressionFileFor = locateSuppressionFile;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('marks a file partial if no rules in the active category apply', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const destination = join(root, 'assessment.html');
+    const doc = makeDoc('category.cfg', EDGE_IOS);
+    const state = getState();
+    const previousCategory = state.categoryFilter;
+    state.categoryFilter = 'Category with no active rules';
+    explorer({ [doc.uri.path]: doc });
+    notification.answer = (_text, actions) => actions.find((item) => item === 'Generate Report');
+    quickPick.answer = exportChoice;
+    Object.assign(fake.window, { showSaveDialog: async () => uriOf(destination) });
+    try {
+      await scanning.cmdScanBulk(doc.uri as never);
+      const html = await savedReport(destination);
+      expect(messages[0]?.text).toContain('Partial scan');
+      expect(findingsIn(doc)).toBe(0);
+      expect(html).toContain('1 partial');
+      expect(html).toContain('Findings limited to the selected rule category.');
+    } finally {
+      state.categoryFilter = previousCategory;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does not offer export when cancellation arrives while the final file is read', async () => {
+    const doc = makeDoc('last-file.cfg', EDGE_IOS);
+    explorer({ [doc.uri.path]: doc });
+    let cancelled = false;
+    Object.assign(fake.workspace, {
+      openTextDocument: async () => (cancelled = true, doc),
+    });
+    Object.assign(fake.window, {
+      withProgress: async (
+        _options: unknown,
+        task: (progress: { report(): void }, token: { readonly isCancellationRequested: boolean }) => Promise<unknown>,
+      ) => task({ report() {} }, { get isCancellationRequested() { return cancelled; } }),
+    });
+    notification.answer = (_text, actions) => actions.find((item) => item === 'View Coverage');
+    await scanning.cmdScanBulk(doc.uri as never);
+    await settle();
+    expect(messages[0]?.text).toContain('Scan cancelled');
+    expect(messages[0]?.actions).toEqual(['View Coverage']);
+    expect(quickPick.shown.map(({ label }) => label)).not.toContain('Generate Report');
+  });
+
+  it('only offers export for a trusted local scope', async () => {
+    for (const [trusted, remoteName, scheme, authority] of [
+      [false, undefined, 'file', ''],
+      [true, 'ssh-remote', 'file', ''],
+      [true, undefined, 'custom-scheme', ''],
+      [true, undefined, 'file', 'network-share'],
+    ] as const) {
+      Object.assign(fake.workspace, { isTrusted: trusted });
+      fake.env['remoteName'] = remoteName;
+      const doc = makeDoc('edge.cfg', EDGE_IOS, { scheme });
+      const uri = { ...doc.uri, authority };
+      explorer({ [uri.path]: doc });
+      notification.answer = (_text, actions) => actions.find((item) => item === 'View Coverage');
+      await scanning.cmdScanBulk(uri as never);
+      await settle();
+      expect(findingsIn(doc)).toBe(EDGE_IOS_FINDINGS);
+      expect(messages.at(-1)?.actions).not.toContain('Generate Report');
+      expect(quickPick.shown.map(({ label }) => label)).not.toContain('Generate Report');
+    }
+  });
+
+  it('refuses to write a previously offered report after the workspace loses trust', async () => {
+    const output = mkdtempSync(join(tmpdir(), 'sentriflow-bulk-report-'));
+    const destination = join(output, 'assessment.html');
+    const doc = makeDoc('edge.cfg', EDGE_IOS);
+    explorer({ [doc.uri.path]: doc });
+    notification.answer = (_text, actions) => actions.find((action) => action === 'Generate Report');
+    quickPick.answer = exportChoice;
+    Object.assign(fake.window, {
+      showSaveDialog: async () => {
+        Object.assign(fake.workspace, { isTrusted: false });
+        return uriOf(destination);
+      },
+    });
+    try {
+      await scanning.cmdScanBulk(doc.uri as never);
+      await settle();
+      expect(messages[0]?.actions).toContain('Generate Report');
+      expect(messages.at(-1)?.text).toContain('trusted local workspace');
+      expect(existsSync(destination)).toBe(false);
+    } finally {
+      rmSync(output, { recursive: true, force: true });
+    }
   });
 });
 

@@ -108,6 +108,8 @@ When adding a new vendor:
 
 ## Finishing a rule page
 
+When you add, remove or change a public rule title, run `bun packages/reports/scripts/generate-rule-titles.ts` and commit the updated `packages/reports/src/public-rule-titles.ts`. The executive and anonymised reports use public titles so they can omit text supplied by custom packs.
+
 Every rule has a page on the website, built from the rule itself, its example and a content file at `packages/rules-default/content/rules/<RULE-ID>.yaml`. A page is indexable by search engines only when it has a title, a "why it matters" paragraph with its source and a `checked` record, and both a failing and a passing example. Otherwise the page is marked `noindex`.
 
 A content file holds these keys (unknown keys are errors):

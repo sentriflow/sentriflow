@@ -45,6 +45,7 @@ Use **SentriFlow: Sanitise Folder Copies…** in Explorer, the Command Palette, 
 - **Suppressions shared with the CLI**: suppressions are written to `.sentriflow-suppressions.json`, which the [SentriFlow CLI](https://www.npmjs.com/package/@sentriflow/cli) also reads, so CI honours them.
 - **Custom rules in JSON**: write your own checks in `~/.sentriflow/rules/*.json` with schema validation and completion; no TypeScript needed.
 - **IP address inventory**: lists every IPv4 and IPv6 address and subnet in the current file, ready to copy.
+- **Assessment reports**. In a trusted local workspace, after **Scan Files or Folders** or **Scan Matching Files…**, choose **Generate Report** in the notification or in **View Coverage**. Save the same results as offline HTML or Excel. Choose internal, executive or anonymised output. For one open file, run **SentriFlow: Generate Assessment Report**.
 - **Folder scans**: right-click a folder or file in the Explorer and choose **SentriFlow: Scan Files or Folders**. Choose **SentriFlow: Scan Matching Files…** on a folder for custom filenames.
 - **Parser warnings**: unbalanced braces, unterminated banners and mixed `set`/brace formats are reported as Information diagnostics (source `sentriflow-parser`).
 
@@ -192,6 +193,7 @@ All commands are in the Command Palette under the **SentriFlow** category. When 
 | Command | What it does |
 |---|---|
 | SentriFlow: Scan Configuration | Scan the active file now, say how many findings it has and open the Problems panel when there are any |
+| SentriFlow: Generate Assessment Report | In a trusted local workspace, scan the active configuration and save HTML or Excel under a new name. |
 | SentriFlow: Scan Selected Text | Scan only the selected text, with the same notification; it uses the vendor chosen for the file |
 | SentriFlow: Compare Configuration with Baseline | Choose a saved baseline export and compare it with the current editor text. The SentriFlow output channel shows introduced, resolved, and unchanged findings, plus findings requiring manual comparison. |
 | SentriFlow: Select Vendor | Choose the vendor for the active file, or return it to auto-detection, then scan the file and say what it found |
@@ -235,7 +237,7 @@ These run from the editor, Explorer and side bar rather than the Command Palette
 
 | Command | Where |
 |---|---|
-| SentriFlow: Scan Files or Folders | Scan explicitly selected files or folders from the Explorer. The notification summarises findings and skipped files. Use **Show Log** for the skipped paths and reasons. The Problems panel opens when there are findings |
+| SentriFlow: Scan Files or Folders | Scan Explorer selections. Choose **View Coverage** to check gaps or **Generate Report** to export the scan. |
 | Suppress This Occurrence, Suppress Rule in This File | Hover and quick fix menu on a finding |
 | SentriFlow: Suppress... | Explorer context menu, on configuration files, folders and workspace folders, one or several: suppress chosen rules, or all rules, for them |
 | Enable, Disable | Inline toggle and context menu in the Rules view |

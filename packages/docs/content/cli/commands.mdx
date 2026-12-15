@@ -41,6 +41,51 @@ These options are available for all commands and modes.
 | `--relative-paths` | Use relative paths in SARIF output | `false` |
 | `--progress` | Show progress during directory scanning | `false` |
 
+### Assessment reports
+
+Add `--report` to a rule scan to save a local assessment. You can create an interactive HTML review, an Excel work register and the usual terminal output in one run.
+
+```bash
+sentriflow -D configs -R --inventory inventory.json --inventory-max-age-hours 48 \
+  --report reviews/operations --report-format html,xlsx \
+  --report-title "Branch network review" > scan.json
+```
+
+| Option | Behaviour |
+|---|---|
+| `--report <directory>` | Write new files here. Existing reports are protected from replacement. |
+| `--report-format <formats>` | `html` by default. Use `xlsx` for Excel or `html,xlsx` for both. |
+| `--report-audience <audience>` | `internal` by default. Also accepts `executive` or `anonymised`. |
+| `--report-title <text>` | Title for internal use. Other audiences use a standard title. |
+
+Save the outputs outside the directory being scanned. Choose a fresh destination. Reporting needs a rule scan and cannot be combined with listing commands, `--ast`, `--compare` or `--changed-only`. Use [device inventory coverage](#device-inventory-coverage) when reviewing a fleet.
+
+Open `assessment.html` in your browser. In a detailed report, select a finding count under **Actions** or **Coverage** to filter the technical findings. Use the browser’s **Print** command (`Ctrl+P` or `Cmd+P`) to print the summary. To save it as a PDF, select a PDF destination and turn off browser headers and footers to avoid printing a local path.
+
+In `assessment.xlsx`, start with **Brief** and assign owners, status, dates and tracking references in **Actions**. In a detailed report, filter **Findings** by action ID. Check **Coverage** for gaps and **Method** for how to interpret the counts. Save a working copy for follow-up. Each new export is a separate snapshot and does not carry forward assignments.
+
+#### Choose what to share
+
+```bash
+sentriflow -v cisco-ios branch.cfg --report reviews/brief --report-audience executive
+```
+
+- **Internal** includes configuration names, messages and technical detail. Keep it within the authorised team.
+- **Executive** exports grouped actions and aggregate coverage. It omits device rows, individual findings and paths. Generate this version before forwarding the HTML. Printing a summary leaves all the details in the original file.
+- **Anonymised** replaces identifying labels with report-local aliases and removes free text from the scan. Review the result before sharing. Line numbers and distinctive combinations of findings can still reveal information.
+
+JavaScript and TypeScript rule packs execute trusted code. Each rule must return its own ID and a supported severity. The audience controls the report files only. Standard output, logs and redirected JSON can contain sensitive material. Existing exit policies apply. Findings may cause exit code 1 even when both reports are written. Report option or write errors exit 2.
+
+#### Read the counts
+
+One failed check after suppression is one observation. Thirteen missing interface descriptions on three switches can produce one action with 13 observations and three affected switches. A switch can appear under several actions. Suppressed results are counted separately.
+
+Severity comes from the scanner. For example, [NET-SVC-002](https://www.sentriflow.com.au/rules/NET-SVC-002/) can flag explicit source routing as an error or request verification of an uncertain default as an informational finding. An anchor points to the location where a missing setting was reported. Report lines start at 1. JSON line indexes start at 0.
+
+Without an inventory, coverage counts files that reached the scanner. Use `--progress` to check discovery warnings. A file skipped during discovery can leave no row. With an inventory, the report separates required and optional devices. Only completed scans of expected captures contribute to the main totals. If you specify a maximum age, only fresh captures qualify. Review missing, unexpected, partial and stale evidence before making changes. An aborted check also leaves the assessment incomplete.
+
+The report describes configuration exports. It cannot establish live reachability or certify compliance. Use the separate `--compare` workflow for comparisons against a baseline.
+
 ### Version and Help
 
 | Option | Description |

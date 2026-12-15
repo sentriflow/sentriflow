@@ -2,6 +2,7 @@ declare const __VERSION__: string;
 
 import * as vscode from 'vscode';
 import { cmdSanitiseConfig, cmdSanitiseFolder } from './commands/sanitise';
+import { clearRetainedScanReports, cmdGenerateAssessmentReport } from './commands/assessmentReport';
 import {
   IncrementalParser,
   SchemaAwareParser,
@@ -562,6 +563,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // Register commands
     context.subscriptions.push(
       vscode.commands.registerCommand('sentriflow.scan', cmdScanFile),
+      vscode.commands.registerCommand('sentriflow.generateAssessmentReport', cmdGenerateAssessmentReport),
       vscode.commands.registerCommand('sentriflow.compareConfiguration', cmdCompareConfiguration),
       vscode.commands.registerCommand('sentriflow.explainVendorDetection', cmdExplainVendorDetection),
       vscode.commands.registerCommand(
@@ -842,6 +844,7 @@ export async function saveDocumentVendorOverrides(): Promise<void> {
 // Deactivation
 // ============================================================================
 export async function deactivate(): Promise<void> {
+  clearRetainedScanReports();
   // Clear all pending timers
   for (const timer of debounceTimers.values()) {
     clearTimeout(timer);

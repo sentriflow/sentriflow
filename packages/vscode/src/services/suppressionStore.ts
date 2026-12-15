@@ -27,7 +27,8 @@ import {
 
 /** File access used by the store (node `fs` by default). */
 export interface SuppressionFs {
-  exists(path: string): boolean;
+  /** Strict checks surface access errors and treat dangling links as present. */
+  exists(path: string, strict?: boolean): boolean;
   /** Size in bytes. */
   size(path: string): number;
   read(path: string): string;
@@ -35,7 +36,7 @@ export interface SuppressionFs {
 }
 
 const nodeSuppressionFs: SuppressionFs = {
-  exists: (p) => existsSync(p),
+  exists: (p, strict) => strict ? lstatSync(p, { throwIfNoEntry: false }) !== undefined : existsSync(p),
   size: (p) => statSync(p).size,
   read: (p) => readFileSync(p, 'utf-8'),
   write: (p, text) => {
@@ -63,6 +64,10 @@ export interface SuppressionFileState {
   /** Set when the file exists but is invalid; no entries are applied then. */
   error?: string;
 }
+
+export type SuppressionScanOptions =
+  | { fresh?: false }
+  | { fresh: true; snapshot?: Map<string, SuppressionFileState> };
 
 export class SuppressionFileStore {
   private readonly cache = new Map<string, SuppressionFileState>();
@@ -95,10 +100,10 @@ export class SuppressionFileStore {
     return state;
   }
 
-  private read(path: string): SuppressionFileState {
+  private read(path: string, fresh = false): SuppressionFileState {
     const empty: SuppressionFileState = { path, exists: false, all: [], active: [], warnings: [] };
-    if (!this.fs.exists(path)) return empty;
     try {
+      if (!this.fs.exists(path, fresh)) return empty;
       const loaded = loadSuppressionFile(this.readText(path), { now: this.now() });
       return {
         path,
@@ -174,13 +179,22 @@ export class SuppressionFileStore {
    * (always) and the suppression file's active entries (when the document
    * lies under the file's directory), exactly as the CLI does for the same
    * file: both paths are compared after symbolic links are resolved, so
-   * entries name and match real paths.
+   * entries name and match real paths. Use a fresh read for evidence exports
+   * that cannot proceed with unreadable or invalid suppression files.
    */
-  scanOptions(doc: { absPath?: string; suppressionFile?: string }): ScanSuppressions {
+  scanOptions(
+    doc: { absPath?: string; suppressionFile?: string },
+    options?: SuppressionScanOptions,
+  ): ScanSuppressions {
     if (!doc.suppressionFile || !doc.absPath) return {};
     const filePath = relativeToSuppressionFile(canonicalPath(doc.suppressionFile), canonicalPath(doc.absPath));
     if (filePath === undefined) return {};
-    return { file: this.load(doc.suppressionFile).active, filePath };
+    if (!options?.fresh) return { file: this.load(doc.suppressionFile).active, filePath };
+
+    const state = options.snapshot?.get(doc.suppressionFile) ?? this.read(doc.suppressionFile, true);
+    options.snapshot?.set(doc.suppressionFile, state);
+    if (state.error !== undefined) throw new SuppressionFileError(state.error);
+    return { file: state.active, filePath };
   }
 }
 

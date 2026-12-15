@@ -10,6 +10,8 @@
 
 SentriFlow is an open-source validation tool for network device configurations. It checks configurations against security best practices and policy rules — either industry standards or your company-specific requirements.
 
+**Assessment reports.** In VS Code, right-click files or folders and choose **SentriFlow: Scan Files or Folders**, then **Generate Report**. In the CLI, add `--report reviews/run-01 --report-format html,xlsx` to a scan. Both produce an offline review and an editable Excel action register. [Choose a report audience](https://docs.sentriflow.com.au/cli/commands/#assessment-reports).
+
 **Example:** Given this Cisco IOS configuration with security gaps:
 
 ```text

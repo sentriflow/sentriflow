@@ -21,7 +21,13 @@ import { readFile } from 'fs/promises';
 import { statSync } from 'fs';
 import { basename } from 'path';
 import { isMainThread, parentPort, workerData } from 'worker_threads';
-import { buildSarif, buildMultiFileSarif, maskedLinesOf } from './src/sarif';
+import { buildSarif, buildMultiFileSarif, maskedLinesOf, type FileResults } from './src/sarif';
+import {
+  AssessmentReportError,
+  readReportArguments,
+  resolveReportRequest,
+  saveAssessmentReport,
+} from './src/assessmentReport';
 import { scanProvenance, withHumanProvenance } from './src/provenance';
 import { formatHuman, formatMultiFileHuman } from './src/human';
 import { compareScans, formatComparison } from './src/compareScans';
@@ -84,8 +90,8 @@ import { SCAN_WORKER_MARKER, isScanWorkerInit, ruleFingerprint } from './src/par
 import type { ScanWorkerInit } from './src/parallel/protocol';
 import { runScanWorker } from './src/parallel/worker';
 import { ChangedFilesError, filterToChanged, getChangedFiles } from './src/changedFiles';
-import { InventoryError, buildInventoryCoverage, formatInventoryCoverage, loadInventory } from './src/scanInventory';
-import type { InventoryDevice, InventoryFreshnessPolicy } from './src/scanInventory';
+import { InventoryError, reconcileScannedInventory, formatInventoryCoverage, loadInventory } from './src/scanInventory';
+import type { InventoryDevice, InventoryFreshnessPolicy, ScannedInventory } from './src/scanInventory';
 import { exitAfterOutput, stdout } from './src/output';
 
 /**
@@ -220,6 +226,7 @@ async function exitIfVendorUndetected(): Promise<void> {
 }
 
 const program = new Command();
+let reportArguments: ReturnType<typeof readReportArguments>;
 
 const cliVersion = resolveVersion(typeof __VERSION__ !== 'undefined' ? __VERSION__ : undefined);
 const coreVersion = resolveVersion(
@@ -245,6 +252,10 @@ program
   .argument('[files...]', 'Path(s) to configuration file(s) (supports multiple files)')
   .option('--ast', 'Output the AST instead of rule results')
   .option('--provenance', 'Include scan versions, selected rules and policy in reports')
+  .option('--report <directory>', 'Save a local assessment report alongside ordinary scan output')
+  .option('--report-format <format>', 'Assessment files to save (html, xlsx, or html,xlsx; default html)')
+  .option('--report-audience <audience>', 'Assessment audience (internal, executive, or anonymised; default internal)')
+  .option('--report-title <title>', 'Custom title for an internal assessment')
   .option(
     '-f, --format <format>',
     `Output format (${OUTPUT_FORMATS.join(', ')})`,
@@ -395,6 +406,11 @@ program
   )
   .action(async (files: string[], options) => {
     try {
+      const assessmentRequest = resolveReportRequest(reportArguments, options);
+      if (assessmentRequest && (options.ast || options.compare !== undefined || options.changedOnly !== undefined ||
+          options.listVendors || options.listRules || options.listCategories || (!options.directory && files.length === 0))) {
+        throw new AssessmentReportError('--report requires a full rule scan of files, a directory, or standard input');
+      }
       if (options.compare !== undefined &&
         (files.length !== 1 || files[0] === '-' || options.compare === '-' || options.directory ||
           options.changedOnly !== undefined || options.ast || options.listVendors || options.listRules ||
@@ -670,6 +686,21 @@ program
         configMode: options.config === false ? 'disabled' : options.config ? 'explicit' : 'discovered',
       }, selected) : undefined;
 
+      const saveReport = async (
+        files: readonly FileResults[],
+        selected: readonly IRule[],
+        root = workingDir,
+        inventory?: ScannedInventory,
+        discoveryWarnings?: number,
+      ): Promise<void> => {
+        if (!assessmentRequest) return;
+        const maxAgeHours = inventoryFreshness && inventoryFreshness.maxAgeMs / 3_600_000;
+        await saveAssessmentReport(assessmentRequest, {
+          files, rules: selected, root, inventory, discoveryWarnings, maxAgeHours,
+          version: cliVersion, beganAt: runStartedAt,
+        });
+      };
+
       if (options.compare !== undefined) {
         const { report, candidateFailures, selectedRules } = await compareScans({
           baseline: options.compare,
@@ -699,6 +730,7 @@ program
           quiet: !!options.quiet,
           ...(options.explainVendor && { explainVendor: true }),
           filterSpecialIps,
+          checkPassedValues: assessmentRequest !== undefined,
           allowedBaseDirs,
           ...(options.format === 'sarif' && {
             maskedLines: options.includePassed ? ('all' as const) : ('failed' as const),
@@ -733,10 +765,11 @@ program
 
       const reportUndetectedScan = async (file: string, reason: string): Promise<never> => {
         const provenance = provenanceFor([]);
+        const outcome: FileResults = { filePath: file, results: [], skipped: { reason } };
         if (!options.ast) {
           if (options.format === 'sarif') {
             await stdout().writeJson(buildMultiFileSarif(
-              [{ filePath: file, results: [], skipped: { reason } }],
+              [outcome],
               [],
               { relativePaths: options.relativePaths, baseDir: workingDir, provenance }
             ));
@@ -755,6 +788,7 @@ program
             });
           }
         }
+        await saveReport([outcome], []);
         return exitAfterOutput(2);
       };
 
@@ -787,6 +821,7 @@ program
             results: [],
           });
         }
+        await saveReport([{ filePath: file, results: [], vendor, ...outcome }], selected);
         return exitAfterOutput(2);
       };
 
@@ -886,7 +921,10 @@ program
           } else {
             console.error(`Searched extensions: ${(mergedOptions.extensions ?? DEFAULT_CONFIG_EXTENSIONS).join(', ')}`);
           }
-          if (inventory === undefined) process.exit(2);
+          if (inventory === undefined) {
+            await saveReport([], rules, canonicalDir, undefined, scanResult.errors.length);
+            process.exit(2);
+          }
         }
 
         // Keep only the files changed relative to the git ref.
@@ -1005,9 +1043,10 @@ program
         // Process each file and collect results
         const totals = await scanFiles(scanResult.files, fileScanContext('directory'));
         const allFileResults = totals.fileResults;
-        const coverage = inventory === undefined
+        const scannedInventory = inventory === undefined
           ? undefined
-          : buildInventoryCoverage(inventory, canonicalDir, allFileResults, scanResult, inventoryFreshness);
+          : reconcileScannedInventory(inventory, canonicalDir, allFileResults, scanResult, inventoryFreshness);
+        const coverage = scannedInventory?.coverage;
         const partial = allFileResults.some((fr) => fr.partial);
         const filesSkipped = allFileResults.filter((fr) => fr.skipped).length;
         const provenance = provenanceFor(rules);
@@ -1081,6 +1120,7 @@ program
 
         // Exit with error code if there are failures
         printSuppressionSummary(suppressor);
+        await saveReport(allFileResults, rules, canonicalDir, scannedInventory, scanResult.errors.length);
         if (noConfigurationFiles || partial || filesSkipped > 0) await exitAfterOutput(2);
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn, gateRuleIds))) {
           await exitAfterOutput(1);
@@ -1249,6 +1289,11 @@ program
         }
 
         printSuppressionSummary(suppressor);
+        if (assessmentRequest) {
+          await saveReport([{
+            filePath: '<stdin>', results: stdinKept, suppressed: stdinSuppressed, vendor, ...partial,
+          }], stdinRules);
+        }
         if (partial) await exitAfterOutput(2);
         if (shouldFail(results, options.failOn, gateRuleIds)) {
           await exitAfterOutput(1);
@@ -1317,6 +1362,7 @@ program
         }
 
         printSuppressionSummary(suppressor);
+        await saveReport(allFileResults, rules);
         if (partial || filesSkipped > 0) await exitAfterOutput(2);
         if (allFileResults.some((fr) => shouldFail(fr.results, options.failOn, gateRuleIds))) {
           await exitAfterOutput(1);
@@ -1489,6 +1535,9 @@ program
 
       // Exit with error code if there are failures
       printSuppressionSummary(suppressor);
+      if (assessmentRequest) {
+        await saveReport([{ filePath, results: kept, suppressed, vendor, ...partial }], singleFileRules);
+      }
       if (partial) await exitAfterOutput(2);
       if (shouldFail(results, options.failOn, gateRuleIds)) {
         await exitAfterOutput(1);
@@ -1497,7 +1546,7 @@ program
       // Structured error handling (L-1 fix)
       if (error instanceof SentriflowError) {
         console.error(`Error: ${error.toUserMessage()}`);
-      } else if (error instanceof InventoryError) {
+      } else if (error instanceof InventoryError || error instanceof AssessmentReportError) {
         console.error(`Error: ${error.message}`);
       } else if (error instanceof InputValidationError) {
         // T013/T014: Handle size limit and format validation errors
@@ -1535,13 +1584,24 @@ if (!isMainThread && parentPort && isScanWorkerInit(workerData)) {
     .then((loaders) => {
       pluginPackLoaders = loaders;
     })
-    .then(() => {
-      program.parse();
+    .then(async () => {
+      reportArguments = readReportArguments(process.argv.slice(2));
+      if (!reportArguments) {
+        program.parse();
+        return;
+      }
+      // Commander has already printed its error before invoking this callback.
+      program.exitOverride((error) => process.exit(error.exitCode === 0 ? 0 : 2));
+      program.hook('preSubcommand', () => {
+        throw new AssessmentReportError('--report requires a rule scan and cannot be used with a subcommand');
+      });
+      await program.parseAsync();
     })
     .catch((error: unknown) => {
       // A requested plugin that is broken must not be skipped: the run would
       // proceed without the pack formats or checks it provides.
-      console.error(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(error instanceof AssessmentReportError ? `Error: ${message}` : message);
       process.exit(2);
     });
 }

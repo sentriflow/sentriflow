@@ -142,6 +142,11 @@
         "icon": "$(selection)"
       },
       {
+        "command": "sentriflow.generateAssessmentReport",
+        "title": "SentriFlow: Generate Assessment Report",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "sentriflow.sanitiseConfig",
         "title": "SentriFlow: Sanitise Configuration Copy…"
       },
@@ -424,6 +429,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "sentriflow.generateAssessmentReport",
+          "when": "isWorkspaceTrusted"
+        },
         {
           "command": "sentriflow.scanMatchingFiles",
           "when": "false"

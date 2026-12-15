@@ -1,0 +1,378 @@
+import type { Action, Assessment, Device, Finding, Level } from './model';
+import { serializeWorkbook } from './xlsx-ooxml';
+import type { Cell, Row, Sheet } from './xlsx-ooxml';
+
+const rowsPerSheet = 20_000;
+const headerRow = 5;
+const firstDataRow = headerRow + 1;
+const categoryNotice = 'Findings limited to the selected rule category.';
+const severity: Record<Level, string> = {
+  error: 'Error',
+  warning: 'Warning',
+  info: 'Info',
+};
+const state: Record<Device['state'], string> = {
+  scanned: 'Scanned',
+  partial: 'Partial',
+  unsupported: 'Unsupported',
+  undetected: 'Undetected',
+  tooLarge: 'Over size limit',
+  noStatements: 'No statements',
+  error: 'Scan failed',
+  missing: 'Missing',
+};
+const scope = {
+  required: 'Required',
+  optional: 'Optional',
+  unexpected: 'Unexpected',
+};
+const freshness = {
+  fresh: 'Fresh',
+  stale: 'Stale',
+  unknown: 'Unknown',
+  future: 'Future',
+};
+
+const normalTab = '17665D';
+const briefTab = '102737';
+
+interface Column {
+  label: string;
+  width: number;
+}
+
+interface TableOptions<T> {
+  name: string;
+  subtitle: string;
+  columns: readonly Column[];
+  items: readonly T[];
+  row: (item: T) => Row['cells'];
+  empty: string;
+  statusColumn?: string;
+}
+
+interface CoverageMetric {
+  label: string;
+  value?: number;
+  meaning: string;
+}
+
+function wholeRow(text: string, width: number, style: Row['style'], height?: number): Row {
+  return { cells: [{ value: text, span: width }], style, height };
+}
+
+function jump(label: string, sheet: string, cell = 'A1'): Cell {
+  return { value: label, destination: { sheet, cell } };
+}
+
+function pageName(base: string, page: number): string {
+  return page === 0 ? base : `${base} ${page + 1}`;
+}
+
+function* introduction(
+  title: string,
+  subtitle: string,
+  width: number,
+  tabs: readonly string[],
+  activeTab: string,
+  previous?: string,
+  next?: string,
+): Iterable<Row> {
+  yield wholeRow(title, width, 'title', 40);
+  yield wholeRow(subtitle, width, 'subtitle');
+  const links: Cell[] = tabs.map((tab) => tab === activeTab ? { value: tab, style: 'section' } : jump(tab, tab));
+  if (previous) links.push(jump('Previous', previous));
+  if (next) links.push(jump('Next', next));
+  yield { cells: links, style: 'navigation', height: 25 };
+  yield { cells: [], height: 8 };
+}
+
+function table<T>(options: TableOptions<T>, tabs: readonly string[]): Sheet[] {
+  const { name, subtitle, columns, items, row, empty, statusColumn } = options;
+  const pages = Math.max(1, Math.ceil(items.length / rowsPerSheet));
+  const sheets: Sheet[] = [];
+  for (let page = 0; page < pages; page++) {
+    const sheetName = pageName(name, page);
+    const start = page * rowsPerSheet;
+    const end = Math.min(start + rowsPerSheet, items.length);
+    const description = pages > 1 ? `${subtitle} Page ${page + 1} of ${pages}.` : subtitle;
+    function* rows(): Iterable<Row> {
+      yield* introduction(sheetName, description, columns.length, tabs, sheetName,
+        page > 0 ? pageName(name, page - 1) : undefined,
+        page + 1 < pages ? pageName(name, page + 1) : undefined);
+      yield { cells: columns.map(({ label }) => label), style: 'header', height: 30 };
+      for (const [index, item] of items.slice(start, end).entries()) {
+        yield { cells: row(item), style: index % 2 === 0 ? 'body' : 'stripe' };
+      }
+      if (end === start) yield wholeRow(empty, columns.length, 'subtitle');
+    }
+    sheets.push({
+      name: sheetName,
+      widths: columns.map(({ width }) => width),
+      rows: rows(),
+      tabColor: normalTab,
+      freezeRows: headerRow,
+      filter: { first: headerRow, last: headerRow + end - start },
+      statusValidation: statusColumn && end > start
+        ? { column: statusColumn, first: firstDataRow, last: headerRow + end - start }
+        : undefined,
+    });
+  }
+  return sheets;
+}
+
+function coverageMetrics(report: Assessment): CoverageMetric[] {
+  const { summary: s, inventory } = report;
+  const unit = inventory ? 'Inventory entries and unexpected sources' : 'Files';
+  return [
+    { label: 'Total inputs', value: s.total, meaning: `${unit} represented in this assessment, including excluded evidence.` },
+    { label: 'Included in totals', value: s.included, meaning: 'Complete scans that met the applicable scope and freshness requirements.' },
+    { label: 'Required', value: inventory ? s.required : undefined, meaning: 'Inventory entries marked required.' },
+    { label: 'Required and included', value: inventory ? s.requiredIncluded : undefined,
+      meaning: 'Required inventory entries that met the inclusion requirements.' },
+    { label: 'Affected', value: s.affected, meaning: 'Included scans with at least one finding.' },
+    { label: 'With errors', value: s.withErrors, meaning: 'Included scans with at least one error finding.' },
+    { label: 'Missing', value: inventory ? s.missing : undefined, meaning: 'Inventory entries with no matched evidence.' },
+    { label: 'Unexpected', value: inventory ? s.unexpected : undefined, meaning: 'Evidence that did not match an inventory entry.' },
+    { label: 'Partial', value: s.partial, meaning: 'Evidence for which the scan completed only in part.' },
+    { label: 'Scan failed', value: s.failed, meaning: 'Evidence for which scanning ended in an error.' },
+    { label: 'Unsupported', value: s.unsupported, meaning: 'Evidence in a platform or format unsupported by the scanner.' },
+    { label: 'Undetected', value: s.undetected, meaning: 'Evidence whose platform the scanner could not detect.' },
+    { label: 'Over size limit', value: s.tooLarge, meaning: 'Files that exceeded the scan size limit.' },
+    { label: 'No statements', value: s.noStatements, meaning: 'Files with no configuration statements to assess.' },
+    { label: 'Stale', value: s.stale, meaning: 'Evidence older than the freshness limit.' },
+    { label: 'Unknown freshness', value: s.unknownFreshness, meaning: 'Evidence whose capture time could not be verified.' },
+    { label: 'Future capture time', value: s.future, meaning: 'Evidence with a capture time later than the assessment time.' },
+    { label: 'Excluded findings', value: s.excludedFindings, meaning: 'Findings from evidence excluded from the main totals.' },
+    { label: 'Suppressions recorded', value: s.suppressed, meaning: 'Suppressed evaluations recorded across included and excluded evidence.' },
+    { label: 'Discovery warnings', value: s.discoveryWarnings, meaning: 'Warnings reported during discovery, counted independently of evidence.' },
+  ];
+}
+
+function actionTitle(action: Action): string {
+  return action.included ? action.title : 'Review excluded evidence';
+}
+
+function nextStep(action: Action): string {
+  return action.included ? action.recommendation : 'Rescan with complete, current evidence before changing configuration.';
+}
+
+function verification(action: Action): string {
+  return action.included ? action.verification : 'Confirm the evidence is included in the next report, then review the finding.';
+}
+
+function trackerCell(value?: string, date = false): Cell {
+  return { value, style: date ? 'date' : 'edit' };
+}
+
+function actionNote(action: Action): string {
+  return action.included ? 'Included' : 'Excluded – rescan';
+}
+
+function brief(
+  report: Assessment,
+  tabs: readonly string[],
+  locations: ReadonlyMap<string, NonNullable<Cell['destination']>>,
+): Sheet {
+  const { summary: s } = report;
+  const unit = report.inventory ? 'inputs' : 'files';
+  const coverage = report.inventory ? 'Inventory snapshot' : 'File snapshot';
+  const widths = [26, 15, 34, 15, 48, 48];
+  const priority = report.actions.filter((action) => action.included).slice(0, 6);
+  const count = (value: number): Cell => ({ value, style: 'count' });
+
+  function* rows(): Iterable<Row> {
+    yield* introduction(report.title, `${coverage} · ${report.generatedAt}`, widths.length, tabs, 'Brief');
+    if (report.categoryFiltered === true) {
+      yield wholeRow(categoryNotice, widths.length, 'attention');
+    }
+    yield wholeRow('Coverage and included findings', widths.length, 'section', 26);
+    yield { cells: ['Total inputs', count(s.total), 'Included in totals', count(s.included), 'Affected', count(s.affected)], style: 'stripe' };
+    yield { cells: ['Errors', count(s.errors), 'Warnings', count(s.warnings), 'Info findings', count(s.info)] };
+    yield { cells: ['With errors', count(s.withErrors), 'Excluded findings', count(s.excludedFindings), 'Suppressions recorded', count(s.suppressed)], style: 'stripe' };
+    if (report.inventory) {
+      yield { cells: ['Required', count(s.required), 'Required and included', count(s.requiredIncluded), 'Missing', count(s.missing)] };
+    }
+    if (s.discoveryWarnings !== undefined && s.discoveryWarnings > 0) {
+      yield { cells: ['Discovery warnings', count(s.discoveryWarnings)] };
+    }
+    yield wholeRow(
+      `${s.included} of ${s.total} ${unit} met the inclusion requirements. Use Coverage to review excluded evidence.`,
+      widths.length, 'subtitle',
+    );
+    yield { cells: [], height: 8 };
+    yield wholeRow('Priority actions from included evidence', widths.length, 'section', 26);
+    yield { cells: ['Action', 'Severity', 'Findings', 'Affected', 'Next step', 'Verify'], style: 'header', height: 28 };
+    for (const [index, action] of priority.entries()) {
+      yield {
+        cells: [
+          { value: action.title, style: 'link', destination: locations.get(action.id) },
+          severity[action.level], action.count, action.affected, nextStep(action), verification(action),
+        ],
+        style: index % 2 === 0 ? 'body' : 'stripe',
+      };
+    }
+    if (priority.length === 0) {
+      yield wholeRow('No findings were grouped into actions from included evidence.', widths.length, 'subtitle');
+    }
+    if (s.excludedFindings > 0) {
+      yield wholeRow('Review excluded evidence and rescan before acting on its findings.', widths.length, 'attention');
+    }
+  }
+  return { name: 'Brief', widths, rows: rows(), tabColor: briefTab, freezeRows: 3 };
+}
+
+function actions(report: Assessment, tabs: readonly string[]): Sheet[] {
+  return table({
+    name: 'Actions',
+    subtitle: 'Track follow-up in the shaded owner, status, due date and ticket or evidence columns. Enter due dates as YYYY-MM-DD.',
+    columns: [
+      { label: 'Action ID', width: 19 }, { label: 'Action', width: 37 }, { label: 'Severity', width: 13 },
+      { label: 'Coverage', width: 22 }, { label: 'Findings', width: 13 }, { label: 'Affected', width: 13 },
+      { label: 'Owner', width: 23 }, { label: 'Status', width: 18 }, { label: 'Due date', width: 15 },
+      { label: 'Ticket or evidence', width: 26 }, { label: 'Next step', width: 56 }, { label: 'Verify', width: 52 },
+      { label: 'Anchor', width: 18 }, { label: 'Rule', width: 27 },
+    ],
+    items: report.actions,
+    row: (action) => [
+      action.id, actionTitle(action), severity[action.level],
+      { value: actionNote(action), style: action.included ? 'section' : 'attention' },
+      action.count, action.affected, trackerCell(), trackerCell('Open'), trackerCell(undefined, true), trackerCell(),
+      nextStep(action), verification(action), action.absent ? 'Omission' : 'Evidence',
+      report.audience !== 'executive' || action.publicRule ? action.ruleId : undefined,
+    ],
+    empty: 'No actions were generated for this assessment.',
+    statusColumn: 'H',
+  }, tabs);
+}
+
+function findings(
+  report: Assessment,
+  tabs: readonly string[],
+  locations: ReadonlyMap<string, NonNullable<Cell['destination']>>,
+): Sheet[] {
+  const internal = report.audience === 'internal';
+  const deviceNames = new Map(report.devices.map((device) => [device.id, device.name]));
+  return table<Finding>({
+    name: 'Findings',
+    subtitle: 'Select an action ID to see the recommended next step and how to verify it.',
+    columns: [
+      { label: 'Finding ID', width: 18 }, { label: 'Action ID', width: 18 }, { label: 'Evidence ID', width: 18 },
+      { label: 'Evidence', width: 34 }, { label: 'Rule', width: 26 }, { label: 'Severity', width: 15 },
+      { label: 'Anchor', width: 17 }, { label: 'Line', width: 12 }, { label: 'Coverage', width: 22 },
+      ...(internal ? [{ label: 'Finding', width: 64 }, { label: 'Remediation detail', width: 58 }] : []),
+    ],
+    items: report.findings,
+    row: (finding) => [
+      finding.id,
+      { value: finding.actionId, style: 'link', destination: locations.get(finding.actionId) },
+      finding.deviceId, deviceNames.get(finding.deviceId), finding.ruleId, severity[finding.level],
+      finding.absent ? 'Omission' : finding.line === undefined ? 'File' : 'Line',
+      finding.absent ? undefined : finding.line,
+      { value: finding.included ? 'Included' : 'Excluded', style: finding.included ? 'section' : 'attention' },
+      ...(internal ? [finding.message, finding.remediation] : []),
+    ],
+    empty: 'No findings were recorded for this assessment.',
+  }, tabs);
+}
+
+function coverage(report: Assessment, tabs: readonly string[]): Sheet[] {
+  const internal = report.audience === 'internal';
+  if (report.audience === 'executive') {
+    const widths = [30, 18, 26, 24, 23];
+    function* rows(): Iterable<Row> {
+      yield* introduction('Coverage', 'Aggregate coverage for this assessment.', widths.length, tabs, 'Coverage');
+      yield { cells: ['Measure', 'Count', { value: 'Meaning', span: 3 }], style: 'header', height: 28 };
+      for (const [index, metric] of coverageMetrics(report).filter(({ value }) => value !== undefined).entries()) {
+        yield {
+          cells: [metric.label, { value: metric.value, style: 'count' }, { value: metric.meaning, span: 3 }],
+          style: index % 2 === 0 ? 'body' : 'stripe',
+        };
+      }
+    }
+    return [{ name: 'Coverage', widths, rows: rows(), tabColor: normalTab, freezeRows: headerRow }];
+  }
+  return table<Device>({
+    name: 'Coverage',
+    subtitle: 'Coverage and finding counts for each evidence source. Brief shows the included totals.',
+    columns: [
+      { label: 'Evidence ID', width: 18 }, { label: 'Evidence', width: 34 }, { label: 'State', width: 18 },
+      { label: 'Scope', width: 17 }, { label: 'Freshness', width: 17 }, { label: 'Coverage', width: 19 },
+      { label: 'Errors', width: 13 }, { label: 'Warnings', width: 14 }, { label: 'Info', width: 12 },
+      { label: 'Suppressions', width: 16 },
+      ...(internal ? [{ label: 'Relative path', width: 47 }, { label: 'Platform', width: 19 }, { label: 'Captured at', width: 31 }] : []),
+    ],
+    items: report.devices,
+    row: (device) => [
+      device.id, device.name, state[device.state], device.scope && scope[device.scope],
+      device.freshness && freshness[device.freshness],
+      { value: device.included ? 'Included' : 'Excluded', style: device.included ? 'section' : 'attention' },
+      device.errors, device.warnings, device.info, device.suppressed,
+      ...(internal ? [device.path, device.vendor, device.capturedAt] : []),
+    ],
+    empty: 'No evidence sources were recorded for this assessment.',
+  }, tabs);
+}
+
+function method(report: Assessment, tabs: readonly string[]): Sheet {
+  const widths = [30, 18, 22, 23, 26, 29];
+  const freshnessPolicy = report.maxAgeHours === undefined
+    ? 'No freshness limit was applied.'
+    : `The freshness limit was ${report.maxAgeHours} hours. Evidence outside the limit, without a known capture time or dated in the future is excluded from the main totals.`;
+  const audience = { internal: 'Internal', executive: 'Executive', anonymised: 'Anonymised' }[report.audience];
+  const metadata: Row['cells'][] = [
+    ['Audience', { value: audience, span: 5 }],
+    ['Generated at', { value: report.generatedAt, span: 5 }],
+    ['Scanner version', { value: report.version, span: 5 }],
+    ['Coverage unit', { value: report.inventory ? 'Inventory entries and unexpected sources' : 'Files', span: 5 }],
+    ['Included evidence', { value: report.inventory
+      ? 'Complete scans of required and optional inventory entries that met the freshness policy.'
+      : 'Complete scans that met the freshness policy.', span: 5 }],
+    ['Freshness', { value: freshnessPolicy, span: 5 }],
+    ['Action grouping', { value: 'Findings are grouped by rule, severity, anchor type and inclusion in the main totals.', span: 5 }],
+    ['Omissions', { value: 'An omission flags an expected setting without a source line to point to.', span: 5 }],
+    ['Follow-up', { value: 'Rescan after changes to verify the action. Rescan excluded evidence before making changes based on its findings.', span: 5 }],
+  ];
+  if (report.ruleCount !== undefined) {
+    metadata.push(['Selected rules', { value: report.ruleCount, span: 5 }]);
+  }
+  if (report.audience === 'internal' && report.ruleHash) {
+    metadata.push(['Rule set fingerprint', { value: report.ruleHash, span: 5 }]);
+  }
+  function* rows(): Iterable<Row> {
+    yield* introduction('Method', 'Scope, counting and follow-up for this assessment.', widths.length, tabs, 'Method');
+    if (report.categoryFiltered === true) {
+      yield wholeRow(categoryNotice, widths.length, 'attention');
+    }
+    yield { cells: ['Method', { value: 'How to read the report', span: 5 }], style: 'header', height: 28 };
+    for (const [index, cells] of metadata.entries()) {
+      yield { cells, style: index % 2 === 0 ? 'body' : 'stripe' };
+    }
+    if (report.audience !== 'executive') {
+      yield { cells: [], height: 8 };
+      yield { cells: ['Coverage measure', 'Count', { value: 'Meaning', span: 4 }], style: 'header', height: 28 };
+      for (const [index, metric] of coverageMetrics(report).filter(({ value }) => value !== undefined).entries()) {
+        yield {
+          cells: [metric.label, { value: metric.value, style: 'count' }, { value: metric.meaning, span: 4 }],
+          style: index % 2 === 0 ? 'body' : 'stripe',
+        };
+      }
+    }
+  }
+  return { name: 'Method', widths, rows: rows(), tabColor: normalTab, freezeRows: 3 };
+}
+
+export function renderXlsx(report: Assessment): Uint8Array {
+  const details = report.audience !== 'executive';
+  const tabs = ['Brief', 'Actions', ...(details ? ['Findings'] : []), 'Coverage', 'Method'];
+  const actionLocations = new Map(report.actions.map((action, index) => [
+    action.id, { sheet: pageName('Actions', Math.floor(index / rowsPerSheet)), cell: `A${firstDataRow + index % rowsPerSheet}` },
+  ]));
+  return serializeWorkbook([
+    brief(report, tabs, actionLocations),
+    ...actions(report, tabs),
+    ...(details ? findings(report, tabs, actionLocations) : []),
+    ...coverage(report, tabs),
+    method(report, tabs),
+  ]);
+}
