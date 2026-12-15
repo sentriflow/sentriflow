@@ -126,7 +126,8 @@ describe('offline assessment HTML', () => {
   test('anonymised reports keep usable aliased detail', () => {
     const html = renderHtml(buildAssessment({ ...reportInput, audience: 'anonymised' }));
     expect(html).toContain('id="findings"');
-    expect(html).toContain('href="#device-1">D1</a>');
+    // Aliases follow a per-report salt, so any device with findings may be the linked one.
+    expect(html).toMatch(/href="#device-\d+">D\d+<\/a>/);
     expect(html).toContain('>R1</a>');
     for (const value of [privateRule, 'edge-1', 'edge-platform', 'internal-capture-stamp', 'internal-rule-hash', 'onerror']) {
       expect(html).not.toContain(value);

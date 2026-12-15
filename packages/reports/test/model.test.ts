@@ -144,10 +144,36 @@ describe('buildAssessment', () => {
                 expect(report.devices[0]).toMatchObject({ id: 'D1', name: 'D1' });
                 expect(report.devices[0]).not.toHaveProperty('capturedAt');
                 expect(report.findings.every(({ message, remediation }) => message === '' && remediation === undefined)).toBe(true);
-                expect(report.findings.find(({ line }) => line === 10)).toMatchObject({ ruleId: 'R2', deviceId: 'D1' });
+                expect(report.findings.find(({ line }) => line === 10)).toMatchObject({
+                    ruleId: expect.stringMatching(/^R[12]$/), deviceId: 'D1',
+                });
             }
         }
         expect(buildAssessment({ ...base, files: [], categoryFiltered: false })).not.toHaveProperty('categoryFiltered');
+    });
+
+    test('orders anonymised aliases by a salted key instead of by real names', () => {
+        // Each file has one private finding on its own line, so the line identifies the file and rule.
+        const names = Array.from({ length: 12 }, (_, index) => `host-${String(index).padStart(2, '0')}`);
+        const files = names.map((name, index) =>
+            file(name, { path: `captures/${name}.cfg`, results: [result(`Z-PRIVATE-${name}`, { loc: { startLine: index } })] }));
+        const aliases = (input: ReportInput, salt?: string) => buildAssessment(input, { salt }).findings
+            .map(({ deviceId, ruleId, line }) => `${deviceId}:${ruleId}:${line}`);
+        const anonymised: ReportInput = { ...base, audience: 'anonymised', files };
+        const alphabetical = names.map((_, index) => `D${index + 1}:R${index + 1}:${index + 1}`).toSorted();
+
+        const first = aliases(anonymised, 'first salt');
+        expect(aliases({ ...anonymised, files: files.toReversed() }, 'first salt')).toEqual(first);
+        expect(buildAssessment(anonymised, { salt: 'first salt' })).toEqual(buildAssessment(anonymised, { salt: 'first salt' }));
+        expect(first.toSorted()).not.toEqual(alphabetical);
+        expect(aliases(anonymised, 'second salt').toSorted()).not.toEqual(first.toSorted());
+        // Without a salt each build draws its own.
+        expect(new Set(Array.from({ length: 5 }, () => aliases(anonymised).toSorted().join())).size).toBeGreaterThan(1);
+        // Internal and executive reports keep their alphabetical order.
+        expect(aliases({ ...anonymised, audience: 'internal' }, 'first salt'))
+            .toEqual(names.map((name, index) => `D${index + 1}:Z-PRIVATE-${name}:${index + 1}`));
+        expect(buildAssessment({ ...anonymised, audience: 'executive' }, { salt: 'first salt' }).actions.map(({ ruleId }) => ruleId))
+            .toEqual(names.map((_, index) => `R${index + 1}`));
     });
 
     test('rejects invalid runtime status and severity without displaying their contents', () => {

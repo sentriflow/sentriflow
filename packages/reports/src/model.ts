@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { isFailedEvaluation } from './evaluation';
 import { publicRuleTitles } from './public-rule-titles';
 
@@ -40,6 +41,14 @@ export interface ReportInput {
     guidance?: (id: string) => { title?: string; remediation?: string } | undefined;
     trustedRuleIds?: ReadonlySet<string>;
     discoveryWarnings?: number;
+}
+
+export interface BuildOptions {
+    /**
+     * Keys the order of anonymised evidence and private rules. Each build draws a new
+     * random salt when omitted, so aliases cannot be mapped back through sorted names.
+     */
+    salt?: string;
 }
 
 export interface Device {
@@ -214,9 +223,24 @@ function lineOf(result: Result): number | undefined {
     return line !== undefined && Number.isSafeInteger(line) && line >= 0 ? line + 1 : undefined;
 }
 
-function sortFindings(a: Result, b: Result): number {
-    return (lineOf(a) ?? 0) - (lineOf(b) ?? 0)
-        || compare(a.ruleId, b.ruleId)
+/** Orders identifying values by name, or for anonymised output by a salted hash. */
+function orderBy(salt: string | undefined): (a: string, b: string) => number {
+    if (salt === undefined) return compare;
+    const keys = new Map<string, string>();
+    const keyOf = (value: string): string => {
+        let key = keys.get(value);
+        if (key === undefined) {
+            key = createHmac('sha256', salt).update(value).digest('hex');
+            keys.set(value, key);
+        }
+        return key;
+    };
+    return (a, b) => compare(keyOf(a), keyOf(b)) || compare(a, b);
+}
+
+function sortFindings(ruleOrder: (a: string, b: string) => number): (a: Result, b: Result) => number {
+    return (a, b) => (lineOf(a) ?? 0) - (lineOf(b) ?? 0)
+        || ruleOrder(a.ruleId, b.ruleId)
         || levelOrder[a.level] - levelOrder[b.level]
         || Number(a.absent === true) - Number(b.absent === true)
         || compare(a.message, b.message)
@@ -267,7 +291,7 @@ function isCount(value: number | undefined): value is number {
 }
 
 /** Project scanner evidence into the chosen audience before handing it to any renderer. */
-export function buildAssessment(input: ReportInput): Assessment {
+export function buildAssessment(input: ReportInput, options: BuildOptions = {}): Assessment {
     const audience = input.audience ?? 'internal';
     if (audience !== 'internal' && audience !== 'anonymised' && audience !== 'executive') {
         throw new Error('Invalid report audience.');
@@ -286,8 +310,11 @@ export function buildAssessment(input: ReportInput): Assessment {
     const devices: Device[] = [];
     const pendingFindings: PendingFinding[] = [];
     const groups = new Map<string, Group>();
+    // Anonymised aliases (D1…, R1…) must not follow the alphabetical order of real names.
+    const order = orderBy(audience === 'anonymised' ? options.salt ?? randomBytes(32).toString('hex') : undefined);
+    const byFinding = sortFindings(order);
     const sortedFiles = input.files.slice().sort((a, b) =>
-        compare(a.name, b.name) || compare(a.path ?? '', b.path ?? ''));
+        order(a.name, b.name) || order(a.path ?? '', b.path ?? ''));
 
     for (const [index, file] of sortedFiles.entries()) {
         if (!states.includes(file.state)
@@ -336,7 +363,7 @@ export function buildAssessment(input: ReportInput): Assessment {
             ...(internal && { path: file.path, vendor: file.vendor, capturedAt: file.capturedAt }),
         };
 
-        for (const result of failures.sort(sortFindings)) {
+        for (const result of failures.sort(byFinding)) {
             const { level, ruleId } = result;
             const absent = result.absent === true;
             device[countByLevel[level]]++;
@@ -370,7 +397,7 @@ export function buildAssessment(input: ReportInput): Assessment {
     const actions = [...groups.values()].sort((a, b) =>
         Number(b.included) - Number(a.included) || levelOrder[a.level] - levelOrder[b.level]
         || b.affected.size - a.affected.size || b.count - a.count
-        || compare(a.ruleId, b.ruleId) || Number(a.absent) - Number(b.absent)
+        || order(a.ruleId, b.ruleId) || Number(a.absent) - Number(b.absent)
     ).map((group, index): Action => {
         const { ruleId, level, absent, included, count, affected } = group;
         const publicRule = input.trustedRuleIds?.has(ruleId) === true && publicRuleTitles.has(ruleId);
