@@ -3710,7 +3710,10 @@ const hasSecretSetting = (node: ConfigNode, key: string): boolean => {
  *
  * Per-server `authentication` (default disable), `key` and `key-id` sit in
  * each `config ntpserver` entry (CLI Reference 6.0-8.0; the 7.4.8 admin guide
- * and the 7.6.0 reference add `key-type`). They serve custom servers only,
+ * and the 7.6.0 reference add `key-type`). `key-id` defaults to 0 (7.6.0 and
+ * 8.0.0 references), and 0 names no key: NTP key IDs run from 1 (ntp.org
+ * authentication support page), and in RFC 5905's code skeleton an
+ * association is authenticated only with a nonzero key ID. They serve custom servers only,
  * and the block-level key settings serve the FortiGate's own NTP server
  * (server-mode). No Fortinet document read offers or describes authentication
  * of the FortiGuard servers, so `type fortiguard` (the default) with
@@ -3766,6 +3769,19 @@ export const NtpServerAuthentication: IRule = {
         findings.push(offenderResult(id, entry, `${label} is not authenticated${note}. Set "authentication enable" with a key and key-id that the server shares.`, 'warning'));
       } else if (!hasSecretSetting(entry, 'key')) {
         findings.push(offenderResult(id, entry, `${label} has authentication enabled but no key is set.`, 'warning'));
+      } else {
+        const keyId = readScalarSetting(entry, 'key-id');
+        if (keyId === undefined || strictInteger(keyId) === 0) {
+          const written = keyId === undefined ? 'key-id is not set (the FortiOS default is 0)' : `key-id is ${keyId}`;
+          findings.push(
+            offenderResult(
+              id,
+              entry,
+              `${label} has authentication enabled and a key, but ${written}. NTP key IDs start at 1, and RFC 5905 authenticates only with a nonzero key ID. Set "key-id" to the ID that the server gives this key.`,
+              'warning'
+            )
+          );
+        }
       }
     }
 
@@ -3773,7 +3789,7 @@ export const NtpServerAuthentication: IRule = {
     if (servers === 0) {
       return fgtResult(id, node, true, 'No custom NTP server is configured (FGT-SYS-002 reports this), so server authentication is not judged.', 'info');
     }
-    return fgtResult(id, node, true, 'Every custom NTP server has authentication enabled with a key (key values are not checked).', 'info');
+    return fgtResult(id, node, true, 'Every custom NTP server has authentication enabled with a key and a nonzero key-id (key values are not checked).', 'info');
   },
 };
 

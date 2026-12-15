@@ -3434,7 +3434,7 @@ end
   test.each([
     ['set authentication enable\n            unset authentication\n            set key ENC placeholder', 'not authenticated'],
     ['set authentication enable\n            set key ENC placeholder\n            unset key', 'no key'],
-    ['set authentication disable\n            set authentication enable\n            set key ENC placeholder', undefined],
+    ['set authentication disable\n            set authentication enable\n            set key ENC placeholder\n            set key-id 1', undefined],
   ])('applies the last direct setting of %s', (lines, message) => {
     const failures = failuresOf(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', `\n            ${lines}`)));
     if (message === undefined) expect(failures).toEqual([]);
@@ -3442,10 +3442,30 @@ end
   });
 
   test('reads values case-insensitively and quoted', () => {
-    const config = ntp('    set type CUSTOM\n', server(1, '192.0.2.123', '\n            set authentication "ENABLE"\n            set key ENC placeholder'));
+    const config = ntp('    set type CUSTOM\n', server(1, '192.0.2.123', '\n            set authentication "ENABLE"\n            set key ENC placeholder\n            set key-id "7"'));
     expect(failuresOf(NtpServerAuthentication, config)).toEqual([]);
     const disabled = ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication DISABLE'));
     expect(failuresOf(NtpServerAuthentication, disabled)).toHaveLength(1);
+  });
+
+  test.each([
+    ['no key-id line', '', 'key-id is not set (the FortiOS default is 0)'],
+    ['key-id 0', '\n            set key-id 0', 'key-id is 0'],
+    ['a quoted key-id "0"', '\n            set key-id "0"', 'key-id is 0'],
+    ['a key-id set and then unset', '\n            set key-id 4\n            unset key-id', 'key-id is not set (the FortiOS default is 0)'],
+  ])('reports authentication with a key but %s (it passed before)', (_case, line, written) => {
+    const lines = `\n            set authentication enable\n            set key ENC placeholder-not-a-key${line}`;
+    const failures = failuresOf(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', lines)));
+    expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+    expect(failures[0]?.message).toContain(`NTP server 192.0.2.123 (entry 1) has authentication enabled and a key, but ${written}.`);
+    expect(failures[0]?.message).toContain('RFC 5905 authenticates only with a nonzero key ID');
+    expect(failures[0]?.message).not.toContain('placeholder-not-a-key');
+  });
+
+  test('a key-id from 1 passes, and the pass names the key-id', () => {
+    const results = runRule(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key ENC placeholder\n            set key-id 4294967295')));
+    expect(results).toMatchObject([{ passed: true }]);
+    expect(results[0]?.message).toContain('a key and a nonzero key-id');
   });
 
   test('skips entries without a server and passes when no custom server is left', () => {
