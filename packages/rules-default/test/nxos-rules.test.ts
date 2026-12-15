@@ -3234,7 +3234,7 @@ describe('routing protocol authentication', () => {
         'Configure "neighbor <ip> maximum-prefix <limit> <threshold> restart <minutes>" to prevent route table exhaustion. On NX-OS, configure "maximum-prefix <limit>" under the neighbor\'s address family or its "template peer-policy".'
       );
       expect(CiscoBgpLogNeighborChanges.metadata.remediation).toBe(
-        'Configure "bgp log-neighbor-changes" under BGP process. On NX-OS, configure "log-neighbor-changes" under "router bgp".'
+        'Configure "bgp log-neighbor-changes" under BGP process, and keep the messages with "logging buffered" or "logging host <address>" at level 5 (notifications) or above. On NX-OS, configure "log-neighbor-changes" under "router bgp".'
       );
     });
     test('CISCO-BGP-003: the neighbours without ttl-security (own or by template) are the two warnings, at their neighbour lines', () => {

@@ -2981,9 +2981,97 @@ const NXOS_LOG_NEIGHBOR_CHANGES = /^(?:no\s+)?log-neighbor-changes\s*$/i;
 /** Children only NX-OS has under "router bgp": a "vrf <name>" or "template peer <name>" section (a neighbor with settings below it counts too). */
 const NXOS_BGP_CHILD = /^(?:vrf\s+\S|template\s+peer\s+\S)/i;
 
+/** IOS syslog severity names and their numbers (ESM command reference, `logging trap`). */
+const IOS_SEVERITY: ReadonlyMap<string, number> = new Map([
+  ['emergencies', 0], ['alerts', 1], ['critical', 2], ['errors', 3],
+  ['warnings', 4], ['notifications', 5], ['informational', 6], ['debugging', 7],
+]);
+
+/** A severity written as a number 0 to 7 or as its name; undefined for anything else (a buffer size). */
+const iosSeverity = (word: string | undefined): number | undefined =>
+  word === undefined ? undefined : /^[0-7]$/.test(word) ? Number(word) : IOS_SEVERITY.get(word);
+
+/** The severity of the BGP neighbour-change message, %BGP-5-ADJCHANGE (notifications). */
+const BGP_ADJCHANGE_SEVERITY = 5;
+
+/**
+ * Where IOS keeps system messages, from the top-level `logging` lines, the
+ * last line of each setting winning. Defaults (ESM command reference):
+ * `logging on` is on; the buffer is off on most platforms and its level is
+ * generally 7; no remote host; the trap level for hosts is 6. The console and
+ * terminal lines are displays and keep nothing, and `logging persistent`
+ * stores only what the buffer admits, so neither is read.
+ */
+interface IosLogDestinations {
+  /** False after `no logging on`: only the console receives messages. */
+  on: boolean;
+  /** The buffer's level, undefined when the buffer is off. */
+  buffered: number | undefined;
+  /** Whether the buffer is off because of `no logging buffered`. */
+  bufferedOff: boolean;
+  /** Remote hosts: `logging host <address>` and the older `logging <IPv4 address>`. */
+  hosts: Set<string>;
+  /** The level sent to the hosts (`logging trap`). */
+  trap: number;
+}
+
+const iosLogDestinationsFact = defineFact('cisco-ios/log-destinations', (doc): IosLogDestinations => {
+  const out: IosLogDestinations = { on: true, buffered: undefined, bufferedOff: false, hosts: new Set(), trap: 6 };
+  for (const node of doc.topLevel()) {
+    const words = wordsOf(node);
+    const off = words[0] === 'no';
+    const [command, setting, ...rest] = off ? words.slice(1) : words;
+    if (command !== 'logging' || setting === undefined) continue;
+    if (setting === 'on') {
+      out.on = !off;
+    } else if (setting === 'buffered') {
+      // "logging buffered xml" and "logging buffered filtered" are other commands
+      if (off) {
+        out.buffered = undefined;
+        out.bufferedOff = true;
+      } else if (rest[0] !== 'xml' && rest[0] !== 'filtered') {
+        const args = rest[0] === 'discriminator' ? rest.slice(2) : rest;
+        out.buffered = args.map(iosSeverity).find((level) => level !== undefined) ?? 7;
+        out.bufferedOff = false;
+      }
+    } else if (setting === 'trap') {
+      out.trap = (off ? undefined : iosSeverity(rest[0])) ?? 6;
+    } else {
+      const host = setting === 'host' ? (rest[0] === 'ipv6' ? rest[1] : rest[0]) : /^\d{1,3}(?:\.\d{1,3}){3}$/.test(setting) ? setting : undefined;
+      if (host === undefined) continue;
+      if (off) out.hosts.delete(host);
+      else out.hosts.add(host);
+    }
+  }
+  return out;
+});
+
+/**
+ * Whether the IOS log destinations keep the neighbour-change message: the
+ * destinations that keep it, or why none does.
+ */
+const iosAdjchangeKept = (d: IosLogDestinations): { kept: true; by: string } | { kept: false; why: string } => {
+  if (!d.on) return { kept: false, why: '"no logging on" sends messages to the console only' };
+  const buffer = d.buffered !== undefined && d.buffered >= BGP_ADJCHANGE_SEVERITY;
+  const hosts = d.hosts.size > 0 && d.trap >= BGP_ADJCHANGE_SEVERITY;
+  if (buffer && hosts) return { kept: true, by: 'the logging buffer and a syslog host keep' };
+  if (buffer) return { kept: true, by: 'the logging buffer keeps' };
+  if (hosts) return { kept: true, by: 'a syslog host keeps' };
+  const why = [
+    d.buffered !== undefined
+      ? `"logging buffered" keeps messages up to level ${d.buffered} only`
+      : d.bufferedOff
+        ? '"no logging buffered" turns the buffer off'
+        : 'there is no "logging buffered" line, and the buffer is off by default on most platforms',
+    d.hosts.size === 0 ? 'no "logging host" is configured' : `"logging trap" sends messages up to level ${d.trap} only`,
+  ];
+  return { kept: false, why: why.join(', and ') };
+};
+
 /**
  * CISCO-BGP-005: BGP must have log-neighbor-changes enabled
- * IOS: "bgp log-neighbor-changes". NX-OS: "log-neighbor-changes" directly under "router bgp".
+ * IOS: "bgp log-neighbor-changes", and a destination that keeps the messages
+ * (iosLogDestinationsFact). NX-OS: "log-neighbor-changes" directly under "router bgp".
  */
 export const CiscoBgpLogNeighborChanges: IRule = {
   id: 'CISCO-BGP-005',
@@ -2995,7 +3083,7 @@ export const CiscoBgpLogNeighborChanges: IRule = {
     obu: 'Network Engineering',
     owner: 'NetOps',
     remediation:
-      'Configure "bgp log-neighbor-changes" under BGP process. On NX-OS, configure "log-neighbor-changes" under "router bgp".',
+      'Configure "bgp log-neighbor-changes" under BGP process, and keep the messages with "logging buffered" or "logging host <address>" at level 5 (notifications) or above. On NX-OS, configure "log-neighbor-changes" under "router bgp".',
   },
   check: (node: ConfigNode, context?: Context): RuleResult => {
     // NX-OS: the last of "log-neighbor-changes" and "no log-neighbor-changes" under the router decides.
@@ -3033,6 +3121,23 @@ export const CiscoBgpLogNeighborChanges: IRule = {
         level: 'info',
         loc: node.loc,
       };
+    }
+    // IOS: the messages must also reach a destination that keeps them. NX-OS
+    // keeps a log file by default, so it is not judged here.
+    const doc = documentOf(context);
+    if (doc && !isNxosConfiguration(context) && doc.vendor?.id !== 'cisco-nxos') {
+      const destination = iosAdjchangeKept(doc.memo(iosLogDestinationsFact));
+      if (!destination.kept) {
+        return {
+          passed: false,
+          message: `BGP neighbor changes are logged ("bgp log-neighbor-changes"), but no destination keeps the messages (%BGP-5-ADJCHANGE, level ${BGP_ADJCHANGE_SEVERITY}): ${destination.why}. Configure "logging buffered" or "logging host <address>" with a level of at least ${BGP_ADJCHANGE_SEVERITY} (notifications).`,
+          ruleId: 'CISCO-BGP-005',
+          nodeId: node.id,
+          level: 'info',
+          loc: node.loc,
+        };
+      }
+      return passResult('CISCO-BGP-005', node, `BGP log-neighbor-changes is enabled, and ${destination.by} the messages.`);
     }
     return passResult('CISCO-BGP-005', node, 'BGP log-neighbor-changes is enabled.');
   },

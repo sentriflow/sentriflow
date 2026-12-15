@@ -125,7 +125,7 @@ export const publicRuleTitles: ReadonlyMap<string, string> = new Map([
     ["CISCO-BGP-002", "BGP sessions must be authenticated"],
     ["CISCO-BGP-003", "eBGP neighbours should have TTL security"],
     ["CISCO-BGP-004", "BGP neighbours should have a maximum-prefix limit"],
-    ["CISCO-BGP-005", "BGP should log neighbour changes"],
+    ["CISCO-BGP-005", "BGP should log neighbour changes where the messages are kept"],
     ["CISCO-CTRL-002", "Interfaces that run OSPF should use message-digest or key-chain authentication"],
     ["CISCO-CTRL-003", "HSRP groups with authentication should use MD5"],
     ["CISCO-DATA-001", "Interfaces described as WAN or external should enable Unicast Reverse Path Forwarding"],

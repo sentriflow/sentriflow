@@ -1730,7 +1730,8 @@ router ospf 1
         fail: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
 `,
-        pass: `router bgp 65000
+        pass: `logging buffered 16384 informational
+router bgp 65000
  bgp log-neighbor-changes
  neighbor 192.0.2.1 remote-as 65001
 `,

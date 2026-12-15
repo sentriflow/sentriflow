@@ -500,8 +500,8 @@
     "behaviour": "e7db3dc55c0bb95798eb5d945580c1e3e69ecce8c47bfeb839fef44a4c51c2ca"
   },
   "CISCO-BGP-005": {
-    "source": "c0e05d0e3b90e964c543470fbd951d99c18732d439fcbde95bd384417e06d46a",
-    "behaviour": "1ef91defef99e26969fc5967f8cf87790962e37f8c23e424002c5c0bdc2a2c41"
+    "source": "d2e001f5d433236e09434f58c2280ed18387464a5ca6fcca6878807dcf6890db",
+    "behaviour": "ae80949cef9a20391daf31a8b005c0f180ba28e1fcc149f049e7c27ae9027cda"
   },
   "CISCO-CTRL-002": {
     "source": "251a26b04ed83fad7e969b2bfd30fcd3ff552f5b5021dc3ec00907258f148e9a",
