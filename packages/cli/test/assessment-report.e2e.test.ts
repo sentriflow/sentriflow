@@ -153,19 +153,31 @@ test('excludes failed evaluations even when suppressed and redacts paths from in
   }
 });
 
-test('rejects a malformed passed value from a custom rule without changing stdout', () => {
-  writeFileSync(join(root, 'malformed-pack.mjs'), `
-    export default {
-      name: 'malformed-report-test', version: '1.0.0', publisher: 'tests', priority: 500,
-      rules: [${customFinding.replace('passed: false', "passed: 'true'")}],
-    };
-  `);
-  const args = ['captures/edge.cfg', '--pack', 'malformed-pack.mjs', '--fail-on', 'never'];
-  const result = run([...args, '--report', 'malformed']);
+writeFileSync(join(root, 'malformed-pack.mjs'), `
+  export default {
+    name: 'malformed-report-test', version: '1.0.0', publisher: 'tests', priority: 500,
+    rules: [${customFinding.replace('passed: false', "passed: 'false'")}],
+  };
+`);
+
+const capturePaths = ['captures/edge.cfg', 'captures/branch.cfg'];
+test.each([
+  ['single file', [capturePaths[0]!]],
+  ['quiet multi-file scan', [...capturePaths, '-q']],
+  ['quiet directory scan', ['-D', 'captures', '-q']],
+  ['human output with workers', [...capturePaths, '--jobs', '2', '-f', 'human']],
+  ['SARIF output with workers', ['-D', 'captures', '--jobs', '2', '-f', 'sarif']],
+] as const)('rejects a malformed passed value in a %s without changing stdout', (mode, scanArgs) => {
+  const args = [...scanArgs, '--pack', 'malformed-pack.mjs', '--fail-on', 'never'];
+  const plain = run(args);
+  expect(plain.code).toBe(0);
+  expect(plain.stderr).not.toContain('parallel scanning is unavailable');
+  const destination = `malformed-${mode.replaceAll(' ', '-')}`;
+  const result = run([...args, '--report', destination]);
   expect(result.code).toBe(2);
-  expect(result.stdout).toBe(run(args).stdout);
+  expect(result.stdout).toBe(plain.stdout);
   expect(result.stderr).toContain('invalid passed value');
-  expect(existsSync(join(root, 'malformed'))).toBe(false);
+  expect(existsSync(join(root, destination))).toBe(false);
 });
 
 test.each(['executive', 'anonymised'] as const)('keeps custom built-in ID overrides private for %s', (audience) => {
@@ -249,3 +261,13 @@ test('respects the argument terminator when a capture uses a report flag as its 
   expect(result.code).toBe(0);
   expect(JSON.parse(result.stdout).results).toBeArray();
 });
+
+test.each([String.raw`\\sf-report.invalid\share`, '//sf-report.invalid/share'])(
+  'rejects the UNC report directory %s before scanning',
+  (destination) => {
+    const result = run(['captures/edge.cfg', '--report', destination]);
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('UNC paths');
+  },
+);

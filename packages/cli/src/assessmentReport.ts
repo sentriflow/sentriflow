@@ -9,6 +9,7 @@ import { renderXlsx } from '../../reports/src/xlsx';
 import { redactPaths } from './errorText';
 import { ruleSelectionIdentity } from './provenance';
 import type { FileResults } from './sarif';
+import { hasInvalidPassedValue } from './scanFile';
 import { inventoryScanState, type ScannedInventory } from './scanInventory';
 
 export class AssessmentReportError extends Error {
@@ -60,6 +61,9 @@ export function resolveReportRequest(
   }
   if (!args) return undefined;
   if (!args.report) throw new AssessmentReportError('Report options require --report <directory>');
+  if (/^[\\/]{2}/.test(args.report)) {
+    throw new AssessmentReportError('--report requires a local directory and rejects UNC paths');
+  }
 
   const formats: ReportFormat[] = [];
   for (const format of (args.reportFormat ?? 'html').split(',')) {
@@ -93,7 +97,7 @@ const builtIns = new Set(allRules);
 
 // The CLI's general diagnostic helper retains single-component paths like /etc.
 // Report text omits these and root-level file URLs too.
-const ROOT_PATH = /(?<![^\s'"\x60(<>\[\]{},;=])(?:file:\/\/|[A-Za-z]:)?[\\/]+[^\s'"\x60()<>\[\]{},;=]*/g;
+const ROOT_PATH = /(?<![^\s'"\x60(<>[\]{},;=])(?:file:\/\/|[A-Za-z]:)?[\\/]+[^\s'"\x60()<>[\]{},;=]*/g;
 
 function reportText(text: string): string {
   return redactPaths(text).replace(ROOT_PATH, '[path]');
@@ -108,17 +112,10 @@ function reportPath(root: string, path: string): string {
   return relativePath.split(sep).join('/');
 }
 
-function validatePassedFlag({ passed }: { passed: boolean }): void {
-  if (typeof passed !== 'boolean') {
-    throw new AssessmentReportError('The scan returned a rule result with an invalid passed value');
-  }
-}
-
 function toInputFile(file: FileResults, source: Pick<InputFile, 'name' | 'path' | 'state'>, rules: RuleSet): InputFile {
   const results: InputFile['results'][number][] = [];
   let evaluationFailed = false;
   for (const result of file.results) {
-    validatePassedFlag(result);
     if (isFailedEvaluation(result)) {
       evaluationFailed = true;
     } else if (!result.passed) {
@@ -132,7 +129,6 @@ function toInputFile(file: FileResults, source: Pick<InputFile, 'name' | 'path' 
   }
   let suppressed = 0;
   for (const { result } of file.suppressed ?? []) {
-    validatePassedFlag(result);
     if (isFailedEvaluation(result)) evaluationFailed = true;
     else suppressed++;
   }
@@ -192,6 +188,9 @@ function uniqueFileNames(files: readonly InputFile[]): InputFile[] {
 }
 
 function assessmentForScan(request: ReportRequest, scan: ReportScan): Assessment {
+  if (scan.files.some((file) => file.invalidPassedValue ?? hasInvalidPassedValue(file.results, file.suppressed))) {
+    throw new AssessmentReportError('The scan returned a rule result with an invalid passed value');
+  }
   const rules = new RuleSet(scan.rules);
   const files = scan.inventory
     ? inventoryFiles(scan.inventory, scan.root, rules)

@@ -730,6 +730,7 @@ program
           quiet: !!options.quiet,
           ...(options.explainVendor && { explainVendor: true }),
           filterSpecialIps,
+          checkPassedValues: assessmentRequest !== undefined,
           allowedBaseDirs,
           ...(options.format === 'sarif' && {
             maskedLines: options.includePassed ? ('all' as const) : ('failed' as const),
