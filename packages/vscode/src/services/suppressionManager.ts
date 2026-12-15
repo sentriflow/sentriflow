@@ -24,6 +24,7 @@ import {
 } from './suppressionHelpers';
 import type { SuppressWrite } from './suppressionHelpers';
 import { SuppressionFileStore, entryDisplayPath } from './suppressionStore';
+import type { SuppressionFileState, SuppressionScanOptions } from './suppressionStore';
 
 // ============================================================================
 // Types
@@ -161,13 +162,20 @@ export class SuppressionManager implements vscode.Disposable {
 
   /**
    * The suppressions a scan of a document applies: inline directives and the
-   * shared suppression file's entries for it (same logic as the CLI).
+   * shared suppression file's entries for it (same logic as the CLI). A fresh
+   * read bypasses the diagnostics cache and throws on an invalid file.
    */
-  scanOptions(uri: vscode.Uri): ScanSuppressions {
+  scanOptions(uri: vscode.Uri, options?: SuppressionScanOptions): ScanSuppressions {
     return this._store.scanOptions({
       absPath: uri.fsPath,
       suppressionFile: this.getSuppressionFileFor(uri),
-    });
+    }, options);
+  }
+
+  /** Read each applicable suppression file once during a bulk scan. */
+  createScanOptionsSnapshot(): (uri: vscode.Uri) => ScanSuppressions {
+    const snapshot = new Map<string, SuppressionFileState>();
+    return (uri) => this.scanOptions(uri, { fresh: true, snapshot });
   }
 
   // -------------------------------------------------------------------------
