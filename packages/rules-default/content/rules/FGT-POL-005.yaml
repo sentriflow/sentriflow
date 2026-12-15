@@ -1,10 +1,12 @@
-title: "FortiGate accept and IPsec policies using the ALL service should be reviewed"
+title: "FortiGate accept and IPsec policies using ALL, ALL_TCP or ALL_UDP should be reviewed"
 checks: |
   SentriFlow checks the direct `edit` entries under headers beginning with `config firewall policy`, including the legacy IPv6 table `config firewall policy6`, and under `config firewall security-policy`, the table used in NGFW policy-based mode. For each entry, the last direct `set` or `unset` line decides `status` and `action`. Entries whose status is `disable` are skipped. An entry is judged when its action is `accept` or `ipsec`, the action of a policy-based IPsec VPN policy. Without an `action` line, the FortiOS default `deny` applies and the entry is not judged.
 
-  The rule reads the `service` list in configuration order: `set` and `select` replace it, `append` adds names, `unselect` removes them and `unset` clears it. A quoted name stays whole, so `"ALL branch"` is a different service. When the resulting list holds `ALL`, ignoring case, the rule reports one warning on the policy's `edit` line, even alongside specific services.
+  The rule reads the `service` list in configuration order: `set` and `select` replace it, `append` adds names, `unselect` removes them and `unset` clears it. A quoted name stays whole, so `"ALL branch"` is a different service. When the resulting list holds `ALL`, `ALL_TCP` or `ALL_UDP`, ignoring case, the rule reports one warning on the policy's `edit` line that names each of them, even alongside specific services.
 
-  The check reads the service list as written even when service negation or Internet Service matching is enabled. The check stops at the names listed on the policy.
+  These three are FortiOS predefined services. `ALL` matches any protocol. A Fortinet support article prints `ALL_TCP` with the TCP port range `1-65535` and lists `ALL_UDP` as the UDP service (protocol 17) without printing its range; the rule takes `ALL_UDP` to cover every UDP port in the same way. Only these exact names count: a custom service such as `ALL_TCP_custom` or `WEB` is not reported, even when its port range is just as wide.
+
+  The check reads the service list as written even when service negation or Internet Service matching is enabled. The check stops at the names listed on the policy, so a service group holding one of these services is not opened.
 why: |
   With ordinary service matching, the default `ALL` service leaves an accept policy open to any service that meets the policy's other conditions. Fortinet recommends choosing specific services or service groups so the policy permits only the traffic it is meant to carry.
 sources:
@@ -18,6 +20,7 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/6.2.12/cli-reference/296620/config-firewall-policy6
   - title: Fortinet technical tip on the default ALL service
     url: https://community.fortinet.com/fortigate-3/technical-tip-traffic-is-hitting-the-implicit-deny-policy-even-though-the-firewall-policies-are-configured-correctly-to-allow-the-traffic-188429
-checked:
-  against: https://docs.fortinet.com/document/fortigate/6.4.0/best-practices/598577/firewall
-  date: 2026-12-15
+  - title: FortiOS 6.0 CLI reference for firewall service custom (predefined services)
+    url: https://docs.fortinet.com/document/fortigate/6.0.0/cli-reference/70896/firewall-service-custom
+  - title: Fortinet troubleshooting tip showing the ALL_TCP and ALL_UDP service objects
+    url: https://community.fortinet.com/fortimanager-27/troubleshooting-tip-invalid-protocol-number-when-retrieving-a-service-object-from-a-fortigate-registered-with-fortimanager-using-json-api-151108

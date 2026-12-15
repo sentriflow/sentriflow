@@ -1218,7 +1218,18 @@ export const PolicyCommentRequired: IRule = {
 const PASSING_POLICY_ACTIONS: ReadonlySet<string> = new Set(['accept', 'ipsec']);
 
 /**
- * FGT-POL-005: Policies using "ALL" service should be reviewed
+ * Predefined FortiOS services that match a whole protocol, keyed by the
+ * lower-case name `readListSetting` returns: ALL (any protocol), ALL_TCP and
+ * ALL_UDP (every TCP or UDP destination port). Only these exact names count.
+ */
+const BROAD_SERVICES: ReadonlyMap<string, string> = new Map([
+  ['all', '"ALL" (any protocol)'],
+  ['all_tcp', '"ALL_TCP" (every TCP port)'],
+  ['all_udp', '"ALL_UDP" (every UDP port)'],
+]);
+
+/**
+ * FGT-POL-005: Policies using the ALL, ALL_TCP or ALL_UDP service should be reviewed
  *
  * Judges `config firewall policy` (and the legacy tables its prefix matches)
  * and `config firewall security-policy`. The last direct `set` or `unset` of
@@ -1235,7 +1246,7 @@ export const NoAnyServicePolicy: IRule = {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    remediation: 'Replace "ALL" service with specific services or service groups for better control.',
+    remediation: 'Replace the "ALL", "ALL_TCP" and "ALL_UDP" services with specific services or service groups for better control.',
   },
   check: (node: ConfigNode): RuleCheckResult => {
     const kind = normaliseId(node).startsWith('config firewall security-policy') ? 'Security policy' : 'Policy';
@@ -1257,9 +1268,11 @@ export const NoAnyServicePolicy: IRule = {
       const action = (readScalarSetting(policy, 'action') ?? 'deny').toLowerCase();
       if (!PASSING_POLICY_ACTIONS.has(action)) continue;
 
-      if (readListSetting(policy, 'service')?.includes('all')) {
+      const broad = (readListSetting(policy, 'service') ?? []).flatMap((service) => BROAD_SERVICES.get(service) ?? []);
+      if (broad.length > 0) {
         const policyId = getEditEntryName(policy);
-        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses "ALL" service. Consider specifying exact services.`, 'warning'));
+        const names = broad.length === 1 ? `${broad.join('')} service` : `${broad.slice(0, -1).join(', ')} and ${broad.slice(-1).join('')} services`;
+        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses the ${names}. Consider specifying exact services.`, 'warning'));
       }
     }
 
@@ -1267,7 +1280,7 @@ export const NoAnyServicePolicy: IRule = {
 
     return {
       passed: true,
-      message: 'No policies use "ALL" service.',
+      message: 'No policies use the "ALL", "ALL_TCP" or "ALL_UDP" service.',
       ruleId: 'FGT-POL-005',
       nodeId: node.id,
       level: 'info',

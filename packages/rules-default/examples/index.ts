@@ -4341,9 +4341,16 @@ end
         set vpntunnel "branch"
         set service "ALL"
     next
+    edit 4
+        set name "dmz-udp"
+        set srcaddr "DMZ"
+        set dstaddr "WAN"
+        set action accept
+        set service "ALL_UDP"
+    next
 end
 `,
-        failCount: 2,
+        failCount: 3,
         pass: `config firewall policy
     edit 1
         set name "web"

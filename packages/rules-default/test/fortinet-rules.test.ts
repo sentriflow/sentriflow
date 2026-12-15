@@ -1127,6 +1127,39 @@ ${entries.map((lines, i) => `    edit ${i + 1}\n${lines.map((l) => `        ${l}
       expect(runRule(NoAnyServicePolicy, policyTable('policy', [lines])))
         .toMatchObject([{ passed: false, level: 'warning', nodeId: 'edit 1', loc: { startLine: 1 } }]);
     });
+
+    test.each([
+      ['set service "ALL_TCP"', '"ALL_TCP" (every TCP port) service'],
+      ['set service "ALL_UDP"', '"ALL_UDP" (every UDP port) service'],
+      ['set service ALL_TCP', '"ALL_TCP" (every TCP port) service'],
+      ['set service "DNS" "ALL_UDP"', '"ALL_UDP" (every UDP port) service'],
+      ['set service "HTTPS"\n        append service "ALL_TCP"', '"ALL_TCP" (every TCP port) service'],
+    ])('warns for the predefined broad service in %s and names it', (service, named) => {
+      const results = runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', service]]));
+      expect(results).toMatchObject([{ passed: false, level: 'warning', nodeId: 'edit 1', loc: { startLine: 1 } }]);
+      expect(results[0]?.message).toContain(`uses the ${named}.`);
+    });
+
+    test('names every broad service in a mixed list, once per policy', () => {
+      const results = runRule(NoAnyServicePolicy, policyTable('policy', [
+        ['set action accept', 'set service "ALL_TCP" "HTTPS" "ALL_UDP" "ALL"'],
+        ['set action accept', 'set service "ALL_UDP" "DNS"'],
+      ]));
+      expect(results.map((r) => r.nodeId)).toEqual(['edit 1', 'edit 2']);
+      expect(results[0]?.message).toContain('uses the "ALL_TCP" (every TCP port), "ALL_UDP" (every UDP port) and "ALL" (any protocol) services.');
+      expect(results[1]?.message).toContain('uses the "ALL_UDP" (every UDP port) service.');
+    });
+
+    test.each([
+      ['a lookalike custom name', ['set service "ALL_TCP_custom"']],
+      ['a custom service named WEB', ['set service "WEB"']],
+      ['a quoted name containing ALL_UDP', ['set service "ALL_UDP branch"']],
+      ['ALL_TCP removed by unselect', ['set service "ALL_TCP" "HTTPS"', 'unselect service "ALL_TCP"']],
+      ['ALL_UDP on a deny policy', ['set service "ALL_UDP"', 'set action deny']],
+    ])('passes an accept policy with %s', (_case, lines) => {
+      expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept', ...lines]])))
+        .toMatchObject([{ passed: true }]);
+    });
   });
 });
 
