@@ -47,6 +47,15 @@ controls:
       - id: NOKIA-HA-001
         note: "Authenticating routing, redundancy and signalling peers with a shared key means the device accepts protocol messages only from peers that hold the key."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: FGT-MGMT-004
+        note: "A password policy sets the minimum strength of administrator passwords. The rule reports a FortiOS policy that is off, the default, or applies only to IPsec pre-shared keys, and one that asks for fewer than 12 characters or does not require a character of each class."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
+  - id: PR.AA-05
+    title: "Access permissions, entitlements, and authorizations are defined in a policy, managed, enforced, and reviewed, and incorporate the principles of least privilege and separation of duties"
+    rules:
+      - id: FGT-ADMIN-001
+        note: "Trusted hosts limit the source addresses an administrator account can log in from. The rule reports accounts whose IPv4 and IPv6 trusted hosts are all unset or admit every address."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
   - id: PR.DS-01
     title: "The confidentiality, integrity, and availability of data-at-rest are protected"
     rules:
@@ -101,6 +110,21 @@ controls:
       - id: NOKIA-SEC-002
         note: "Telnet, plain HTTP and similar services send management sessions, passwords included, unencrypted; turning them off leaves only encrypted management protocols."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: FGT-IF-001
+        note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports interfaces that allow Telnet on their IPv4, IPv6 or secondary addresses; plain HTTP is not read."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
+      - id: FGT-IF-002
+        note: "Plain HTTP sends web management sessions, passwords included, unencrypted. The rule reports interfaces that allow HTTP on their IPv4, IPv6 or secondary addresses. It does not read admin-https-redirect, which by default sends HTTP requests on to HTTPS, and it does not read Telnet."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
+      - id: FGT-SYS-007
+        note: "Static key cipher suites, such as AES128-SHA, give TLS sessions that end on the FortiGate no forward secrecy: whoever later obtains the server key can decrypt recorded sessions. The rule reports ssl-static-key-ciphers unless it is disabled; the FortiOS default is enable."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
+      - id: FGT-SYS-008
+        note: "Diffie-Hellman exchanges below 2048 bits weaken the keys that protect HTTPS and SSH sessions to the FortiGate. The rule reports dh-params below 2048 bits; the FortiOS default, 2048, passes. It does not read SSH key-exchange algorithm lists."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
+      - id: FGT-MGMT-011
+        note: "SNMPv1 and v2c send management data, community string included, unencrypted. The rule reports enabled SNMP communities that answer v1 or v2c queries or send v1 or v2c traps; SNMPv3 users are not read."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
   - id: PR.PS-01
     title: "Configuration management practices are established and applied"
     rules:
@@ -158,6 +182,9 @@ controls:
       - id: MIK-VLAN-001
         note: "Without vlan-filtering a RouterOS bridge forwards frames without regard to its VLAN table, so the VLANs on it are not kept apart."
         checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-04" }
+      - id: FGT-NET-004
+        note: "With intrazone allow, traffic passes between a zone's interfaces without a firewall policy; with deny, the FortiOS default, only the flows a policy permits get through. The rule reports zones set to allow."
+        checked: { against: "https://doi.org/10.6028/NIST.CSWP.29", date: "2026-12-15" }
   - id: PR.IR-03
     title: "Mechanisms are implemented to achieve resilience requirements in normal and adverse situations"
     rules:

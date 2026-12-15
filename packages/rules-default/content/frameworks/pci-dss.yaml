@@ -84,12 +84,24 @@ controls:
       - id: NOKIA-SEC-002
         note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports the IPv4 and IPv6 Telnet servers when turned on; other cleartext services are not read."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: FGT-IF-001
+        note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports interfaces that allow Telnet on their IPv4, IPv6 or secondary addresses; plain HTTP is not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
+      - id: FGT-IF-002
+        note: "Plain HTTP sends web management sessions, passwords included, unencrypted. The rule reports interfaces that allow HTTP on their IPv4, IPv6 or secondary addresses. It does not read admin-https-redirect, which by default sends HTTP requests on to HTTPS, and it does not read Telnet."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
+      - id: FGT-SYS-008
+        note: "Diffie-Hellman groups below 2048 bits are too weak, by current key-size guidance, to protect the keys of HTTPS and SSH administration sessions. The rule reports dh-params below 2048 bits; the FortiOS default, 2048, passes. SSH key-exchange algorithm lists are not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
   - id: "8.2.8"
     title: "Idle sessions require a fresh login"
     rules:
       - id: VOSS-MGMT-003
         note: "An idle timeout ends an unattended management session, so a new login is needed to use it again. The rule reports a CLI idle timeout longer than 600 seconds, and an unset one, whose default is 900 seconds."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+      - id: FGT-SYS-004
+        note: "An idle timeout ends an unattended administrator session, so a new login is needed to use it again. The rule reports a global admintimeout above 15 minutes, and an access profile that overrides it with a value above 15 minutes or 0, which never times out; the FortiOS defaults, five minutes and no override, pass. Idle timeouts for VPN and firewall users are not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
   - id: "8.3.2"
     title: "Passwords and other authenticators are unreadable in transit and storage"
     rules:
@@ -102,6 +114,12 @@ controls:
       - id: FGT-HARD-006
         note: "Unless private-data-encryption is on, FortiOS encrypts stored secrets with a key built into the firmware, so they can be recovered from the configuration file. The rule reports the setting when it is off."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+  - id: "8.3.6"
+    title: "Passwords meet a minimum length and character mix"
+    rules:
+      - id: FGT-MGMT-004
+        note: "A FortiOS password policy makes the device reject short or simple administrator passwords. The rule reports a policy that is off, the FortiOS default, or applies only to IPsec pre-shared keys, and one that asks for fewer than 12 characters or does not require at least one upper-case letter, one lower-case letter, one digit and one special character."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
   - id: "10.2.1.2"
     title: "Administrator actions are recorded in the audit log"
     rules:
