@@ -2328,15 +2328,20 @@ export const SnmpV1V2cDisabled: IRule = {
       if (enabled.length === 0) continue;
       const defaulted = enabled.some((key) => readScalarSetting(community, key) === undefined);
       const list = `${enabled.join(', ')}${defaulted ? '; unset switches default to enable' : ''}`;
+      // What the enabled switches cover: queries (query-*), traps (trap-*) or both.
+      const uses = [
+        enabled.some((key) => key.startsWith('query-')) ? 'queries' : '',
+        enabled.some((key) => key.startsWith('trap-')) ? 'traps' : '',
+      ].filter(Boolean).join(' and ');
       // The community name is the community string, a credential: name the entry, not the string.
       const entry = `SNMP community entry ${getEditEntryName(community)}`;
       if (agent.state === 'disabled') {
         const source = agent.explicit ? 'sysinfo status disable' : 'sysinfo status unset, the FortiOS default is disable';
-        findings.push(offenderResult('FGT-MGMT-011', community, `${entry} has SNMPv1/v2c enabled (${list}), but the SNMP agent is off (${source}). These versions answer once the agent is enabled; use SNMPv3 instead.`, 'info'));
+        findings.push(offenderResult('FGT-MGMT-011', community, `${entry} has SNMPv1/v2c ${uses} enabled (${list}), but the SNMP agent is off (${source}). They take effect once the agent is enabled; use SNMPv3 instead.`, 'info'));
         continue;
       }
       const note = agent.state === 'unknown' ? ' The file has no config system snmp sysinfo, so whether the SNMP agent is on is unknown.' : '';
-      findings.push(offenderResult('FGT-MGMT-011', community, `${entry} accepts SNMPv1/v2c, which send the community string in clear text (${list}). Use SNMPv3 users instead.${note}`, 'warning'));
+      findings.push(offenderResult('FGT-MGMT-011', community, `${entry} uses SNMPv1/v2c for ${uses}, which carry the community string in clear text (${list}). Use SNMPv3 users instead.${note}`, 'warning'));
     }
 
     if (findings.length > 0) return findings;

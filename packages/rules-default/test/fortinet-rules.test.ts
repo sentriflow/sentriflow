@@ -1715,6 +1715,25 @@ end
     test('an empty community block passes', () => {
       expect(runRule(SnmpV1V2cDisabled, `config system snmp community\nend\n`)).toMatchObject([{ passed: true }]);
     });
+
+    test.each([
+      ['traps only', '\n        set query-v1-status disable\n        set query-v2c-status disable', 'for traps,'],
+      ['queries only', '\n        set trap-v1-status disable\n        set trap-v2c-status disable', 'for queries,'],
+      ['queries and traps', '', 'for queries and traps,'],
+    ])('the warning says what the community uses SNMPv1/v2c for: %s', (_case, settings, uses) => {
+      const failures = failuresOf(SnmpV1V2cDisabled, `${sysinfo('set status enable')}${community(settings)}`);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain(`uses SNMPv1/v2c ${uses}`);
+      expect(failures[0]?.message).not.toContain('accepts');
+    });
+
+    test('a traps-only community with the agent off is an info finding about traps', () => {
+      const traps = '\n        set query-v1-status disable\n        set query-v2c-status disable\n        set trap-v1-status disable';
+      const failures = failuresOf(SnmpV1V2cDisabled, `${global}${community(traps)}`);
+      expect(failures).toMatchObject([{ level: 'info' }]);
+      expect(failures[0]?.message).toContain('has SNMPv1/v2c traps enabled (trap-v2c-status; unset switches default to enable)');
+      expect(failures[0]?.message).not.toContain('answer');
+    });
   });
 
   describe('FGT-NET-004: zones block intra-zone traffic', () => {
