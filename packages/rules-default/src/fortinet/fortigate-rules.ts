@@ -2933,30 +2933,58 @@ interface FortiosRelease {
 /** The release in a header: `<model>-7.4.7-FW-build2731-...`, or `<model> v6.2.3,build1066,...` in older files. */
 const HEADER_RELEASE = /(?:-|\sv)(\d{1,2})\.(\d{1,2})\.(\d{1,4})(?:-FW-build|,build)/;
 
+/** The `#config-version=` header of a configuration file and the release read from it. */
+interface ConfigHeader {
+  /** Whether a `#config-version=` line comes before the first `config` line. */
+  present: boolean;
+  release: FortiosRelease | undefined;
+}
+
 /**
  * The FortiOS release in the `#config-version=` line that a FortiGate writes
- * at the top of a configuration file, read from the document's text.
- * Undefined when the engine was given a parsed tree without its text, or when
- * no readable header comes before the first `config` line.
+ * at the top of a configuration file, read from the document's text. The
+ * release is undefined when the engine was given a parsed tree without its
+ * text, when no header comes before the first `config` line, or when the
+ * header holds a release in neither HEADER_RELEASE form (`present` tells the
+ * last case apart).
  */
-const releaseFact = defineFact('fortinet-fortigate/release', (doc): FortiosRelease | undefined => {
+const releaseFact = defineFact('fortinet-fortigate/release', (doc): ConfigHeader => {
   for (const line of doc.lines()) {
     const text = line.trim();
-    if (/^config\s/i.test(text)) return undefined;
+    if (/^config\s/i.test(text)) break;
     if (!/^#config-version=/i.test(text)) continue;
     const match = HEADER_RELEASE.exec(text.slice('#config-version='.length).split(':')[0] ?? '');
-    if (!match?.[1] || !match[2] || !match[3]) return undefined;
-    return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
+    if (!match?.[1] || !match[2] || !match[3]) return { present: true, release: undefined };
+    return { present: true, release: { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) } };
   }
-  return undefined;
+  return { present: false, release: undefined };
 });
 
-const releaseOf = (context: Context | undefined): FortiosRelease | undefined => documentOf(context)?.memo(releaseFact);
+const releaseOf = (context: Context | undefined): FortiosRelease | undefined => documentOf(context)?.memo(releaseFact).release;
+
+/** Why the release is unknown, for messages: no header, or a header whose release could not be read. */
+const unknownReleaseReason = (context: Context | undefined): string =>
+  documentOf(context)?.memo(releaseFact).present
+    ? 'the FortiOS release could not be read from its "#config-version=" header'
+    : 'the configuration does not show its FortiOS release (no "#config-version=" header)';
 
 const releaseName = (release: FortiosRelease): string => `FortiOS ${release.major}.${release.minor}.${release.patch}`;
 
 /** admin-https-ssl-versions values older than TLS 1.2 (sslv3 and tlsv1-0 are gone from the 6.2.16 and later references). */
 const WEAK_ADMIN_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1-0', 'tlsv1-1']);
+
+/**
+ * The default admin-https-ssl-versions list of a release: tlsv1-2 tlsv1-3 in
+ * the 7.0.0-8.0.0 references, tlsv1-1 tlsv1-2 tlsv1-3 in 6.4.16, and
+ * tlsv1-1 tlsv1-2 in 6.0.0. The 6.2 references give none; 6.2 takes the 6.0
+ * list, and either neighbour's list holds the same one weak version. Before
+ * 6.0 the list is not known (docs/vendor-defaults.md).
+ */
+const adminTlsDefault = (release: FortiosRelease): readonly string[] | undefined => {
+  if (release.major >= 7) return ['tlsv1-2', 'tlsv1-3'];
+  if (release.major === 6) return release.minor >= 4 ? ['tlsv1-1', 'tlsv1-2', 'tlsv1-3'] : ['tlsv1-1', 'tlsv1-2'];
+  return undefined;
+};
 
 /**
  * FGT-MGMT-012: HTTPS administrative access should allow only TLS 1.2 and later
@@ -2970,7 +2998,10 @@ const WEAK_ADMIN_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1-0'
  * from the header (releaseFact): tlsv1-2 tlsv1-3 in the 7.0.0-8.0.0
  * references, so an absent list passes on 7.0 and later; it includes tlsv1-1
  * before 7.0 (6.0 and 6.4.16 references), so an absent list is a warning
- * there; with the release unknown it is an info finding.
+ * there; with the release unknown it is an info finding. With a known
+ * default (adminTlsDefault), append and unselect lines before any set edit
+ * that default, as on the device; otherwise append starts an empty list and
+ * unselect leaves the list unset.
  */
 export const AdminHttpsTlsVersions: IRule = {
   id: 'FGT-MGMT-012',
@@ -2993,20 +3024,25 @@ export const AdminHttpsTlsVersions: IRule = {
   },
   check: (node: ConfigNode, context?: Context): RuleCheckResult => {
     if (!isBlock(node, 'config system global')) return [];
-    const versions = readListSetting(node, 'admin-https-ssl-versions');
+    const release = releaseOf(context);
+    const listDefault = release && adminTlsDefault(release);
+    const written = readListSetting(node, 'admin-https-ssl-versions');
+    const versions = listDefault ? readListSetting(node, 'admin-https-ssl-versions', listDefault) : written;
+    // No line, or only edits that leave the default as it is: the list is not set.
+    const atDefault = written === undefined
+      && (versions === undefined || (listDefault !== undefined && versions.length === listDefault.length && versions.every((v) => listDefault.includes(v))));
     const strong = readOrderedSetting(node, 'strong-crypto', 'system global');
     const strongOn = isFeatureEnabled(strong.value);
     const strongNote = strong.explicit ? '' : ' (FortiOS default)';
     const fix = 'Set "admin-https-ssl-versions tlsv1-2 tlsv1-3".';
-    const release = releaseOf(context);
 
-    if (versions === undefined) {
+    if (versions === undefined || atDefault) {
       if (release === undefined) {
         return fgtResult(
           'FGT-MGMT-012',
           node,
           false,
-          `admin-https-ssl-versions is not set and the configuration does not show its FortiOS release (no "#config-version=" header): the default is tlsv1-2 tlsv1-3 on FortiOS 7.0 and later but includes tlsv1-1 before 7.0. ${fix}`,
+          `admin-https-ssl-versions is not set and ${unknownReleaseReason(context)}: the default is tlsv1-2 tlsv1-3 on FortiOS 7.0 and later but includes tlsv1-1 before 7.0. ${fix}`,
           'info'
         );
       }

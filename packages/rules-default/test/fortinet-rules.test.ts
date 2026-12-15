@@ -3144,14 +3144,48 @@ describe('FortiGate hardening rules', () => {
       test.each([
         ['no header', ''],
         ['a header after the first config line', null],
-        ['a header without a release', '#config-version=unknown:opmode=0\n'],
       ])('treats the release as unknown with %s', (_case, head) => {
         const config = head === null
           ? `${global('')}#config-version=FGT60F-7.2.8-FW-build1639-240313:opmode=0:vdom=0:user=admin\n`
           : `${head}${global('')}`;
         const results = scanned(config);
         expect(results).toMatchObject([{ passed: false, level: 'info' }]);
-        expect(results[0]?.message).toContain('does not show its FortiOS release');
+        expect(results[0]?.message).toContain('does not show its FortiOS release (no "#config-version=" header)');
+      });
+
+      test.each([
+        ['a header without a release', '#config-version=unknown:opmode=0\n'],
+        ['a release with two numbers', '#config-version=FG100D-5.06-FW-build1234-180120:opmode=0:vdom=0\n'],
+      ])('says the release could not be read from %s', (_case, head) => {
+        const results = scanned(`${head}${global('')}`);
+        expect(results).toMatchObject([{ passed: false, level: 'info' }]);
+        expect(results[0]?.message).toContain('the FortiOS release could not be read from its "#config-version=" header');
+        expect(results[0]?.message).not.toContain('no "#config-version=" header');
+      });
+
+      test.each([
+        ['unselect tlsv1-1 on 6.4', '6.4.9', '    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
+        ['unselect tlsv1-1 on 6.0', '6.0.4', '    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
+        ['unset, then unselect tlsv1-1 on 6.4', '6.4.9', '    set admin-https-ssl-versions tlsv1-2\n    unset admin-https-ssl-versions\n    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
+        ['unselect tlsv1-3 on 6.4 leaves tlsv1-1', '6.4.9', '    unselect admin-https-ssl-versions tlsv1-3\n', false, 'warning'],
+        ['append tlsv1-1 on 7.2', '7.2.8', '    set strong-crypto disable\n    append admin-https-ssl-versions tlsv1-1\n', false, 'warning'],
+        ['unselect tlsv1-3 on 7.2', '7.2.8', '    unselect admin-https-ssl-versions tlsv1-3\n', true, undefined],
+      ])('list edits apply to the release default: %s', (_case, release, lines, passes, level) => {
+        const results = scanned(`${header(release)}${global(lines)}`);
+        expect(results).toHaveLength(1);
+        expect(results[0]?.passed).toBe(passes);
+        if (level) expect<string | undefined>(results[0]?.level).toBe(level);
+      });
+
+      test('an edit that leaves the default list reads as not set', () => {
+        const results = scanned(`${header('6.4.9')}${global('    unselect admin-https-ssl-versions tlsv1-0\n')}`);
+        expect(results).toMatchObject([{ passed: false, level: 'warning' }]);
+        expect(results[0]?.message).toContain('FortiOS 6.4.9 uses its default list');
+      });
+
+      test('appending tlsv1-2 to an unset list on 7.2 lists both defaults and passes', () => {
+        const results = scanned(`${header('7.2.8')}${global('    append admin-https-ssl-versions tlsv1-2\n')}`);
+        expect(results).toMatchObject([{ passed: true }]);
       });
     });
 
