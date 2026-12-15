@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Create offline HTML assessments and Excel action registers from CLI scans, the active VS Code editor or completed Explorer scans.
+
 ## [0.24.1] - 2026-12-14
 
 ### Fixed

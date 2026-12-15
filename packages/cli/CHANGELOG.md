@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Use `--report` to save HTML or Excel assessments alongside normal scan output. Choose internal, executive or anonymised detail.
+
 ## [0.24.1] - 2026-12-14
 
 ### Fixed

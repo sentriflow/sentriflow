@@ -144,6 +144,8 @@ export interface ScanSettings {
   quiet: boolean;
   explainVendor?: boolean;
   filterSpecialIps: boolean;
+  /** Check result types before quiet mode or worker transfer filters them. */
+  checkPassedValues?: boolean;
   /** SEC-011: allowed base directories (undefined with --allow-external). */
   allowedBaseDirs?: string[];
   /**
@@ -161,6 +163,14 @@ export interface FileScanOutcome {
   undetected: boolean;
   /** Passed results removed from `fileResult.results` (see {@link omitPassedResults}). */
   passedOmitted?: number;
+}
+
+export function hasInvalidPassedValue(
+  results: readonly RuleResult[],
+  suppressed?: FileResults['suppressed'],
+): boolean {
+  return results.some(({ passed }) => typeof passed !== 'boolean') ||
+    (suppressed?.some(({ result }) => typeof result.passed !== 'boolean') ?? false);
 }
 
 /**
@@ -237,6 +247,7 @@ export async function scanOneFile(
     if (skippedScan) {
       return { fileResult: { filePath, results: [], vendor: platform, ...skippedScan }, undetected: false };
     }
+    const invalidPassedValue = settings.checkPassedValues ? hasInvalidPassedValue(kept, suppressed) : undefined;
     let results = kept;
 
     // Filter to failures only if quiet mode
@@ -260,6 +271,7 @@ export async function scanOneFile(
         ipSummary: fileIpSummary,
         ...partialScanInfo(warnings),
         suppressed,
+        ...(invalidPassedValue !== undefined && { invalidPassedValue }),
         // masked where the document is (this thread or a worker), so the text never leaves it
         ...(settings.maskedLines && {
           maskedLines: maskedLinesOf(document, results, suppressed, settings.maskedLines === 'all'),

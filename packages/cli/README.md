@@ -29,6 +29,9 @@ sentriflow -D configs/
 # Scan directory recursively
 sentriflow -D configs/ -R
 
+# Save an offline assessment and an Excel register alongside the usual JSON
+sentriflow -D configs/ -R --report reviews/branch --report-format html,xlsx > scan.json
+
 # Human-readable output for the terminal
 sentriflow -f human router.conf
 
@@ -96,6 +99,10 @@ Under Bun, the last line also names the Bun version, for example `Node.js       
 
 | Option | Description |
 |--------|-------------|
+| `--report <directory>` | Save [assessment reports](https://docs.sentriflow.com.au/cli/commands/#assessment-reports) to a new location |
+| `--report-format <formats>` | `html` (default), `xlsx` or `html,xlsx` |
+| `--report-audience <audience>` | `internal` (default), `executive` or `anonymised`. Only affects report files. |
+| `--report-title <text>` | Custom title for an internal report |
 | `-f, --format <format>` | Output format: `json` (default), `human`, `sarif` |
 | `-q, --quiet` | Only output failures (suppress passed results) |
 | `--include-passed` | Include passed results in SARIF output (omitted by default) |

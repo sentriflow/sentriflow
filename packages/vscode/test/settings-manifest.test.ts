@@ -33,7 +33,7 @@ const pkgText = readFileSync(join(PKG_DIR, 'package.json'), 'utf8');
 const pkg = JSON.parse(pkgText) as {
   activationEvents: string[];
   contributes: {
-    commands: { command: string; title: string; category?: string; icon?: string }[];
+    commands: { command: string; title: string; category?: string; icon?: string; enablement?: string }[];
     configuration: { properties: Record<string, SettingSchema | undefined> };
     menus: Record<string, MenuEntry[] | undefined>;
   };
@@ -63,6 +63,17 @@ describe('scan entry points', () => {
       expect(pkg.contributes.menus.commandPalette?.some((entry) => entry.command === command && entry.when === 'false')).toBe(false);
     }
     expect(pkg.contributes.menus['editor/context']?.find((entry) => entry.command === 'sentriflow.sanitiseConfig')).toBeDefined();
+  });
+
+  test('the assessment report command is offered in trusted workspaces', () => {
+    const command = 'sentriflow.generateAssessmentReport';
+    expect(pkg.contributes.commands.find((entry) => entry.command === command)).toMatchObject({
+      title: 'SentriFlow: Generate Assessment Report',
+      enablement: 'isWorkspaceTrusted',
+    });
+    expect(pkg.contributes.menus.commandPalette?.find((entry) => entry.command === command)?.when).toBe('isWorkspaceTrusted');
+    const source = readFileSync(join(PKG_DIR, 'src', 'extension.ts'), 'utf8');
+    expect(source).toMatch(/registerCommand\(\s*'sentriflow\.generateAssessmentReport',\s*cmdGenerateAssessmentReport\s*\)/);
   });
 
   test('a folder can be scanned by pattern from the Explorer', () => {

@@ -31,6 +31,28 @@ View all issues in the Problems panel (`Ctrl+Shift+M` / `Cmd+Shift+M`). Each dia
 
 Click any issue to jump to its location in the editor.
 
+### Generate an assessment report
+
+#### Review files or folders together
+
+1. In a trusted workspace, select one or more local files or folders in the Explorer. Right-click and choose **SentriFlow: Scan Files or Folders**. For custom filenames, choose **SentriFlow: Scan Matching Files…** on a folder and enter a pattern such as `**/*.backup`.
+2. In the scan notification, choose **Generate Report**. You can also choose **View Coverage** and then **Generate Report**.
+3. Choose **Internal**, **Executive** or **Anonymised**, then **HTML** or **Excel**. Save the report under a new filename.
+
+The export uses the scan that produced the notification. It preserves the vendor choices, suppressions and category filter used during that scan. A category filter limits the findings shown in the report. Clear the filter and repeat the folder scan for all enabled categories. Later edits require another scan. Only the three most recent Explorer scans remain available for export. Repeat an older scan to export it. Selecting a folder together with one of its files scans that file once.
+
+Review coverage before acting. The summary counts completed files. Partial and skipped inputs are outside the main finding totals. Files that did not match the filename filter are outside the scan. A cancelled scan or a scan with no analysed configurations offers no export.
+
+If **Generate Report** is missing, check **View Coverage** for skipped files or problems reading `.sentriflow-suppressions.json`. Fix the issue and repeat the scan. Export requires a trusted local workspace and verified suppressions. To compare the files against a device inventory or enforce a capture age limit, use [CLI assessment reports](/cli/commands#assessment-reports).
+
+#### Review the active file
+
+Open a saved local configuration and run **SentriFlow: Generate Assessment Report** from the Command Palette. The command scans the current editor text with all enabled rules for the selected vendor and applies current suppressions. If the document changes during the prompts or the scan is incomplete, retry after resolving the issue. No CLI installation is required.
+
+#### Choose the recipient and format
+
+**Internal** includes file labels and technical observations. **Executive** keeps only grouped actions and aggregate counts. **Anonymised** retains individual observations under aliases. Review the report before sharing. In a detailed HTML report, select a finding count under **Actions** or **Coverage** to see the matching findings. Use the browser’s **Print** command to save a summary as PDF. Turn off browser headers and footers to avoid including a local path. Use the editable Excel action register for ownership, dates and verification.
+
 ### Scans You Start
 
 Scans that run as you open, edit and save a file never open a panel or show a notification. A scan you start yourself does: **SentriFlow: Scan Configuration** (editor context menu, Command Palette or the status bar item), **SentriFlow: Scan Selected Text**, and **SentriFlow: Scan Files or Folders** in the Explorer.
@@ -107,7 +129,9 @@ Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type "SentriFlow":
 | SentriFlow: Get Started | Open the Get Started walkthrough (also in the Rules view's `...` menu); it opens by itself the first time the extension starts |
 | SentriFlow: Scan Configuration | Scan the current file and show its results |
 | SentriFlow: Scan Selected Text | Scan only the selection |
-| SentriFlow: Scan Files or Folders | Scan files or folders (Explorer context menu) |
+| SentriFlow: Scan Files or Folders | Scan Explorer selections, then generate a report from the results |
+| SentriFlow: Scan Matching Files… | Scan a folder using a filename pattern and optionally generate a report |
+| SentriFlow: Generate Assessment Report | Export a fresh assessment of the active configuration |
 | SentriFlow: Suppress... | Suppress chosen rules, or all rules, for files and folders (Explorer context menu) |
 | SentriFlow: Select Vendor | Choose the vendor for parsing, then scan the file and show its results |
 | SentriFlow: Set as Network Config | Set the file's language to Network Config, then scan it and show its results |

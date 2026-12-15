@@ -90,6 +90,8 @@ export interface FileResults {
   partial?: true;
   filePath: string;
   results: RuleResult[];
+  /** Assessment validation performed before any results were filtered. */
+  invalidPassedValue?: boolean;
   vendor?: { id: string; name: string };
   /** IP/subnet summary extracted from the file */
   ipSummary?: IPSummary;

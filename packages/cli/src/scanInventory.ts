@@ -152,7 +152,7 @@ const STATE_ORDER: Record<InventoryScanState, number> = {
   scanned: 0, partial: 1, undetected: 2, unsupported: 3, error: 4,
 };
 
-function scanState({ skipped, warnings, partial }: FileResults): InventoryScanState {
+export function inventoryScanState({ skipped, warnings, partial }: FileResults): InventoryScanState {
   if (skipped?.code) return 'error';
   if (warnings?.some(({ code }) => code === 'UNSUPPORTED_FORMAT')) return 'unsupported';
   if (skipped) {
@@ -163,6 +163,27 @@ function scanState({ skipped, warnings, partial }: FileResults): InventoryScanSt
   return partial ? 'partial' : 'scanned';
 }
 
+/** Keeps the most severe outcome when several inputs or symlink names reach the same file. */
+export function worstOutcomes(
+  files: readonly FileResults[],
+  keyOf: (file: FileResults) => string = ({ filePath }) => filePath,
+): Map<string, { file: FileResults; state: InventoryScanState }> {
+  const byKey = new Map<string, { file: FileResults; state: InventoryScanState }>();
+  for (const file of files) {
+    const key = keyOf(file);
+    const state = inventoryScanState(file);
+    const prior = byKey.get(key);
+    if (prior === undefined || STATE_ORDER[state] > STATE_ORDER[prior.state]) byKey.set(key, { file, state });
+  }
+  return byKey;
+}
+
+export interface ScannedInventory {
+  coverage: InventoryCoverage;
+  /** Scan outcomes keyed by the same logical paths used in coverage. */
+  filesByPath: ReadonlyMap<string, FileResults>;
+}
+
 /** Reconciles the scan's outcomes and discovery errors for known inventory paths. */
 export function buildInventoryCoverage(
   devices: readonly InventoryDevice[],
@@ -171,34 +192,43 @@ export function buildInventoryCoverage(
   discovery: Pick<DirectoryScanResult, 'aliases' | 'errors'>,
   policy?: InventoryFreshnessPolicy,
 ): InventoryCoverage {
-  const byCanonicalFile = new Map<string, InventoryScanState>();
-  for (const file of files) {
-    const state = scanState(file);
-    const prior = byCanonicalFile.get(file.filePath);
-    // Multiple symlink names may have discovered the same canonical file.
-    if (prior === undefined || STATE_ORDER[state] > STATE_ORDER[prior]) byCanonicalFile.set(file.filePath, state);
-  }
+  return reconcileScannedInventory(devices, root, files, discovery, policy).coverage;
+}
+
+export function reconcileScannedInventory(
+  devices: readonly InventoryDevice[],
+  root: string,
+  files: readonly FileResults[],
+  discovery: Pick<DirectoryScanResult, 'aliases' | 'errors'>,
+  policy?: InventoryFreshnessPolicy,
+): ScannedInventory {
+  // Multiple symlink names may have discovered the same canonical file.
+  const byCanonicalFile = worstOutcomes(files);
 
   const toInventoryPath = (path: string): string => path.split(sep).join('/');
   const fromRoot = (file: string): string => toInventoryPath(relative(root, file));
   const expectedPaths = new Set(devices.map(({ path }) => path));
   const observed = new Map<string, InventoryScanState>();
-  for (const [file, state] of byCanonicalFile) {
-    const path = fromRoot(file);
+  const filesByPath = new Map<string, FileResults>();
+  for (const [canonicalPath, { file, state }] of byCanonicalFile) {
+    const path = fromRoot(canonicalPath);
     const insideRoot = path !== '..' && !path.startsWith('../') && !isAbsolute(path);
-    const aliases = insideRoot ? discovery.aliases.get(file) ?? [] : [];
+    const aliases = insideRoot ? discovery.aliases.get(canonicalPath) ?? [] : [];
     const matches = new Set([path, ...aliases.map(toInventoryPath)].filter((candidate) => expectedPaths.has(candidate)));
     if (matches.size > 1) {
       throw new InventoryError(`Inventory paths resolve to the same capture: ${[...matches].map((match) => JSON.stringify(match)).join(', ')}`);
     }
     // Report one unexpected canonical target when the inventory names none of its discovered paths.
-    observed.set(matches.values().next().value ?? path, state);
+    const logicalPath = matches.values().next().value ?? path;
+    observed.set(logicalPath, state);
+    filesByPath.set(posix.normalize(logicalPath), file);
   }
   for (const error of discovery.errors) {
     const path = fromRoot(error.path);
     if (expectedPaths.has(path) && !observed.has(path)) observed.set(path, 'error');
   }
-  return reconcileInventory(devices, [...observed].map(([path, state]) => ({ path, state })), policy);
+  const coverage = reconcileInventory(devices, [...observed].map(([path, state]) => ({ path, state })), policy);
+  return { coverage, filesByPath };
 }
 
 export function formatInventoryCoverage(coverage: InventoryCoverage): string {

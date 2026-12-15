@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Choose **Generate Report** after **Scan Files or Folders** or **Scan Matching Files…** to export the same scan. Run **SentriFlow: Generate Assessment Report** for the active file. Both workflows support HTML and Excel.
+
 ## [0.17.2]
 
 ### Fixed

@@ -36,6 +36,7 @@ export async function showScanCoverage(
   folderPattern: string | undefined,
   entries: readonly ScanCoverageEntry[],
   retry: (target?: vscode.Uri) => Promise<void>,
+  generateReport?: () => Promise<void>,
 ): Promise<void> {
   const discovery = folderPattern ? `matching ${folderPattern}` : 'with recognized configuration filenames';
   const items: CoverageItem[] = [{
@@ -44,6 +45,13 @@ export async function showScanCoverage(
     run: retry,
   }];
 
+  if (generateReport) {
+    items.push({
+      label: 'Generate Report',
+      detail: 'Export the results of this scan',
+      run: generateReport,
+    });
+  }
   for (const target of scope) {
     items.push({
       label: vscode.workspace.asRelativePath(target),
