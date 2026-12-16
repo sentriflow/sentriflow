@@ -1951,6 +1951,36 @@ const FORTIANALYZER_CLOUD_DESTINATION = 'config log fortianalyzer-cloud setting'
 const FORTICLOUD_DESTINATION = 'config log fortiguard setting';
 /** WebTrends: only `status` and `server`, no encryption setting (CLI reference 6.4.16 to 8.0.0). */
 const WEBTRENDS_DESTINATION = 'config log webtrends setting';
+/**
+ * The VDOM override blocks of FortiAnalyzer Cloud (only `status`) and
+ * FortiCloud (`override`, `status`, and upload, priority and rate settings):
+ * neither has an encryption setting (CLI reference 6.4.16, 7.6.0, 8.0.0).
+ */
+const CLOUD_OVERRIDE_DESTINATION = /^config log (?:fortianalyzer-cloud|fortiguard) override-setting$/;
+
+/**
+ * FGT-LOG-002 for an enabled cloud override block (CLOUD_OVERRIDE_DESTINATION):
+ * an `info` pass when the VDOM does not use it (destinationNotInUse, the
+ * switches FGT-LOG-003 reads), otherwise an `info` that the encryption of the
+ * VDOM's logs could not be confirmed, since the block has no setting for it.
+ */
+const cloudOverrideResult = (node: ConfigNode, block: string, context: Context | undefined): RuleResult => {
+  const id = 'FGT-LOG-002';
+  const index = documentOf(context)?.memo(logDevicesFact);
+  const device = index?.devices.find((d) => d.node === node);
+  const where = device?.vdom === undefined ? '' : ` in VDOM "${device.vdom}"`;
+  const unused = index && device ? destinationNotInUse(index, device.vdom, device) : undefined;
+  if (unused) return fgtResult(id, node, true, `Log destination "${block}"${where} has status enable but ${unused}, so it sends no logs to judge.`, 'info');
+  const inEffect = index && device ? overrideInEffect(index, device.vdom, device.slot) : undefined;
+  const destination = block.includes('fortianalyzer-cloud') ? 'FortiAnalyzer Cloud' : 'FortiCloud';
+  return fgtResult(
+    id,
+    node,
+    false,
+    `Log destination "${block}"${where} is enabled${inEffect ? ` and in use (${inEffect})` : ''}, but the FortiOS CLI reference gives this override block no encryption setting, so the rule could not confirm that the ${destination} logs it sends are encrypted in transit.`,
+    'info'
+  );
+};
 
 /** `ssl-min-proto-version` values below TLS 1.2 (the 6.0.5 to 8.0.0 references offer SSLv3, TLSv1 and TLSv1-1). */
 const WEAK_LOG_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1', 'tlsv1-0', 'tlsv1-1']);
@@ -1994,7 +2024,9 @@ const weakLogTls = (node: ConfigNode, context: Context | undefined): string | un
  * enable in the 6.4.16 to 8.0.0 references) turned off, and a minimum
  * protocol below TLS 1.2 (weakLogTls), fail where the destination encrypts.
  * WebTrends has no encryption setting, so an enabled WebTrends destination
- * fails.
+ * fails. The VDOM override blocks of FortiAnalyzer Cloud and FortiCloud have
+ * no encryption setting either: an enabled one in use gets an `info`
+ * (cloudOverrideResult).
  */
 export const LogTransportEncrypted: IRule = {
   id: 'FGT-LOG-002',
@@ -2024,10 +2056,12 @@ export const LogTransportEncrypted: IRule = {
     const fortiCloud = block === FORTICLOUD_DESTINATION;
     const webTrends = block === WEBTRENDS_DESTINATION;
     const fortiAnalyzer = FORTIANALYZER_DESTINATION.test(block);
-    if (!syslog && !cloud && !fortiCloud && !webTrends && !fortiAnalyzer) return [];
+    const cloudOverride = CLOUD_OVERRIDE_DESTINATION.test(block);
+    if (!syslog && !cloud && !fortiCloud && !webTrends && !fortiAnalyzer && !cloudOverride) return [];
     if (!isFeatureEnabled(readScalarSetting(node, 'status'))) {
       return fgtResult(id, node, true, `Log destination "${block}" is not enabled (status defaults to disable).`, 'info');
     }
+    if (cloudOverride) return cloudOverrideResult(node, block, context);
     if (webTrends) {
       return fgtResult(
         id,

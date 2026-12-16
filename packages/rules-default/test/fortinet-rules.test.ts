@@ -2209,7 +2209,7 @@ end`;
     });
 
     test('other log blocks give no result', () => {
-      for (const block of ['config log syslogd filter', 'config log fortianalyzer-cloud override-setting', 'config log fortianalyzer filter']) {
+      for (const block of ['config log syslogd filter', 'config log fortianalyzer filter']) {
         expect(runRule(LogTransportEncrypted, `${block}\n    set status enable\nend\n`)).toEqual([]);
       }
     });
@@ -2352,9 +2352,52 @@ end`;
         }
       });
 
-      test('their filter and override blocks give no result', () => {
-        for (const block of ['config log fortiguard override-setting', 'config log fortiguard filter', 'config log webtrends filter']) {
+      test('their filter blocks give no result', () => {
+        for (const block of ['config log fortiguard filter', 'config log fortianalyzer-cloud filter', 'config log webtrends filter']) {
           expect(runRule(LogTransportEncrypted, `${block}\n    set status enable\nend\n`)).toEqual([]);
+        }
+      });
+    });
+
+    describe('the VDOM override blocks of FortiAnalyzer Cloud and FortiCloud', () => {
+      const vdom = (body: string) => `config vdom\nedit root\n${body}next\nend\n`;
+      const fazCloud = 'config log fortianalyzer-cloud override-setting\n    set status enable\nend\n';
+      const fortiCloud = (override: string) => `config log fortiguard override-setting\n${override}    set status enable\nend\n`;
+
+      test('an enabled FortiAnalyzer Cloud override block that faz-override puts in use is an info (it had no result before)', () => {
+        const results = runRule(LogTransportEncrypted, vdom(`config log setting\n    set faz-override enable\nend\n${fazCloud}`));
+        expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'config log fortianalyzer-cloud override-setting' }]);
+        expect(results[0]?.message).toContain('in VDOM "root" is enabled and in use (faz-override is enabled in "config log setting")');
+        expect(results[0]?.message).toContain('gives this override block no encryption setting, so the rule could not confirm that the FortiAnalyzer Cloud logs it sends are encrypted in transit');
+      });
+
+      test('an enabled FortiCloud override block with override enable is an info (it had no result before)', () => {
+        const results = runRule(LogTransportEncrypted, vdom(fortiCloud('    set override enable\n')));
+        expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'config log fortiguard override-setting' }]);
+        expect(results[0]?.message).toContain('in use (config log fortiguard override-setting has override enable)');
+        expect(results[0]?.message).toContain('the FortiCloud logs it sends');
+      });
+
+      test('an inherited low enc-algorithm in the global block does not make the override block a warning', () => {
+        const config = `config global\nconfig log fortiguard setting\n    set status enable\n    set enc-algorithm low\nend\nend\n${vdom(fortiCloud('    set override enable\n'))}`;
+        const override = runRule(LogTransportEncrypted, config).filter((r) => r.nodeId === 'config log fortiguard override-setting');
+        expect(override).toMatchObject([{ passed: false, level: 'info' }]);
+      });
+
+      test('an enabled override block the VDOM does not use passes, naming the switch that is off', () => {
+        const unusedFaz = runRule(LogTransportEncrypted, vdom(fazCloud));
+        expect(unusedFaz).toMatchObject([{ passed: true, level: 'info' }]);
+        expect(unusedFaz[0]?.message).toContain('is not used, because faz-override is not enabled in "config log setting" (default disable)');
+        const unusedCloud = runRule(LogTransportEncrypted, vdom(fortiCloud('    set override disable\n')));
+        expect(unusedCloud).toMatchObject([{ passed: true, level: 'info' }]);
+        expect(unusedCloud[0]?.message).toContain('is not used, because its override setting is not enabled');
+      });
+
+      test('an override block that is not enabled passes', () => {
+        for (const block of ['config log fortianalyzer-cloud override-setting', 'config log fortiguard override-setting']) {
+          expect(runRule(LogTransportEncrypted, vdom(`config log setting\n    set faz-override enable\nend\n${block}\n    set override enable\n    set status disable\nend\n`))).toMatchObject([
+            { passed: true, level: 'info' },
+          ]);
         }
       });
     });

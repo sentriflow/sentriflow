@@ -1,6 +1,6 @@
 title: "Remote log destinations should encrypt logs in transit"
 checks: |
-  Judges these blocks wherever they appear, including inside `config vdom`: `config log syslogd setting`, `syslogd2` to `syslogd4`, each of their `override-setting` blocks, `config log fortianalyzer setting`, `fortianalyzer2` and `fortianalyzer3`, their `override-setting` blocks, `config log fortianalyzer-cloud setting`, `config log fortiguard setting` (FortiCloud) and `config log webtrends setting`. Other `config log` blocks give no result, among them the `override-setting` blocks of FortiAnalyzer Cloud and FortiCloud. For every setting read, the last direct `set` with one value or `unset` with no value wins.
+  Judges these blocks wherever they appear, including inside `config vdom`: `config log syslogd setting`, `syslogd2` to `syslogd4`, each of their `override-setting` blocks, `config log fortianalyzer setting`, `fortianalyzer2` and `fortianalyzer3`, their `override-setting` blocks, `config log fortianalyzer-cloud setting`, `config log fortiguard setting` (FortiCloud), the `override-setting` blocks of those two, and `config log webtrends setting`. Other `config log` blocks, such as the filters, give no result. For every setting read, the last direct `set` with one value or `unset` with no value wins.
 
   A destination is judged only when `status` is `enable`, `enabled`, `yes`, `true`, `on` or `1`. Without `status` the FortiOS default `disable` applies. A destination that is not enabled passes.
 
@@ -10,11 +10,13 @@ checks: |
 
   `config log fortianalyzer-cloud setting` and `config log fortiguard setting` have no `reliable` setting in the CLI reference. Each gets a `warning` for `enc-algorithm low` or an off value such as `disable`, or for a minimum protocol below TLS 1.2. FortiAnalyzer Cloud also gets one when `certificate-verification` is off; the FortiCloud reference has no such setting. Otherwise each gets an `info` that the rule could not confirm its logs are encrypted. For FortiCloud the rule does not take the logging guidance's word that the link is encrypted by default, because the same sentence says so of FortiAnalyzer, which the FortiAnalyzer administration guide contradicts.
 
+  A VDOM can log to FortiAnalyzer Cloud and FortiCloud through its own `override-setting` blocks. In the 6.4.16, 7.6.0 and 8.0.0 references the FortiAnalyzer Cloud block holds only `status`, and the FortiCloud block holds `override`, `status` and settings for upload timing, priority and rate, so neither has an encryption setting. An enabled block that its VDOM uses gets an `info` that the rule could not confirm its logs are encrypted. Use is decided as in FGT-LOG-003: by `faz-override` in the VDOM's `config log setting` for FortiAnalyzer Cloud, and by the block's own `override` for FortiCloud, both `disable` by default. An enabled block that is not in use passes, and the message names the switch that is off. The rule does not carry the global block's `enc-algorithm` or `ssl-min-proto-version` over to an override block, because no Fortinet page read says that the VDOM's link uses them.
+
   The minimum protocol is the destination's `ssl-min-proto-version`. `SSLv3`, `TLSv1` and `TLSv1-1`, ignoring case, are below TLS 1.2. The value `default`, which also applies when the line is missing, follows `ssl-min-proto-version` in `config system global`, including one under `config global`. The global default is `TLSv1-2` in the 6.0.0 to 8.0.0 references, so `default` is reported only when the global block sets an older version, and the message says that the value comes from there.
 
   An enabled WebTrends block gets a `warning`: its CLI reference has only `status` and `server`, with no setting that encrypts the logs.
 
-  The rule does not check which certificates are installed or trusted, whether a VDOM override is in effect, or whether the collector accepts TLS. An absent block gives no result.
+  The rule does not check which certificates are installed or trusted, or whether the collector accepts TLS. It judges every enabled syslog and FortiAnalyzer block, whether or not a VDOM override puts that block in use. An absent block gives no result.
 why: |
   Fortinet's FortiOS 8.0 hardening guidance prefers encrypted logging to plain TCP. Its logging guidance treats log records as sensitive and asks for the channel that carries them off the device to be encrypted, and says a path to a third-party collector has to be secured separately, for instance with a VPN.
 
@@ -46,7 +48,8 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/827728607/config-log-webtrends-setting
   - title: "FortiOS 8.0.0 CLI reference for config system global"
     url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/339914554/config-system-global
-checked:
-  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/691328/logging-and-reporting
-  date: 2026-12-16
+  - title: "FortiOS 8.0.0 CLI reference for config log fortianalyzer-cloud override-setting"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/185479485/config-log-fortianalyzer-cloud-override-setting
+  - title: "FortiOS 8.0.0 CLI reference for config log fortiguard override-setting"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/387114700/config-log-fortiguard-override-setting
 topic: remote-syslog
