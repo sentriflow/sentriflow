@@ -3419,10 +3419,10 @@ const WEAK_ADMIN_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1-0'
  * The default admin-https-ssl-versions list of a release: tlsv1-2 tlsv1-3 in
  * the 7.0.0-8.0.0 references, tlsv1-1 tlsv1-2 tlsv1-3 in 6.4.16, and
  * tlsv1-1 tlsv1-2 in 6.0.0. The 6.2 references give none; 6.2 takes the 6.0
- * list, and either neighbour's list holds the same one weak version. Fortinet
- * technical note 98750 gives tlsv1-1 tlsv1-2 for 5.2.2, which added the
- * setting, and 5.x after it takes that list. Before 5.2.2 there is no list
- * (docs/vendor-defaults.md).
+ * list, and either neighbour's list holds the same one weak version. The
+ * 5.2, 5.4.8 and 5.6.10 references give tlsv1-1 tlsv1-2, as Fortinet
+ * technical note 98750 does for 5.2.2, which added the setting. Before 5.2.2
+ * there is no list (docs/vendor-defaults.md).
  */
 const adminTlsDefault = (release: FortiosRelease): readonly string[] | undefined => {
   if (release.major >= 7) return ['tlsv1-2', 'tlsv1-3'];
@@ -3518,6 +3518,16 @@ export const AdminHttpsTlsVersions: IRule = {
           ? `${unknownReleaseReason(context)}: the default${editsOnly ? ' those lines edit' : ''} is tlsv1-2 tlsv1-3 on FortiOS 7.0 and later but includes tlsv1-1 before 7.0`
           : `a Fortinet note says the setting was added in FortiOS 5.2.2, so the list those lines edit on ${releaseName(release)} is not known`;
         return fgtResult('FGT-MGMT-012', node, false, `${subject} and ${basis}. ${fix}`, 'info');
+      }
+      if (listDefault === undefined) {
+        // Before 5.2.2 the setting did not exist (note 98750), so there is no default list to name.
+        return fgtResult(
+          'FGT-MGMT-012',
+          node,
+          false,
+          `admin-https-ssl-versions is not set, and a Fortinet note says the setting was added in FortiOS 5.2.2, so ${releaseName(release)} has no such list and the rule cannot show that HTTPS administration is limited to TLS 1.2 and later. Upgrade to a release that has the setting, then set "admin-https-ssl-versions tlsv1-2 tlsv1-3".`,
+          'warning'
+        );
       }
       if (release.major < 7) {
         return fgtResult(

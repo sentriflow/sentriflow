@@ -3877,6 +3877,19 @@ describe('FortiGate hardening rules', () => {
         });
 
         test.each([
+          ['5.2.1', fiveOne],
+          ['5.0.14', '#config-version=FGT60D-5.0.14-FW-build4440-151111:opmode=0:vdom=0:user=admin\n'],
+        ])('before 5.2.2, an absent list is a warning that names no default list (it claimed one before): FortiOS %s', (release, head) => {
+          for (const strong of ['', '    set strong-crypto disable\n']) {
+            const results = scanned(`${head}${global(strong)}`);
+            expect(results).toMatchObject([{ passed: false, level: 'warning' }]);
+            expect(results[0]?.message).toContain(`a Fortinet note says the setting was added in FortiOS 5.2.2, so FortiOS ${release} has no such list and the rule cannot show that HTTPS administration is limited to TLS 1.2 and later`);
+            expect(results[0]?.message).toContain('Upgrade to a release that has the setting');
+            expect(results[0]?.message).not.toContain('default list');
+          }
+        });
+
+        test.each([
           ['unselect tlsv1-1 (it warned "includes tlsv1-1" before)', '    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
           ['append, then unselect tlsv1-1', '    append admin-https-ssl-versions tlsv1-1\n    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
           ['append tlsv1-2 tlsv1-3', '    append admin-https-ssl-versions tlsv1-2 tlsv1-3\n', false, 'allows tlsv1-1 (admin-https-ssl-versions) on FortiOS 5.6.3'],
