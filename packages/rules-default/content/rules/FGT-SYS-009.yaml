@@ -46,4 +46,7 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.4.3/cli-reference/105110478/config-system-ntp
   - title: "FortiOS 7.4.4 CLI reference for config system ntp"
     url: https://docs.fortinet.com/document/fortigate/7.4.4/cli-reference/105110478/config-system-ntp
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
+  date: 2026-12-16
 topic: ntp-authentication
