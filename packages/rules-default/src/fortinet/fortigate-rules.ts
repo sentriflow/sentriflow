@@ -2091,20 +2091,38 @@ interface LogDevice {
   serverless: boolean;
   /** The `server` value without quotes; undefined when unset or empty. */
   server: string | undefined;
+  /** The destination's word in the block id, such as `memory`, `fortianalyzer2` or `syslogd`. */
+  slot: string;
+  /** An `override-setting` block, which a VDOM uses instead of the global `setting` block while its override is on. */
+  override: boolean;
 }
 
 /** The unspecified address, IPv4 0.0.0.0 or IPv6 :: (or 0:0:0:0:0:0:0:0), which names no host. */
 const UNSPECIFIED_ADDRESS = /^(?:0{1,3}(?:\.0{1,3}){3}|(?=[0:]*::)[0:]+|0{1,4}(?::0{1,4}){7})$/;
 
+/** A block that decides how log devices are used: `config log setting`, or a log filter. */
+interface LogBlock {
+  node: ConfigNode;
+  vdom: string | undefined;
+}
+
 interface LogDeviceIndex {
   devices: LogDevice[];
   /** The VDOM names under `config vdom`; empty in a configuration without VDOMs. */
   vdoms: string[];
+  /** `config log setting` blocks, which hold `faz-override` and `syslog-override`. */
+  settings: LogBlock[];
+  /** Log filters, `config log <destination> filter` and `override-filter`, by normalised id. */
+  filters: Map<string, LogBlock[]>;
 }
+
+const LOG_FILTER_BLOCK = /^config log [a-z0-9-]+ (?:filter|override-filter)$/;
 
 const logDevicesFact = defineFact('fortinet-fortigate/log-devices', (doc): LogDeviceIndex => {
   const devices: LogDevice[] = [];
   const vdoms = new Set<string>();
+  const settings: LogBlock[] = [];
+  const filters = new Map<string, LogBlock[]>();
   const visit = (node: ConfigNode, vdom: string | undefined): void => {
     const id = normaliseId(node);
     if (id === 'config vdom') {
@@ -2120,14 +2138,112 @@ const logDevicesFact = defineFact('fortinet-fortigate/log-devices', (doc): LogDe
       const [, kind, needsServer] = block;
       const server = readScalarSetting(node, 'server')?.replace(/^["']|["']$/g, '').trim() || undefined;
       const serverless = needsServer && (server === undefined || UNSPECIFIED_ADDRESS.test(server));
-      devices.push({ kind, node, vdom, status: readScalarSetting(node, 'status'), serverless, server });
+      const [, slot = '', type = ''] = /^config log (\S+) (\S+)$/.exec(id) ?? [];
+      devices.push({ kind, node, vdom, status: readScalarSetting(node, 'status'), serverless, server, slot, override: type === 'override-setting' });
+      return;
+    }
+    if (id === 'config log setting') {
+      settings.push({ node, vdom });
+      return;
+    }
+    if (LOG_FILTER_BLOCK.test(id)) {
+      filters.set(id, [...(filters.get(id) ?? []), { node, vdom }]);
       return;
     }
     for (const child of node.children) visit(child, vdom);
   };
   for (const root of doc.roots) visit(root, undefined);
-  return { devices, vdoms: [...vdoms] };
+  return { devices, vdoms: [...vdoms], settings, filters };
 });
+
+/** The last direct `set` with one value or `unset` of `key` across blocks read in order, as if they were one block. */
+const readAcrossBlocks = (blocks: readonly LogBlock[], key: string): string | undefined => {
+  const first = blocks[0];
+  return first ? readScalarSetting({ ...first.node, children: blocks.flatMap((block) => block.node.children) }, key) : undefined;
+};
+
+/**
+ * Destinations a VDOM can take from its own `override-setting` blocks instead
+ * of the global `setting` blocks, with the `config log setting` switch that
+ * makes it do so (7.6.0 CLI reference: `faz-override` and `syslog-override`,
+ * default disable; the 7.6.0 cloud logging guide uses `faz-override` for
+ * FortiAnalyzer Cloud too). FortiCloud (`fortiguard`) has no such switch:
+ * its override-setting block carries `override` (default disable).
+ */
+const OVERRIDABLE_DESTINATIONS: ReadonlyArray<readonly [RegExp, string | undefined]> = [
+  [/^fortianalyzer(?:[23]|-cloud)?$/, 'faz-override'],
+  [/^syslogd[234]?$/, 'syslog-override'],
+  [/^fortiguard$/, undefined],
+];
+
+/**
+ * Why a scope uses its own override-setting block for a destination, or
+ * undefined when it uses the global block: the destination's switch in the
+ * scope's `config log setting`, or the `override` setting of the scope's own
+ * override-setting block for it (FortiCloud; FortiAnalyzer and syslog in the
+ * 6.0 references, before the 6.2 switches). Every switch defaults to disable.
+ */
+const overrideInEffect = (index: LogDeviceIndex, scope: string | undefined, slot: string): string | undefined => {
+  const family = OVERRIDABLE_DESTINATIONS.find(([pattern]) => pattern.test(slot))?.[1];
+  if (family && isFeatureEnabled(readAcrossBlocks(index.settings.filter((b) => b.vdom === scope), family))) {
+    return `${family} is enabled in "config log setting"`;
+  }
+  const own = index.devices.filter((d) => d.override && d.slot === slot && d.vdom === scope);
+  if (isFeatureEnabled(readAcrossBlocks(own, 'override'))) return `config log ${slot} override-setting has override enable`;
+  return undefined;
+};
+
+/** Why an enabled remote destination is not in use in a scope; undefined when it is. */
+const destinationNotInUse = (index: LogDeviceIndex, scope: string | undefined, device: LogDevice): string | undefined => {
+  const overridable = OVERRIDABLE_DESTINATIONS.find(([pattern]) => pattern.test(device.slot));
+  if (device.kind !== 'remote' || !overridable) return undefined;
+  const inEffect = overrideInEffect(index, scope, device.slot);
+  if (device.override) {
+    if (inEffect) return undefined;
+    const family = overridable[1];
+    return family
+      ? `is not used, because ${family} is not enabled in "config log setting" (default disable)`
+      : 'is not used, because its override setting is not enabled (default disable)';
+  }
+  return inEffect ? `does not apply, because ${inEffect}, which sends these logs to the override-setting blocks instead` : undefined;
+};
+
+/** Log filter severities by rank, most severe first (7.6.0 CLI references for the log filters). */
+const LOG_SEVERITY_RANK: ReadonlyMap<string, number> = new Map(
+  ['emergency', 'alert', 'critical', 'error', 'warning', 'notification', 'information', 'debug'].map((severity, rank) => [severity, rank])
+);
+const INFORMATION_RANK = 6;
+
+interface DroppingFilter {
+  block: string;
+  severity: string;
+  node: ConfigNode;
+  vdom: string | undefined;
+}
+
+/**
+ * The filter of a destination in a scope when its `severity` keeps only
+ * levels above `information`, which drops information-level events such as
+ * administrator logins and configuration changes (7.6.0 log message
+ * reference, 32001 and 44547); undefined otherwise. The filter is
+ * `config log <slot> filter` (`override-filter` for an override-setting
+ * block) in the scope's VDOM, or else outside `config vdom`; the last direct
+ * `severity` wins, and it defaults to information (7.6.0 references).
+ */
+const droppingFilter = (index: LogDeviceIndex, scope: string | undefined, slot: string, override: boolean): DroppingFilter | undefined => {
+  const block = `config log ${slot} ${override ? 'override-filter' : 'filter'}`;
+  const all = index.filters.get(block) ?? [];
+  const own = all.filter((b) => b.vdom === scope);
+  const blocks = own.length > 0 ? own : all.filter((b) => b.vdom === undefined);
+  const severity = readAcrossBlocks(blocks, 'severity')?.toLowerCase();
+  const rank = severity === undefined ? undefined : LOG_SEVERITY_RANK.get(severity);
+  const last = blocks[blocks.length - 1];
+  if (severity === undefined || rank === undefined || rank >= INFORMATION_RANK || !last) return undefined;
+  return { block, severity, node: last.node, vdom: last.vdom };
+};
+
+const filterReason = (filter: DroppingFilter): string =>
+  `its filter keeps only messages of severity ${filter.severity} and above (${filter.block} severity ${filter.severity}), so it drops information-level events`;
 
 const LOCAL_LOG_DEVICES: ReadonlyArray<readonly [LogDeviceKind, string]> = [
   ['memory', 'config log memory setting'],
@@ -2137,31 +2253,59 @@ const LOCAL_LOG_DEVICES: ReadonlyArray<readonly [LogDeviceKind, string]> = [
 const NO_REMOTE_LOGGING =
   'no remote log destination (FortiAnalyzer, FortiAnalyzer Cloud, syslog, FortiCloud or WebTrends) has status enable (each defaults to disable)';
 
-/** NO_REMOTE_LOGGING, naming the enabled destinations that have no server to send to and why. */
-const noRemoteLogging = (serverless: readonly LogDevice[]): string => {
-  const reasons = new Map<string, string>();
-  for (const device of serverless) {
-    reasons.set(
-      normaliseId(device.node),
-      device.server === undefined ? 'no server (server has no default)' : `server ${device.server}, the unspecified address, which names no host`,
-    );
-  }
+/** NO_REMOTE_LOGGING, naming the enabled destinations that keep nothing and why, grouped by reason. */
+const noRemoteLogging = (notKept: ReadonlyArray<readonly [string, string]>): string => {
+  const reasons = new Map<string, string>(notKept);
   if (reasons.size === 0) return NO_REMOTE_LOGGING;
   const byReason = new Map<string, string[]>();
   for (const [name, reason] of reasons) byReason.set(reason, [...(byReason.get(reason) ?? []), name]);
   const parts = [...byReason].map(([reason, names]) => `${names.join(', ')} ${names.length === 1 ? 'has' : 'have'} status enable but ${reason}`);
-  return `${NO_REMOTE_LOGGING} with a server to send to: ${parts.join('; ')}`;
+  return `${NO_REMOTE_LOGGING} in a form that keeps records: ${parts.join('; ')}`;
+};
+
+/** Why an enabled device keeps no records in a scope: not in use, no server, or a filter above information. */
+const whyNotKept = (index: LogDeviceIndex, scope: string | undefined, device: LogDevice): string | undefined => {
+  const unused = destinationNotInUse(index, scope, device);
+  if (unused) return unused;
+  if (device.serverless) {
+    return device.server === undefined ? 'no server (server has no default)' : `server ${device.server}, the unspecified address, which names no host`;
+  }
+  const filter = droppingFilter(index, scope, device.slot, device.override);
+  return filter && filterReason(filter);
+};
+
+/** How a local log device (memory or disk) stands in a scope when it keeps no records. */
+type LocalState =
+  | { state: 'off' | 'filtered'; label: string; text: string; node: ConfigNode; vdom: string | undefined }
+  | { state: 'absent' | 'unset'; label: string; text: string; node: ConfigNode | undefined; vdom: string | undefined };
+
+const localState = (index: LogDeviceIndex, scope: string | undefined, seen: readonly LogDevice[], kind: LogDeviceKind, block: string): LocalState => {
+  const blocks = seen.filter((d) => d.kind === kind);
+  const at = blocks.find((d) => d.vdom === scope) ?? blocks[0];
+  if (at && blocks.every((d) => isFeatureDisabled(d.status))) {
+    return { state: 'off', label: block, text: `${kind} logging is off (status disable)`, node: at.node, vdom: at.vdom };
+  }
+  const filter = droppingFilter(index, scope, kind, false);
+  if (filter) {
+    const text = `${kind} logging drops information-level events (${filter.block} severity ${filter.severity} keeps only that severity and above)`;
+    return { state: 'filtered', label: block, text, node: at?.node ?? filter.node, vdom: at?.vdom ?? filter.vdom };
+  }
+  if (!at) return { state: 'absent', label: block, text: `${block} is not in the configuration`, node: undefined, vdom: undefined };
+  const unset = blocks.find((d) => !isFeatureDisabled(d.status)) ?? at;
+  return { state: 'unset', label: block, text: `${block} does not set status`, node: unset.node, vdom: unset.vdom };
 };
 
 /**
  * FGT-LOG-003: whether a log device keeps records, judged once per VDOM (once
- * for a configuration without VDOMs). A VDOM sees the blocks outside
- * `config vdom` and its own. Any device with `status enable` keeps records,
- * except a destination that needs a server and has none (serverless);
- * otherwise memory and disk logging must both be explicitly off for a
- * `warning`, and an `info` says the rule could not confirm a device when either
- * is left at its model-dependent default. Returns the findings and the blocks
- * found on.
+ * for a configuration without VDOMs). A VDOM sees the `setting` blocks
+ * outside `config vdom` and its own blocks; its override-setting blocks are
+ * only its own. A device with `status enable` keeps records unless it is a
+ * remote destination not in use (destinationNotInUse), one that needs a
+ * server and has none (serverless), or one whose filter drops
+ * information-level events (droppingFilter). Otherwise memory and disk
+ * logging must each be explicitly off or filtered for a `warning`, and an
+ * `info` says the rule could not confirm a device when either is left at its
+ * model-dependent default. Returns the findings and the blocks found on.
  */
 const judgeLogDevices = (anchor: ConfigNode, index: LogDeviceIndex): { findings: RuleResult[]; on: string[] } => {
   const id = 'FGT-LOG-003';
@@ -2169,33 +2313,35 @@ const judgeLogDevices = (anchor: ConfigNode, index: LogDeviceIndex): { findings:
   const on = new Set<string>();
   const scopes: (string | undefined)[] = index.vdoms.length > 0 ? index.vdoms : [undefined];
   for (const scope of scopes) {
-    const seen = index.devices.filter((d) => d.vdom === undefined || d.vdom === scope);
-    const enabled = seen.filter((d) => isFeatureEnabled(d.status) && !d.serverless);
-    const remoteNote = noRemoteLogging(seen.filter((d) => isFeatureEnabled(d.status) && d.serverless));
-    if (enabled.length > 0) {
-      for (const device of enabled) on.add(normaliseId(device.node));
+    const seen = index.devices.filter((d) => (d.override ? d.vdom === scope : d.vdom === undefined || d.vdom === scope));
+    const enabled = seen.filter((d) => isFeatureEnabled(d.status)).map((d) => [d, whyNotKept(index, scope, d)] as const);
+    const kept = enabled.filter(([, reason]) => reason === undefined);
+    if (kept.length > 0) {
+      for (const [device] of kept) on.add(normaliseId(device.node));
+      continue;
+    }
+    const remoteNotKept = enabled.flatMap(([d, reason]) => (d.kind === 'remote' && reason ? [[normaliseId(d.node), reason] as const] : []));
+    const remoteNote = noRemoteLogging(remoteNotKept);
+    const filtered = remoteNotKept.some(([, reason]) => reason.startsWith('its filter'));
+    const locals = LOCAL_LOG_DEVICES.map(([kind, block]) => localState(index, scope, seen, kind, block));
+    const where = scope === undefined ? '' : ` in VDOM "${scope}"`;
+    const unconfirmed = locals.filter((l) => l.state === 'absent' || l.state === 'unset');
+    if (unconfirmed.length > 0) {
+      const notes = locals.filter((l) => l.state === 'filtered').map((l) => `; ${l.text}`).join('');
+      const message = `Could not confirm that a log device keeps records${where}: ${unconfirmed.map((l) => l.text).join(' and ')}, and the FortiOS CLI reference says the default status of memory and disk logging differs between FortiGate models${notes}, and ${remoteNote}. Set "status enable" on the log device that should keep the records.`;
+      const at = unconfirmed.find((l) => l.node)?.node;
+      findings.push(at ? offenderResult(id, at, message, 'info') : { ...offenderResult(id, anchor, message, 'info'), absent: true });
       continue;
     }
     const subject = scope === undefined ? 'no log device' : `in VDOM "${scope}", no log device`;
-    const unconfirmed: string[] = [];
-    let unsetBlock: ConfigNode | undefined;
-    for (const [kind, block] of LOCAL_LOG_DEVICES) {
-      const blocks = seen.filter((d) => d.kind === kind);
-      const unset = blocks.find((d) => !isFeatureDisabled(d.status));
-      if (blocks.length === 0) unconfirmed.push(`${block} is not in the configuration`);
-      else if (unset) {
-        unconfirmed.push(`${block} does not set status`);
-        unsetBlock ??= unset.node;
-      }
-    }
-    if (unconfirmed.length > 0) {
-      const message = `Could not confirm that a log device keeps records${scope === undefined ? '' : ` in VDOM "${scope}"`}: ${unconfirmed.join(' and ')}, and the FortiOS CLI reference says the default status of memory and disk logging differs between FortiGate models, and ${remoteNote}. Set "status enable" on the log device that should keep the records.`;
-      findings.push(unsetBlock ? offenderResult(id, unsetBlock, message, 'info') : { ...offenderResult(id, anchor, message, 'info'), absent: true });
-      continue;
-    }
-    const off = seen.filter((d) => d.kind !== 'remote' && isFeatureDisabled(d.status));
-    const at = off.find((d) => d.vdom === scope) ?? off[0];
-    const text = `${subject} keeps records: memory and disk logging are off (status disable), and ${remoteNote}; the null device keeps no records. Enable memory or disk logging, or a remote destination such as FortiAnalyzer or syslog.`;
+    const local = locals.every((l) => l.state === 'off')
+      ? 'memory and disk logging are off (status disable)'
+      : locals.map((l) => l.text).join(', ');
+    const advice = filtered || locals.some((l) => l.state === 'filtered')
+      ? 'Enable memory or disk logging, or a remote destination such as FortiAnalyzer or syslog, with a filter severity of information or debug.'
+      : 'Enable memory or disk logging, or a remote destination such as FortiAnalyzer or syslog.';
+    const text = `${subject} keeps records: ${local}, and ${remoteNote}; the null device keeps no records. ${advice}`;
+    const at = locals.find((l) => l.vdom === scope) ?? locals[0];
     findings.push(offenderResult(id, at?.node ?? anchor, `${text.charAt(0).toUpperCase()}${text.slice(1)}`, 'warning'));
   }
   return { findings, on: [...on] };
@@ -2221,7 +2367,7 @@ export const EventLoggingEnabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'Event, system and user authentication event logging should stay enabled, and at least one log device should keep the records.',
-    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults). Set "status enable" on at least one log device: "config log memory setting", "config log disk setting", or a remote destination such as "config log fortianalyzer setting" or "config log syslogd setting".',
+    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults). Set "status enable" on at least one log device: "config log memory setting", "config log disk setting", or a remote destination such as "config log fortianalyzer setting" or "config log syslogd setting". Keep the device\'s filter "severity" at information or debug, and in a VDOM with "faz-override" or "syslog-override" enabled, configure its "override-setting" blocks.',
     security: {
       cwe: ['CWE-778'],
     },

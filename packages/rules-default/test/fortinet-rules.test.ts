@@ -2267,6 +2267,12 @@ config log setting
 end
 `;
 
+      /** The config log setting switch that puts an override-setting block in use; nothing for a global block. */
+      const overrideOn = (block: string) => {
+        if (!block.endsWith('override-setting')) return '';
+        return `config log setting\n    set ${block.includes('fortianalyzer') ? 'faz' : 'syslog'}-override enable\nend\n`;
+      };
+
       test('memory, disk and null device off with no remote destination is one warning at the memory block', () => {
         const failures = failuresOf(EventLoggingEnabled, allOff);
         expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting', loc: { startLine: 4 } }]);
@@ -2283,7 +2289,7 @@ end
       test.each([
         ['config log disk setting', 'config log disk setting\n    set status enable\nend\n'],
         ['config log syslogd setting', 'config log syslogd setting\n    set status enable\n    set server "192.0.2.50"\nend\n'],
-        ['config log syslogd3 override-setting', 'config log syslogd3 override-setting\n    set status enable\n    set server "syslog.example.com"\nend\n'],
+        ['config log syslogd3 override-setting', 'config log setting\n    set syslog-override enable\nend\nconfig log syslogd3 override-setting\n    set status enable\n    set server "syslog.example.com"\nend\n'],
         ['config log fortianalyzer2 setting', 'config log fortianalyzer2 setting\n    set status enable\n    set server "192.0.2.51"\nend\n'],
         ['config log fortianalyzer-cloud setting', 'config log fortianalyzer-cloud setting\n    set status enable\nend\n'],
         ['config log fortiguard setting', 'config log fortiguard setting\n    set status enable\nend\n'],
@@ -2301,7 +2307,7 @@ end
         ['config log fortianalyzer3 override-setting', ''],
         ['config log webtrends setting', ''],
       ])('%s enabled with no server keeps nothing, and the warning names it (it counted before)', (block, server) => {
-        const failures = failuresOf(EventLoggingEnabled, `${allOff}${block}\n    set status enable${server}\nend\n`);
+        const failures = failuresOf(EventLoggingEnabled, `${allOff}${overrideOn(block)}${block}\n    set status enable${server}\nend\n`);
         expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
         expect(failures[0]?.message).toContain(`${block} has status enable but no server (server has no default)`);
       });
@@ -2313,7 +2319,7 @@ end
         ['config log webtrends setting', '::', '::'],
         ['config log fortianalyzer2 override-setting', '0:0:0:0:0:0:0:0', '0:0:0:0:0:0:0:0'],
       ])('%s with server %s (the unspecified address) keeps nothing, and the warning names it (it counted before)', (block, written, server) => {
-        const failures = failuresOf(EventLoggingEnabled, `${allOff}${block}\n    set status enable\n    set server ${written}\nend\n`);
+        const failures = failuresOf(EventLoggingEnabled, `${allOff}${overrideOn(block)}${block}\n    set status enable\n    set server ${written}\nend\n`);
         expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
         expect(failures[0]?.message).toContain(`${block} has status enable but server ${server}, the unspecified address, which names no host`);
       });
@@ -2372,6 +2378,9 @@ end
 ${global}${localOff}end
 config vdom
 edit root
+config log setting
+    set syslog-override enable
+end
 config log syslogd override-setting
     set status enable
     set server "192.0.2.50"
@@ -2392,6 +2401,134 @@ end
       test('a VDOM sees a device turned on in the global section', () => {
         const config = `config global\n${global}${localOff}config log syslogd setting\n    set status enable\n    set server "192.0.2.50"\nend\nend\nconfig vdom\nedit root\nnext\nedit dmz\nnext\nend\n`;
         expect(failuresOf(EventLoggingEnabled, config)).toEqual([]);
+      });
+
+      describe('VDOM override switches (faz-override, syslog-override, override)', () => {
+        const fazGlobal = 'config log fortianalyzer setting\n    set status enable\n    set server "192.0.2.51"\nend\n';
+        const vdoms = (globalBody: string, root: string, dmz = '') =>
+          `config global\n${global}${localOff}${globalBody}end\nconfig vdom\nedit root\n${root}next\nedit dmz\n${dmz}next\nend\n`;
+        const logSetting = (line: string) => `config log setting\n    ${line}\nend\n`;
+
+        test('a VDOM whose faz-override is on does not count the global FortiAnalyzer (it did before)', () => {
+          const dmz = `${logSetting('set faz-override enable')}config log fortianalyzer override-setting\n    set status disable\nend\n`;
+          const failures = failuresOf(EventLoggingEnabled, vdoms(fazGlobal, '', dmz));
+          expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
+          expect(failures[0]?.message).toMatch(/^In VDOM "dmz", no log device keeps records/);
+          expect(failures[0]?.message).toContain('config log fortianalyzer setting has status enable but does not apply, because faz-override is enabled in "config log setting", which sends these logs to the override-setting blocks instead');
+        });
+
+        test('with faz-override on, the VDOM counts its own enabled override block', () => {
+          const dmz = `${logSetting('set faz-override enable')}config log fortianalyzer2 override-setting\n    set status enable\n    set server "198.51.100.7"\nend\n`;
+          const results = runRule(EventLoggingEnabled, vdoms('', '', dmz));
+          expect(results.filter((r) => !r.passed)).toMatchObject([{ message: expect.stringMatching(/^In VDOM "root", no log device/) }]);
+        });
+
+        test('an enabled override block is not used while its switch is off (it counted before)', () => {
+          const root = 'config log syslogd override-setting\n    set status enable\n    set server "192.0.2.50"\nend\n';
+          const failures = failuresOf(EventLoggingEnabled, vdoms('', root));
+          expect(failures[0]?.message).toMatch(/^In VDOM "root", no log device keeps records/);
+          expect(failures[0]?.message).toContain('config log syslogd override-setting has status enable but is not used, because syslog-override is not enabled in "config log setting" (default disable)');
+          // syslog-override disable written out, or set and then unset, is the same
+          for (const line of ['set syslog-override disable', 'set syslog-override enable\n    unset syslog-override']) {
+            expect(failuresOf(EventLoggingEnabled, vdoms('', `${logSetting(line)}${root}`))[0]?.message).toContain('is not used, because syslog-override');
+          }
+        });
+
+        test('each switch covers its own destinations: syslog-override leaves the global FortiAnalyzer in use', () => {
+          const dmz = logSetting('set syslog-override enable');
+          expect(failuresOf(EventLoggingEnabled, vdoms(fazGlobal, '', dmz))).toEqual([]);
+        });
+
+        test('faz-override also takes FortiAnalyzer Cloud to the VDOM override block', () => {
+          const cloud = 'config log fortianalyzer-cloud setting\n    set status enable\nend\n';
+          const off = failuresOf(EventLoggingEnabled, vdoms(cloud, '', logSetting('set faz-override enable')));
+          expect(off[0]?.message).toContain('config log fortianalyzer-cloud setting has status enable but does not apply, because faz-override is enabled');
+          const own = `${logSetting('set faz-override enable')}config log fortianalyzer-cloud override-setting\n    set status enable\nend\n`;
+          expect(failuresOf(EventLoggingEnabled, vdoms(cloud, own, own))).toEqual([]);
+        });
+
+        test('FortiCloud follows the override setting of its own override block', () => {
+          const forticloud = 'config log fortiguard setting\n    set status enable\nend\n';
+          const replaced = failuresOf(EventLoggingEnabled, vdoms(forticloud, '', 'config log fortiguard override-setting\n    set override enable\n    set status disable\nend\n'));
+          expect(replaced[0]?.message).toContain('config log fortiguard setting has status enable but does not apply, because config log fortiguard override-setting has override enable');
+          const unused = failuresOf(EventLoggingEnabled, vdoms('', 'config log fortiguard override-setting\n    set status enable\nend\n'));
+          expect(unused[0]?.message).toContain('config log fortiguard override-setting has status enable but is not used, because its override setting is not enabled (default disable)');
+          expect(unused[0]?.message).toMatch(/^In VDOM "root"/);
+        });
+
+        test('the 6.0 form, override enable in the FortiAnalyzer override block, puts it in use', () => {
+          const own = 'config log fortianalyzer override-setting\n    set override enable\n    set status enable\n    set server "198.51.100.7"\nend\n';
+          expect(failuresOf(EventLoggingEnabled, vdoms('', own, own))).toEqual([]);
+        });
+
+        test('without VDOMs, the root config log setting decides', () => {
+          const config = `${allOff}config log setting\n    set faz-override enable\nend\n${fazGlobal}`;
+          expect(failuresOf(EventLoggingEnabled, config)[0]?.message).toContain('config log fortianalyzer setting has status enable but does not apply');
+          expect(failuresOf(EventLoggingEnabled, `${config}config log fortianalyzer override-setting\n    set status enable\n    set server "198.51.100.7"\nend\n`)).toEqual([]);
+        });
+      });
+
+      describe('log filters (severity)', () => {
+        const memoryFilter = (severity: string) => `config log memory filter\n    set severity ${severity}\nend\n`;
+        const memoryEnabled = (rest: string) => `${global}config log memory setting\n    set status enable\nend\nconfig log disk setting\n    set status disable\nend\n${rest}`;
+
+        test.each(['emergency', 'alert', 'critical', 'error', 'WARNING', 'notification'])(
+          'memory logging with filter severity %s keeps no information-level events: a warning (it passed before)',
+          (severity) => {
+            const failures = failuresOf(EventLoggingEnabled, memoryEnabled(memoryFilter(severity)));
+            expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
+            expect(failures[0]?.message).toContain(`memory logging drops information-level events (config log memory filter severity ${severity.toLowerCase()} keeps only that severity and above), disk logging is off (status disable), and no remote`);
+            expect(failures[0]?.message).toContain('with a filter severity of information or debug');
+          }
+        );
+
+        test.each([
+          ['information', memoryFilter('information')],
+          ['debug', memoryFilter('debug')],
+          ['a value the rule does not know', memoryFilter('verbose')],
+          ['severity set and then unset', 'config log memory filter\n    set severity emergency\n    unset severity\nend\n'],
+          ['a filter of another destination', 'config log disk filter\n    set severity emergency\nend\n'],
+        ])('memory logging with %s keeps records', (_case, filter) => {
+          expect(failuresOf(EventLoggingEnabled, memoryEnabled(filter))).toEqual([]);
+        });
+
+        test('a filtered memory device whose status is unset is a warning, not an info', () => {
+          const config = `${global}config log memory setting\n    unset status\nend\nconfig log disk setting\n    set status disable\nend\n${memoryFilter('alert')}`;
+          expect(failuresOf(EventLoggingEnabled, config)).toMatchObject([{ level: 'warning', nodeId: 'config log memory setting' }]);
+        });
+
+        test('a filtered memory device beside an absent disk block is named in the info', () => {
+          const failures = failuresOf(EventLoggingEnabled, `${global}${memoryFilter('emergency')}`);
+          expect(failures).toMatchObject([{ level: 'info', absent: true }]);
+          expect(failures[0]?.message).toContain('config log disk setting is not in the configuration');
+          expect(failures[0]?.message).toContain('models; memory logging drops information-level events (config log memory filter severity emergency keeps only that severity and above), and no remote');
+        });
+
+        test('a remote destination whose filter is above information keeps nothing, and the warning names the filter', () => {
+          const config = `${allOff}config log fortianalyzer setting\n    set status enable\n    set server "192.0.2.51"\nend\nconfig log fortianalyzer filter\n    set severity critical\nend\n`;
+          const failures = failuresOf(EventLoggingEnabled, config);
+          expect(failures).toMatchObject([{ level: 'warning' }]);
+          expect(failures[0]?.message).toContain('config log fortianalyzer setting has status enable but its filter keeps only messages of severity critical and above (config log fortianalyzer filter severity critical), so it drops information-level events');
+        });
+
+        test('each destination has its own filter: a syslogd2 filter leaves syslogd in use', () => {
+          const config = `${allOff}config log syslogd setting\n    set status enable\n    set server "192.0.2.50"\nend\nconfig log syslogd2 filter\n    set severity emergency\nend\n`;
+          expect(failuresOf(EventLoggingEnabled, config)).toEqual([]);
+        });
+
+        test('an override block is judged by its override-filter', () => {
+          const body = (severity: string) => `config log setting\n    set faz-override enable\nend\nconfig log fortianalyzer override-setting\n    set status enable\n    set server "198.51.100.7"\nend\nconfig log fortianalyzer override-filter\n    set severity ${severity}\nend\n`;
+          const config = (severity: string) => `config global\n${global}${localOff}end\nconfig vdom\nedit root\n${body(severity)}next\nend\n`;
+          expect(failuresOf(EventLoggingEnabled, config('information'))).toEqual([]);
+          expect(failuresOf(EventLoggingEnabled, config('alert'))[0]?.message).toContain('(config log fortianalyzer override-filter severity alert)');
+        });
+
+        test("a VDOM's own memory filter comes before the one outside config vdom", () => {
+          const config = `config global\n${global}${memoryFilter('information')}end\nconfig vdom\nedit root\nconfig log memory setting\n    set status enable\nend\nconfig log disk setting\n    set status disable\nend\n${memoryFilter('emergency')}next\nedit dmz\nconfig log memory setting\n    set status enable\nend\nnext\nend\n`;
+          const failures = failuresOf(EventLoggingEnabled, config);
+          expect(failures).toHaveLength(1);
+          expect(failures[0]?.message).toMatch(/^In VDOM "root", no log device keeps records/);
+        });
       });
     });
   });
