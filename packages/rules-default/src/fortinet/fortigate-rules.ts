@@ -162,6 +162,16 @@ export const HostnameRequired: IRule = {
 };
 
 /**
+ * The NTP server entries of a `config system ntp` block (FGT-SYS-002,
+ * FGT-SYS-009): the `edit` entries of every direct `config ntpserver`
+ * subsection, after those placed directly in the block.
+ */
+const ntpServerEntries = (node: ConfigNode): ConfigNode[] => [
+  ...getEditEntries(node),
+  ...node.children.filter((child) => normaliseId(child) === 'config ntpserver').flatMap((section) => getEditEntries(section)),
+];
+
+/**
  * FGT-SYS-002: NTP must be configured for time synchronization
  *
  * FortiOS defaults (CLI Reference 6.4-7.6) are `ntpsync disable` and `type
@@ -206,9 +216,8 @@ export const NtpRequired: IRule = {
       };
     }
 
-    // Custom servers live under "config ntpserver"
-    const serverSection = findConfigSection(node, 'ntpserver');
-    const ntpservers = [...getEditEntries(node), ...(serverSection ? getEditEntries(serverSection) : [])];
+    // Custom servers live under "config ntpserver", in one or more subsections
+    const ntpservers = ntpServerEntries(node);
     const hasServer = ntpservers.some((entry) => {
       const command = entry.children?.find((child) => /^set\s+server\s+.+$/i.test(child?.id ?? ''));
       if (!command) return false;
@@ -4162,8 +4171,7 @@ export const NtpServerAuthentication: IRule = {
       );
     }
 
-    const serverSections = node.children.filter((child) => isBlock(child, 'config ntpserver'));
-    const entries = [...getEditEntries(node), ...serverSections.flatMap((section) => getEditEntries(section))];
+    const entries = ntpServerEntries(node);
     const findings: RuleResult[] = [];
     let servers = 0;
     for (const entry of entries) {

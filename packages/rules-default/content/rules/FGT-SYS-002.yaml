@@ -2,7 +2,7 @@ title: "NTP must be configured for time synchronization"
 checks: |
   Checks each `config system ntp` block. For synchronization and server type, CLI 0.22.1 reads the first direct `set` line with a value. CLI 0.23.1 applies the last direct scalar `set` or `unset` for each setting. An `unset` restores the default. It uses `disable` when `ntpsync` is omitted and warns at the block header unless the value is `enable`, `enabled`, `yes`, `true`, `on` or `1` after trimming and ignoring case. Fortinet's CLI reference lists `disable` for an unset `ntpsync` and describes a factory reset as enabling it.
 
-  Once synchronization is enabled, the rule accepts `type fortiguard` (the default) without a server entry. Any other value, including `custom`, requires at least one `edit` entry with a single nonblank `set server` value. The rule looks for entries inside the first direct `config ntpserver` subsection and directly inside the NTP block. It checks the first `set server` line with a value in each entry. A missing qualifying entry produces a warning. A pass confirms the configuration text only.
+  Once synchronization is enabled, the rule accepts `type fortiguard` (the default) without a server entry. Any other value, including `custom`, requires at least one `edit` entry with a single nonblank `set server` value. The rule looks for entries inside every direct `config ntpserver` subsection, since a file can hold more than one, and directly inside the NTP block. CLI 0.25.0 and earlier read only the first such subsection. It checks the first `set server` line with a value in each entry. A missing qualifying entry produces a warning. A pass confirms the configuration text only.
 
   If the entire NTP block is absent, the rule reports the default-disabled warning once at the first `config system global` header, including one under `config global` in a VDOM export. If neither block appears, the rule emits no result.
 why: |
@@ -12,6 +12,3 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/105110478/config-system-ntp
   - title: "FortiOS 7.6.2 administration guide for system date and time settings"
     url: https://docs.fortinet.com/document/fortigate/7.6.2/administration-guide/84878/system-date-and-time-settings
-checked:
-  against: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/105110478/config-system-ntp
-  date: 2026-12-10

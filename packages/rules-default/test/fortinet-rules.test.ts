@@ -221,6 +221,27 @@ end`;
         expect(failuresOf(NtpRequired, config)).toEqual([]);
       },
     );
+
+    test('should read every direct config ntpserver subsection, not only the first', () => {
+      const config = customNtp(`    config ntpserver
+        edit 1
+        next
+    end
+    config ntpserver
+        edit 2
+            set server 192.0.2.123
+        next
+    end`);
+      expect(failuresOf(NtpRequired, config)).toEqual([]);
+      expect(failuresOf(NtpRequired, customNtp(`    config ntpserver
+        edit 1
+        next
+    end
+    config ntpserver
+        edit 2
+        next
+    end`))).toHaveLength(1);
+    });
   });
 
   describe('FGT-SYS-003: DNS Required', () => {
