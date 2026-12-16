@@ -1934,6 +1934,36 @@ const SYSLOG_DESTINATION = /^config log syslogd[234]? (?:setting|override-settin
 const FORTIANALYZER_DESTINATION = /^config log fortianalyzer[23]? (?:setting|override-setting)$/;
 /** FortiAnalyzer Cloud: `enc-algorithm` as for FortiAnalyzer, and no `reliable` setting (CLI reference 6.4.16, 7.6.0, 8.0.0). */
 const FORTIANALYZER_CLOUD_DESTINATION = 'config log fortianalyzer-cloud setting';
+/**
+ * FortiCloud (`fortiguard`): `enc-algorithm` (high-medium, high or low;
+ * default high) and `ssl-min-proto-version`, with no `reliable` and no
+ * `certificate-verification` setting (CLI reference 6.4.16 to 8.0.0).
+ */
+const FORTICLOUD_DESTINATION = 'config log fortiguard setting';
+/** WebTrends: only `status` and `server`, no encryption setting (CLI reference 6.4.16 to 8.0.0). */
+const WEBTRENDS_DESTINATION = 'config log webtrends setting';
+
+/** `ssl-min-proto-version` values below TLS 1.2 (the 6.0.5 to 8.0.0 references offer SSLv3, TLSv1 and TLSv1-1). */
+const WEAK_LOG_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1', 'tlsv1-0', 'tlsv1-1']);
+
+/**
+ * Why a log destination accepts a protocol below TLS 1.2, for a message, or
+ * undefined. Its own `ssl-min-proto-version` decides; `default`, also the
+ * default value, follows `ssl-min-proto-version` in `config system global`
+ * (CLI reference 6.0.5 to 8.0.0), whose default is TLSv1-2 (6.0.0 to 8.0.0),
+ * so only a global value below TLS 1.2 is reported through it.
+ */
+const weakLogTls = (node: ConfigNode, context: Context | undefined): string | undefined => {
+  const own = readScalarSetting(node, 'ssl-min-proto-version');
+  if (own !== undefined && !equalsIgnoreCase(own, 'default')) {
+    return WEAK_LOG_TLS_VERSIONS.has(own.toLowerCase()) ? `accepts protocol versions below TLS 1.2 (ssl-min-proto-version ${own})` : undefined;
+  }
+  const global = blockIndexOf(context)?.anchor;
+  const inherited = global ? readScalarSetting(global, 'ssl-min-proto-version') : undefined;
+  if (inherited === undefined || !WEAK_LOG_TLS_VERSIONS.has(inherited.toLowerCase())) return undefined;
+  const value = own === undefined ? 'is not set, and its default' : `${own}`;
+  return `accepts protocol versions below TLS 1.2 (ssl-min-proto-version ${value} follows ssl-min-proto-version ${inherited} in config system global)`;
+};
 
 /**
  * FGT-LOG-002: Remote log transmission should be encrypted
@@ -1946,24 +1976,29 @@ const FORTIANALYZER_CLOUD_DESTINATION = 'config log fortianalyzer-cloud setting'
  * `reliable` to disable; the FortiAnalyzer administration guide says logs go
  * over UDP 514 unencrypted in the default configuration and that
  * `set reliable enable` secures them, so an enabled FortiAnalyzer passes only
- * with reliable on and an algorithm other than low. FortiAnalyzer Cloud has no
- * `reliable` setting: low fails, any other value gets an `info` that
- * encryption could not be confirmed. An `enc-algorithm` that turns encryption
- * off (`disable`, which older releases accepted for FortiAnalyzer, or another
- * off value) fails on every destination.
+ * with reliable on and an algorithm other than low. FortiAnalyzer Cloud and
+ * FortiCloud have no `reliable` setting: low fails, any other value gets an
+ * `info` that encryption could not be confirmed. An `enc-algorithm` that
+ * turns encryption off (`disable`, which older releases accepted for
+ * FortiAnalyzer, or another off value) fails on every destination.
+ * `certificate-verification` (FortiAnalyzer and FortiAnalyzer Cloud, default
+ * enable in the 6.4.16 to 8.0.0 references) turned off, and a minimum
+ * protocol below TLS 1.2 (weakLogTls), fail where the destination encrypts.
+ * WebTrends has no encryption setting, so an enabled WebTrends destination
+ * fails.
  */
 export const LogTransportEncrypted: IRule = {
   id: 'FGT-LOG-002',
   selector: 'config log syslogd',
-  selectors: ['config log fortianalyzer'],
+  selectors: ['config log fortianalyzer', 'config log fortiguard', 'config log webtrends'],
   vendor: 'fortinet-fortigate',
   category: 'Logging',
   metadata: {
     level: 'warning',
     obu: 'Security',
     owner: 'SecOps',
-    description: 'Logs sent to syslog servers and FortiAnalyzer should travel over an encrypted connection.',
-    remediation: 'For syslog, use "set mode reliable" with "set enc-algorithm high" (or high-medium) and import the CA that signed the server certificate. For FortiAnalyzer, use "set reliable enable" and keep "enc-algorithm high" (the default) or high-medium.',
+    description: 'Logs sent to syslog servers, FortiAnalyzer, FortiCloud and WebTrends should travel over an encrypted connection.',
+    remediation: 'For syslog, use "set mode reliable" with "set enc-algorithm high" (or high-medium) and import the CA that signed the server certificate. For FortiAnalyzer, use "set reliable enable", keep "enc-algorithm high" (the default) or high-medium, and keep "certificate-verification enable" (the default). Keep "ssl-min-proto-version" at TLSv1-2 or later, on the destination or, for "default", in "config system global". WebTrends has no encryption setting: send those logs to an encrypted destination instead, or over a VPN.',
     security: {
       cwe: ['CWE-319', 'CWE-326'],
     },
@@ -1972,22 +2007,53 @@ export const LogTransportEncrypted: IRule = {
       { type: 'general', label: 'encryption' },
     ],
   },
-  check: (node: ConfigNode): RuleResult | RuleResult[] => {
+  check: (node: ConfigNode, context?: Context): RuleResult | RuleResult[] => {
     const id = 'FGT-LOG-002';
     const block = normaliseId(node);
     const syslog = SYSLOG_DESTINATION.test(block);
     const cloud = block === FORTIANALYZER_CLOUD_DESTINATION;
-    if (!syslog && !cloud && !FORTIANALYZER_DESTINATION.test(block)) return [];
+    const fortiCloud = block === FORTICLOUD_DESTINATION;
+    const webTrends = block === WEBTRENDS_DESTINATION;
+    const fortiAnalyzer = FORTIANALYZER_DESTINATION.test(block);
+    if (!syslog && !cloud && !fortiCloud && !webTrends && !fortiAnalyzer) return [];
     if (!isFeatureEnabled(readScalarSetting(node, 'status'))) {
       return fgtResult(id, node, true, `Log destination "${block}" is not enabled (status defaults to disable).`, 'info');
+    }
+    if (webTrends) {
+      return fgtResult(
+        id,
+        node,
+        false,
+        `Log destination "${block}" is enabled, and the FortiOS CLI reference gives WebTrends logging no encryption setting (only status and server), so the rule cannot show that these logs are encrypted in transit. Send them to a destination that encrypts, such as reliable syslog with TLS, or carry them over a VPN.`,
+        'warning'
+      );
     }
     const explicit = readScalarSetting(node, 'enc-algorithm');
     const algorithm = explicit ?? (syslog ? 'disable' : 'high');
     const note = explicit === undefined ? ', the FortiOS default' : '';
     const weak = equalsIgnoreCase(algorithm, 'low');
     const off = isFeatureDisabled(algorithm);
-    const lowStrength = `Log destination "${block}" accepts low-strength ciphers (enc-algorithm ${algorithm}). Use high or high-medium.`;
     const unencrypted = `turns SSL encryption off (enc-algorithm ${algorithm}, a value that earlier FortiOS releases accepted)`;
+
+    // What weakens an encrypted channel: low ciphers, an unverified server, a protocol below TLS 1.2.
+    const channel: string[] = [];
+    const fixes: string[] = [];
+    if (weak) {
+      channel.push(`accepts low-strength ciphers (enc-algorithm ${algorithm})`);
+      fixes.push('enc-algorithm high or high-medium');
+    }
+    const verification = fortiAnalyzer || cloud ? readScalarSetting(node, 'certificate-verification') : undefined;
+    if (verification !== undefined && isFeatureDisabled(verification)) {
+      channel.push(`does not verify the collector's certificate (certificate-verification ${verification}), so it does not confirm whom it sends logs to`);
+      fixes.push('certificate-verification enable');
+    }
+    const tls = weakLogTls(node, context);
+    if (tls) {
+      channel.push(tls);
+      fixes.push('ssl-min-proto-version TLSv1-2 or later');
+    }
+    const channelFinding = (): RuleResult =>
+      fgtResult(id, node, false, `Log destination "${block}" ${channel.join('; it also ')}. Use ${fixes.join(', ')}.`, 'warning');
 
     if (syslog) {
       if (off) {
@@ -2004,18 +2070,21 @@ export const LogTransportEncrypted: IRule = {
           'warning'
         );
       }
-      if (weak) return fgtResult(id, node, false, lowStrength, 'warning');
+      if (channel.length > 0) return channelFinding();
       return fgtResult(id, node, true, `Log destination "${block}" sends logs over TLS (mode reliable, enc-algorithm ${algorithm}).`, 'info');
     }
 
-    if (cloud) {
+    if (cloud || fortiCloud) {
       if (off) return fgtResult(id, node, false, `Log destination "${block}" ${unencrypted}. Use enc-algorithm high or high-medium.`, 'warning');
-      if (weak) return fgtResult(id, node, false, lowStrength, 'warning');
+      if (channel.length > 0) return channelFinding();
+      const unconfirmed = cloud
+        ? 'FortiAnalyzer Cloud has no reliable setting in the FortiOS CLI reference, and Fortinet\'s documents disagree on whether FortiAnalyzer log traffic is encrypted without it'
+        : 'FortiCloud has no reliable setting in the FortiOS CLI reference, and the Fortinet sentence that says FortiCloud traffic is encrypted by default says the same of FortiAnalyzer, which the FortiAnalyzer administration guide contradicts';
       return fgtResult(
         id,
         node,
         false,
-        `Log destination "${block}" uses enc-algorithm ${algorithm}${note}, but the rule could not confirm that its logs are encrypted in transit: FortiAnalyzer Cloud has no reliable setting in the FortiOS CLI reference, and Fortinet's documents disagree on whether FortiAnalyzer log traffic is encrypted without it.`,
+        `Log destination "${block}" uses enc-algorithm ${algorithm}${note}, but the rule could not confirm that its logs are encrypted in transit: ${unconfirmed}.`,
         'info'
       );
     }
@@ -2026,9 +2095,16 @@ export const LogTransportEncrypted: IRule = {
       missing.push(`does not use reliable logging (reliable ${reliable ?? 'disable'}${reliable === undefined ? ', the FortiOS default' : ''}), and Fortinet's FortiAnalyzer administration guide says logs then go over UDP 514 without encryption`);
     }
     if (off) missing.push(unencrypted);
-    if (weak) missing.push(`accepts low-strength ciphers (enc-algorithm ${algorithm})`);
+    missing.push(...channel);
     if (missing.length > 0) {
-      return fgtResult(id, node, false, `Log destination "${block}" ${missing.join('; it also ')}. Set reliable enable and keep enc-algorithm high or high-medium.`, 'warning');
+      const reliableOff = !isFeatureEnabled(reliable);
+      const steps = [
+        ...(reliableOff ? ['set reliable enable'] : []),
+        ...(weak || off ? ['use enc-algorithm high or high-medium'] : reliableOff ? ['keep enc-algorithm high or high-medium'] : []),
+      ];
+      const more = fixes.filter((fix) => !fix.startsWith('enc-algorithm'));
+      const fix = steps.length > 0 ? `${steps.join(' and ')}${more.length > 0 ? `, with ${more.join(' and ')}` : ''}` : `use ${more.join(' and ')}`;
+      return fgtResult(id, node, false, `Log destination "${block}" ${missing.join('; it also ')}. ${fix.charAt(0).toUpperCase()}${fix.slice(1)}.`, 'warning');
     }
     return fgtResult(id, node, true, `Log destination "${block}" uses reliable logging with enc-algorithm ${algorithm}${note}.`, 'info');
   },

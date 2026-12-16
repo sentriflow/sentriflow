@@ -2199,6 +2199,144 @@ end`;
       expect(failures.map((f) => f.nodeId)).toEqual(['config log syslogd override-setting', 'config log fortianalyzer override-setting']);
       expect(new Set(failures.map((f) => f.loc?.startLine)).size).toBe(2);
     });
+
+    describe('certificate verification and the minimum TLS version', () => {
+      const fazReliable = (lines: string) => faz('config log fortianalyzer setting', `\n    set reliable enable${lines}`);
+      const withGlobal = (setting: string, destination: string) =>
+        `config system global\n    set hostname "fw"\n${setting}end\n${destination}`;
+
+      test.each([
+        ['config log fortianalyzer setting', 'set reliable enable\n    set certificate-verification disable'],
+        ['config log fortianalyzer3 override-setting', 'set reliable enable\n    set certificate-verification DISABLE'],
+        ['config log fortianalyzer-cloud setting', 'set certificate-verification disable'],
+      ])('%s with certificate-verification turned off is a warning (it passed or was info before)', (block, lines) => {
+        const failures = failuresOf(LogTransportEncrypted, faz(block, `\n    ${lines}`));
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: block }]);
+        expect(failures[0]?.message).toContain("does not verify the collector's certificate (certificate-verification");
+        expect(failures[0]?.message).toContain('Use certificate-verification enable.');
+        expect(failures[0]?.message).not.toContain('Set reliable enable');
+        expect(failures[0]?.message).not.toContain('could not confirm');
+      });
+
+      test('certificate-verification enable, or a disable set back with unset, passes (the default is enable)', () => {
+        for (const lines of ['\n    set certificate-verification enable', '\n    set certificate-verification disable\n    unset certificate-verification']) {
+          expect(failuresOf(LogTransportEncrypted, fazReliable(lines))).toEqual([]);
+        }
+      });
+
+      test('syslog has no certificate-verification setting, so the line is not read there', () => {
+        const config = `config log syslogd setting\n    set status enable\n    set mode reliable\n    set enc-algorithm high\n    set certificate-verification disable\nend\n`;
+        expect(failuresOf(LogTransportEncrypted, config)).toEqual([]);
+      });
+
+      test.each([
+        ['config log fortianalyzer setting', 'set reliable enable\n    set ssl-min-proto-version TLSv1-1'],
+        ['config log fortianalyzer2 setting', 'set reliable enable\n    set ssl-min-proto-version SSLv3'],
+        ['config log fortianalyzer-cloud setting', 'set ssl-min-proto-version tlsv1'],
+        ['config log syslogd setting', 'set mode reliable\n    set enc-algorithm high\n    set ssl-min-proto-version TLSv1-1'],
+        ['config log syslogd2 override-setting', 'set mode reliable\n    set enc-algorithm high-medium\n    set ssl-min-proto-version "TLSv1"'],
+        ['config log fortiguard setting', 'set ssl-min-proto-version TLSv1-1'],
+      ])('%s accepting a protocol below TLS 1.2 is a warning (it passed or was info before)', (block, lines) => {
+        const failures = failuresOf(LogTransportEncrypted, faz(block, `\n    ${lines}`));
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: block }]);
+        expect(failures[0]?.message).toContain('accepts protocol versions below TLS 1.2 (ssl-min-proto-version ');
+        expect(failures[0]?.message).toContain('ssl-min-proto-version TLSv1-2 or later');
+      });
+
+      test.each(['TLSv1-2', 'TLSv1-3', 'default'])('ssl-min-proto-version %s passes when config system global is at its default', (version) => {
+        expect(failuresOf(LogTransportEncrypted, withGlobal('', fazReliable(`\n    set ssl-min-proto-version ${version}`)))).toEqual([]);
+      });
+
+      test('a destination at default follows a global ssl-min-proto-version below TLS 1.2', () => {
+        for (const own of ['', '\n    set ssl-min-proto-version default']) {
+          const failures = failuresOf(LogTransportEncrypted, withGlobal('    set ssl-min-proto-version TLSv1-1\n', fazReliable(own)));
+          expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log fortianalyzer setting' }]);
+          expect(failures[0]?.message).toContain('follows ssl-min-proto-version TLSv1-1 in config system global');
+          expect(failures[0]?.message).toContain(own === '' ? 'ssl-min-proto-version is not set, and its default' : 'ssl-min-proto-version default follows');
+        }
+        const syslog = `config log syslogd setting\n    set status enable\n    set mode reliable\n    set enc-algorithm high\nend\n`;
+        expect(failuresOf(LogTransportEncrypted, withGlobal('    set ssl-min-proto-version SSLv3\n', syslog))).toMatchObject([{ level: 'warning' }]);
+      });
+
+      test('an explicit TLSv1-2 on the destination overrides a weak global value', () => {
+        const config = withGlobal('    set ssl-min-proto-version TLSv1\n', fazReliable('\n    set ssl-min-proto-version TLSv1-2'));
+        expect(failuresOf(LogTransportEncrypted, config)).toEqual([]);
+      });
+
+      test('a global TLSv1-2, or a global line set back with unset, is not reported', () => {
+        for (const setting of ['    set ssl-min-proto-version TLSv1-2\n', '    set ssl-min-proto-version TLSv1\n    unset ssl-min-proto-version\n']) {
+          expect(failuresOf(LogTransportEncrypted, withGlobal(setting, fazReliable('')))).toEqual([]);
+        }
+      });
+
+      test('the global value is read under config global in a VDOM layout', () => {
+        const config = `config global\nconfig system global\n    set ssl-min-proto-version TLSv1-1\nend\nend\nconfig vdom\nedit root\n${fazReliable('').replace('setting', 'override-setting')}next\nend\n`;
+        const failures = failuresOf(LogTransportEncrypted, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log fortianalyzer override-setting' }]);
+        expect(failures[0]?.message).toContain('in config system global');
+      });
+
+      test('syslog over UDP keeps its single without-TLS finding; the TLS version is not added', () => {
+        const config = withGlobal('    set ssl-min-proto-version TLSv1\n', `config log syslogd setting\n    set status enable\n    set enc-algorithm high\nend\n`);
+        const failures = failuresOf(LogTransportEncrypted, config);
+        expect(failures).toHaveLength(1);
+        expect(failures[0]?.message).toContain('without TLS');
+        expect(failures[0]?.message).not.toContain('below TLS 1.2');
+      });
+
+      test('FortiAnalyzer names every problem in one finding, and the fix names each setting', () => {
+        const failures = failuresOf(LogTransportEncrypted, faz('config log fortianalyzer setting', '\n    set enc-algorithm low\n    set certificate-verification disable\n    set ssl-min-proto-version TLSv1-1'));
+        expect(failures).toHaveLength(1);
+        const message = failures[0]?.message ?? '';
+        expect(message).toContain('does not use reliable logging');
+        expect(message).toContain('low-strength ciphers (enc-algorithm low)');
+        expect(message).toContain('certificate-verification disable');
+        expect(message).toContain('(ssl-min-proto-version TLSv1-1)');
+        expect(message).toContain('Set reliable enable and use enc-algorithm high or high-medium, with certificate-verification enable and ssl-min-proto-version TLSv1-2 or later.');
+      });
+    });
+
+    describe('FortiCloud (config log fortiguard setting) and WebTrends', () => {
+      test('FortiCloud is judged like FortiAnalyzer Cloud: low or off is a warning, otherwise an info (it had no result before)', () => {
+        for (const [line, level, text] of [
+          ['\n    set enc-algorithm low', 'warning', 'low-strength'],
+          ['\n    set enc-algorithm disable', 'warning', 'turns SSL encryption off'],
+          ['', 'info', 'enc-algorithm high, the FortiOS default'],
+          ['\n    set enc-algorithm high-medium', 'info', 'could not confirm'],
+        ] as const) {
+          const failures = failuresOf(LogTransportEncrypted, faz('config log fortiguard setting', line));
+          expect(failures).toMatchObject([{ level, nodeId: 'config log fortiguard setting' }]);
+          expect(failures[0]?.message).toContain(text);
+        }
+        const info = failuresOf(LogTransportEncrypted, faz('config log fortiguard setting', ''));
+        expect(info[0]?.message).toContain('FortiCloud has no reliable setting');
+      });
+
+      test('FortiCloud has no certificate-verification setting, so the line is not read there', () => {
+        const failures = failuresOf(LogTransportEncrypted, faz('config log fortiguard setting', '\n    set certificate-verification disable'));
+        expect(failures).toMatchObject([{ level: 'info' }]);
+      });
+
+      test('an enabled WebTrends destination is a warning that says it has no encryption setting (it had no result before)', () => {
+        const failures = failuresOf(LogTransportEncrypted, `config log webtrends setting\n    set status enable\n    set server "192.0.2.80"\nend\n`);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'config log webtrends setting', loc: { startLine: 0 } }]);
+        expect(failures[0]?.message).toContain('no encryption setting (only status and server)');
+      });
+
+      test('FortiCloud and WebTrends that are not enabled pass', () => {
+        for (const block of ['config log fortiguard setting', 'config log webtrends setting']) {
+          for (const status of ['', '\n    set status disable']) {
+            expect(runRule(LogTransportEncrypted, `${block}${status}\n    set server "192.0.2.80"\nend\n`)).toMatchObject([{ passed: true, level: 'info' }]);
+          }
+        }
+      });
+
+      test('their filter and override blocks give no result', () => {
+        for (const block of ['config log fortiguard override-setting', 'config log fortiguard filter', 'config log webtrends filter']) {
+          expect(runRule(LogTransportEncrypted, `${block}\n    set status enable\nend\n`)).toEqual([]);
+        }
+      });
+    });
   });
 
   describe('FGT-LOG-003: event logging is enabled', () => {

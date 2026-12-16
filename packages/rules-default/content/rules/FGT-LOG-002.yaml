@@ -1,16 +1,20 @@
 title: "Remote log destinations should encrypt logs in transit"
 checks: |
-  Judges these blocks wherever they appear, including inside `config vdom`: `config log syslogd setting`, `syslogd2` to `syslogd4`, each of their `override-setting` blocks, `config log fortianalyzer setting`, `fortianalyzer2` and `fortianalyzer3`, their `override-setting` blocks, and `config log fortianalyzer-cloud setting`. Other `config log` blocks give no result. For `status`, `enc-algorithm`, `mode` and `reliable`, the last direct `set` with one value or `unset` with no value wins.
+  Judges these blocks wherever they appear, including inside `config vdom`: `config log syslogd setting`, `syslogd2` to `syslogd4`, each of their `override-setting` blocks, `config log fortianalyzer setting`, `fortianalyzer2` and `fortianalyzer3`, their `override-setting` blocks, `config log fortianalyzer-cloud setting`, `config log fortiguard setting` (FortiCloud) and `config log webtrends setting`. Other `config log` blocks give no result, among them the `override-setting` blocks of FortiAnalyzer Cloud and FortiCloud. For every setting read, the last direct `set` with one value or `unset` with no value wins.
 
   A destination is judged only when `status` is `enable`, `enabled`, `yes`, `true`, `on` or `1`. Without `status` the FortiOS default `disable` applies. A destination that is not enabled passes.
 
-  An enabled syslog block passes only with `mode reliable` and an `enc-algorithm` other than `disable` or `low`, such as `high` or `high-medium`. It gets a `warning` at its header when `enc-algorithm` is `disable` (also the FortiOS default when the line is missing) or another off value (`disabled`, `no`, `false`, `off` or `0`), when `mode` is anything other than `reliable` (the default is `udp`), or when `enc-algorithm` is `low`, ignoring case. The CLI reference describes `enc-algorithm` as TLS for reliable syslog, so a value set with `mode udp` or `legacy-reliable` is reported as sending logs without TLS.
+  An enabled syslog block passes only with `mode reliable`, an `enc-algorithm` other than `disable` or `low`, such as `high` or `high-medium`, and a minimum protocol of TLS 1.2 or later (see below). It gets a `warning` at its header when `enc-algorithm` is `disable` (also the FortiOS default when the line is missing) or another off value (`disabled`, `no`, `false`, `off` or `0`), when `mode` is anything other than `reliable` (the default is `udp`), or when `enc-algorithm` is `low`, ignoring case. The CLI reference describes `enc-algorithm` as TLS for reliable syslog, so a value set with `mode udp` or `legacy-reliable` is reported as sending logs without TLS, and that finding names nothing else. The syslog references list no `certificate-verification`, so the rule does not read it there.
 
-  An enabled FortiAnalyzer block (`fortianalyzer` to `fortianalyzer3` and their `override-setting` blocks) passes only with `reliable` on and an `enc-algorithm` other than `low` or an off value. Without `reliable` the default `disable` applies; without `enc-algorithm` the default `high` applies. The 6.0.5 to 8.0.0 CLI references offer only `high-medium`, `high` and `low` here, but a Fortinet technical tip shows earlier releases taking `set enc-algorithm disable`; the rule reads `disable` and the other off values as sending logs without SSL encryption. One `warning` at the block header names each problem found: `reliable` not on, `enc-algorithm low` or encryption turned off, or both.
+  An enabled FortiAnalyzer block (`fortianalyzer` to `fortianalyzer3` and their `override-setting` blocks) passes only with `reliable` on, an `enc-algorithm` other than `low` or an off value, certificate verification on and a minimum protocol of TLS 1.2 or later. Without `reliable` the default `disable` applies; without `enc-algorithm` the default `high` applies. The 6.0.5 to 8.0.0 CLI references offer only `high-medium`, `high` and `low` here, but a Fortinet technical tip shows earlier releases taking `set enc-algorithm disable`; the rule reads `disable` and the other off values as sending logs without SSL encryption. `certificate-verification` checks the FortiAnalyzer's identity by its certificate and is `enable` by default in the 6.4.16 to 8.0.0 references, so only an off value is reported. One `warning` at the block header names each problem it finds.
 
-  `config log fortianalyzer-cloud setting` has no `reliable` setting in the CLI reference. With `enc-algorithm low` or an off value such as `disable` it gets a `warning`; otherwise it gets an `info` that the rule could not confirm its logs are encrypted.
+  `config log fortianalyzer-cloud setting` and `config log fortiguard setting` have no `reliable` setting in the CLI reference. Each gets a `warning` for `enc-algorithm low` or an off value such as `disable`, or for a minimum protocol below TLS 1.2. FortiAnalyzer Cloud also gets one when `certificate-verification` is off; the FortiCloud reference has no such setting. Otherwise each gets an `info` that the rule could not confirm its logs are encrypted. For FortiCloud the rule does not take the logging guidance's word that the link is encrypted by default, because the same sentence says so of FortiAnalyzer, which the FortiAnalyzer administration guide contradicts.
 
-  The rule does not check certificates, `ssl-min-proto-version`, whether a VDOM override is in effect, or whether the collector accepts TLS. An absent block gives no result.
+  The minimum protocol is the destination's `ssl-min-proto-version`. `SSLv3`, `TLSv1` and `TLSv1-1`, ignoring case, are below TLS 1.2. The value `default`, which also applies when the line is missing, follows `ssl-min-proto-version` in `config system global`, including one under `config global`. The global default is `TLSv1-2` in the 6.0.0 to 8.0.0 references, so `default` is reported only when the global block sets an older version, and the message says that the value comes from there.
+
+  An enabled WebTrends block gets a `warning`: its CLI reference has only `status` and `server`, with no setting that encrypts the logs.
+
+  The rule does not check which certificates are installed or trusted, whether a VDOM override is in effect, or whether the collector accepts TLS. An absent block gives no result.
 why: |
   Fortinet's FortiOS 8.0 hardening guidance prefers encrypted logging to plain TCP. Its logging guidance treats log records as sensitive and asks for the channel that carries them off the device to be encrypted, and says a path to a third-party collector has to be secured separately, for instance with a VPN.
 
@@ -34,7 +38,12 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/6.0.5/cli-reference/195689/log-fortianalyzer-fortianalyzer2-fortianalyzer3-setting
   - title: "FortiAnalyzer 7.6.2 administration guide: Appendix B, Log Integrity and Secure Log Transfer"
     url: https://docs.fortinet.com/document/fortianalyzer/7.6.2/administration-guide/410387
-checked:
-  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/691328/logging-and-reporting
-  date: 2026-12-15
+  - title: "FortiOS 8.0.0 CLI reference for config log fortianalyzer setting"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/269170403/config-log-fortianalyzer-setting
+  - title: "FortiOS 8.0.0 CLI reference for config log fortiguard setting"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/407706904/config-log-fortiguard-setting
+  - title: "FortiOS 8.0.0 CLI reference for config log webtrends setting"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/827728607/config-log-webtrends-setting
+  - title: "FortiOS 8.0.0 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/339914554/config-system-global
 topic: remote-syslog
