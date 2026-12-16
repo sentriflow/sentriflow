@@ -3217,6 +3217,7 @@ describe('routing protocol authentication', () => {
     remote-as 65003
     ttl-security hops 1
   vrf TENANT
+    log-neighbor-changes
     neighbor 203.0.113.2
       remote-as 65004
 `;
@@ -3234,7 +3235,7 @@ describe('routing protocol authentication', () => {
         'Configure "neighbor <ip> maximum-prefix <limit> <threshold> restart <minutes>" to prevent route table exhaustion. On NX-OS, configure "maximum-prefix <limit>" under the neighbor\'s address family or its "template peer-policy".'
       );
       expect(CiscoBgpLogNeighborChanges.metadata.remediation).toBe(
-        'Configure "bgp log-neighbor-changes" under BGP process, and keep the messages with "logging buffered" or "logging host <address>" at level 5 (notifications) or above. On NX-OS, configure "log-neighbor-changes" under "router bgp", leave "logging level bgp" at 5 or above, and keep the messages in the log file or a "logging server" at level 5 or above.'
+        'Configure "bgp log-neighbor-changes" under BGP process, and keep the messages with "logging buffered" or "logging host <address>" at level 5 (notifications) or above. On NX-OS, configure "log-neighbor-changes" under "router bgp" and under each "vrf" that has neighbors, remove "log-neighbor-changes disable" from neighbors and their templates, leave "logging level bgp" at 5 or above, and keep the messages in the log file or a "logging server" at level 5 or above.'
       );
     });
     test('CISCO-BGP-003: the neighbours without ttl-security (own or by template) are the two warnings, at their neighbour lines', () => {
@@ -3316,6 +3317,107 @@ describe('routing protocol authentication', () => {
         ['a log file and a server', 'logging logfile messages 5\nlogging server 192.0.2.10 6\n', 'the log file and a syslog server keep'],
       ])('%s passes and says what keeps the messages', (_case, top, by) => {
         expect(one(top).map((r) => [r.passed, r.message])).toEqual([[true, `BGP log-neighbor-changes is enabled, and ${by} the messages.`]]);
+      });
+    });
+
+    describe('CISCO-BGP-005: each VRF is judged on its own line, and a neighbour or its template can switch the logging off', () => {
+      const VRF_NONE = (vrf: string, ids: string, routerOn: boolean) =>
+        `BGP neighbor-change logging is not configured for VRF ${vrf}, so changes of its neighbors (${ids}) are not logged${
+          routerOn ? '; the line under "router bgp" is not read as reaching VRF neighbors' : ''
+        }. Configure "log-neighbor-changes" under "vrf ${vrf}" in "router bgp".`;
+      const DISABLED = (id: string, where = '') => `BGP neighbor ${id}${where} has "log-neighbor-changes disable", so its state changes are not logged. Remove that line.`;
+      const INHERITED = (id: string, template: string) =>
+        `BGP neighbor ${id} inherits "log-neighbor-changes disable" from "${template}", so its state changes are not logged. Remove the line from the template, or configure "log-neighbor-changes" under "neighbor ${id}".`;
+      const ROUTER = 'feature bgp\nrouter bgp 65001\n  log-neighbor-changes\n  neighbor 198.51.100.2\n    remote-as 65002\n';
+      const withVrf = (body: string) => `${ROUTER}  vrf RED\n${body}    neighbor 203.0.113.2\n      remote-as 65004\n      address-family ipv4 unicast\n`;
+      const found = (config: string) => fails(CiscoBgpLogNeighborChanges, config).map((r) => [r.message, r.nodeId, r.loc?.startLine]);
+
+      test('a VRF with neighbours and no line of its own is reported at its vrf line, by name (the router line passed it before)', () => {
+        bothForms(withVrf(''), (c) => expect(found(c)).toEqual([[VRF_NONE('RED', '203.0.113.2', true), 'vrf RED', lineOf(c, 'vrf RED')]]));
+        bothForms(withVrf('    no log-neighbor-changes\n'), (c) => expect(found(c).map(([m]) => m)).toEqual([VRF_NONE('RED', '203.0.113.2', true)]));
+        bothForms(withVrf('    log-neighbor-changes\n'), (c) => expect(found(c)).toEqual([]));
+        // neither level has the line: the router finding and the VRF finding
+        const none = withVrf('').replace('  log-neighbor-changes\n', '');
+        bothForms(none, (c) => expect(found(c).map(([m]) => m)).toEqual([NX_LOG, VRF_NONE('RED', '203.0.113.2', false)]));
+      });
+
+      test('a VRF with its own line and no router-level line is no longer a false alarm; the router level is still judged on its own neighbours', () => {
+        const vrfOnly = 'feature bgp\nrouter bgp 65001\n  router-id 192.0.2.1\n  vrf RED\n    log-neighbor-changes\n    neighbor 203.0.113.2\n      remote-as 65004\n';
+        bothForms(vrfOnly, (c) => expect(found(c)).toEqual([]));
+        expect(shape(CiscoBgpLogNeighborChanges, vrfOnly)).toEqual([
+          { passed: true, level: 'info', message: 'BGP log-neighbor-changes is enabled, and the log file (on at level 5 by default) keeps the messages.', nodeId: 'router bgp 65001', line: 1, absent: undefined },
+        ]);
+        // the destinations are judged for VRF-only logging too
+        expect(found(`no logging logfile\n${vrfOnly}`)).toHaveLength(1);
+        const routerNeighbour = vrfOnly.replace('  vrf RED\n', '  neighbor 198.51.100.2\n    remote-as 65002\n  vrf RED\n');
+        bothForms(routerNeighbour, (c) => expect(found(c)).toEqual([[NX_LOG, 'router bgp 65001', 1]]));
+        // a VRF without neighbours needs no line; each VRF is judged apart
+        const three = `${vrfOnly}  vrf BLUE\n    neighbor 203.0.113.6\n      remote-as 65005\n    neighbor 203.0.113.10\n      remote-as 65005\n  vrf GREEN\n    router-id 192.0.2.9\n`;
+        bothForms(three, (c) => expect(found(c)).toEqual([[VRF_NONE('BLUE', '203.0.113.6, 203.0.113.10', false), 'vrf BLUE', lineOf(c, 'vrf BLUE')]]));
+        // without any neighbour the router line is what is judged, as before
+        expect(found('feature bgp\nrouter bgp 65001\n  vrf RED\n    log-neighbor-changes\n').map(([m]) => m)).toEqual([NX_LOG]);
+      });
+
+      test('more than three neighbours: three are named and the rest counted', () => {
+        const many = [2, 6, 10, 14, 18].map((n) => `    neighbor 203.0.113.${n}\n      remote-as 65004\n`).join('');
+        expect(found(`${ROUTER}  vrf RED\n${many}`).map(([m]) => m)).toEqual([VRF_NONE('RED', '203.0.113.2, 203.0.113.6, 203.0.113.10 and 2 more', true)]);
+      });
+
+      test('a neighbour with its own "log-neighbor-changes" is logged without the VRF line', () => {
+        const own = `${ROUTER}  vrf RED\n    neighbor 203.0.113.2\n      remote-as 65004\n      log-neighbor-changes\n      address-family ipv4 unicast\n`;
+        bothForms(own, (c) => expect(found(c)).toEqual([]));
+        bothForms(own.replace('      log-neighbor-changes\n', '      log-neighbor-changes\n      no log-neighbor-changes\n'), (c) => expect(found(c)).toHaveLength(1));
+      });
+
+      test('"log-neighbor-changes disable" on a neighbour is reported at the neighbour, by name (it passed before)', () => {
+        const neighbour = (lines: string) => `${ROUTER}  neighbor 198.51.100.6\n    remote-as 65003\n${lines}    address-family ipv4 unicast\n`;
+        bothForms(neighbour('    log-neighbor-changes disable\n'), (c) =>
+          expect(found(c)).toEqual([[DISABLED('198.51.100.6'), 'neighbor 198.51.100.6', lineOf(c, 'neighbor 198.51.100.6')]])
+        );
+        // under the neighbour's address family, and the 10.6(x) guide's "disable log-neighbor-changes" form
+        for (const line of ['      log-neighbor-changes disable\n', '      disable log-neighbor-changes\n']) {
+          expect(found(`${neighbour('')}${line}`).map(([m]) => m)).toEqual([DISABLED('198.51.100.6')]);
+        }
+        // in a VRF the finding names the VRF
+        const inVrf = withVrf('    log-neighbor-changes\n').replace('      remote-as 65004\n', '      remote-as 65004\n      log-neighbor-changes disable\n');
+        bothForms(inVrf, (c) => expect(found(c).map(([m, id]) => [m, id])).toEqual([[DISABLED('203.0.113.2', ' in VRF RED'), 'neighbor 203.0.113.2']]));
+        // the last line wins; "no" and "default" return to the router line
+        for (const later of ['log-neighbor-changes', 'no log-neighbor-changes disable', 'default log-neighbor-changes']) {
+          expect(found(neighbour(`    log-neighbor-changes disable\n    ${later}\n`))).toEqual([]);
+        }
+        expect(found(neighbour('    log-neighbor-changes\n    log-neighbor-changes disable\n'))).toHaveLength(1);
+      });
+
+      test('"log-neighbor-changes disable" in an inherited template is reported, naming the neighbour and the template', () => {
+        const T = `${ROUTER}  template peer-session QUIET\n    log-neighbor-changes disable\n  template peer EDGE\n    inherit peer-session QUIET\n    remote-as 65002\n  neighbor 198.51.100.6\n    inherit peer EDGE\n    address-family ipv4 unicast\n  neighbor 198.51.100.10\n    inherit peer-session QUIET\n    remote-as 65003\n`;
+        bothForms(T, (c) =>
+          expect(found(c)).toEqual([
+            [INHERITED('198.51.100.6', 'template peer-session QUIET'), 'neighbor 198.51.100.6', lineOf(c, 'neighbor 198.51.100.6')],
+            [INHERITED('198.51.100.10', 'template peer-session QUIET'), 'neighbor 198.51.100.10', lineOf(c, 'neighbor 198.51.100.10')],
+          ])
+        );
+        // a "template peer" line of its own is named, and it overrides the session template it inherits
+        expect(found(T.replace('    inherit peer-session QUIET\n    remote-as 65002\n', '    inherit peer-session QUIET\n    log-neighbor-changes disable\n')).map(([m]) => m)).toEqual([
+          INHERITED('198.51.100.6', 'template peer EDGE'),
+          INHERITED('198.51.100.10', 'template peer-session QUIET'),
+        ]);
+        expect(found(T.replace('    inherit peer-session QUIET\n    remote-as 65002\n', '    inherit peer-session QUIET\n    log-neighbor-changes\n')).map(([m]) => m)).toEqual([
+          INHERITED('198.51.100.10', 'template peer-session QUIET'),
+        ]);
+        // the neighbour's own line overrides its templates
+        expect(found(T.replace('    inherit peer EDGE\n', '    inherit peer EDGE\n    log-neighbor-changes\n')).map(([m]) => m)).toEqual([
+          INHERITED('198.51.100.10', 'template peer-session QUIET'),
+        ]);
+        // a template nobody inherits, or a missing one, gives nothing; a cycle ends
+        expect(found(`${ROUTER}  template peer-session QUIET\n    log-neighbor-changes disable\n`)).toEqual([]);
+        expect(found(`${ROUTER}  neighbor 198.51.100.6\n    inherit peer NO-SUCH\n    remote-as 65003\n`)).toEqual([]);
+        const cycle = `${ROUTER}  template peer-session A\n    inherit peer-session B\n  template peer-session B\n    inherit peer-session A\n  neighbor 198.51.100.6\n    inherit peer-session A\n    remote-as 65003\n`;
+        expect(found(cycle)).toEqual([]);
+      });
+
+      test('without a line for the context, a disabled neighbour is covered by the context finding alone', () => {
+        const cfg = 'feature bgp\nrouter bgp 65001\n  neighbor 198.51.100.6\n    remote-as 65003\n    log-neighbor-changes disable\n';
+        bothForms(cfg, (c) => expect(found(c).map(([m]) => m)).toEqual([NX_LOG]));
       });
     });
 
