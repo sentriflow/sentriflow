@@ -46,4 +46,7 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/827728607/config-log-webtrends-setting
   - title: "FortiOS 8.0.0 CLI reference for config system global"
     url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/339914554/config-system-global
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/691328/logging-and-reporting
+  date: 2026-12-16
 topic: remote-syslog
