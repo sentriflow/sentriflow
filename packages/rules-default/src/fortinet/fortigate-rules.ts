@@ -2245,6 +2245,30 @@ const droppingFilter = (index: LogDeviceIndex, scope: string | undefined, slot: 
 const filterReason = (filter: DroppingFilter): string =>
   `its filter keeps only messages of severity ${filter.severity} and above (${filter.block} severity ${filter.severity}), so it drops information-level events`;
 
+/** The FortiOS release of the configuration and, when it is unknown, why; for the memory filter default. */
+interface ReleaseView {
+  release: FortiosRelease | undefined;
+  unknownReason: string;
+}
+
+/**
+ * Why the memory filter's severity cannot be taken as information, or
+ * undefined when it can: no `severity` line in the memory filter of the scope
+ * (read as droppingFilter does), on FortiOS 7.0 or later or an unknown
+ * release. The 7.6.0 CLI reference gives the default as information, but
+ * Fortinet's tip "No memory logs seen in FortiGate" (FortiOS 7.0 and above)
+ * says memory logging keeps only warning and above by default from 7.0. Before
+ * 7.0 the tip does not apply and the default is information.
+ */
+const memoryFilterDispute = (index: LogDeviceIndex, scope: string | undefined, view: ReleaseView): string | undefined => {
+  const all = index.filters.get('config log memory filter') ?? [];
+  const own = all.filter((b) => b.vdom === scope);
+  if (readAcrossBlocks(own.length > 0 ? own : all.filter((b) => b.vdom === undefined), 'severity') !== undefined) return undefined;
+  if (view.release && view.release.major < 7) return undefined;
+  const release = view.release ? `this configuration is ${releaseName(view.release)}` : view.unknownReason;
+  return `config log memory filter sets no severity, and Fortinet's documents disagree on its default from FortiOS 7.0 (the 7.6.0 CLI reference gives information; a Fortinet technical tip says memory logging keeps only warning and above unless severity is set to information); ${release}`;
+};
+
 const LOCAL_LOG_DEVICES: ReadonlyArray<readonly [LogDeviceKind, string]> = [
   ['memory', 'config log memory setting'],
   ['disk', 'config log disk setting'],
@@ -2264,22 +2288,23 @@ const noRemoteLogging = (notKept: ReadonlyArray<readonly [string, string]>): str
 };
 
 /** Why an enabled device keeps no records in a scope: not in use, no server, or a filter above information. */
-const whyNotKept = (index: LogDeviceIndex, scope: string | undefined, device: LogDevice): string | undefined => {
+const whyNotKept = (index: LogDeviceIndex, scope: string | undefined, device: LogDevice, view: ReleaseView): string | undefined => {
   const unused = destinationNotInUse(index, scope, device);
   if (unused) return unused;
   if (device.serverless) {
     return device.server === undefined ? 'no server (server has no default)' : `server ${device.server}, the unspecified address, which names no host`;
   }
   const filter = droppingFilter(index, scope, device.slot, device.override);
-  return filter && filterReason(filter);
+  if (filter) return filterReason(filter);
+  return device.kind === 'memory' ? memoryFilterDispute(index, scope, view) : undefined;
 };
 
 /** How a local log device (memory or disk) stands in a scope when it keeps no records. */
 type LocalState =
   | { state: 'off' | 'filtered'; label: string; text: string; node: ConfigNode; vdom: string | undefined }
-  | { state: 'absent' | 'unset'; label: string; text: string; node: ConfigNode | undefined; vdom: string | undefined };
+  | { state: 'absent' | 'unset' | 'disputed'; label: string; text: string; node: ConfigNode | undefined; vdom: string | undefined };
 
-const localState = (index: LogDeviceIndex, scope: string | undefined, seen: readonly LogDevice[], kind: LogDeviceKind, block: string): LocalState => {
+const localState = (index: LogDeviceIndex, scope: string | undefined, seen: readonly LogDevice[], kind: LogDeviceKind, block: string, view: ReleaseView): LocalState => {
   const blocks = seen.filter((d) => d.kind === kind);
   const at = blocks.find((d) => d.vdom === scope) ?? blocks[0];
   if (at && blocks.every((d) => isFeatureDisabled(d.status))) {
@@ -2291,6 +2316,9 @@ const localState = (index: LogDeviceIndex, scope: string | undefined, seen: read
     return { state: 'filtered', label: block, text, node: at?.node ?? filter.node, vdom: at?.vdom ?? filter.vdom };
   }
   if (!at) return { state: 'absent', label: block, text: `${block} is not in the configuration`, node: undefined, vdom: undefined };
+  const enabled = blocks.find((d) => isFeatureEnabled(d.status));
+  const dispute = kind === 'memory' ? memoryFilterDispute(index, scope, view) : undefined;
+  if (enabled && dispute) return { state: 'disputed', label: block, text: `${block} has status enable, but ${dispute}`, node: enabled.node, vdom: enabled.vdom };
   const unset = blocks.find((d) => !isFeatureDisabled(d.status)) ?? at;
   return { state: 'unset', label: block, text: `${block} does not set status`, node: unset.node, vdom: unset.vdom };
 };
@@ -2307,14 +2335,14 @@ const localState = (index: LogDeviceIndex, scope: string | undefined, seen: read
  * `info` says the rule could not confirm a device when either is left at its
  * model-dependent default. Returns the findings and the blocks found on.
  */
-const judgeLogDevices = (anchor: ConfigNode, index: LogDeviceIndex): { findings: RuleResult[]; on: string[] } => {
+const judgeLogDevices = (anchor: ConfigNode, index: LogDeviceIndex, view: ReleaseView): { findings: RuleResult[]; on: string[] } => {
   const id = 'FGT-LOG-003';
   const findings: RuleResult[] = [];
   const on = new Set<string>();
   const scopes: (string | undefined)[] = index.vdoms.length > 0 ? index.vdoms : [undefined];
   for (const scope of scopes) {
     const seen = index.devices.filter((d) => (d.override ? d.vdom === scope : d.vdom === undefined || d.vdom === scope));
-    const enabled = seen.filter((d) => isFeatureEnabled(d.status)).map((d) => [d, whyNotKept(index, scope, d)] as const);
+    const enabled = seen.filter((d) => isFeatureEnabled(d.status)).map((d) => [d, whyNotKept(index, scope, d, view)] as const);
     const kept = enabled.filter(([, reason]) => reason === undefined);
     if (kept.length > 0) {
       for (const [device] of kept) on.add(normaliseId(device.node));
@@ -2323,12 +2351,18 @@ const judgeLogDevices = (anchor: ConfigNode, index: LogDeviceIndex): { findings:
     const remoteNotKept = enabled.flatMap(([d, reason]) => (d.kind === 'remote' && reason ? [[normaliseId(d.node), reason] as const] : []));
     const remoteNote = noRemoteLogging(remoteNotKept);
     const filtered = remoteNotKept.some(([, reason]) => reason.startsWith('its filter'));
-    const locals = LOCAL_LOG_DEVICES.map(([kind, block]) => localState(index, scope, seen, kind, block));
+    const locals = LOCAL_LOG_DEVICES.map(([kind, block]) => localState(index, scope, seen, kind, block, view));
     const where = scope === undefined ? '' : ` in VDOM "${scope}"`;
-    const unconfirmed = locals.filter((l) => l.state === 'absent' || l.state === 'unset');
+    const unconfirmed = locals.filter((l) => l.state === 'absent' || l.state === 'unset' || l.state === 'disputed');
     if (unconfirmed.length > 0) {
       const notes = locals.filter((l) => l.state === 'filtered').map((l) => `; ${l.text}`).join('');
-      const message = `Could not confirm that a log device keeps records${where}: ${unconfirmed.map((l) => l.text).join(' and ')}, and the FortiOS CLI reference says the default status of memory and disk logging differs between FortiGate models${notes}, and ${remoteNote}. Set "status enable" on the log device that should keep the records.`;
+      const models = unconfirmed.some((l) => l.state !== 'disputed')
+        ? ', and the FortiOS CLI reference says the default status of memory and disk logging differs between FortiGate models'
+        : '';
+      const fix = unconfirmed.some((l) => l.state === 'disputed')
+        ? ' Under "config log memory filter", set "severity information", or set "status enable" on another log device that should keep the records.'
+        : ' Set "status enable" on the log device that should keep the records.';
+      const message = `Could not confirm that a log device keeps records${where}: ${unconfirmed.map((l) => l.text).join(' and ')}${models}${notes}, and ${remoteNote}.${fix}`;
       const at = unconfirmed.find((l) => l.node)?.node;
       findings.push(at ? offenderResult(id, at, message, 'info') : { ...offenderResult(id, anchor, message, 'info'), absent: true });
       continue;
@@ -2355,6 +2389,8 @@ const judgeLogDevices = (anchor: ConfigNode, index: LogDeviceIndex): { findings:
  * `config system global`; an explicit disable fails at the block. In a full
  * configuration (one with `config system global`), the first
  * `config system global` also judges the log devices (judgeLogDevices).
+ * Memory logging with no memory filter `severity` counts only on a release
+ * known to be before 7.0 (memoryFilterDispute).
  */
 export const EventLoggingEnabled: IRule = {
   id: 'FGT-LOG-003',
@@ -2367,7 +2403,7 @@ export const EventLoggingEnabled: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'Event, system and user authentication event logging should stay enabled, and at least one log device should keep the records.',
-    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults). Set "status enable" on at least one log device: "config log memory setting", "config log disk setting", or a remote destination such as "config log fortianalyzer setting" or "config log syslogd setting". Keep the device\'s filter "severity" at information or debug, and in a VDOM with "faz-override" or "syslog-override" enabled, configure its "override-setting" blocks.',
+    remediation: 'Under "config log eventfilter" set "event enable", "system enable" and "user enable" (or unset them to restore the enabled defaults). Set "status enable" on at least one log device: "config log memory setting", "config log disk setting", or a remote destination such as "config log fortianalyzer setting" or "config log syslogd setting". Keep the device\'s filter "severity" at information or debug (for memory logging on FortiOS 7.0 and later, set it explicitly), and in a VDOM with "faz-override" or "syslog-override" enabled, configure its "override-setting" blocks.',
     security: {
       cwe: ['CWE-778'],
     },
@@ -2381,7 +2417,7 @@ export const EventLoggingEnabled: IRule = {
     const index = blockIndexOf(context);
     const devices = documentOf(context)?.memo(logDevicesFact);
     if (!devices || !index?.anchor || index.anchor !== node) return events;
-    const { findings, on } = judgeLogDevices(node, devices);
+    const { findings, on } = judgeLogDevices(node, devices, { release: releaseOf(context), unknownReason: unknownReleaseReason(context) });
     if (findings.length > 0) return findings;
     const kept = `${on.join(', ')} ${on.length === 1 ? 'has' : 'have'} status enable`;
     const message = events.some((r) => r.passed)

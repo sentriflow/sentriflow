@@ -2654,6 +2654,9 @@ end
 config log memory setting
     set status enable
 end
+config log memory filter
+    set severity information
+end
 config log eventfilter
     set event enable
     set system enable

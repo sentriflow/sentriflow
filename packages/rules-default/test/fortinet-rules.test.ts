@@ -2202,7 +2202,7 @@ end`;
   });
 
   describe('FGT-LOG-003: event logging is enabled', () => {
-    const memoryOn = `config log memory setting\n    set status enable\nend\n`;
+    const memoryOn = `config log memory setting\n    set status enable\nend\nconfig log memory filter\n    set severity information\nend\n`;
     const localOff = `config log memory setting\n    set status disable\nend\nconfig log disk setting\n    set status disable\nend\n`;
 
     test('an absent eventfilter passes at config system global (defaults enable), naming the log device found on', () => {
@@ -2487,10 +2487,76 @@ end
           ['information', memoryFilter('information')],
           ['debug', memoryFilter('debug')],
           ['a value the rule does not know', memoryFilter('verbose')],
-          ['severity set and then unset', 'config log memory filter\n    set severity emergency\n    unset severity\nend\n'],
-          ['a filter of another destination', 'config log disk filter\n    set severity emergency\nend\n'],
         ])('memory logging with %s keeps records', (_case, filter) => {
           expect(failuresOf(EventLoggingEnabled, memoryEnabled(filter))).toEqual([]);
+        });
+
+        describe('memory filter with no severity line (documents disagree from FortiOS 7.0)', () => {
+          // The CLI gives the engine the file's text, which holds the header; parse alone does not.
+          const scanned = (config: string) =>
+            new RuleEngine()
+              .run(ConfigDocument.from({ roots: parseFortigate(config), text: config, vendor: FortinetFortiGateSchema }), [EventLoggingEnabled])
+              .filter((r) => r.ruleId === EventLoggingEnabled.id && !r.passed);
+          const header = (release: string) => `#config-version=FGT60F-${release}-FW-build1639-240313:opmode=0:vdom=0:user=admin\n`;
+          const disputed = 'config log memory filter sets no severity, and Fortinet\'s documents disagree on its default from FortiOS 7.0';
+
+          test('memory as the only device on a 7.2 header is an info at the memory block that names severity information', () => {
+            const failures = scanned(`${header('7.2.8')}${memoryEnabled('')}`);
+            expect(failures).toMatchObject([{ level: 'info', nodeId: 'config log memory setting' }]);
+            expect(failures[0]?.message).toContain(`config log memory setting has status enable, but ${disputed}`);
+            expect(failures[0]?.message).toContain('a Fortinet technical tip says memory logging keeps only warning and above');
+            expect(failures[0]?.message).toContain('this configuration is FortiOS 7.2.8');
+            expect(failures[0]?.message).toContain('set "severity information"');
+            expect(failures[0]?.message).not.toContain('differs between FortiGate models');
+          });
+
+          test.each([
+            ['no header', ''],
+            ['a 7.0.0 header', '7.0.0'],
+            ['an 8.0 header', '8.0.1'],
+          ])('with %s it is an info too', (_case, release) => {
+            const failures = scanned(`${release ? header(release) : ''}${memoryEnabled('')}`);
+            expect(failures).toMatchObject([{ level: 'info', nodeId: 'config log memory setting' }]);
+            expect(failures[0]?.message).toContain(disputed);
+          });
+
+          test.each([
+            ['a 6.4 header', header('6.4.15'), ''],
+            ['the older 6.2 header form', '#config-version=FortiGate-VM64 v6.2.3,build1066,191218 (GA):opmode=1:vdom=0:user=demo\n', ''],
+            ['severity information on a 7.2 header', header('7.2.8'), memoryFilter('information')],
+            ['severity debug on a 7.2 header', header('7.2.8'), memoryFilter('debug')],
+          ])('with %s, memory logging keeps records', (_case, head, filter) => {
+            expect(scanned(`${head}${memoryEnabled(filter)}`)).toEqual([]);
+          });
+
+          test.each([
+            ['disk logging', `${header('7.2.8')}${global}config log memory setting\n    set status enable\nend\nconfig log disk setting\n    set status enable\nend\n`],
+            ['a syslog server', `${header('7.2.8')}${memoryEnabled('config log syslogd setting\n    set status enable\n    set server "192.0.2.50"\nend\n')}`],
+          ])('with %s also keeping records it passes', (_case, config) => {
+            expect(scanned(config)).toEqual([]);
+          });
+
+          test.each([
+            ['severity set and then unset', 'config log memory filter\n    set severity emergency\n    unset severity\nend\n'],
+            ['a filter of another destination only', 'config log disk filter\n    set severity emergency\nend\n'],
+          ])('%s leaves the memory severity unset: pass on 6.4, info on 7.2', (_case, filter) => {
+            expect(scanned(`${header('6.4.15')}${memoryEnabled(filter)}`)).toEqual([]);
+            expect(scanned(`${header('7.2.8')}${memoryEnabled(filter)}`)).toMatchObject([{ level: 'info' }]);
+          });
+
+          test('beside a disk block that does not set status, both are named in one info', () => {
+            const config = `${header('7.2.8')}${global}config log memory setting\n    set status enable\nend\nconfig log disk setting\n    set max-log-file-size 100\nend\n`;
+            const failures = scanned(config);
+            expect(failures).toMatchObject([{ level: 'info' }]);
+            expect(failures[0]?.message).toContain(`${disputed}`);
+            expect(failures[0]?.message).toContain('config log disk setting does not set status');
+            expect(failures[0]?.message).toContain('differs between FortiGate models');
+          });
+
+          test('memory logging that is off is not disputed: memory and disk off stays a warning', () => {
+            const config = `${header('7.2.8')}${global}config log memory setting\n    set status disable\nend\nconfig log disk setting\n    set status disable\nend\n`;
+            expect(scanned(config)).toMatchObject([{ level: 'warning' }]);
+          });
         });
 
         test('a filtered memory device whose status is unset is a warning, not an info', () => {
