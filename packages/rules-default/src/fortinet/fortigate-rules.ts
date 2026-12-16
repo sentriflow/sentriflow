@@ -3364,6 +3364,24 @@ const adminTlsDefault = (release: FortiosRelease): readonly string[] | undefined
 };
 
 /**
+ * Whether a `set` or `select` line with values comes after the last bare
+ * `unset` of a list setting, so that the list does not start from the
+ * default. Without one, `append` and `unselect` lines edit the default list.
+ */
+const listHasWrittenBase = (node: ConfigNode, key: string): boolean => {
+  let based = false;
+  for (const child of node.children) {
+    const words = child.words?.length ? child.words : lexLine(child.id).words;
+    const [verb, field, ...args] = words;
+    if (field?.text.toLowerCase() !== key) continue;
+    const operation = verb?.text.toLowerCase();
+    if (operation === 'unset' && args.length === 0) based = false;
+    if ((operation === 'set' || operation === 'select') && args.length > 0) based = true;
+  }
+  return based;
+};
+
+/**
  * FGT-MGMT-012: HTTPS administrative access should allow only TLS 1.2 and later
  *
  * The admin guide (7.0.0-8.0.0, "FortiGate encryption algorithm cipher
@@ -3377,8 +3395,11 @@ const adminTlsDefault = (release: FortiosRelease): readonly string[] | undefined
  * before 7.0 (6.0 and 6.4.16 references), so an absent list is a warning
  * there; with the release unknown it is an info finding. With a known
  * default (adminTlsDefault), append and unselect lines before any set edit
- * that default, as on the device; otherwise append starts an empty list and
- * unselect leaves the list unset.
+ * that default, as on the device. Without one (an unknown release, or one
+ * before 6.0), such lines edit a list the rule does not hold
+ * (listHasWrittenBase): the list counts as not set unless an appended weak
+ * version remains in it, and the not-set findings above apply (before 6.0
+ * the default holds tlsv1-1 from 5.2.2, per Fortinet technical note 98750).
  */
 export const AdminHttpsTlsVersions: IRule = {
   id: 'FGT-MGMT-012',
@@ -3404,7 +3425,12 @@ export const AdminHttpsTlsVersions: IRule = {
     const release = releaseOf(context);
     const listDefault = release && adminTlsDefault(release);
     const written = readListSetting(node, 'admin-https-ssl-versions');
-    const versions = listDefault ? readListSetting(node, 'admin-https-ssl-versions', listDefault) : written;
+    // Without a known default, append and unselect lines alone edit a list the rule does not hold.
+    const editsOnly = listDefault === undefined && written !== undefined && !listHasWrittenBase(node, 'admin-https-ssl-versions');
+    const keepsWeak = written?.some((version) => WEAK_ADMIN_TLS_VERSIONS.has(version)) ?? false;
+    const versions = listDefault
+      ? readListSetting(node, 'admin-https-ssl-versions', listDefault)
+      : editsOnly && !keepsWeak ? undefined : written;
     // No line, or only edits that leave the default as it is: the list is not set.
     const atDefault = written === undefined
       && (versions === undefined || (listDefault !== undefined && versions.length === listDefault.length && versions.every((v) => listDefault.includes(v))));
@@ -3412,6 +3438,7 @@ export const AdminHttpsTlsVersions: IRule = {
     const strongOn = isFeatureEnabled(strong.value);
     const strongNote = strong.explicit ? '' : ' (FortiOS default)';
     const fix = 'Set "admin-https-ssl-versions tlsv1-2 tlsv1-3".';
+    const edits = 'admin-https-ssl-versions has only append or unselect lines, which edit the default list';
 
     if (versions === undefined || atDefault) {
       if (release === undefined) {
@@ -3419,16 +3446,19 @@ export const AdminHttpsTlsVersions: IRule = {
           'FGT-MGMT-012',
           node,
           false,
-          `admin-https-ssl-versions is not set and ${unknownReleaseReason(context)}: the default is tlsv1-2 tlsv1-3 on FortiOS 7.0 and later but includes tlsv1-1 before 7.0. ${fix}`,
+          `${editsOnly ? `${edits},` : 'admin-https-ssl-versions is not set'} and ${unknownReleaseReason(context)}: the default is tlsv1-2 tlsv1-3 on FortiOS 7.0 and later but includes tlsv1-1 before 7.0. ${fix}`,
           'info'
         );
       }
       if (release.major < 7) {
+        const subject = editsOnly
+          ? `${edits}, so ${releaseName(release)} uses its default list with those edits`
+          : `admin-https-ssl-versions is not set, so ${releaseName(release)} uses its default list`;
         return fgtResult(
           'FGT-MGMT-012',
           node,
           false,
-          `admin-https-ssl-versions is not set, so ${releaseName(release)} uses its default list, which includes tlsv1-1 before FortiOS 7.0; no Fortinet document for these releases says that strong-crypto removes it. ${fix}`,
+          `${subject}, which includes tlsv1-1 before FortiOS 7.0; no Fortinet document for these releases says that strong-crypto removes it. ${fix}`,
           'warning'
         );
       }

@@ -3733,6 +3733,51 @@ describe('FortiGate hardening rules', () => {
         const results = scanned(`${header('7.2.8')}${global('    append admin-https-ssl-versions tlsv1-2\n')}`);
         expect(results).toMatchObject([{ passed: true }]);
       });
+
+      describe('append and unselect without a known default list (unknown release or before 6.0)', () => {
+        const fiveSix = '#config-version=FGT60E-5.6.3-FW-build1547-171204:opmode=0:vdom=0:user=admin\n';
+
+        test.each([
+          ['an unknown release', '', 'info', 'does not show its FortiOS release'],
+          ['FortiOS 5.6.3', fiveSix, 'warning', 'so FortiOS 5.6.3 uses its default list with those edits, which includes tlsv1-1'],
+        ])('a list built only with append counts as not set on %s (it passed before)', (_case, head, level, text) => {
+          for (const lines of [
+            '    append admin-https-ssl-versions tlsv1-2 tlsv1-3\n',
+            '    set strong-crypto disable\n    append admin-https-ssl-versions tlsv1-2\n',
+            '    append admin-https-ssl-versions tlsv1-1\n    unselect admin-https-ssl-versions tlsv1-1\n',
+            '    set admin-https-ssl-versions tlsv1-2\n    unset admin-https-ssl-versions\n    append admin-https-ssl-versions tlsv1-3\n',
+          ]) {
+            const results = scanned(`${head}${global(lines)}`);
+            expect(results).toMatchObject([{ passed: false, level, nodeId: 'config system global' }]);
+            expect(results[0]?.message).toContain('admin-https-ssl-versions has only append or unselect lines, which edit the default list');
+            expect(results[0]?.message).toContain(text);
+          }
+        });
+
+        test('an appended weak version still counts as listed, whatever the default', () => {
+          const disabled = scanned(global('    set strong-crypto disable\n    append admin-https-ssl-versions tlsv1-1\n'));
+          expect(disabled).toMatchObject([{ passed: false, level: 'warning' }]);
+          expect(disabled[0]?.message).toContain('allows tlsv1-1 (admin-https-ssl-versions)');
+          const strong = scanned(global('    append admin-https-ssl-versions tlsv1-1\n'));
+          expect(strong).toMatchObject([{ passed: false, level: 'info' }]);
+          expect(strong[0]?.message).toContain('lists tlsv1-1');
+          expect(scanned(`${fiveSix}${global('    append admin-https-ssl-versions tlsv1-0 tlsv1-2\n')}`)).toMatchObject([{ passed: false, level: 'warning' }]);
+        });
+
+        test('a set or select line before the append makes the list a written one', () => {
+          for (const verb of ['set', 'select']) {
+            const results = scanned(global(`    ${verb} admin-https-ssl-versions tlsv1-2\n    append admin-https-ssl-versions tlsv1-3\n`));
+            expect(results).toMatchObject([{ passed: true }]);
+          }
+          expect(scanned(`${fiveSix}${global('    set admin-https-ssl-versions tlsv1-2\n    append admin-https-ssl-versions tlsv1-3\n')}`)).toMatchObject([{ passed: true }]);
+        });
+
+        test('with a known default from 6.0, append still edits that default as before', () => {
+          const results = scanned(`${header('6.4.9')}${global('    append admin-https-ssl-versions tlsv1-3\n')}`);
+          expect(results).toMatchObject([{ passed: false, level: 'warning' }]);
+          expect(results[0]?.message).toContain('allows tlsv1-1');
+        });
+      });
     });
 
     test('the warning names the weak versions; the info note says strong-crypto overrides them', () => {
