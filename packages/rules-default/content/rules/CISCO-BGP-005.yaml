@@ -74,4 +74,7 @@ sources:
     url: https://www.rfc-editor.org/rfc/rfc1122
   - title: "RFC 4291: IP Version 6 Addressing Architecture (2.5.2, the unspecified address)"
     url: https://www.rfc-editor.org/rfc/rfc4291
+checked:
+  against: https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/iproute_bgp/command/irg-cr-book/bgp-a1.html
+  date: 2026-12-16
 topic: bgp-neighbor-logging
