@@ -679,12 +679,14 @@ const readSettingWords = (node: ConfigNode, key: string): string[] | undefined =
 
 /**
  * Whether a trusted host value admits every address: an IPv4 mask of
- * `0.0.0.0` or `/0`, or an IPv6 prefix length of `/0`. The FortiOS defaults,
- * `0.0.0.0 0.0.0.0` and `::/0`, are such values (CLI Reference 7.4-7.6).
+ * `0.0.0.0` or `/0`, an IPv6 prefix length of `/0`, or an empty value, which
+ * leaves the default. The FortiOS defaults, `0.0.0.0 0.0.0.0` and `::/0`, are
+ * such values (CLI Reference 7.4-7.6).
  */
 const admitsAnyAddress = (value: readonly string[]): boolean => {
-  const mask = value.join(' ').split(/[\s/]+/).filter(Boolean)[1];
-  return mask === '0' || mask === '0.0.0.0';
+  const parts = value.join(' ').split(/[\s/]+/).filter(Boolean);
+  const mask = parts[1];
+  return parts.length === 0 || mask === '0' || mask === '0.0.0.0';
 };
 
 /** The address families in which an account's trusted hosts hold a restricting value. */
@@ -711,23 +713,40 @@ const adminTrustedHosts = (admin: ConfigNode): TrustedHostFamilies => {
   };
 };
 
+/** The defaults of an API user's `config trusthost` entry values (CLI Reference 6.4.16-8.0.0). */
+const API_TRUSTHOST_DEFAULTS: Readonly<Record<'ipv4-trusthost' | 'ipv6-trusthost', string>> = {
+  'ipv4-trusthost': '0.0.0.0 0.0.0.0',
+  'ipv6-trusthost': '::/0',
+};
+
 /**
  * The trusted hosts of a `config system api-user` entry: the `edit` entries
  * of its `config trusthost` tables, each of `type` ipv4-trusthost (the
  * default) read from `ipv4-trusthost`, or ipv6-trusthost read from
- * `ipv6-trusthost` (defaults 0.0.0.0 0.0.0.0 and ::/0, CLI Reference
- * 6.4.16-8.0.0). An entry of any other type restricts nothing.
+ * `ipv6-trusthost` (API_TRUSTHOST_DEFAULTS). An entry of any other type
+ * restricts nothing. Each entry is an address the user is accepted from, so
+ * an entry whose value admits every address is listed in `open`, with its
+ * family and value: the 8.0.0 REST API administrator guide says "Allow all
+ * (0.0.0.0/0) is not allowed".
  */
-const apiUserTrustedHosts = (user: ConfigNode): TrustedHostFamilies & { entries: number } => {
+const apiUserTrustedHosts = (user: ConfigNode): TrustedHostFamilies & { entries: number; open: string[]; openFamilies: Set<string> } => {
   const entries = user.children
     .filter((child) => normaliseId(child) === 'config trusthost')
     .flatMap((table) => getEditEntries(table));
-  const families = { ipv4: false, ipv6: false, entries: entries.length };
+  const families = { ipv4: false, ipv6: false, entries: entries.length, open: [] as string[], openFamilies: new Set<string>() };
   for (const entry of entries) {
     const type = (readScalarSetting(entry, 'type') ?? 'ipv4-trusthost').toLowerCase();
     if (type !== 'ipv4-trusthost' && type !== 'ipv6-trusthost') continue;
     const value = readSettingWords(entry, type);
-    if (value === undefined || admitsAnyAddress(value)) continue;
+    if (value === undefined || admitsAnyAddress(value)) {
+      const written = value?.join(' ').trim();
+      const shown = value === undefined
+        ? `${type} not set, so the default ${API_TRUSTHOST_DEFAULTS[type]}`
+        : `${type} ${written || '"" (empty, so the default)'}`;
+      families.open.push(`entry ${getEditEntryName(entry)} (${shown})`);
+      families.openFamilies.add(type === 'ipv4-trusthost' ? 'IPv4' : 'IPv6');
+      continue;
+    }
     if (type === 'ipv4-trusthost') families.ipv4 = true;
     else families.ipv6 = true;
   }
@@ -750,7 +769,8 @@ const ipv6OnlyFinding = (account: ConfigNode, label: string, ipv4Settings: strin
 /**
  * FGT-ADMIN-001 for `config system api-user`: one finding per REST API user
  * without an IPv4 trusted host that restricts its source (an error when no
- * family is restricted, info when only IPv6 is).
+ * family is restricted, info when only IPv6 is), or with a trusted host entry
+ * that admits every address beside restricting ones (an error).
  */
 const judgeApiUsers = (node: ConfigNode): RuleCheckResult => {
   const users = getEditEntries(node);
@@ -758,16 +778,26 @@ const judgeApiUsers = (node: ConfigNode): RuleCheckResult => {
   const findings: RuleResult[] = [];
   for (const user of users) {
     const families = apiUserTrustedHosts(user);
-    if (families.ipv4) continue;
     const label = `API user "${getEditEntryName(user)}"`;
-    if (families.ipv6) {
-      findings.push(ipv6OnlyFinding(user, label, 'ipv4-trusthost entry'));
+    if (!families.ipv4 && !families.ipv6) {
+      const open = families.entries === 0
+        ? 'it has no "config trusthost" entry'
+        : 'every "config trusthost" entry is unset or admits any address';
+      findings.push(offenderResult('FGT-ADMIN-001', user, `${label} has no trusted host restrictions: ${open}, so the account itself does not limit where its API key can be used from.`, 'error'));
       continue;
     }
-    const open = families.entries === 0
-      ? 'it has no "config trusthost" entry'
-      : 'every "config trusthost" entry is unset or admits any address';
-    findings.push(offenderResult('FGT-ADMIN-001', user, `${label} has no trusted host restrictions: ${open}, so the account itself does not limit where its API key can be used from.`, 'error'));
+    if (families.open.length > 0) {
+      const scope = [...families.openFamilies].join(' and ');
+      findings.push(offenderResult(
+        'FGT-ADMIN-001',
+        user,
+        `${label} has a "config trusthost" entry that admits every ${scope} address: ${families.open.join('; ')}. Each entry adds addresses the API key is accepted from, so the user's other entries do not limit ${scope} access, and Fortinet's REST API administrator guide says "Allow all (0.0.0.0/0)" is not allowed. Delete the entry or narrow it to the hosts that call the API.`,
+        'error'
+      ));
+      continue;
+    }
+    if (families.ipv4) continue;
+    findings.push(ipv6OnlyFinding(user, label, 'ipv4-trusthost entry'));
   }
   if (findings.length > 0) return findings;
   return fgtResult('FGT-ADMIN-001', node, true, 'All API users have trusted host restrictions configured.', 'info');

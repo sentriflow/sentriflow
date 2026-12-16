@@ -572,6 +572,7 @@ end`;
       ['"0.0.0.0" "0.0.0.0"'],
       ['"0.0.0.0 0.0.0.0"'],
       ['"0.0.0.0/0"'],
+      ['""'],
     ])('treats trusthost1 %s as no restriction', (value) => {
       const results = runRule(AdminTrustedHostRequired, adminEntry(['set accprofile "prof_admin"', `set trusthost1 ${value}`]));
       expect(results).toMatchObject([{ passed: false, level: 'error', nodeId: 'edit "ops"', loc: { startLine: 1 } }]);
@@ -645,12 +646,35 @@ ${users.map((lines, i) => `    edit "api${i + 1}"\n        set accprofile "api_r
       test.each([
         ['a specific IPv4 entry', [['set ipv4-trusthost 192.0.2.10 255.255.255.255']]],
         ['an explicit IPv4 type', [['set type ipv4-trusthost', 'set ipv4-trusthost 198.51.100.0 255.255.255.0']]],
-        ['an any-address entry beside a specific one', [['set ipv4-trusthost 0.0.0.0 0.0.0.0'], ['set ipv4-trusthost 192.0.2.0 255.255.255.0']]],
         ['IPv4 and IPv6 entries', [['set ipv4-trusthost 192.0.2.10 255.255.255.255'], ['set type ipv6-trusthost', 'set ipv6-trusthost 2001:db8::/64']]],
+        ['a specific entry whose any-address value is replaced', [['set ipv4-trusthost 0.0.0.0 0.0.0.0', 'set ipv4-trusthost 192.0.2.0 255.255.255.0']]],
+        ['entries of another type beside a specific one', [['set type other', 'set ipv4-trusthost 0.0.0.0 0.0.0.0'], ['set ipv4-trusthost 192.0.2.0 255.255.255.0']]],
       ])('passes an API user restricted by %s', (_case, entries) => {
         expect(runRule(AdminTrustedHostRequired, apiUsers(hosts(...entries)))).toMatchObject([
           { passed: true, nodeId: 'config system api-user' },
         ]);
+      });
+
+      test.each([
+        ['0.0.0.0 0.0.0.0', [['set ipv4-trusthost 0.0.0.0 0.0.0.0'], ['set ipv4-trusthost 192.0.2.0 255.255.255.0']], 'IPv4', 'entry 1 (ipv4-trusthost 0.0.0.0 0.0.0.0)'],
+        ['0.0.0.0/0', [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], ['set ipv4-trusthost 0.0.0.0/0']], 'IPv4', 'entry 2 (ipv4-trusthost 0.0.0.0/0)'],
+        ['an entry left empty', [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], []], 'IPv4', 'entry 2 (ipv4-trusthost not set, so the default 0.0.0.0 0.0.0.0)'],
+        ['an empty value', [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], ['set ipv4-trusthost ""']], 'IPv4', 'entry 2 (ipv4-trusthost "" (empty, so the default))'],
+        ['::/0', [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], ['set type ipv6-trusthost', 'set ipv6-trusthost ::/0']], 'IPv6', 'entry 2 (ipv6-trusthost ::/0)'],
+        ['an IPv6 entry left empty', [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], ['set type ipv6-trusthost']], 'IPv6', 'entry 2 (ipv6-trusthost not set, so the default ::/0)'],
+        ['0.0.0.0/0 beside IPv6 entries only', [['set type ipv6-trusthost', 'set ipv6-trusthost 2001:db8::/64'], ['set ipv4-trusthost 0.0.0.0/0']], 'IPv4', 'entry 2 (ipv4-trusthost 0.0.0.0/0)'],
+      ])('reports an API user with a trusted host entry of %s beside restricting ones (it passed before)', (_case, entries, family, named) => {
+        const results = runRule(AdminTrustedHostRequired, apiUsers(hosts(...entries)));
+        expect(results).toMatchObject([{ passed: false, level: 'error', nodeId: 'edit "api1"' }]);
+        expect(results[0]?.message).toContain(`API user "api1" has a "config trusthost" entry that admits every ${family} address: ${named}.`);
+        expect(results[0]?.message).toContain('"Allow all (0.0.0.0/0)" is not allowed');
+      });
+
+      test('names every open entry and both families in one finding', () => {
+        const entries = [['set ipv4-trusthost 192.0.2.0 255.255.255.0'], ['set ipv4-trusthost 0.0.0.0 0.0.0.0'], ['set type ipv6-trusthost', 'set ipv6-trusthost ::/0']];
+        const results = runRule(AdminTrustedHostRequired, apiUsers(hosts(...entries)));
+        expect(results).toHaveLength(1);
+        expect(results[0]?.message).toContain('admits every IPv4 and IPv6 address: entry 2 (ipv4-trusthost 0.0.0.0 0.0.0.0); entry 3 (ipv6-trusthost ::/0).');
       });
 
       test('reports an API user limited only by IPv6 trusted hosts at info', () => {
