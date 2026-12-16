@@ -791,7 +791,7 @@ const judgeApiUsers = (node: ConfigNode): RuleCheckResult => {
       findings.push(offenderResult(
         'FGT-ADMIN-001',
         user,
-        `${label} has a "config trusthost" entry that admits every ${scope} address: ${families.open.join('; ')}. Each entry adds addresses the API key is accepted from, so the user's other entries do not limit ${scope} access, and Fortinet's REST API administrator guide says "Allow all (0.0.0.0/0)" is not allowed. Delete the entry or narrow it to the hosts that call the API.`,
+        `${label} has a "config trusthost" entry that admits every ${scope} address: ${families.open.join('; ')}. Each entry adds addresses the API key is accepted from, so such an entry may defeat the user's other entries for ${scope} access, and Fortinet's REST API administrator guide says "Allow all (0.0.0.0/0)" is not allowed. Delete the entry or narrow it to the hosts that call the API.`,
         'error'
       ));
       continue;

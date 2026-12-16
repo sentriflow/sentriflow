@@ -668,6 +668,7 @@ ${users.map((lines, i) => `    edit "api${i + 1}"\n        set accprofile "api_r
         expect(results).toMatchObject([{ passed: false, level: 'error', nodeId: 'edit "api1"' }]);
         expect(results[0]?.message).toContain(`API user "api1" has a "config trusthost" entry that admits every ${family} address: ${named}.`);
         expect(results[0]?.message).toContain('"Allow all (0.0.0.0/0)" is not allowed');
+        expect(results[0]?.message).toContain(`so such an entry may defeat the user's other entries for ${family} access`);
       });
 
       test('names every open entry and both families in one finding', () => {

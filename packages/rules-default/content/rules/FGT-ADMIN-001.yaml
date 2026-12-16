@@ -8,7 +8,7 @@ checks: |
 
   For an administrator, a slot holding such a value is unused and restricts nothing, and it does not matter which slots hold the other values. An administrator with at least one restricting IPv4 value passes, whatever its IPv6 values: a Fortinet technical tip, written for FortiOS 6.4 to 7.6, says that when only IPv4 trusted hosts are configured the FortiGate cannot be reached over IPv6. An administrator whose only restricting values are IPv6 gets an informational finding at its `edit` line, because no Fortinet document says that an IPv6-only list blocks IPv4 logins.
 
-  For an API user, the rule reads each table entry as a host or subnet that the user's key is accepted from. An entry whose value admits every address therefore opens the account to every source of its family, whatever the other entries hold, and Fortinet's 8.0.0 REST API administrator guide says that allowing all addresses is not permitted there. A user with such an entry beside a restricting one gets an error at its `edit` line, naming each such entry with its value and saying which family is open. Without such an entry, an API user is judged like an administrator: a restricting IPv4 entry passes, and restricting IPv6 entries alone give an informational finding.
+  For an API user, the rule reads each table entry as a host or subnet that the user's key is accepted from. An entry whose value admits every address may therefore open the account to every source of its family, whatever the other entries hold, and Fortinet's 8.0.0 REST API administrator guide says that allowing all addresses is not permitted there. No Fortinet document says whether FortiOS honours such an entry or refuses it. A user with such an entry beside a restricting one gets an error at its `edit` line, naming each such entry with its value and its family, and saying that the entry may defeat the user's other entries. Without such an entry, an API user is judged like an administrator: a restricting IPv4 entry passes, and restricting IPv6 entries alone give an informational finding.
 
   An account with no restricting value gets an error at its `edit` line. For an administrator the message says the account can log in from any IPv4 or IPv6 address and calls out accounts whose last `accprofile` value is `super_admin`, ignoring case. For an API user it says whether the user has no `config trusthost` entry at all or only entries that admit any address. A block passes if no entry gets a finding or it has no entries. An absent block produces no result.
 
@@ -28,6 +28,3 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/399023/rest-api-administrator
   - title: "Fortinet technical tip on trusted hosts and SSO admin accounts"
     url: https://community.fortinet.com/fortigate-3/technical-tip-how-trusted-hosts-work-with-sso-admin-accounts-on-the-fortigate-183076
-checked:
-  against: https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/14906/administrator-account-options
-  date: 2026-12-16
