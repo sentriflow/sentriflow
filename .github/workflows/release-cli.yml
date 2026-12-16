@@ -185,3 +185,12 @@ jobs:
             |----------|--------|
             | Linux x64 | sentriflow-linux-x64 |
             | Windows x64 | sentriflow-windows-x64.exe |
+
+  docker:
+    needs: [check, release]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+    with:
+      version: ${{ needs.check.outputs.version }}

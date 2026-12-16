@@ -7,6 +7,15 @@ on:
         description: 'Optional version tag (e.g. 0.22.1). Leave blank to push latest only.'
         required: false
         default: ''
+  # Release CLI calls this after each release. Tags it creates use GITHUB_TOKEN,
+  # and GitHub starts no workflow from those, so the tag trigger below only
+  # covers tags pushed by hand.
+  workflow_call:
+    inputs:
+      version:
+        description: 'Version to tag the image with (e.g. 0.26.0)'
+        required: true
+        type: string
   pull_request:
     paths:
       - 'Dockerfile'
@@ -54,8 +63,10 @@ jobs:
           version=''
           final=false
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            # A manual run, or a call from Release CLI (a called workflow sees
+            # its caller's event). Only a final version, or none, moves latest.
             version="$INPUT_VERSION"
-            final=true
+            if [[ "$version" != *-* ]]; then final=true; fi
           elif [ "$REF_TYPE" = "tag" ] && [[ "$REF_NAME" =~ ^(cli-)?v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
             version="${BASH_REMATCH[2]}"
             if [[ "$version" != *-* ]]; then final=true; fi
