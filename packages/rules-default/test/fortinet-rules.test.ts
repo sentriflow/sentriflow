@@ -3819,7 +3819,7 @@ end
             set server "${address}"${extra}
         next
 `;
-  const keyed = '\n            set authentication enable\n            set key ENC placeholder-not-a-key\n            set key-id 1';
+  const keyed = '\n            set authentication enable\n            set key ENC placeholder-not-a-key\n            set key-id 1\n            set key-type SHA256';
 
   test('judges nothing while synchronization is off (the default) or the block is absent', () => {
     const off = `config system ntp\n    set type custom\n${'    config ntpserver\n'}${server(1, '192.0.2.123')}    end\nend\n`;
@@ -3851,7 +3851,7 @@ end
     expect(failures).toHaveLength(2);
     expect(failures.map((f) => [f.nodeId, f.level, f.loc?.startLine])).toEqual([
       ['edit 1', 'warning', 4],
-      ['edit 3', 'warning', 13],
+      ['edit 3', 'warning', 14],
     ]);
     expect(failures[0]?.message).toContain('the FortiOS default is disable');
     expect(failures[1]?.message).not.toContain('default');
@@ -3872,7 +3872,7 @@ end
   test.each([
     ['set authentication enable\n            unset authentication\n            set key ENC placeholder', 'not authenticated'],
     ['set authentication enable\n            set key ENC placeholder\n            unset key', 'no key'],
-    ['set authentication disable\n            set authentication enable\n            set key ENC placeholder\n            set key-id 1', undefined],
+    ['set authentication disable\n            set authentication enable\n            set key ENC placeholder\n            set key-id 1\n            set key-type SHA1', undefined],
   ])('applies the last direct setting of %s', (lines, message) => {
     const failures = failuresOf(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', `\n            ${lines}`)));
     if (message === undefined) expect(failures).toEqual([]);
@@ -3880,7 +3880,7 @@ end
   });
 
   test('reads values case-insensitively and quoted', () => {
-    const config = ntp('    set type CUSTOM\n', server(1, '192.0.2.123', '\n            set authentication "ENABLE"\n            set key ENC placeholder\n            set key-id "7"'));
+    const config = ntp('    set type CUSTOM\n', server(1, '192.0.2.123', '\n            set authentication "ENABLE"\n            set key ENC placeholder\n            set key-id "7"\n            set key-type "sha256"'));
     expect(failuresOf(NtpServerAuthentication, config)).toEqual([]);
     const disabled = ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication DISABLE'));
     expect(failuresOf(NtpServerAuthentication, disabled)).toHaveLength(1);
@@ -3901,9 +3901,9 @@ end
   });
 
   test('a key-id from 1 passes, and the pass names the key-id', () => {
-    const results = runRule(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key ENC placeholder\n            set key-id 4294967295')));
+    const results = runRule(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key ENC placeholder\n            set key-id 4294967295\n            set key-type SHA256')));
     expect(results).toMatchObject([{ passed: true }]);
-    expect(results[0]?.message).toContain('a key and a nonzero key-id');
+    expect(results[0]?.message).toContain('a key, a nonzero key-id and a key type other than MD5');
   });
 
   test('skips entries without a server and passes when no custom server is left', () => {
@@ -3917,6 +3917,122 @@ end
     const failures = failuresOf(NtpServerAuthentication, config);
     expect(failures).toHaveLength(1);
     expect(failures[0]?.nodeId).toBe('edit 1');
+  });
+
+  test.each([
+    ['a word', 'abc'],
+    ['two numbers', '1 2'],
+    ['a negative number', '-1'],
+    ['a number above 4294967295', '4294967296'],
+    ['a hexadecimal value', '0x10'],
+  ])('reports a key-id that is %s as not a usable key ID (it passed before)', (_case, value) => {
+    const lines = `\n            set authentication enable\n            set key ENC placeholder-not-a-key\n            set key-id ${value}\n            set key-type SHA256`;
+    const failures = failuresOf(NtpServerAuthentication, ntp('    set type custom\n', server(1, '192.0.2.123', lines)));
+    expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+    expect(failures[0]?.message).toContain(`key-id is "${value}", which is not a whole number from 0 to 4294967295`);
+    expect(failures[0]?.message).toContain('not a usable key ID');
+    expect(failures[0]?.message).not.toContain('placeholder-not-a-key');
+  });
+
+  test('a later numeric key-id replaces an earlier word, and the last line decides', () => {
+    const lines = (ids: string) => `\n            set authentication enable\n            set key ENC placeholder\n${ids}            set key-type SHA1`;
+    const fixed = ntp('    set type custom\n', server(1, '192.0.2.123', lines('            set key-id abc\n            set key-id 3\n')));
+    expect(failuresOf(NtpServerAuthentication, fixed)).toEqual([]);
+    const broken = ntp('    set type custom\n', server(1, '192.0.2.123', lines('            set key-id 3\n            set key-id abc\n')));
+    expect(failuresOf(NtpServerAuthentication, broken)).toHaveLength(1);
+  });
+
+  describe('the key type (RFC 8573 deprecates MD5)', () => {
+    const scanned = (config: string) =>
+      new RuleEngine()
+        .run(ConfigDocument.from({ roots: parseFortigate(config), text: config, vendor: FortinetFortiGateSchema }), [NtpServerAuthentication])
+        .filter((r) => r.ruleId === NtpServerAuthentication.id);
+    const header = (release: string) => `#config-version=FGT60F-${release}-FW-build1234-240101:opmode=0:vdom=0:user=admin\n`;
+    const entry = (extra: string) =>
+      ntp('    set type custom\n', server(1, '192.0.2.123', `\n            set authentication enable\n            set key ENC placeholder-not-a-key\n            set key-id 1${extra}`));
+
+    test.each([
+      ['key-type MD5', '\n            set key-type MD5'],
+      ['key-type md5', '\n            set key-type md5'],
+      ['key-type SHA256 replaced by MD5', '\n            set key-type SHA256\n            set key-type MD5'],
+    ])('reports %s as a warning on any release (it passed before)', (_case, extra) => {
+      for (const head of ['', header('7.2.8')]) {
+        const failures = scanned(`${head}${entry(extra)}`).filter((r) => !r.passed);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain('authenticates with MD5 (key-type');
+        expect(failures[0]?.message).toContain('RFC 8573 deprecates');
+        expect(failures[0]?.message).not.toContain('placeholder-not-a-key');
+      }
+    });
+
+    test.each(['SHA1', 'SHA256', 'AES128', '"sha256"'])('key-type %s passes on any release', (type) => {
+      for (const head of ['', header('8.0.0'), header('7.4.3')]) {
+        expect(scanned(`${head}${entry(`\n            set key-type ${type}`)}`)).toMatchObject([{ passed: true }]);
+      }
+    });
+
+    test.each(['7.4.4', '7.4.8', '7.6.0', '8.0.0', '6.0.4'])('an unset key-type on FortiOS %s is MD5, the default, and a warning', (release) => {
+      const failures = scanned(`${header(release)}${entry('')}`).filter((r) => !r.passed);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+      expect(failures[0]?.message).toContain(`key-type is not set, and the FortiOS ${release} default is MD5`);
+    });
+
+    test.each(['6.2.16', '6.4.9', '7.0.12', '7.2.11', '7.4.3'])('an unset key-type on FortiOS %s, where the documents differ, is an info', (release) => {
+      const failures = scanned(`${header(release)}${entry('')}`).filter((r) => !r.passed);
+      expect(failures).toMatchObject([{ level: 'info', nodeId: 'edit 1' }]);
+      expect(failures[0]?.message).toContain(`may authenticate with MD5 (key-type is not set, and for FortiOS ${release} Fortinet's documents differ`);
+    });
+
+    test('an unset key-type with the release unknown is an info that says why', () => {
+      for (const head of ['', '#config-version=unknown:opmode=0\n']) {
+        const failures = scanned(`${head}${entry('')}`).filter((r) => !r.passed);
+        expect(failures).toMatchObject([{ level: 'info', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain('the default is MD5 from FortiOS 7.4.4 and 7.6.0');
+        expect(failures[0]?.message).toContain('#config-version=');
+      }
+    });
+
+    test('an unset key-type with ntpv3 enabled is MD5 and a warning on every release', () => {
+      for (const head of ['', header('7.2.8'), header('8.0.0')]) {
+        const failures = scanned(`${head}${entry('\n            set ntpv3 enable')}`).filter((r) => !r.passed);
+        expect(failures).toMatchObject([{ level: 'warning' }]);
+        expect(failures[0]?.message).toContain('ntpv3 is enable, and NTPv3 authenticates only with MD5');
+      }
+    });
+
+    test('a key-type set and then unset returns to the release default', () => {
+      const failures = scanned(`${header('7.6.0')}${entry('\n            set key-type SHA256\n            unset key-type')}`).filter((r) => !r.passed);
+      expect(failures).toMatchObject([{ level: 'warning' }]);
+      expect(failures[0]?.message).toContain('default is MD5');
+    });
+
+    test('a bad key-id and MD5 on one entry give one warning that names both', () => {
+      const config = ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key ENC placeholder\n            set key-id 0\n            set key-type MD5'));
+      const failures = failuresOf(NtpServerAuthentication, config);
+      expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+      expect(failures[0]?.message).toContain('key-id is 0');
+      expect(failures[0]?.message).toContain('The entry also authenticates with MD5 (key-type MD5)');
+    });
+
+    test('the block-level key-type for server-mode is not read', () => {
+      const config = ntp('    set type custom\n    set key-type MD5\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key ENC placeholder\n            set key-id 1\n            set key-type SHA256'));
+      expect(failuresOf(NtpServerAuthentication, config)).toEqual([]);
+    });
+  });
+
+  test('reads every config ntpserver subsection and entries placed directly in the block (a second one was not read before)', () => {
+    const config = `config system ntp
+    set ntpsync enable
+    set type custom
+    config ntpserver
+${server(1, '192.0.2.123', keyed)}    end
+    config ntpserver
+${server(2, '198.51.100.7')}    end
+${server(3, '203.0.113.9')}end
+`;
+    const failures = failuresOf(NtpServerAuthentication, config);
+    expect(failures.map((f) => f.nodeId).sort()).toEqual(['edit 2', 'edit 3']);
+    expect(failures.every((f) => f.level === 'warning')).toBe(true);
   });
 });
 

@@ -4017,19 +4017,85 @@ const hasSecretSetting = (node: ConfigNode, key: string): boolean => {
   return false;
 };
 
+/** The largest `key-id` that the 6.4.16 to 8.0.0 CLI references accept for an NTP server. */
+const NTP_KEY_ID_MAX = 4294967295;
+
+/**
+ * Why an NTP server's `key-id` names no usable key, for a message, or
+ * undefined. The last direct `set key-id` or `unset key-id` decides; unset
+ * is the default 0 (7.6.0 and 8.0.0 references). 0 names no key: NTP key IDs
+ * run from 1 (ntp.org authentication support page), and in RFC 5905's code
+ * skeleton an association is authenticated only with a nonzero key ID. A
+ * value that is not one whole number from 0 to NTP_KEY_ID_MAX is no key ID.
+ */
+const unusableNtpKeyId = (entry: ConfigNode): string | undefined => {
+  const words = readSettingWords(entry, 'key-id');
+  if (words === undefined) return 'key-id is not set (the FortiOS default is 0)';
+  const text = words.join(' ');
+  const value = words.length === 1 && /^\d{1,10}$/.test(text) ? Number(text) : null;
+  if (value === 0) return `key-id is ${text}`;
+  if (value === null || value > NTP_KEY_ID_MAX) return `key-id is "${text}", which is not a whole number from 0 to ${NTP_KEY_ID_MAX} as the FortiOS CLI reference requires, so it is not a usable key ID`;
+  return undefined;
+};
+
+/**
+ * Whether a release's NTP server entries default to MD5 when `key-type` is
+ * not set. 'MD5': the 7.4.4, 7.4.8, 7.6.0, 7.6.1, 7.6.3 and 8.0.0 CLI
+ * references give `key-type` in `config ntpserver` the default MD5, and
+ * Fortinet technical tip 225968 says only MD5 exists before 6.2.0.
+ * 'disputed': the 6.2.16, 6.4.16, 7.0.0, 7.2.0 to 7.2.14, 7.4.0 and 7.4.3
+ * references have no per-server `key-type` and describe authentication as
+ * MD5 for NTPv3 and SHA1 for NTPv4, while the same tip says `key-type` takes
+ * MD5 or SHA1 from 6.2.0 and defaults to MD5. Unknown release: undefined.
+ */
+const ntpKeyTypeDefault = (release: FortiosRelease | undefined): 'MD5' | 'disputed' | undefined => {
+  if (release === undefined) return undefined;
+  const { major, minor, patch } = release;
+  if (major > 7 || (major === 7 && minor >= 6) || (major === 7 && minor === 4 && patch >= 4)) return 'MD5';
+  if (major < 6 || (major === 6 && minor < 2)) return 'MD5';
+  return 'disputed';
+};
+
+/**
+ * Whether an authenticated NTP server entry uses MD5, which RFC 8573
+ * deprecates for NTP: the reason and the finding's level, or undefined when
+ * it uses another type. The last direct `key-type` decides; without one,
+ * `ntpv3 enable` means MD5 (the CLI references, and tip 225968: NTPv3 has
+ * only MD5), and otherwise the release's default (ntpKeyTypeDefault) does,
+ * with an `info` when the release is unknown or its sources disagree.
+ */
+const ntpMd5 = (entry: ConfigNode, context: Context | undefined): { reason: string; level: FgtLevel } | undefined => {
+  const keyType = readScalarSetting(entry, 'key-type');
+  if (keyType !== undefined) return equalsIgnoreCase(keyType, 'md5') ? { reason: `key-type ${keyType}`, level: 'warning' } : undefined;
+  const ntpv3 = readScalarSetting(entry, 'ntpv3');
+  if (isFeatureEnabled(ntpv3)) return { reason: `key-type is not set and ntpv3 is ${ntpv3}, and NTPv3 authenticates only with MD5`, level: 'warning' };
+  const release = releaseOf(context);
+  const fallback = ntpKeyTypeDefault(release);
+  if (release === undefined || fallback === undefined) {
+    return { reason: `key-type is not set and ${unknownReleaseReason(context)}: the default is MD5 from FortiOS 7.4.4 and 7.6.0, while for earlier releases Fortinet's documents differ`, level: 'info' };
+  }
+  if (fallback === 'MD5') return { reason: `key-type is not set, and the ${releaseName(release)} default is MD5`, level: 'warning' };
+  return {
+    reason: `key-type is not set, and for ${releaseName(release)} Fortinet's documents differ: the CLI reference gives MD5 for NTPv3 and SHA1 for NTPv4 (the default), while a Fortinet technical tip says the default key-type is MD5`,
+    level: 'info',
+  };
+};
+
+/** What to do about an MD5 key, for messages. */
+const NTP_KEY_TYPE_FIX = 'Set "key-type" to SHA256 (FortiOS 7.4.4 and later) or SHA1, the same type as on the server.';
+
 /**
  * FGT-SYS-009: NTP servers should be authenticated
  *
  * Per-server `authentication` (default disable), `key` and `key-id` sit in
- * each `config ntpserver` entry (CLI Reference 6.0-8.0; the 7.4.8 admin guide
- * and the 7.6.0 reference add `key-type`). `key-id` defaults to 0 (7.6.0 and
- * 8.0.0 references), and 0 names no key: NTP key IDs run from 1 (ntp.org
- * authentication support page), and in RFC 5905's code skeleton an
- * association is authenticated only with a nonzero key ID. They serve custom servers only,
- * and the block-level key settings serve the FortiGate's own NTP server
- * (server-mode). No Fortinet document read offers or describes authentication
- * of the FortiGuard servers, so `type fortiguard` (the default) with
- * synchronization on gets an info finding instead of a pass.
+ * each `config ntpserver` entry (CLI Reference 6.2-8.0), and every direct
+ * `config ntpserver` subsection is read, with entries placed directly in the
+ * block. `key-id` must name a usable key (unusableNtpKeyId), and the key type
+ * must not be MD5 (ntpMd5). They serve custom servers only, and the
+ * block-level key settings serve the FortiGate's own NTP server
+ * (server-mode). No Fortinet document read offers or describes
+ * authentication of the FortiGuard servers, so `type fortiguard` (the
+ * default) with synchronization on gets an info finding instead of a pass.
  */
 export const NtpServerAuthentication: IRule = {
   id: 'FGT-SYS-009',
@@ -4042,12 +4108,12 @@ export const NtpServerAuthentication: IRule = {
     owner: 'SecOps',
     description: 'NTP servers should be authenticated with a shared key.',
     remediation:
-      'Use custom NTP servers that support authentication: under "config system ntp" set "type custom", then under "config ntpserver" set "authentication enable", "key" and "key-id" (and "key-type" where the release offers it) on each server entry, matching the key configured on the NTP server. FortiOS has no key setting for the FortiGuard servers.',
+      'Use custom NTP servers that support authentication: under "config system ntp" set "type custom", then under "config ntpserver" set "authentication enable", "key", a "key-id" from 1 and a "key-type" other than MD5 (SHA256 from FortiOS 7.4.4, or SHA1) on each server entry, matching the key configured on the NTP server. FortiOS has no key setting for the FortiGuard servers.',
     security: {
       cwe: ['CWE-345'],
     },
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context?: Context): RuleCheckResult => {
     if (normaliseId(node) !== 'config system ntp') return [];
     const id = 'FGT-SYS-009';
     if (!isFeatureEnabled(readScalarDefault(node, 'ntpsync', 'system ntp'))) {
@@ -4066,8 +4132,8 @@ export const NtpServerAuthentication: IRule = {
       );
     }
 
-    const serverSection = findConfigSection(node, 'ntpserver');
-    const entries = [...getEditEntries(node), ...(serverSection ? getEditEntries(serverSection) : [])];
+    const serverSections = node.children.filter((child) => isBlock(child, 'config ntpserver'));
+    const entries = [...getEditEntries(node), ...serverSections.flatMap((section) => getEditEntries(section))];
     const findings: RuleResult[] = [];
     let servers = 0;
     for (const entry of entries) {
@@ -4079,21 +4145,27 @@ export const NtpServerAuthentication: IRule = {
       if (!isFeatureEnabled(authentication)) {
         const note = authentication === undefined ? ' (authentication is not set; the FortiOS default is disable)' : '';
         findings.push(offenderResult(id, entry, `${label} is not authenticated${note}. Set "authentication enable" with a key and key-id that the server shares.`, 'warning'));
-      } else if (!hasSecretSetting(entry, 'key')) {
+        continue;
+      }
+      if (!hasSecretSetting(entry, 'key')) {
         findings.push(offenderResult(id, entry, `${label} has authentication enabled but no key is set.`, 'warning'));
-      } else {
-        const keyId = readScalarSetting(entry, 'key-id');
-        if (keyId === undefined || strictInteger(keyId) === 0) {
-          const written = keyId === undefined ? 'key-id is not set (the FortiOS default is 0)' : `key-id is ${keyId}`;
-          findings.push(
-            offenderResult(
-              id,
-              entry,
-              `${label} has authentication enabled and a key, but ${written}. NTP key IDs start at 1, and RFC 5905 authenticates only with a nonzero key ID. Set "key-id" to the ID that the server gives this key.`,
-              'warning'
-            )
-          );
-        }
+        continue;
+      }
+      const keyId = unusableNtpKeyId(entry);
+      const md5 = ntpMd5(entry, context);
+      const md5Text = md5 && (md5.level === 'warning' ? `authenticates with MD5 (${md5.reason})` : `may authenticate with MD5 (${md5.reason})`);
+      if (keyId) {
+        const also = md5Text ? ` The entry also ${md5Text}, which RFC 8573 deprecates for NTP.` : '';
+        findings.push(
+          offenderResult(
+            id,
+            entry,
+            `${label} has authentication enabled and a key, but ${keyId}. NTP key IDs start at 1, and RFC 5905 authenticates only with a nonzero key ID. Set "key-id" to the ID that the server gives this key.${also}`,
+            'warning'
+          )
+        );
+      } else if (md5 && md5Text) {
+        findings.push(offenderResult(id, entry, `${label} ${md5Text}, which RFC 8573 deprecates for NTP authentication. ${NTP_KEY_TYPE_FIX}`, md5.level));
       }
     }
 
@@ -4101,7 +4173,7 @@ export const NtpServerAuthentication: IRule = {
     if (servers === 0) {
       return fgtResult(id, node, true, 'No custom NTP server is configured (FGT-SYS-002 reports this), so server authentication is not judged.', 'info');
     }
-    return fgtResult(id, node, true, 'Every custom NTP server has authentication enabled with a key and a nonzero key-id (key values are not checked).', 'info');
+    return fgtResult(id, node, true, 'Every custom NTP server has authentication enabled with a key, a nonzero key-id and a key type other than MD5 (key values are not checked).', 'info');
   },
 };
 
