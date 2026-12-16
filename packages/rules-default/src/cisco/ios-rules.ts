@@ -3254,31 +3254,50 @@ const nxosIndent = (node: ConfigNode): number => /^[ \t]*/.exec(node.rawText)?.[
 
 /**
  * The router level and each `vrf <name>` section of an NX-OS `router bgp`,
- * and its `template peer` and `template peer-session` sections by key. NX-OS
- * writes the `vrf` sections last; in text that lost its indentation the
+ * and the lines of its `template peer` and `template peer-session` sections
+ * by key. Sections with the same VRF or template name are one VRF or one
+ * template, their lines read in order.
+ *
+ * NX-OS writes the `vrf` sections last; in text that lost its indentation the
  * parser places a VRF's neighbours after the `vrf` line instead of under it,
- * so there every line after an unindented `vrf` line belongs to that VRF.
+ * so there every line after an unindented `vrf` line belongs to that VRF. In
+ * such text a section-level line written after an `address-family` line is
+ * parsed into the address family; `log-neighbor-changes` is not an
+ * address-family command (Nexus 9000 command reference 10.2(x): VRF and
+ * neighbour modes only), so there it is read as the section's.
  */
 const nxosBgpContexts = (
   router: ConfigNode
-): { base: NxosBgpContext; contexts: NxosBgpContext[]; templates: Map<string, ConfigNode> } => {
+): { base: NxosBgpContext; contexts: NxosBgpContext[]; templates: Map<string, ConfigNode[]> } => {
   const base: NxosBgpContext = { vrf: undefined, setting: undefined, neighbors: [] };
   const contexts = [base];
-  const templates = new Map<string, ConfigNode>();
+  const vrfs = new Map<string, NxosBgpContext>();
+  const templates = new Map<string, ConfigNode[]>();
+  const unindented = (node: ConfigNode): boolean => nxosIndent(node) <= nxosIndent(router);
   const take = (ctx: NxosBgpContext, line: ConfigNode): void => {
+    const w = wordsOf(line);
     if (NXOS_LOG_NEIGHBOR_CHANGES.test(line.id.trim())) ctx.setting = line;
-    else if (wordsOf(line)[0] === 'neighbor' && line.params[1]) ctx.neighbors.push(line);
+    else if (w[0] === 'neighbor' && line.params[1]) ctx.neighbors.push(line);
+    else if (w[0] === 'address-family' && unindented(line)) {
+      for (const below of nxosLinesBelow(line)) if (NXOS_LOG_NEIGHBOR_CHANGES.test(below.id.trim())) ctx.setting = below;
+    }
   };
   let flatVrf: NxosBgpContext | undefined;
   for (const child of router.children) {
     const w = wordsOf(child);
-    if (w[0] === 'vrf' && w[1] !== undefined && w[1] !== 'member') {
-      const ctx: NxosBgpContext = { vrf: child, setting: undefined, neighbors: [] };
-      contexts.push(ctx);
+    const name = child.params[1];
+    if (w[0] === 'vrf' && name !== undefined && w[1] !== 'member') {
+      let ctx = vrfs.get(name);
+      if (!ctx) {
+        ctx = { vrf: child, setting: undefined, neighbors: [] };
+        vrfs.set(name, ctx);
+        contexts.push(ctx);
+      }
       for (const line of child.children) take(ctx, line);
-      flatVrf = nxosIndent(child) <= nxosIndent(router) ? ctx : undefined;
+      flatVrf = unindented(child) ? ctx : undefined;
     } else if (w[0] === 'template' && (w[1] === 'peer' || w[1] === 'peer-session') && child.params[2]) {
-      templates.set(`${w[1]} ${child.params[2]}`, child);
+      const key = `${w[1]} ${child.params[2]}`;
+      templates.set(key, [...(templates.get(key) ?? []), ...nxosLinesBelow(child)]);
     } else {
       take(flatVrf ?? base, child);
     }
@@ -3293,16 +3312,15 @@ const nxosBgpContexts = (
  * templates it inherits). Undefined when neither sets it: the context's line
  * then decides.
  */
-const nxosNeighborLog = (neighbor: ConfigNode, templates: ReadonlyMap<string, ConfigNode>): NxosNeighborLog | undefined => {
+const nxosNeighborLog = (neighbor: ConfigNode, templates: ReadonlyMap<string, readonly ConfigNode[]>): NxosNeighborLog | undefined => {
   const lines = nxosLinesBelow(neighbor);
   const own = nxosOwnNeighborLog(lines);
   if (own) return { state: own, template: undefined };
   const seen = new Set<string>();
   const fromTemplate = (key: string): NxosNeighborLog | undefined => {
-    const section = templates.get(key);
-    if (!section || seen.has(key)) return undefined;
+    const below = templates.get(key);
+    if (!below || seen.has(key)) return undefined;
     seen.add(key);
-    const below = nxosLinesBelow(section);
     const state = nxosOwnNeighborLog(below);
     if (state) return { state, template: `template ${key}` };
     for (const next of nxosSessionInherits(below)) {
@@ -3427,9 +3445,15 @@ export const CiscoBgpLogNeighborChanges: IRule = {
       'Configure "bgp log-neighbor-changes" under BGP process, and keep the messages with "logging buffered" or "logging host <address>" at level 5 (notifications) or above. On NX-OS, configure "log-neighbor-changes" under "router bgp" and under each "vrf" that has neighbors, remove "log-neighbor-changes disable" from neighbors and their templates, leave "logging level bgp" at 5 or above, and keep the messages in the log file or a "logging server" at level 5 or above.',
   },
   check: (node: ConfigNode, context?: Context): RuleCheckResult => {
-    // NX-OS: a "[no] log-neighbor-changes" line directly under the router, or
-    // NX-OS markers without the IOS "bgp log-neighbor-changes".
-    const nxosLine = node.children.some((c) => NXOS_LOG_NEIGHBOR_CHANGES.test(c.id.trim()));
+    // NX-OS: a "[no] log-neighbor-changes" line under the router (in
+    // unindented text it may sit under an address family, see
+    // nxosBgpContexts), or NX-OS markers without the IOS "bgp log-neighbor-changes".
+    const routerLog = (c: ConfigNode): boolean => NXOS_LOG_NEIGHBOR_CHANGES.test(c.id.trim());
+    const nxosLine = node.children.some(
+      (c) =>
+        routerLog(c) ||
+        (wordsOf(c)[0] === 'address-family' && nxosIndent(c) <= nxosIndent(node) && nxosLinesBelow(c).some(routerLog))
+    );
     if (!hasBgpLogNeighborChanges(node)) {
       const nxos =
         nxosLine ||

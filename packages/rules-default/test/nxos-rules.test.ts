@@ -3415,6 +3415,40 @@ describe('routing protocol authentication', () => {
         expect(found(cycle)).toEqual([]);
       });
 
+      test('sections with the same VRF or template name are one VRF or one template (a later section hid an earlier one)', () => {
+        const tpl = `${ROUTER}  template peer-session S1\n    log-neighbor-changes disable\n  template peer-session S1\n    timers 10 30\n  neighbor 198.51.100.6\n    inherit peer-session S1\n    remote-as 65003\n`;
+        bothForms(tpl, (c) => expect(found(c).map(([m]) => m)).toEqual([INHERITED('198.51.100.6', 'template peer-session S1')]));
+        // a later line in a later section still wins
+        expect(found(`${tpl.replace('    timers 10 30\n', '    log-neighbor-changes\n')}`)).toEqual([]);
+        const vrf = `${ROUTER}  vrf RED\n    neighbor 203.0.113.2\n      remote-as 65004\n  vrf RED\n    log-neighbor-changes\n`;
+        bothForms(vrf, (c) => expect(found(c)).toEqual([]));
+        // reported once, at the first section, when neither has the line
+        const none = vrf.replace('  vrf RED\n    log-neighbor-changes\n', '  vrf RED\n    neighbor 203.0.113.6\n      remote-as 65005\n');
+        bothForms(none, (c) => expect(found(c)).toEqual([[VRF_NONE('RED', '203.0.113.2, 203.0.113.6', true), 'vrf RED', lineOf(c, 'vrf RED')]]));
+      });
+
+      test('unindented text: a "log-neighbor-changes" after an address family is read as the router\'s or the VRF\'s (it was read as the address family\'s)', () => {
+        const flat = 'router bgp 65000\naddress-family ipv4 unicast\nnetwork 192.0.2.0/24\nlog-neighbor-changes\nneighbor 198.51.100.2\n';
+        expect(found(flat)).toEqual([]);
+        bothForms('router bgp 65000\n  address-family ipv4 unicast\n    network 192.0.2.0/24\n  log-neighbor-changes\n  neighbor 198.51.100.2\n    remote-as 65001\n', (c) =>
+          expect(found(c)).toEqual([])
+        );
+        const inVrf = `${ROUTER}  vrf RED\n    address-family ipv4 unicast\n    log-neighbor-changes\n    neighbor 203.0.113.2\n      remote-as 65004\n`;
+        bothForms(inVrf, (c) => expect(found(c)).toEqual([]));
+        // indented text keeps its structure: a line indented under the address family is not the router's
+        expect(found('router bgp 65000\n  address-family ipv4 unicast\n    log-neighbor-changes\n  neighbor 198.51.100.2\n    remote-as 65001\n').map(([m]) => m)).toEqual([NX_LOG]);
+      });
+
+      test('pinned: without "logging level bgp" or "logging level all" the BGP facility is assumed to log level 5, so the default log file keeps the messages', () => {
+        const cfg = 'feature bgp\nrouter bgp 65001\n  log-neighbor-changes\n  neighbor 198.51.100.2\n    remote-as 65002\n';
+        expect(shape(CiscoBgpLogNeighborChanges, cfg)).toEqual([
+          { passed: true, level: 'info', message: 'BGP log-neighbor-changes is enabled, and the log file (on at level 5 by default) keeps the messages.', nodeId: 'log-neighbor-changes', line: 2, absent: undefined },
+        ]);
+        // only a written level below 5 stops the messages
+        expect(found(`logging level bgp 4\n${cfg}`)).toHaveLength(1);
+        expect(found(`logging level bgp 5\n${cfg}`)).toEqual([]);
+      });
+
       test('without a line for the context, a disabled neighbour is covered by the context finding alone', () => {
         const cfg = 'feature bgp\nrouter bgp 65001\n  neighbor 198.51.100.6\n    remote-as 65003\n    log-neighbor-changes disable\n';
         bothForms(cfg, (c) => expect(found(c).map(([m]) => m)).toEqual([NX_LOG]));
