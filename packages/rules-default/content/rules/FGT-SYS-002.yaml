@@ -12,3 +12,6 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/105110478/config-system-ntp
   - title: "FortiOS 7.6.2 administration guide for system date and time settings"
     url: https://docs.fortinet.com/document/fortigate/7.6.2/administration-guide/84878/system-date-and-time-settings
+checked:
+  against: https://docs.fortinet.com/document/fortigate/7.6.6/cli-reference/105110478/config-system-ntp
+  date: 2026-12-16
