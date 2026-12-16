@@ -556,6 +556,22 @@ add action=drop chain=forward connection-state=new in-interface-list=WAN log=yes
     expect(String(where[0]?.[2])).toStartWith('Could not tell whether /system logging keeps firewall log entries: the rule does not evaluate this logging command');
   });
 
+  test('a filter table without a drop rule passes and says there is none to judge (it said that drop rules log)', () => {
+    const passes = (config: string) => runRule(MikrotikFirewallLogging, config).filter((r) => r.passed).map((r) => r.message);
+    const NONE =
+      'No drop rule to judge: the filter table has no enabled drop, reject or tarpit rule (a rule that drops only invalid connections is not judged).';
+    expect(passes('/ip firewall filter\nadd action=accept chain=input\n')).toEqual([NONE]);
+    expect(passes('/ip firewall filter\nadd action=drop chain=input connection-state=invalid\nadd action=drop chain=input disabled=yes\n')).toEqual([NONE]);
+    // with drop rules that log, the message is unchanged
+    expect(passes(FILTER)).toEqual(['Firewall drop rules have logging enabled.']);
+    // terse export: a line without a drop rule points to the lines that have one
+    const terse = ['/ip firewall filter add action=accept chain=input', '/ip firewall filter add action=drop chain=input log=yes', ''].join('\n');
+    expect(passes(terse)).toEqual([
+      'No drop rule here to judge; the drop rules of the filter table are judged at their own lines.',
+      'Firewall drop rules have logging enabled.',
+    ]);
+  });
+
   test('terse export: reported once', () => {
     const terse = [
       '/ip firewall filter add action=drop chain=input in-interface-list=!LAN log=yes',

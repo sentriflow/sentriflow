@@ -1690,7 +1690,18 @@ export const MikrotikFirewallLogging: IRule = {
     }
 
     if (findings.length > 0) return findings;
-    return result('MIK-FW-008', node, true, 'Firewall drop rules have logging enabled.', 'info');
+    if (judged(cmds).length > 0) return result('MIK-FW-008', node, true, 'Firewall drop rules have logging enabled.', 'info');
+    // Nothing here to judge: say so rather than claim that drop rules log.
+    const elsewhere = index !== undefined && judged(commandsAt(context, RULE_PATH.filter)).length > 0;
+    return result(
+      'MIK-FW-008',
+      node,
+      true,
+      elsewhere
+        ? 'No drop rule here to judge; the drop rules of the filter table are judged at their own lines.'
+        : 'No drop rule to judge: the filter table has no enabled drop, reject or tarpit rule (a rule that drops only invalid connections is not judged).',
+      'info'
+    );
   },
 };
 
