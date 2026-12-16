@@ -1442,9 +1442,10 @@ const serviceTablesFact = defineFact('fortinet-fortigate/service-tables', (doc):
 });
 
 /**
- * Whether the destination ranges of a `tcp-portrange` or `udp-portrange` list
- * (`<low>[-<high>][:<source range>]` each, FortiOS 6.0 CLI reference) together
- * cover ports 1 to 65535. The source range is not read.
+ * Whether the destination ranges of a `tcp-portrange`, `udp-portrange`,
+ * `sctp-portrange` or `udplite-portrange` list (`<low>[-<high>][:<source
+ * range>]` each, FortiOS 6.0 CLI reference) together cover ports 1 to 65535.
+ * The source range is not read.
  */
 const coversEveryPort = (ranges: readonly string[]): boolean => {
   const spans = ranges
@@ -1472,14 +1473,26 @@ const IP_PROTOCOL_BREADTH: ReadonlyMap<number, string> = new Map([
 ]);
 
 /**
+ * The port range settings of a TCP/UDP/SCTP custom service, with the protocol
+ * names used in findings: TCP, UDP and SCTP (6.0.0 to 8.0.0 references), and
+ * UDP-Lite (7.6.0 and later references).
+ */
+const PORT_RANGE_PROTOCOLS: ReadonlyArray<readonly [string, string]> = [
+  ['tcp', 'TCP'],
+  ['udp', 'UDP'],
+  ['sctp', 'SCTP'],
+  ['udplite', 'UDP-Lite'],
+];
+
+/**
  * How a `config firewall service custom` entry is as wide as ALL, ALL_TCP or
  * ALL_UDP, when it has no `iprange` or `fqdn` and is not a web proxy service:
  * `protocol IP` with `protocol-number` unset or 0 (the default, CLI Reference
  * 7.6.0) is every IP protocol, as ALL is, and with 6 (TCP) or 17 (UDP) every
  * port of that protocol, as ALL_TCP or ALL_UDP is (IP_PROTOCOL_BREADTH); with
  * `protocol` TCP/UDP/SCTP (the default; TCP/UDP/UDP-Lite/SCTP in 7.6 and
- * later), a `tcp-portrange` or `udp-portrange` that covers every destination
- * port.
+ * later), a port range of PORT_RANGE_PROTOCOLS that covers every destination
+ * port, which opens that protocol as ALL_TCP and ALL_UDP open theirs.
  */
 const customServiceBreadth = (entry: ConfigNode): string | undefined => {
   if (['proxy', 'explicit-proxy'].some((key) => isFeatureEnabled(readScalarSetting(entry, key)))) return undefined;
@@ -1493,10 +1506,14 @@ const customServiceBreadth = (entry: ConfigNode): string | undefined => {
     return `${covers} (protocol IP, ${number === undefined ? 'protocol-number unset, default 0' : `protocol-number ${number}`})`;
   }
   if (!protocol.startsWith('tcp/udp/')) return undefined;
-  const wide = (['tcp', 'udp'] as const).filter((proto) => coversEveryPort(readListSetting(entry, `${proto}-portrange`) ?? []));
-  if (wide.length === 0) return undefined;
-  const ranges = wide.map((proto) => `${proto}-portrange ${(readListSetting(entry, `${proto}-portrange`) ?? []).join(' ')}`).join(', ');
-  return `every ${wide.map((proto) => proto.toUpperCase()).join(' and ')} destination port (${ranges})`;
+  const wide = PORT_RANGE_PROTOCOLS.flatMap(([proto, label]) => {
+    const ranges = readListSetting(entry, `${proto}-portrange`) ?? [];
+    return coversEveryPort(ranges) ? [{ label, setting: `${proto}-portrange ${ranges.join(' ')}` }] : [];
+  });
+  const last = wide[wide.length - 1];
+  if (!last) return undefined;
+  const labels = wide.length === 1 ? last.label : `${wide.slice(0, -1).map((w) => w.label).join(', ')} and ${last.label}`;
+  return `every ${labels} destination port (${wide.map((w) => w.setting).join(', ')})`;
 };
 
 type ServiceLookup = (table: keyof ServiceTables, name: string) => ConfigNode | undefined;
@@ -1533,8 +1550,11 @@ const APPLICATION_MATCH_KEYS = ['application', 'app-category', 'app-group'] as c
 /**
  * FGT-POL-005: Policies using the ALL, ALL_TCP or ALL_UDP service should be reviewed
  *
- * Judges `config firewall policy` (and the legacy tables its prefix matches)
- * and `config firewall security-policy`. The last direct `set` or `unset` of
+ * Judges `config firewall policy` (and the legacy tables its prefix matches),
+ * `config firewall security-policy`, and `config firewall consolidated policy`
+ * (consolidated mode in 6.2 and 6.4.0, with the same status, action, service
+ * and service-negate settings as the policy table; its references give no
+ * defaults, so the policy table's apply). The last direct `set` or `unset` of
  * status, action and service-negate wins (defaults enable, deny and disable);
  * the service list is read in order, with quoted names kept whole. With
  * service-negate enabled the policy matches every service not listed, so it
@@ -1543,12 +1563,15 @@ const APPLICATION_MATCH_KEYS = ['application', 'app-category', 'app-group'] as c
  * (broadService). A security policy with neither a service nor an
  * application, application category or application group, and no Internet
  * Service, gets an `info`, also when it names a URL category: no Fortinet
- * page read says what it matches.
+ * page read says what it matches. One that names an application and no
+ * service passes, whatever `enforce-default-app-port` and the VDOM's
+ * `default-app-port-as-service` say: with enforcement off, a Fortinet tip says
+ * the policy needs a service and matches the application on any port.
  */
 export const NoAnyServicePolicy: IRule = {
   id: 'FGT-POL-005',
   selector: 'config firewall policy',
-  selectors: ['config firewall security-policy'],
+  selectors: ['config firewall security-policy', 'config firewall consolidated policy'],
   vendor: 'fortinet-fortigate',
   category: 'Network-Segmentation',
   metadata: {
@@ -1558,8 +1581,9 @@ export const NoAnyServicePolicy: IRule = {
     remediation: 'Replace the "ALL", "ALL_TCP" and "ALL_UDP" services, and service groups or custom services that cover as much, with specific services or service groups for better control; list the allowed services directly instead of negating the service list; and give each NGFW security policy the services or applications it should allow.',
   },
   check: (node: ConfigNode, context?: Context): RuleCheckResult => {
-    const security = normaliseId(node).startsWith('config firewall security-policy');
-    const kind = security ? 'Security policy' : 'Policy';
+    const table = normaliseId(node);
+    const security = table.startsWith('config firewall security-policy');
+    const kind = security ? 'Security policy' : table.startsWith('config firewall consolidated policy') ? 'Consolidated policy' : 'Policy';
     const policies = getEditEntries(node);
     if (policies.length === 0) {
       return {

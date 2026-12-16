@@ -1469,6 +1469,30 @@ ${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.ma
       });
 
       test.each([
+        ['sctp-portrange 1-65535', 'every SCTP destination port (sctp-portrange 1-65535)'],
+        ['sctp-portrange 0-65535', 'every SCTP destination port (sctp-portrange 0-65535)'],
+        ['sctp-portrange 1-30000 30001-65535:1-65535', 'every SCTP destination port (sctp-portrange 1-30000 30001-65535:1-65535)'],
+        ['protocol TCP/UDP/UDP-Lite/SCTP\n        set udplite-portrange 1-65535', 'every UDP-Lite destination port (udplite-portrange 1-65535)'],
+        ['tcp-portrange 443\n        set udp-portrange 0-65535\n        set sctp-portrange 0-65535', 'every UDP and SCTP destination port (udp-portrange 0-65535, sctp-portrange 0-65535)'],
+        ['tcp-portrange 1-65535\n        set udp-portrange 1-65535\n        set sctp-portrange 1-65535', 'every TCP, UDP and SCTP destination port (tcp-portrange 1-65535, udp-portrange 1-65535, sctp-portrange 1-65535)'],
+      ])('a custom service with %s is reported for that protocol (it passed before)', (range, covers) => {
+        const config = `${services('custom', { wide: [`set ${range}`] })}${usingService('wide')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain(`uses custom service "wide", which covers ${covers}.`);
+      });
+
+      test.each([
+        ['an SCTP range that leaves ports out', ['set sctp-portrange 1-3867 3869-65535']],
+        ['a single SCTP port', ['set sctp-portrange 3868']],
+        ['an SCTP range with protocol ICMP', ['set protocol ICMP', 'set sctp-portrange 1-65535']],
+        ['an SCTP range with a destination address range', ['set sctp-portrange 1-65535', 'set iprange 192.0.2.1-192.0.2.9']],
+      ])('a custom service with %s is not reported', (_case, lines) => {
+        const config = `${services('custom', { svc: lines })}${usingService('svc')}`;
+        expect(runRule(NoAnyServicePolicy, config)).toMatchObject([{ passed: true }]);
+      });
+
+      test.each([
         ['a range that leaves ports out', ['set tcp-portrange 1-1024 1025-65534']],
         ['a range that starts at 2', ['set tcp-portrange 2-65535']],
         ['a single port', ['set tcp-portrange 443']],
@@ -1563,6 +1587,54 @@ ${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.ma
         expect(runRule(NoAnyServicePolicy, policyTable('security-policy', [['set name "deny"'], ['set action accept', 'set status disable']])))
           .toMatchObject([{ passed: true }]);
         expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set action accept']]))).toMatchObject([{ passed: true }]);
+      });
+
+      test.each([
+        ['enforcement left at its default', ['set application 15832']],
+        ['enforce-default-app-port disable', ['set application 15832', 'set enforce-default-app-port disable']],
+      ])('an application policy with %s and no service passes; the VDOM setting is not read', (_case, lines) => {
+        const settings = 'config system settings\n    set default-app-port-as-service disable\nend\n';
+        expect(runRule(NoAnyServicePolicy, `${settings}${policyTable('security-policy', [['set action accept', ...lines]])}`)).toMatchObject([{ passed: true }]);
+      });
+
+      test('an application policy with enforcement off judges its service as written', () => {
+        const failures = failuresOf(NoAnyServicePolicy, policyTable('security-policy', [['set action accept', 'set application 16060', 'set enforce-default-app-port disable', 'set service "ALL_TCP"']]));
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain('Security policy 1 (action accept) uses the "ALL_TCP" (every TCP port) service.');
+        const narrow = policyTable('security-policy', [['set action accept', 'set application 16060', 'set enforce-default-app-port disable', 'set service "SSH"']]);
+        expect(runRule(NoAnyServicePolicy, narrow)).toMatchObject([{ passed: true }]);
+      });
+    });
+
+    describe('the consolidated policy table (FortiOS 6.2 consolidated mode)', () => {
+      const consolidated = (entries: string[][]) => policyTable('consolidated policy', entries.map((lines) => ['set srcaddr4 "all"', 'set dstaddr4 "all"', ...lines]));
+
+      test('an accept entry using ALL is a warning at its edit line (it was not read before)', () => {
+        const failures = failuresOf(NoAnyServicePolicy, consolidated([['set action accept', 'set service "HTTPS"'], ['set action accept', 'set service "ALL"']]));
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 2' }]);
+        expect(failures[0]?.message).toContain('Consolidated policy 2 (action accept) uses the "ALL" (any protocol) service.');
+      });
+
+      test('ipsec entries, negated lists and groups are judged as in the policy table', () => {
+        const groups = 'config firewall service group\n    edit "out"\n        set member "DNS" "ALL_UDP"\n    next\nend\n';
+        const failures = failuresOf(NoAnyServicePolicy, `${groups}${consolidated([
+          ['set action ipsec', 'set service "ALL_TCP"'],
+          ['set action accept', 'set service "HTTPS"', 'set service-negate enable'],
+          ['set action accept', 'set service "out"'],
+        ])}`);
+        expect(failures.map((f) => f.nodeId)).toEqual(['edit 1', 'edit 2', 'edit 3']);
+        expect(failures[1]?.message).toContain('negates its service list');
+        expect(failures[2]?.message).toContain('service group "out", which holds the "ALL_UDP" (every UDP port) service');
+      });
+
+      test('deny, disabled and narrow entries pass', () => {
+        const results = runRule(NoAnyServicePolicy, consolidated([
+          ['set service "ALL"'],
+          ['set action deny', 'set service "ALL"'],
+          ['set action accept', 'set status disable', 'set service "ALL"'],
+          ['set action accept', 'set service "HTTPS" "DNS"'],
+        ]));
+        expect(results).toMatchObject([{ passed: true, nodeId: 'config firewall consolidated policy' }]);
       });
     });
   });
