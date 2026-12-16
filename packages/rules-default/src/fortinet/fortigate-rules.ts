@@ -3363,31 +3363,36 @@ const WEAK_ADMIN_TLS_VERSIONS: ReadonlySet<string> = new Set(['sslv3', 'tlsv1-0'
  * The default admin-https-ssl-versions list of a release: tlsv1-2 tlsv1-3 in
  * the 7.0.0-8.0.0 references, tlsv1-1 tlsv1-2 tlsv1-3 in 6.4.16, and
  * tlsv1-1 tlsv1-2 in 6.0.0. The 6.2 references give none; 6.2 takes the 6.0
- * list, and either neighbour's list holds the same one weak version. Before
- * 6.0 the list is not known (docs/vendor-defaults.md).
+ * list, and either neighbour's list holds the same one weak version. Fortinet
+ * technical note 98750 gives tlsv1-1 tlsv1-2 for 5.2.2, which added the
+ * setting, and 5.x after it takes that list. Before 5.2.2 there is no list
+ * (docs/vendor-defaults.md).
  */
 const adminTlsDefault = (release: FortiosRelease): readonly string[] | undefined => {
   if (release.major >= 7) return ['tlsv1-2', 'tlsv1-3'];
   if (release.major === 6) return release.minor >= 4 ? ['tlsv1-1', 'tlsv1-2', 'tlsv1-3'] : ['tlsv1-1', 'tlsv1-2'];
+  if (release.major === 5 && (release.minor > 2 || (release.minor === 2 && release.patch >= 2))) return ['tlsv1-1', 'tlsv1-2'];
   return undefined;
 };
 
 /**
- * Whether a `set` or `select` line with values comes after the last bare
- * `unset` of a list setting, so that the list does not start from the
- * default. Without one, `append` and `unselect` lines edit the default list.
+ * Whether a list setting is only edited: an `append` or `unselect` line with
+ * values comes after the last bare `unset`, and no `set` or `select` line
+ * with values does, so the lines edit the default list rather than replace
+ * it.
  */
-const listHasWrittenBase = (node: ConfigNode, key: string): boolean => {
-  let based = false;
+const listOnlyEdited = (node: ConfigNode, key: string): boolean => {
+  let state: 'none' | 'edited' | 'written' = 'none';
   for (const child of node.children) {
     const words = child.words?.length ? child.words : lexLine(child.id).words;
     const [verb, field, ...args] = words;
     if (field?.text.toLowerCase() !== key) continue;
     const operation = verb?.text.toLowerCase();
-    if (operation === 'unset' && args.length === 0) based = false;
-    if ((operation === 'set' || operation === 'select') && args.length > 0) based = true;
+    if (operation === 'unset' && args.length === 0) state = 'none';
+    if ((operation === 'set' || operation === 'select') && args.length > 0) state = 'written';
+    if ((operation === 'append' || operation === 'unselect') && args.length > 0 && state === 'none') state = 'edited';
   }
-  return based;
+  return state === 'edited';
 };
 
 /**
@@ -3403,12 +3408,12 @@ const listHasWrittenBase = (node: ConfigNode, key: string): boolean => {
  * references, so an absent list passes on 7.0 and later; it includes tlsv1-1
  * before 7.0 (6.0 and 6.4.16 references), so an absent list is a warning
  * there; with the release unknown it is an info finding. With a known
- * default (adminTlsDefault), append and unselect lines before any set edit
- * that default, as on the device. Without one (an unknown release, or one
- * before 6.0), such lines edit a list the rule does not hold
- * (listHasWrittenBase): the list counts as not set unless an appended weak
- * version remains in it, and the not-set findings above apply (before 6.0
- * the default holds tlsv1-1 from 5.2.2, per Fortinet technical note 98750).
+ * default (adminTlsDefault, from 5.2.2), append and unselect lines before
+ * any set edit that default, as on the device. Without one (an unknown
+ * release, or one before 5.2.2), such lines edit a list the rule does not
+ * hold (listOnlyEdited): the list counts as not set unless an appended weak
+ * version remains in it, and the finding is an info that says the list was
+ * only edited.
  */
 export const AdminHttpsTlsVersions: IRule = {
   id: 'FGT-MGMT-012',
@@ -3435,7 +3440,7 @@ export const AdminHttpsTlsVersions: IRule = {
     const listDefault = release && adminTlsDefault(release);
     const written = readListSetting(node, 'admin-https-ssl-versions');
     // Without a known default, append and unselect lines alone edit a list the rule does not hold.
-    const editsOnly = listDefault === undefined && written !== undefined && !listHasWrittenBase(node, 'admin-https-ssl-versions');
+    const editsOnly = listDefault === undefined && listOnlyEdited(node, 'admin-https-ssl-versions');
     const keepsWeak = written?.some((version) => WEAK_ADMIN_TLS_VERSIONS.has(version)) ?? false;
     const versions = listDefault
       ? readListSetting(node, 'admin-https-ssl-versions', listDefault)
@@ -3447,27 +3452,23 @@ export const AdminHttpsTlsVersions: IRule = {
     const strongOn = isFeatureEnabled(strong.value);
     const strongNote = strong.explicit ? '' : ' (FortiOS default)';
     const fix = 'Set "admin-https-ssl-versions tlsv1-2 tlsv1-3".';
-    const edits = 'admin-https-ssl-versions has only append or unselect lines, which edit the default list';
 
     if (versions === undefined || atDefault) {
-      if (release === undefined) {
-        return fgtResult(
-          'FGT-MGMT-012',
-          node,
-          false,
-          `${editsOnly ? `${edits},` : 'admin-https-ssl-versions is not set'} and ${unknownReleaseReason(context)}: the default is tlsv1-2 tlsv1-3 on FortiOS 7.0 and later but includes tlsv1-1 before 7.0. ${fix}`,
-          'info'
-        );
+      if (release === undefined || editsOnly) {
+        const subject = editsOnly
+          ? 'admin-https-ssl-versions is not set, only edited by append or unselect lines,'
+          : 'admin-https-ssl-versions is not set,';
+        const basis = release === undefined
+          ? `${unknownReleaseReason(context)}: the default${editsOnly ? ' those lines edit' : ''} is tlsv1-2 tlsv1-3 on FortiOS 7.0 and later but includes tlsv1-1 before 7.0`
+          : `a Fortinet note says the setting was added in FortiOS 5.2.2, so the list those lines edit on ${releaseName(release)} is not known`;
+        return fgtResult('FGT-MGMT-012', node, false, `${subject} and ${basis}. ${fix}`, 'info');
       }
       if (release.major < 7) {
-        const subject = editsOnly
-          ? `${edits}, so ${releaseName(release)} uses its default list with those edits`
-          : `admin-https-ssl-versions is not set, so ${releaseName(release)} uses its default list`;
         return fgtResult(
           'FGT-MGMT-012',
           node,
           false,
-          `${subject}, which includes tlsv1-1 before FortiOS 7.0; no Fortinet document for these releases says that strong-crypto removes it. ${fix}`,
+          `admin-https-ssl-versions is not set, so ${releaseName(release)} uses its default list, which includes tlsv1-1 before FortiOS 7.0; no Fortinet document for these releases says that strong-crypto removes it. ${fix}`,
           'warning'
         );
       }

@@ -3755,24 +3755,33 @@ describe('FortiGate hardening rules', () => {
         expect(results).toMatchObject([{ passed: true }]);
       });
 
-      describe('append and unselect without a known default list (unknown release or before 6.0)', () => {
+      describe('append and unselect without a known default list (unknown release or before 5.2.2)', () => {
+        const fiveOne = '#config-version=FGT60D-5.2.1-FW-build618-141030:opmode=0:vdom=0:user=admin\n';
         const fiveSix = '#config-version=FGT60E-5.6.3-FW-build1547-171204:opmode=0:vdom=0:user=admin\n';
 
         test.each([
-          ['an unknown release', '', 'info', 'does not show its FortiOS release'],
-          ['FortiOS 5.6.3', fiveSix, 'warning', 'so FortiOS 5.6.3 uses its default list with those edits, which includes tlsv1-1'],
-        ])('a list built only with append counts as not set on %s (it passed before)', (_case, head, level, text) => {
+          ['an unknown release', '', 'does not show its FortiOS release (no "#config-version=" header): the default those lines edit is tlsv1-2 tlsv1-3'],
+          ['FortiOS 5.2.1', fiveOne, 'a Fortinet note says the setting was added in FortiOS 5.2.2, so the list those lines edit on FortiOS 5.2.1 is not known'],
+        ])('a list that is only edited is an info that says so on %s', (_case, head, text) => {
           for (const lines of [
             '    append admin-https-ssl-versions tlsv1-2 tlsv1-3\n',
             '    set strong-crypto disable\n    append admin-https-ssl-versions tlsv1-2\n',
             '    append admin-https-ssl-versions tlsv1-1\n    unselect admin-https-ssl-versions tlsv1-1\n',
+            '    unselect admin-https-ssl-versions tlsv1-1\n',
             '    set admin-https-ssl-versions tlsv1-2\n    unset admin-https-ssl-versions\n    append admin-https-ssl-versions tlsv1-3\n',
           ]) {
             const results = scanned(`${head}${global(lines)}`);
-            expect(results).toMatchObject([{ passed: false, level, nodeId: 'config system global' }]);
-            expect(results[0]?.message).toContain('admin-https-ssl-versions has only append or unselect lines, which edit the default list');
+            expect(results).toMatchObject([{ passed: false, level: 'info', nodeId: 'config system global' }]);
+            expect(results[0]?.message).toContain('admin-https-ssl-versions is not set, only edited by append or unselect lines, and');
             expect(results[0]?.message).toContain(text);
           }
+        });
+
+        test('an unselect-only list on an unknown release says it was only edited (it said "not set" before)', () => {
+          const results = scanned(global('    unselect admin-https-ssl-versions tlsv1-1\n'));
+          expect(results).toMatchObject([{ passed: false, level: 'info' }]);
+          expect(results[0]?.message).toContain('only edited by append or unselect lines');
+          expect(scanned(global(''))[0]?.message).toContain('admin-https-ssl-versions is not set, and the configuration does not show');
         });
 
         test('an appended weak version still counts as listed, whatever the default', () => {
@@ -3782,7 +3791,9 @@ describe('FortiGate hardening rules', () => {
           const strong = scanned(global('    append admin-https-ssl-versions tlsv1-1\n'));
           expect(strong).toMatchObject([{ passed: false, level: 'info' }]);
           expect(strong[0]?.message).toContain('lists tlsv1-1');
-          expect(scanned(`${fiveSix}${global('    append admin-https-ssl-versions tlsv1-0 tlsv1-2\n')}`)).toMatchObject([{ passed: false, level: 'warning' }]);
+          const early = scanned(`${fiveOne}${global('    append admin-https-ssl-versions tlsv1-0 tlsv1-2\n')}`);
+          expect(early).toMatchObject([{ passed: false, level: 'warning' }]);
+          expect(early[0]?.message).toContain('allows tlsv1-0 (admin-https-ssl-versions) on FortiOS 5.2.1');
         });
 
         test('a set or select line before the append makes the list a written one', () => {
@@ -3790,7 +3801,24 @@ describe('FortiGate hardening rules', () => {
             const results = scanned(global(`    ${verb} admin-https-ssl-versions tlsv1-2\n    append admin-https-ssl-versions tlsv1-3\n`));
             expect(results).toMatchObject([{ passed: true }]);
           }
-          expect(scanned(`${fiveSix}${global('    set admin-https-ssl-versions tlsv1-2\n    append admin-https-ssl-versions tlsv1-3\n')}`)).toMatchObject([{ passed: true }]);
+          expect(scanned(`${fiveOne}${global('    set admin-https-ssl-versions tlsv1-2\n    append admin-https-ssl-versions tlsv1-3\n')}`)).toMatchObject([{ passed: true }]);
+        });
+
+        test.each([
+          ['unselect tlsv1-1 (it warned "includes tlsv1-1" before)', '    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
+          ['append, then unselect tlsv1-1', '    append admin-https-ssl-versions tlsv1-1\n    unselect admin-https-ssl-versions tlsv1-1\n', true, undefined],
+          ['append tlsv1-2 tlsv1-3', '    append admin-https-ssl-versions tlsv1-2 tlsv1-3\n', false, 'allows tlsv1-1 (admin-https-ssl-versions) on FortiOS 5.6.3'],
+          ['unset, then append tlsv1-3', '    set admin-https-ssl-versions tlsv1-2\n    unset admin-https-ssl-versions\n    append admin-https-ssl-versions tlsv1-3\n', false, 'allows tlsv1-1 (admin-https-ssl-versions) on FortiOS 5.6.3'],
+          ['unselect tlsv1-2', '    unselect admin-https-ssl-versions tlsv1-2\n', false, 'allows tlsv1-1 (admin-https-ssl-versions) on FortiOS 5.6.3'],
+          ['no list', '', false, 'admin-https-ssl-versions is not set, so FortiOS 5.6.3 uses its default list, which includes tlsv1-1'],
+        ])('from 5.2.2, edits apply to the tlsv1-1 tlsv1-2 default of Fortinet note 98750: %s', (_case, lines, passes, text) => {
+          const results = scanned(`${fiveSix}${global(lines)}`);
+          expect(results).toHaveLength(1);
+          expect(results[0]?.passed).toBe(passes);
+          if (text) {
+            expect<string | undefined>(results[0]?.level).toBe('warning');
+            expect(results[0]?.message).toContain(text);
+          }
         });
 
         test('with a known default from 6.0, append still edits that default as before', () => {
