@@ -38,4 +38,7 @@ sources:
     url: https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/d228ab59-1a10-11e9-9685-f8bc1258b856/fortigate-cli-ref-54.pdf
   - title: "FortiOS 5.2 CLI reference (PDF)"
     url: https://fortinetweb.s3.amazonaws.com/docs.fortinet.com/v2/attachments/27300d29-1a11-11e9-9685-f8bc1258b856/fortigate-cli-52.pdf
+checked:
+  against: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/484445/fortigate-encryption-algorithm-cipher-suites
+  date: 2026-12-16
 topic: management-tls
