@@ -14,6 +14,8 @@ why: |
 sources:
   - title: "FortiOS 8.0.0 administration guide: FortiGate encryption algorithm cipher suites"
     url: https://docs.fortinet.com/document/fortigate/8.0.0/administration-guide/484445/fortigate-encryption-algorithm-cipher-suites
+  - title: "FortiOS 7.0.0 administration guide: FortiGate encryption algorithm cipher suites"
+    url: https://docs.fortinet.com/document/fortigate/7.0.0/administration-guide/484445/fortigate-encryption-algorithm-cipher-suites
   - title: "FortiOS 6.4.0 hardening guide: system administrator best practices"
     url: https://docs.fortinet.com/document/fortigate/6.4.0/hardening-your-fortigate/582009/system-administrator-best-practices
   - title: "FortiOS 8.0.0 best practices: administrative settings"
@@ -24,6 +26,8 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.0.0/cli-reference/1620/config-system-global
   - title: "FortiOS 6.4.16 CLI reference for config system global"
     url: https://docs.fortinet.com/document/fortigate/6.4.16/cli-reference/339914554/config-system-global
+  - title: "FortiOS 6.2.16 CLI reference for config system global"
+    url: https://docs.fortinet.com/document/fortigate/6.2.16/cli-reference/339914554/config-system-global
   - title: "FortiOS 6.0.0 CLI reference for system global"
     url: https://docs.fortinet.com/document/fortigate/6.0.0/cli-reference/307604/system-global
 checked:
