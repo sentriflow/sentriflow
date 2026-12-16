@@ -171,29 +171,30 @@ describe('mapping files in the repository', () => {
         }
     });
 
-    it('PCI DSS v4.0.1: 36 related rules, each under one of 9 requirements', () => {
+    it('PCI DSS v4.0.1: 40 related rules, each under one of 12 requirements', () => {
         const pci = frameworks.find((f) => f.slug === 'pci-dss');
         const pairs = pci?.controls.flatMap((c) => c.rules.map((m) => `${m.id} / ${c.id}`)) ?? [];
-        expect(pci?.controls.map((c) => c.id)).toEqual(['2.2.2', '2.2.4', '2.2.7', '8.2.8', '8.3.2', '8.3.6', '10.2.1.2', '10.3.3', '10.6.1']);
-        expect(pairs).toHaveLength(36);
-        expect(new Set(pci?.controls.flatMap((c) => c.rules.map((m) => m.id)))).toHaveProperty('size', 36);
-        // FortiGate hardening (2026-12-15): left out until the rule reads what decides them.
+        expect(pci?.controls.map((c) => c.id)).toEqual(['1.2.5', '2.2.2', '2.2.4', '2.2.7', '8.2.8', '8.3.2', '8.3.6', '10.2.1', '10.2.1.2', '10.3.3', '10.6.1', '10.6.2']);
+        expect(pairs).toHaveLength(40);
+        expect(new Set(pci?.controls.flatMap((c) => c.rules.map((m) => m.id)))).toHaveProperty('size', 40);
+        // FortiGate hardening (2026-12-15). FGT-POL-005 was left out of 1.2.5 until the rule
+        // opened service groups and reported security policies with no service.
         expect(pairs).toContain('FGT-MGMT-004 / 8.3.6');
         expect(pairs).toContain('FGT-AUTH-001 / 8.3.2');
-        expect(pairs).not.toContain('FGT-POL-005 / 1.2.5');
+        expect(pairs).toContain('FGT-POL-005 / 1.2.5');
         // Left out: Telnet passes behind the Junos `protect:` prefix.
         expect(pairs).not.toContain('JSON-JUNOS-002 / 2.2.7');
-        expect(pci?.controls.find((c) => c.id === '2.2.7')?.rules).toHaveLength(13);
+        expect(pci?.controls.find((c) => c.id === '2.2.7')?.rules).toHaveLength(14);
         // The FortiGate maintainer-account note states the release that removed the account.
         const fgt = pci?.controls.find((c) => c.id === '2.2.2')?.rules.find((m) => m.id === 'FGT-HARD-004');
         expect(fgt?.note).toContain('FortiOS 7.2.4 removed the account');
     });
 
-    it('CIS Benchmarks: 54 mappings to 31 rules across eight benchmarks', () => {
+    it('CIS Benchmarks: 58 mappings to 32 rules across eight benchmarks', () => {
         const cis = frameworks.find((f) => f.slug === 'cis');
         const rules = cis?.controls.flatMap((c) => c.rules.map((m) => m.id)) ?? [];
-        expect(rules).toHaveLength(54);
-        expect(new Set(rules).size).toBe(31);
+        expect(rules).toHaveLength(58);
+        expect(new Set(rules).size).toBe(32);
         expect(cis?.benchmarks).toHaveLength(8);
         expect(new Set(cis?.benchmarks?.flatMap((b) => b.vendors))).toEqual(
             new Set(['cisco-ios', 'cisco-nxos', 'paloalto-panos', 'fortinet-fortigate', 'arista-eos', 'juniper-junos']),
@@ -508,7 +509,7 @@ describe('frameworkRefsByRule', () => {
 
     it('gives the mapped rules in the repository their checked PCI DSS v4.0.1 refs', () => {
         const pci = [...frameworkRefsByRule(loadFrameworks(FRAMEWORKS_DIR, RULE_IDS)).values()].flat().filter((r) => r.framework === 'pci-dss');
-        expect(pci).toHaveLength(36);
+        expect(pci).toHaveLength(40);
         for (const ref of pci) {
             expect(ref).toMatchObject({ frameworkName: 'PCI DSS', version: 'v4.0.1' });
             expect(ref.checkedAgainst).toEqual({ title: 'PCI DSS v4.0.1 (June 2024), PCI SSC Document Library', url: PCI_URL });

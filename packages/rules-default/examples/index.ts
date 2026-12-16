@@ -1730,7 +1730,8 @@ router ospf 1
         fail: `router bgp 65000
  neighbor 192.0.2.1 remote-as 65001
 `,
-        pass: `router bgp 65000
+        pass: `logging buffered 16384 informational
+router bgp 65000
  bgp log-neighbor-changes
  neighbor 192.0.2.1 remote-as 65001
 `,
@@ -2604,7 +2605,7 @@ end
     },
     'FGT-LOG-002': {
         vendor: 'fortinet',
-        // syslog enc-algorithm defaults to disable; FortiAnalyzer low allows weak ciphers
+        // syslog enc-algorithm defaults to disable; FortiAnalyzer reliable defaults to disable, and low allows weak ciphers
         fail: `config log syslogd setting
     set status enable
     set server "192.0.2.10"
@@ -2626,16 +2627,34 @@ end
 config log fortianalyzer setting
     set status enable
     set server "192.0.2.50"
+    set reliable enable
 end
 `,
     },
     'FGT-LOG-003': {
         vendor: 'fortinet',
-        fail: `config log eventfilter
+        // user events off, and no log device on: memory and disk off, no remote destination
+        fail: `config system global
+    set hostname "branch-fw"
+end
+config log memory setting
+    set status disable
+end
+config log disk setting
+    set status disable
+end
+config log eventfilter
     set user disable
 end
 `,
-        pass: `config log eventfilter
+        failCount: 2,
+        pass: `config system global
+    set hostname "branch-fw"
+end
+config log memory setting
+    set status enable
+end
+config log eventfilter
     set event enable
     set system enable
     set user enable
@@ -2786,6 +2805,8 @@ end
         pass: `config system global
     set admin-sport 8443
     set admin-ssh-port 2222
+    set admin-port 8081
+    set admin-telnet-port 2323
 end
 `,
     },
@@ -3406,10 +3427,11 @@ end
     },
     'FGT-ROUTE-001': {
         vendor: 'fortinet',
-        // area and interface authentication default to none; port2 has no
-        // ospf-interface entry, so it takes the area's setting. Network 2
-        // (prefix 0.0.0.0 0.0.0.0) enables OSPF on every interface. port3
-        // uses message-digest but has no key.
+        // area and interface authentication default to none; port2 and the
+        // DHCP interface port4 have no ospf-interface entry, so they take the
+        // area's setting. Network 2 (prefix 0.0.0.0 0.0.0.0) enables OSPF on
+        // every interface; the loopback lo0 is not judged. port3 uses
+        // message-digest but has no key.
         fail: `config system interface
     edit "port1"
         set ip 10.11.101.1 255.255.255.0
@@ -3419,6 +3441,13 @@ end
     next
     edit "port3"
         set ip 10.11.103.1 255.255.255.0
+    next
+    edit "port4"
+        set mode dhcp
+    next
+    edit "lo0"
+        set ip 10.11.255.1 255.255.255.255
+        set type loopback
     next
 end
 config router ospf
@@ -3790,12 +3819,17 @@ add action=drop chain=forward connection-nat-state=!dstnat connection-state=new 
     },
     'MIK-FW-008': {
         vendor: 'mikrotik',
+        // the default logging rules are disabled, so no action keeps the entries
         fail: `/ip firewall filter
 add action=drop chain=input in-interface-list=!LAN
 add action=drop chain=forward log=yes
 add action=drop chain=forward in-interface-list=WAN
+/system logging
+set 0 disabled=yes
+set 1 disabled=yes
+set 2 disabled=yes
 `,
-        failCount: 2,
+        failCount: 3,
         pass: `/ip firewall filter
 add action=drop chain=input connection-state=invalid
 add action=drop chain=input in-interface-list=!LAN log=yes log-prefix=INPUT-DROP
@@ -4334,7 +4368,18 @@ end
     },
     'FGT-POL-005': {
         vendor: 'fortinet',
-        fail: `config firewall policy
+        // policy 6 uses a group that holds a custom service covering every TCP port
+        fail: `config firewall service custom
+    edit "tcp-any"
+        set tcp-portrange 1-65535
+    next
+end
+config firewall service group
+    edit "outbound"
+        set member "HTTPS" "tcp-any"
+    next
+end
+config firewall policy
     edit 1
         set name "web"
         set srcaddr "LAN"
@@ -4372,9 +4417,16 @@ end
         set service "SMB"
         set service-negate enable
     next
+    edit 6
+        set name "branch-out"
+        set srcaddr "BRANCH"
+        set dstaddr "WAN"
+        set action accept
+        set service "outbound"
+    next
 end
 `,
-        failCount: 4,
+        failCount: 5,
         pass: `config firewall policy
     edit 1
         set name "web"
@@ -8322,13 +8374,18 @@ interface 1/1/49
     ip address 198.51.100.1/31
     ip ospf 1 area 0
     ip ospf authentication simple-text
+interface 1/1/50
+    no shutdown
+    ip address 198.51.100.3/31
+    ip ospf 1 area 0
+    ip ospf authentication message-digest
 `,
-        failCount: 2,
-        pass: `router ospf 1
-    area 0.0.0.0 authentication message-digest
-interface vlan 20
+        failCount: 3,
+        pass: `interface vlan 20
     ip address 192.0.2.1/24
     ip ospf 1 area 0
+    ip ospf authentication keychain
+    ip ospf keychain OSPF-KEYS
 interface 1/1/49
     no shutdown
     ip address 198.51.100.1/31
@@ -8517,10 +8574,16 @@ no web-management plaintext
     },
     'ARUWLC-AAA-002': {
         vendor: 'arubawlc',
+        // rad2 uses RadSec but names no trusted CA or server certificate
         fail: `aaa authentication-server radius "rad1"
    host 192.0.2.20
 !
+aaa authentication-server radius "rad2"
+   host 192.0.2.21
+   enable-radsec
+!
 `,
+        failCount: 2,
         pass: `aaa authentication-server radius "rad1"
    host 192.0.2.20
    key ********

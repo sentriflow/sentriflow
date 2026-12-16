@@ -2981,9 +2981,192 @@ const NXOS_LOG_NEIGHBOR_CHANGES = /^(?:no\s+)?log-neighbor-changes\s*$/i;
 /** Children only NX-OS has under "router bgp": a "vrf <name>" or "template peer <name>" section (a neighbor with settings below it counts too). */
 const NXOS_BGP_CHILD = /^(?:vrf\s+\S|template\s+peer\s+\S)/i;
 
+/** IOS syslog severity names and their numbers (ESM command reference, `logging trap`). */
+const IOS_SEVERITY: ReadonlyMap<string, number> = new Map([
+  ['emergencies', 0], ['alerts', 1], ['critical', 2], ['errors', 3],
+  ['warnings', 4], ['notifications', 5], ['informational', 6], ['debugging', 7],
+]);
+
+/** A severity written as a number 0 to 7 or as its name; undefined for anything else (a buffer size). */
+const iosSeverity = (word: string | undefined): number | undefined =>
+  word === undefined ? undefined : /^[0-7]$/.test(word) ? Number(word) : IOS_SEVERITY.get(word);
+
+/** The severity of the BGP neighbour-change message, %BGP-5-ADJCHANGE (notifications). */
+const BGP_ADJCHANGE_SEVERITY = 5;
+
+/** The second words of the top-level `logging` commands in the ESM command reference (A to Z list). */
+const IOS_LOGGING_KEYWORDS: ReadonlySet<string> = new Set([
+  'alarm', 'buffered', 'cns-events', 'console', 'count', 'discriminator', 'facility', 'filter', 'history', 'host',
+  'linecard', 'message-counter', 'monitor', 'on', 'origin-id', 'persistent', 'queue-limit', 'rate-limit',
+  'source-interface', 'synchronous', 'trap', 'userinfo',
+]);
+
+/**
+ * The host of the older `logging <host>` form: an IPv4 or IPv6 address, or a
+ * dotted host name with a letter in it, and never a `logging` keyword. A
+ * single-label word is not read as a host, since IOS releases add keywords.
+ */
+const olderLoggingHost = (word: string): string | undefined => {
+  if (IOS_LOGGING_KEYWORDS.has(word)) return undefined;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(word)) return word;
+  if (/^[\da-f:.]+$/.test(word) && word.split(':').length >= 3) return word;
+  return /[a-z]/.test(word) && /^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)+\.?$/.test(word) ? word : undefined;
+};
+
+/**
+ * Where IOS keeps system messages, from the top-level `logging` lines, the
+ * last line of each setting winning. Defaults (ESM command reference):
+ * `logging on` is on; the buffer is off on most platforms and its level is
+ * generally 7; no remote host; the trap level for hosts is 6. The console and
+ * terminal lines are displays and keep nothing, and `logging persistent`
+ * stores only what the buffer admits, so neither is read.
+ */
+interface IosLogDestinations {
+  /** False after `no logging on`: only the console receives messages. */
+  on: boolean;
+  /** The buffer's level, undefined when the buffer is off. */
+  buffered: number | undefined;
+  /** Whether the buffer is off because of `no logging buffered`. */
+  bufferedOff: boolean;
+  /** Remote hosts: `logging host <host>` and the older `logging <host>` (olderLoggingHost). */
+  hosts: Set<string>;
+  /** The level sent to the hosts (`logging trap`). */
+  trap: number;
+}
+
+const iosLogDestinationsFact = defineFact('cisco-ios/log-destinations', (doc): IosLogDestinations => {
+  const out: IosLogDestinations = { on: true, buffered: undefined, bufferedOff: false, hosts: new Set(), trap: 6 };
+  for (const node of doc.topLevel()) {
+    const words = wordsOf(node);
+    const off = words[0] === 'no';
+    const [command, setting, ...rest] = off ? words.slice(1) : words;
+    if (command !== 'logging' || setting === undefined) continue;
+    if (setting === 'on') {
+      out.on = !off;
+    } else if (setting === 'buffered') {
+      // "logging buffered xml" and "logging buffered filtered" are other commands
+      if (off) {
+        out.buffered = undefined;
+        out.bufferedOff = true;
+      } else if (rest[0] !== 'xml' && rest[0] !== 'filtered') {
+        const args = rest[0] === 'discriminator' ? rest.slice(2) : rest;
+        out.buffered = args.map(iosSeverity).find((level) => level !== undefined) ?? 7;
+        out.bufferedOff = false;
+      }
+    } else if (setting === 'trap') {
+      out.trap = (off ? undefined : iosSeverity(rest[0])) ?? 6;
+    } else {
+      const host = setting === 'host' ? (rest[0] === 'ipv6' ? rest[1] : rest[0]) : olderLoggingHost(setting);
+      if (host === undefined) continue;
+      if (off) out.hosts.delete(host);
+      else out.hosts.add(host);
+    }
+  }
+  return out;
+});
+
+/**
+ * Whether the IOS log destinations keep the neighbour-change message: the
+ * destinations that keep it, or why none does.
+ */
+const iosAdjchangeKept = (d: IosLogDestinations): { kept: true; by: string } | { kept: false; why: string } => {
+  if (!d.on) return { kept: false, why: '"no logging on" sends messages to the console only' };
+  const buffer = d.buffered !== undefined && d.buffered >= BGP_ADJCHANGE_SEVERITY;
+  const hosts = d.hosts.size > 0 && d.trap >= BGP_ADJCHANGE_SEVERITY;
+  if (buffer && hosts) return { kept: true, by: 'the logging buffer and a syslog host keep' };
+  if (buffer) return { kept: true, by: 'the logging buffer keeps' };
+  if (hosts) return { kept: true, by: 'a syslog host keeps' };
+  const why = [
+    d.buffered !== undefined
+      ? `"logging buffered" keeps messages up to level ${d.buffered} only`
+      : d.bufferedOff
+        ? '"no logging buffered" turns the buffer off'
+        : 'there is no "logging buffered" line, and whether the buffer is on by default varies by platform (off on most)',
+    d.hosts.size === 0 ? 'no "logging host" is configured' : `"logging trap" sends messages up to level ${d.trap} only`,
+  ];
+  return { kept: false, why: why.join(', and ') };
+};
+
+/** The level at which NX-OS logs to its log file by default (NX-OS 10.6(x) system message logging, default settings). */
+const NXOS_LOGFILE_DEFAULT_LEVEL = 5;
+
+/**
+ * Where NX-OS keeps system messages and the level the BGP facility logs at,
+ * from the top-level `logging` lines, the last line of each setting winning
+ * (Nexus 9000 NX-OS System Management Configuration Guide 10.6(x), system
+ * message logging). Defaults there: the log file logs messages at level 5;
+ * there is no syslog server; a `logging server` line without a level forwards
+ * every message. The guide gives no default level for a facility (it refers
+ * to `show logging level`), so without `logging level bgp` or `logging level
+ * all` the BGP messages are taken as logged. The console and terminal lines
+ * display messages, and the NVRAM log keeps levels 0 to 2 only, so neither is read.
+ */
+interface NxosLogDestinations {
+  /** The last `logging level bgp|all <n>` line and its level; undefined at the default. */
+  bgpLevel: { level: number; line: string } | undefined;
+  /** The log file's level; undefined after `no logging logfile`. */
+  logfile: number | undefined;
+  /** Whether a `logging logfile` or `no logging logfile` line is written. */
+  logfileWritten: boolean;
+  /** Syslog servers and the level each forwards up to (undefined: every message). */
+  servers: Map<string, number | undefined>;
+}
+
+const nxosLogDestinationsFact = defineFact('cisco-nxos/log-destinations', (doc): NxosLogDestinations => {
+  const out: NxosLogDestinations = { bgpLevel: undefined, logfile: NXOS_LOGFILE_DEFAULT_LEVEL, logfileWritten: false, servers: new Map() };
+  for (const node of doc.topLevel()) {
+    const words = wordsOf(node);
+    const off = words[0] === 'no';
+    const [command, setting, ...rest] = off ? words.slice(1) : words;
+    if (command !== 'logging' || setting === undefined) continue;
+    if (setting === 'logfile') {
+      out.logfile = off ? undefined : (iosSeverity(rest[1]) ?? NXOS_LOGFILE_DEFAULT_LEVEL);
+      out.logfileWritten = true;
+    } else if (setting === 'server') {
+      const host = rest[0];
+      if (host === undefined) continue;
+      if (off) out.servers.delete(host);
+      else out.servers.set(host, /^[0-7]$/.test(rest[1] ?? '') ? Number(rest[1]) : undefined);
+    } else if (setting === 'level') {
+      // "no logging level" without a facility resets every facility
+      const facility = rest[0];
+      if (facility !== undefined && facility !== 'bgp' && facility !== 'all') continue;
+      const level = off ? undefined : iosSeverity(rest[1]);
+      out.bgpLevel = level === undefined ? undefined : { level, line: `logging level ${facility ?? 'bgp'} ${level}` };
+    }
+  }
+  return out;
+});
+
+/**
+ * Whether NX-OS logs the neighbour-change message and keeps it: the
+ * destinations that keep it, or why it is not logged or not kept.
+ */
+const nxosAdjchangeKept = (d: NxosLogDestinations): { kept: true; by: string } | { kept: false; logged: boolean; why: string } => {
+  if (d.bgpLevel && d.bgpLevel.level < BGP_ADJCHANGE_SEVERITY) {
+    return { kept: false, logged: false, why: `"${d.bgpLevel.line}" logs BGP messages up to level ${d.bgpLevel.level} only` };
+  }
+  const file = d.logfile !== undefined && d.logfile >= BGP_ADJCHANGE_SEVERITY;
+  const serverLevels = [...d.servers.values()];
+  const server = serverLevels.some((level) => level === undefined || level >= BGP_ADJCHANGE_SEVERITY);
+  const fileName = d.logfileWritten ? 'the log file' : `the log file (on at level ${NXOS_LOGFILE_DEFAULT_LEVEL} by default)`;
+  if (file && server) return { kept: true, by: `${fileName} and a syslog server keep` };
+  if (file) return { kept: true, by: `${fileName} keeps` };
+  if (server) return { kept: true, by: 'a syslog server keeps' };
+  const highest = Math.max(...serverLevels.filter((level): level is number => level !== undefined));
+  const why = [
+    d.logfile === undefined ? '"no logging logfile" turns the log file off' : `"logging logfile" keeps messages up to level ${d.logfile} only`,
+    d.servers.size === 0 ? 'no "logging server" is configured' : `every "logging server" forwards messages up to level ${highest} only`,
+  ];
+  return { kept: false, logged: true, why: why.join(', and ') };
+};
+
 /**
  * CISCO-BGP-005: BGP must have log-neighbor-changes enabled
- * IOS: "bgp log-neighbor-changes". NX-OS: "log-neighbor-changes" directly under "router bgp".
+ * IOS: "bgp log-neighbor-changes", and a destination that keeps the messages
+ * (iosLogDestinationsFact). NX-OS: "log-neighbor-changes" directly under
+ * "router bgp", a BGP logging level that logs them and a destination that
+ * keeps them (nxosLogDestinationsFact).
  */
 export const CiscoBgpLogNeighborChanges: IRule = {
   id: 'CISCO-BGP-005',
@@ -2995,13 +3178,26 @@ export const CiscoBgpLogNeighborChanges: IRule = {
     obu: 'Network Engineering',
     owner: 'NetOps',
     remediation:
-      'Configure "bgp log-neighbor-changes" under BGP process. On NX-OS, configure "log-neighbor-changes" under "router bgp".',
+      'Configure "bgp log-neighbor-changes" under BGP process, and keep the messages with "logging buffered" or "logging host <address>" at level 5 (notifications) or above. On NX-OS, configure "log-neighbor-changes" under "router bgp", leave "logging level bgp" at 5 or above, and keep the messages in the log file or a "logging server" at level 5 or above.',
   },
   check: (node: ConfigNode, context?: Context): RuleResult => {
     // NX-OS: the last of "log-neighbor-changes" and "no log-neighbor-changes" under the router decides.
     const nxosLine = node.children.filter((c) => NXOS_LOG_NEIGHBOR_CHANGES.test(c.id.trim())).pop();
     if (nxosLine && !/^no\s/i.test(nxosLine.id.trim())) {
-      return passResult('CISCO-BGP-005', nxosLine, 'BGP log-neighbor-changes is enabled.');
+      const nxosDoc = documentOf(context);
+      if (!nxosDoc) return passResult('CISCO-BGP-005', nxosLine, 'BGP log-neighbor-changes is enabled.');
+      const kept = nxosAdjchangeKept(nxosDoc.memo(nxosLogDestinationsFact));
+      if (kept.kept) return passResult('CISCO-BGP-005', nxosLine, `BGP log-neighbor-changes is enabled, and ${kept.by} the messages.`);
+      return {
+        passed: false,
+        message: kept.logged
+          ? `BGP neighbor changes are logged ("log-neighbor-changes"), but the configuration has no log file or syslog server line that keeps the messages (level ${BGP_ADJCHANGE_SEVERITY}): ${kept.why}. Keep the log file at level ${BGP_ADJCHANGE_SEVERITY} or above ("logging logfile messages ${BGP_ADJCHANGE_SEVERITY}") or configure "logging server <address>" with a level of at least ${BGP_ADJCHANGE_SEVERITY}.`
+          : `"log-neighbor-changes" is configured, but ${kept.why}, so the neighbor-change messages (level ${BGP_ADJCHANGE_SEVERITY}) are not logged. Set "logging level bgp ${BGP_ADJCHANGE_SEVERITY}" or higher.`,
+        ruleId: 'CISCO-BGP-005',
+        nodeId: node.id,
+        level: 'info',
+        loc: node.loc,
+      };
     }
     if (!hasBgpLogNeighborChanges(node)) {
       const nxos =
@@ -3033,6 +3229,23 @@ export const CiscoBgpLogNeighborChanges: IRule = {
         level: 'info',
         loc: node.loc,
       };
+    }
+    // IOS: the messages must also reach a destination that keeps them (the
+    // NX-OS destinations are judged above).
+    const doc = documentOf(context);
+    if (doc && !isNxosConfiguration(context) && doc.vendor?.id !== 'cisco-nxos') {
+      const destination = iosAdjchangeKept(doc.memo(iosLogDestinationsFact));
+      if (!destination.kept) {
+        return {
+          passed: false,
+          message: `BGP neighbor changes are logged ("bgp log-neighbor-changes"), but the configuration has no logging buffer or syslog host line that keeps the messages (%BGP-5-ADJCHANGE, level ${BGP_ADJCHANGE_SEVERITY}): ${destination.why}. Configure "logging buffered" or "logging host <address>" with a level of at least ${BGP_ADJCHANGE_SEVERITY} (notifications).`,
+          ruleId: 'CISCO-BGP-005',
+          nodeId: node.id,
+          level: 'info',
+          loc: node.loc,
+        };
+      }
+      return passResult('CISCO-BGP-005', node, `BGP log-neighbor-changes is enabled, and ${destination.by} the messages.`);
     }
     return passResult('CISCO-BGP-005', node, 'BGP log-neighbor-changes is enabled.');
   },

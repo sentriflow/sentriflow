@@ -37,6 +37,8 @@ import {
     TacacsKeyConfigured,
     TelnetDisabled,
     WlcCpsecEnabled,
+    WlcRadiusHost,
+    WlcRadiusKey,
     WlcSsidLimit,
     WlcUserRoleFirewall,
     WlcWpa3Enterprise,
@@ -175,10 +177,82 @@ describe('AOS-CX: defaults and paths', () => {
         expect(failures(AosCxStormControl, 'interface 1/1/1\n    routing\n    ip address 10.0.0.1/31\n')).toEqual([]);
     });
 
-    test('ARU-RTG-001: passive interfaces are skipped; area "0" matches "0.0.0.0"', () => {
+    test('ARU-RTG-001: passive interfaces are skipped', () => {
         expect(failures(AosCxOspfAuth, 'interface vlan 10\n    ip ospf 1 area 0\n    ip ospf passive\n')).toEqual([]);
-        const area = 'router ospf 1\n    area 0 authentication message-digest\ninterface vlan 10\n    ip ospf 1 area 0.0.0.0\n';
-        expect(failures(AosCxOspfAuth, area)).toEqual([]);
+    });
+
+    describe('ARU-RTG-001: the interface needs its own type, and a digest type its key', () => {
+        const ospf = (...lines: string[]) => `interface 1/1/49\n    ip address 198.51.100.1/31\n    ip ospf 1 area 0.0.0.0\n${lines.map((l) => `    ${l}\n`).join('')}`;
+        const judged = (config: string) => failures(AosCxOspfAuth, config).map((r) => [r.level, r.message]);
+        const NONE = 'OSPF interface has no authentication configured. Enable message-digest or keychain authentication.';
+
+        test('a digest type with its key, a key chain or a SHA key passes', () => {
+            expect(judged(ospf('ip ospf authentication message-digest', 'ip ospf message-digest-key 1 md5 ciphertext AQBapQ=='))).toEqual([]);
+            expect(judged(ospf('ip ospf authentication keychain', 'ip ospf keychain OSPF-KEYS'))).toEqual([]);
+            expect(judged(ospf('ip ospf authentication hmac-sha-256', 'ip ospf sha-key 1 sha ciphertext AQBapQ=='))).toEqual([]);
+        });
+
+        test('a digest type without its key, or keychain without a chain, is reported (they passed before)', () => {
+            expect(judged(ospf('ip ospf authentication message-digest'))).toEqual([
+                ['warning', 'OSPF interface uses message-digest authentication but has no key. Add one with "ip ospf message-digest-key".'],
+            ]);
+            expect(judged(ospf('ip ospf authentication keychain'))).toEqual([
+                ['warning', 'OSPF interface uses keychain authentication but names no key chain. Name one with "ip ospf keychain <name>".'],
+            ]);
+            expect(judged(ospf('ip ospf authentication hmac-sha-512'))).toEqual([
+                ['warning', 'OSPF interface uses hmac-sha-512 authentication but has no key. Add one with "ip ospf sha-key".'],
+            ]);
+            // the key of another type does not count
+            expect(judged(ospf('ip ospf authentication message-digest', 'ip ospf sha-key 1 sha ciphertext AQBapQ=='))).toHaveLength(1);
+        });
+
+        test('an area authentication line under router ospf is not counted (it passed before)', () => {
+            const area = 'router ospf 1\n    area 0 authentication message-digest\ninterface vlan 10\n    ip ospf 1 area 0.0.0.0\n';
+            expect(failures(AosCxOspfAuth, area).map((r) => r.message)).toEqual([
+                'OSPF interface has no authentication type of its own. The "area 0.0.0.0 authentication" line under router ospf is not counted: the AOS-CX CLI guide documents the OSPFv2 type only on the interface. Enable message-digest or keychain authentication on the interface.',
+            ]);
+            // with the interface's own type and key it passes
+            expect(failures(AosCxOspfAuth, `${area}    ip ospf authentication message-digest\n    ip ospf message-digest-key 1 md5 ciphertext AQBapQ==\n`)).toEqual([]);
+            // an area line for another area does not change the message
+            expect(judged(`router ospf 1\n    area 0.0.0.1 authentication message-digest\n${ospf()}`)).toEqual([['warning', NONE]]);
+        });
+
+        test('the last line wins: a "no" form removes the key, the chain or the type (they passed before)', () => {
+            const chainGone = ['warning', 'OSPF interface uses keychain authentication but names no key chain. Name one with "ip ospf keychain <name>".'];
+            expect(judged(ospf('ip ospf authentication keychain', 'ip ospf keychain K1', 'no ip ospf keychain'))).toEqual([chainGone]);
+            expect(judged(ospf('ip ospf authentication keychain', 'ip ospf keychain K1', 'no ip ospf keychain K1'))).toEqual([chainGone]);
+            expect(judged(ospf('ip ospf authentication keychain', 'no ip ospf keychain', 'ip ospf keychain K2'))).toEqual([]);
+            expect(judged(ospf('ip ospf authentication message-digest', 'ip ospf message-digest-key 1 md5 ciphertext AQBapQ==', 'no ip ospf message-digest-key 1'))).toEqual([
+                ['warning', 'OSPF interface uses message-digest authentication but has no key. Add one with "ip ospf message-digest-key".'],
+            ]);
+            // removing one of two keys leaves the other
+            expect(judged(ospf('ip ospf authentication message-digest', 'ip ospf message-digest-key 1 md5 ciphertext AQBapQ==', 'ip ospf message-digest-key 2 md5 ciphertext AQBapQ==', 'no ip ospf message-digest-key 1'))).toEqual([]);
+            expect(judged(ospf('ip ospf authentication hmac-sha-256', 'ip ospf sha-key 1 sha ciphertext AQBapQ==', 'no ip ospf sha-key 1'))).toEqual([
+                ['warning', 'OSPF interface uses hmac-sha-256 authentication but has no key. Add one with "ip ospf sha-key".'],
+            ]);
+            // the type: the last line wins, and "no ip ospf authentication" removes it
+            expect(judged(ospf('ip ospf authentication simple-text', 'ip ospf authentication keychain', 'ip ospf keychain K1'))).toEqual([]);
+            expect(judged(ospf('ip ospf authentication keychain', 'ip ospf keychain K1', 'no ip ospf authentication'))).toEqual([['warning', NONE]]);
+        });
+
+        test('an area authentication line in the router of the interface VRF is named in the finding', () => {
+            const vrfArea = 'router ospf 1 vrf RED\n    area 0 authentication message-digest\ninterface 1/1/50\n    vrf attach RED\n    ip ospf 1 area 0\n';
+            expect(failures(AosCxOspfAuth, vrfArea).map((r) => r.message)).toEqual([
+                'OSPF interface has no authentication type of its own. The "area 0 authentication" line under router ospf is not counted: the AOS-CX CLI guide documents the OSPFv2 type only on the interface. Enable message-digest or keychain authentication on the interface.',
+            ]);
+            // the router of another VRF, or of the default VRF, is not the interface's
+            expect(failures(AosCxOspfAuth, vrfArea.replace('vrf attach RED', 'vrf attach BLUE')).map((r) => r.message)).toEqual([NONE]);
+            expect(failures(AosCxOspfAuth, vrfArea.replace('router ospf 1 vrf RED', 'router ospf 1')).map((r) => r.message)).toEqual([NONE]);
+        });
+
+        test('no type, null, simple-text, and a key without a type are reported', () => {
+            expect(judged(ospf())).toEqual([['warning', NONE]]);
+            expect(judged(ospf('ip ospf authentication null', 'ip ospf message-digest-key 1 md5 ciphertext AQBapQ=='))).toEqual([['warning', NONE]]);
+            expect(judged(ospf('ip ospf message-digest-key 1 md5 ciphertext AQBapQ=='))).toEqual([['warning', NONE]]);
+            expect(judged(ospf('ip ospf authentication simple-text', 'ip ospf authentication-key ciphertext AQBapQ=='))).toEqual([
+                ['warning', 'OSPF uses simple-text authentication, which sends the key in clear text. Use message-digest or keychain.'],
+            ]);
+        });
     });
 
     test('ARU-RTG-002: one finding per peer without a password', () => {
@@ -327,6 +401,131 @@ describe('ArubaOS WLC: ported rules', () => {
         // a passphrase statement with a value passes;
         const ok = 'wlan ssid-profile "s"\n   opmode wpa3-sae-aes\n   wpa-passphrase a1b2c3d4e5\n!\n';
         expect(wlc(WlcWpa3SaePassphrase, ok)).toEqual([]);
+    });
+});
+
+describe('ArubaOS WLC: ARUWLC-AAA-002 RADIUS server profiles', () => {
+    const judged = (config: string) =>
+        failures(WlcRadiusKey, config, ArubaWLCSchema).map((r) => ({ level: r.level, line: r.loc?.startLine, message: r.message }));
+    const NO_KEY = (name: string) => `RADIUS server "${name}" has no shared secret key.`;
+    const NO_TRUST = (name: string) =>
+        `RADIUS server "${name}" uses RadSec (enable-radsec) but names no trusted CA certificate (radsec-trusted-cacert-name) or server certificate (radsec-trusted-servercert-name), so the profile does not show how the server's identity is checked. Under RadSec the shared key does not authenticate the server.`;
+
+    // The layout of the oxidized ArubaOS 8.10.0.7 sample (Aruba7210): profile
+    // lines are not indented, and each profile ends with "!". Addresses and
+    // names changed, secrets masked.
+    const flat = (radius: string) => `version 8.10
+hostname "wlc-01"
+!
+aaa authentication-server tacacs "tacacs1"
+host "192.0.2.12"
+key "********"
+!
+${radius}!
+preemption
+state-sync
+!
+`;
+
+    test('a profile whose lines are not indented is read up to its "!" (device-written layout)', () => {
+        expect(judged(flat('aaa authentication-server radius "radius1"\nhost "192.0.2.14"\nkey "********"\nnas-identifier "wlc-01"\nnas-ip 192.0.2.5\n'))).toEqual([]);
+        expect(judged(flat('aaa authentication-server radius "radius1"\nhost "192.0.2.14"\nnas-ip 192.0.2.5\n'))).toEqual([
+            { level: 'error', line: 7, message: NO_KEY('radius1') },
+        ]);
+    });
+
+    test('the unindented run ends at "!", a blank line or a section', () => {
+        expect(judged('aaa authentication-server radius "r1"\nhost "192.0.2.14"\n!\nkey "********"\n')).toHaveLength(1);
+        expect(judged('aaa authentication-server radius "r1"\nhost "192.0.2.14"\n\nkey "********"\n')).toHaveLength(1);
+        expect(judged('aaa authentication-server radius "r1"\naaa authentication-server radius "r2"\nkey "********"\n')).toEqual([
+            { level: 'error', line: 0, message: NO_KEY('r1') },
+        ]);
+    });
+
+    test('an unindented line with indented lines below it is taken with them, and the run goes on', () => {
+        // the parser nests "key" under "host"; both were lost before
+        expect(judged('aaa authentication-server radius "r2"\nhost 192.0.2.14\n   key abc\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "r2"\nnas-ip 192.0.2.5\n   timeout 5\nkey abc\n!\n')).toEqual([]);
+        // a "#" comment line is a statement and does not end the run
+        expect(judged('aaa authentication-server radius "r3"\nhost 192.0.2.14\n# note\nkey abc\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "r2"\nhost 192.0.2.14\n   timeout 5\n!\nkey abc\n')).toEqual([
+            { level: 'error', line: 0, message: NO_KEY('r2') },
+        ]);
+    });
+
+    test('the pass message names the server', () => {
+        const passed = run(WlcRadiusKey, 'aaa authentication-server radius "rad1"\n   host 192.0.2.20\n   key ********\n!\n', ArubaWLCSchema);
+        expect(passed.map((r) => [r.passed, r.message])).toEqual([[true, 'RADIUS server "rad1" has a shared secret key.']]);
+    });
+
+    test('a profile without RadSec is judged on its key line', () => {
+        expect(judged('aaa authentication-server radius "rad1"\n   host 192.0.2.20\n   key ********\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "rad1"\n   host 192.0.2.20\n!\n')).toEqual([{ level: 'error', line: 0, message: NO_KEY('rad1') }]);
+        // RadSec turned off again: back to the key
+        expect(judged('aaa authentication-server radius "rad1"\n   enable-radsec\n   no enable-radsec\n   radsec-trusted-cacert-name CA1\n!\n')).toEqual([
+            { level: 'error', line: 0, message: NO_KEY('rad1') },
+        ]);
+    });
+
+    test('a RadSec profile is judged on its trusted CA or server certificate, not on its key', () => {
+        const radsec = (...lines: string[]) => `aaa authentication-server radius "rs1"\n   host 192.0.2.30\n   enable-radsec\n${lines.map((l) => `   ${l}\n`).join('')}!\n`;
+        expect(judged(radsec('radsec-trusted-cacert-name CA1'))).toEqual([]);
+        expect(judged(radsec('radsec-trusted-servercert-name RADSEC-SERVER'))).toEqual([]);
+        expect(judged(radsec('key ********', 'radsec-trusted-cacert-name CA1', 'radsec-client-cert WLC-CERT'))).toEqual([]);
+        // a key and no trust setting: reported at info (it passed before)
+        expect(judged(radsec('key ********'))).toEqual([{ level: 'info', line: 0, message: NO_TRUST('rs1') }]);
+        expect(judged(radsec())).toEqual([{ level: 'info', line: 0, message: NO_TRUST('rs1') }]);
+        // an empty name, or a setting removed again, is no trust setting
+        expect(judged(radsec('radsec-trusted-cacert-name ""'))).toHaveLength(1);
+        expect(judged(radsec('radsec-trusted-cacert-name CA1', 'no radsec-trusted-cacert-name'))).toHaveLength(1);
+        // the unindented layout
+        expect(judged('aaa authentication-server radius "rs1"\nhost 192.0.2.30\nenable-radsec\nradsec-trusted-cacert-name CA1\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "rs1"\nhost 192.0.2.30\nenable-radsec\nkey ********\n!\n')).toHaveLength(1);
+    });
+});
+
+describe('ArubaOS WLC: ARUWLC-AAA-001 RADIUS server host', () => {
+    const judged = (config: string) =>
+        failures(WlcRadiusHost, config, ArubaWLCSchema).map((r) => ({ level: r.level, line: r.loc?.startLine, message: r.message }));
+    const NO_HOST = (name: string) => `RADIUS server "${name}" has no host configured.`;
+    // The layout of the oxidized ArubaOS 8.10.0.7 sample (Aruba7210), as in the ARUWLC-AAA-002 tests.
+    const flat = (radius: string) => `version 8.10
+hostname "wlc-01"
+!
+aaa authentication-server tacacs "tacacs1"
+host "192.0.2.12"
+key "********"
+!
+${radius}!
+preemption
+state-sync
+!
+`;
+
+    test('a profile whose lines are not indented is read up to its "!" (device-written layout)', () => {
+        // reported as "undefined" with no host before
+        expect(judged(flat('aaa authentication-server radius "radius1"\nhost "192.0.2.14"\nkey "********"\nnas-identifier "wlc-01"\nnas-ip 192.0.2.5\n'))).toEqual([]);
+        expect(judged(flat('aaa authentication-server radius "radius1"\nkey "********"\nnas-ip 192.0.2.5\n'))).toEqual([
+            { level: 'error', line: 7, message: NO_HOST('radius1') },
+        ]);
+        // a host line after the closing "!" is not the profile's
+        expect(judged('aaa authentication-server radius "r1"\nkey "********"\n!\nhost "192.0.2.14"\n')).toEqual([{ level: 'error', line: 0, message: NO_HOST('r1') }]);
+    });
+
+    test('an unindented line with indented lines below it is taken with them, and the run goes on', () => {
+        // the parser nests "key" under "host"; the host was lost before
+        expect(judged('aaa authentication-server radius "r2"\nhost 192.0.2.14\n   key abc\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "r2"\nkey abc\n   timeout 5\nhost 192.0.2.14\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "r2"\nnas-ip 192.0.2.5\n   host 192.0.2.14\n!\n')).toEqual([]);
+    });
+
+    test('indented profiles, the message names the server', () => {
+        expect(judged('aaa authentication-server radius "rad1"\n   host 192.0.2.20\n   key ********\n!\n')).toEqual([]);
+        expect(judged('aaa authentication-server radius "rad1"\n   key ********\n!\n')).toEqual([{ level: 'error', line: 0, message: NO_HOST('rad1') }]);
+        expect(judged('aaa authentication-server radius "rad1"\n   host\n!\n')).toEqual([{ level: 'error', line: 0, message: NO_HOST('rad1') }]);
+        expect(judged('aaa authentication-server radius "rad1"\n   host radius.example.com\n   no host\n!\n')).toEqual([{ level: 'error', line: 0, message: NO_HOST('rad1') }]);
+        const passed = run(WlcRadiusHost, 'aaa authentication-server radius "rad1"\n   host Radius.Example.com\n!\n', ArubaWLCSchema);
+        expect(passed.map((r) => [r.passed, r.message])).toEqual([[true, 'RADIUS server "rad1" has host "Radius.Example.com".']]);
     });
 });
 

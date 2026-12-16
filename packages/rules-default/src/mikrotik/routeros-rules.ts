@@ -1405,9 +1405,253 @@ export const MikrotikForwardChainDrop: IRule = {
   },
 };
 
+// ----------------------------------------------------------------------------
+// Where firewall log entries go (/system logging), for MIK-FW-008
+//
+// The RouterOS manual (Log; CLI reference /system/logging and its action):
+// four default rules pass `info`, `error` and `warning` to the `memory` action
+// and `critical` to `echo`; the default actions are memory, disk, echo and
+// remote, and remote has no server (0.0.0.0). A rule matches an entry that has
+// every topic it lists and none it lists with `!`; a rule without topics
+// matches every entry. Firewall entries carry the `firewall` topic; the manual
+// does not say which importance topic they carry, only (Filter page) that with
+// the default rules `/log/print` shows them, so it is one the default memory
+// rules pass: info, error or warning.
+// ----------------------------------------------------------------------------
+
+const LOGGING_PATH = '/system logging';
+const LOGGING_ACTION_PATH = '/system logging action';
+
+/** The importance topics a firewall entry may carry (see above). */
+const FIREWALL_IMPORTANCE = ['info', 'error', 'warning'] as const;
+
+/** Whether something holds: yes, no, or not known. */
+type Tri = 'yes' | 'no' | 'maybe';
+const TRI_ORDER: Record<Tri, number> = { no: 0, maybe: 1, yes: 2 };
+const triMin = (a: Tri, b: Tri): Tri => (TRI_ORDER[a] <= TRI_ORDER[b] ? a : b);
+const triMax = (a: Tri, b: Tri): Tri => (TRI_ORDER[a] >= TRI_ORDER[b] ? a : b);
+
+interface LogRule {
+  topics: string[];
+  action: string;
+  disabled: boolean;
+  regex: boolean;
+  isDefault: boolean;
+}
+
+interface LogAction {
+  name: string;
+  target: string;
+  remote: string;
+  isDefault: boolean;
+}
+
+interface LoggingCommands {
+  /** Every command of `/system logging` and `/system logging action`, by path, in configuration order. */
+  commands: Map<string, RosCommand[]>;
+  /** The first node of `/system logging`, else of `/system logging action`. */
+  owner: ConfigNode | undefined;
+}
+
+/** All commands of the two logging paths, whatever their verb (the path index keeps only add and set). */
+const loggingCommandsFact = defineFact('mikrotik-routeros/logging-commands', (doc): LoggingCommands => {
+  const commands = new Map<string, RosCommand[]>();
+  const owners = new Map<string, ConfigNode>();
+  const push = (path: string, cmd: RosCommand): void => {
+    const list = commands.get(path);
+    if (list) list.push(cmd);
+    else commands.set(path, [cmd]);
+  };
+  const visit = (node: ConfigNode): void => {
+    const split = splitPath(getCommandText(node));
+    if (!split) {
+      for (const child of node.children) visit(child);
+      return;
+    }
+    const logging = split.path === LOGGING_PATH || split.path === LOGGING_ACTION_PATH;
+    if (logging && !owners.has(split.path)) owners.set(split.path, node);
+    if (split.command !== '') {
+      if (logging) push(split.path, { node, text: split.command });
+      return;
+    }
+    for (const child of node.children) {
+      if (child.id.trim().startsWith('/')) visit(child);
+      else if (logging && /^[a-z]/i.test(child.id.trim())) push(split.path, { node: child, text: getCommandText(child) });
+    }
+  };
+  for (const node of doc.roots) visit(node);
+  return { commands, owner: owners.get(LOGGING_PATH) ?? owners.get(LOGGING_ACTION_PATH) };
+});
+
+/** A `[ find ... ]` selector the rule evaluates: nothing, or `key=value` pairs; undefined for anything else. */
+const findFilter = (cmd: RosCommand): Array<[string, string]> | undefined => {
+  const inner = FIND_EXPR.exec(cmd.text)?.[1]?.trim() ?? '';
+  if (inner === '') return [];
+  const pairs: Array<[string, string]> = [];
+  for (const word of inner.split(/\s+/)) {
+    const m = /^([a-z-]+)=("?)([^"]*)\2$/i.exec(word);
+    if (!m?.[1] || m[3] === undefined) return undefined;
+    pairs.push([m[1].toLowerCase(), m[3].toLowerCase()]);
+  }
+  return pairs;
+};
+
+/**
+ * The items a set, remove, enable or disable command names: `[ find ... ]`
+ * with keys from `keys` (read by `value`), a list of numbers (the default
+ * items, in the order the manual lists them), or a name when `named` reads
+ * names. Undefined when the command names its items in another way.
+ */
+const selectedItems = <T>(
+  cmd: RosCommand,
+  live: T[],
+  defaults: readonly T[],
+  keys: ReadonlySet<string>,
+  value: (item: T, key: string) => string,
+  named?: (item: T, name: string) => boolean
+): T[] | undefined => {
+  if (FIND_EXPR.test(cmd.text)) {
+    const filter = findFilter(cmd);
+    if (!filter || filter.some(([key]) => !keys.has(key))) return undefined;
+    return live.filter((item) => filter.every(([key, want]) => value(item, key) === (key === 'topics' ? listOf(want).sort().join(',') : want)));
+  }
+  const word = /^\S+\s+([^\s=[]+)(?:\s|$)/.exec(cmd.text)?.[1]?.toLowerCase();
+  if (word === undefined) return undefined;
+  if (/^\d+(?:,\d+)*$/.test(word)) {
+    const picked = word.split(',').map((n) => defaults[Number(n)]);
+    return picked.every((item): item is T => item !== undefined && live.includes(item)) ? picked : undefined;
+  }
+  if (!named) return undefined;
+  const byName = live.filter((item) => named(item, word));
+  return byName.length > 0 ? byName : undefined;
+};
+
+/** Whether entries an action receives are kept: memory and disk keep them, echo shows them, remote needs a server. */
+const keepsEntries = (action: LogAction | undefined): Tri => {
+  if (!action) return 'maybe';
+  if (action.target === 'memory' || action.target === 'disk') return 'yes';
+  if (action.target === 'echo') return 'no';
+  if (action.target === 'remote') return action.remote === '' || action.remote === '0.0.0.0' || action.remote === '::' ? 'no' : 'yes';
+  return 'maybe';
+};
+
+/** Whether a rule passes a firewall entry that has the importance topic `importance`. */
+const passesFirewallEntry = (rule: LogRule, importance: string): Tri => {
+  const topics = new Set(['firewall', importance]);
+  for (const topic of rule.topics) {
+    if (topic.startsWith('!') ? topics.has(topic.slice(1)) : !topics.has(topic)) return 'no';
+  }
+  return rule.regex ? 'maybe' : 'yes';
+};
+
+type LoggingVerdict =
+  | { kind: 'kept' }
+  | { kind: 'lost'; at: ConfigNode }
+  | { kind: 'unknown'; at: ConfigNode; why: string };
+
+/**
+ * Whether `/system logging` passes firewall entries to an action that keeps
+ * them, after every logging command of the export. Undefined when the export
+ * changes no logging (the defaults keep them).
+ */
+const firewallLogVerdict = (context: Context): LoggingVerdict | undefined => {
+  const { commands, owner } = documentOf(context)?.memo(loggingCommandsFact) ?? { commands: new Map<string, RosCommand[]>(), owner: undefined };
+  if (!owner) return undefined;
+
+  const defaultActions: LogAction[] = ['memory', 'disk', 'echo', 'remote'].map((name) => ({ name, target: name, remote: '0.0.0.0', isDefault: true }));
+  const actions = [...defaultActions];
+  const actionKeys = new Set(['name', 'target', 'default']);
+  const actionValue = (a: LogAction, key: string): string => (key === 'name' ? a.name : key === 'target' ? a.target : a.isDefault ? 'yes' : 'no');
+  const update = (a: LogAction, cmd: RosCommand): void => {
+    a.name = prop(cmd, 'name')?.toLowerCase() ?? a.name;
+    a.target = prop(cmd, 'target')?.toLowerCase() ?? a.target;
+    a.remote = prop(cmd, 'remote') ?? a.remote;
+  };
+  let unresolved: RosCommand | undefined;
+  for (const cmd of commands.get(LOGGING_ACTION_PATH) ?? []) {
+    const verb = /^\S+/.exec(cmd.text)?.[0]?.toLowerCase();
+    if (verb === 'add') {
+      actions.push({ name: prop(cmd, 'name')?.toLowerCase() ?? '', target: prop(cmd, 'target')?.toLowerCase() ?? '', remote: prop(cmd, 'remote') ?? '0.0.0.0', isDefault: false });
+      continue;
+    }
+    const picked = verb === 'set' || verb === 'remove' ? selectedItems(cmd, actions, defaultActions, actionKeys, actionValue, (a, name) => a.name === name) : undefined;
+    if (!picked) {
+      unresolved ??= cmd;
+      continue;
+    }
+    for (const a of picked) {
+      if (verb === 'remove') actions.splice(actions.indexOf(a), 1);
+      else update(a, cmd);
+    }
+  }
+
+  const defaultRules: LogRule[] = [['info', 'memory'], ['error', 'memory'], ['warning', 'memory'], ['critical', 'echo']].map(
+    ([topic, action]) => ({ topics: [topic ?? ''], action: action ?? '', disabled: false, regex: false, isDefault: true })
+  );
+  const rules = [...defaultRules];
+  const ruleKeys = new Set(['topics', 'action', 'disabled', 'default']);
+  const ruleValue = (r: LogRule, key: string): string =>
+    key === 'topics' ? [...r.topics].sort().join(',') : key === 'action' ? r.action : key === 'disabled' ? (r.disabled ? 'yes' : 'no') : r.isDefault ? 'yes' : 'no';
+  const set = (r: LogRule, cmd: RosCommand): void => {
+    const topics = prop(cmd, 'topics');
+    if (topics !== undefined) r.topics = listOf(topics);
+    r.action = prop(cmd, 'action')?.toLowerCase() ?? r.action;
+    const disabled = prop(cmd, 'disabled');
+    if (disabled !== undefined) r.disabled = is(disabled, 'yes');
+    const regex = prop(cmd, 'regex');
+    if (regex !== undefined) r.regex = regex !== '';
+  };
+  for (const cmd of commands.get(LOGGING_PATH) ?? []) {
+    const verb = /^\S+/.exec(cmd.text)?.[0]?.toLowerCase();
+    if (verb === 'add') {
+      const rule: LogRule = { topics: [], action: 'memory', disabled: false, regex: false, isDefault: false };
+      set(rule, cmd);
+      rules.push(rule);
+      continue;
+    }
+    const picked = verb === 'set' || verb === 'remove' || verb === 'enable' || verb === 'disable' ? selectedItems(cmd, rules, defaultRules, ruleKeys, ruleValue) : undefined;
+    if (!picked) {
+      unresolved ??= cmd;
+      continue;
+    }
+    for (const r of picked) {
+      if (verb === 'remove') rules.splice(rules.indexOf(r), 1);
+      else if (verb === 'set') set(r, cmd);
+      else r.disabled = verb === 'disable';
+    }
+  }
+
+  if (unresolved) {
+    return { kind: 'unknown', at: unresolved.node, why: 'the rule does not evaluate this logging command (only add, set, remove, enable and disable naming numbered default items, an action name, or a [ find ] selector of key=value pairs)' };
+  }
+  const reach = FIREWALL_IMPORTANCE.map((importance) =>
+    rules
+      .filter((r) => !r.disabled)
+      .map((r) => triMin(passesFirewallEntry(r, importance), keepsEntries(actions.find((a) => a.name === r.action))))
+      .reduce<Tri>(triMax, 'no')
+  );
+  if (reach.every((r) => r === 'yes')) return { kind: 'kept' };
+  if (reach.every((r) => r === 'no')) return { kind: 'lost', at: owner };
+  if (reach.includes('maybe')) {
+    return {
+      kind: 'unknown',
+      at: owner,
+      why: 'the rules that could pass firewall entries use a regex, or an action whose target the rule does not judge (email, script, or one the export does not define)',
+    };
+  }
+  const sure = FIREWALL_IMPORTANCE.filter((_, i) => reach[i] === 'yes');
+  return {
+    kind: 'unknown',
+    at: owner,
+    why: `only firewall entries with the ${sure.join(' or ')} topic reach an action that keeps them, and the RouterOS manual does not say which of info, error and warning firewall entries carry`,
+  };
+};
+
 /**
  * MIK-FW-008: Firewall drop rules should log
  * Drops of invalid connections are not counted; logging them is mostly noise.
+ * When the export changes `/system logging` so that firewall entries reach no
+ * action that keeps them, that is reported too, once, for the whole filter table.
  */
 export const MikrotikFirewallLogging: IRule = {
   id: 'MIK-FW-008',
@@ -1419,15 +1663,31 @@ export const MikrotikFirewallLogging: IRule = {
     obu: 'Security',
     owner: 'SecOps',
     description: 'Drop rules should log so blocked traffic can be investigated.',
-    remediation: 'Enable logging on drop rules: add chain=input action=drop log=yes log-prefix="INPUT-DROP:"',
+    remediation:
+      'Enable logging on drop rules: add chain=input action=drop log=yes log-prefix="INPUT-DROP:". Keep a /system logging rule that passes the firewall topic to memory, disk or a remote syslog server.',
   },
-  check: (node: ConfigNode): RuleCheckResult => {
+  check: (node: ConfigNode, context: Context): RuleCheckResult => {
     const cmds = ownCommands(node, RULE_PATH.filter);
     if (!cmds) return notApplicable('MIK-FW-008', node);
 
-    const findings: RuleResult[] = activeRules(cmds)
-      .filter((c) => isDropAction(c) && !isInvalidOnlyDrop(c) && !is(prop(c, 'log'), 'yes'))
+    const judged = (list: RosCommand[]): RosCommand[] => activeRules(list).filter((c) => isDropAction(c) && !isInvalidOnlyDrop(c));
+    const findings: RuleResult[] = judged(cmds)
+      .filter((c) => !is(prop(c, 'log'), 'yes'))
       .map((c) => failAt('MIK-FW-008', c, `Drop rule in ${prop(c, 'chain') ?? 'unknown'} chain has no logging enabled.`, 'info'));
+
+    // Where the entries go: judged once, at the first node of the filter table, when it has a drop rule.
+    const index = indexOf(context);
+    if (index?.owners.get(RULE_PATH.filter) === node && judged(commandsAt(context, RULE_PATH.filter)).length > 0) {
+      const verdict = firewallLogVerdict(context);
+      if (verdict?.kind === 'lost') {
+        const message =
+          'No enabled /system logging rule passes firewall log entries to an action that keeps them (memory, disk, or remote with a server address), so what log=yes drop rules write is not kept.';
+        findings.push(failAt('MIK-FW-008', { node: verdict.at, text: '' }, message, 'info'));
+      } else if (verdict?.kind === 'unknown') {
+        const message = `Could not tell whether /system logging keeps firewall log entries: ${verdict.why}.`;
+        findings.push(failAt('MIK-FW-008', { node: verdict.at, text: '' }, message, 'info'));
+      }
+    }
 
     if (findings.length > 0) return findings;
     return result('MIK-FW-008', node, true, 'Firewall drop rules have logging enabled.', 'info');

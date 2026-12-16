@@ -1,12 +1,12 @@
 title: "Admin idle timeout should be at most 15 minutes"
 checks: |
-  Checks each `config system global` block for `admintimeout`. The last direct `set admintimeout <value>` or `unset admintimeout` line decides the value. After an `unset`, or with no such line, the FortiOS default of five minutes applies and the block passes.
+  Checks each `config system global` block for `admintimeout`. The last direct `set admintimeout` line with one or more values, or a bare `unset admintimeout` line, decides the value. After an `unset`, or with no such line, the FortiOS default of five minutes applies and the block passes.
 
-  SentriFlow reports a `warning` on the block header when the value exceeds 15 minutes or does not begin with a base-ten integer. It parses a leading integer and can accept trailing characters.
+  The value counts as a number only when it is written in decimal digits, with or without surrounding quotes, so `10abc` and `-5` are not read as 10 and -5, and only as a single value: a line such as `set admintimeout 10 20` holds no number of minutes either. SentriFlow reports a `warning` on the block header when the value is above 15 minutes, is not such a number, or is 0, which lies outside the 1 to 480 minute range that the FortiOS 6.4.16 to 8.0.0 CLI references give for this setting.
 
   It also checks each direct `edit` entry of `config system accprofile`, including a block inside `config global`. An access profile with `admintimeout-override` on gives the administrators assigned to it its own `admintimeout` in place of the global value. For both settings the last direct `set` or `unset` line wins. The override counts as on when its value is `enable`, `enabled`, `yes`, `true`, `on` or `1`, ignoring case; without it the FortiOS default `disable` applies and the profile is not judged. An overriding profile without `admintimeout` takes the profile default of 10 minutes.
 
-  An overriding profile gets a `warning` at its `edit` line, naming the profile, when its value exceeds 15 minutes, is below 1 (the CLI reference says 0 never times out) or does not begin with a base-ten integer. Every profile with the override is judged, whether or not an administrator uses it. A profile block where no profile is reported passes. The rule produces results only for matching blocks.
+  An overriding profile gets a `warning` at its `edit` line, naming the profile, when its value exceeds 15 minutes, is 0 (the CLI reference says 0 never times out) or is not a single value written in decimal digits, read the same way as the global value. Every profile with the override is judged, whether or not an administrator uses it. A profile block where no profile is reported passes. The rule produces results only for matching blocks.
 why: |
   A shorter idle timeout closes an inactive administrator session sooner, reducing the time it stays open after the administrator steps away. Fortinet recommends an idle timeout of less than ten minutes where possible.
 sources:

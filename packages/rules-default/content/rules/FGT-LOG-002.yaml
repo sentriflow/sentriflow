@@ -1,14 +1,22 @@
 title: "Remote log destinations should encrypt logs in transit"
 checks: |
-  Judges these blocks wherever they appear, including inside `config vdom`: `config log syslogd setting`, `syslogd2` to `syslogd4`, each of their `override-setting` blocks, `config log fortianalyzer setting`, `fortianalyzer2` and `fortianalyzer3`, their `override-setting` blocks, and `config log fortianalyzer-cloud setting`. Other `config log` blocks give no result. For `status` and `enc-algorithm`, the last direct `set` with one value or `unset` with no value wins.
+  Judges these blocks wherever they appear, including inside `config vdom`: `config log syslogd setting`, `syslogd2` to `syslogd4`, each of their `override-setting` blocks, `config log fortianalyzer setting`, `fortianalyzer2` and `fortianalyzer3`, their `override-setting` blocks, and `config log fortianalyzer-cloud setting`. Other `config log` blocks give no result. For `status`, `enc-algorithm`, `mode` and `reliable`, the last direct `set` with one value or `unset` with no value wins.
 
   A destination is judged only when `status` is `enable`, `enabled`, `yes`, `true`, `on` or `1`. Without `status` the FortiOS default `disable` applies. A destination that is not enabled passes.
 
-  An enabled destination gets a `warning` at its block header when `enc-algorithm` is `disable` or `low`, ignoring case. Without `enc-algorithm`, a syslog block takes the FortiOS default `disable` and is reported, while a FortiAnalyzer block takes the default `high` and passes. Every other value, such as `high` or `high-medium`, passes.
+  An enabled syslog block passes only with `mode reliable` and an `enc-algorithm` other than `disable` or `low`, such as `high` or `high-medium`. It gets a `warning` at its header when `enc-algorithm` is `disable` (also the FortiOS default when the line is missing) or another off value (`disabled`, `no`, `false`, `off` or `0`), when `mode` is anything other than `reliable` (the default is `udp`), or when `enc-algorithm` is `low`, ignoring case. The CLI reference describes `enc-algorithm` as TLS for reliable syslog, so a value set with `mode udp` or `legacy-reliable` is reported as sending logs without TLS.
 
-  The rule does not read `mode`, so a syslog block with `enc-algorithm high` passes whatever its `mode`. It does not read the FortiAnalyzer `reliable` setting. It does not check certificates, `ssl-min-proto-version`, whether a VDOM override is in effect, or whether the collector accepts TLS. An absent block gives no result.
+  An enabled FortiAnalyzer block (`fortianalyzer` to `fortianalyzer3` and their `override-setting` blocks) passes only with `reliable` on and an `enc-algorithm` other than `low` or an off value. Without `reliable` the default `disable` applies; without `enc-algorithm` the default `high` applies. The 6.0.5 to 8.0.0 CLI references offer only `high-medium`, `high` and `low` here, but a Fortinet technical tip shows earlier releases taking `set enc-algorithm disable`; the rule reads `disable` and the other off values as sending logs without SSL encryption. One `warning` at the block header names each problem found: `reliable` not on, `enc-algorithm low` or encryption turned off, or both.
+
+  `config log fortianalyzer-cloud setting` has no `reliable` setting in the CLI reference. With `enc-algorithm low` or an off value such as `disable` it gets a `warning`; otherwise it gets an `info` that the rule could not confirm its logs are encrypted.
+
+  The rule does not check certificates, `ssl-min-proto-version`, whether a VDOM override is in effect, or whether the collector accepts TLS. An absent block gives no result.
 why: |
-  Fortinet's FortiOS 8.0 hardening guidance prefers encrypted logging to plain TCP. Its logging guidance treats log records as sensitive and asks for the channel that carries them off the device to be encrypted. That guidance says FortiAnalyzer and FortiCloud links are encrypted by default, and that a path to a third-party collector has to be secured separately, for instance with a VPN. Fortinet's FortiAnalyzer administration guide says otherwise for the log stream itself: by default logs go over UDP 514 unencrypted until `reliable` is enabled on the FortiGate. The rule does not read `reliable`, so a pass for a FortiAnalyzer destination does not settle which of the two holds. For syslog, `enc-algorithm` turns on TLS and defaults to `disable`. For FortiAnalyzer the same setting chooses the strength of the SSL protection and defaults to `high`, while `low` permits every encryption algorithm.
+  Fortinet's FortiOS 8.0 hardening guidance prefers encrypted logging to plain TCP. Its logging guidance treats log records as sensitive and asks for the channel that carries them off the device to be encrypted, and says a path to a third-party collector has to be secured separately, for instance with a VPN.
+
+  For syslog, `enc-algorithm` turns on TLS and defaults to `disable`, and `mode` chooses UDP, legacy reliable delivery or reliable syslog over TCP, with `udp` as the default.
+
+  For FortiAnalyzer, the logging guidance says the link is encrypted by default, but the FortiAnalyzer administration guide describes two streams: the OFTP stream, used for connectivity, health checks and file transfers, is encrypted, while in the default configuration the logs travel over UDP 514 without encryption until `reliable` is turned on, after which they go over TCP 514 with TLS. `enc-algorithm` then chooses the strength, with `high` as the default and `low` allowing every algorithm. The rule follows the administration guide. FortiAnalyzer Cloud has no `reliable` switch, and none of the pages read says how its log stream is carried, so the rule does not pass or fail it on `enc-algorithm` alone.
 sources:
   - title: "FortiOS 8.0.0 best practices: Hardening"
     url: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
@@ -18,6 +26,12 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/141516630/config-log-syslogd-setting
   - title: "FortiOS 7.6.0 CLI reference for config log fortianalyzer setting"
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/269170403/config-log-fortianalyzer-setting
+  - title: "FortiOS 7.6.0 CLI reference for config log fortianalyzer-cloud setting"
+    url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/651691009/config-log-fortianalyzer-cloud-setting
+  - title: "Fortinet technical tip on the FortiAnalyzer encryption level, including the older enc-algorithm disable"
+    url: https://community.fortinet.com/fortigate-3/technical-tip-how-to-change-the-encryption-level-between-fortigate-and-fortianalyzer-97435
+  - title: "FortiOS 6.0.5 CLI reference for log fortianalyzer setting"
+    url: https://docs.fortinet.com/document/fortigate/6.0.5/cli-reference/195689/log-fortianalyzer-fortianalyzer2-fortianalyzer3-setting
   - title: "FortiAnalyzer 7.6.2 administration guide: Appendix B, Log Integrity and Secure Log Transfer"
     url: https://docs.fortinet.com/document/fortianalyzer/7.6.2/administration-guide/410387
 checked:

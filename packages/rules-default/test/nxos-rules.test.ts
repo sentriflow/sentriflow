@@ -3234,7 +3234,7 @@ describe('routing protocol authentication', () => {
         'Configure "neighbor <ip> maximum-prefix <limit> <threshold> restart <minutes>" to prevent route table exhaustion. On NX-OS, configure "maximum-prefix <limit>" under the neighbor\'s address family or its "template peer-policy".'
       );
       expect(CiscoBgpLogNeighborChanges.metadata.remediation).toBe(
-        'Configure "bgp log-neighbor-changes" under BGP process. On NX-OS, configure "log-neighbor-changes" under "router bgp".'
+        'Configure "bgp log-neighbor-changes" under BGP process, and keep the messages with "logging buffered" or "logging host <address>" at level 5 (notifications) or above. On NX-OS, configure "log-neighbor-changes" under "router bgp", leave "logging level bgp" at 5 or above, and keep the messages in the log file or a "logging server" at level 5 or above.'
       );
     });
     test('CISCO-BGP-003: the neighbours without ttl-security (own or by template) are the two warnings, at their neighbour lines', () => {
@@ -3259,7 +3259,9 @@ describe('routing protocol authentication', () => {
     test('CISCO-BGP-005: "log-neighbor-changes" under router bgp passes; without it one info with the NX-OS message', () => {
       expect(fails(CiscoBgpLogNeighborChanges, BGP)).toEqual([]);
       const pass = shape(CiscoBgpLogNeighborChanges, BGP);
-      expect(pass).toEqual([{ passed: true, level: 'info', message: 'BGP log-neighbor-changes is enabled.', nodeId: 'log-neighbor-changes', line: 1, absent: undefined }]);
+      expect(pass).toEqual([
+        { passed: true, level: 'info', message: 'BGP log-neighbor-changes is enabled, and the log file (on at level 5 by default) keeps the messages.', nodeId: 'log-neighbor-changes', line: 1, absent: undefined },
+      ]);
       const without = BGP.replace('  log-neighbor-changes\n', '');
       expect(shape(CiscoBgpLogNeighborChanges, without)).toEqual([
         { passed: false, level: 'info', message: NX_LOG, nodeId: 'router bgp 65001', line: 0, absent: undefined },
@@ -3275,6 +3277,48 @@ describe('routing protocol authentication', () => {
       expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  neighbor 198.51.100.2\n    remote-as 65002\n    address-family ipv4 unicast\n      log-neighbor-changes disable\n')).toHaveLength(1);
       expect(fails(CiscoBgpLogNeighborChanges, 'router bgp 65001\n  vrf TENANT\n    log-neighbor-changes\n')).toHaveLength(1);
     });
+    describe('CISCO-BGP-005: NX-OS needs a BGP logging level and a destination that keep level 5', () => {
+      const LOGGED = 'router bgp 65001\n  log-neighbor-changes\n';
+      const one = (top: string) => shape(CiscoBgpLogNeighborChanges, `${top}${LOGGED}`);
+      const NOT_KEPT = (why: string) =>
+        `BGP neighbor changes are logged ("log-neighbor-changes"), but the configuration has no log file or syslog server line that keeps the messages (level 5): ${why}. Keep the log file at level 5 or above ("logging logfile messages 5") or configure "logging server <address>" with a level of at least 5.`;
+      const NOT_LOGGED = (line: string, level: number) =>
+        `"log-neighbor-changes" is configured, but "${line}" logs BGP messages up to level ${level} only, so the neighbor-change messages (level 5) are not logged. Set "logging level bgp 5" or higher.`;
+
+      test.each([
+        ['no logging logfile', 'no logging logfile\n', '"no logging logfile" turns the log file off, and no "logging server" is configured'],
+        ['a log file below level 5', 'logging logfile messages 3\n', '"logging logfile" keeps messages up to level 3 only, and no "logging server" is configured'],
+        [
+          'no log file and a server below level 5',
+          'no logging logfile\nlogging server 192.0.2.10 4 use-vrf management\n',
+          '"no logging logfile" turns the log file off, and every "logging server" forwards messages up to level 4 only',
+        ],
+        ['no log file and a removed server', 'no logging logfile\nlogging server 192.0.2.10\nno logging server 192.0.2.10\n', '"no logging logfile" turns the log file off, and no "logging server" is configured'],
+      ])('%s is an info at router bgp (it passed before)', (_case, top, why) => {
+        expect(one(top)).toEqual([{ passed: false, level: 'info', message: NOT_KEPT(why), nodeId: 'router bgp 65001', line: lineOf(`${top}${LOGGED}`, 'router bgp 65001'), absent: undefined }]);
+      });
+
+      test.each([
+        ['logging level bgp 3', 'logging level bgp 3\n', 'logging level bgp 3', 3],
+        ['logging level all 2', 'logging level all 2\n', 'logging level all 2', 2],
+        ['a BGP level 6 then an all level 4', 'logging level bgp 6\nlogging level all 4\n', 'logging level all 4', 4],
+      ])('%s is an info: the messages are not logged (it passed before)', (_case, top, line, level) => {
+        expect(one(top).map((r) => [r.passed, r.level, r.message])).toEqual([[false, 'info', NOT_LOGGED(line, level)]]);
+      });
+
+      test.each([
+        ['no logging line (the default log file)', '', 'the log file (on at level 5 by default) keeps'],
+        ['a log file at level 6', 'logging logfile messages 6\n', 'the log file keeps'],
+        ['no log file and a server without a level', 'no logging logfile\nlogging server 192.0.2.10\n', 'a syslog server keeps'],
+        ['no log file and a server at level 5', 'no logging logfile\nlogging server syslog.example.com 5 use-vrf management\n', 'a syslog server keeps'],
+        ['a BGP level reset by its no form', 'logging level bgp 3\nno logging level bgp 3\n', 'the log file (on at level 5 by default) keeps'],
+        ['a BGP level 5 after an all level 3', 'logging level all 3\nlogging level bgp 5\n', 'the log file (on at level 5 by default) keeps'],
+        ['a log file and a server', 'logging logfile messages 5\nlogging server 192.0.2.10 6\n', 'the log file and a syslog server keep'],
+      ])('%s passes and says what keeps the messages', (_case, top, by) => {
+        expect(one(top).map((r) => [r.passed, r.message])).toEqual([[true, `BGP log-neighbor-changes is enabled, and ${by} the messages.`]]);
+      });
+    });
+
     test('flat text: the same findings', () => {
       const flat = flatten(BGP);
       expect(fails(CiscoBgpTtlSecurity, flat).map((r) => r.message)).toEqual([TTL('198.51.100.2'), TTL('203.0.113.2')]);

@@ -1,12 +1,16 @@
-title: "Custom NTP servers should be authenticated"
+title: "NTP servers should be authenticated"
 checks: |
   Checks each `config system ntp` block, including one under `config global` in a VDOM export. Each setting comes from the last direct `set` line with a single value, or bare `unset` line, in its block or entry, and an `unset` restores the default. An omitted `ntpsync` is `disable` and an omitted `type` is `fortiguard`.
 
-  When synchronization is not on (a value other than `enable`, `enabled`, `yes`, `true`, `on` or `1`, case ignored), the block passes without a judgement; FGT-SYS-002 reports that case. With `type fortiguard` (case ignored) it also passes: FortiOS keeps the per-server `authentication`, `key` and `key-id` settings in `config ntpserver` entries, which serve custom servers, and no Fortinet page describes a key for the FortiGuard servers.
+  When synchronization is not on (a value other than `enable`, `enabled`, `yes`, `true`, `on` or `1`, case ignored), the block passes without a judgement; FGT-SYS-002 reports that case.
+
+  With synchronization on and `type fortiguard` (case ignored), whether written or left at the default, the rule gives an informational finding at the block header instead of a pass, and it judges no server entry. FortiOS keeps the per-server `authentication`, `key` and `key-id` settings in `config ntpserver` entries, which serve custom servers. It has no such setting for the FortiGuard servers, and no Fortinet document that SentriFlow found says that FortiGuard time is authenticated, so the rule cannot pass this case. The message says whether `type` was written.
 
   Any other type is treated as `custom`. The rule then reads the `edit` entries of the first direct `config ntpserver` subsection and those placed directly in the NTP block, and judges each entry whose `server` value is not blank. An entry whose last `authentication` setting is not on gets a `warning` at its `edit` line; an omitted setting is the FortiOS default, `disable`, and the message says so. An entry with authentication on also gets a `warning` when it has no `set key` line with a value, or when its last key line is `unset key`. Entries without a server are skipped, and a block with none left passes.
 
-  The rule does not judge `key-id`, `key-type` or the key value, and its messages never repeat a key. It does not read the block-level `authentication`, `key`, `key-type` and `key-id` settings either: the 8.0.0 CLI reference moves those keys into `config keys`, which it describes as keys for the FortiGate's own NTP server function.
+  An entry with authentication on and a key also gets a `warning` when its last `key-id` is `0`, or when it has no `set key-id` line or ends with `unset key-id`. The 7.6.0 and 8.0.0 CLI references allow `key-id` values from 0 to 4294967295 and give 0 as the default. That value names no key: the ntp.org page on authentication says the message digest keys of NTPv3 and NTPv4 exclude zero, and the code skeleton in RFC 5905 counts an association as authenticated only when its key ID is not zero. A Fortinet technical tip adds that the key and its `key-id` must match the server's.
+
+  The rule does not judge `key-type` or the key value, and its messages never repeat a key. It does not read the block-level `authentication`, `key`, `key-type` and `key-id` settings either: a Fortinet technical tip says they apply when the FortiGate serves time to other devices (`server-mode`), and the 8.0.0 CLI reference moves those keys into `config keys`, which it describes as keys for the FortiGate's own NTP server function.
 why: |
   The hardening chapter of Fortinet's FortiOS 8.0.0 Best Practices guide lists NTP authentication among the protected forms of a protocol that an administrator should prefer wherever possible. Fortinet's administration guide explains that hash-based NTP authentication lets the FortiGate, acting as a client, confirm that its time servers are known and trusted rather than intruders posing as legitimate servers. The FortiOS clock matters because scheduling, logging and features that rely on SSL need an accurate system time.
 
@@ -22,10 +26,14 @@ sources:
     url: https://docs.fortinet.com/document/fortigate/7.6.0/cli-reference/105110478/config-system-ntp
   - title: "FortiOS 8.0.0 CLI reference for config system ntp"
     url: https://docs.fortinet.com/document/fortigate/8.0.0/cli-reference/105110478/config-system-ntp
+  - title: "Fortinet technical tip on NTP with SHA1 and SHA256 authentication"
+    url: https://community.fortinet.com/fortigate-3/technical-tip-configuring-ntp-with-sha1-sha256-authentication-on-fortigate-225968
   - title: "FortiOS 6.2.0 new features: SHA-1 authentication support (for NTPv4)"
     url: https://docs.fortinet.com/document/fortigate/6.2.0/new-features/740591/sha-1-authentication-support-for-ntpv4
   - title: "RFC 5905: Network Time Protocol Version 4: Protocol and Algorithms Specification"
     url: https://www.rfc-editor.org/rfc/rfc5905
+  - title: "NTP reference implementation documentation (4.2.8 series): Authentication Support"
+    url: https://www.ntp.org/documentation/4.2.8-series/authentic/
 checked:
   against: https://docs.fortinet.com/document/fortigate/8.0.0/best-practices/555436/hardening
   date: 2026-12-15

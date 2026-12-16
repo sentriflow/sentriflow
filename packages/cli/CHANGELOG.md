@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- FGT-SYS-004 reads `admintimeout` only as a single value written in digits, so values such as `10abc` or `10 20` are reported, and reports a global value of 0.
+- FGT-MGMT-010 also reports HTTP (`admin-port`) and Telnet (`admin-telnet-port`) administration left on their default ports.
+- FGT-SYS-009 no longer passes FortiGuard NTP: FortiOS has no authentication setting for the FortiGuard servers, so it gets an informational finding. It also reports a custom server with authentication on whose `key-id` is unset or 0, since NTP key IDs start at 1.
+- FGT-ADMIN-001 checks the trusted hosts of REST API users (`config system api-user`) and gives an informational finding for an account limited only by IPv6 trusted hosts.
+- FGT-MGMT-012 reads the FortiOS release from the `#config-version=` header: a missing `admin-https-ssl-versions` passes from 7.0, warns before 7.0, where the default includes TLS 1.1, and gets an informational finding when the release is unknown, saying whether the header is missing or its release unreadable; with a known release, `append` and `unselect` lines edit that release's default list.
+- FGT-IF-002 reads `admin-https-redirect`: HTTP on an interface gets an informational finding when administration only redirects to HTTPS, set explicitly or by the default from FortiOS 6.4, and stays a warning otherwise.
+- FGT-LOG-003 also reports a FortiGate whose memory and disk logging are off and that sends logs to no remote destination, so no records are kept, and does not count an enabled FortiAnalyzer, syslog or WebTrends destination that has no server or only `0.0.0.0` or `::`; when memory or disk logging is left at its model-dependent default, the finding is informational.
+- FGT-LOG-002 passes a FortiAnalyzer destination only with `set reliable enable`, since without it logs travel over UDP unencrypted, and counts syslog encryption only with `set mode reliable`; `enc-algorithm disable`, which older releases accepted for FortiAnalyzer, is a warning on every destination; FortiAnalyzer Cloud gets an informational finding unless it allows low-strength ciphers, which stays a warning.
+- FGT-POL-005 opens service groups, nested ones included, and treats custom services whose TCP or UDP port range covers every port like `ALL_TCP` or `ALL_UDP`, and a `protocol IP` custom service with protocol number 0, 6 or 17 like `ALL`, `ALL_TCP` or `ALL_UDP`; an NGFW security policy with no service and no application gets an informational finding, also when it names a URL category.
+- FGT-ROUTE-001 no longer reports loopback interfaces, judges interfaces that take their address by DHCP or PPPoE under a network that covers every address, gives an informational finding when a keyed interface's area cannot be determined, and treats an OSPF interface entry with `status disable` as absent.
+- ARUWLC-AAA-001 reads RADIUS profiles written without indentation, including a line with indented lines below it, so a profile with a host line no longer fails, and its message names the server.
+- ARUWLC-AAA-002 reads RADIUS profiles written without indentation, including a line with indented lines below it, judges RadSec profiles on their trusted certificate settings instead of the shared key, and names the server when it passes.
+- ARU-RTG-001 reports a digest, keychain or HMAC-SHA OSPF type with no key or chain, reads the type and key lines in order so that a `no` form removes them, and no longer counts an area-level authentication line, which the finding also names for an interface in a VRF.
+- CISCO-BGP-005 on IOS gives an informational finding when no logging buffer or syslog host line keeps the level-5 neighbour-change messages, including after `no logging on`, and counts the older `logging <host>` form with an IPv4 or IPv6 address or a dotted host name. On NX-OS it gives one when `logging level bgp` or `logging level all` is below 5, or when neither the log file nor a `logging server` keeps level 5, as after `no logging logfile` with no server.
+- MIK-FW-008 also gives an informational finding when `/system logging` sends firewall log entries to no action that keeps them.
+
 ## [0.25.0] - 2026-12-15
 
 ### Added

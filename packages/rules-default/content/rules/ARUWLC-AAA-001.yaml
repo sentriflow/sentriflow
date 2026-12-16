@@ -1,6 +1,8 @@
 title: "RADIUS server profiles should have a host line with a value"
 checks: |
-  Reads each AOS 8 Remote Authentication Dial-In User Service (RADIUS) server profile (`aaa authentication-server radius`) and reports an `error` on the profile when it has no line starting with `host`, or when the first such line has nothing after the word. An address and a name both pass; the value is not checked further. The finding's message shows `undefined` where the profile name belongs.
+  Reads each AOS 8 Remote Authentication Dial-In User Service (RADIUS) server profile (`aaa authentication-server radius`) and reports an `error` on the profile, naming it, when the profile has no `host` line with a value. The last `host` line counts, and `no host` removes it. An address and a name both pass; the value is not checked further.
+
+  A profile's lines are those indented below its header, and also the unindented lines straight after it, which some AOS 8 exports write. Such a run ends at the profile's `!`, at a blank line and at another section. An unindented line with indented lines below it is read together with them, and the run goes on after them; a line that starts with `#` does not end the run either.
 
   AOS 8 accepts IPv4, IPv6 or a fully qualified domain name of up to 63 characters. The check does not inspect `enable`.
 why: |
@@ -10,7 +12,7 @@ sources:
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/a/aaa-authentication-server-radius.html
   - title: "HPE AOS 8, aaa server-group"
     url: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/a/aaa-server-group.html
+topic: radius-server-host
 checked:
   against: https://arubanetworking.hpe.com/techdocs/ArubaOS/oxygen/AOS-8%20Command%20Line%20Interface%20Guide/a/aaa-authentication-server-radius.html
   date: 2026-12-11
-topic: radius-server-host

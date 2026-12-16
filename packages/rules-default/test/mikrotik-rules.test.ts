@@ -36,6 +36,7 @@ import {
   MikrotikBridgeVlanFiltering,
   MikrotikVrrpAuthentication,
   MikrotikRemoteSyslog,
+  MikrotikFirewallLogging,
 } from '../src/mikrotik/routeros-rules';
 
 const parseMikrotik = (config: string) => {
@@ -487,6 +488,84 @@ describe('MikroTik rules: quoted values are not properties', () => {
   test('MIK-NAT-002: chain and action inside a comment are not read', () => {
     const config = '/ip firewall nat\nadd action=masquerade chain=srcnat comment="note: chain=dstnat action=dst-nat" out-interface=ether1\n';
     expect(failuresOf(ruleById('MIK-NAT-002'), config)).toEqual([]);
+  });
+});
+
+describe('MIK-FW-008: where firewall log entries go (/system logging)', () => {
+  const FILTER = `/ip firewall filter
+add action=accept chain=input connection-state=established,related
+add action=drop chain=input in-interface-list=!LAN log=yes log-prefix=INPUT-DROP
+add action=drop chain=forward connection-state=new in-interface-list=WAN log=yes log-prefix=FWD-DROP
+`;
+  const LOST =
+    'No enabled /system logging rule passes firewall log entries to an action that keeps them (memory, disk, or remote with a server address), so what log=yes drop rules write is not kept.';
+  const UNKNOWN = (why: string) => `Could not tell whether /system logging keeps firewall log entries: ${why}.`;
+  const SOME =
+    'only firewall entries with the info topic reach an action that keeps them, and the RouterOS manual does not say which of info, error and warning firewall entries carry';
+  const judged = (logging: string, filter = FILTER) =>
+    failuresOf(MikrotikFirewallLogging, `${filter}${logging}`).map((r) => [r.loc?.startLine, r.level, r.message]);
+  const ALL_OFF = '/system logging\nset 0 disabled=yes\nset 1 disabled=yes\nset 2 disabled=yes\nset 3 disabled=yes\n';
+
+  test('without /system logging lines the default rules keep the entries (as in the oxidized RouterOS exports)', () => {
+    expect(judged('')).toEqual([]);
+    expect(judged('/system logging\nadd action=remote topics=info\n')).toEqual([]);
+  });
+
+  test('the four default rules disabled: reported once, at /system logging (it passed before)', () => {
+    expect(judged(ALL_OFF)).toEqual([[4, 'info', LOST]]);
+    for (const off of ['disable 0,1,2,3', 'set [ find default=yes ] disabled=yes', 'set [ find ] disabled=yes', 'remove [ find default=yes ]']) {
+      expect(judged(`/system logging\n${off}\n`)).toEqual([[4, 'info', LOST]]);
+    }
+    // in addition to, not instead of, the finding for a drop rule without log=yes
+    const unlogged = `${FILTER}add action=drop chain=input protocol=tcp dst-port=23\n`;
+    expect(judged(ALL_OFF, unlogged)).toEqual([
+      [4, 'info', 'Drop rule in input chain has no logging enabled.'],
+      [5, 'info', LOST],
+    ]);
+    // a table without drop rules is not judged for it
+    expect(judged(ALL_OFF, '/ip firewall filter\nadd action=accept chain=input\n')).toEqual([]);
+  });
+
+  test('a rule that passes the firewall topic to memory, disk or a syslog server with an address keeps them', () => {
+    expect(judged(`${ALL_OFF}add topics=firewall action=disk\n`)).toEqual([]);
+    expect(judged(`${ALL_OFF}add action=memory\n`)).toEqual([]);
+    expect(judged(`${ALL_OFF}add topics=firewall,!debug\n`)).toEqual([]);
+    expect(judged(`/system logging action\nset remote remote=192.0.2.10\n${ALL_OFF}add topics=firewall action=remote\n`)).toEqual([]);
+    expect(judged(`/system logging action\nset 3 remote=192.0.2.10\n${ALL_OFF}add topics=firewall action=remote\n`)).toEqual([]);
+    expect(judged(`/system logging action\nadd name=siem remote=192.0.2.10 target=remote\n${ALL_OFF}add action=siem topics=firewall\n`)).toEqual([]);
+    expect(judged(`/system logging\nset 0 action=disk\nset 1 action=disk\nset 2 action=disk\n`)).toEqual([]);
+    // the default remote action has no server; echo only shows entries
+    expect(judged(`${ALL_OFF}add topics=firewall action=remote\n`)).toEqual([[4, 'info', LOST]]);
+    expect(judged(`${ALL_OFF}add topics=firewall action=echo\n`)).toEqual([[4, 'info', LOST]]);
+    expect(judged(`${ALL_OFF}add topics=firewall action=disk disabled=yes\n`)).toEqual([[4, 'info', LOST]]);
+    // excluded with !firewall, or a topic firewall entries lack
+    expect(judged('/system logging\nset 0 topics=info,!firewall\nset 1 topics=error,!firewall\nset 2 topics=warning,!firewall\n')).toEqual([[4, 'info', LOST]]);
+    expect(judged(`${ALL_OFF}add topics=firewall,debug action=disk\n`)).toEqual([[4, 'info', LOST]]);
+  });
+
+  test('when only some importance topics are kept, or a rule cannot be judged, the finding says so', () => {
+    expect(judged('/system logging\nset 1 disabled=yes\nset 2 disabled=yes\n')).toEqual([[4, 'info', UNKNOWN(SOME)]]);
+    expect(judged(`${ALL_OFF}add topics=info action=disk\n`)).toEqual([[4, 'info', UNKNOWN(SOME)]]);
+    expect(judged(`${ALL_OFF}add topics=firewall action=disk regex=DROP\n`)).toEqual([
+      [4, 'info', UNKNOWN('the rules that could pass firewall entries use a regex, or an action whose target the rule does not judge (email, script, or one the export does not define)')],
+    ]);
+    expect(judged(`${ALL_OFF}add topics=firewall action=siem\n`)).toHaveLength(1);
+    // a selector the rule does not evaluate: reported at that line
+    const where = judged('/system logging\nset [ find where topics~"info" ] disabled=yes\n');
+    expect(where.map(([line, level]) => [line, level])).toEqual([[5, 'info']]);
+    expect(String(where[0]?.[2])).toStartWith('Could not tell whether /system logging keeps firewall log entries: the rule does not evaluate this logging command');
+  });
+
+  test('terse export: reported once', () => {
+    const terse = [
+      '/ip firewall filter add action=drop chain=input in-interface-list=!LAN log=yes',
+      '/ip firewall filter add action=drop chain=forward in-interface-list=WAN log=yes',
+      '/system logging set 0 disabled=yes',
+      '/system logging set 1 disabled=yes',
+      '/system logging set 2 disabled=yes',
+      '',
+    ].join('\n');
+    expect(failuresOf(MikrotikFirewallLogging, terse).map((r) => [r.loc?.startLine, r.message])).toEqual([[2, LOST]]);
   });
 });
 

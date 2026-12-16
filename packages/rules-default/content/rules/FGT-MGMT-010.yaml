@@ -1,10 +1,10 @@
-title: "HTTPS and SSH administration should not use the default ports"
+title: "HTTPS, SSH, HTTP and Telnet administration should not use the default ports"
 checks: |
-  Checks `admin-sport` (HTTPS administration) and `admin-ssh-port` (SSH administration) in each `config system global` block, including one inside `config global`. For each port, the last direct `set` with one value, or `unset` with no value, decides. A missing or unset port is the FortiOS default: 443 for HTTPS and 22 for SSH. A value that is not made of decimal digits counts as a non-default port.
+  Checks four ports in each `config system global` block, including one inside `config global`: `admin-sport` (HTTPS administration), `admin-ssh-port` (SSH administration), `admin-port` (HTTP administration) and `admin-telnet-port` (Telnet administration). For each port, the last direct `set` with one value, or `unset` with no value, decides. A missing or unset port is the FortiOS default: 443 for HTTPS, 22 for SSH, 80 for HTTP and 23 for Telnet. A value that is not made of decimal digits counts as a non-default port.
 
-  When either port equals its default, the rule gives one informational finding at the block header that names each service still on its default port. Otherwise it passes. A configuration without `config system global` gives no result.
+  When any of the four ports equals its default, the rule gives one informational finding at the block header that names each service still on its default port and says whether that port was set or left at the default. Otherwise it passes. A configuration without `config system global` gives no result.
 
-  The rule does not check whether HTTPS or SSH administration is allowed on any interface. It leaves out `admin-port` (HTTP) and `admin-telnet-port` (Telnet), because `FGT-IF-001` and `FGT-IF-002` report those services themselves.
+  The rule does not check whether a service is allowed on any interface, so a default port is reported even when no interface offers that service. `FGT-IF-001` and `FGT-IF-002` report Telnet and HTTP access on interfaces.
 why: |
   Out of the box, FortiGate administrative access listens on well-known ports, and Fortinet notes that attackers are likely to try those first. The FortiOS 8.0.0 hardening chapter therefore recommends non-standard, hard-to-guess ports as an added layer of protection, and the best practices for administrative settings name non-standard HTTPS and SSH ports. The older hardening guide asks that the new ports not clash with ports that other services on the FortiGate use. Fortinet also advises against opening administrative ports to external networks and points to trusted hosts or local-in policies where that cannot be avoided.
 sources:

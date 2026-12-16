@@ -12,6 +12,12 @@ source:
   title: "PCI DSS v4.0.1 (June 2024), PCI SSC Document Library"
   url: "https://www.pcisecuritystandards.org/document_library/"
 controls:
+  - id: "1.2.5"
+    title: "Firewalls allow only services and ports with a known purpose"
+    rules:
+      - id: FGT-POL-005
+        note: "An enabled accept or IPsec policy with the ALL service lets through every service that meets its other conditions, so what it allows is not limited to named services. The rule reports such policies, and those with ALL_TCP or ALL_UDP, in the firewall policy and NGFW security policy tables, together with a custom service just as wide for any address and a service group that holds any of these. With service negation on, the policy is reported unless its list holds ALL, which then matches nothing. An NGFW security policy that names no service and no application or Internet Service gets an informational finding, with or without a URL category. A security policy matched by application alone is not reported: by default FortiOS holds it to the application's default ports, and the settings that change this are not read. Local-in, proxy and multicast policies are not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
   - id: "2.2.2"
     title: "Vendor default accounts and passwords are changed or disabled"
     rules:
@@ -73,7 +79,10 @@ controls:
         note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports interfaces that allow Telnet on their IPv4, IPv6 or secondary addresses; plain HTTP is not read."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
       - id: FGT-IF-002
-        note: "Plain HTTP sends web management sessions, passwords included, unencrypted. The rule reports interfaces that allow HTTP on their IPv4, IPv6 or secondary addresses. It does not read admin-https-redirect, which by default sends HTTP requests on to HTTPS, and it does not read Telnet."
+        note: "Plain HTTP sends web management sessions, passwords included, unencrypted. The rule reports interfaces that allow HTTP on their IPv4, IPv6 or secondary addresses. While admin-https-redirect is on, the FortiOS default from 6.4, which sends HTTP requests on to HTTPS, the finding is informational; it is a warning when the redirect is off or its state is not shown. Telnet is not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
+      - id: FGT-MGMT-012
+        note: "TLS versions older than 1.2 are weak protection for web management sessions. The rule reports TLS 1.1 or older in the HTTPS administration version list, as informational while strong-crypto is on unless the release is before 7.0, and an unset list on releases before 7.0, whose documented defaults include TLS 1.1; from 7.0 the default is TLS 1.2 and 1.3. An unset list is informational when the configuration does not show its release. SSH settings are not read."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
       - id: EXOS-SEC-002
         note: "Telnet sends management sessions, passwords included, unencrypted. The rule reports the Telnet server unless it is turned off; plain HTTP and other services are not read."
@@ -123,6 +132,12 @@ controls:
       - id: FGT-MGMT-004
         note: "A FortiOS password policy makes the device reject short or simple administrator passwords. The rule reports a policy that is off, the FortiOS default, or applies only to IPsec pre-shared keys, and one that asks for fewer than 12 characters or does not require at least one upper-case letter, one lower-case letter, one digit and one special character."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
+  - id: "10.2.1"
+    title: "Audit logging is on for every system"
+    rules:
+      - id: FGT-LOG-003
+        note: "An audit log exists only when the device records events and keeps them on a log device. The rule reports the event, system or user event log switch turned off, all three on by default, and memory and disk logging both off while no remote log destination is on, where a FortiAnalyzer, syslog or WebTrends destination counts only with a server address; when the memory or disk setting is not shown, that finding is informational. Log devices are judged only in a full configuration, one with config system global, and log filters are not read."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }
   - id: "10.2.1.2"
     title: "Administrator actions are recorded in the audit log"
     rules:
@@ -147,3 +162,9 @@ controls:
       - id: VOSS-SYS-002
         note: "An NTP or SNTP client keeps the device clock in step with the rest of the network, so log times line up."
         checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-04" }
+  - id: "10.6.2"
+    title: "Devices take time only from designated time servers"
+    rules:
+      - id: FGT-SYS-009
+        note: "NTP authentication makes the device accept time only from servers that hold the shared key. The rule reports each custom NTP server without authentication, without a key, or with key-id unset or 0, and gives an informational finding when the device synchronizes with the FortiGuard servers, which have no key setting. Key values, and whether the key id matches the server's, are not checked. When NTP synchronization is off or no custom server is listed, which FGT-SYS-002 reports, nothing is judged."
+        checked: { against: "https://www.pcisecuritystandards.org/document_library/", date: "2026-12-15" }

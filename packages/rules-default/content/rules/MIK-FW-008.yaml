@@ -1,13 +1,30 @@
-title: "IPv4 filter drop entry lacks logging"
+title: "IPv4 filter drop entry lacks logging, or its log entries are not kept"
 checks: |
-  Reports each enabled `/ip firewall filter` addition using `drop`, `reject` or `tarpit` without `log=yes`. It skips entries whose state list contains only `invalid`. A `log-prefix` alone does not satisfy the check.
+  **Drop entries.** Reports each enabled `/ip firewall filter` addition using `drop`, `reject` or `tarpit` without `log=yes`. It skips entries whose state list contains only `invalid`. A `log-prefix` alone does not satisfy the check.
+
+  **Where the log entries go.** This part runs once per filter table, and only when the table has a drop entry of the kind above. An export without `/system logging` or `/system logging action` lines keeps the RouterOS defaults, so it reports nothing here. Otherwise the rule starts from the defaults: the rules `info`, `error` and `warning` to `memory` and `critical` to `echo`, and the actions `memory`, `disk`, `echo` and `remote` (no server address). It then applies the export's `add`, `set`, `remove`, `enable` and `disable` lines, in order. A line may name its items by number (the default items, in the order above), by action name, or with a `[ find ]` of `key=value` pairs; a line written any other way is not evaluated.
+
+  A firewall log entry has the `firewall` topic. The manual does not say which of `info`, `error` and `warning` it also has; with the default rules, `/log/print` shows these entries, so it has one of the three, and the rule tries each. A logging rule passes an entry when the entry has all of the rule's listed topics and none of those marked with `!`; a rule without topics passes every entry. Entries are kept by a `memory` or `disk` action, or by a `remote` action that has a server address. An `echo` action only shows them, and the default `remote` action has no server.
+
+  - No enabled rule passes the entries to a keeping action for any of the three topics: one `info` finding, at the first `/system logging` line.
+  - Only some of the three topics reach a keeping action; or the rules that could pass the entries use `regex`, an `email` or `script` action, or an action the export does not define; or a logging line was not evaluated: one `info` finding saying the rule could not tell, at that line or at the first `/system logging` line.
+
+  The `memory` action counts as keeping entries, although they are lost when the router restarts.
 why: |
   Packet logs can show which traffic hit a blocking rule. Select the entries worth logging and account for their volume so routine drops do not overwhelm the records needed for troubleshooting.
+
+  `log=yes` only writes an entry; `/system logging` decides where it goes. If those rules send firewall entries nowhere that stores them, the drop rules log in vain.
 sources:
   - title: "MikroTik RouterOS, Filter"
     url: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
   - title: "MikroTik RouterOS, /ip/firewall/filter"
     url: https://manual.mikrotik.com/docs/cli-reference/ip/firewall/filter/
+  - title: "MikroTik RouterOS, Log"
+    url: https://manual.mikrotik.com/docs/diagnostics-monitoring-and-troubleshooting/log/
+  - title: "MikroTik RouterOS, /system/logging"
+    url: https://manual.mikrotik.com/docs/cli-reference/system/logging/
+  - title: "MikroTik RouterOS, /system/logging/action"
+    url: https://manual.mikrotik.com/docs/cli-reference/system/logging/action/
 checked:
   against: https://manual.mikrotik.com/docs/firewall-and-quality-of-service/firewall/filter/
-  date: 2026-12-11
+  date: 2026-12-15
