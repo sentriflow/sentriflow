@@ -1551,6 +1551,18 @@ ${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.ma
       });
 
       test.each([
+        ['132', 'every SCTP port'],
+        ['136', 'every UDP-Lite port'],
+      ])('a custom service with protocol IP and protocol-number %s is reported like a range of every port (it passed before)', (number, covers) => {
+        const config = `${services('custom', { 'ip-one': ['set protocol IP', `set protocol-number ${number}`] })}${usingService('ip-one')}`;
+        const failures = failuresOf(NoAnyServicePolicy, config);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain(`uses custom service "ip-one", which covers ${covers} (protocol IP, protocol-number ${number}).`);
+        const ranged = `${services('custom', { 'ip-one': ['set protocol IP', `set protocol-number ${number}`, 'set iprange 192.0.2.1-192.0.2.9'] })}${usingService('ip-one')}`;
+        expect(runRule(NoAnyServicePolicy, ranged)).toMatchObject([{ passed: true }]);
+      });
+
+      test.each([
         ['an address range', 'set iprange 192.0.2.1-192.0.2.9'],
         ['an FQDN', 'set fqdn "updates.example.com"'],
         ['web proxy', 'set proxy enable'],
@@ -1649,9 +1661,26 @@ ${Object.entries(entries).map(([name, lines]) => `    edit "${name}"\n${lines.ma
         expect(failures[2]?.message).toContain('service group "out", which holds the "ALL_UDP" (every UDP port) service');
       });
 
+      test('an entry with ALL and no action is an info that names the service (it passed before)', () => {
+        const results = failuresOf(NoAnyServicePolicy, consolidated([
+          ['set service "ALL"'],
+          ['set action accept', 'unset action', 'set service "ALL_TCP"'],
+          ['set service "HTTPS"', 'set service-negate enable'],
+        ]));
+        expect(results.map((r) => [r.nodeId, r.level])).toEqual([['edit 1', 'info'], ['edit 2', 'info'], ['edit 3', 'info']]);
+        expect(results[0]?.message).toContain('Consolidated policy 1 uses the "ALL" (any protocol) service, but it sets no action, and the consolidated policy references read (6.2.9 and 6.4.0) give no default action');
+        expect(results[0]?.message).toContain('Set "action" explicitly, and consider specifying exact services.');
+        expect(results[1]?.message).toContain('the "ALL_TCP" (every TCP port) service');
+        expect(results[2]?.message).toContain('negates its service list (service-negate enable), so it matches every service except the ones listed, but it sets no action');
+      });
+
+      test('in the policy table, an entry with no action still takes the deny default and passes', () => {
+        expect(runRule(NoAnyServicePolicy, policyTable('policy', [['set service "ALL"']]))).toMatchObject([{ passed: true }]);
+      });
+
       test('deny, disabled and narrow entries pass', () => {
         const results = runRule(NoAnyServicePolicy, consolidated([
-          ['set service "ALL"'],
+          ['set service "HTTPS"'],
           ['set action deny', 'set service "ALL"'],
           ['set action accept', 'set status disable', 'set service "ALL"'],
           ['set action accept', 'set service "HTTPS" "DNS"'],

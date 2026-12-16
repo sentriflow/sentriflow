@@ -1474,11 +1474,17 @@ const coversEveryPort = (ranges: readonly string[]): boolean => {
   return next > 65535;
 };
 
-/** The `protocol-number` values of a `protocol IP` custom service that match as much as ALL, ALL_TCP or ALL_UDP. */
+/**
+ * The `protocol-number` values of a `protocol IP` custom service that match
+ * as much as ALL, ALL_TCP or ALL_UDP, or every port of SCTP (132) or UDP-Lite
+ * (136), as a port range covering every port does (IANA protocol numbers).
+ */
 const IP_PROTOCOL_BREADTH: ReadonlyMap<number, string> = new Map([
   [0, 'every IP protocol, as ALL does'],
   [6, 'every TCP port, as ALL_TCP does'],
   [17, 'every UDP port, as ALL_UDP does'],
+  [132, 'every SCTP port'],
+  [136, 'every UDP-Lite port'],
 ]);
 
 /**
@@ -1497,8 +1503,8 @@ const PORT_RANGE_PROTOCOLS: ReadonlyArray<readonly [string, string]> = [
  * How a `config firewall service custom` entry is as wide as ALL, ALL_TCP or
  * ALL_UDP, when it has no `iprange` or `fqdn` and is not a web proxy service:
  * `protocol IP` with `protocol-number` unset or 0 (the default, CLI Reference
- * 7.6.0) is every IP protocol, as ALL is, and with 6 (TCP) or 17 (UDP) every
- * port of that protocol, as ALL_TCP or ALL_UDP is (IP_PROTOCOL_BREADTH); with
+ * 7.6.0) is every IP protocol, as ALL is, and with 6 (TCP), 17 (UDP), 132
+ * (SCTP) or 136 (UDP-Lite) every port of that protocol (IP_PROTOCOL_BREADTH); with
  * `protocol` TCP/UDP/SCTP (the default; TCP/UDP/UDP-Lite/SCTP in 7.6 and
  * later), a port range of PORT_RANGE_PROTOCOLS that covers every destination
  * port, which opens that protocol as ALL_TCP and ALL_UDP open theirs.
@@ -1563,7 +1569,9 @@ const APPLICATION_MATCH_KEYS = ['application', 'app-category', 'app-group'] as c
  * `config firewall security-policy`, and `config firewall consolidated policy`
  * (consolidated mode in 6.2 and 6.4.0, with the same status, action, service
  * and service-negate settings as the policy table; its references give no
- * defaults, so the policy table's apply). The last direct `set` or `unset` of
+ * defaults, so the policy table's apply, except for action: an entry there
+ * with no action that would otherwise be reported gets an `info` that its
+ * action could not be confirmed). The last direct `set` or `unset` of
  * status, action and service-negate wins (defaults enable, deny and disable);
  * the service list is read in order, with quoted names kept whole. With
  * service-negate enabled the policy matches every service not listed, so it
@@ -1613,15 +1621,27 @@ export const NoAnyServicePolicy: IRule = {
     const findings: RuleResult[] = [];
     for (const policy of policies) {
       if (isFeatureDisabled(readScalarSetting(policy, 'status'))) continue;
-      const action = (readScalarSetting(policy, 'action') ?? 'deny').toLowerCase();
-      if (!PASSING_POLICY_ACTIONS.has(action)) continue;
+      const actionSet = readScalarSetting(policy, 'action');
+      // The consolidated policy references (6.2.9, 6.4.0) give no default action, so deny is not assumed there.
+      const unknownAction = kind === 'Consolidated policy' && actionSet === undefined;
+      const action = (actionSet ?? 'deny').toLowerCase();
+      if (!unknownAction && !PASSING_POLICY_ACTIONS.has(action)) continue;
 
       const services = readListSetting(policy, 'service') ?? [];
       const policyId = getEditEntryName(policy);
+      const unconfirmed = (what: string, advice: string): RuleResult =>
+        offenderResult(
+          'FGT-POL-005',
+          policy,
+          `${kind} ${policyId} ${what}, but it sets no action, and the consolidated policy references read (6.2.9 and 6.4.0) give no default action, so the rule could not confirm whether it allows that traffic. Set "action" explicitly, and ${advice}.`,
+          'info'
+        );
       if (isFeatureEnabled(readScalarSetting(policy, 'service-negate'))) {
         // A negated list matches every service it does not name; a negated ALL matches none.
         if (!services.includes('all')) {
-          findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) negates its service list (service-negate enable), so it allows every service except the ones listed. Consider listing the allowed services without negation.`, 'warning'));
+          findings.push(unknownAction
+            ? unconfirmed('negates its service list (service-negate enable), so it matches every service except the ones listed', 'consider listing the allowed services without negation')
+            : offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) negates its service list (service-negate enable), so it allows every service except the ones listed. Consider listing the allowed services without negation.`, 'warning'));
         }
         continue;
       }
@@ -1644,7 +1664,9 @@ export const NoAnyServicePolicy: IRule = {
         if (resolved) clauses.push(resolved);
       }
       if (clauses.length > 0) {
-        findings.push(offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses ${clauses.join('; it also uses ')}. Consider specifying exact services.`, 'warning'));
+        findings.push(unknownAction
+          ? unconfirmed(`uses ${clauses.join('; it also uses ')}`, 'consider specifying exact services')
+          : offenderResult('FGT-POL-005', policy, `${kind} ${policyId} (action ${action}) uses ${clauses.join('; it also uses ')}. Consider specifying exact services.`, 'warning'));
       }
     }
 
