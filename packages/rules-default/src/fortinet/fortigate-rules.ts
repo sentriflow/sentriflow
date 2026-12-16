@@ -4097,31 +4097,63 @@ const ntpKeyTypeDefault = (release: FortiosRelease | undefined): 'MD5' | 'disput
 
 /**
  * Whether an authenticated NTP server entry uses MD5, which RFC 8573
- * deprecates for NTP: the reason and the finding's level, or undefined when
- * it uses another type. The last direct `key-type` decides; without one,
- * `ntpv3 enable` means MD5 (the CLI references, and tip 225968: NTPv3 has
- * only MD5), and otherwise the release's default (ntpKeyTypeDefault) does,
- * with an `info` when the release is unknown or its sources disagree.
+ * deprecates for NTP: the clause for the message, the finding's level and
+ * what to do, or undefined when it uses another type. `ntpv3 enable` means
+ * MD5 whatever `key-type` says: tip 225968 says NTPv3 supports only MD5 and
+ * that SHA1 and SHA256 do not work with it. Otherwise the last direct
+ * `key-type` decides, and without one the release's default
+ * (ntpKeyTypeDefault) does, with an `info` when the release is unknown or
+ * its sources disagree.
  */
-const ntpMd5 = (entry: ConfigNode, context: Context | undefined): { reason: string; level: FgtLevel } | undefined => {
-  const keyType = readScalarSetting(entry, 'key-type');
-  if (keyType !== undefined) return equalsIgnoreCase(keyType, 'md5') ? { reason: `key-type ${keyType}`, level: 'warning' } : undefined;
-  const ntpv3 = readScalarSetting(entry, 'ntpv3');
-  if (isFeatureEnabled(ntpv3)) return { reason: `key-type is not set and ntpv3 is ${ntpv3}, and NTPv3 authenticates only with MD5`, level: 'warning' };
+const ntpMd5 = (entry: ConfigNode, context: Context | undefined): { text: string; level: FgtLevel; fix: string } | undefined => {
   const release = releaseOf(context);
+  const keyType = readScalarSetting(entry, 'key-type');
+  const ntpv3 = readScalarSetting(entry, 'ntpv3');
+  if (isFeatureEnabled(ntpv3)) {
+    const fix = ntpKeyTypeFix(release, true);
+    if (keyType !== undefined && !equalsIgnoreCase(keyType, 'md5')) {
+      return { text: `uses NTPv3 (ntpv3 ${ntpv3}), which supports only MD5 authentication, so its key-type ${keyType} does not work`, level: 'warning', fix };
+    }
+    return { text: `authenticates with MD5 (ntpv3 ${ntpv3}, and NTPv3 supports only MD5)`, level: 'warning', fix };
+  }
+  const fix = ntpKeyTypeFix(release, false);
+  if (keyType !== undefined) return equalsIgnoreCase(keyType, 'md5') ? { text: `authenticates with MD5 (key-type ${keyType})`, level: 'warning', fix } : undefined;
   const fallback = ntpKeyTypeDefault(release);
   if (release === undefined || fallback === undefined) {
-    return { reason: `key-type is not set and ${unknownReleaseReason(context)}: the default is MD5 from FortiOS 7.4.4 and 7.6.0, while for earlier releases Fortinet's documents differ`, level: 'info' };
+    return {
+      text: `may authenticate with MD5 (key-type is not set and ${unknownReleaseReason(context)}: the default is MD5 from FortiOS 7.4.4 and 7.6.0, while for earlier releases Fortinet's documents differ)`,
+      level: 'info',
+      fix,
+    };
   }
-  if (fallback === 'MD5') return { reason: `key-type is not set, and the ${releaseName(release)} default is MD5`, level: 'warning' };
+  if (fallback === 'MD5') return { text: `authenticates with MD5 (key-type is not set, and the ${releaseName(release)} default is MD5)`, level: 'warning', fix };
   return {
-    reason: `key-type is not set, and for ${releaseName(release)} Fortinet's documents differ: the CLI reference gives MD5 for NTPv3 and SHA1 for NTPv4 (the default), while a Fortinet technical tip says the default key-type is MD5`,
+    text: `may authenticate with MD5 (key-type is not set, and for ${releaseName(release)} Fortinet's documents differ: the CLI reference gives MD5 for NTPv3 and SHA1 for NTPv4, the default, while a Fortinet technical tip says the default key-type is MD5)`,
     level: 'info',
+    fix,
   };
 };
 
-/** What to do about an MD5 key, for messages. */
-const NTP_KEY_TYPE_FIX = 'Set "key-type" to SHA256 (FortiOS 7.4.4 and later) or SHA1, the same type as on the server.';
+/**
+ * What to do about an MD5 key on a release, for messages. Tip 225968: before
+ * 6.2.0 only MD5 exists and there is no `key-type`; from 6.2.0 to 7.4.3
+ * MD5 and SHA1, where the CLI references tie SHA1 to NTPv4 (`ntpv3
+ * disable`, the default); from 7.4.4 also SHA256. The 8.0.0 reference adds
+ * AES128.
+ */
+const ntpKeyTypeFix = (release: FortiosRelease | undefined, ntpv3On: boolean): string => {
+  if (release !== undefined && (release.major < 6 || (release.major === 6 && release.minor < 2))) {
+    return `${releaseName(release)} offers only MD5 for NTP authentication (Fortinet's tip says key types other than MD5 arrived in 6.2.0), so a stronger key needs an upgrade.`;
+  }
+  if (release !== undefined && ntpKeyTypeDefault(release) === 'disputed') {
+    return `On ${releaseName(release)}, ${ntpv3On ? 'set "ntpv3 disable"' : 'keep NTPv4 ("ntpv3 disable", the default)'} and authenticate with SHA1, which the CLI reference ties to NTPv4 and which Fortinet's tip says "key-type SHA1" selects; use the same type on the server.`;
+  }
+  if (release !== undefined) {
+    const types = release.major >= 8 ? '"key-type SHA256" or "key-type AES128"' : '"key-type SHA256"';
+    return `${ntpv3On ? 'Set "ntpv3 disable" and set' : 'Set'} ${types}, the same type as on the server.`;
+  }
+  return `${ntpv3On ? 'Set "ntpv3 disable" and set' : 'Set'} "key-type SHA256" (FortiOS 7.4.4 and later; 8.0 also offers AES128), or authenticate with SHA1 over NTPv4 on 6.2 to 7.4.3, the same type as on the server; releases before 6.2 offer only MD5.`;
+};
 
 /**
  * FGT-SYS-009: NTP servers should be authenticated
@@ -4147,7 +4179,7 @@ export const NtpServerAuthentication: IRule = {
     owner: 'SecOps',
     description: 'NTP servers should be authenticated with a shared key.',
     remediation:
-      'Use custom NTP servers that support authentication: under "config system ntp" set "type custom", then under "config ntpserver" set "authentication enable", "key", a "key-id" from 1 and a "key-type" other than MD5 (SHA256 from FortiOS 7.4.4, or SHA1) on each server entry, matching the key configured on the NTP server. FortiOS has no key setting for the FortiGuard servers.',
+      'Use custom NTP servers that support authentication: under "config system ntp" set "type custom", then under "config ntpserver" set "authentication enable", "key" and a "key-id" from 1 on each server entry, matching the key configured on the NTP server, and avoid MD5: keep "ntpv3 disable" and use "key-type SHA256" from FortiOS 7.4.4 (AES128 is also offered on 8.0), or SHA1 over NTPv4 on 6.2 to 7.4.3. Releases before 6.2 offer only MD5. FortiOS has no key setting for the FortiGuard servers.',
     security: {
       cwe: ['CWE-345'],
     },
@@ -4191,9 +4223,8 @@ export const NtpServerAuthentication: IRule = {
       }
       const keyId = unusableNtpKeyId(entry);
       const md5 = ntpMd5(entry, context);
-      const md5Text = md5 && (md5.level === 'warning' ? `authenticates with MD5 (${md5.reason})` : `may authenticate with MD5 (${md5.reason})`);
       if (keyId) {
-        const also = md5Text ? ` The entry also ${md5Text}, which RFC 8573 deprecates for NTP.` : '';
+        const also = md5 ? ` The entry also ${md5.text}, and RFC 8573 deprecates MD5 for NTP. ${md5.fix}` : '';
         findings.push(
           offenderResult(
             id,
@@ -4202,8 +4233,8 @@ export const NtpServerAuthentication: IRule = {
             'warning'
           )
         );
-      } else if (md5 && md5Text) {
-        findings.push(offenderResult(id, entry, `${label} ${md5Text}, which RFC 8573 deprecates for NTP authentication. ${NTP_KEY_TYPE_FIX}`, md5.level));
+      } else if (md5) {
+        findings.push(offenderResult(id, entry, `${label} ${md5.text}, and RFC 8573 deprecates MD5 for NTP authentication. ${md5.fix}`, md5.level));
       }
     }
 

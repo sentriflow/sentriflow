@@ -4062,8 +4062,56 @@ end
       for (const head of ['', header('7.2.8'), header('8.0.0')]) {
         const failures = scanned(`${head}${entry('\n            set ntpv3 enable')}`).filter((r) => !r.passed);
         expect(failures).toMatchObject([{ level: 'warning' }]);
-        expect(failures[0]?.message).toContain('ntpv3 is enable, and NTPv3 authenticates only with MD5');
+        expect(failures[0]?.message).toContain('authenticates with MD5 (ntpv3 enable, and NTPv3 supports only MD5)');
+        expect(failures[0]?.message).toContain('"ntpv3 disable"');
       }
+    });
+
+    test.each([
+      ['7.4.4', 'SHA1'],
+      ['7.4.4', 'SHA256'],
+      ['8.0.0', 'AES128'],
+      ['8.0.0', 'sha256'],
+    ])('ntpv3 enable on FortiOS %s is reported whatever key-type %s says (it passed before)', (release, type) => {
+      for (const order of [`\n            set ntpv3 enable\n            set key-type ${type}`, `\n            set key-type ${type}\n            set ntpv3 enable`]) {
+        const failures = scanned(`${header(release)}${entry(order)}`).filter((r) => !r.passed);
+        expect(failures).toMatchObject([{ level: 'warning', nodeId: 'edit 1' }]);
+        expect(failures[0]?.message).toContain(`uses NTPv3 (ntpv3 enable), which supports only MD5 authentication, so its key-type ${type} does not work`);
+        expect(failures[0]?.message).toContain('Set "ntpv3 disable" and set "key-type SHA256"');
+      }
+    });
+
+    test('ntpv3 disable with a non-MD5 key-type passes', () => {
+      expect(scanned(`${header('7.4.4')}${entry('\n            set ntpv3 disable\n            set key-type SHA256')}`)).toMatchObject([{ passed: true }]);
+    });
+
+    test.each([
+      ['6.0.4', 'FortiOS 6.0.4 offers only MD5 for NTP authentication', 'needs an upgrade', 'key-type SHA256'],
+      ['7.2.8', 'On FortiOS 7.2.8, keep NTPv4 ("ntpv3 disable", the default) and authenticate with SHA1', '"key-type SHA1" selects', 'key-type SHA256'],
+      ['7.4.3', 'On FortiOS 7.4.3, keep NTPv4', 'authenticate with SHA1', 'AES128'],
+      ['7.4.4', 'Set "key-type SHA256", the same type as on the server.', 'RFC 8573 deprecates MD5', 'AES128'],
+      ['7.6.0', 'Set "key-type SHA256", the same type as on the server.', 'RFC 8573 deprecates MD5', 'AES128'],
+      ['8.0.0', 'Set "key-type SHA256" or "key-type AES128", the same type as on the server.', 'RFC 8573 deprecates MD5', 'upgrade'],
+    ])('the advice for an MD5 key fits FortiOS %s', (release, advice, also, absent) => {
+      const failures = scanned(`${header(release)}${entry('\n            set key-type MD5')}`).filter((r) => !r.passed);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain(advice);
+      expect(failures[0]?.message).toContain(also);
+      expect(failures[0]?.message).not.toContain(absent);
+    });
+
+    test('with the release unknown, the advice covers every release range', () => {
+      const failures = scanned(entry('\n            set key-type MD5')).filter((r) => !r.passed);
+      expect(failures[0]?.message).toContain('Set "key-type SHA256" (FortiOS 7.4.4 and later; 8.0 also offers AES128), or authenticate with SHA1 over NTPv4 on 6.2 to 7.4.3');
+      expect(failures[0]?.message).toContain('releases before 6.2 offer only MD5');
+    });
+
+    test('the advice is added after a bad key-id too', () => {
+      const failures = scanned(`${header('6.0.4')}${ntp('    set type custom\n', server(1, '192.0.2.123', '\n            set authentication enable\n            set key ENC placeholder\n            set key-id 0'))}`).filter((r) => !r.passed);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.message).toContain('key-id is 0');
+      expect(failures[0]?.message).toContain('The entry also authenticates with MD5 (key-type is not set, and the FortiOS 6.0.4 default is MD5)');
+      expect(failures[0]?.message).toContain('needs an upgrade');
     });
 
     test('a key-type set and then unset returns to the release default', () => {
